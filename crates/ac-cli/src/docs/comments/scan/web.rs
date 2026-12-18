@@ -237,8 +237,18 @@ impl Scan<'_> {
                                 | b"instanceof"
                                 | b"new"
                                 | b"default"
+                                | b"extends"
                         );
-                        let mut block = matches!(word, b"else" | b"do" | b"try" | b"finally");
+                        let mut block = matches!(
+                            word,
+                            b"else"
+                                | b"do"
+                                | b"try"
+                                | b"finally"
+                                | b"debugger"
+                                | b"break"
+                                | b"continue"
+                        );
                         let function = word == b"function";
                         let class = word == b"class";
                         let mut async_prefix = word == b"async" && was_expression;

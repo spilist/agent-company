@@ -166,6 +166,14 @@ impl Scan<'_> {
                 } else if byte == b')' {
                     arithmetic -= 1;
                     self.at += 1;
+                } else if byte == b'#'
+                    && (self.at == 0
+                        || matches!(
+                            self.bytes[self.at - 1],
+                            b' ' | b'\t' | b'\n' | b';' | b'&' | b'|' | b'(' | b')' | b'`'
+                        ))
+                {
+                    self.line_comment(false, false);
                 } else if byte == b'"' || byte == b'\'' {
                     self.shell_quoted(byte);
                 } else {
@@ -224,7 +232,7 @@ impl Scan<'_> {
                 && (self.at == 0
                     || matches!(
                         self.bytes[self.at - 1],
-                        b' ' | b'\t' | b'\n' | b';' | b'&' | b'|' | b'(' | b')'
+                        b' ' | b'\t' | b'\n' | b';' | b'&' | b'|' | b'(' | b')' | b'`'
                     ))
             {
                 self.line_comment(false, false);
@@ -243,6 +251,63 @@ impl Scan<'_> {
             } else {
                 self.at += 1;
             }
+        }
+    }
+
+    pub(super) fn config(&mut self) {
+        let mut block_indent: Option<usize> = None;
+        while self.at < self.bytes.len() {
+            let end = self.find("\n");
+            let line = &self.bytes[self.at..end];
+            let indent = line.iter().take_while(|byte| **byte == b' ').count();
+            if let Some(base) = block_indent {
+                if line.iter().all(|byte| byte.is_ascii_whitespace()) || indent > base {
+                    self.at = (end + 1).min(self.bytes.len());
+                    continue;
+                }
+                block_indent = None;
+            }
+            let start = self.at;
+            let mut index = start;
+            let mut quote = 0u8;
+            let mut block_indicator = false;
+            while index < end {
+                let byte = self.bytes[index];
+                if quote != 0 {
+                    if quote == b'"' && byte == b'\\' {
+                        index += 1;
+                    } else if byte == quote {
+                        quote = 0;
+                    }
+                    index += 1;
+                    continue;
+                }
+                if byte == b'"' || byte == b'\'' {
+                    quote = byte;
+                    index += 1;
+                    continue;
+                }
+                if byte == b'#' && (index == start || self.bytes[index - 1].is_ascii_whitespace()) {
+                    self.found.push((index, end, false, false));
+                    break;
+                }
+                if (byte == b'|' || byte == b'>')
+                    && (line[..index - start].contains(&b':')
+                        || line[..index - start]
+                            .iter()
+                            .all(|byte| byte.is_ascii_whitespace()))
+                    && line[index + 1 - start..].iter().all(|byte| {
+                        byte.is_ascii_whitespace() || matches!(byte, b'+' | b'-' | b'0'..=b'9')
+                    })
+                {
+                    block_indicator = true;
+                }
+                index += 1;
+            }
+            if block_indicator {
+                block_indent = Some(indent);
+            }
+            self.at = (end + 1).min(self.bytes.len());
         }
     }
 }

@@ -8,11 +8,11 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub const KINDS: [&str; 8] = [
-    "rust", "rust-doc", "web", "lean", "lean-doc", "tla", "sql", "shell",
+pub const KINDS: [&str; 9] = [
+    "rust", "rust-doc", "web", "lean", "lean-doc", "tla", "sql", "shell", "config",
 ];
 
-type Lines = [Vec<String>; 8];
+type Lines = [Vec<String>; 9];
 
 fn language(path: &str) -> Option<Language> {
     if path.starts_with("vendor/") || length::generated(path) {
@@ -33,6 +33,7 @@ fn language(path: &str) -> Option<Language> {
         "css" if web => Some(Language::Style),
         "sql" => Some(Language::Sql),
         "sh" => Some(Language::Shell),
+        "yml" | "yaml" | "toml" => Some(Language::Config),
         _ => None,
     }
 }
@@ -90,7 +91,7 @@ pub fn check(root: &Path, base: Option<&str>, walked: &[PathBuf]) -> io::Result<
             .collect(),
     };
     let mut now = BTreeMap::new();
-    let mut totals = [0usize; 8];
+    let mut totals = [0usize; 9];
     for name in &present {
         let Some(language) = language(name) else {
             continue;

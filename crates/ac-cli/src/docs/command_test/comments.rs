@@ -78,7 +78,7 @@ fn a_new_rust_comment_is_refused_in_every_form_and_against_every_base() {
     let (passed, stdout) = tree.run();
     assert!(passed, "{stdout}");
     assert!(stdout.contains(
-        "comments: rust 1 lines, rust-doc 1 lines, web 1 lines, lean 0 lines, lean-doc 0 lines, tla 0 lines, sql 0 lines, shell 0 lines"
+        "comments: rust 1 lines, rust-doc 1 lines, web 1 lines, lean 0 lines, lean-doc 0 lines, tla 0 lines, sql 0 lines, shell 0 lines, config 0 lines"
     ));
 
     tree.write("a.rs", &format!("{RUST}fn c() {{}} // again\n"));
@@ -229,6 +229,9 @@ fn a_new_web_or_specification_comment_is_refused_and_a_tool_directive_is_not() {
             "class C { #async = 1; m() { return this.#async / 2; } } // two",
             "// two",
         ),
+        ("class C extends /\"/.constructor {} // two", "// two"),
+        ("debugger\n/\"/.test(\"x\"); // two", "// two"),
+        ("break\n/\"/.test(\"x\"); // two", "// two"),
     ] {
         tree.write("web/src/x.ts", &format!("{SCRIPT}{added}\n"));
         tree.refused(&format!("the first being `{first}`"));
@@ -276,6 +279,7 @@ fn a_new_web_or_specification_comment_is_refused_and_a_tool_directive_is_not() {
         "<script>\n  // svelte-ignore a11y_autofocus\n</script>\n",
         "<div style=\"/* why */ color: red\">x</div>\n",
         "<button onclick=\"go(); // why\">x</button>\n",
+        "<script lang=\"ts\">\n  let x = 1;\n  <!-- svelte-ignore a11y_autofocus this-explains-why -->\n</script>\n",
         "<!-- @ts-ignore -->\n",
     ] {
         tree.write("web/src/P.svelte", &format!("{PAGE}{added}"));
@@ -302,10 +306,19 @@ fn a_new_web_or_specification_comment_is_refused_and_a_tool_directive_is_not() {
         ("quote.sh", "echo 'a\\' # why\necho ok\n", "shell"),
         ("ansi.sh", "printf \"%s\\n\" $'it\\'s' # why\n", "shell"),
         ("subst.sh", "x=\"$(echo hi\n# why\n)\"\n", "shell"),
+        ("arith-comment.sh", "x=$((1 + 2 # why\n))\n", "shell"),
+        (
+            "arith-subst.sh",
+            "x=$(( $(echo 1 # why\n) + 2 ))\n",
+            "shell",
+        ),
+        ("backtick.sh", "x=`# why`\n", "shell"),
         (".githooks/pre-commit", "# why\n", "shell"),
         ("arith.sh", "n=$((1 << 2))\n# why\necho done\n", "shell"),
         ("arith2.sh", "((1 << 2))\n# why\necho done\n", "shell"),
         ("S2.cfg", "INIT Init\n\\* violates why\n", "tla"),
+        ("new.yml", "# why\nkey: value\n", "config"),
+        ("new.toml", "# why\nkey = 1\n", "config"),
         ("S.lean", "def s := \"-- no\" -- why\n", "lean"),
         ("S.lean", "/-- why -/\ndef s := '\"'\n", "lean-doc"),
         ("S.tla", "s == \"\\\\* no\" \\* why\n", "tla"),
@@ -345,13 +358,17 @@ fn a_new_web_or_specification_comment_is_refused_and_a_tool_directive_is_not() {
         "dollar.sql",
         "CREATE FUNCTION f() RETURNS int LANGUAGE sql AS $$\n-- why\nSELECT 1;\n$$;\n",
     );
+    tree.write("block.yml", "key: |\n  # text\nvalue: 1\n");
+    tree.write("quoted.toml", "key = \"# no\"\n");
     tree.accepted(
-        "a shell interpreter line, heredoc data, HTML braces, SQL literals and unread JSX",
+        "a shell interpreter line, heredoc data, HTML braces, SQL literals, config strings and unread JSX",
     );
     fs::remove_file(dir.path().join("ok.sh")).unwrap();
     fs::remove_file(dir.path().join("ok.sql")).unwrap();
     fs::remove_file(dir.path().join("heredoc.sh")).unwrap();
     fs::remove_file(dir.path().join("dollar.sql")).unwrap();
+    fs::remove_file(dir.path().join("block.yml")).unwrap();
+    fs::remove_file(dir.path().join("quoted.toml")).unwrap();
     fs::remove_file(dir.path().join("web/src/literal.html")).unwrap();
     fs::remove_file(dir.path().join("web/src/unread.tsx")).unwrap();
     tree.write("S.lean", "def s := \"-- no /- no -/\"\n");

@@ -16,6 +16,7 @@ pub enum Language {
     Model,
     Sql,
     Shell,
+    Config,
 }
 
 pub fn lines(language: Language, text: &str, directives: &[String]) -> Vec<(usize, String)> {
@@ -35,6 +36,7 @@ pub fn lines(language: Language, text: &str, directives: &[String]) -> Vec<(usiz
         Language::Tla | Language::Model => scan.tla(),
         Language::Sql => scan.sql(),
         Language::Shell => scan.shell(),
+        Language::Config => scan.config(),
     }
     let kind = |doc: bool| {
         let name = match (language, doc) {
@@ -45,6 +47,7 @@ pub fn lines(language: Language, text: &str, directives: &[String]) -> Vec<(usiz
             (Language::Tla | Language::Model, _) => "tla",
             (Language::Sql, _) => "sql",
             (Language::Shell, _) => "shell",
+            (Language::Config, _) => "config",
             _ => "web",
         };
         KINDS.iter().position(|kind| *kind == name).unwrap()
@@ -89,7 +92,9 @@ pub fn lines(language: Language, text: &str, directives: &[String]) -> Vec<(usiz
             Language::Script | Language::Svelte | Language::Html => {
                 let allowed = match (opener, code) {
                     ("///", true) => named == "<reference",
-                    ("<!--", _) => matches!(language, Language::Svelte) && named == "svelte-ignore",
+                    ("<!--", false) => {
+                        matches!(language, Language::Svelte) && named == "svelte-ignore"
+                    }
                     ("//" | "/*", true) => named != "<reference" && named != "svelte-ignore",
                     _ => false,
                 };
