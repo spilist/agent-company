@@ -364,6 +364,9 @@ fn enter(name: &str) -> Result<()> {
             command.env("OPENCODE_CONFIG_CONTENT", config.to_string());
         }
     }
+    if record["agent"] == "agy" {
+        command.env("AGY_CLI_FORCE_FILE_TOKEN_STORAGE", "1");
+    }
     if let Some(hold) = machines::network::before_start(&record)? {
         write("exit", hold.to_string())?;
         return Err(format!("Worker not started: {hold}").into());
