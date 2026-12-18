@@ -108,11 +108,12 @@ fn check_installation(key: &str, legacy: bool) {
         "delivery",
         "finish",
     ];
-    let mut total = 0;
+    let (mut total, mut total_cpu) = (0, 0);
     for name in phases {
         total += wall[name].as_u64().expect(name);
-        assert!(cpu[name].is_u64(), "{name}");
+        total_cpu += cpu[name].as_u64().expect(name);
     }
+    assert!(total_cpu > 0, "{slow}");
     // Each interval drops less than a microsecond at the storage boundary.
     let elapsed = (slow["ms"].as_f64().unwrap() * 1000.0).round() as u64;
     assert!(elapsed.abs_diff(total) <= phases.len() as u64, "{slow}");

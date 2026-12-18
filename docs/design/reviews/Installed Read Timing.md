@@ -44,11 +44,12 @@ Hiding the scheduler file left a usable sample with a null counter.
 The invariant is that diagnostics follow the sample across the atomic series rewrite and stay out of public history, ETags and incident decisions.
 The existing [model](../../../crates/ac-cli/src/workspace/duty/spec/Perf.lean) reaches the recorder through the [generated rules](../../../crates/ac-cli/src/workspace/duty/generated.rs) for baseline, action and retention.
 It cannot establish clock placement, JSON compatibility or visibility.
-The [installation check](../../../crates/ac-cli/src/workspace/command_test/performance.rs), lines 93–122 and 158–187, reads the produced sample, waits for delivery, checks the rewritten row and observes the board for the same revision.
+The [installation check](../../../crates/ac-cli/src/workspace/command_test/performance.rs), lines 93–123 and 159–188, reads the produced sample, waits for delivery, checks the rewritten row and observes the board for the same revision.
 
 | Surface | Missed fault | Smallest discriminating check |
 | --- | --- | --- |
 | Elapsed milliseconds alone | Ending `open` before opening SQLite still passed the old delay threshold | Require the held interval in excess of thread CPU in `open` |
+| Numeric CPU fields | Replacing every CPU interval with zero still passed the lock check | Require a positive total on the Linux fixture, allowing short phases to round to zero |
 | Sum of available intervals | Omitting `delivery` moved its cost into `finish` and preserved the sum | Sum the named intervals and compare to elapsed time within rounding error |
 | Series write | A rewrite could drop evidence or a board could expose it | Check persistence after the controller drains the event and absence on the board |
 | Optional fields | An unrecognized build shape could invalidate a good sample | Extend the [malformed optional field case](../../../crates/ac-cli/src/workspace/perf/tests.rs) |
