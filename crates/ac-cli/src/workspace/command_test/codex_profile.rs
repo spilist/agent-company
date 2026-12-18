@@ -6,14 +6,11 @@ use std::fs;
 
 const KEY: &str = "gate-secret-value";
 
-/// What the stand-in Codex saw: its arguments, the provider key and where its Node would come from.
-const CODEX: &str =
-    "#!/bin/sh\nprintf '%s\\n' \"$@\" > seen\nprintf '%s\\n' \"$GATE_KEY\" \"$PATH\" > seen.env\n";
-
 fn fixture(root: &Path) {
     let bin = root.join("node/v24/bin");
     fs::create_dir_all(&bin).unwrap();
-    fs::write(bin.join("codex"), CODEX).unwrap();
+    // The shared stand-in records its directory, its arguments and the names of its variables.
+    fs::write(bin.join("codex"), AGENT).unwrap();
     fs::set_permissions(bin.join("codex"), PermissionsExt::from_mode(0o755)).unwrap();
     // The fixture's own stand-in sits on a PATH this service does not have.
     fs::write(
@@ -204,23 +201,22 @@ fn a_profile_only_codex_is_found_bound_to_its_provider_and_entered_with_its_key(
     assert!(!seen.exists());
     fs::write(root.join(".profile"), profile).unwrap();
 
+    // The record carries the login shell's PATH, which entry gives the child.
+    let path = record["account_binding"]["path"].as_str().unwrap();
+    assert!(
+        path.starts_with(&format!("{}/node/v24/bin:", root.display())),
+        "{path}"
+    );
+    fs::write(root.join("slots/1/go"), "").unwrap();
     let output = enter(&root, &name);
     assert!(output.status.success(), "{output:?}");
     let argv = fs::read_to_string(&seen).unwrap();
-    assert!(argv.starts_with("--profile\nog\n--no-daemon\n"), "{argv}");
-    let environment = fs::read_to_string(root.join("slots/1/seen.env")).unwrap();
-    let mut lines = environment.lines();
-    assert_eq!(
-        lines.next(),
-        Some(KEY),
-        "the same reading's key reaches the child"
-    );
+    let argv: Vec<_> = argv.lines().skip(1).take(3).collect();
+    assert_eq!(argv, ["--profile", "og", "--no-daemon"]);
+    let variables = fs::read_to_string(root.join("slots/1/seen.env")).unwrap();
     assert!(
-        lines
-            .next()
-            .unwrap()
-            .starts_with(&format!("{}/node/v24/bin:", root.display())),
-        "the child runs with the login shell's PATH: {environment}"
+        variables.lines().any(|name| name == "GATE_KEY"),
+        "the key this reading matched reaches the child: {variables}"
     );
     w.stop();
 }

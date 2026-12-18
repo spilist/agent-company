@@ -200,7 +200,7 @@ fn a_login_shell_supplies_what_the_service_lacks() {
     let bin = home.join("node/v24/bin");
     std::fs::create_dir_all(&bin).unwrap();
     assert_eq!(executable(&path, "codex"), None);
-    std::fs::write(bin.join("codex"), "#!/bin/sh\n").unwrap();
+    std::fs::write(bin.join("codex"), "").unwrap();
     assert_eq!(executable(&path, "codex"), None, "not executable");
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(bin.join("codex"), PermissionsExt::from_mode(0o755)).unwrap();
