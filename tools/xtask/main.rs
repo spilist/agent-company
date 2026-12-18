@@ -375,10 +375,10 @@ fn verify_local() -> Result {
     }
     phase("Rust format", format_rust)?;
     phase("Doctor", pins::doctor)?;
-    verify_docs()?;
     if slot {
         phase("Web dependencies", prepare::share)?;
     }
+    verify_docs()?;
     phase("Lean", formal::build)?;
     phase("Generated freshness", || formal::each("check-generated"))?;
     verify_suites(false)
