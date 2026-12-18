@@ -199,7 +199,7 @@ fn proposed_standing(db: &Connection, thread: &str) -> Result<Standing> {
         None => Standing::Settled,
     })
 }
-
+/// Previous adoption and message coverage have independent guards.
 pub fn current(
     db: &Connection,
     thread: &str,

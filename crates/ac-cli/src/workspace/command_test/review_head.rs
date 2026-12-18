@@ -302,7 +302,7 @@ fn reviews_before_the_report_bind_to_the_head_it_names() {
 }
 
 /// Each conversation reads the reported head of its own task even when the projection shares one
-/// task document per conversation target: task A reported first never supplies task B's head.
+/// task document per conversation target, so no constant or swapped task mapping keeps both ready.
 #[test]
 fn each_conversation_judges_reviews_against_its_own_tasks_head() {
     let w = Workspace::new();
@@ -327,23 +327,30 @@ fn each_conversation_judges_reviews_against_its_own_tasks_head() {
         w.apply(&format!("{name}-report"),"worker-a",json!({"operation":"report","task":task,"expected":expected,"sortie":sortie,"summary":"Reported.","commit":head,"evidence":[{"reference":"fixture","observation":"Inspected."}]}));
         task
     };
-    let (head_a, head_b) = ("5".repeat(40), "6".repeat(40));
-    report("a", &head_a);
-    let task_b = report("b", &head_b);
-    w.apply("b-proposal", "worker-a", proposal(&w, &task_b, 2));
-    for lens in ["intent", "state"] {
-        w.apply(
-            &format!("b-{lens}"),
-            "worker-a",
-            bound(&w, &task_b, "b-proposal", lens, &head_b),
-        );
+    let tasks = [("a", "5".repeat(40)), ("b", "6".repeat(40))]
+        .map(|(name, head)| (name, report(name, &head), head));
+    for (name, task, head) in &tasks {
+        let id = format!("{name}-proposal");
+        w.apply(&id, "worker-a", proposal(&w, task, 2));
+        for lens in ["intent", "state"] {
+            w.apply(
+                &format!("{name}-{lens}"),
+                "worker-a",
+                bound(&w, task, &id, &format!("{name}-{lens}"), head),
+            );
+        }
     }
-    let shown = w.show()["wiki"]["proposals"]
+    let ready: Vec<_> = w.show()["wiki"]["proposals"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|p| p["id"] == "b-proposal")
-        .unwrap()["review_ready"]
-        .clone();
-    assert_eq!(shown, true);
+        .map(|p| (p["id"].clone(), p["review_ready"].clone()))
+        .collect();
+    assert_eq!(
+        ready,
+        [
+            (json!("a-proposal"), json!(true)),
+            (json!("b-proposal"), json!(true))
+        ]
+    );
 }

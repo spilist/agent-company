@@ -123,7 +123,6 @@ fn render(content: &str, published: bool) -> Result<String> {
     Ok(sanitized_markdown(body, published))
 }
 
-// Proposals must follow the observed head. An adopted page must itself be that head.
 fn task_id(thread: &Thread) -> Option<&String> {
     match &thread.target {
         Target::Task { id } => Some(id),
@@ -131,6 +130,7 @@ fn task_id(thread: &Thread) -> Option<&String> {
     }
 }
 
+// Proposals must follow the observed head. An adopted page must itself be that head.
 fn current_and_covered(
     task: Option<&Task>,
     thread: &Thread,
