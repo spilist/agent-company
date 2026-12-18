@@ -162,7 +162,17 @@ pub(super) fn select_with(
             bindings.insert(spec.name, (binding, automatic));
         }
     }
-    let deliverable = |agent: &str| overlord::delivers(&caps, agent) != Some(false);
+    let deliverable = |agent: &str| match bindings.get(agent) {
+        Some((binding, _)) => {
+            let advertised = overlord::delivers(&caps, agent);
+            advertised != Some(false)
+                && (advertised.is_none()
+                    || worker(agent).is_some_and(|spec| {
+                        spec.delivery_supported(Some(binding.opencode_db()), None)
+                    }))
+        }
+        None => false,
+    };
     // A free route's models are checked after the cursor commits and outside its lock. A failed check
     // excludes it and chooses again from that cursor, which is the next CLI in ring order.
     let mut failed: Option<(String, String)> = None;

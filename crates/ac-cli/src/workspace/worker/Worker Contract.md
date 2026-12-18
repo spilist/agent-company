@@ -72,7 +72,7 @@ The skip list applies to every unnamed selection.
 Codex and Claude may still require [slot trust](../../../../../docs/Install.md).
 Run `AC_OVERLORD=http://127.0.0.1:7378 ac worker list` in the service environment before enabling pickup.
 Each row shows whether ac found the executable and a readable login profile (`recognized`), whether the local daemon advertises an enabled native adapter (`observer`, null if unavailable), its `delivery` path (`true`, `false` or null when the daemon does not report one; OpenCode is true only when its automatic database login uses the standalone prompt channel), and any automatic model override or error.
-Automatic rotation prefers CLIs whose advertised `delivery` capability is not false when such a candidate is actually eligible, and falls back to the remaining candidates when none is; a named or selected start whose delivery is false (including an OpenCode start mode that will not be standalone) prints that fact before claiming its slot (visible on stderr), while explicit named starts remain allowed.
+Automatic rotation prefers CLIs whose concrete automatic binding and advertised `delivery` capability can receive messages when such a candidate is actually eligible, and falls back to the remaining candidates when none is; a named or selected start whose delivery is false (including an OpenCode start mode that will not be standalone) prints that fact before claiming its slot (visible on stderr), while explicit named starts remain allowed.
 The command reads no quota, claims no slot and leaves the cursor untouched.
 It describes the caller's PATH and profile directories.
 Recognition alone does not prove a usable balance, an unexpired login or an observable active session.

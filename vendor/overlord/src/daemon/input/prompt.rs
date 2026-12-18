@@ -63,16 +63,7 @@ fn concise(text: &str) -> String {
     out
 }
 
-fn post(port: u16, password: &str, session: &str, request_id: &str, text: &str) -> Outcome {
-    let addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), port);
-    let started = Instant::now();
-    let mut stream = match TcpStream::connect_timeout(&addr, Duration::from_secs(2)) {
-        Ok(stream) => stream,
-        Err(_) => return Outcome::Refused("OpenCode prompt server is unavailable".into()),
-    };
-    let remaining = LIMIT.checked_sub(started.elapsed()).filter(|left| !left.is_zero());
-    let _ = stream.set_read_timeout(remaining);
-    let _ = stream.set_write_timeout(remaining);
+fn request(port: u16, password: &str, session: &str, request_id: &str, text: &str) -> String {
     let body = json!({
         "id": message_id(request_id),
         "text": text,
@@ -81,15 +72,30 @@ fn post(port: u16, password: &str, session: &str, request_id: &str, text: &str) 
     })
     .to_string();
     let auth = base64::engine::general_purpose::STANDARD.encode(format!("opencode:{password}"));
-    let head = format!(
-        "POST /api/session/{session}/prompt HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Basic {auth}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+    format!(
+        "POST /api/session/{session}/prompt HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Basic {auth}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
-    );
-    let wrote = stream
-        .write_all(head.as_bytes())
-        .and_then(|_| stream.write_all(body.as_bytes()))
-        .and_then(|_| stream.flush());
-    if wrote.is_err() {
+    )
+}
+
+fn post(port: u16, password: &str, session: &str, request_id: &str, text: &str) -> Outcome {
+    let addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), port);
+    let started = Instant::now();
+    let mut stream = match TcpStream::connect_timeout(&addr, Duration::from_secs(2)) {
+        Ok(stream) => stream,
+        Err(_) => return Outcome::Refused("OpenCode prompt server is unavailable".into()),
+    };
+    let Some(remaining) = LIMIT.checked_sub(started.elapsed()).filter(|left| !left.is_zero()) else {
+        return Outcome::Uncertain("OpenCode prompt budget was exhausted before sending".into());
+    };
+    let _ = stream.set_read_timeout(Some(remaining));
+    let _ = stream.set_write_timeout(Some(remaining));
+    let request = request(port, password, session, request_id, text);
+    if stream
+        .write_all(request.as_bytes())
+        .and_then(|_| stream.flush())
+        .is_err()
+    {
         return Outcome::Uncertain("OpenCode prompt request outcome is unknown".into());
     }
     read_response(&mut stream, started)
