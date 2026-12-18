@@ -303,7 +303,8 @@ pub(super) fn snapshot(
     let main_brief =
         super::brief::project(&tx, &journal, possible_answers, session, &delivery, &every)?;
     let counts = super::push::devices::counts_readonly(root);
-    let reviewers = super::worker::reviewer::snapshot_records(root, &comments);
+    let visible_threads: Vec<&str> = threads.iter().map(|t| t.thread.id.as_str()).collect();
+    let reviewers = super::worker::reviewer::snapshot_records(root, &comments, &visible_threads);
     Ok(View {
         history,
         schema: "ac.workspace.v3",

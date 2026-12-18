@@ -210,8 +210,20 @@ fn existing_id(
         .into())
 }
 
-pub(crate) fn snapshot_records(root: &Path, comments: &[Comment]) -> Vec<RunRecord> {
-    record::merge_records(ledger::list(root), comments, 50)
+pub(crate) fn snapshot_records(
+    root: &Path,
+    comments: &[Comment],
+    visible_threads: &[&str],
+) -> Vec<RunRecord> {
+    let ledger = ledger::list(root)
+        .into_iter()
+        .filter(|record| {
+            visible_threads
+                .iter()
+                .any(|thread| *thread == record.thread)
+        })
+        .collect();
+    record::merge_records(ledger, comments, 50)
 }
 
 pub(crate) fn usage_records(root: &Path, since: u64, now: u64) -> Vec<Value> {

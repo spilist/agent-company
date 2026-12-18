@@ -1,6 +1,6 @@
 use super::check::now_ms;
 use super::prepare::add_argv;
-use super::record::{Tokens, marker, parse_marker, render_success};
+use super::record::{Tokens, marker, merge_entries, parse_marker, render_success};
 use super::*;
 use ac_agents::account::Binding;
 use std::path::Path;
@@ -286,6 +286,34 @@ fn ledger_keeps_state_and_reconciles_stale_started_rows() {
     assert_eq!(listed.len(), 1);
     assert!(listed[0].verified);
     assert!(!ledger::tag(root).is_empty());
+}
+
+#[test]
+fn a_succeeded_ledger_row_without_its_main_comment_is_not_verified_success() {
+    let mut record = sample();
+    record.status = "succeeded".into();
+    record.comment = Some("reviewer-test".into());
+    record.result_parts = Some(1);
+    record.result_sha256 = Some("d".repeat(64));
+    record.result_bytes = Some(2);
+    let missing = merge_entries(vec![record.clone()], &[], 50);
+    assert_eq!(missing[0].status, "failed");
+    assert!(!missing[0].verified);
+    assert!(missing[0].reason.as_deref().unwrap().contains("기본 검토"));
+    // A scoped snapshot excludes ledger rows from threads outside its visible comments.
+    let dir = tempfile::tempdir().unwrap();
+    let mut other = record.clone();
+    other.id = "reviewer-other".into();
+    other.thread = "ws-other".into();
+    other.comment = Some("reviewer-other".into());
+    ledger::insert_started(dir.path(), &other, now_ms() + 100_000).unwrap();
+    ledger::save(dir.path(), &other, Some("ok"), 1, 1, now_ms() + 100_000).unwrap();
+    let visible = snapshot_records(dir.path(), &[], &["ws-task"]);
+    assert!(visible.is_empty());
+    let all = snapshot_records(dir.path(), &[], &["ws-task", "ws-other"]);
+    assert_eq!(all.len(), 1);
+    assert_eq!(all[0].status, "failed");
+    assert!(!all[0].verified);
 }
 
 #[test]

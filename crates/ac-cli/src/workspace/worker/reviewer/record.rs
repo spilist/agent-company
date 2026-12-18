@@ -229,19 +229,37 @@ pub(crate) fn merge_records(
     comments: &[super::super::super::types::Comment],
     limit: usize,
 ) -> Vec<RunRecord> {
-    use std::collections::HashMap;
+    let entries: Vec<(&str, &str, &str, &str)> = comments
+        .iter()
+        .map(|c| {
+            (
+                c.id.as_str(),
+                c.thread.as_str(),
+                c.actor.as_str(),
+                c.body.as_str(),
+            )
+        })
+        .collect();
+    merge_entries(ledger, &entries, limit)
+}
+
+pub(crate) fn merge_entries(
+    ledger: Vec<RunRecord>,
+    entries: &[(&str, &str, &str, &str)],
+    limit: usize,
+) -> Vec<RunRecord> {
+    use std::collections::{HashMap, HashSet};
     let mut by_id: HashMap<String, RunRecord> = HashMap::new();
     for mut record in ledger {
         record.verified = true;
         by_id.insert(record.id.clone(), record);
     }
-    let present: std::collections::HashSet<String> =
-        comments.iter().map(|c| c.id.clone()).collect();
-    for comment in comments {
-        if let Some(mut parsed) = parse_marker(&comment.body) {
-            parsed.comment = Some(comment.id.clone());
-            parsed.thread = comment.thread.clone();
-            parsed.posted_by = Some(comment.actor.clone());
+    let present: HashSet<String> = entries.iter().map(|(id, ..)| (*id).to_owned()).collect();
+    for (id, thread, actor, body) in entries {
+        if let Some(mut parsed) = parse_marker(body) {
+            parsed.comment = Some((*id).to_owned());
+            parsed.thread = (*thread).to_owned();
+            parsed.posted_by = Some((*actor).to_owned());
             parsed.verified = false;
             if let Some(saved) = by_id.get(&parsed.id) {
                 let mut merged = saved.clone();
@@ -257,22 +275,32 @@ pub(crate) fn merge_records(
     }
     let mut records: Vec<RunRecord> = by_id.into_values().collect();
     for rec in &mut records {
-        if rec.verified
-            && rec.status == "succeeded"
-            && let (Some(parts), Some(main)) = (rec.result_parts, rec.comment.as_ref())
-            && parts > 1
-            && present.contains(main)
-            && (2..=parts).any(|i| !present.contains(&format!("{main}-p{i}")))
-        {
-            rec.status = "failed".into();
-            rec.reason = Some("결과 조각 누락".into());
-            rec.verified = false;
+        if rec.verified && rec.status == "succeeded" {
+            let main_missing = rec
+                .comment
+                .as_ref()
+                .is_none_or(|main| !present.contains(main));
+            let parts_missing = rec.result_parts.is_some_and(|parts| {
+                rec.comment.as_ref().is_some_and(|main| {
+                    (2..=parts).any(|i| !present.contains(&format!("{main}-p{i}")))
+                })
+            });
+            if main_missing || parts_missing {
+                rec.status = "failed".into();
+                rec.reason = Some(if main_missing {
+                    "기본 검토 댓글 누락".into()
+                } else {
+                    "결과 조각 누락".into()
+                });
+                rec.verified = false;
+            }
         }
     }
     records.sort_by(|a, b| b.at.cmp(&a.at).then_with(|| b.id.cmp(&a.id)));
     records.truncate(limit);
     records
 }
+
 pub(crate) fn record_json(record: &RunRecord, result: Option<&str>, context: String) -> Value {
     let mut out = serde_json::to_value(record).unwrap_or(Value::Null);
     out["context"] = Value::String(context);
