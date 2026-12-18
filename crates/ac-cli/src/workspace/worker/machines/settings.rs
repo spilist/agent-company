@@ -33,12 +33,19 @@ pub(crate) fn settings(
                         "skipped":skips.iter().any(|s| s == spec.name)})
                 })
                 .collect();
-            // The latest request this machine's worker loop made to the controller and how it
-            // ended; absent when it never asked, which a local machine never does.
-            let request = super::super::seat::read_state(root, &format!("peer_request_{host}"))
-                .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok());
+            // The latest request this machine's worker loop made to the controller, and the
+            // latest read the controller refused one of its workers, each with its age; absent
+            // when there was none, which a local machine never has.
+            let kept = |kind: &str| {
+                let text = super::super::seat::read_state(root, &format!("peer_{kind}_{host}"))?;
+                let mut value: serde_json::Value = serde_json::from_str(&text).ok()?;
+                let age = time.saturating_sub(value["at"].as_u64()?) / 1000;
+                value["age_seconds"] = age.into();
+                Some(value)
+            };
+            let (request, refusal) = (kept("request"), kept("refusal"));
             let value = serde_json::json!({"checked_at":survey.as_ref().map(|s| s.checked_at),
-                "fresh":fresh,"skip":seat.entries(),"clis":clis,"peer_request":request});
+                "fresh":fresh,"skip":seat.entries(),"clis":clis,"peer_request":request,"peer_refusal":refusal});
             (host, value)
         })
         .collect()

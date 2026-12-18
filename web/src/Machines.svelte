@@ -43,15 +43,17 @@
 
   // One live reading of the selected machine: whether its Overlord answers and which agent
   // sessions there are not registered with ac, each with what it lacks. Only the commander reads it.
-  type Pane = { pane: string; agent: string; state: string; sessions?: string[]; receiver?: string; problem?: string; missing?: string[] };
-  type Reach = { host: string; at: number; reached?: boolean; error?: string | null; strangers?: Pane[]; request?: { ok: boolean; problem: string | null; at: number } | null; problem?: string };
+  type Pane = { pane: string; agent: string; state: string; sessions?: string[]; input?: boolean; receiver?: string; problem?: string; missing?: string[] };
+  type Reach = { host: string; at: number; reached?: boolean; error?: string | null; strangers?: Pane[]; request?: Kept | null; refusal?: Kept | null; problem?: string };
+  type Kept = { ok: boolean; problem: string | null; at: number; age_seconds: number };
   let reading = $state<Reach>();
   const reachHost = $derived(reach && data.actor === 'commander' && selection && !selection.cli ? selection.host : '');
+  const reachKey = $derived(`${host?.checked_at}|${data.seat?.version}`);
   $effect(() => {
     const name = reachHost;
-    // Read again when the machine's survey or the seat switch changes under an open panel.
-    void [host?.checked_at, data.seat?.version];
-    reading = undefined;
+    // Read again when the machine's survey or the seat switch changes under an open panel; the
+    // last reading stays until the next one arrives.
+    void reachKey;
     if (!name) return;
     const stop = new AbortController();
     fetch(`${reach}?host=${encodeURIComponent(name)}`, { headers: { Authorization: `Bearer ${token}` }, signal: stop.signal })
@@ -59,11 +61,12 @@
         const body = await response.json().catch(() => null);
         const row = body?.hosts?.[0];
         reading = !response.ok || !row ? { host: name, at: Date.now(), problem: body?.problem ?? body?.error ?? 'The reading failed.' }
-          : { host: name, at: Date.now(), reached: row.reached, error: row.error, request: row.settings?.peer_request, strangers: (row.panes ?? []).filter((p: Pane) => p.missing || p.problem) };
+          : { host: name, at: Date.now(), reached: row.reached, error: row.error, request: row.settings?.peer_request, refusal: row.settings?.peer_refusal, strangers: (row.panes ?? []).filter((p: Pane) => p.missing || (p.sessions?.length && !p.input)) };
       })
       .catch(() => { if (!stop.signal.aborted) reading = { host: name, at: Date.now(), problem: 'The reading failed.' }; });
     return () => stop.abort();
   });
+  $effect(() => { if (reading && reading.host !== reachHost) reading = undefined; });
 
   // A survey can move the focused machine between the list and the table.
   let panel: HTMLDivElement;
@@ -200,10 +203,12 @@
             {:else}
               <p>ac sends these sessions nothing:</p>
               {#each reading.strangers as p (p.pane)}
-                <details><summary>{p.agent} · {p.pane} · {p.state} · {p.sessions?.length ? 'registered as ' + p.sessions.join(', ') + ', ' + p.receiver : 'not registered'}</summary>{#each p.missing ?? [p.problem] as line}<p>{line}</p>{/each}</details>
+                <details><summary>{p.agent} · {p.pane} · {p.state} · {p.sessions?.length ? 'registered as ' + p.sessions.join(', ') + ', ' + p.receiver : 'not registered'}</summary>{#each p.missing ?? [p.problem ?? p.receiver] as line}<p>{line}</p>{/each}</details>
               {/each}
             {/if}
-            {#if reading.request && !reading.request.ok}<p class="stale">Its worker loop's last request at {stamp(reading.request.at)} failed: {reading.request.problem}</p>{/if}
+            {#if reading.request && !reading.request.ok}<p class="stale">Its worker loop's last request at {stamp(reading.request.at)} failed: {reading.request.problem}</p>
+            {:else if reading.request && reading.request.age_seconds > 120}<p class="stale">Its worker loop last asked at {stamp(reading.request.at)} and has not asked since.</p>{/if}
+            {#if reading.refusal && reading.refusal.age_seconds <= 120}<p class="stale">The controller refused one of its workers at {stamp(reading.refusal.at)}: {reading.refusal.problem}</p>{/if}
             <div class="meta">Read {stamp(reading.at)}</div>
           </div>
         {/if}

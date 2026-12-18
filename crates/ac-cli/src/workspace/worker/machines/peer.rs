@@ -190,7 +190,7 @@ pub(in crate::workspace) async fn serve_facts(
         if facts["retiring"] == true && retirement != Some(true) {
             let problem = "Update the peer before cleaning up this cancelled worker";
             if let Some(host) = super::host::starter(&app.root, &actor) {
-                super::host::note(&app.root, &host, Some(problem));
+                super::host::note(&app.root, &host, "refusal", Some(problem));
             }
             return Err(problem.into());
         }

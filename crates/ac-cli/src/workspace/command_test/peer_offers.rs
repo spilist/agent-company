@@ -175,3 +175,15 @@ fn the_controller_keeps_how_each_hosts_latest_request_ended() {
     assert_eq!(kept()["ok"], false);
     assert!(kept()["problem"].is_string() && kept()["at"].is_u64(), "{}", kept());
 }
+
+/// A CLI skipped on one host makes that host unfit for the task while another host reserves it.
+#[test]
+fn a_skip_naming_one_host_leaves_the_task_to_the_other() {
+    let w = controller(&["peer-b", "peer-c"], &[]);
+    switch(&w, "on", true, &["codex@peer-b"], 0);
+    let list = answer(&w, "peer-c", discover("peer-c"));
+    let claim = |host| nominate(discover(host), &list["offers"][0]);
+    let skipped = answer(&w, "peer-b", claim("peer-b"));
+    assert_eq!((&skipped["act"], &skipped["fit"]), (&json!("idle"), &json!(false)), "{skipped}");
+    assert_eq!(answer(&w, "peer-c", claim("peer-c"))["act"], "reserved");
+}

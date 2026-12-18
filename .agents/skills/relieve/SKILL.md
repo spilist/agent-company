@@ -110,9 +110,10 @@ Preserve an existing positive hold and verify the result.
   It shows which panes are registered sessions and which are not ac's, which you treat as a person's; see [every machine in one reading](<../../../crates/ac-cli/src/workspace/worker/Worker Contract.md#every-machine-in-one-reading>).
   Do not guess SSH or call Overlord's `keys` or `terminal-create` by hand.
   To turn a CLI off on one machine, ask the commander for a `CLI@HOST` skip entry in the seat switch instead of editing that machine's files.
-  A machine's `settings.peer_request` there is its worker loop's last request to this controller; a problem or an old time means that loop is refused or stopped.
-- List the operator files this installation keeps outside the repository for its peers: the user units and timers whose command runs `ac worker pull --host` or `ac worker peer`, the scripts they call, the SSH configuration those name and any pinned peer executable.
-  Read each and check that none names the outgoing main's credential file and that the pinned peer build is the one this controller requires; record their paths in the handover, since no document in the repository can name them.
+  A machine's `settings.peer_request` there is its worker loop's last request to this controller, and `settings.peer_refusal` the last read refused one of its workers; a problem or an old request means that loop is refused or stopped.
+- List the operator files this installation keeps outside the repository for its peers: whatever runs `ac worker pull --host` or `ac worker peer` (user units and timers, cron entries, a loop in a pane; a process listing for `ac worker` finds a running one), the scripts they call, the SSH configuration those name and any pinned peer executable.
+  Read each and check that none names the outgoing main's credential file; record their paths in the handover, since no document in the repository can name them.
+  Nothing reports which build a peer runs: a `peer_refusal` or `peer_request` problem that names an update is the signal that its pinned executable is too old.
 - Before restarting Codex, inspect unacknowledged history, outstanding corrections and uncertain attempts with the bound main credential.
   Becoming ready can release pending input immediately.
   If the history is unresolved or a turn is active, keep reading manually and leave the pane running.

@@ -93,6 +93,13 @@ fn one_reading_tells_an_unread_machine_from_an_empty_one_and_a_registered_pane_f
     assert!(row(&reading, "build", "%3")["missing"].to_string().contains("No current seat reading"));
     let only = success(reach(&w, "commander", Some("build")));
     assert_eq!(only["hosts"].as_array().unwrap().len(), 1);
+    assert!(row(&reading, "build", "%1")["problem"].as_str().unwrap().contains("ambiguous"));
+    // A busy registered pane is still where its messages go; delivery waits for it.
+    remote.set(vec![pane("%1", "codex", OWN, "working", json!({}))]);
+    stand.set(persons.clone());
+    let busy = success(reach(&w, "commander", Some("build")));
+    let held = row(&busy, "build", "%1");
+    assert_eq!((&held["input"], &held["receiver"]), (&json!(true), &json!("busy")));
 
     // An unread roster is said so and fails; it is never one machine without peers.
     stand.set_peers(vec![json!("broken")]);

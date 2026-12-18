@@ -46,12 +46,17 @@ const APPROXIMATE: &str = "Overlord identifies this session only approximately, 
 /// it, each line from this reading; what cannot be seen from here is said so.
 fn missing(pane: &overlord::Pane, host: &str, seat: Option<&Value>) -> Vec<String> {
     let mut lines = vec![];
-    match pane.session_id.as_deref() {
-        None => lines.push("Overlord reports no session ID for this pane, so it cannot be registered yet; some CLIs get one only after their first turn".to_owned()),
-        Some(id) => lines.push(format!("No workspace session is registered with provider session {id}; register it as docs/Install.md (Start the session and register it) shows, with engine {} and a label naming {host}", pane.agent)),
-    }
     if pane.state_approx {
         lines.push(APPROXIMATE.to_owned());
+    }
+    let then = if pane.state_approx {
+        "registering it would not yet let ac type to it"
+    } else {
+        "register it as docs/Install.md (Start the session and register it) shows"
+    };
+    match pane.session_id.as_deref() {
+        None => lines.push("Overlord reports no session ID for this pane, so it cannot be registered yet; some CLIs get one only after their first turn".to_owned()),
+        Some(id) => lines.push(format!("No workspace session is registered with provider session {id}; {then}, with engine {} and a label naming {host}", pane.agent)),
     }
     lines.push("Not observed from here: a credential for the session on that machine and that machine's route to this workspace, which the session needs to answer".to_owned());
     let word = |value: &Value, yes: &str, no: &str| match value.as_bool() {
@@ -159,6 +164,8 @@ pub(in crate::workspace) fn reach(
                             row["receiver"] = json!(word(known));
                             if known == Receiver::Approximate {
                                 row["problem"] = json!(APPROXIMATE);
+                            } else if row["input"] == false {
+                                row["problem"] = json!(format!("ac cannot tell which pane to type into: the delivery rule reads {}", word(known)));
                             }
                             row["input"] = json!(
                                 generated::receiver_certain(known)

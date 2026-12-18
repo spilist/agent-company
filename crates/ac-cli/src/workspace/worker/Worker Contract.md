@@ -434,13 +434,15 @@ Use it before reporting that a machine cannot be reached, and quote its line for
 - Each pane carries its Overlord pane, agent and state, the registered sessions it runs and `input`.
   `input` says this is the pane ac's messages for that session go to: the one certain pane of a registered session on the one machine holding it, by the [delivery rule](<../delivery/Delivery Contract.md>) itself.
   `receiver` is that rule's word for the pane now, such as `ready`, `busy`, `ambiguous` or `approximate`; delivery types only into `ready`, and the reading does not count a delivery in flight.
-  A registered session whose pane is `approximate` carries `problem`: ac refuses to type into it, and connecting it without reopening is not available yet.
+  A registered session that has no pane ac may type into carries `problem`: for `approximate`, that ac refuses to type into it and connecting it without reopening is not available yet, otherwise the rule's word.
   Working directories, requests and screen text are left out; the provider session of an unregistered agent pane is given, since registering it needs that.
 - An agent pane that no session is registered for carries `missing`, read from the same observation: that no workspace session has its provider session, or that Overlord has no session ID for it yet; that an approximate identity would refuse input even after registration; that machine's seat reading for the CLI, or that none is current.
   A credential on that machine and its route to the workspace cannot be seen from here, and the line says so.
   The commander sees the same list under a machine's heading in Machines.
-- `settings.peer_request` is how that machine's worker loop last asked the controller, with its time: `ok`, or the `problem` the controller answered, such as a key that is not the current main's or a peer too old to clean up a cancelled worker.
-  It is absent for a machine that never asked, and an old time means the loop stopped.
+- `settings.peer_request` is how that machine's worker loop last asked the controller, with its time and `age_seconds`: `ok`, or the `problem` the controller answered, such as a key that is not the current main's.
+  It is absent for a machine that never asked, and an age of more than a few ticks means the loop stopped.
+  `settings.peer_refusal` is the last read the controller refused one of that machine's workers, such as a peer too old to clean up a cancelled worker; it keeps its own time because the same tick goes on to ask for work successfully.
+  Neither says which build the peer runs; an update named in a problem is the only signal.
 - `settings` is that machine's CLI settings with their check time: `configured` is what the machine's own survey read from its worker configuration, absent once the survey is stale or missing instead of a remembered value, and `skipped` is the central switch for that machine.
 
 ac types only into a pane it opened in that same call ([window.rs](window.rs)), a pane whose provider session equals a registered session's ([delivery](<../delivery/Delivery Contract.md>)), the exit keys of a worker it started ([pass.rs](pass.rs), [peer.rs](machines/peer.rs)) and the confirmed [shortcut](shortcut.rs) of a working local agent.
@@ -599,8 +601,8 @@ A tick holds a lock in STORE, so overlapping runs wait instead of opening a seco
 A lost TARGET pane, for example after tmux restarts, makes every start fail until TARGET names a live pane again.
 
 An installation may instead run the tick from the controller, which opens the SSH connection to the peer, starts `ac worker peer` there and relays each request to `ac worker pull --host HOST` locally.
-Its unit, relay script, SSH configuration and any pinned peer executable are operator files outside this repository, so the next main cannot find them here: the relay takes the main key from the workspace settings (`AC_LANDING_KEY`) instead of naming a credential file, and [relief](<../../../../../docs/design/Relief.md>) lists these files at handover.
-A relay that passes a former main's key, or a peer executable older than the controller requires, shows as that machine's `peer_request` problem in the [reading](#every-machine-in-one-reading).
+Its unit, relay script, SSH configuration and any pinned peer executable are operator files outside this repository, so the next main cannot find them here: the relay takes the main key from the workspace settings (`AC_LANDING_KEY`) instead of naming a credential file, and the relieve skill (`.agents/skills/relieve/SKILL.md`) has the incoming main list these files at handover.
+A relay that passes a former main's key shows as that machine's `peer_request` problem in the [reading](#every-machine-in-one-reading), and a peer executable too old for this controller as its `peer_refusal`.
 
 After enrollment the commander's seat switch, skip list and the landing backlog are the only controls.
 The switch for one peer is a skip entry `CLI@HOST`, which reaches that peer as the plain CLI name in its next reservation reply, so no file on the peer is edited; see [every machine in one reading](#every-machine-in-one-reading).

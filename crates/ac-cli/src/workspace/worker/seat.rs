@@ -108,7 +108,10 @@ pub(super) fn read_db(store: &Path) -> Option<Connection> {
     if !path.exists() {
         return None;
     }
-    Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).ok()
+    let db = Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
+    // Peer requests write this file every tick; a read waits out a commit instead of reading nothing.
+    db.busy_timeout(Duration::from_secs(1)).ok()?;
+    Some(db)
 }
 
 pub(super) fn read_state(store: &Path, key: &str) -> Option<String> {

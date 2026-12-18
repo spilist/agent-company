@@ -353,19 +353,20 @@ impl Controller<'_> {
     }
 }
 
-/// Keeps the outcome of HOST's latest request, or of a refused read by a worker it started, where
-/// the reach reading shows it: a peer whose tick stopped or is refused is seen on the controller.
-pub(super) fn note(root: &Path, host: &str, problem: Option<&str>) {
+/// Keeps, where the reach reading shows it, how HOST's latest request ended (`request`) or the
+/// latest read the controller refused a worker HOST started (`refusal`). Each has its own row,
+/// since a tick that is refused for one worker goes on to ask successfully for work.
+pub(super) fn note(root: &Path, host: &str, kind: &str, problem: Option<&str>) {
     let value = json!({"at":super::now(),"ok":problem.is_none(),"problem":problem}).to_string();
     let _ = seat::reserved_db(root).and_then(|db| {
-        db.execute("INSERT INTO seat_state(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value", params![format!("peer_request_{host}"), value])?;
+        db.execute("INSERT INTO seat_state(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value", params![format!("peer_{kind}_{host}"), value])?;
         Ok(())
     });
 }
 
 /// The host that started worker NAME, when the ledger holds it.
 pub(super) fn starter(root: &Path, name: &str) -> Option<String> {
-    let db = read_ledger(root, false).ok()??;
+    let db = read_ledger(root, true).ok()??;
     named_row(&db, name).ok()?.map(|row| row.host)
 }
 
@@ -377,11 +378,11 @@ pub(in crate::workspace::worker) fn serve(
     host: &str,
 ) -> Result<Value> {
     let reply = answer(root, endpoint, key, host);
-    note(
-        root,
-        host,
-        reply.as_ref().err().map(|e| e.to_string()).as_deref(),
-    );
+    // Only a machine the controller's reading lists is kept, so a stray HOST leaves no row.
+    if super::readings(root).1.contains_key(host) {
+        let problem = reply.as_ref().err().map(|e| e.to_string());
+        note(root, host, "request", problem.as_deref());
+    }
     reply
 }
 
