@@ -316,8 +316,8 @@ fn a_task_read_rebuilds_only_its_own_opening_words_from_a_shared_conversation() 
             .map(|source| source["task"].as_str().unwrap().to_owned())
             .collect()
     };
-    assert_eq!(tasks(&a), [first.clone()]);
-    assert_eq!(tasks(&b), [second.clone()]);
+    assert_eq!(tasks(&a), std::slice::from_ref(&first));
+    assert_eq!(tasks(&b), std::slice::from_ref(&second));
     assert_eq!(a["work_sources"][0]["state"], "verified");
     // The live conversation stays whole; only the rebuilt historical sources narrow.
     assert!(
