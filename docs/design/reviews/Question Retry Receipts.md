@@ -15,12 +15,10 @@ Printing the question ID as the key on both calls also passed a comparison of th
 
 ## What catches each fault
 
-The [retry test](../../../crates/ac-cli/src/workspace/ask_keys_test.rs) parses the existing CLI responses and compares each replay to the receipt from the first use of that key.
-This catches a changed key even when the question stays the same.
-The first alias receipt must also name the supplied key, since two consistently mislabeled receipts compare equal.
-Checking for `authority` on the replayed alias catches a field missing from both responses, which equality alone would miss.
-The same procedure checks the original key after an answer and a separate key after a revision, without another server or command.
-The [reply and resolve tests](../../../crates/ac-cli/src/workspace/reply_command.rs) already compare their own original and repeated receipts.
+The [command test](../../../crates/ac-cli/src/workspace/reply_command.rs) compares the first receipt and the alias on each retry.
+It checks the original alias key, the question it names and the exact commission and generation.
+Two receipts with the same missing authority, a null value or the wrong question would otherwise compare equal.
+The same scenario checks the first key before and after an answer and a separate key after a revision.
 
 The [adapter tests](../../../crates/ac-cli/src/workspace/store/replay/tests.rs) separately exercise changes to and from empty lists.
 The CLI case that adds an option after an answer checks the refusal and the surviving question, while the reverse change is covered by the adapter.
@@ -35,3 +33,15 @@ In the isolated fixture, returning a receipt early when only the command's basis
 Returning early for an identical command escaped the first-key check.
 Both faults bypassed the [adapter](../../../crates/ac-cli/src/workspace/store/replay.rs) and its generated rule.
 The test now checks the conflict message and surviving question for each key before an answer or revision can change the comparison.
+
+## Fresh keys and corrections
+
+[Question replacement](../../../crates/ac-cli/src/journal/spec/Board/Questions.lean) takes a content comparison and the latest question's state as inputs.
+It proves exactly when a question is reused, when an implicit ask opens a fresh question, and how an explicit correction depends on its target.
+The [server](../../../crates/ac-cli/src/workspace/conversation.rs) supplies the comparison and persists the links.
+The command test asks twice without specifying a key, checks two distinct receipts for one live decision and then asks again after an answer.
+The fresh question must have no replacement link.
+Another case swaps only the option order, first under the original key and then under a new one, before explicitly replacing the second question with identical content.
+
+In the isolated suite on `82627e2a`, reversing the options, ignoring their order, generating a constant key, replacing an answered question, or storing a null authority or the wrong alias target each passed.
+The revised cases caught each change and still caught implicit reuse after an answer, forced replacement of a live duplicate and ignoring explicit correction.
