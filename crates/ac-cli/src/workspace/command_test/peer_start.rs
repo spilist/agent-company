@@ -352,6 +352,7 @@ impl Peer {
 #[test]
 fn a_peer_starts_codex_and_then_opencode_through_report_and_release() {
     let mut w = controller(&["fixture"], &["second", "third"]);
+    w.apply("queued", MAIN, json!({"operation":"comment","thread":THIRD,"body":"Queued for the next seat."}));
     let peer = Peer::new(&w);
     peer.stand.set(vec![peer.shell()]);
     assert_eq!(peer.step(&w)["act"], "idle", "the switch is off");
