@@ -218,7 +218,11 @@ fn a_profile_only_codex_is_found_bound_to_its_provider_and_entered_with_its_key(
     .unwrap();
     assert_eq!(reading(&root)["route"]["listed"], true);
     w.start();
-    let shown = until("the listed survey", || board(&w));
+    // The restarted server first shows the survey it kept, taken while the profile was unlisted;
+    // wait for the one it takes now, then judge that reading.
+    let shown = until("the listed survey", || {
+        board(&w).filter(|a| a["route"]["listed"] == true)
+    });
     assert_eq!(shown["availability"], "Fit", "{shown}");
     assert_eq!(
         shown["route"],
