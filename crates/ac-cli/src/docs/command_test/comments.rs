@@ -202,6 +202,25 @@ fn a_new_web_or_specification_comment_is_refused_and_a_tool_directive_is_not() {
         ("export function f() {}\n/\"/.test(\"x\"); // two", "// two"),
         ("export class C {}\n/\"/.test(\"x\"); // two", "// two"),
         ("async function f() {}\n/\"/.test(\"x\"); // two", "// two"),
+        ("const z = foo.default / 2; // two", "// two"),
+        ("const z = foo?.return / 2; // two", "// two"),
+        ("const z = foo.delete / 2; // two", "// two"),
+        ("const z = obj.if(x) / 2; // two", "// two"),
+        ("const 값 = 1; const y = 값 / 2; // two", "// two"),
+        (
+            "export default function f() {}\n/\"/.test(\"x\"); // two",
+            "// two",
+        ),
+        (
+            "export default class C {}\n/\"/.test(\"x\"); // two",
+            "// two",
+        ),
+        (
+            "export default async function f() {}\n/\"/.test(\"x\"); // two",
+            "// two",
+        ),
+        ("const a = 1;\n<!-- two", "<!-- two"),
+        ("const a = 1;\n--> two", "--> two"),
     ] {
         tree.write("web/src/x.ts", &format!("{SCRIPT}{added}\n"));
         tree.refused(&format!("the first being `{first}`"));
@@ -224,7 +243,9 @@ fn a_new_web_or_specification_comment_is_refused_and_a_tool_directive_is_not() {
     tree.write("web/src/x.ts", SCRIPT);
     tree.write(
         "web/src/P.svelte",
-        &format!("{PAGE}<!-- svelte-ignore a11y_autofocus -->\n<a href=\"https://x\">x</a>\n"),
+        &format!(
+            "{PAGE}<!-- svelte-ignore a11y_autofocus a11y_no_static_element_interactions -->\n<a href=\"https://x\">x</a>\n"
+        ),
     );
     tree.accepted("a svelte directive and a link");
     for added in [
@@ -269,6 +290,9 @@ fn a_new_web_or_specification_comment_is_refused_and_a_tool_directive_is_not() {
         ("quote.sql", "SELECT 'a\\' -- why\n;", "sql"),
         ("new.sh", "# why\necho hi\n", "shell"),
         ("quote.sh", "echo 'a\\' # why\necho ok\n", "shell"),
+        ("ansi.sh", "printf \"%s\\n\" $'it\\'s' # why\n", "shell"),
+        ("subst.sh", "x=\"$(echo hi\n# why\n)\"\n", "shell"),
+        (".githooks/pre-commit", "# why\n", "shell"),
         ("arith.sh", "n=$((1 << 2))\n# why\necho done\n", "shell"),
         ("arith2.sh", "((1 << 2))\n# why\necho done\n", "shell"),
         ("S2.cfg", "INIT Init\n\\* violates why\n", "tla"),
@@ -294,15 +318,20 @@ fn a_new_web_or_specification_comment_is_refused_and_a_tool_directive_is_not() {
     );
     tree.write(
         "web/src/literal.html",
-        "<div data-x=\"{ foo /* literal */ }\">x</div>\n",
+        "<div data-x=\"{ foo /* literal */ }\">x</div>\n<script>\n// @vite-ignore\nconst x = import(\"x\");\n</script>\n",
     );
     tree.write("web/src/unread.tsx", "// not read\n");
+    tree.write(
+        "dollar.sql",
+        "CREATE FUNCTION f() RETURNS int LANGUAGE sql AS $$\n-- why\nSELECT 1;\n$$;\n",
+    );
     tree.accepted(
         "a shell interpreter line, heredoc data, HTML braces, SQL literals and unread JSX",
     );
     fs::remove_file(dir.path().join("ok.sh")).unwrap();
     fs::remove_file(dir.path().join("ok.sql")).unwrap();
     fs::remove_file(dir.path().join("heredoc.sh")).unwrap();
+    fs::remove_file(dir.path().join("dollar.sql")).unwrap();
     fs::remove_file(dir.path().join("web/src/literal.html")).unwrap();
     fs::remove_file(dir.path().join("web/src/unread.tsx")).unwrap();
     tree.write("S.lean", "def s := \"-- no /- no -/\"\n");
@@ -317,4 +346,11 @@ fn a_new_web_or_specification_comment_is_refused_and_a_tool_directive_is_not() {
         !passed,
         "a subdirectory without readable git prefix is refused: {stdout}"
     );
+    let excluded = tempfile::tempdir().unwrap();
+    let only_excluded = Tree(excluded.path());
+    only_excluded.write("docs/design/placeholder.txt", "x\n");
+    only_excluded.write("web/src/repository.generated.ts", "// generated\n");
+    only_excluded.write("vendor/overlord/web/src/A.svelte", "<!-- vendor -->\n");
+    let (passed, stdout) = only_excluded.run();
+    assert!(passed, "generated and vendor files without git: {stdout}");
 }

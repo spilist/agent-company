@@ -14,7 +14,7 @@ impl Scan<'_> {
             && self.boundary(self.at, name)
     }
 
-    fn find_tag(&self, name: &str) -> usize {
+    pub(super) fn find_tag(&self, name: &str) -> usize {
         let bytes = name.as_bytes();
         let mut from = self.at;
         while from + bytes.len() <= self.bytes.len() {
@@ -79,9 +79,18 @@ impl Scan<'_> {
         let mut expression_start = stop == Stop::Brace;
         let mut statement_start = stop != Stop::Brace;
         let mut label_candidate = false;
+        let mut member_access = false;
+        let mut line_start = stop != Stop::Brace;
+        let mut export_pending = false;
+        let mut default_export = false;
         while self.at < self.bytes.len() {
             if stop == Stop::Tag && self.tag("</script") {
                 return;
+            }
+            if self.starts("<!--") || (line_start && self.starts("-->")) {
+                self.line_comment(false, true);
+                line_start = false;
+                continue;
             }
             if self.starts("//") {
                 self.line_comment(false, true);
@@ -101,6 +110,9 @@ impl Scan<'_> {
                 expression_start = false;
                 statement_start = false;
                 label_candidate = false;
+                member_access = false;
+                export_pending = false;
+                default_export = false;
                 continue;
             }
             if self.starts("=>") {
@@ -111,6 +123,9 @@ impl Scan<'_> {
                 expression_start = false;
                 statement_start = false;
                 label_candidate = false;
+                member_access = false;
+                export_pending = false;
+                default_export = false;
                 continue;
             }
             if self.starts("...") {
@@ -120,11 +135,30 @@ impl Scan<'_> {
                 expression_start = true;
                 statement_start = false;
                 label_candidate = false;
+                member_access = false;
+                export_pending = false;
+                default_export = false;
                 continue;
             }
             let byte = self.bytes[self.at];
+            let member = member_access;
+            let ident_start =
+                byte.is_ascii_alphabetic() || matches!(byte, b'_' | b'$') || byte >= 0x80;
+            if !byte.is_ascii_whitespace() {
+                line_start = false;
+                member_access = false;
+                if !ident_start {
+                    export_pending = false;
+                    default_export = false;
+                }
+            }
             match byte {
-                byte if byte.is_ascii_whitespace() => self.at += 1,
+                byte if byte.is_ascii_whitespace() => {
+                    if byte == b'\n' {
+                        line_start = true;
+                    }
+                    self.at += 1;
+                }
                 quote @ (b'"' | b'\'') => {
                     self.quoted(quote, true);
                     pending_control = false;
@@ -147,11 +181,15 @@ impl Scan<'_> {
                     statement_start = false;
                     label_candidate = false;
                 }
-                byte if byte.is_ascii_alphabetic() || byte == b'_' || byte == b'$' => {
+                byte if byte.is_ascii_alphabetic()
+                    || matches!(byte, b'_' | b'$')
+                    || byte >= 0x80 =>
+                {
                     let start = self.at;
                     while self.at < self.bytes.len()
                         && (self.bytes[self.at].is_ascii_alphanumeric()
-                            || matches!(self.bytes[self.at], b'_' | b'$'))
+                            || matches!(self.bytes[self.at], b'_' | b'$')
+                            || self.bytes[self.at] >= 0x80)
                     {
                         self.at += 1;
                     }
@@ -163,7 +201,16 @@ impl Scan<'_> {
                     let await_control = pending_control && word == b"await";
                     let at_statement = statement_start;
                     let was_expression = expression_start;
-                    if control {
+                    let was_export = export_pending;
+                    let was_default_export = default_export;
+                    export_pending = false;
+                    default_export = false;
+                    if member {
+                        pending_control = false;
+                        regex_allowed = false;
+                        expression_start = false;
+                        label_candidate = false;
+                    } else if control {
                         pending_control = true;
                         regex_allowed = false;
                         expression_start = false;
@@ -175,7 +222,7 @@ impl Scan<'_> {
                         label_candidate = false;
                     } else {
                         pending_control = false;
-                        let expression = matches!(
+                        let mut expression = matches!(
                             word,
                             b"return"
                                 | b"typeof"
@@ -191,16 +238,29 @@ impl Scan<'_> {
                                 | b"new"
                                 | b"default"
                         );
-                        let block = matches!(word, b"else" | b"do" | b"try" | b"finally");
+                        let mut block = matches!(word, b"else" | b"do" | b"try" | b"finally");
                         let function = word == b"function";
                         let class = word == b"class";
-                        let async_prefix = word == b"async" && was_expression;
+                        let mut async_prefix = word == b"async" && was_expression;
+                        if was_default_export && word == b"async" {
+                            expression = false;
+                            block = false;
+                            async_prefix = false;
+                            default_export = true;
+                        }
+                        let context = was_expression && !was_default_export;
                         if function {
                             function_pending = true;
-                            function_value = was_expression;
+                            function_value = context;
                         }
                         if class {
-                            class_pending = Some(was_expression);
+                            class_pending = Some(context);
+                        }
+                        if word == b"export" {
+                            export_pending = true;
+                        }
+                        if word == b"default" && was_export {
+                            default_export = true;
                         }
                         regex_allowed = expression || block || function || class || async_prefix;
                         expression_start = expression || function || class || async_prefix;
@@ -284,10 +344,8 @@ impl Scan<'_> {
                     self.at += 1;
                 }
                 b'{' => {
-                    let value = expression_start
-                        || arrow_body
-                        || function_body.unwrap_or(false)
-                        || class_pending.unwrap_or(false);
+                    let value =
+                        class_pending.or(function_body).unwrap_or(expression_start) || arrow_body;
                     braces.push(value);
                     arrow_body = false;
                     function_body = None;
@@ -358,6 +416,7 @@ impl Scan<'_> {
                     expression_start = false;
                     statement_start = false;
                     label_candidate = false;
+                    member_access = true;
                     self.at += 1;
                 }
                 b':' => {
@@ -403,85 +462,6 @@ impl Scan<'_> {
                 self.block_comment("/*", "*/", false, false, false);
             } else if let quote @ (b'"' | b'\'') = self.bytes[self.at] {
                 self.quoted(quote, true);
-            } else {
-                self.at += 1;
-            }
-        }
-    }
-
-    fn markup_tag(&mut self, expressions: bool) {
-        let mut quote = 0u8;
-        while self.at < self.bytes.len() {
-            let byte = self.bytes[self.at];
-            if expressions && byte == b'{' {
-                self.at += 1 + usize::from(
-                    self.bytes
-                        .get(self.at + 1)
-                        .is_some_and(|byte| b"#/:@".contains(byte)),
-                );
-                self.script(Stop::Brace);
-            } else if quote != 0 {
-                self.at += 1;
-                if byte == quote {
-                    quote = 0;
-                }
-            } else if byte == b'"' || byte == b'\'' {
-                quote = byte;
-                self.at += 1;
-            } else if byte == b'>' {
-                self.at += 1;
-                return;
-            } else {
-                self.at += 1;
-            }
-        }
-    }
-
-    pub(super) fn svelte(&mut self) {
-        self.markup(true);
-    }
-
-    pub(super) fn html(&mut self) {
-        self.markup(false);
-    }
-
-    fn markup(&mut self, svelte: bool) {
-        while self.at < self.bytes.len() {
-            if self.starts("<!--") {
-                let from = self.at;
-                self.skip_past("-->");
-                self.found.push((from, self.at, false, false));
-            } else if self.starts("</") || self.starts("<!") {
-                self.markup_tag(false);
-            } else if self.bytes[self.at] == b'<'
-                && self
-                    .bytes
-                    .get(self.at + 1)
-                    .is_some_and(|byte| byte.is_ascii_alphabetic())
-            {
-                let start = self.at + 1;
-                let end = self.bytes[start..]
-                    .iter()
-                    .position(|byte| {
-                        !byte.is_ascii_alphanumeric() && *byte != b'-' && *byte != b':'
-                    })
-                    .map_or(self.bytes.len(), |offset| start + offset);
-                let name = &self.bytes[start..end];
-                let script = name.eq_ignore_ascii_case(b"script");
-                let style = name.eq_ignore_ascii_case(b"style");
-                self.markup_tag(svelte);
-                if script {
-                    self.script(Stop::Tag);
-                } else if style {
-                    self.style(self.find_tag("</style"));
-                }
-            } else if svelte && self.starts("{") {
-                self.at += 1 + usize::from(
-                    self.bytes
-                        .get(self.at + 1)
-                        .is_some_and(|byte| b"#/:@".contains(byte)),
-                );
-                self.script(Stop::Brace);
             } else {
                 self.at += 1;
             }

@@ -18,6 +18,9 @@ fn language(path: &str) -> Option<Language> {
     if path.starts_with("vendor/") || length::generated(path) {
         return None;
     }
+    if path.starts_with(".githooks/") {
+        return Some(Language::Shell);
+    }
     let web = path.starts_with("web/");
     match path.rsplit_once('.')?.1 {
         "rs" => Some(Language::Rust),
@@ -62,7 +65,13 @@ pub fn check(root: &Path, base: Option<&str>, walked: &[PathBuf]) -> io::Result<
         .map(|prefix| String::from_utf8_lossy(&prefix).trim().to_owned());
     let language = |name: &str| match &prefix {
         Some(prefix) => language(&format!("{prefix}{name}")),
-        None => language(name).or_else(|| language(&format!("web/{name}"))),
+        None => language(name).or_else(|| {
+            if name.starts_with("vendor/") || length::generated(name) || name.starts_with("web/") {
+                None
+            } else {
+                language(&format!("web/{name}"))
+            }
+        }),
     };
     let present = match length::git_output(
         root,

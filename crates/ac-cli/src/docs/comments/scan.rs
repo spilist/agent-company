@@ -1,3 +1,5 @@
+mod markup;
+mod shell;
 mod web;
 
 use super::KINDS;
@@ -66,6 +68,12 @@ pub fn lines(language: Language, text: &str, directives: &[String]) -> Vec<(usiz
             .filter(|word| !word.is_empty() && *word != "/>");
         let named = words.next().unwrap_or("");
         let arguments: Vec<&str> = words.collect();
+        let name_ok = |name: &str| {
+            !name.is_empty()
+                && name
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || b"_-/@".contains(&byte))
+        };
         let rules = || {
             arguments.iter().enumerate().all(|(index, rule)| {
                 let name = if index + 1 == arguments.len() {
@@ -73,19 +81,15 @@ pub fn lines(language: Language, text: &str, directives: &[String]) -> Vec<(usiz
                 } else {
                     rule.strip_suffix(',')
                 };
-                name.is_some_and(|name| {
-                    !name.is_empty()
-                        && name
-                            .bytes()
-                            .all(|byte| byte.is_ascii_alphanumeric() || b"_-/@".contains(&byte))
-                })
+                name.is_some_and(name_ok)
             })
         };
+        let svelte_rules = || arguments.iter().all(|rule| name_ok(rule));
         let directive = match language {
-            Language::Script | Language::Svelte => {
+            Language::Script | Language::Svelte | Language::Html => {
                 let allowed = match (opener, code) {
                     ("///", true) => named == "<reference",
-                    ("<!--", _) => named == "svelte-ignore",
+                    ("<!--", _) => matches!(language, Language::Svelte) && named == "svelte-ignore",
                     ("//" | "/*", true) => named != "<reference" && named != "svelte-ignore",
                     _ => false,
                 };
@@ -94,7 +98,7 @@ pub fn lines(language: Language, text: &str, directives: &[String]) -> Vec<(usiz
                         "<reference" => {
                             named == word && arguments.len() == 1 && arguments[0].contains("=\"")
                         }
-                        "svelte-ignore" => named == word && rules(),
+                        "svelte-ignore" => named == word && svelte_rules(),
                         word if word.starts_with("oxlint-") => {
                             ["", "-line", "-next-line"]
                                 .iter()
@@ -332,161 +336,6 @@ impl Scan<'_> {
                 self.block_comment("(*", "*)", true, false, false);
             } else if self.starts("\"") {
                 self.quoted(b'"', true);
-            } else {
-                self.at += 1;
-            }
-        }
-    }
-
-    fn sql_quoted(&mut self, quote: u8) {
-        self.at += 1;
-        while self.at < self.bytes.len() {
-            if self.bytes[self.at] == quote {
-                self.at += 1;
-                if self.bytes.get(self.at) == Some(&quote) {
-                    self.at += 1;
-                } else {
-                    return;
-                }
-            } else {
-                self.at += 1;
-            }
-        }
-    }
-
-    fn shell_quoted(&mut self, quote: u8) {
-        self.at += 1;
-        while self.at < self.bytes.len() {
-            let byte = self.bytes[self.at];
-            if quote == b'"' && byte == b'\\' {
-                self.at += 2;
-            } else if byte == quote {
-                self.at += 1;
-                return;
-            } else {
-                self.at += 1;
-            }
-        }
-    }
-
-    fn sql(&mut self) {
-        while self.at < self.bytes.len() {
-            if self.starts("--") {
-                self.line_comment(false, false);
-            } else if self.starts("/*") {
-                self.block_comment("/*", "*/", false, false, false);
-            } else if let quote @ (b'"' | b'\'') = self.bytes[self.at] {
-                self.sql_quoted(quote);
-            } else {
-                self.at += 1;
-            }
-        }
-    }
-
-    fn shell(&mut self) {
-        let mut heredoc: Option<(Vec<u8>, bool)> = None;
-        let mut pending_heredoc: Option<(Vec<u8>, bool)> = None;
-        let mut arithmetic = 0usize;
-        while self.at < self.bytes.len() {
-            if let Some((delim, strip)) = heredoc.clone() {
-                let end = self.find("\n");
-                let mut line = &self.bytes[self.at..end];
-                if strip {
-                    while let Some(rest) = line.strip_prefix(b"\t") {
-                        line = rest;
-                    }
-                }
-                if line == delim.as_slice() {
-                    heredoc = None;
-                }
-                self.at = (end + 1).min(self.bytes.len());
-                continue;
-            }
-            if arithmetic == 0 && self.starts("$((") {
-                self.at += 3;
-                arithmetic = 2;
-            } else if arithmetic == 0 && self.starts("((") {
-                self.at += 2;
-                arithmetic = 2;
-            } else if arithmetic > 0 {
-                let byte = self.bytes[self.at];
-                if byte == b'(' {
-                    arithmetic += 1;
-                    self.at += 1;
-                } else if byte == b')' {
-                    arithmetic -= 1;
-                    self.at += 1;
-                } else if byte == b'"' || byte == b'\'' {
-                    self.shell_quoted(byte);
-                } else {
-                    self.at += 1;
-                }
-            } else if self.at == 0 && self.starts("#!") {
-                self.at = self.find("\n");
-            } else if self.starts("<<<") {
-                self.at += 3;
-            } else if self.starts("<<") {
-                self.at += 2;
-                let strip = self.starts("-");
-                if strip {
-                    self.at += 1;
-                }
-                while self
-                    .bytes
-                    .get(self.at)
-                    .is_some_and(|byte| matches!(byte, b' ' | b'\t'))
-                {
-                    self.at += 1;
-                }
-                let mut delim = Vec::new();
-                while self.at < self.bytes.len()
-                    && !matches!(
-                        self.bytes[self.at],
-                        b' ' | b'\t' | b'\n' | b';' | b'&' | b'|' | b'<' | b'>' | b'(' | b')'
-                    )
-                {
-                    let byte = self.bytes[self.at];
-                    if byte == b'\'' || byte == b'"' {
-                        let quote = byte;
-                        self.at += 1;
-                        while self.at < self.bytes.len() && self.bytes[self.at] != quote {
-                            delim.push(self.bytes[self.at]);
-                            self.at += 1;
-                        }
-                        if self.at < self.bytes.len() {
-                            self.at += 1;
-                        }
-                    } else if byte == b'\\' {
-                        self.at += 1;
-                        if self.at < self.bytes.len() {
-                            delim.push(self.bytes[self.at]);
-                            self.at += 1;
-                        }
-                    } else {
-                        delim.push(byte);
-                        self.at += 1;
-                    }
-                }
-                if !delim.is_empty() {
-                    pending_heredoc = Some((delim, strip));
-                }
-            } else if self.starts("#")
-                && (self.at == 0
-                    || matches!(
-                        self.bytes[self.at - 1],
-                        b' ' | b'\t' | b'\n' | b';' | b'&' | b'|' | b'(' | b')'
-                    ))
-            {
-                self.line_comment(false, false);
-            } else if let quote @ (b'"' | b'\'') = self.bytes[self.at] {
-                self.shell_quoted(quote);
-            } else if self.starts("\\") {
-                self.at += 2;
-            } else if self.starts("\n") {
-                self.at += 1;
-                if heredoc.is_none() {
-                    heredoc = pending_heredoc.take();
-                }
             } else {
                 self.at += 1;
             }

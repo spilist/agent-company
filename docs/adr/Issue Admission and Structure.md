@@ -41,7 +41,7 @@ Rust attributes such as `#[allow(...)]`, `#[rustfmt::skip]` and `#[cfg(test)]` a
 In TypeScript, JavaScript and Svelte a comment is an annotation only on the line where it begins with one of these tool directives: `@ts-expect-error`, `@ts-ignore`, `@ts-nocheck`, `oxlint-disable`, `oxlint-enable`, `svelte-ignore`, `@vite-ignore` or `<reference`.
 The directive is read only in the comment form its tool reads: the TypeScript, oxlint and Vite directives in a line or block comment, `svelte-ignore` in an HTML comment, and `<reference` in a triple-slash comment; a CSS comment is never an annotation.
 The oxlint directives also have the `-line` and `-next-line` forms.
-The oxlint and Svelte directives may be followed by rule names separated by commas and the reference by one attribute; any other word after a directive makes the line explanatory.
+The oxlint directives may be followed by comma-separated rule names, the Svelte directive by whitespace-separated rule names, and the reference by one attribute; any other spelling of the line makes it explanatory.
 Rule names are not checked to exist, so a line naming a rule its tool does not read is still unread by the gate and review rejects unused directives.
 A `#!` interpreter line at the start of a shell script is a machine annotation.
 In a TLA+ model configuration the first-line mark `\* violates INVARIANT`, which verification reads, is the one annotation.
