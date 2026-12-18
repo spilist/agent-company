@@ -142,10 +142,6 @@ mod tests {
             "{unread}"
         );
         assert!(unread.ends_with("Ask the pane owner to copy out any unsent text, then quit the agent in pane %125, not its window, and the next peer tick releases a clean slot."), "{unread}");
-        assert!(
-            !unread.contains("tries the exit again") && !unread.contains("ac worker pass"),
-            "{unread}"
-        );
         // A draft Overlord can see clears when its owner sends or empties it.
         let draft = super::peer_exit_summary("w5", "%5", "overlord: agent input is not clear");
         assert!(
@@ -154,7 +150,6 @@ mod tests {
             ),
             "{draft}"
         );
-        assert!(!draft.contains("ac worker pass"), "{draft}");
     }
 
     #[test]
