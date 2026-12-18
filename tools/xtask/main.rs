@@ -107,7 +107,6 @@ fn slot() -> Result<bool> {
     Ok(git(&["rev-parse", "--absolute-git-dir"])?
         != git(&["rev-parse", "--path-format=absolute", "--git-common-dir"])?)
 }
-
 fn docs() -> Result {
     if slot()? {
         phase("Web dependencies", prepare::share)?;
