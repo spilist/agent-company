@@ -1,50 +1,5 @@
 use super::{Scan, Stop};
 
-fn trimmed_end(bytes: &[u8]) -> &[u8] {
-    let end = bytes
-        .iter()
-        .rposition(|byte| !matches!(byte, b' ' | b'\t'))
-        .map_or(0, |last| last + 1);
-    &bytes[..end]
-}
-
-fn last_word(bytes: &[u8]) -> &[u8] {
-    bytes
-        .rsplit(|byte| !byte.is_ascii_alphanumeric() && *byte != b'_' && *byte != b'$')
-        .find(|word| !word.is_empty())
-        .unwrap_or(b"")
-}
-
-fn brace_object(before: &[u8]) -> bool {
-    let mut depth = 0usize;
-    for index in (0..before.len()).rev() {
-        match before[index] {
-            b'}' => depth += 1,
-            b'{' => {
-                depth = depth.saturating_sub(1);
-                if depth == 0 {
-                    let open = trimmed_end(&before[..index]);
-                    let Some(&last) = open.last() else {
-                        return false;
-                    };
-                    if b"=([,:?".contains(&last) {
-                        return true;
-                    }
-                    if last == b'>' && open.len() > 1 && open[open.len() - 2] == b'=' {
-                        return false;
-                    }
-                    let word = last_word(open);
-                    return ["return", "yield", "await", "case", "throw"]
-                        .iter()
-                        .any(|keyword| keyword.as_bytes() == word);
-                }
-            }
-            _ => {}
-        }
-    }
-    false
-}
-
 impl Scan<'_> {
     fn boundary(&self, at: usize, name: &str) -> bool {
         self.bytes
@@ -53,80 +8,24 @@ impl Scan<'_> {
     }
 
     fn tag(&self, name: &str) -> bool {
-        self.starts(name) && self.boundary(self.at, name)
+        self.bytes[self.at..]
+            .get(..name.len())
+            .is_some_and(|bytes| bytes.eq_ignore_ascii_case(name.as_bytes()))
+            && self.boundary(self.at, name)
     }
 
     fn find_tag(&self, name: &str) -> usize {
+        let bytes = name.as_bytes();
         let mut from = self.at;
-        while from + name.len() <= self.bytes.len() {
-            if self.bytes[from..].starts_with(name.as_bytes()) && self.boundary(from, name) {
+        while from + bytes.len() <= self.bytes.len() {
+            if self.bytes[from..from + bytes.len()].eq_ignore_ascii_case(bytes)
+                && self.boundary(from, name)
+            {
                 return from;
             }
             from += 1;
         }
         self.bytes.len()
-    }
-
-    fn regex_may_start(&self) -> bool {
-        let before = trimmed_end(&self.bytes[..self.at]);
-        let Some(&last) = before.last() else {
-            return true;
-        };
-        let asserted = before.len() > 1
-            && last == b'!'
-            && (before[before.len() - 2].is_ascii_alphanumeric()
-                || b"_$)]".contains(&before[before.len() - 2]));
-        if asserted || before.ends_with(b"++") || before.ends_with(b"--") {
-            return false;
-        }
-        if last == b'}' {
-            return !brace_object(before);
-        }
-        if last == b'\n' || b"(,=:[!&|?{};+-*%<>~^".contains(&last) {
-            return true;
-        }
-        if last == b')' {
-            let mut depth = 0usize;
-            for (index, byte) in before.iter().enumerate().rev() {
-                match byte {
-                    b')' => depth += 1,
-                    b'(' => {
-                        depth = depth.saturating_sub(1);
-                        if depth == 0 {
-                            let open = trimmed_end(&before[..index]);
-                            let word = last_word(open);
-                            let control = ["if", "while", "for", "with", "catch"]
-                                .iter()
-                                .any(|keyword| keyword.as_bytes() == word)
-                                || (word == b"await"
-                                    && last_word(&open[..open.len().saturating_sub(word.len())])
-                                        == b"for");
-                            return control;
-                        }
-                    }
-                    _ => {}
-                }
-            }
-            return false;
-        }
-        let word = last_word(before);
-        [
-            "return",
-            "typeof",
-            "case",
-            "do",
-            "else",
-            "in",
-            "of",
-            "void",
-            "delete",
-            "throw",
-            "yield",
-            "await",
-            "instanceof",
-        ]
-        .iter()
-        .any(|keyword| keyword.as_bytes() == word)
     }
 
     fn regex(&mut self) {
@@ -168,6 +67,11 @@ impl Scan<'_> {
     pub(super) fn script(&mut self, stop: Stop) {
         let mut holes: Vec<usize> = Vec::new();
         let mut depth = 1usize;
+        let mut parens: Vec<bool> = Vec::new();
+        let mut braces: Vec<bool> = Vec::new();
+        let mut pending_control = false;
+        let mut regex_allowed = true;
+        let mut expression_start = true;
         while self.at < self.bytes.len() {
             if stop == Stop::Tag && self.tag("</script") {
                 return;
@@ -180,19 +84,150 @@ impl Scan<'_> {
                 self.block_comment("/*", "*/", false, false, true);
                 continue;
             }
-            match self.bytes[self.at] {
-                quote @ (b'"' | b'\'') => self.quoted(quote, true),
+            if self.starts("++") || self.starts("--") {
+                self.at += 2;
+                pending_control = false;
+                regex_allowed = false;
+                expression_start = false;
+                continue;
+            }
+            if self.starts("=>") {
+                self.at += 2;
+                pending_control = false;
+                regex_allowed = true;
+                expression_start = false;
+                continue;
+            }
+            if self.starts("...") {
+                self.at += 3;
+                pending_control = false;
+                regex_allowed = true;
+                expression_start = true;
+                continue;
+            }
+            let byte = self.bytes[self.at];
+            match byte {
+                byte if byte.is_ascii_whitespace() => self.at += 1,
+                quote @ (b'"' | b'\'') => {
+                    self.quoted(quote, true);
+                    pending_control = false;
+                    regex_allowed = false;
+                    expression_start = false;
+                }
                 b'`' => {
                     self.at += 1;
                     if self.template() {
                         holes.push(0);
+                        regex_allowed = true;
+                        expression_start = true;
+                    } else {
+                        regex_allowed = false;
+                        expression_start = false;
+                    }
+                    pending_control = false;
+                }
+                byte if byte.is_ascii_alphabetic() || byte == b'_' || byte == b'$' => {
+                    let start = self.at;
+                    while self.at < self.bytes.len()
+                        && (self.bytes[self.at].is_ascii_alphanumeric()
+                            || matches!(self.bytes[self.at], b'_' | b'$'))
+                    {
+                        self.at += 1;
+                    }
+                    let word = &self.bytes[start..self.at];
+                    let control = matches!(
+                        word,
+                        b"if" | b"while" | b"for" | b"with" | b"catch" | b"switch"
+                    );
+                    let await_control = pending_control && word == b"await";
+                    if control {
+                        pending_control = true;
+                        regex_allowed = false;
+                        expression_start = false;
+                    } else if await_control {
+                        pending_control = true;
+                        regex_allowed = true;
+                        expression_start = true;
+                    } else {
+                        pending_control = false;
+                        let expression = matches!(
+                            word,
+                            b"return"
+                                | b"typeof"
+                                | b"case"
+                                | b"in"
+                                | b"of"
+                                | b"void"
+                                | b"delete"
+                                | b"throw"
+                                | b"yield"
+                                | b"await"
+                                | b"instanceof"
+                                | b"new"
+                        );
+                        let block = matches!(word, b"else" | b"do" | b"try" | b"finally");
+                        regex_allowed = expression || block;
+                        expression_start = expression;
                     }
                 }
+                byte if byte.is_ascii_digit() => {
+                    while self.at < self.bytes.len()
+                        && (self.bytes[self.at].is_ascii_alphanumeric()
+                            || matches!(self.bytes[self.at], b'.' | b'_'))
+                    {
+                        self.at += 1;
+                    }
+                    pending_control = false;
+                    regex_allowed = false;
+                    expression_start = false;
+                }
+                b'/' if regex_allowed => {
+                    self.regex();
+                    pending_control = false;
+                    regex_allowed = false;
+                    expression_start = false;
+                }
+                b'/' => {
+                    self.at += 1;
+                    pending_control = false;
+                    regex_allowed = true;
+                    expression_start = true;
+                }
+                b'(' => {
+                    parens.push(pending_control);
+                    pending_control = false;
+                    regex_allowed = true;
+                    expression_start = true;
+                    self.at += 1;
+                }
+                b')' => {
+                    let control = parens.pop().unwrap_or(false);
+                    pending_control = false;
+                    regex_allowed = control;
+                    expression_start = false;
+                    self.at += 1;
+                }
+                b'[' => {
+                    pending_control = false;
+                    regex_allowed = true;
+                    expression_start = true;
+                    self.at += 1;
+                }
+                b']' => {
+                    pending_control = false;
+                    regex_allowed = false;
+                    expression_start = false;
+                    self.at += 1;
+                }
                 b'{' => {
+                    braces.push(expression_start);
                     match holes.last_mut() {
                         Some(inner) => *inner += 1,
                         None => depth += 1,
                     }
+                    pending_control = false;
+                    regex_allowed = true;
+                    expression_start = true;
                     self.at += 1;
                 }
                 b'}' => {
@@ -202,10 +237,26 @@ impl Scan<'_> {
                             holes.pop();
                             if self.template() {
                                 holes.push(0);
+                                regex_allowed = true;
+                                expression_start = true;
+                            } else {
+                                regex_allowed = false;
+                                expression_start = false;
                             }
+                            pending_control = false;
                         }
-                        Some(inner) => *inner -= 1,
+                        Some(inner) => {
+                            *inner -= 1;
+                            let object = braces.pop().unwrap_or(false);
+                            regex_allowed = !object;
+                            expression_start = false;
+                            pending_control = false;
+                        }
                         None => {
+                            let object = braces.pop().unwrap_or(false);
+                            regex_allowed = !object;
+                            expression_start = false;
+                            pending_control = false;
                             depth = depth.saturating_sub(1);
                             if stop == Stop::Brace && depth == 0 {
                                 return;
@@ -213,8 +264,32 @@ impl Scan<'_> {
                         }
                     }
                 }
-                b'/' if self.regex_may_start() => self.regex(),
-                _ => self.at += 1,
+                b'!' => {
+                    let postfix = !regex_allowed;
+                    pending_control = false;
+                    regex_allowed = !postfix;
+                    expression_start = !postfix;
+                    self.at += 1;
+                }
+                b'.' => {
+                    pending_control = false;
+                    regex_allowed = false;
+                    expression_start = false;
+                    self.at += 1;
+                }
+                b';' | b',' | b':' | b'?' | b'=' | b'+' | b'-' | b'*' | b'%' | b'<' | b'>'
+                | b'&' | b'|' | b'^' | b'~' => {
+                    pending_control = false;
+                    regex_allowed = true;
+                    expression_start = true;
+                    self.at += 1;
+                }
+                _ => {
+                    pending_control = false;
+                    regex_allowed = true;
+                    expression_start = true;
+                    self.at += 1;
+                }
             }
         }
     }
@@ -231,19 +306,30 @@ impl Scan<'_> {
         }
     }
 
-    fn markup_tag_end(&mut self) {
+    fn markup_tag(&mut self, expressions: bool) {
         let mut quote = 0u8;
         while self.at < self.bytes.len() {
             let byte = self.bytes[self.at];
-            self.at += 1;
-            if quote != 0 {
+            if expressions && byte == b'{' {
+                self.at += 1 + usize::from(
+                    self.bytes
+                        .get(self.at + 1)
+                        .is_some_and(|byte| b"#/:@".contains(byte)),
+                );
+                self.script(Stop::Brace);
+            } else if quote != 0 {
+                self.at += 1;
                 if byte == quote {
                     quote = 0;
                 }
             } else if byte == b'"' || byte == b'\'' {
                 quote = byte;
+                self.at += 1;
             } else if byte == b'>' {
+                self.at += 1;
                 return;
+            } else {
+                self.at += 1;
             }
         }
     }
@@ -255,7 +341,7 @@ impl Scan<'_> {
                 self.skip_past("-->");
                 self.found.push((from, self.at, false, false));
             } else if self.starts("</") || self.starts("<!") {
-                self.markup_tag_end();
+                self.markup_tag(false);
             } else if self.bytes[self.at] == b'<'
                 && self
                     .bytes
@@ -270,9 +356,9 @@ impl Scan<'_> {
                     })
                     .map_or(self.bytes.len(), |offset| start + offset);
                 let name = &self.bytes[start..end];
-                let script = name == b"script";
-                let style = name == b"style";
-                self.markup_tag_end();
+                let script = name.eq_ignore_ascii_case(b"script");
+                let style = name.eq_ignore_ascii_case(b"style");
+                self.markup_tag(true);
                 if script {
                     self.script(Stop::Tag);
                 } else if style {

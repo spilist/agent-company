@@ -74,7 +74,7 @@ fn a_new_rust_comment_is_refused_in_every_form_and_against_every_base() {
     let (passed, stdout) = tree.run();
     assert!(passed, "{stdout}");
     assert!(stdout.contains(
-        "comments: rust 1 lines, rust-doc 1 lines, web 1 lines, lean 0 lines, lean-doc 0 lines, tla 0 lines"
+        "comments: rust 1 lines, rust-doc 1 lines, web 1 lines, lean 0 lines, lean-doc 0 lines, tla 0 lines, sql 0 lines, shell 0 lines"
     ));
 
     tree.write("a.rs", &format!("{RUST}fn c() {{}} // again\n"));
@@ -173,10 +173,28 @@ fn a_new_web_or_specification_comment_is_refused_and_a_tool_directive_is_not() {
         ("if (x) {} /\"/.test(x); // two", "// two"),
         ("/// @ts-ignore", "/// @ts-ignore"),
         ("// / @ts-ignore", "// / @ts-ignore"),
+        (
+            "// svelte-ignore a11y_autofocus",
+            "// svelte-ignore a11y_autofocus",
+        ),
+        (
+            "/* svelte-ignore a11y_autofocus */",
+            "/* svelte-ignore a11y_autofocus */",
+        ),
+        ("export const k = \"return\" / 2; // two", "// two"),
+        ("const a = [.../\"/.exec(s)]; // two", "// two"),
+        ("const a = `${\"yield\"}` / 2; // two", "// two"),
+        ("const a = /return/ / 2; // two", "// two"),
     ] {
         tree.write("web/src/x.ts", &format!("{SCRIPT}{added}\n"));
         tree.refused(&format!("the first being `{first}`"));
     }
+    tree.write(
+        "web/src/x.ts",
+        &format!("{SCRIPT}const a = 1 /* return */ / 2; // two\n"),
+    );
+    tree.refused("web/src/x.ts [comment.new] 2 web comment lines that no changed file held before, the first being `/* return */`");
+    tree.write("web/src/x.ts", &format!("{SCRIPT}// two\n"));
     tree.write("web/docs/placeholder.txt", "x\n");
     let (passed, stdout) = tree.run_in("web");
     assert!(
@@ -204,6 +222,12 @@ fn a_new_web_or_specification_comment_is_refused_and_a_tool_directive_is_not() {
         "<p title=\"<script>\">x</p>\n<!-- why -->\n",
         "<p title=\"<style>\">x</p>\n<!-- why -->\n",
         "<script data-x=\">\">\n  let x = 1;\n</script>\n<!-- why -->\n",
+        "<b title={x /* why */}>x</b>\n",
+        "<b title={x > 0 ? x : 0 /* why */}>x</b>\n",
+        "<b title=\"{x /* why */}\">x</b>\n",
+        "<SCRIPT>\n// why\n</SCRIPT>\n",
+        "<STYLE>\n/* why */\n</STYLE>\n",
+        "<script>\n  // svelte-ignore a11y_autofocus\n</script>\n",
         "<!-- @ts-ignore -->\n",
     ] {
         tree.write("web/src/P.svelte", &format!("{PAGE}{added}"));
@@ -222,6 +246,11 @@ fn a_new_web_or_specification_comment_is_refused_and_a_tool_directive_is_not() {
             "web",
         ),
         ("web/static/s.js", "const s = '//'; // why\n", "web"),
+        ("web/src/new.cjs", "// why\n", "web"),
+        ("web/src/new.tsx", "// why\n", "web"),
+        ("new.sql", "-- why\nSELECT 1;\n", "sql"),
+        ("block.sql", "/* why */\nSELECT 1;\n", "sql"),
+        ("new.sh", "# why\necho hi\n", "shell"),
         ("S.lean", "def s := \"-- no\" -- why\n", "lean"),
         ("S.lean", "/-- why -/\ndef s := '\"'\n", "lean-doc"),
         ("S.tla", "s == \"\\\\* no\" \\* why\n", "tla"),
@@ -236,6 +265,11 @@ fn a_new_web_or_specification_comment_is_refused_and_a_tool_directive_is_not() {
         tree.refused(&format!("{name} [comment.new] 1 {kind} comment lines"));
         fs::remove_file(dir.path().join(name)).unwrap();
     }
+    tree.write("ok.sh", concat!("#", "!", "/bin/sh\necho hi\n"));
+    tree.write("ok.sql", "SELECT '-- no', '/* no */';\n");
+    tree.accepted("a shell interpreter line and SQL string literals");
+    fs::remove_file(dir.path().join("ok.sh")).unwrap();
+    fs::remove_file(dir.path().join("ok.sql")).unwrap();
     tree.write("S.lean", "def s := \"-- no /- no -/\"\n");
     tree.write("S.tla", "s == \"(* no *)\"\n");
     tree.accepted("comment markers inside specification strings");

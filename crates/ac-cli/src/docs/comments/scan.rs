@@ -11,6 +11,8 @@ pub enum Language {
     Lean,
     Tla,
     Model,
+    Sql,
+    Shell,
 }
 
 pub fn lines(language: Language, text: &str, directives: &[String]) -> Vec<(usize, String)> {
@@ -27,6 +29,8 @@ pub fn lines(language: Language, text: &str, directives: &[String]) -> Vec<(usiz
         Language::Style => scan.style(text.len()),
         Language::Lean => scan.lean(),
         Language::Tla | Language::Model => scan.tla(),
+        Language::Sql => scan.sql(),
+        Language::Shell => scan.shell(),
     }
     let kind = |doc: bool| {
         let name = match (language, doc) {
@@ -35,6 +39,8 @@ pub fn lines(language: Language, text: &str, directives: &[String]) -> Vec<(usiz
             (Language::Lean, false) => "lean",
             (Language::Lean, true) => "lean-doc",
             (Language::Tla | Language::Model, _) => "tla",
+            (Language::Sql, _) => "sql",
+            (Language::Shell, _) => "shell",
             _ => "web",
         };
         KINDS.iter().position(|kind| *kind == name).unwrap()
@@ -78,7 +84,7 @@ pub fn lines(language: Language, text: &str, directives: &[String]) -> Vec<(usiz
                 let allowed = match (opener, code) {
                     ("///", true) => named == "<reference",
                     ("<!--", _) => named == "svelte-ignore",
-                    ("//" | "/*", true) => named != "<reference",
+                    ("//" | "/*", true) => named != "<reference" && named != "svelte-ignore",
                     _ => false,
                 };
                 allowed
@@ -318,6 +324,42 @@ impl Scan<'_> {
                 self.block_comment("(*", "*)", true, false, false);
             } else if self.starts("\"") {
                 self.quoted(b'"', true);
+            } else {
+                self.at += 1;
+            }
+        }
+    }
+
+    fn sql(&mut self) {
+        while self.at < self.bytes.len() {
+            if self.starts("--") {
+                self.line_comment(false, false);
+            } else if self.starts("/*") {
+                self.block_comment("/*", "*/", false, false, false);
+            } else if let quote @ (b'"' | b'\'') = self.bytes[self.at] {
+                self.quoted(quote, true);
+            } else {
+                self.at += 1;
+            }
+        }
+    }
+
+    fn shell(&mut self) {
+        while self.at < self.bytes.len() {
+            if self.at == 0 && self.starts("#!") {
+                self.at = self.find("\n");
+            } else if self.starts("#")
+                && (self.at == 0
+                    || matches!(
+                        self.bytes[self.at - 1],
+                        b' ' | b'\t' | b'\n' | b';' | b'&' | b'|' | b'(' | b')'
+                    ))
+            {
+                self.line_comment(false, false);
+            } else if let quote @ (b'"' | b'\'') = self.bytes[self.at] {
+                self.quoted(quote, false);
+            } else if self.starts("\\") {
+                self.at += 2;
             } else {
                 self.at += 1;
             }

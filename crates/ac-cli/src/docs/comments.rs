@@ -8,9 +8,11 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub const KINDS: [&str; 6] = ["rust", "rust-doc", "web", "lean", "lean-doc", "tla"];
+pub const KINDS: [&str; 8] = [
+    "rust", "rust-doc", "web", "lean", "lean-doc", "tla", "sql", "shell",
+];
 
-type Lines = [Vec<String>; 6];
+type Lines = [Vec<String>; 8];
 
 fn language(path: &str) -> Option<Language> {
     if path.starts_with("vendor/") || length::generated(path) {
@@ -22,9 +24,13 @@ fn language(path: &str) -> Option<Language> {
         "lean" => Some(Language::Lean),
         "tla" => Some(Language::Tla),
         "cfg" => Some(Language::Model),
-        "ts" | "js" | "mjs" if web => Some(Language::Script),
+        "ts" | "tsx" | "mts" | "cts" | "js" | "jsx" | "mjs" | "cjs" if web => {
+            Some(Language::Script)
+        }
         "svelte" | "html" if web => Some(Language::Svelte),
         "css" if web => Some(Language::Style),
+        "sql" => Some(Language::Sql),
+        "sh" => Some(Language::Shell),
         _ => None,
     }
 }
@@ -74,7 +80,7 @@ pub fn check(root: &Path, base: Option<&str>, walked: &[PathBuf]) -> io::Result<
             .collect(),
     };
     let mut now = BTreeMap::new();
-    let mut totals = [0usize; 6];
+    let mut totals = [0usize; 8];
     for name in &present {
         let Some(language) = language(name) else {
             continue;
