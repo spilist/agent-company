@@ -76,3 +76,21 @@ Independent review also identified a gap in the [two-host check](../../../crates
 Inserting the successor's take into both replies to the prior session passed the byte comparison across unrelated growth.
 Checking the prior owner's expected facts against the same response caught that fault without another request.
 The peer timeout experiment separately observed the open receipt, its closure through the next peer tick, refusal of the late alert and delivery of the next completion alone after restart.
+
+## A take while the state response is in flight
+
+At `5b8e0a40`, holding the state response after the pane read exposed another way to exit a working session.
+In the local process fixture, the controller returned a reported task and the same worker took a revision before the response reached the pass.
+The still idle pane received one `/exit` and the pass wrote the exit marker while the revised task was running.
+Holding a ready response across the first take had the same effect.
+
+The [retake check](../../../crates/ac-cli/src/workspace/command_test/worker_opencode_test.rs) at lines 160–173 read the state only after the new take.
+The [pass](../../../crates/ac-cli/src/workspace/worker/pass.rs) at lines 23–24, 59 and 241–278 trusted the first state response through exit.
+The [standing rule](../../../crates/ac-cli/src/journal/spec/Worker.lean) at lines 275–306 decides on the supplied facts and cannot establish their freshness across HTTP.
+The peer [take check](../../../crates/ac-cli/src/workspace/worker/machines/host/retire.rs) already bars a reported peer from taking work again.
+
+An ordinary local exit now reuses that module's indexed task lookup before either sending input or marking exit.
+With both held responses the pass refused the stale decision, sent no input to any target and retained the unmarked slot and credential.
+The next pass saw the current take and a fresh report then permitted exactly one exit.
+The existing OpenCode fixture replays the earlier response to detect this fault without a timed wait.
+The local read and external input remain separate operations, so the check cannot cover a later take or recall an input already sent.

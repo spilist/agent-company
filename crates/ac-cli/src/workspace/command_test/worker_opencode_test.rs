@@ -1,5 +1,32 @@
 use super::*;
 
+// Replay the actual response from before a retake, independent of HTTP timing.
+fn refuse_stale_exit(w: &Workspace, reported: Value) {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_all()
+        .build()
+        .unwrap();
+    let listener = runtime
+        .block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))
+        .unwrap();
+    let endpoint = format!("http://{}/agent-company", listener.local_addr().unwrap());
+    let app = axum::Router::new().route(
+        "/agent-company/api/state",
+        axum::routing::get(move || async move { axum::Json(reported) }),
+    );
+    runtime.spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let (store, key) = (w.store.to_str().unwrap(), w.credential(STARTER));
+    refused(
+        worker(
+            w,
+            "",
+            &["pass", store, &endpoint, key.to_str().unwrap(), "w5"],
+        ),
+        "worker task changed before exit",
+    );
+}
+
 #[test]
 fn an_opencode_worker_is_started_followed_and_closed() {
     let (mut w, stand, root) = fixture();
@@ -159,12 +186,16 @@ fn an_opencode_worker_is_started_followed_and_closed() {
     let corrected = read("reread", "Write a dated note");
     w.apply("report", "w5", report("ws-take", &corrected));
     // A manual worker can take a revision before the supervisor sees the first report.
+    let reported = w.show_as(STARTER);
     w.apply("revise", "commander", json!({"operation":"revise","task":TASK,"expected":w.basis(),"title":"Write next","requirements":"Reports again.","consumer":"commander","reason":"Check another draft"}));
     w.apply(
         "again",
         "w5",
         json!({"operation":"take","task":TASK,"expected":w.basis()}),
     );
+    stand.set(vec![agent("idle", json!({}))]);
+    refuse_stale_exit(&w, reported);
+    assert!(!Path::new(&format!("{files}/exit")).exists());
     stands(vec![], "vanished");
     stands(vec![agent("idle", json!({}))], "stalled");
     assert!(!stand.posts(200).iter().any(|post| post["text"] == "exit"));

@@ -10,7 +10,7 @@ use crate::{
 };
 
 /// TASK's journal document, absent for an unknown task.
-pub(in crate::workspace::worker::machines) fn task_document(
+pub(in crate::workspace::worker) fn task_document(
     db: &Connection,
     task: &str,
 ) -> Result<Option<Task>> {

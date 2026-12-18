@@ -324,6 +324,9 @@ The same completion can trigger one alert once eligible and cannot reopen after 
 Observing the same stage again writes nothing.
 
 The pass reads the pane before checking the current take so a previous report cannot authorize exit during a slow pane read.
+An ordinary local exit also checks the recorded task in the local journal in case a take committed while the state response was in flight.
+If the phase, revision, generation or take ID changed, or the check fails, the pass keeps the slot without sending or marking exit.
+This check cannot prevent a take after the final journal read.
 Before sending an alert or confirming resumption, the pass records any newer completion and then checks the exact session once more.
 This retires the previous alert even if the second read fails.
 A matching idle confirmation can trigger the alert in the same pass.

@@ -241,6 +241,21 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
         (Act::Exit, Some(pane), _) => {
             if displaced {
                 recheck()?;
+            } else {
+                // A take can commit while the state response is in flight.
+                // Check this task locally before sending exit or marking it.
+                let db = crate::storage::read_database(&store.join("journal.sqlite3"))?;
+                let current = super::machines::retire::task_document(
+                    &db,
+                    task_id.as_str().ok_or("Missing worker task")?,
+                )?
+                .ok_or("Missing worker task before exit")?;
+                if task.is_none_or(|seen| {
+                    seen["state"] != json!(current.state)
+                        || seen["current_sortie"] != json!(current.current_sortie)
+                }) {
+                    return Err("The worker task changed before exit. Keeping the slot.".into());
+                }
             }
             let agent = record["agent"].as_str().unwrap_or_default();
             let worker = ac_agents::worker::worker(agent).ok_or("AGENT is not a known agent")?;
