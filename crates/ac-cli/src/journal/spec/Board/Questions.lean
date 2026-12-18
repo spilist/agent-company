@@ -72,6 +72,22 @@ def replacement (explicit matchesLast sameContent : Bool) (state : Asking) : Rep
   else if sameContent && (state == .waiting || state == .yours) then .reuse
   else .replace
 
+/-- Reusing a live question is distinct from replaying a stored request key. -/
+theorem reuse_exactly_when_still_asked (explicit matchesLast same : Bool) (s : Asking) :
+    replacement explicit matchesLast same s = .reuse ↔
+      explicit = false ∧ same = true ∧ (s = .waiting ∨ s = .yours) := by
+  cases s <;> cases explicit <;> cases matchesLast <;> cases same <;> decide
+
+theorem settled_opens_fresh (matchesLast same : Bool) (s : Asking) :
+    replacement false matchesLast same s = .fresh ↔
+      s = .answered ∨ s = .withdrawn ∨ s = .superseded := by
+  cases s <;> cases matchesLast <;> cases same <;> decide
+
+theorem explicit_correction_ignores_content (matchesLast same : Bool) (s : Asking) :
+    replacement true matchesLast same s =
+      if matchesLast ∧ s ≠ .withdrawn ∧ s ≠ .superseded then .replace else .refuse := by
+  cases s <;> cases matchesLast <;> cases same <;> decide
+
 def reviewAnswers (main commander : Bool) (state : Asking) (work : Option Phase) : Bool :=
   main && commander && state == .waiting && !(work == some .cancelled)
 
