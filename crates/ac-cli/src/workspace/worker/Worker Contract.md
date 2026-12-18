@@ -175,7 +175,7 @@ When the cursor chooses OpenCode, ac lists models before it claims a slot, outsi
 A missing model or a failed or late listing excludes OpenCode from this choice, and the same tick chooses again from the cursor, which now stands at OpenCode, so the next CLI in ring order starts and OpenCode waits for its next turn; the refusal names the missing model or the failure.
 The check calls no model and keeps no state, so it costs no allowance; main measured the listing alone at over 20 seconds on a Mac, which every OpenCode choice pays.
 The legacy seat runner called the free model inside the slot and moved to paid on any failure; ac adopts neither.
-Allowance exhaustion is handled only after an observed typed free-limit 429, as described under [OpenCode worker limits](#opencode-worker-limits); no other failure switches models.
+Allowance exhaustion is handled only from observed typed free-limit 429 evidence: at selection from a same-home current-UTC-day local database event, and during a session from Overlord's terminal observation under [OpenCode worker limits](#opencode-worker-limits); no other failure switches models or chooses paid.
 On a v2 login, the model a session actually ran is recorded in OpenCode's database, which is where main observed the free model with zero cost.
 
 A peer chooses its own CLI after the controller reserves a task for it, so the controller guards that choice through the reservation reply.
