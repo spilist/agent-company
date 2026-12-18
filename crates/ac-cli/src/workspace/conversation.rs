@@ -158,6 +158,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             grounds,
             images,
             evidence_html,
+            tailscale,
         } => {
             nonblank(body, "Question")?;
             operations::validate_consumer(db, respondent)?;
@@ -254,6 +255,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             };
             let doc = serde_json::to_value(q)?;
             db.execute("INSERT INTO workspace_questions(id,thread,supersedes,document) VALUES(?1,?2,?3,?4)",params![request.key,thread,replaces,doc.to_string()])?;
+            super::tailscale::record_plan(db, &request.key, tailscale.as_ref())?;
             if let Some(id) = replaces {
                 db.execute("UPDATE workspace_questions SET document=json_remove(document,'$.mending') WHERE id=?1 AND json_extract(document,'$.mending')", [id])?;
             }
