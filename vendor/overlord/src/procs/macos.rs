@@ -39,6 +39,15 @@ pub fn exe_path(pid: i32) -> Option<String> {
     std::str::from_utf8(&buf[..n as usize]).ok().map(str::to_string)
 }
 
+/// Environment and listener discovery are Linux-only in this adapter.
+pub fn env_var(_pid: i32, _name: &str) -> Option<String> {
+    None
+}
+
+pub fn tcp_listener(_pid: i32) -> Option<u16> {
+    None
+}
+
 pub fn cwd(pid: i32) -> Option<String> {
     unsafe {
         let mut info: libc::proc_vnodepathinfo = zeroed();

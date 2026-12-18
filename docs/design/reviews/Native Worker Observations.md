@@ -309,6 +309,7 @@ The OpenCode stand-in opened an integer-timestamp v2 database inside a real tmux
 An old row gave no identity, a fresh row produced working and then idle, and a second pane in that directory removed the match.
 A fixture with SQLite REAL timestamps also gave no identity.
 Real OpenCode and agy pickup and runtime behavior on macOS remain unverified.
+On Linux an idle standalone OpenCode session can also receive ac messages through its private `serve --stdio` HTTP server without touching the composer; exit and all typed input remain refused. This was added after the earlier observation and is checked by fake HTTP tests plus the process fixture, not by a live delivery to a real TUI.
 
 Run `cargo xtask worker-observers` for the native tests and the daemon-to-seat checks.
 They exercise independent Go balances, Muse failure after success, profile replacement and recovery.

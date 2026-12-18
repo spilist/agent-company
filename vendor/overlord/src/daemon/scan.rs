@@ -278,9 +278,24 @@ fn insert_state_fields(
     }
 }
 
+fn delivery_mode(s: &Session) -> &'static str {
+    match s.agent {
+        Some(agent) if crate::file_state::typed_input(agent) => "typed",
+        Some(procs::Agent::OpenCode) if cfg!(target_os = "linux") => {
+            if crate::file_state::prompt_server(s.pid).is_some() {
+                "prompt"
+            } else {
+                "unknown"
+            }
+        }
+        _ => "none",
+    }
+}
+
 pub(super) fn session_json(s: &Session, seen: &HashMap<String, String>, settling: &HashSet<String>) -> Value {
     let mut base = json!({
         "pane": s.pane.id,
+        "delivery": delivery_mode(s),
         "target": format!("{}:{}.{}", s.pane.session, s.pane.window, s.pane.pane),
         "window_name": s.pane.window_name,
         "tmux_session": s.pane.session,

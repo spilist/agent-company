@@ -26,6 +26,14 @@ pub struct Pane {
     pub cwd: String,
     #[serde(default)]
     pub task: Value,
+    #[serde(default)]
+    pub delivery: Option<String>,
+}
+
+impl Pane {
+    pub fn label(&self) -> &str {
+        &self.pane
+    }
 }
 
 #[derive(Deserialize)]
@@ -82,6 +90,12 @@ pub fn capabilities(base: &str) -> Result<Value> {
 
 pub fn observes(caps: &Value, worker: &ac_agents::worker::Worker) -> bool {
     builtin(caps, worker.name, "agent")
+}
+
+pub fn delivers(caps: &Value, agent: &str) -> Option<bool> {
+    caps["delivery"]
+        .as_array()
+        .map(|list| list.iter().any(|item| item.as_str() == Some(agent)))
 }
 
 pub fn builtin(caps: &Value, id: &str, kind: &str) -> bool {
@@ -199,16 +213,41 @@ pub fn keys(
     Ok(post(base, "keys", body)?.err())
 }
 
+pub(super) fn deliver_pane(
+    base: &str,
+    pane: &Pane,
+    session: &str,
+    id: &str,
+    text: &str,
+) -> Result<Option<String>> {
+    deliver(
+        base,
+        &pane.pane,
+        session,
+        id,
+        text,
+        pane.delivery.as_deref() == Some("prompt"),
+    )
+}
+
 pub(super) fn deliver(
     base: &str,
     pane: &str,
     session: &str,
     id: &str,
     text: &str,
+    prompt: bool,
 ) -> Result<Option<String>> {
-    match keys(base, pane, Some(session), id, text) {
+    let mut body = json!({"pane":pane,"text":text,"submit":true,"id":id,
+        "expect_session_id":session,"expect_idle":true});
+    if prompt {
+        body["delivery"] = json!(true);
+    }
+    match post(base, "keys", body) {
         Err(error) if unheard(error.as_ref()) => Ok(Some("overlord: connection refused".into())),
-        answer => answer,
+        Err(error) => Err(error),
+        Ok(Ok(_)) => Ok(None),
+        Ok(Err(refusal)) => Ok(Some(refusal)),
     }
 }
 

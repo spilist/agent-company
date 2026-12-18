@@ -443,6 +443,7 @@ fn tick(
             ],
             true,
             None,
+            &[],
         ) {
             Ok(_) => {
                 set_reason(store, &format!("starting {task_id}"));
