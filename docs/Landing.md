@@ -267,7 +267,8 @@ A PR the queue cannot identify, such as one whose head it cannot rebuild, also s
 
 Run `"$AC" worker integrations "$STORE"` in the primary checkout to read the current judgement for every open integration.
 It closes and fetches nothing. Rebuilding an integration writes only unreferenced Git objects.
-With `--check` it prints one line and exits 1 when a PR is left for main to close or to identify, which is the form a [standing condition](../web/Workspace.md#show-standing-conditions) check needs:
+A PR it shows as `close` over several passes means the closure keeps failing, and the hold log says why.
+With `--check` it prints one line and exits 1 when a PR is left for main to close or to identify, or when more than 500 are open, which is the form a [standing condition](../web/Workspace.md#show-standing-conditions) check needs:
 
 ```json
 {"subject": "Integration PR lifecycle", "command": ["sh", "-c", "cd CHECKOUT && exec ac worker integrations STORE --check"], "notify_main_if_unowned": true}

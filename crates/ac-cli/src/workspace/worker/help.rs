@@ -26,7 +26,7 @@ merged checks that reservation and the exact push CI. See docs/Landing.md.
 integrations reads every open integration pull request from the primary checkout and says what
 the queue does with it and why. It closes and fetches nothing; rebuilding an integration writes
 only unreferenced Git objects. --check prints one line and exits 1 when a pull request is left
-for main to close or cannot be identified, for a standing-condition check.
+for main to close, cannot be identified or lies beyond the 500 read, for a standing-condition check.
 
 offer checks an idle peer session and emits its private capabilities and survey for pull.
 pull runs on the controller with its current main KEY. It reads one fresh offer from stdin
