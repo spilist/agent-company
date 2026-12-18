@@ -132,10 +132,14 @@ impl WorkerIdle {
     }
 }
 
+pub(super) fn rested(p: &overlord::Pane) -> bool {
+    p.state == "idle" && p.pending_questions == 0 && p.task["finished_at"].is_u64()
+}
+
 pub(super) struct Check<'a> {
     pub record: &'a Value,
     pub agent: Option<&'a overlord::Pane>,
-    pub standing: generated::Standing,
+    pub facts: &'a generated::Facts,
     pub assigned: bool,
     pub registered: Option<&'a str>,
     pub sortie: &'a Value,
@@ -156,11 +160,14 @@ impl Check<'_> {
         })
     }
 
-    fn request(&self) -> Option<Value> {
-        let pane = self.agent?;
+    fn request(&self, pane: &overlord::Pane) -> Option<Value> {
+        let standing = generated::stand(&generated::Facts {
+            rested: rested(pane),
+            ..*self.facts
+        });
         let provider = pane.session_id.as_deref()?;
         let same = self.record["agent"] == pane.agent && self.registered == Some(provider);
-        if !generated::observable(self.standing, self.assigned, same) {
+        if !generated::observable(standing, self.assigned, same) {
             return None;
         }
         let sortie = self.sortie["id"].as_str()?;
@@ -172,7 +179,7 @@ impl Check<'_> {
         });
         let request = |key: String, command: Value| Some(json!({"key":key,"command":command}));
         let limit = Self::limit(pane).filter(|l| {
-            pane.agent == "opencode" && l.qualifies(taken, self.standing, self.assigned, same)
+            pane.agent == "opencode" && l.qualifies(taken, standing, self.assigned, same)
         });
         if let Some(ref notice) = limit {
             let id = notice.notice_key(sortie);
@@ -191,7 +198,7 @@ impl Check<'_> {
             at => at.as_u64()?,
         };
         let stage = generated::observation(
-            self.standing,
+            standing,
             pane.state == "working",
             limit.is_some(),
             generated::idle_time(millis(taken)?, finished_at, now, Idle::Alert),
@@ -209,25 +216,29 @@ impl Check<'_> {
     }
 
     pub fn sync(&self, base: &str, endpoint: &str, key: &Path) -> Result<()> {
-        if let Some(request) = self.request() {
-            // A working sample has no completion timestamp. Only let it clear a
-            // receipt if the same native session is still working after that read.
-            if let Some(p) = self.agent.filter(|p| p.state == "working")
-                && !overlord::sessions(base)?.iter().any(|q| {
-                    !q.state_approx
-                        && q.state == "working"
-                        && q.agent == p.agent
-                        && q.pane == p.pane
-                        && q.pid == p.pid
-                        && q.started == p.started
-                        && q.cwd == p.cwd
-                        && q.session_id == p.session_id
-                })
-            {
+        let Some(p) = self.agent else { return Ok(()) };
+        let Some(mut request) = self.request(p) else {
+            return Ok(());
+        };
+        // Working may lack a timestamp. Recheck once after reading the receipt
+        // and use that sample, including a new completion on the same session.
+        if p.state == "working" {
+            let panes = overlord::sessions(base)?;
+            let confirmed = panes.iter().find(|q| {
+                !q.state_approx
+                    && q.agent == p.agent
+                    && q.pane == p.pane
+                    && q.pid == p.pid
+                    && q.started == p.started
+                    && q.cwd == p.cwd
+                    && q.session_id == p.session_id
+            });
+            let Some(current) = confirmed.and_then(|q| self.request(q)) else {
                 return Ok(());
-            }
-            client::json_call_timed(endpoint, key, "commands", Some(&request), 8)?;
+            };
+            request = current;
         }
+        client::json_call_timed(endpoint, key, "commands", Some(&request), 8)?;
         Ok(())
     }
 }

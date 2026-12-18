@@ -322,7 +322,9 @@ The same completion can trigger one alert once eligible and cannot reopen after 
 An older completion cannot displace a newer one. Observing the same stage again writes nothing.
 The pass reads the pane before checking the current take so a previous report cannot authorize exit during a slow pane read.
 A later dated completion retires the old observation.
-A working sample can lack a timestamp, so the pass confirms the same exact working session after the receipt read before clearing it.
+A working sample can lack a timestamp.
+Before clearing a receipt the pass rechecks the exact session and evaluates the returned state, including a later completion.
+Overlord can reuse a recent scan, so the two API reads need not come from independent scans.
 A matching OpenCode quota observation takes priority, even on a repeat of a previously notified limit.
 The latest timestamp comes from the provider. Two completions with the same timestamp share an episode.
 The [delivery selection](<../delivery/Delivery Contract.md>) rechecks current ownership before a delayed send.

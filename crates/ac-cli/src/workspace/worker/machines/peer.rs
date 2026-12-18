@@ -220,7 +220,6 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
     let pane = panes.iter().find(ours);
     let agent = pane.filter(|p| p.agent != "shell" && !p.state_approx);
     let certain = agent.and_then(|p| p.session_id.as_deref());
-    let asked = |p: &overlord::Pane| p.pending_questions > 0 || !p.task["finished_at"].is_u64();
     let dirty = !slots::uncommitted(&tree)?.is_empty();
     let facts = generated::Facts {
         gone: pane.is_none(),
@@ -231,7 +230,7 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
         exited: status.is_some(),
         taken: seen["taken"] == true,
         reported: seen["reported"] == true,
-        rested: agent.is_some_and(|p| p.state == "idle" && !asked(p)),
+        rested: agent.is_some_and(outcome::rested),
         dirty,
         assigned: seen["assigned"] == true,
         alive: agent.is_some(),
@@ -241,7 +240,7 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
     outcome::Check {
         record: &record,
         agent,
-        standing: generated::stand(&facts),
+        facts: &facts,
         assigned: seen["routed"].as_bool().unwrap_or(facts.assigned),
         registered: seen["provider_session"]
             .as_str()

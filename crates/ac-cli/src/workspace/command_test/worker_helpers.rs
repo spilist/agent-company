@@ -139,6 +139,7 @@ pub(crate) fn check_limits(
     assert_eq!(main_pending(w, id), 1);
     let mut busy = idle(finish);
     busy["state"] = json!("working");
+    busy["task"] = Value::Null;
     step(w, busy);
     step(w, idle(finish));
     assert_eq!(

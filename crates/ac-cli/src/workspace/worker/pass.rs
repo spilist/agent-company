@@ -46,7 +46,6 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
     let pane = panes.iter().find(ours);
     let agent = pane.filter(|p| p.agent != "shell" && !p.state_approx);
     let certain = agent.and_then(|p| p.session_id.as_deref());
-    let asked = |p: &overlord::Pane| p.pending_questions > 0 || !p.task["finished_at"].is_u64();
     let alive = agent.is_some();
     let dirty = !slots::uncommitted(&tree)?.is_empty();
     let facts = Facts {
@@ -58,7 +57,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
         exited: status.is_some(),
         taken: did("sorties", "owner"),
         reported: active.is_none() && did("reports", "actor"),
-        rested: agent.is_some_and(|p| p.state == "idle" && !asked(p)),
+        rested: agent.is_some_and(super::outcome::rested),
         dirty,
         assigned,
         alive,
@@ -95,14 +94,14 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
     } else {
         super::generated::stand(&facts)
     };
-    if let Some(sortie) = active {
+    if let Some(sortie) = active.filter(|_| !displaced) {
         let registered = named(&view["sessions"], "id", &json!(name))
             .filter(|s| s["engine"] == record["agent"])
             .and_then(|s| s["provider_session"].as_str());
         super::outcome::Check {
             record: &record,
             agent,
-            standing,
+            facts: &facts,
             assigned: routed,
             last: Some(last),
             registered,
