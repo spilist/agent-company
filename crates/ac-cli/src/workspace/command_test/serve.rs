@@ -175,6 +175,9 @@ impl Workspace {
             server.env("PATH", path);
         }
         let root = self.directory.path();
+        if let Ok(url) = std::fs::read_to_string(root.join("decisions-url")) {
+            server.env("AC_DECISIONS_TEST_ENDPOINT", url.trim());
+        }
         // Any fixture with a daemon can now survey worker configuration at startup.
         server.env("HOME", root);
         if let Ok(base) = std::fs::read_to_string(root.join("tailscale-api")) {

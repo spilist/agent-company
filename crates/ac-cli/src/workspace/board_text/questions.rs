@@ -18,11 +18,12 @@ pub(super) fn append(lines: &mut Vec<String>, view: &Value) {
         .filter(|q| q["state"].as_str() == Some("waiting"))
         .count();
     lines.push(format!(
-        "decisions {} questions current {} yours {} waiting {} {}",
+        "decisions {} questions current {} yours {} waiting {} commander_pending {} {}",
         len(&view["decisions"]),
         current.len(),
         yours,
         waiting,
+        view["commander_pending"].as_u64().unwrap_or(0),
         drill(".decisions")
     ));
     // Per open question: respondent and waited. Never state-filtered, so a

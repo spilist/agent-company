@@ -31,12 +31,12 @@ fn home() -> Result<PathBuf> {
         .ok_or_else(|| "Missing HOME".into())
 }
 
-#[cfg(not(test))]
+#[cfg(not(any(test, debug_assertions)))]
 fn endpoint() -> String {
     DEFAULT_ENDPOINT.to_owned()
 }
 
-#[cfg(test)]
+#[cfg(any(test, debug_assertions))]
 fn endpoint() -> String {
     env::var("AC_DECISIONS_TEST_ENDPOINT")
         .ok()

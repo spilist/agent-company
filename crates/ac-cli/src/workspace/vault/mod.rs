@@ -1,4 +1,4 @@
-//! Local operator CLI and the worker start's key reader. No workspace route ever receives a value or a key.
+pub(in crate::workspace) mod question_secret;
 mod sealed;
 use super::Result;
 use serde_json::json;
