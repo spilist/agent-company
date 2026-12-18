@@ -282,15 +282,7 @@ fn a_wait_does_not_push_to_commander_and_notice_is_not_counted_as_answer() {
 fn a_main_instruction_survives_a_relief() {
     let (w, stand, thread) = started(vec![pane("%1", "codex", "fixture-b", "idle", json!({}))]);
     main_and_worker(&w, &thread);
-    let first = stand.post(200, 0);
-    stand.set(vec![pane(
-        "%1",
-        "codex",
-        "fixture-b",
-        "idle",
-        json!({"latest_request": format!("Agent Company delivery {}", first["id"].as_str().unwrap())}),
-    )]);
-    until("the first text seen", || seen(&w, 0).then_some(()));
+    receive(&w, &stand, 0, "fixture-b");
     // Main writes while worker absent (only main present)
     stand.set(vec![pane("%1", "codex", "fixture-c", "idle", json!({}))]);
     w.apply(
@@ -334,7 +326,7 @@ fn a_main_instruction_survives_a_relief() {
         "pending survives relief"
     );
     stand.set(vec![pane("%1", "codex", "fixture-b", "idle", json!({}))]);
-    let second = stand.post(200, 1);
+    let second = receive(&w, &stand, 1, "fixture-b");
     assert!(
         second["text"]
             .as_str()
@@ -342,6 +334,7 @@ fn a_main_instruction_survives_a_relief() {
             .contains("MAIN INSTRUCTION written before the relief."),
         "instruction still types after relief"
     );
+    delivered(&w, &stand, &[("worker-b", "request"), ("worker-b", "main-instr")]);
 }
 #[test]
 fn a_report_records_and_shows_with_thread() {
