@@ -391,47 +391,52 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
                     "Look: worker {name} live agent in slot: pane {pane_id} still runs {agent_name}. Ask the pane owner to finish or exit, then run ac worker pass."
                 );
             } else {
-                return_threads()?;
-                if grant.is_some_and(|grant| grant["revoked_at"].is_null()) {
-                    apply(
-                        "revoke",
-                        json!({"operation":"revoke","grant":format!("{name}-grant"),"reason":"The worker session ended"}),
-                    )?;
-                }
-                super::reclaim::clear(
-                    endpoint,
-                    starter,
-                    &view,
-                    acting,
-                    &token,
-                    &[
-                        super::reclaim::subject(name),
-                        super::reclaim::live_subject(name),
-                    ],
-                );
-                if displaced {
-                    recheck()?;
+                let cleared = displaced
+                    || super::limit_recovery::release_cleanup(&super::limit_recovery::Context {
+                        name,
+                        token: &token,
+                        files: &files,
+                        endpoint,
+                        base: &base,
+                        key: &worker_key,
+                    });
+                if !cleared {
+                    act = Act::Look;
+                    says = format!(
+                        "Look: worker {name} free-limit board reading could not be cleared; keeping the slot to retry."
+                    );
                 } else {
-                    super::reclaim::return_to_ready(endpoint, starter, name, &record["task"])?;
-                    if let Some(pane_id) = record["pane"].as_str()
-                        && overlord::sessions(&base)?.iter().any(|p| here(&p))
-                    {
-                        overlord::close(&base, pane_id)?;
+                    return_threads()?;
+                    if grant.is_some_and(|grant| grant["revoked_at"].is_null()) {
+                        apply(
+                            "revoke",
+                            json!({"operation":"revoke","grant":format!("{name}-grant"),"reason":"The worker session ended"}),
+                        )?;
                     }
-                    let cleared =
-                        super::limit_recovery::release_cleanup(&super::limit_recovery::Context {
-                            name,
-                            token: &token,
-                            files: &files,
-                            endpoint,
-                            base: &base,
-                            key: &worker_key,
-                        });
-                    if cleared {
+                    super::reclaim::clear(
+                        endpoint,
+                        starter,
+                        &view,
+                        acting,
+                        &token,
+                        &[
+                            super::reclaim::subject(name),
+                            super::reclaim::live_subject(name),
+                        ],
+                    );
+                    if displaced {
+                        recheck()?;
+                    } else {
+                        super::reclaim::return_to_ready(endpoint, starter, name, &record["task"])?;
+                        if let Some(pane_id) = record["pane"].as_str()
+                            && overlord::sessions(&base)?.iter().any(|p| here(&p))
+                        {
+                            overlord::close(&base, pane_id)?;
+                        }
                         let _ = fs::remove_file(credentials::path(store, Some(name))?);
                     }
+                    slots::release(&token, false)?;
                 }
-                slots::release(&token, false)?;
             }
         }
         _ => {}

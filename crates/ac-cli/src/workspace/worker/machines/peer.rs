@@ -57,19 +57,13 @@ fn launch(
 }
 
 /// Releases the slot only after the controller confirmed the finish.
-fn finish(
-    store: &Path,
-    command: &[&str],
-    name: &str,
-    token: &str,
-    discard_key: bool,
-) -> Result<()> {
+fn finish(store: &Path, command: &[&str], name: &str, token: &str) -> Result<()> {
     let reply = ask(command, &json!({"op":"finish","name":name,"gone":true}))?;
     if reply["act"] != "finished" {
         return Err(format!("The controller did not finish {name}: {reply}").into());
     }
     let key = key_path(store, name)?;
-    if discard_key && key.exists() {
+    if key.exists() {
         fs::remove_file(key)?;
     }
     if !token.is_empty() {
@@ -330,7 +324,14 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
                         key: &key,
                     },
                 );
-                finish(store, command, name, &token, cleared)?;
+                if cleared {
+                    finish(store, command, name, &token)?;
+                } else {
+                    act = generated::Act::Look;
+                    says = format!(
+                        "Look: worker {name} free-limit board reading could not be cleared; keeping the slot to retry."
+                    );
+                }
             }
         }
         _ => {}
@@ -479,7 +480,7 @@ fn start(
             // Only a start that holds no slot gives its reservation back; an uncertain window
             // keeps the slot, and the next tick follows it.
             if resume::held()?.iter().all(|(owner, _)| owner != &name) {
-                finish(store, command, &name, "", true)?;
+                finish(store, command, &name, "")?;
             }
             Err(failure.message.into())
         }

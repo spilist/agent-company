@@ -384,6 +384,7 @@ fn a_hand_released_slot_sweep_retracts_the_worker_limit_condition() {
         "the ended-claim sweep removes the worker reading: {:?}",
         f.condition()
     );
+    assert!(!f.w.credential("w5").exists(), "the sweep removes the ended worker key");
 }
 
 #[test]

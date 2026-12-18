@@ -192,5 +192,7 @@ fn clear_limit(endpoint: &str, store: &Path, name: &str, row: &Value, seconds: u
     let request = serde_json::json!({"key":key_id,"command":{
         "operation":"retract","subjects":[subject],"report_sequence":sequence
     }});
-    let _ = client::json_call_timed(endpoint, &key, "commands", Some(&request), seconds);
+    if client::json_call_timed(endpoint, &key, "commands", Some(&request), seconds).is_ok() {
+        let _ = fs::remove_file(&key);
+    }
 }

@@ -107,7 +107,7 @@ fn a_known_free_limit_today_skips_opencode_and_starts_another_cli() {
 }
 
 #[test]
-fn a_release_with_contended_state_lock_keeps_the_key_for_the_sweep() {
+fn a_release_with_contended_state_lock_retries_and_clears() {
     let f = setup();
     f.register();
     f.take();
@@ -123,18 +123,44 @@ fn a_release_with_contended_state_lock_keeps_the_key_for_the_sweep() {
         .open(f.files.join("free-limit.lock"))
         .unwrap();
     guard.try_lock().unwrap();
+    let waiting = f.pass();
+    assert_eq!(waiting["act"], "look", "{waiting}");
+    assert!(
+        waiting["says"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("free-limit board reading could not be cleared"),
+        "{waiting}"
+    );
+    assert!(f.w.credential("w5").exists(), "the key stays while the slot retries");
+    drop(guard);
     let released = f.pass();
     assert_eq!(released["act"], "release", "{released}");
-    assert!(f.w.credential("w5").exists(), "the key stays until its board reading is retracted");
-    drop(guard);
-    let store = f.w.store.to_str().unwrap().to_owned();
-    let endpoint = f.w.endpoint.clone();
-    let key = f.w.credential(STARTER).to_str().unwrap().to_owned();
-    let _ = worker(&f.w, "", &["pass", &store, &endpoint, &key, &f.name])
-        .env("HOME", &f.root)
-        .output()
-        .unwrap();
     assert!(f.condition().is_none(), "{:?}", f.condition());
+    assert!(!f.w.credential("w5").exists(), "the released worker key is removed");
+}
+
+#[test]
+fn a_contended_release_without_a_limit_row_keeps_the_key_until_retry() {
+    let f = setup();
+    f.register();
+    f.take();
+    fs::write(f.files.join("exit"), "").unwrap();
+    f.stand.set(vec![]);
+    let guard = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .open(f.files.join("free-limit.lock"))
+        .unwrap();
+    guard.try_lock().unwrap();
+    let waiting = f.pass();
+    assert_eq!(waiting["act"], "look", "{waiting}");
+    assert!(f.w.credential("w5").exists());
+    drop(guard);
+    let released = f.pass();
+    assert_eq!(released["act"], "release", "{released}");
+    assert!(!f.w.credential("w5").exists(), "the released worker key is removed");
 }
 
 #[test]
