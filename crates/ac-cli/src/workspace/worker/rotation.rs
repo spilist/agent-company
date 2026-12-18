@@ -147,27 +147,58 @@ pub(super) fn select_with(
     let config = configured(&path)?;
     let caps = overlord::capabilities(base)?;
     let mut bindings = HashMap::new();
+    let mut opencode_reason: Option<String> = None;
     let snapshot = overlord::quotas(base).unwrap_or_default();
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_millis() as u64);
     for spec in WORKERS {
-        if !observable(&caps, spec) || skip.iter().any(|s| s == spec.name) {
+        let skipped = skip.iter().any(|s| s == spec.name);
+        if !observable(&caps, spec) || skipped {
+            if spec.name == "opencode" {
+                opencode_reason = Some(if skipped {
+                    "OpenCode is skipped on this host".to_owned()
+                } else {
+                    "OpenCode is not observable on this Overlord".to_owned()
+                });
+            }
             continue;
         }
-        let Ok(binding) = Binding::discover(spec.name) else {
-            continue;
+        let binding = match Binding::discover(spec.name) {
+            Ok(binding) => binding,
+            Err(error) => {
+                if spec.name == "opencode" {
+                    opencode_reason = Some(format!("OpenCode binding is unavailable: {error}"));
+                }
+                continue;
+            }
         };
         if config.as_ref().is_some_and(|entries| {
             !entries
                 .iter()
                 .any(|e| e.agent == spec.name && e.enabled && e.account == binding.account())
         }) {
+            if spec.name == "opencode" {
+                opencode_reason = Some(
+                    "OpenCode is disabled or its login does not match the configured account"
+                        .to_owned(),
+                );
+            }
             continue;
         }
-        if let Ok(automatic) = launch::automatic(spec) {
-            let free_exhausted = spec.name == "opencode" && binding.free_exhausted_today(now);
-            bindings.insert(spec.name, (binding, automatic, free_exhausted));
+        match launch::automatic(spec) {
+            Ok(automatic) => {
+                let free_exhausted = spec.name == "opencode" && binding.free_exhausted_today(now);
+                bindings.insert(spec.name, (binding, automatic, free_exhausted));
+                if spec.name == "opencode" {
+                    opencode_reason = None;
+                }
+            }
+            Err(error) => {
+                if spec.name == "opencode" {
+                    opencode_reason = Some(format!("OpenCode is unavailable: {error}"));
+                }
+            }
         }
     }
     let deliverable = |agent: &str| match bindings.get(agent) {
@@ -207,23 +238,13 @@ pub(super) fn select_with(
                         })
                 },
                 |agent| {
+                    if agent == "opencode"
+                        && let Some(reason) = opencode_reason.as_ref()
+                    {
+                        return Some(reason.clone());
+                    }
                     let (binding, (_, pair), exhausted) = bindings.get(agent)?;
                     if agent == "opencode" {
-                        if skip.iter().any(|name| name == agent) {
-                            return Some("OpenCode is skipped on this host".to_owned());
-                        }
-                        if config.as_ref().is_some_and(|entries| {
-                            !entries.iter().any(|entry| {
-                                entry.agent == *agent
-                                    && entry.enabled
-                                    && entry.account == binding.account()
-                            })
-                        }) {
-                            return Some(
-                                "OpenCode is disabled or its login does not match the configured account"
-                                    .to_owned(),
-                            );
-                        }
                         if let Err(error) = binding.verify() {
                             return Some(format!("OpenCode login verification failed: {error}"));
                         }

@@ -155,7 +155,7 @@ Before choosing the automatic OpenCode free route, ac reads its bound login's sh
 When such typed evidence exists, `freeRouteAvailable` removes the free route from the rotation candidate and `quotaAdmits` therefore requires a fresh positive Go reading and matching login for OpenCode; without that credit OpenCode is skipped and the rotation chooses another eligible CLI or refuses without starting a free worker.
 With verified Go credit, `Selected` records `free_exhausted`, and `goFirst` selects `Pair::go_config` at entry only when the same entry-time Go verification holds; the config pins `opencode-go/<name>` for both models and enables only `opencode-go` in a known-exhausted day.
 If entry-time Go verification fails for a known-exhausted start, `enter` writes a not-started status and refuses rather than running the free model.
-Without typed same-day evidence, including a missing table or unreadable database, the free-first pair and entry checks below are unchanged.
+A selection refusal names the actual OpenCode blocker: skipped, disabled or account-mismatched, unreadable binding/login, missing or invalid pair, or today's recorded free-limit with unavailable Go credit. Without typed same-day evidence, including a missing table or unreadable database, the free-first pair and entry checks below are unchanged.
 
 Every automatic start runs with `OPENCODE_CONFIG_CONTENT` that pins `model` and `small_model` to the free model and sets `enabled_providers`, except a known-exhausted Go-first start above, which pins both to the paired Go model and enables only `opencode-go`.
 The [quota reader](rotation.rs) checks that the Go reading is fresh and every window has credit.

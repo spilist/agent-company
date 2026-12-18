@@ -298,3 +298,63 @@ fn a_model_check_refusal_does_not_blame_go_credit_when_go_is_positive() {
     assert!(!error.contains("Go credit is unavailable"), "{error}");
     assert!(stand.posts(201).is_empty());
 }
+
+#[test]
+fn selection_refusal_names_skip_disabled_and_missing_pair_blockers() {
+    let mut w = Workspace::empty();
+    let root = w.directory.path().to_path_buf();
+    seat_loop::project(&root);
+    let stand = Overlord::start(&w, vec![]);
+    discovery::install(&root, &stand, "opencode");
+    stand.quotas(quota(ACCOUNT, "go", now_ms(), 70.0, None));
+    w.start();
+    seat_loop::ready_task(&w);
+    let store = w.store.to_str().unwrap().to_owned();
+    let key = w.credential(STARTER).to_str().unwrap().to_owned();
+    let attempt = |models: bool, config: Option<Value>| {
+        let path = root.join(".config/agent-company/worker-agents.json");
+        if let Some(config) = config {
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, config.to_string()).unwrap();
+        } else {
+            let _ = fs::remove_file(&path);
+        }
+        let mut command = worker(
+            &w,
+            "",
+            &["start", &store, &w.endpoint, &key, "w5", TASK, "%1"],
+        );
+        command.env("HOME", &root).env_remove("AC_WORKER_MODEL_OPENCODE");
+        command.env_remove("AC_WORKER_FREE_MODEL_OPENCODE");
+        if models {
+            command
+                .env("AC_WORKER_MODEL_OPENCODE", "opencode-go/custom")
+                .env("AC_WORKER_FREE_MODEL_OPENCODE", "opencode/custom-free");
+        }
+        let output = command.output().unwrap();
+        assert!(!output.status.success());
+        String::from_utf8_lossy(&output.stderr).into_owned()
+    };
+    let missing = attempt(false, None);
+    assert!(
+        missing.contains("OpenCode is unavailable") && missing.contains("OpenCode"),
+        "{missing}"
+    );
+    let mismatched = attempt(
+        true,
+        Some(json!([{"agent":"opencode","account":"go:another","enabled":true}])),
+    );
+    assert!(
+        mismatched.contains("disabled or its login does not match"),
+        "{mismatched}"
+    );
+    let _ = fs::remove_file(root.join(".config/agent-company/worker-agents.json"));
+    w.apply(
+        "skip",
+        "commander",
+        json!({"operation":"seat_loop","enabled":false,"skip":["opencode"],"reason":"Fixture skip","expected":0}),
+    );
+    let skipped = attempt(true, None);
+    assert!(skipped.contains("OpenCode is skipped"), "{skipped}");
+    assert!(stand.posts(201).is_empty());
+}
