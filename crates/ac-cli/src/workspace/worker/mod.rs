@@ -215,12 +215,12 @@ fn start(
     let delivery = overlord::capabilities(&base)
         .ok()
         .and_then(|caps| overlord::delivers(&caps, agent));
-    let supported = ac_agents::worker::worker(agent).is_none_or(|worker| {
-        worker.delivery_supported(
-            selected.as_ref().map(|s| s.binding.opencode_db()),
-            model.as_deref(),
-        )
-    });
+    let database = selected
+        .as_ref()
+        .map(|s| s.binding.opencode_db())
+        .or_else(|| named.as_ref().map(|b| b.opencode_db()));
+    let supported = ac_agents::worker::worker(agent)
+        .is_none_or(|worker| worker.delivery_supported(database, model.as_deref()));
     if delivery == Some(false) || (delivery == Some(true) && !supported) {
         eprintln!(
             "Warning: {agent} cannot receive ac messages in this start mode; main sees delivery:false and automatic repair may replace it"
