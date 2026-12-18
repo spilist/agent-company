@@ -221,6 +221,10 @@ fn two_hosts_reserve_one_task_once_and_only_the_owner_finishes_it() {
     // Observing this worker costs the same as another conversation grows.
     let mine = fs::read_to_string(w.credential(&name)).unwrap();
     let small = get(&w, &mine, &format!("worker-facts?task={TASK}"), "").1;
+    // The previous owner sees its old take but no facts about the successor.
+    let mut detached = absent;
+    detached["taken"] = json!(true);
+    assert_eq!(serde_json::from_slice::<Value>(&small).unwrap(), detached);
     w.apply("second", "commander", json!({"operation":"open","title":"Other work","body":"Busy.","requirements":"Reports.","consumer":"commander","session":null}));
     w.apply("comment", "commander", json!({"operation":"comment","thread":SECOND,"body":"Another task progressed."}));
     assert_eq!(get(&w, &mine, &format!("worker-facts?task={TASK}"), "").1, small);

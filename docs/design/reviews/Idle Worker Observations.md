@@ -57,3 +57,22 @@ Independent review of the timing and delivery paths was warranted because comman
 These checks establish behavior for the supplied observations.
 An undated working pass cannot close an unknown completion, and a later matching idle confirmation may still qualify it.
 The evidence does not establish independent provider scans, live terminal behavior, a delivery deadline or recall after claim.
+
+## Peer response check
+
+At `e02b3ef6`, full verification and the isolated two-host test both failed at `command_test/peer_routes.rs:125` with “the small answer means what /state meant”.
+All five earlier facts matched.
+The [peer endpoint](../../../crates/ac-cli/src/workspace/worker/machines/peer.rs) also returned the current owner's engine, take, route authority and idle receipt at lines 148–158.
+The peer uses those fields to evaluate the sample at lines 240–252.
+The earlier comparison assumed a fixed response across all phases and rejected the added evidence.
+
+The [fixture](../../../crates/ac-cli/src/workspace/command_test/peer_routes.rs) now checks the entire response against the existing state read and the known initial receipt.
+Returning the conversation left the take in place with route authority false.
+The successor's independent grant also left that flag false.
+The other states in the fixture, including a report that retained the take ID, had only the earlier fields.
+Changing assignment alone into route authority in the sample broke the repaired comparison.
+
+Independent review also identified a gap in the [two-host check](../../../crates/ac-cli/src/workspace/command_test/peer_start.rs) at lines 222–226.
+Inserting the successor's take into both replies to the prior session passed the byte comparison across unrelated growth.
+Checking the prior owner's expected facts against the same response caught that fault without another request.
+The peer timeout experiment separately observed the open receipt, its closure through the next peer tick, refusal of the late alert and delivery of the next completion alone after restart.
