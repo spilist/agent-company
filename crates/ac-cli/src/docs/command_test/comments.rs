@@ -290,9 +290,69 @@ fn a_new_web_comment_is_refused_through_typescript_and_svelte_tokenizers() {
         "<script lang=\"ts\">\n  let x = 1;\n  /* why */\n</script>\n<p>{x}</p>\n".to_owned(),
         "<style>\n  /* why */\n</style>\n<p>x</p>\n".to_owned(),
         "<script lang=\"ts\">\n  let x = 1;\n</script>\n<div>{x /* why */}</div>\n".to_owned(),
+        "<style>p{background:url(\"a\" /* keep this fallback */)}</style>\n<p>x</p>\n".to_owned(),
+        "<script>\n  // svelte-ignore non_reactive_update because\n  let x = 1;\n</script>\n<p>{x}</p>\n".to_owned(),
+        "<script>\n  /* svelte-ignore non_reactive_update because */\n  let x = 1;\n</script>\n<p>{x}</p>\n".to_owned(),
+        "<script>\n  let x = 1;\n  // svelte-ignore non_reactive_update\n</script>\n<p>{x}</p>\n".to_owned(),
+        "<script lang=\"ts\">\n  let x = $state(1);\n  // svelte-ignore state_referenced_locally\n  type T = number;\n  let y = x;\n  x++;\n</script>\n<p>{y}</p>\n".to_owned(),
+        "<style>\u{feff}p{color:red;/* keep */}</style>\n<p>x</p>\n".to_owned(),
+        "<style>p{background:50%url(\"a\" /* keep */)}</style>\n<p>x</p>\n".to_owned(),
+        "<style>p{background:50%url(/icons/*/x); color:red; /* second */}</style>\n<p>x</p>\n".to_owned(),
+        "<style>p{--x:#url(/* keep this fallback */);}</style>\n<p>x</p>\n".to_owned(),
+        "<style>p{--x:@url(/* keep this fallback */);}</style>\n<p>x</p>\n".to_owned(),
+        "<style>p{--x:\\/*abc /* keep this fallback */}</style>\n<p>x</p>\n".to_owned(),
+        "<style>p{--x:x\\61 u\\72l(/* keep this fallback */)}</style>\n<p>x</p>\n".to_owned(),
+        "<svelte:head><script>/* why */ console.log(1)</script></svelte:head>\n".to_owned(),
+        "<svelte:head><script type=\"application/x-javascript\">// why\nconsole.log(1)</script></svelte:head>\n".to_owned(),
+        "<svelte:head><script type=\"module\">\nawait /\\d/.test(\"x\"); // why\n</script></svelte:head>\n".to_owned(),
+        "<svelte:head><script type={\"module\"}>\nimport \"x\"; // why\n</script></svelte:head>\n".to_owned(),
+        "<svelte:head><script>\n// why\nconst x = ;\n</script></svelte:head>\n".to_owned(),
     ] {
         tree.write("web/src/P.svelte", &text);
         tree.refused("web/src/P.svelte [comment.new] 1 web comment lines");
+    }
+    tree.write(
+        "web/src/P.svelte",
+        "<svelte:head><script type=\"text/javascript\">\n--> `\n// why\n--> `\n1 + 2\n</script></svelte:head>\n",
+    );
+    tree.refused("web/src/P.svelte [comment.new] 3 web comment lines");
+    tree.write(
+        "web/src/P.svelte",
+        "<svelte:head><script type=\"module\">\nawait /[//]/.test(\"x\");\n</script></svelte:head>\n",
+    );
+    tree.accepted("a regular expression after await");
+    tree.write(
+        "web/src/P.svelte",
+        "<style>p{background:url(\"/* not a comment */\")}</style>\n<p>x</p>\n",
+    );
+    tree.accepted("a CSS comment marker inside a URL string");
+    for text in [
+        "<style>p{background:50%url(/icons/*v*/x)}</style>\n<p>x</p>\n",
+        "<style>p{background:50%url(/icons/*/x)}</style>\n<p>x</p>\n",
+        "<style>p{background:50%u\\72l(/icons/*v*/x)}</style>\n<p>x</p>\n",
+        "<style>p{background:50%u\\72\tl(/icons/*v*/x)}</style>\n<p>x</p>\n",
+        "<style>\u{feff}p{background:50%url(/icons/*v*/x)}</style>\n<p>x</p>\n",
+        "<style>p{--x:\\/* keep this fallback */}</style>\n<p>x</p>\n",
+    ] {
+        tree.write("web/src/P.svelte", text);
+        tree.accepted("CSS comment markers inside an unquoted URL literal");
+    }
+    tree.write(
+        "web/src/P.svelte",
+        "\u{feff}\u{feff}<!-- svelte-ignore a11y_autofocus -->\n<input autofocus />\n",
+    );
+    tree.accepted("a svelte directive after two BOMs");
+    for text in [
+        "<script>\n  // svelte-ignore non_reactive_update\n  let x = 1;\n</script>\n<p>{x}</p>\n",
+        "<script>\n  /* svelte-ignore non_reactive_update */\n  let x = 1;\n</script>\n<p>{x}</p>\n",
+        "<script>\n  // svelte-ignore a11y_autofocus, a11y_no_static_element_interactions\n  let x = 1;\n</script>\n<p>{x}</p>\n",
+        "<script>\n  /* svelte-ignore a11y_autofocus, a11y_no_static_element_interactions */\n  let x = 1;\n</script>\n<p>{x}</p>\n",
+        "<script>\n  let x = 0;\n  // svelte-ignore state_referenced_locally\n  let y = x;\n</script>\n<p>{y}</p>\n",
+        "<script>\n  let x = 0;\n  /* svelte-ignore state_referenced_locally */\n  let y = x;\n</script>\n<p>{y}</p>\n",
+        "\u{feff}<script>\n  /* svelte-ignore state_referenced_locally */\n  let x = $state(0);\n  let y = x;\n</script>\n<p>{y}</p>\n",
+    ] {
+        tree.write("web/src/P.svelte", text);
+        tree.accepted("a leading Svelte script annotation");
     }
     tree.write(
         "web/src/P.svelte",
@@ -300,12 +360,61 @@ fn a_new_web_comment_is_refused_through_typescript_and_svelte_tokenizers() {
     );
     tree.accepted("script directives");
     tree.write(
+        "web/src/P.svelte",
+        "\u{feff}<script lang=\"ts\">\n  // @ts-check\n  /// <reference path=\"x\" />\n  let y = 1;\n</script>\n<p>{y}</p>\n",
+    );
+    tree.accepted("BOM-prefixed script directives");
+    tree.write(
         "web/src/A.svelte",
         "<script lang=\"ts\">\n  let x = 1;\n  /// <reference path=\"x\" />\n</script>\n<p>{x}</p>\n",
     );
     tree.refused("web/src/A.svelte [comment.new] 1 web comment lines");
     fs::remove_file(dir.path().join("web/src/A.svelte")).unwrap();
     tree.write("web/src/P.svelte", PAGE);
+    tree.write(
+        "web/src/B.svelte",
+        "<style>\u{feff}p{color:red;/* keep */}</style>\n<p>x</p>\n",
+    );
+    tree.git(&["add", "web/src/B.svelte"]);
+    tree.git(&["commit", "-m", "style baseline", "--", "web/src/B.svelte"]);
+    tree.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    tree.write(
+        "web/src/B.svelte",
+        "<style>\u{feff}p{color:red; /* keep */}</style>\n<p>x</p>\n",
+    );
+    tree.git(&["add", "web/src/B.svelte"]);
+    tree.git(&["commit", "-m", "style candidate", "--", "web/src/B.svelte"]);
+    tree.accepted("a BOM style comment keeps its identity across whitespace");
+    fs::remove_file(dir.path().join("web/src/B.svelte")).unwrap();
+    tree.git(&["update-ref", "refs/remotes/origin/main", "base"]);
+    tree.write(
+        "web/src/C.svelte",
+        "\u{feff}\u{feff}<script>\n// use provider 1\nlet x = 1;\n</script>\n<p>{x}</p>\n",
+    );
+    tree.git(&["add", "web/src/C.svelte"]);
+    tree.git(&[
+        "commit",
+        "-m",
+        "second BOM baseline",
+        "--",
+        "web/src/C.svelte",
+    ]);
+    tree.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    tree.write(
+        "web/src/C.svelte",
+        "\u{feff}\u{feff}<script>\n// use provider 12\nlet x = 1;\n</script>\n<p>{x}</p>\n",
+    );
+    tree.git(&["add", "web/src/C.svelte"]);
+    tree.git(&[
+        "commit",
+        "-m",
+        "second BOM candidate",
+        "--",
+        "web/src/C.svelte",
+    ]);
+    tree.refused("the first being `// use provider 12`");
+    fs::remove_file(dir.path().join("web/src/C.svelte")).unwrap();
+    tree.git(&["update-ref", "refs/remotes/origin/main", "base"]);
     tree.write("web/src/new.cjs", "// why\n");
     tree.write("web/src/new.mts", "// why\n");
     tree.write("web/src/page.html", "<!-- why -->\n");

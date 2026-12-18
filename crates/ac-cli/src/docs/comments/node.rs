@@ -8,6 +8,10 @@ use std::{
     process::Stdio,
 };
 
+mod tokenizer;
+
+use tokenizer::TOKENIZER;
+
 #[derive(Serialize)]
 struct WebInput<'a> {
     path: &'a str,
@@ -21,6 +25,8 @@ pub(super) struct WebComment {
     code: bool,
     #[serde(default)]
     leading: bool,
+    #[serde(default)]
+    svelte_leading: bool,
 }
 
 #[derive(Deserialize)]
@@ -29,93 +35,10 @@ struct WebResult {
     comments: Vec<WebComment>,
 }
 
-const TOKENIZER: &str = r#"
-const fs = require('fs');
-const ts = require('typescript');
-const svelte = require('svelte/compiler');
-const input = JSON.parse(fs.readFileSync(0, 'utf8'));
-function tsComments(text) {
-  const sf = ts.createSourceFile('x.ts', text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
-  const tokens = [];
-  function walk(node) {
-    const children = node.getChildren(sf);
-    if (children.length === 0) { tokens.push(node); return; }
-    for (const child of children) walk(child);
-  }
-  walk(sf);
-  const seen = new Map();
-  const add = (ranges) => { for (const range of ranges || []) seen.set(range.pos, range); };
-  for (const token of tokens) {
-    add(ts.getLeadingCommentRanges(text, token.getFullStart()));
-    add(ts.getTrailingCommentRanges(text, token.end));
-  }
-  add(ts.getLeadingCommentRanges(text, 0));
-  add(ts.getTrailingCommentRanges(text, text.length));
-  add(ts.getLeadingCommentRanges(text, sf.endOfFileToken.getFullStart()));
-  const first = sf.statements.length ? sf.statements[0].getStart(sf) : text.length;
-  return [...seen.values()].sort((a, b) => a.pos - b.pos)
-    .map((range) => ({ text: text.slice(range.pos, range.end), code: true, leading: range.pos < first }));
-}
-function svelteComments(text) {
-  const ast = svelte.parse(text, { modern: true });
-  const seen = new Map();
-  const add = (start, end, code) => {
-    if (typeof start !== 'number' || typeof end !== 'number') return;
-    const key = start + ':' + end;
-    if (!seen.has(key)) seen.set(key, { pos: start, end, code, text: text.slice(start, end) });
-  };
-  const scripts = [];
-  const visited = new Set();
-  function walk(node) {
-    if (!node || typeof node !== 'object' || visited.has(node)) return;
-    visited.add(node);
-    if (node.type === 'Script' && node.content && typeof node.content.start === 'number' && typeof node.content.end === 'number') {
-      scripts.push({ start: node.content.start, end: node.content.end });
-    }
-    if (node.type === 'Comment') add(node.start, node.end, false);
-    if (Array.isArray(node.comments)) {
-      for (const comment of node.comments) {
-        if (comment && typeof comment.start === 'number' && typeof comment.end === 'number') {
-          add(comment.start, comment.end, comment.type !== 'CSSComment');
-        }
-      }
-    }
-    for (const key of Object.keys(node)) {
-      if (key === 'loc' || key === 'parent' || key === 'comments') continue;
-      const value = node[key];
-      if (Array.isArray(value)) {
-        for (const item of value) walk(item);
-      } else if (value && typeof value === 'object') {
-        walk(value);
-      }
-    }
-  }
-  walk(ast);
-  const all = [...seen.values()].sort((a, b) => a.pos - b.pos);
-  const leading = (comment) => {
-    const script = scripts.find((range) => comment.pos >= range.start && comment.pos <= range.end);
-    if (!script) return false;
-    let at = script.start;
-    for (const other of all) {
-      if (other === comment) break;
-      if (other.pos >= script.start && other.pos < comment.pos && other.end <= script.end) {
-        if (text.slice(at, other.pos).trim() !== '') return false;
-        at = other.end;
-      }
-    }
-    return text.slice(at, comment.pos).trim() === '';
-  };
-  return all.map((comment) => ({ text: comment.text, code: comment.code, leading: comment.code && leading(comment) }));
-}
-const output = input.map((file) => ({
-  path: file.path,
-  comments: file.language === 'svelte' ? svelteComments(file.text) : tsComments(file.text),
-}));
-process.stdout.write(JSON.stringify(output));
-"#;
-
 fn has_modules(path: &Path) -> bool {
-    path.join("typescript/package.json").is_file() && path.join("svelte/package.json").is_file()
+    ["typescript", "svelte", "@csstools/css-tokenizer"]
+        .iter()
+        .all(|name| path.join(name).join("package.json").is_file())
 }
 
 fn node_modules(root: &Path) -> io::Result<PathBuf> {
@@ -290,10 +213,8 @@ pub(super) fn web_lines(kind: Kind, comments: Vec<WebComment>, directives: &[Str
                     if rest.is_empty() {
                         return true;
                     }
-                } else if rest.trim_ascii().is_empty() {
-                    return true;
                 } else {
-                    return false;
+                    return rest.trim_ascii().is_empty();
                 }
             }
         };
@@ -318,15 +239,27 @@ pub(super) fn web_lines(kind: Kind, comments: Vec<WebComment>, directives: &[Str
             raw.strip_prefix("<!--")
                 .and_then(|rest| rest.strip_suffix("-->"))
                 .map(str::trim_ascii)
-                .unwrap_or("")
+        } else if comment.svelte_leading && matches!(opener, "//" | "/*") {
+            raw.strip_prefix(opener)
+                .and_then(|rest| {
+                    if opener == "/*" {
+                        rest.strip_suffix("*/")
+                    } else {
+                        Some(rest)
+                    }
+                })
+                .map(str::trim_ascii)
         } else {
-            ""
-        };
+            None
+        }
+        .unwrap_or("");
         let (svelte_named, svelte_arguments) = svelte_text
             .split_once(|character: char| character.is_ascii_whitespace())
             .unwrap_or((svelte_text, ""));
         let allowed = (comment.code && matches!(opener, "//" | "///" | "/*" | "/**"))
-            || (!comment.code && opener == "<!--" && kind == Kind::Svelte);
+            || (kind == Kind::Svelte
+                && (opener == "<!--"
+                    || (comment.code && comment.svelte_leading && matches!(opener, "//" | "/*"))));
         let mut directive_word = None;
         if allowed {
             for word in directives {
@@ -338,7 +271,10 @@ pub(super) fn web_lines(kind: Kind, comments: Vec<WebComment>, directives: &[Str
                             && reference_directive(first)
                     }
                     "svelte-ignore" => {
-                        opener == "<!--" && svelte_named == word && svelte_rules(svelte_arguments)
+                        kind == Kind::Svelte
+                            && (opener == "<!--" || comment.svelte_leading)
+                            && svelte_named == word
+                            && svelte_rules(svelte_arguments)
                     }
                     "@ts-expect-error" | "@ts-ignore" => ts_suppress_directive(raw, opener, word),
                     "@ts-check" | "@ts-nocheck" => {
