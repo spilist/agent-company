@@ -1,5 +1,7 @@
-//! A local stdio bridge. The operator chooses the thread and session outside the protocol.
+//! A bridge over stdio or HTTP. The operator chooses the thread and session outside the protocol.
 use super::{Result, client};
+#[path = "mcp_http.rs"]
+pub(super) mod http;
 use serde_json::{Map, Value, json};
 use std::{
     io::{self, BufRead, Read, Write},
@@ -10,6 +12,10 @@ struct Bridge<'a> {
     endpoint: &'a str,
     credential: &'a Path,
     thread: &'a str,
+    /// Offer and run only the tools that write nothing.
+    read: bool,
+    /// Add the first-screen board to `status`.
+    board: bool,
 }
 
 struct Tool {
@@ -52,23 +58,34 @@ const TOOLS: &[Tool] = &[
 ];
 
 impl Tool {
-    fn schema(&self) -> Value {
+    fn reads(&self) -> bool {
+        self.fields.is_empty()
+    }
+    fn schema(&self, board: bool) -> Value {
+        let board = if board && self.name == "status" {
+            " `board` is the company's first screen as short lines for this session: goals, waiting work, open questions and conditions, without message text."
+        } else {
+            ""
+        };
         let properties: Map<_, _> = self
             .fields
             .iter()
             .map(|s| (s.to_string(), json!({"type":"string","minLength":1})))
             .collect();
-        json!({"name":self.name,"description":self.description,
+        json!({"name":self.name,"description":format!("{}{board}", self.description),
             "inputSchema":{"type":"object","properties":properties,"required":self.fields,"additionalProperties":false},
-            "annotations":{"readOnlyHint":self.fields.is_empty()}})
+            "annotations":{"readOnlyHint":self.reads()}})
     }
 }
 
 impl Bridge<'_> {
+    fn offers(&self, tool: &Tool) -> bool {
+        !self.read || tool.reads()
+    }
     fn call(&self, params: &Value) -> Result<Value> {
         let tool = TOOLS
             .iter()
-            .find(|tool| params["name"] == tool.name)
+            .find(|tool| params["name"] == tool.name && self.offers(tool))
             .ok_or("Unknown tool")?;
         let empty = json!({});
         let args = params.get("arguments").unwrap_or(&empty);
@@ -94,9 +111,16 @@ impl Bridge<'_> {
         };
         let (identity, label) = match tool.name {
             "status" => {
-                return Ok(
-                    json!({"thread":thread,"frames":related("frames").collect::<Vec<_>>(),"interpretations":related("interpretations").collect::<Vec<_>>()}),
-                );
+                let mut status = json!({"thread":thread,"frames":related("frames").collect::<Vec<_>>(),"interpretations":related("interpretations").collect::<Vec<_>>()});
+                if self.board {
+                    // The board names how to read more; a remote reader gets no local address or path.
+                    status["board"] = json!(super::board_text::board_lines(
+                        &state,
+                        "ENDPOINT",
+                        "SESSION_CREDENTIAL"
+                    ));
+                }
+                return Ok(status);
             }
             "evidence" => return Ok(json!(related("comments").collect::<Vec<_>>())),
             "decisions" => {
@@ -177,7 +201,9 @@ impl Phase {
             _ if !matches!(self, Self::Ready) => {
                 return Some(error(id, -32002, "Initialize first"));
             }
-            "tools/list" => json!({"tools":TOOLS.iter().map(Tool::schema).collect::<Vec<_>>()}),
+            "tools/list" => {
+                json!({"tools":TOOLS.iter().filter(|tool| bridge.offers(tool)).map(|tool| tool.schema(bridge.board)).collect::<Vec<_>>()})
+            }
             "tools/call" => {
                 let (failed, text) = match bridge.call(&msg["params"]) {
                     Ok(value) => (false, value.to_string()),
@@ -196,6 +222,8 @@ pub(super) fn run(endpoint: &str, credential: &Path, thread: &str) -> Result<()>
         endpoint,
         credential,
         thread,
+        read: false,
+        board: false,
     };
     let mut input = io::stdin().lock();
     let mut output = io::stdout().lock();
