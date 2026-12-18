@@ -154,6 +154,7 @@ fn named_entries_require_explicit_profiles_and_keep_models_and_consent_separate(
         assert!(!text.contains(private), "{private} in {text}");
     }
     let survey: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(survey["agents"]["codex"]["configured"], false, "{survey}");
     let workers = &survey["workers"];
     assert!(workers["codex"]["route"].is_null(), "{workers}");
     assert_eq!(workers["codex"]["configured"], true);

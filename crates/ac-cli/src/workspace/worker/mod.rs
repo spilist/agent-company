@@ -429,7 +429,7 @@ pub fn check(args: &[String]) -> Option<Result<bool>> {
 pub fn run(args: &[String]) -> Result<()> {
     let args: Vec<_> = args.iter().map(String::as_str).collect();
     let standing = match args.as_slice() {
-        ["list"] => rotation::inventory(),
+        ["list"] => rotation::inventory()?,
         ["shortcut", host, cwd, session, intent @ ("queue" | "steer")] => {
             shortcut::run(host, cwd, session, intent)?
         }

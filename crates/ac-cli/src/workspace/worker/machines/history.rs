@@ -13,6 +13,8 @@ pub(super) struct Run {
     agent: String,
     #[serde(default)]
     worker: String,
+    #[serde(default)]
+    profile: String,
     session: String,
     task: String,
     test: bool,
@@ -47,22 +49,33 @@ pub(in crate::workspace::worker) fn registered(
 
 pub(super) fn save(root: &Path, name: &str, record: &serde_json::Value, host: &str) -> Result<()> {
     let db = storage::database(&root.join(DB))?;
-    db.execute_batch("CREATE TABLE IF NOT EXISTS worker_runs(session TEXT PRIMARY KEY, task TEXT NOT NULL, agent TEXT NOT NULL, worker TEXT NOT NULL DEFAULT '', host TEXT NOT NULL) STRICT;")?;
+    db.execute_batch("CREATE TABLE IF NOT EXISTS worker_runs(session TEXT PRIMARY KEY, task TEXT NOT NULL, agent TEXT NOT NULL, worker TEXT NOT NULL DEFAULT '', worker_profile TEXT NOT NULL DEFAULT '', host TEXT NOT NULL) STRICT;")?;
     let _ = db.execute(
         "ALTER TABLE worker_runs ADD COLUMN worker TEXT NOT NULL DEFAULT ''",
+        [],
+    );
+    let _ = db.execute(
+        "ALTER TABLE worker_runs ADD COLUMN worker_profile TEXT NOT NULL DEFAULT ''",
         [],
     );
     let worker = record["worker"]
         .as_str()
         .or_else(|| record["agent"].as_str())
         .unwrap_or_default();
+    let profile = record["account_binding"]["route"]["profile"]
+        .as_str()
+        .or_else(|| {
+            (record["account_binding"]["own_sign_in_chosen"].as_bool() == Some(true)).then_some("-")
+        })
+        .unwrap_or_default();
     db.execute(
-        "INSERT OR IGNORE INTO worker_runs(session,task,agent,worker,host) VALUES(?1,?2,?3,?4,?5)",
+        "INSERT OR IGNORE INTO worker_runs(session,task,agent,worker,worker_profile,host) VALUES(?1,?2,?3,?4,?5,?6)",
         rusqlite::params![
             name,
             record["task"].as_str(),
             record["agent"].as_str(),
             worker,
+            profile,
             host
         ],
     )?;
@@ -71,25 +84,32 @@ pub(super) fn save(root: &Path, name: &str, record: &serde_json::Value, host: &s
 
 fn local_runs(root: &Path) -> Result<Vec<Run>> {
     let db = storage::read_database(&root.join(DB))?;
-    let has_worker = db
+    let columns: Vec<String> = db
         .prepare("PRAGMA table_info(worker_runs)")?
         .query_map([], |r| r.get::<_, String>(1))?
         .filter_map(std::result::Result::ok)
-        .any(|name| name == "worker");
-    let sql = if has_worker {
-        "SELECT session,task,agent,worker,host FROM worker_runs"
+        .collect();
+    let worker = if columns.iter().any(|name| name == "worker") {
+        "worker"
     } else {
-        "SELECT session,task,agent,agent,host FROM worker_runs"
+        "agent"
     };
-    let mut stmt = db.prepare(sql)?;
+    let profile = if columns.iter().any(|name| name == "worker_profile") {
+        "worker_profile"
+    } else {
+        "''"
+    };
+    let sql = format!("SELECT session,task,agent,{worker},{profile},host FROM worker_runs");
+    let mut stmt = db.prepare(&sql)?;
     Ok(stmt
         .query_map([], |r| {
             Ok(Run {
-                host: r.get(4)?,
+                host: r.get(5)?,
                 session: r.get(0)?,
                 task: r.get(1)?,
                 agent: r.get(2)?,
                 worker: r.get(3)?,
+                profile: r.get(4)?,
                 test: false,
                 peer: false,
             })
@@ -155,7 +175,7 @@ pub(super) struct Records {
     pub automatic_test: bool,
 }
 
-type History = HashMap<(String, String), Records>;
+type History = HashMap<(String, String, String, String), Records>;
 
 pub(super) fn collect(
     root: &Path,
@@ -174,10 +194,19 @@ pub(super) fn collect(
         if run.worker.is_empty() {
             run.worker = run.agent.clone();
         }
-        let location = locations
-            .entry(run.session.clone())
-            .or_insert_with(|| (run.host.clone(), run.worker.clone()));
-        if location.0 != run.host || location.1 != run.worker {
+        let location = locations.entry(run.session.clone()).or_insert_with(|| {
+            (
+                run.host.clone(),
+                run.worker.clone(),
+                run.agent.clone(),
+                run.profile.clone(),
+            )
+        });
+        if location.0 != run.host
+            || location.1 != run.worker
+            || location.2 != run.agent
+            || location.3 != run.profile
+        {
             conflicts.insert(run.session.clone());
         }
         let id = (run.session.clone(), run.task.clone());
@@ -205,6 +234,7 @@ pub(super) fn collect(
                 host: start.host.clone(),
                 agent: agent.clone(),
                 worker: agent.clone(),
+                profile: String::new(),
                 session: start.name.clone(),
                 task: start.task.clone(),
                 test: false,
@@ -229,7 +259,12 @@ pub(super) fn collect(
         let Some(run) = runs.get(&(report.actor.clone(), task.id.clone())) else {
             continue;
         };
-        let key = (run.host.clone(), run.worker.clone());
+        let key = (
+            run.host.clone(),
+            run.worker.clone(),
+            run.agent.clone(),
+            run.profile.clone(),
+        );
         let sortie = task.sorties.iter().find(|s| s.id == report.sortie);
         let delivery = rules::Delivery {
             unique_host: !conflicts.contains(&report.actor),

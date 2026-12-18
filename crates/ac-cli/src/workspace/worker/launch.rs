@@ -174,7 +174,10 @@ pub(super) fn begin(
     let model = record["model"].as_str();
     let profile = record["account_binding"]["route"]["profile"].as_str();
     let prompt = files.join("prompt.txt");
-    if worker.name == "opencode" && !record["account_binding"].is_null() {
+    if worker.name == "opencode"
+        && (record["go_model"].is_string()
+            || (!record["account_binding"].is_null() && record["model"].is_string()))
+    {
         // An automatic start opens only the recorded pair, whatever the global configuration says.
         let pair = Pair::parse(
             model.unwrap_or_default(),
@@ -248,4 +251,13 @@ fn only_the_same_model_pair_opens_and_keeps_the_complete_free_name() {
     let (start, parsed) = begin(&record, Path::new("/tree"), Path::new("/files")).unwrap();
     assert_eq!(&start.argv[1..3], ["--model", free]);
     assert_eq!(parsed.unwrap(), pair);
+    let direct = json!({"agent":"opencode","worker":"opencode","account_binding":{"agent":"opencode","account":"go:a","home":"/home"}});
+    let (start, parsed) = begin(&direct, Path::new("/tree"), Path::new("/files")).unwrap();
+    assert!(parsed.is_none());
+    assert!(
+        start.argv.contains(&"--standalone".into()),
+        "{:?}",
+        start.argv
+    );
+    assert!(!start.argv.contains(&"--model".into()), "{:?}", start.argv);
 }

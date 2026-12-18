@@ -208,7 +208,7 @@ pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
         let account = verified.map(|b| b.account());
         let automatic = super::launch::automatic(spec);
         let listed = matches!((&config, account), (Some(Some(entries)), Some(account))
-            if rotation::enabled_entry_names(entries, spec.name, account));
+            if rotation::enabled_legacy(entries, spec.name, account));
         let configured = config
             .as_ref()
             .map(|entries| automatic.is_ok() && (entries.is_none() || listed));

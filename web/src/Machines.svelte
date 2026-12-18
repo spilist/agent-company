@@ -29,13 +29,16 @@
   const hasEvidence = (m: Machine) => m.fresh || m.agents.some(a => a.last || a.test);
   const columns = $derived(machines.filter(hasEvidence));
   const rows = $derived([...new Map(columns.flatMap(m => m.agents
-    .filter(a => a.last || a.test || serviceMissing(a) || (a.profile && a.profile !== 'missing'))
+    .filter(a => a.last || a.test || serviceMissing(a) || a.configured === false || (a.profile && a.profile !== 'missing'))
     .map(a => [a.name, a.label] as const)))]);
-  const icon = (name: string) => columns.flatMap(m => m.agents).find(a => a.name === name)?.agent ?? name;
+  const icon = (name: string) => {
+    const agents = [...new Set(columns.flatMap(m => m.agents).filter(a => a.name === name).map(a => a.agent ?? a.name))];
+    return agents.length === 1 ? agents[0] : name;
+  };
   let selected = $state<{ host: string; cli?: string } | 'help'>();
   const selection = $derived(selected === 'help' ? undefined : selected);
   const host = $derived(machines.find(m => m.host === selection?.host));
-  const cell = (m: Machine, cli: string) => m.agents.find(a => a.name === cli && (a.profile || a.last || a.test || serviceMissing(a)));
+  const cell = (m: Machine, cli: string) => m.agents.find(a => a.name === cli && (a.profile || a.last || a.test || serviceMissing(a) || a.configured === false));
   const cliName = $derived(selection?.cli);
   const agent = $derived(host && cliName && rows.some(([cli]) => cli === cliName) ? cell(host, cliName) : undefined);
   $effect(() => {
@@ -120,6 +123,7 @@
   function status(a: Agent): [string, string] {
     const cli = a.agent ?? a.name;
     if (serviceMissing(a)) return ['CLI error', 'The service could not find ' + cli + '. Check the Overlord service PATH.'];
+    if (a.configured === false) return ['Off', 'This worker is disabled on that machine by its worker configuration or allowlist.'];
     if (a.profile === 'missing') return ['Missing', 'The worker could not find ' + cli + ' on its PATH, nor through the login shell, which is asked only when SHELL names sh, bash, zsh, dash or ksh.'];
     if (a.profile === 'unresolved') return ['Profile?', 'The profile set for ' + a.name + ' on that machine cannot be read: it needs a NAME.config.toml or a [profiles] entry of that name. Nothing starts on the default sign-in instead.'];
     if (a.profile === 'auth') return ['Profile?', 'The profile set for ' + a.name + ' on that machine uses an authentication method other than env_key, or another provider, endpoint or credential setting ac cannot bind to an account. Nothing starts.'];

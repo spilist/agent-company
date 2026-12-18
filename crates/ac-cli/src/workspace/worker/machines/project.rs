@@ -108,11 +108,6 @@ pub(crate) fn project(
             let agents = names
                 .iter()
                 .map(|name| {
-                    let agent = agent_by_name
-                        .get(name)
-                        .cloned()
-                        .unwrap_or_else(|| name.clone());
-                    let spec = worker(&agent);
                     let read = survey.as_ref().and_then(|s| {
                         if s.workers.is_empty() {
                             s.agents.get(name)
@@ -120,9 +115,18 @@ pub(crate) fn project(
                             s.workers.get(name)
                         }
                     });
+                    let agent = read
+                        .and_then(|r| r.agent.clone())
+                        .or_else(|| agent_by_name.get(name).cloned())
+                        .unwrap_or_else(|| name.clone());
+                    let spec = worker(&agent);
                     let skipped = skips.iter().any(|s| s == name || s == &agent);
+                    let profile_key = read
+                        .and_then(|r| r.route.as_ref())
+                        .map(|r| r.profile.clone())
+                        .unwrap_or_default();
                     let records = history
-                        .get(&(host.clone(), name.clone()))
+                        .get(&(host.clone(), name.clone(), agent.clone(), profile_key))
                         .cloned()
                         .unwrap_or_default();
                     let configured = is_local && read.is_some_and(|r| r.configured == Some(false));

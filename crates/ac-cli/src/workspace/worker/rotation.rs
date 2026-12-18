@@ -1,7 +1,7 @@
 use super::Result;
 use super::roster::{self, Entry};
 pub(super) use super::roster::{
-    configured, discovering, enabled_entry_names, enabled_for_binding, requested, roster,
+    configured, discovering, enabled_for_binding, enabled_legacy, requested, roster,
 };
 use super::{launch, overlord, rotation_generated, seat, seat_settings};
 use ac_agents::{
@@ -51,14 +51,12 @@ pub(super) fn observable(caps: &Value, spec: &ac_agents::worker::Worker) -> bool
         && (spec.provider != "muse" || overlord::builtin(caps, "muse-quota", "quota"))
 }
 
-pub(super) fn inventory() -> Value {
+pub(super) fn inventory() -> Result<Value> {
     let caps = super::base()
         .ok()
         .and_then(|base| overlord::capabilities(&base).ok());
-    let (discovery, entries) = seat::agents_path()
-        .and_then(|path| roster(&path))
-        .unwrap_or_else(|_| (true, roster::defaults()));
-    Value::Array(entries.iter().filter_map(|entry| {
+    let (discovery, entries) = roster(&seat::agents_path()?)?;
+    Ok(Value::Array(entries.iter().filter_map(|entry| {
         let worker = worker(&entry.agent)?;
         let profile = Binding::discover_profile(worker.name, entry.profile.as_deref(), PROVIDER_KEYS);
         let model = launch::automatic_named(worker, entry.model.as_deref());
@@ -88,7 +86,7 @@ pub(super) fn inventory() -> Value {
             "go_model": model.as_ref().ok().and_then(|(_, p)| p.as_ref()).map(|p| p.go.as_str()),
             "model_error": model.err().map(|e|e.to_string())
         }))
-    }).collect())
+    }).collect()))
 }
 
 pub(super) fn usage_unreadable(binding: &Binding) -> bool {
@@ -191,14 +189,13 @@ fn select_mode(
             continue;
         };
         if config.as_ref().is_some_and(|entries| {
-            !enabled_entry_names(entries, &entry.agent, binding.account())
-                || !enabled_for_binding(
-                    entries,
-                    &entry.name,
-                    &entry.agent,
-                    binding.account(),
-                    binding.route().map(|route| route.profile.as_str()),
-                )
+            !enabled_for_binding(
+                entries,
+                &entry.name,
+                &entry.agent,
+                binding.account(),
+                binding.route().map(|route| route.profile.as_str()),
+            )
         }) {
             continue;
         }

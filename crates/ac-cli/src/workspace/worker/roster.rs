@@ -1,5 +1,8 @@
 use super::{Result, launch};
-use ac_agents::{account::label, worker::WORKERS};
+use ac_agents::{
+    account::{Binding, label},
+    worker::WORKERS,
+};
 use serde::Deserialize;
 use std::{collections::HashSet, fs, path::Path};
 
@@ -132,10 +135,14 @@ pub(super) fn configured(path: &Path) -> Result<Option<Vec<Entry>>> {
     Ok(Some(entries))
 }
 
-pub(super) fn enabled_entry_names(entries: &[Entry], agent: &str, account: &str) -> bool {
-    entries
-        .iter()
-        .any(|entry| entry.agent == agent && entry.enabled && entry.account == account)
+pub(super) fn enabled_legacy(entries: &[Entry], agent: &str, account: &str) -> bool {
+    entries.iter().any(|entry| {
+        entry.name == agent
+            && entry.agent == agent
+            && entry.profile.is_none()
+            && entry.enabled
+            && entry.account == account
+    })
 }
 
 pub(super) fn enabled_for_binding(
@@ -184,7 +191,7 @@ pub(super) fn roster(path: &Path) -> Result<(bool, Vec<Entry>)> {
             all.push(Entry {
                 name: spec.name.into(),
                 agent: spec.name.into(),
-                profile: None,
+                profile: Some("-".into()),
                 model: None,
                 account: String::new(),
                 enabled: false,
@@ -199,15 +206,37 @@ pub(super) fn requested(
     path: &Path,
     requested: &str,
 ) -> Result<(String, Option<String>, String, Option<String>)> {
-    if let Ok(Some(entries)) = configured(path)
-        && let Some(entry) = entries.iter().find(|entry| entry.name == requested)
-    {
-        return Ok((
-            entry.agent.clone(),
-            entry.profile.clone(),
-            entry.name.clone(),
-            entry.model.clone(),
-        ));
+    match configured(path) {
+        Ok(Some(entries)) => {
+            if let Some(entry) = entries.iter().find(|entry| entry.name == requested) {
+                return Ok((
+                    entry.agent.clone(),
+                    entry.profile.clone(),
+                    entry.name.clone(),
+                    entry.model.clone(),
+                ));
+            }
+        }
+        Ok(None) => {}
+        Err(error) => {
+            if ac_agents::worker::worker(requested).is_none() {
+                return Err(error);
+            }
+            let explicit_own = ac_agents::account::profile_setting(requested)
+                .ok()
+                .flatten()
+                .as_deref()
+                == Some("-");
+            let ambient_ok = Binding::discover_profile(
+                requested,
+                None,
+                &crate::workspace::vault::worker_provider_key,
+            )
+            .is_ok();
+            if ambient_ok && !explicit_own {
+                return Err(error);
+            }
+        }
     }
     if ac_agents::worker::worker(requested).is_some() {
         return Ok((requested.to_owned(), None, requested.to_owned(), None));
@@ -216,37 +245,5 @@ pub(super) fn requested(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn named_entries_need_explicit_distinct_profiles_and_models_are_plain() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("agents.json");
-        for bad in [
-            r#"[{"name":"codex","agent":"codex","account":"a","enabled":true}]"#,
-            r#"[{"name":"a","agent":"codex","profile":"og","account":"a","enabled":true},{"name":"b","agent":"codex","profile":"og","account":"b","enabled":true}]"#,
-            r#"[{"name":"a","agent":"codex","profile":"og","account":"a","enabled":true},{"agent":"codex","account":"b","enabled":true}]"#,
-            r#"[{"name":"a","agent":"codex","profile":"og","model":"-x","account":"a","enabled":true}]"#,
-            r#"[{"name":"opencode","agent":"opencode","profile":"-","model":"m","account":"a","enabled":true}]"#,
-            r#"[{"agent":"codex","account":"a","enabled":true},{"agent":"codex","account":"b","enabled":true}]"#,
-        ] {
-            fs::write(&path, bad).unwrap();
-            assert!(configured(&path).is_err(), "{bad}");
-        }
-        fs::write(
-            &path,
-            r#"[{"name":"codex","agent":"codex","profile":"-","model":"m","account":"a","enabled":true},{"name":"codex-og","agent":"codex","profile":"og","account":"b","enabled":true}]"#,
-        )
-        .unwrap();
-        let entries = configured(&path).unwrap().unwrap();
-        assert_eq!(entries[0].profile.as_deref(), Some("-"));
-        assert_eq!(entries[1].model, None);
-        let (_, roster) = roster(&path).unwrap();
-        assert!(
-            roster
-                .iter()
-                .any(|entry| entry.name == "muse" && !entry.enabled)
-        );
-    }
-}
+#[path = "roster_tests.rs"]
+mod tests;

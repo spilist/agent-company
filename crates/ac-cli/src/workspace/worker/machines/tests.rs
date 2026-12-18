@@ -59,12 +59,16 @@ fn a_later_probe_or_wait_cannot_replace_work_and_conflicting_hosts_are_unknown()
     let read = || history::collect(root, &journal, &sessions, "local", &peers);
     fs::write(&path, serde_json::to_vec(&notes).unwrap()).unwrap();
     let rows = read();
-    let row = &rows[&("remote".into(), "codex".into())];
+    let row = &rows[&("remote".into(), "codex".into(), "codex".into(), "".into())];
     assert_eq!(json!(row.last)["task"], "2");
     assert_eq!(json!(row.test)["task"], "3");
     assert!(!row.automatic_work && !row.automatic_test);
     let local = || history::collect(root, &journal, &sessions, "remote", &BTreeMap::new());
-    let origin = || json!(local()[&("remote".into(), "codex".into())].last)["seat_start"].clone();
+    let origin = || {
+        json!(local()[&("remote".into(), "codex".into(), "codex".into(), "".into())].last)
+            ["seat_start"]
+            .clone()
+    };
     seat::record_start(root, "s", "2").unwrap();
     seat::confirm_start(root, "s").unwrap();
     assert_eq!(origin(), true);
@@ -98,7 +102,7 @@ fn a_remote_start_counts_only_after_its_peer_registration() {
     note();
     let seat_start = || {
         let rows = history::collect(root, &journal, &sessions, "local", &peers);
-        let row = &rows[&("remote".into(), "codex".into())];
+        let row = &rows[&("remote".into(), "codex".into(), "codex".into(), "".into())];
         (row.automatic_work, json!(row.last)["seat_start"].clone())
     };
     assert_eq!(
