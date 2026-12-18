@@ -12,8 +12,9 @@ use crate::{slots::line, storage};
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Value, json};
 use std::{
-    env, fs,
-    path::{Path, PathBuf},
+    collections::HashMap,
+    fs,
+    path::Path,
     process::{Command, Stdio},
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -32,10 +33,11 @@ struct Checkout<'a> {
     hold: Option<String>,
     /// Whether a missing head may be fetched by its branch. A reader never fetches.
     fetch: bool,
+    reports: Reports,
 }
 
 /// The fields the rule reads. A full page of pull requests would pass the transport's size limit.
-const FIELDS: &str = r#"map({number, node_id, state, body: (if (.head.ref | startswith("ac-report-")) then .body else null end), head: {ref: .head.ref, sha: .head.sha, repo: {full_name: .head.repo.full_name}}, base: {ref: .base.ref, repo: {full_name: .base.repo.full_name}}})"#;
+const FIELDS: &str = r#"map({number, node_id, state, head: {ref: .head.ref, sha: .head.sha, repo: {full_name: .head.repo.full_name}}, base: {ref: .base.ref, repo: {full_name: .base.repo.full_name}}})"#;
 
 /// Up to ten pages of fifty. A longer listing is judged as far as it was read.
 fn open(gh: &GitHub) -> Result<(Vec<Value>, bool)> {
@@ -79,33 +81,49 @@ fn ancestor(repo: &Path, commit: &str, main: &str) -> Option<bool> {
     }
 }
 
-/// The report whose publication on this base carries this branch name.
-fn owner(
-    db: &Connection,
-    branch: &str,
-    base: &str,
-    source: &str,
-) -> Result<Option<(Value, String)>> {
-    let mut reports = db.prepare(
-        "SELECT t.document, json_extract(r.value,'$.id') FROM tasks t, json_each(t.document,'$.reports') r
-         WHERE json_extract(r.value,'$.commit')=?1",
+/// Each report commit with its tasks and reports, read once for a survey.
+type Reports = HashMap<String, Vec<(String, String)>>;
+
+fn reports(db: &Connection) -> Result<Reports> {
+    let mut all = Reports::new();
+    let mut rows = db.prepare(
+        "SELECT json_extract(r.value,'$.commit'), t.id, json_extract(r.value,'$.id')
+         FROM tasks t, json_each(t.document,'$.reports') r",
     )?;
-    let rows = reports.query_map([source], |row| {
-        Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
+    let found = rows.query_map([], |row| {
+        Ok((
+            row.get::<_, Option<String>>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, Option<String>>(2)?,
+        ))
     })?;
-    for row in rows {
-        let (task, Some(report)) = row? else { continue };
+    for row in found {
+        if let (Some(commit), task, Some(report)) = row? {
+            all.entry(commit).or_default().push((task, report));
+        }
+    }
+    Ok(all)
+}
+
+/// The report whose publication on this base carries this branch name, with its task.
+fn owner(at: &Checkout, branch: &str, base: &str, source: &str) -> Result<Option<(Value, String)>> {
+    for (task, report) in at.reports.get(source).into_iter().flatten() {
         let identity = storage::digest(format!("{report}:{base}").as_bytes());
         if github_publish::branch(&identity).is_ok_and(|name| name == branch) {
-            return Ok(Some((serde_json::from_str(&task)?, report)));
+            let document: String =
+                at.db
+                    .query_row("SELECT document FROM tasks WHERE id=?1", [task], |row| {
+                        row.get(0)
+                    })?;
+            return Ok(Some((serde_json::from_str(&document)?, report.clone())));
         }
     }
     Ok(None)
 }
 
-/// The queue owns a report until its installation is recorded. A report it never finished is
-/// held whatever its ancestry, because the queue never reopens a closed integration.
-fn held(at: &Checkout, task: &Value, report: &str, current: bool, head: &str) -> Result<bool> {
+/// The queue owns the latest report of an unfinished task until its installation is recorded,
+/// whatever the task's phase: a closed integration is a terminal hold it never reopens.
+fn held(at: &Checkout, task: &Value, report: &str, finished: bool, head: &str) -> Result<bool> {
     if at.hold.as_deref() == Some(head) {
         return Ok(true);
     }
@@ -118,7 +136,7 @@ fn held(at: &Checkout, task: &Value, report: &str, current: bool, head: &str) ->
     {
         return Ok(true);
     }
-    if !current {
+    if finished || task["latest_report"] != report {
         return Ok(false);
     }
     if !at.db.table_exists(None, "landing_progress")? {
@@ -133,6 +151,40 @@ fn held(at: &Checkout, task: &Value, report: &str, current: bool, head: &str) ->
         )
         .optional()?;
     Ok(status.as_deref() != Some("done"))
+}
+
+/// The task, report and source of an integration of this queue, or why the head is not one.
+fn identify(
+    at: &Checkout,
+    branch: &str,
+    head: &str,
+    row: &mut Value,
+) -> Result<std::result::Result<(Value, String, String), &'static str>> {
+    let commit = format!("{head}^{{commit}}");
+    if line(at.repo, &["cat-file", "-e", &commit]).is_err()
+        && (!at.fetch || serial::fetch_ref(at.repo, &format!("refs/heads/{branch}")).is_err())
+    {
+        return Ok(Err("its head is not in the checkout"));
+    }
+    let Ok(parents) = line(at.repo, &["show", "-s", "--format=%P", head]) else {
+        return Ok(Err("its head cannot be read"));
+    };
+    let &[base, source] = parents.split(' ').collect::<Vec<_>>().as_slice() else {
+        return Ok(Err("its head is not a two-parent integration"));
+    };
+    row["base"] = json!(base);
+    row["source"] = json!(source);
+    let Some((task, report)) = owner(at, branch, base, source)? else {
+        return Ok(Err("no report of this workspace published it"));
+    };
+    row["task"] = task["id"].clone();
+    row["report"] = json!(report);
+    row["phase"] = task["state"]["phase"].clone();
+    Ok(match serial::integrate(at.repo, base, source) {
+        Ok(Some(built)) if built.0 == head => Ok((task, report, source.to_owned())),
+        Ok(_) => Err("its head differs from the queue's integration of its parents"),
+        Err(_) => Err("the checkout could not rebuild its integration"),
+    })
 }
 
 /// One open pull request as the queue reads it, or None when it is not an integration here.
@@ -150,93 +202,86 @@ fn judge(at: &Checkout, repository: &str, pr: &Value) -> Result<Option<(Retireme
         .as_str()
         .ok_or("Pull request head missing")?;
     let mut row = json!({"pr":pr["number"],"branch":branch,"head":head});
-    let unknown = |mut row: Value, reason: &str| {
-        row["disposition"] = json!("unknown");
-        row["reason"] = json!(reason);
-        Ok(Some((Retirement::Unknown, row)))
-    };
-    let commit = format!("{head}^{{commit}}");
-    if line(at.repo, &["cat-file", "-e", &commit]).is_err()
-        && (!at.fetch || serial::fetch_ref(at.repo, &format!("refs/heads/{branch}")).is_err())
-    {
-        return unknown(row, "its head is not in the checkout");
-    }
-    let Ok(parents) = line(at.repo, &["show", "-s", "--format=%P", head]) else {
-        return unknown(row, "its head cannot be read");
-    };
-    let &[base, source] = parents.split(' ').collect::<Vec<_>>().as_slice() else {
-        return unknown(row, "its head is not a two-parent integration");
-    };
-    row["base"] = json!(base);
-    row["source"] = json!(source);
-    let Some((task, report)) = owner(at.db, branch, base, source)? else {
-        return unknown(row, "no report of this workspace published it");
-    };
-    let phase = task["state"]["phase"].as_str().unwrap_or("unknown");
-    row["task"] = task["id"].clone();
-    row["report"] = json!(report);
-    row["phase"] = json!(phase);
-    if !serial::integrate(at.repo, base, source)
-        .is_ok_and(|built| built.is_some_and(|b| b.0 == head))
-    {
-        return unknown(
-            row,
-            "its head differs from the queue's integration of its parents",
-        );
-    }
-    let on_main = ancestor(at.repo, source, at.main);
-    let current = phase == "reported"
-        && task["latest_report"] == report
-        && task["reports"].as_array().is_some_and(|reports| {
-            reports
-                .iter()
-                .any(|r| r["id"] == report && r["outcome"] == "delivered")
-        });
-    let finished = matches!(phase, "accepted" | "cancelled");
-    let held = held(at, &task, &report, current, head)?;
-    let decided = generated::retirement(true, on_main, held, current, finished);
-    let id = task["id"].as_str().unwrap_or("unknown");
-    let (name, reason) = match decided {
-        Retirement::Close => ("close", format!("source {source} is on main")),
-        Retirement::Queued => ("queued", format!("the queue still works on task {id}")),
-        Retirement::Kept => (
-            "kept",
-            format!("source {source} is not on main and task {id} is {phase}"),
+    let (decided, reason) = match identify(at, branch, head, &mut row)? {
+        Err(why) => (
+            generated::retirement(false, None, false, false, false),
+            why.to_owned(),
         ),
-        Retirement::Left => (
-            "left",
-            format!(
-                "source {source} is not on main and task {id} is {phase}. Close it if the work is abandoned"
-            ),
-        ),
-        Retirement::Unknown => (
-            "unknown",
-            format!("Git could not tell whether source {source} is on main"),
-        ),
+        Ok((task, report, source)) => {
+            let phase = task["state"]["phase"].as_str().unwrap_or("unknown");
+            let id = task["id"].as_str().unwrap_or("unknown");
+            let on_main = ancestor(at.repo, &source, at.main);
+            let delivered = task["reports"].as_array().and_then(|reports| {
+                reports
+                    .iter()
+                    .find(|r| r["id"] == report.as_str() && r["outcome"] == "delivered")
+            });
+            // The supervisor's own candidates. An unreadable gate counts as still waiting.
+            let current = phase == "reported"
+                && task["latest_report"] == report.as_str()
+                && delivered.is_some_and(|item| serial::eligible(at.db, item).unwrap_or(true));
+            let finished = matches!(phase, "accepted" | "cancelled");
+            let held = held(at, &task, &report, finished, head)?;
+            let decided = generated::retirement(true, on_main, held, current, finished);
+            row["on_main"] = json!(on_main);
+            let reason = match decided {
+                Retirement::Close => format!("source {source} is on main"),
+                Retirement::Queued if on_main == Some(true) => {
+                    format!("source {source} is on main but the queue has not finished task {id}")
+                }
+                Retirement::Queued => format!("the queue still works on task {id}"),
+                Retirement::Kept => {
+                    format!("source {source} is not on main and task {id} is {phase}")
+                }
+                Retirement::Left => format!(
+                    "source {source} is not on main and task {id} is {phase}. Close it if the work was abandoned or landed as another commit"
+                ),
+                Retirement::Unknown => {
+                    format!("Git could not tell whether source {source} is on main")
+                }
+            };
+            (decided, reason)
+        }
     };
-    row["disposition"] = json!(name);
+    row["disposition"] = json!(match decided {
+        Retirement::Close => "close",
+        Retirement::Queued => "queued",
+        Retirement::Kept => "kept",
+        Retirement::Left => "left",
+        Retirement::Unknown => "unknown",
+    });
     row["reason"] = json!(reason);
     Ok(Some((decided, row)))
 }
 
-type Judged = (Value, Retirement, Value);
-
-/// Every open integration pull request in pull request order.
-fn survey(at: &Checkout, gh: &GitHub) -> Result<(Vec<Judged>, bool)> {
+/// Every open integration pull request in pull request order. One that cannot be judged is
+/// unknown and does not stop the others.
+fn survey(at: &Checkout, gh: &GitHub) -> Result<(Vec<(Retirement, Value)>, bool)> {
     let (mut pulls, complete) = open(gh)?;
     pulls.sort_by_key(|pr| pr["number"].as_u64());
     let mut rows = Vec::new();
     for pr in pulls {
-        if let Some((decided, row)) = judge(at, gh.repository, &pr)? {
-            rows.push((pr, decided, row));
+        match judge(at, gh.repository, &pr) {
+            Ok(Some(row)) => rows.push(row),
+            Ok(None) => (),
+            Err(error) => rows.push((
+                generated::retirement(false, None, false, false, false),
+                json!({"pr":pr["number"],"disposition":"unknown",
+                    "reason":format!("it could not be judged. {error}")}),
+            )),
         }
     }
     Ok((rows, complete))
 }
 
-/// One request closes the pull request and explains it, so a lost reply loses neither.
-fn close(gh: &GitHub, pr: &Value, row: &Value, main: &str) -> Result<()> {
-    let number = pr["number"].as_u64().ok_or("Pull request number missing")?;
+/// Read the pull request again, then close it and explain it in one request, so a lost reply
+/// loses neither. One that changed since the listing is left for the next sweep.
+fn close(gh: &GitHub, row: &Value, main: &str) -> Result<()> {
+    let number = row["pr"].as_u64().ok_or("Pull request number missing")?;
+    let pr = gh.pull(number)?;
+    if pr["state"] != "open" || pr["head"]["sha"] != row["head"] {
+        return Err("It changed after it was listed".into());
+    }
     let body = format!(
         "{}\n\n---\nClosed by the ac queue. Source commit {} of this integration on base {} is already on main at {main}. The branch is kept.",
         pr["body"].as_str().unwrap_or_default().trim_end(),
@@ -267,55 +312,85 @@ fn hold_head(repo: &Path) -> Option<String> {
     hold["head"].as_str().map(str::to_owned)
 }
 
-/// Close what the rule closes, at most one batch, and return the lines for what stays open
-/// with when to look again.
+/// What one sweep leaves behind: the lines for what stays open, when to look again, and the
+/// phase of each task a line names.
+#[derive(Default)]
+struct Swept {
+    lines: Vec<String>,
+    retry: Option<u64>,
+    watch: Vec<(String, String)>,
+}
+
+/// Close what the rule closes, at most `limit` at a time.
 fn retire(
-    root: &Path,
+    db: &Connection,
     repo: &Path,
     gh: &GitHub,
     main: &str,
     now: u64,
-) -> Result<(Vec<String>, Option<u64>)> {
-    let db = storage::read_database(&root.join("journal.sqlite3"))?;
+    limit: usize,
+) -> Result<Swept> {
     let at = Checkout {
         repo,
-        db: &db,
+        db,
         main,
         hold: hold_head(repo),
         fetch: true,
+        reports: reports(db)?,
     };
     let (rows, complete) = survey(&at, gh)?;
-    let mut lines = Vec::new();
+    let mut swept = Swept::default();
     let (mut failed, mut more) = (!complete, false);
     if !complete {
-        lines.push("Integration PR listing is longer than 500. The rest was not read.".into());
+        let line = "Integration PR listing is longer than 500. The rest was not read.";
+        swept.lines.push(line.into());
     }
     let mut closed = 0;
-    for (pr, decided, row) in rows {
+    for (decided, row) in rows {
         let number = &row["pr"];
         match decided {
-            Retirement::Queued => (),
-            Retirement::Close if closed == BATCH => more = true,
+            Retirement::Queued if row["on_main"] != true => continue,
+            Retirement::Close if closed == limit => more = true,
             Retirement::Close => {
                 closed += 1;
-                if let Err(error) = close(gh, &pr, &row, main) {
-                    lines.push(format!("Integration PR #{number} not closed. {error}"));
+                if let Err(error) = close(gh, &row, main) {
+                    let line = format!("Integration PR #{number} not closed. {error}");
+                    swept.lines.push(line);
                     failed = true;
                 }
             }
-            _ => lines.push(format!(
-                "Integration PR #{number} stays open. {}",
-                row["reason"].as_str().unwrap_or_default()
-            )),
+            _ => {
+                swept.lines.push(format!(
+                    "Integration PR #{number} stays open. {}",
+                    row["reason"].as_str().unwrap_or_default()
+                ));
+                if let (Some(task), Some(phase)) = (row["task"].as_str(), row["phase"].as_str()) {
+                    swept.watch.push((task.into(), phase.into()));
+                }
+            }
         }
     }
     // A failure waits. Otherwise the rest of a large backlog continues on the next pass.
-    let retry = match (failed, more) {
+    swept.retry = match (failed, more) {
         (true, _) => Some(now + RETRY_SECONDS),
         (false, true) => Some(now),
         (false, false) => None,
     };
-    Ok((lines, retry))
+    Ok(swept)
+}
+
+/// Whether a task named by a stored line left the phase that line states.
+fn moved(db: &Connection, record: &Value) -> bool {
+    let watch: Vec<(String, String)> =
+        serde_json::from_value(record["watch"].clone()).unwrap_or_default();
+    watch.iter().any(|(task, phase)| {
+        let now: rusqlite::Result<Option<String>> = db.query_row(
+            "SELECT json_extract(document,'$.state.phase') FROM tasks WHERE id=?1",
+            [task],
+            |row| row.get(0),
+        );
+        !now.is_ok_and(|now| now.as_deref() == Some(phase.as_str()))
+    })
 }
 
 /// One pass. The record keeps the lines of the last sweep so the logged holds stay the same
@@ -326,6 +401,7 @@ fn pass(
     gh: &GitHub,
     queue: &[(String, String)],
     now: u64,
+    limit: usize,
 ) -> Result<Vec<String>> {
     let main = main_ref(repo)?;
     let key = storage::digest(json!([main, queue]).to_string().as_bytes());
@@ -334,8 +410,10 @@ fn pass(
         .ok()
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
         .unwrap_or_default();
-    let changed =
-        record["key"] != key.as_str() || record["retry"].as_u64().is_some_and(|at| at <= now);
+    let db = storage::read_database(&root.join("journal.sqlite3"))?;
+    let changed = record["key"] != key.as_str()
+        || record["retry"].as_u64().is_some_and(|at| at <= now)
+        || moved(&db, &record);
     let pending = repo.join(PENDING);
     let red = pending.with_extension("red").try_exists()?;
     let installing = root.join("landing-install.json").try_exists()?;
@@ -347,19 +425,16 @@ fn pass(
         }
         return Ok(lines);
     }
-    let (lines, retry) = retire(root, repo, gh, &main, now).unwrap_or_else(|error| {
-        (
-            vec![format!("Integration PR sweep failed. {error}")],
-            Some(now + RETRY_SECONDS),
-        )
+    let swept = retire(&db, repo, gh, &main, now, limit).unwrap_or_else(|error| Swept {
+        lines: vec![format!("Integration PR sweep failed. {error}")],
+        retry: Some(now + RETRY_SECONDS),
+        watch: Vec::new(),
     });
     let staged = path.with_extension("new");
-    fs::write(
-        &staged,
-        json!({"key":key,"retry":retry,"lines":lines}).to_string(),
-    )?;
+    let saved = json!({"key":key,"retry":swept.retry,"lines":swept.lines,"watch":swept.watch});
+    fs::write(&staged, saved.to_string())?;
     fs::rename(staged, path)?;
-    Ok(lines)
+    Ok(swept.lines)
 }
 
 /// Called by the supervisor under the store lock after its reports were stepped.
@@ -372,79 +447,14 @@ pub(super) fn sweep(root: &Path, queue: &[(String, String)]) -> Vec<String> {
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
     serial::checkout()
-        .and_then(|repo| pass(root, &repo, &gh, queue, now))
+        .and_then(|repo| pass(root, &repo, &gh, queue, now, BATCH))
         .unwrap_or_else(|error| vec![format!("Integration PR sweep held. {error}")])
 }
 
-/// `ac worker integrations STORE`: the same judgement for every open integration, read only.
-pub fn integrations(store: &Path) -> Result<Value> {
-    let repo = match env::var_os("AC_LANDING_GITHUB_CHECKOUT") {
-        Some(path) => PathBuf::from(path),
-        None => env::current_dir()?,
-    };
-    github_publish::verify_remote(Path::new("git"), &repo, REPO)?;
-    let gh = GitHub {
-        repository: REPO,
-        executable: Path::new("gh"),
-    };
-    let main = main_ref(&repo)?;
-    let db = storage::read_database(&store.join("journal.sqlite3"))?;
-    let at = Checkout {
-        repo: &repo,
-        db: &db,
-        main: &main,
-        hold: hold_head(&repo),
-        fetch: false,
-    };
-    let (rows, complete) = survey(&at, &gh)?;
-    let rows: Vec<Value> = rows.into_iter().map(|(_, _, row)| row).collect();
-    Ok(json!({"main":main,"complete":complete,"integrations":rows}))
-}
-
-/// The standing-condition form: None when the queue owns every open integration, otherwise one
-/// line of at most 300 characters naming the first three others and why they are open.
-pub fn summary(view: &Value) -> Option<String> {
-    let rows: Vec<&Value> = view["integrations"]
-        .as_array()?
-        .iter()
-        .filter(|row| row["disposition"] != "queued")
-        .collect();
-    if rows.is_empty() && view["complete"] == true {
-        return None;
-    }
-    let text = |value: &Value| value.as_str().unwrap_or("unknown").to_owned();
-    let mut named: Vec<String> = rows
-        .iter()
-        .take(3)
-        .map(|row| match text(&row["disposition"]).as_str() {
-            "close" => format!("#{} source on main, the queue closes it", row["pr"]),
-            "unknown" => format!("#{} {}", row["pr"], text(&row["reason"])),
-            _ => format!(
-                "#{} source not on main, task {} {}",
-                row["pr"],
-                text(&row["task"]),
-                text(&row["phase"])
-            ),
-        })
-        .collect();
-    if rows.len() > 3 {
-        named.push(format!("{} more", rows.len() - 3));
-    }
-    if view["complete"] != true {
-        named.push("listing incomplete".into());
-    }
-    let line = format!("Open integrations beside the queue: {}", named.join("; "));
-    Some(line.chars().take(300).collect())
-}
-
-/// `ac worker integrations STORE --check`: exit 0 with nothing to say, 1 with the line.
-pub fn check(store: &Path) -> Result<bool> {
-    let Some(line) = summary(&integrations(store)?) else {
-        return Ok(true);
-    };
-    println!("{line}");
-    Ok(false)
-}
+mod reader;
+#[cfg(test)]
+use reader::summary;
+pub use reader::{check, integrations};
 
 #[cfg(test)]
 #[path = "retire_tests.rs"]

@@ -42,7 +42,8 @@ fn github(dir: &Path, args: &[&str]) {
     let path = url.strip_prefix("repos/spilist/agent-company/").unwrap();
     let queue = env::var_os("SERIAL_FIXTURE").is_some();
     // The sweep of superseded integrations reads and closes beside the lane's own requests.
-    if queue && (path.starts_with("pulls?state=open") || *method == "PATCH") {
+    let retired = *method == "PATCH" || (path.starts_with("pulls/3") && rest.is_empty());
+    if queue && (path.starts_with("pulls?state=open") || retired) {
         return unit_cases::retire(dir, args);
     }
     if queue

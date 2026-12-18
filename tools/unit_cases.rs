@@ -69,30 +69,34 @@ pub fn run(kind: &str, dir: &Path, args: &[&str]) {
 }
 
 /// The open listing comes from `open`. Each closure is recorded before its reply, which `lose`
-/// withholds.
+/// withholds; a confirmed closure leaves the listing, as it does at the provider.
 pub fn retire(dir: &Path, args: &[&str]) {
+    let open = || -> Vec<Value> {
+        fs::read(dir.join("open")).map_or(Vec::new(), |bytes| serde_json::from_slice(&bytes).unwrap())
+    };
+    let number = |path: &str| -> u64 { path.rsplit('/').next().unwrap().parse().unwrap() };
     match args {
         [_, _, _, _, "GET", path, "--jq", _] if path.contains("pulls?state=open&base=main&") => {
             writeln!(super::append(&dir.join("listed")), "{path}").unwrap();
-            let first = path.ends_with("&page=1");
-            print!(
-                "{}",
-                if first {
-                    fs::read_to_string(dir.join("open")).unwrap_or("[]".into())
-                } else {
-                    "[]".into()
-                }
-            );
+            let rows = if path.ends_with("&page=1") { open() } else { Vec::new() };
+            print!("{}", Value::from(rows));
+        }
+        [_, _, _, _, "GET", path] => {
+            let found = open().into_iter().find(|pr| pr["number"] == number(path));
+            print!("{}", found.unwrap_or(serde_json::json!({"state":"closed"})));
         }
         [_, _, _, _, "PATCH", path, "--input", "-"] => {
             let request: Value = serde_json::from_reader(io::stdin().lock()).unwrap();
-            let number: u64 = path.rsplit('/').next().unwrap().parse().unwrap();
             let sent = serde_json::json!({"path":path,"request":request});
             writeln!(super::append(&dir.join("closed")), "{sent}").unwrap();
             if dir.join("lose").exists() {
                 exit(1);
             }
-            print!("{}", serde_json::json!({"number":number,"state":"closed"}));
+            let rest: Vec<Value> = open().into_iter().filter(|pr| pr["number"] != number(path)).collect();
+            let staged = dir.join("open.new");
+            fs::write(&staged, Value::from(rest).to_string()).unwrap();
+            fs::rename(staged, dir.join("open")).unwrap();
+            print!("{}", serde_json::json!({"number":number(path),"state":"closed"}));
         }
         _ => panic!("unexpected retire arguments {args:?}"),
     }

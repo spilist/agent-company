@@ -10,9 +10,10 @@ inductive Retirement where
 
 /-- `identified`: a report of this store, its base and the rebuilt integration all match the head.
 `onMain`: whether the source commit is an ancestor of the fetched main, when Git could tell.
-`held`: the queue has not finished that report, or a merge hold names the head. A live attempt
-is held whatever its ancestry, because the queue never reopens a closed integration.
-`current`: the report is its task's delivered report awaiting landing or judgement.
+`held`: the report is the latest of an unfinished task and the queue has not installed it, or
+a fence or a merge hold names it. It is held whatever its ancestry, because the queue never
+reopens a closed integration.
+`current`: the report is its task's delivered report and still a candidate of the queue.
 `finished`: the task was accepted or cancelled, so nothing more will land for it. -/
 def retirement (identified : Bool) (onMain : Option Bool) (held current finished : Bool) : Retirement :=
   if !identified then .unknown

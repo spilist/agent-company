@@ -253,16 +253,21 @@ It closes a PR only when all of these hold:
 
 - The branch name, both parents and the rebuilt integration commit match a report of this workspace on that base.
 - The report's commit is an ancestor of the fetched main.
-- The queue no longer works on that report, and no merge hold names that head.
+- The queue is done with that report: it is installed, or it is no longer the latest report of an unfinished task, and no fence or merge hold names it.
 
-The same request closes the PR and appends the reason to its description. The branch and the review trail stay.
+The queue reads the PR once more, then one request closes it and appends the reason to its description. The branch and the review trail stay.
 A PR whose commit is not on main is never closed: it may still wait for a decision or a repair.
-Nothing is read beside a merge hold, an installation or a red main, and a failed read or closure is tried again after ten minutes.
-The hold log names each PR left open and why, for example a waiting task or a head the queue cannot identify.
-Close those by hand only after matching the task: an accepted or cancelled task whose commit never reached main is abandoned work.
+Nothing is read beside a merge hold, an installation or a red main.
+A sweep reads at most 500 open PRs and closes at most ten, and the next pass continues. A failed read or closure is tried again after ten minutes.
 
-Run `"$AC" worker integrations "$STORE"` in the primary checkout to read the same judgement for every open integration without closing anything.
-With `--check` it prints one line and exits 1 when any PR stays open beside the queue, which is the form a [standing condition](../web/Workspace.md#show-standing-conditions) check needs:
+The hold log names each PR the queue left open and why, as of the last sweep; a named task that changes phase starts another sweep.
+A PR of a report still waiting in the queue is not named.
+An accepted or cancelled task whose commit never reached main was abandoned or landed as another commit. Match the task before closing that PR by hand.
+A PR the queue cannot identify, such as one whose head it cannot rebuild, also stays with main.
+
+Run `"$AC" worker integrations "$STORE"` in the primary checkout to read the current judgement for every open integration.
+It closes and fetches nothing. Rebuilding an integration writes only unreferenced Git objects.
+With `--check` it prints one line and exits 1 when a PR is left for main to close or to identify, which is the form a [standing condition](../web/Workspace.md#show-standing-conditions) check needs:
 
 ```json
 {"subject": "Integration PR lifecycle", "command": ["sh", "-c", "cd CHECKOUT && exec ac worker integrations STORE --check"], "notify_main_if_unowned": true}

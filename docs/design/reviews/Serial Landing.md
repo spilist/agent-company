@@ -42,8 +42,9 @@ The queue now [retires](../../../crates/ac-cli/src/workspace/landing/retire.rs) 
 Closing only what the queue had just merged would have missed a commit that landed through a later repair of the same task, as PR 877 did, and anything a restart skipped.
 So every sweep judges each open PR again from Git and the journal and keeps no list of its own.
 The publication identity is the receipt: the branch name is a digest of report and base, and the same two parents rebuild the same commit.
-A report the queue has not finished is never closed whatever its ancestry, because a closed integration is a terminal hold the queue does not reopen.
-The first sweep after installation takes at most ten closures while it holds the store lock, and the next pass continues.
+The latest report of an unfinished task is never closed before its installation whatever its ancestry, because a closed integration is a terminal hold the queue does not reopen.
+A sweep takes at most ten closures while it holds the store lock, and the next pass continues.
+The standing-condition form stays quiet for a PR that only waits, since a line for every repair round would repeat the attention this change removes.
 
 ## One publication lane
 
