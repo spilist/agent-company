@@ -44,6 +44,10 @@ Choose a store folder outside every repository, such as `~/.local/share/agent-co
 ac workspace serve STORE ASSETS 127.0.0.1:4817 http://127.0.0.1:4817
 ```
 
+A program that starts a temporary server can append `--exit-on-stdin-close` and hold the only write end of a pipe to its standard input.
+Closing that pipe or losing its writer ends the server immediately, including any active connections.
+The server keeps its store. Ordinary service launches ignore standard input.
+
 The first run creates the store and `STORE/commander.key`, the commander's credential file.
 `ENDPOINT` below is `http://127.0.0.1:4817/agent-company`.
 The page at `ENDPOINT/` asks for the key that `ac workspace key STORE` prints; the walk used only the command line.

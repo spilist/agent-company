@@ -3,7 +3,7 @@ import { expect, type Page, type Request, type Route } from '@playwright/test';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
 import { createServer } from 'node:net';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import type { Comment, Draft, Workspace } from '../src/workspace.ts';
@@ -86,7 +86,7 @@ export class Fixture {
   store = '';
   origin = '';
   token = '';
-  server: ChildProcess | null = null;
+  private stopServer: (() => Promise<void>) | null = null;
   serial = 0;
   commanderLogin: string | undefined;
   /** Overlord's daemon and page for the server; without them the server never reads Overlord and frames nothing. */
@@ -102,6 +102,7 @@ export class Fixture {
     for (const session of ['fixture-codex', 'fixture-claude']) execFileSync(binary, ['workspace', 'key', this.store, session]);
   }
   async restart(moving = false) {
+    await this.stop();
     for (let attempt = 1; ; attempt++) {
       if (moving) this.origin = await freeOrigin();
       try { return await this.serve(); } catch (error) {
@@ -120,22 +121,31 @@ export class Fixture {
     writeFileSync(file, JSON.stringify({ ac: resolve('..'), overlord: other }));
     return file;
   }
-  async serve() {
-    this.server = spawn(binary, ['workspace', 'serve', this.store, assets, this.origin.replace('http://', ''), this.origin], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, CLAUDE_CONFIG_DIR: join(this.directory, 'claude'), CODEX_HOME: join(this.directory, 'codex'), AC_OVERLORD: this.overlord?.base ?? '', AC_OVERLORD_PAGE: this.overlord?.page ?? '', AC_REPOSITORIES: this.repositories(), XDG_RUNTIME_DIR: this.directory, AC_COMMANDER_LOGIN: this.commanderLogin, AC_IDENTITY_PROXY_UID: String(process.getuid?.() ?? 0) } });
-    await new Promise<void>((done, reject) => {
-      let output = '';
-      const timer = setTimeout(() => reject(new Error(`Server startup timed out: ${output}`)), 10000);
-      this.server!.stdout!.on('data', chunk => { output += String(chunk); if (output.includes('Workspace listening')) { clearTimeout(timer); done(); } });
-      this.server!.stderr!.on('data', chunk => output += String(chunk));
-      this.server!.once('close', code => { clearTimeout(timer); reject(new Error(`Server exited ${code}: ${output}`)); });
-    });
+  private async serve() {
+    // The worker owns the only writer from spawn, including when teardown never runs.
+    const child = spawn(binary, ['workspace', 'serve', this.store, assets, this.origin.replace('http://', ''), this.origin, '--exit-on-stdin-close'], { env: { ...process.env, CLAUDE_CONFIG_DIR: join(this.directory, 'claude'), CODEX_HOME: join(this.directory, 'codex'), AC_OVERLORD: this.overlord?.base ?? '', AC_OVERLORD_PAGE: this.overlord?.page ?? '', AC_REPOSITORIES: this.repositories(), XDG_RUNTIME_DIR: this.directory, AC_COMMANDER_LOGIN: this.commanderLogin, AC_IDENTITY_PROXY_UID: String(process.getuid?.() ?? 0) } });
+    const closed = new Promise<void>(done => child.once('close', () => done()));
+    this.stopServer = () => { child.stdin.end(); return closed; };
+    let output = '';
+    try {
+      await new Promise<void>((done, reject) => {
+        const timer = setTimeout(() => {
+          child.kill();
+          reject(new Error(`Server startup timed out: ${output}`));
+        }, 10000);
+        child.once('error', error => { clearTimeout(timer); reject(error); });
+        child.stdout.on('data', chunk => { output += chunk; if (output.includes('Workspace listening')) { clearTimeout(timer); done(); } });
+        child.stderr.on('data', chunk => output += chunk);
+        child.once('close', code => { clearTimeout(timer); reject(new Error(`Server exited ${code}: ${output}`)); });
+      });
+    } catch (error) {
+      await this.stop();
+      throw error;
+    }
   }
   async stop() {
-    if (this.server && this.server.exitCode === null) {
-      const process = this.server;
-      await new Promise<void>(done => { process.once('exit', () => done()); process.kill('SIGTERM'); });
-    }
-    this.server = null;
+    await this.stopServer?.();
+    this.stopServer = null;
   }
   /** Release any gates first so active routes can finish using the server. */
   async closeRouted(page: Page) {
@@ -144,9 +154,9 @@ export class Fixture {
   async close() { await this.stop(); await rm(this.directory, { recursive: true, force: true }); }
   async apply(actor: string, command: Record<string, unknown>) {
     const path = join(this.directory, `command-${++this.serial}.json`);
-    await writeFile(path, JSON.stringify({ key: `fixture-${this.serial}`, ...(this.server ? {} : { actor }), command }));
+    await writeFile(path, JSON.stringify({ key: `fixture-${this.serial}`, ...(this.stopServer ? {} : { actor }), command }));
     const credential = join(this.store, actor === 'commander' ? 'commander.key' : `credentials/${actor}.key`);
-    const args = this.server ? ['apply', `${this.origin}/agent-company`, credential, path] : ['admin-apply', this.store, path];
+    const args = this.stopServer ? ['apply', `${this.origin}/agent-company`, credential, path] : ['admin-apply', this.store, path];
     return JSON.parse(execFileSync(binary, ['workspace', ...args], { encoding: 'utf8' }));
   }
   inbox(session: string): Workspace { return JSON.parse(execFileSync(binary, ['workspace', 'inbox', this.origin + '/agent-company', join(this.store, 'commander.key'), session], { encoding: 'utf8' })); }

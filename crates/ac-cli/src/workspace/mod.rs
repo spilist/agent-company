@@ -112,7 +112,7 @@ pub use store::show;
 pub use types::{Command, Request};
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
-const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN
+const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN [--exit-on-stdin-close]
        ac workspace rules
        ac workspace describe [OPERATION...]
        ac workspace key STORE [SESSION]
@@ -199,7 +199,16 @@ pub fn run(args: &[String]) -> Result<()> {
     let args: Vec<_> = args.iter().map(String::as_str).collect();
     match args.as_slice() {
         ["--help" | "-h"] => println!("{HELP}"),
-        ["serve", root, assets, address, origin] => {
+        ["serve", root, assets, address, origin, owner @ ..]
+            if matches!(owner, [] | ["--exit-on-stdin-close"]) =>
+        {
+            if !owner.is_empty() {
+                // The owner holds the writer from spawn. EOF also covers death during startup.
+                std::thread::Builder::new().spawn(|| {
+                    let read = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink());
+                    std::process::exit(i32::from(read.is_err()));
+                })?;
+            }
             server::serve(Path::new(root), Path::new(assets), address, origin)?
         }
         ["hook-capabilities"] => println!("workspace-reply-resolve-v1"),
