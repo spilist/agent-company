@@ -1,5 +1,13 @@
 use super::Scan;
 
+fn yaml_quote_starts(bytes: &[u8], line_start: usize, quote: usize) -> bool {
+    let mut index = quote;
+    while index > line_start && matches!(bytes[index - 1], b' ' | b'\t') {
+        index -= 1;
+    }
+    index == line_start || matches!(bytes[index - 1], b':' | b'-' | b'?' | b'[' | b'{' | b',')
+}
+
 fn dollar_tag(bytes: &[u8]) -> Option<usize> {
     if bytes.first() != Some(&b'$') {
         return None;
@@ -128,7 +136,7 @@ impl Scan<'_> {
             if self.starts("--") {
                 self.line_comment(false, false);
             } else if self.starts("/*") {
-                self.block_comment("/*", "*/", false, false, false);
+                self.block_comment("/*", "*/", true, false, false);
             } else if matches!(self.bytes[self.at], b'E' | b'e')
                 && self.bytes.get(self.at + 1) == Some(&b'\'')
             {
@@ -226,6 +234,25 @@ impl Scan<'_> {
                         b' ' | b'\t' | b'\n' | b';' | b'&' | b'|' | b'<' | b'>' | b'(' | b')'
                     )
                 {
+                    if self.starts("$'") {
+                        self.at += 2;
+                        while self.at < self.bytes.len() && self.bytes[self.at] != b'\'' {
+                            if self.bytes[self.at] == b'\\' {
+                                self.at += 1;
+                                if self.at < self.bytes.len() {
+                                    delim.push(self.bytes[self.at]);
+                                    self.at += 1;
+                                }
+                            } else {
+                                delim.push(self.bytes[self.at]);
+                                self.at += 1;
+                            }
+                        }
+                        if self.at < self.bytes.len() {
+                            self.at += 1;
+                        }
+                        continue;
+                    }
                     let byte = self.bytes[self.at];
                     if byte == b'\'' || byte == b'"' {
                         let quote = byte;
@@ -278,27 +305,34 @@ impl Scan<'_> {
     }
 
     pub(super) fn config(&mut self) {
-        let mut block_indent: Option<usize> = None;
+        let mut block_scalar: Option<(usize, usize)> = None;
         let mut quote = 0u8;
         while self.at < self.bytes.len() {
             let end = self.find("\n");
             let line = &self.bytes[self.at..end];
             let indent = line.iter().take_while(|byte| **byte == b' ').count();
             if quote == 0 {
-                match block_indent {
-                    Some(base)
-                        if line.iter().all(|byte| byte.is_ascii_whitespace()) || indent > base =>
-                    {
+                if let Some((header, content)) = block_scalar {
+                    if line.iter().all(|byte| byte.is_ascii_whitespace()) {
                         self.at = (end + 1).min(self.bytes.len());
                         continue;
                     }
-                    Some(_) => block_indent = None,
-                    None => {}
+                    let level = if content == usize::MAX {
+                        indent
+                    } else {
+                        content
+                    };
+                    if indent > header && indent >= level {
+                        block_scalar = Some((header, level));
+                        self.at = (end + 1).min(self.bytes.len());
+                        continue;
+                    }
+                    block_scalar = None;
                 }
             }
             let start = self.at;
             let mut index = start;
-            let mut block_indicator = false;
+            let mut block_indicator = None;
             while index < end {
                 let byte = self.bytes[index];
                 if quote != 0 {
@@ -311,7 +345,9 @@ impl Scan<'_> {
                     continue;
                 }
                 if byte == b'"' || byte == b'\'' {
-                    quote = byte;
+                    if yaml_quote_starts(&self.bytes, start, index) {
+                        quote = byte;
+                    }
                     index += 1;
                     continue;
                 }
@@ -331,13 +367,17 @@ impl Scan<'_> {
                             byte.is_ascii_whitespace() || matches!(byte, b'+' | b'-' | b'0'..=b'9')
                         })
                     {
-                        block_indicator = true;
+                        let explicit = head
+                            .iter()
+                            .find(|byte| byte.is_ascii_digit())
+                            .map_or(usize::MAX, |digit| indent + usize::from(*digit - b'0'));
+                        block_indicator = Some((indent, explicit));
                     }
                 }
                 index += 1;
             }
-            if block_indicator {
-                block_indent = Some(indent);
+            if let Some(block) = block_indicator {
+                block_scalar = Some(block);
             }
             self.at = (end + 1).min(self.bytes.len());
         }

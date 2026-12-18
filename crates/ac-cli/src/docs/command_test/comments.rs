@@ -141,7 +141,7 @@ fn a_new_web_or_specification_comment_is_refused_and_a_tool_directive_is_not() {
     tree.write(
         "web/src/x.ts",
         &format!(
-            "{SCRIPT}/// <reference path=\"x\" />\n// @ts-expect-error\n// @ts-check\n// oxlint-disable-next-line no-console, no-alert\nexport const y: number = `//${{'//'}}//` + \"https://x\" + String(/[/]\\/\\//);\nexport const z = y++ / 2 + (y) / 2;\n"
+            "{SCRIPT}/// <reference path=\"x\" />\n// @ts-expect-error\n// @ts-check\n// oxlint-disable-next-line no-console, no-alert\n// oxlint-disable-next-line no-console,no-alert\nexport const y: number = `//${{'//'}}//` + \"https://x\" + String(/[/]\\/\\//);\nexport const z = y++ / 2 + (y) / 2;\n"
         ),
     );
     tree.accepted("tool directives and comment markers inside literals");
@@ -235,6 +235,13 @@ fn a_new_web_or_specification_comment_is_refused_and_a_tool_directive_is_not() {
         ("const of = 4; const y = of / 2; // two", "// two"),
         ("const async = 4; const y = async / 2; // two", "// two"),
         ("for (const x of /\"/.test(s)) {} // two", "// two"),
+        (
+            "const o = { function: 1 };\nfoo();\n{} /\"/.test(String(1)); // two\nexport {};",
+            "// two",
+        ),
+        ("for (let of = 4; of / 2; ) {} // two", "// two"),
+        ("let await = 4; const y = await / 2; // two", "// two"),
+        ("let yield = 4; const y = yield / 2; // two", "// two"),
     ] {
         tree.write("web/src/x.ts", &format!("{SCRIPT}{added}\n"));
         tree.refused(&format!("the first being `{first}`"));
@@ -244,6 +251,12 @@ fn a_new_web_or_specification_comment_is_refused_and_a_tool_directive_is_not() {
         &format!("{SCRIPT}const a = 1 /* return */ / 2; // two\n"),
     );
     tree.refused("web/src/x.ts [comment.new] 2 web comment lines that no changed file held before, the first being `/* return */`");
+    tree.write(
+        "nest.sql",
+        "/* outer /* inner */ don't */ -- why\nSELECT 1;\n",
+    );
+    tree.refused("nest.sql [comment.new] 2 sql comment lines that no changed file held before");
+    fs::remove_file(dir.path().join("nest.sql")).unwrap();
     tree.write("web/src/x.ts", &format!("{SCRIPT}// two\n"));
     tree.write("web/docs/placeholder.txt", "x\n");
     let (passed, stdout) = tree.run_in("web");
@@ -320,6 +333,11 @@ fn a_new_web_or_specification_comment_is_refused_and_a_tool_directive_is_not() {
         ),
         ("backtick.sh", "x=`# why`\n", "shell"),
         ("embback.sh", "x=\"`# why\n`\"\n", "shell"),
+        (
+            "heredoc-ansi.sh",
+            "cat <<$'EOF'\ndata\nEOF\n# why\n",
+            "shell",
+        ),
         (".githooks/pre-commit", "# why\n", "shell"),
         ("arith.sh", "n=$((1 << 2))\n# why\necho done\n", "shell"),
         ("arith2.sh", "((1 << 2))\n# why\necho done\n", "shell"),
@@ -328,6 +346,13 @@ fn a_new_web_or_specification_comment_is_refused_and_a_tool_directive_is_not() {
         ("new.yml", "# why\nkey: value\n", "config"),
         ("multi.yml", "key: \"a\nb\" # why\n", "config"),
         ("head.yml", "key: | # why\n  # body\n", "config"),
+        ("apostrophe.yml", "key: don't panic\n# why\n", "config"),
+        ("plainquote.yml", "key: say \"hi\n# why\n", "config"),
+        (
+            "dedent.yml",
+            "key: |\n    text\n  # why\nother: 1\n",
+            "config",
+        ),
         ("new.toml", "# why\nkey = 1\n", "config"),
         ("inline.toml", "key = 1# why\n", "config"),
         ("section.toml", "[a]# why\n", "config"),

@@ -48,6 +48,10 @@ impl Scan<'_> {
         let mut export_pending = false;
         let mut default_export = false;
         let mut for_control = false;
+        let mut declaring = false;
+        let mut bound_await = false;
+        let mut bound_yield = false;
+        let mut bound_of = false;
         while self.at < self.bytes.len() {
             if stop == Stop::Tag && self.tag("</script") {
                 return;
@@ -170,6 +174,20 @@ impl Scan<'_> {
                     let was_default_export = default_export;
                     export_pending = false;
                     default_export = false;
+                    let property_key =
+                        matches!(self.next_non_space(), Some(b':' | b',' | b'}' | b'='));
+                    let bound_name = declaring && matches!(word, b"await" | b"yield" | b"of");
+                    if bound_name {
+                        match word {
+                            b"await" => bound_await = true,
+                            b"yield" => bound_yield = true,
+                            _ => bound_of = true,
+                        }
+                        declaring = false;
+                    }
+                    let declared = (word == b"await" && bound_await)
+                        || (word == b"yield" && bound_yield)
+                        || (word == b"of" && bound_of);
                     if member {
                         pending_control = false;
                         regex_allowed = false;
@@ -189,36 +207,41 @@ impl Scan<'_> {
                     } else {
                         pending_control = false;
                         for_control = false;
-                        let mut expression = matches!(
-                            word,
-                            b"return"
-                                | b"typeof"
-                                | b"case"
-                                | b"in"
-                                | b"void"
-                                | b"delete"
-                                | b"throw"
-                                | b"yield"
-                                | b"await"
-                                | b"instanceof"
-                                | b"new"
-                                | b"default"
-                                | b"extends"
-                        ) || (word == b"of" && parens.last() == Some(&4));
-                        let mut block = matches!(
-                            word,
-                            b"else"
-                                | b"do"
-                                | b"try"
-                                | b"finally"
-                                | b"debugger"
-                                | b"break"
-                                | b"continue"
-                        );
-                        let function = word == b"function";
-                        let class = word == b"class";
-                        let mut async_prefix =
-                            word == b"async" && was_expression && self.next_word_is_function();
+                        let mut expression = !bound_name
+                            && !declared
+                            && (matches!(
+                                word,
+                                b"return"
+                                    | b"typeof"
+                                    | b"case"
+                                    | b"in"
+                                    | b"void"
+                                    | b"delete"
+                                    | b"throw"
+                                    | b"yield"
+                                    | b"await"
+                                    | b"instanceof"
+                                    | b"new"
+                                    | b"default"
+                                    | b"extends"
+                            ) || (word == b"of" && parens.last() == Some(&4)));
+                        let mut block = !bound_name
+                            && matches!(
+                                word,
+                                b"else"
+                                    | b"do"
+                                    | b"try"
+                                    | b"finally"
+                                    | b"debugger"
+                                    | b"break"
+                                    | b"continue"
+                            );
+                        let function = !bound_name && !property_key && word == b"function";
+                        let class = !bound_name && !property_key && word == b"class";
+                        let mut async_prefix = !bound_name
+                            && word == b"async"
+                            && was_expression
+                            && self.next_word_is_function();
                         if was_default_export && word == b"async" {
                             expression = false;
                             block = false;
@@ -239,6 +262,7 @@ impl Scan<'_> {
                         if word == b"default" && was_export {
                             default_export = true;
                         }
+                        declaring = matches!(word, b"let" | b"const" | b"var");
                         regex_allowed = expression || block || function || class || async_prefix;
                         expression_start = expression || function || class || async_prefix;
                         label_candidate =
@@ -411,6 +435,7 @@ impl Scan<'_> {
                     expression_start = false;
                     statement_start = true;
                     label_candidate = false;
+                    declaring = false;
                     self.at += 1;
                 }
                 b'#' if self.bytes.get(self.at + 1).is_some_and(|byte| {
@@ -432,6 +457,9 @@ impl Scan<'_> {
                     expression_start = true;
                     statement_start = false;
                     label_candidate = false;
+                    if byte == b'=' {
+                        declaring = false;
+                    }
                     self.at += 1;
                 }
                 _ => {

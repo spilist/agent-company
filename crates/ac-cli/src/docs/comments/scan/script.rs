@@ -37,6 +37,13 @@ impl Scan<'_> {
         false
     }
 
+    pub(super) fn next_non_space(&self) -> Option<u8> {
+        self.bytes[self.at..]
+            .iter()
+            .find(|byte| !byte.is_ascii_whitespace())
+            .copied()
+    }
+
     pub(super) fn next_word_is_function(&self) -> bool {
         let mut at = self.at;
         while at < self.bytes.len() && self.bytes[at].is_ascii_whitespace() {
