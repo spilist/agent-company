@@ -398,4 +398,15 @@ fn named_own_sign_in_history_matches_and_never_guesses_legacy_profile_rows() {
     assert_eq!(codex["last"]["task"], "1", "{machines}");
     let og = agents.iter().find(|a| a["name"] == "codex-og").unwrap();
     assert!(og["last"].is_null(), "{og}");
+    // A single named profile row must not inherit the legacy empty-profile row either.
+    let single = json!({"host":"local","checked_at":at,"agents":{},"workers":{
+        "codex":{"agent":"codex","profile":"recognized","observer":true,"configured":true,
+            "explicit_profile":"og","quota":null,
+            "route":{"profile":"og","provider":"gate","readable":false,"listed":true}}
+    }});
+    fs::write(root.join(LOCAL), json!([single, []]).to_string()).unwrap();
+    let machines = serde_json::to_value(project(root, &journal, &sessions, &status)).unwrap();
+    let agents = machines[0]["agents"].as_array().unwrap();
+    let codex = agents.iter().find(|a| a["name"] == "codex").unwrap();
+    assert!(codex["last"].is_null(), "{codex}");
 }

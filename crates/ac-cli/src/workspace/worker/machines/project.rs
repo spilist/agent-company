@@ -145,6 +145,7 @@ pub(crate) fn project(
                         .or_else(|| read.and_then(|r| r.route.as_ref().map(|r| r.profile.clone())))
                         .unwrap_or_default();
                     let unique_agent = per_agent.get(&agent).copied().unwrap_or(0) == 1;
+                    let legacy_unnamed = read.is_some_and(|r| r.explicit_profile.is_none());
                     let records = history
                         .get(&(
                             host.clone(),
@@ -153,16 +154,18 @@ pub(crate) fn project(
                             profile_key.clone(),
                         ))
                         .or_else(|| {
-                            // Legacy rows have an empty profile; attach them only when this
-                            // host has one reading for the CLI, never guess between profiles.
-                            (!profile_key.is_empty() && unique_agent).then(|| {
-                                history.get(&(
-                                    host.clone(),
-                                    name.clone(),
-                                    agent.clone(),
-                                    String::new(),
-                                ))
-                            })?
+                            // Empty-profile rows are legacy CLI history; attach them only to a
+                            // legacy unnamed reading, never to a named explicit-profile row.
+                            (!profile_key.is_empty() && unique_agent && legacy_unnamed).then(
+                                || {
+                                    history.get(&(
+                                        host.clone(),
+                                        name.clone(),
+                                        agent.clone(),
+                                        String::new(),
+                                    ))
+                                },
+                            )?
                         })
                         .cloned()
                         .unwrap_or_default();

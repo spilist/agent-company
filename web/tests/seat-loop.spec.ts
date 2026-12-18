@@ -647,7 +647,7 @@ test('Machines shows disabled unused workers as Off and changed external account
     await f.start();
     const checked_at = Date.now();
     const ready = { profile: 'recognized', observer: true, configured: true, quota: { positive: true, updated_at: checked_at, reset_at: null } };
-    const disabledMissing = { profile: 'missing', observer: false, configured: false, off: true, quota: null };
+    const disabledMissing = { profile: 'missing', observer: false, configured: false, off: true, quota: null, missing_cli_at: checked_at };
     const changed = { profile: 'recognized', observer: true, configured: false, off: false, quota: null, route: { profile: 'og', provider: 'gate', readable: false, listed: false } };
     writeFileSync(join(f.store, 'worker-local.json'), JSON.stringify([{ host: 'desk', checked_at, agents: { codex: changed, claude: ready, muse: disabledMissing } }, []]));
     await page.clock.install();
@@ -657,6 +657,7 @@ test('Machines shows disabled unused workers as Off and changed external account
     const off = panel.getByRole('button', { name: /Muse, Off/ }).first();
     await expect(off).toContainText('Off');
     await expect(off).toHaveAttribute('title', /disabled on that machine/);
+    await expect(off).not.toHaveClass(/warn/);
     const changedCell = panel.getByRole('button', { name: /Codex, Not allowed/ }).first();
     await expect(changedCell).toContainText('Not allowed');
   } finally { await f.close(); await page.close(); }

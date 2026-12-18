@@ -122,8 +122,8 @@
 
   function status(a: Agent): [string, string] {
     const cli = a.agent ?? a.name;
-    if (serviceMissing(a)) return ['CLI error', 'The service could not find ' + cli + '. Check the Overlord service PATH.'];
     if (a.off) return ['Off', 'This worker is disabled on that machine by its worker configuration or allowlist.'];
+    if (serviceMissing(a)) return ['CLI error', 'The service could not find ' + cli + '. Check the Overlord service PATH.'];
     if (a.profile === 'missing') return ['Missing', 'The worker could not find ' + cli + ' on its PATH, nor through the login shell, which is asked only when SHELL names sh, bash, zsh, dash or ksh.'];
     if (a.profile === 'unresolved') return ['Profile?', 'The profile set for ' + a.name + ' on that machine cannot be read: it needs a NAME.config.toml or a [profiles] entry of that name. Nothing starts on the default sign-in instead.'];
     if (a.profile === 'auth') return ['Profile?', 'The profile set for ' + a.name + ' on that machine uses an authentication method other than env_key, or another provider, endpoint or credential setting ac cannot bind to an account. Nothing starts.'];
@@ -187,7 +187,7 @@
                     {@const [state, explanation] = status(a)}
                     {@const description = [m.host + ' ' + label, state, a.last ? ['Last report ' + stamp(a.last.reported_at), origin(a.last)].filter(Boolean).join(' · ') : a.test ? 'Test only' : '', pickup[a.pickup]].filter(Boolean).join(', ')}
                     <button aria-pressed={host === m && agent === a} aria-label={description} title={explanation}
-                      class:warn={serviceMissing(a) || a.availability === 'Quota exhausted'} class:ready={a.availability === 'Fit'}
+                      class:warn={!a.off && (serviceMissing(a) || a.availability === 'Quota exhausted')} class:ready={a.availability === 'Fit'}
                       onclick={() => selected = host === m && agent === a ? undefined : { host: m.host, cli }}>
                       {state}
                       {#if a.last}<time datetime={a.last.reported_at}>{#if a.last.seat_start}<span class="auto" aria-hidden="true">↻</span>{/if}{day(a.last.reported_at)}</time>{/if}
