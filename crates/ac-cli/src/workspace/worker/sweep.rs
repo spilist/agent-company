@@ -91,16 +91,36 @@ pub(super) fn from_view(
             rows.push(row);
         }
     }
-    if !rows.is_empty()
-        && let Some(seconds) = remaining(started)
-    {
-        reclaim::retract(endpoint, starter, &rows, seconds);
+    let mut limits = limits.into_iter();
+    let count = limits.len();
+    sweep_calls(
+        !rows.is_empty(),
+        count,
+        || remaining(started),
+        |seconds| reclaim::retract(endpoint, starter, &rows, seconds),
+        |_, seconds| {
+            if let Some((name, row)) = limits.next() {
+                clear_limit(endpoint, store, name, row, seconds);
+            }
+        },
+    );
+}
+
+fn sweep_calls(
+    rows: bool,
+    limits: usize,
+    mut remaining: impl FnMut() -> Option<u64>,
+    mut retract: impl FnMut(u64),
+    mut clear: impl FnMut(usize, u64),
+) {
+    if rows && let Some(seconds) = remaining() {
+        retract(seconds);
     }
-    for (name, row) in limits {
-        let Some(seconds) = remaining(started) else {
+    for index in 0..limits {
+        let Some(seconds) = remaining() else {
             break;
         };
-        clear_limit(endpoint, store, name, row, seconds);
+        clear(index, seconds);
     }
 }
 
@@ -118,6 +138,22 @@ fn remaining_after(elapsed: std::time::Duration) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sweep_budget_is_recomputed_for_every_network_call() {
+        let mut budget = [Some(8), Some(5), Some(2), None].into_iter();
+        let mut retracted = Vec::new();
+        let mut cleared = Vec::new();
+        sweep_calls(
+            true,
+            3,
+            || budget.next().unwrap(),
+            |seconds| retracted.push(seconds),
+            |index, seconds| cleared.push((index, seconds)),
+        );
+        assert_eq!(retracted, [8]);
+        assert_eq!(cleared, [(0, 5), (1, 2)]);
+    }
 
     #[test]
     fn sweep_remaining_budget_rounds_down_and_stops() {

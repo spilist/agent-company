@@ -64,6 +64,7 @@ mod fresh;
 pub mod generated;
 pub(super) mod holdings;
 mod launch;
+mod limit_peer;
 mod limit_recovery;
 mod lost_restart;
 mod lost_seat;

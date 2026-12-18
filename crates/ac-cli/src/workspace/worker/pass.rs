@@ -178,6 +178,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
         super::generated::standing_says(standing),
         standing,
         limit_note,
+        pre_limit,
     );
     let send = |by: &Path, key: &str, acting: Option<&str>, command: Value| {
         let request = json!({"key":format!("{name}-{key}"),"acting":acting,"command":command});

@@ -209,40 +209,10 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
     };
     let standing = generated::peer_stand(&facts, seen["retiring"] == true);
     let (pre_take, pre_limit) =
-        super::super::limit_recovery::peer_pre_take(&seen, key.exists(), facts.rested, agent);
-    let no_sortie = Value::Null;
-    let limit_note = if !seen["sortie"]["id"].is_null() || pre_take {
-        outcome::Check {
-            record: &record,
-            agent,
-            facts: &facts,
-            assigned: seen["routed"].as_bool().unwrap_or(facts.assigned),
-            registered: seen["provider_session"]
-                .as_str()
-                .filter(|_| seen["engine"] == record["agent"] || seen["engine"].is_null()),
-            last: serde_json::from_value(seen["idle"].clone())?,
-            sortie: if pre_take {
-                &no_sortie
-            } else {
-                &seen["sortie"]
-            },
-            comments: &seen["comments"],
-            name,
-            token: &token,
-            files: &files,
-        }
-        .sync(base, endpoint, &key)?
-    } else {
-        super::super::limit_recovery::cleanup(&super::super::limit_recovery::Context {
-            name,
-            token: &token,
-            files: &files,
-            endpoint,
-            base,
-            key: &key,
-        });
-        None
-    };
+        super::super::limit_peer::peer_pre_take(&seen, key.exists(), facts.rested, agent);
+    let limit_note = super::super::limit_peer::peer_check(
+        &record, agent, &facts, &seen, pre_take, name, &token, &files, base, endpoint, &key,
+    )?;
     let mut act = generated::standing_act(standing);
     if pre_limit {
         act = generated::Act::Look;
@@ -251,6 +221,7 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
         generated::standing_says(standing),
         standing,
         limit_note,
+        pre_limit,
     );
     let agent_name = record["agent"].as_str().unwrap_or_default();
     let pane_id = record["pane"].as_str();

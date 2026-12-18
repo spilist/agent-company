@@ -50,10 +50,9 @@ fn load(files: &Path) -> Saved {
         .unwrap_or_default()
 }
 
-fn save(ctx: &Context<'_>, state: &Saved) {
-    if let Ok(bytes) = serde_json::to_vec(state) {
-        let _ = window::write(ctx.token, ctx.files.join(STATE), bytes);
-    }
+fn save(ctx: &Context<'_>, state: &Saved) -> bool {
+    serde_json::to_vec(state)
+        .is_ok_and(|bytes| window::write(ctx.token, ctx.files.join(STATE), bytes).is_ok())
 }
 
 fn lock(ctx: &Context<'_>) -> Option<fs::File> {
@@ -66,7 +65,9 @@ fn show_condition(ctx: &Context<'_>, state: &mut Saved, reason: &str) {
     state.reason = reason.to_owned();
     state.condition = true;
     state.clean = true;
-    save(ctx, state);
+    if !save(ctx, state) {
+        return;
+    }
     let Ok(view) = client::json_call(ctx.endpoint, ctx.key, "state", None) else {
         return;
     };
@@ -94,38 +95,21 @@ fn clear_condition(ctx: &Context<'_>, state: &mut Saved) {
     }
 }
 
-pub(super) fn peer_pre_take(
-    seen: &Value,
-    key_exists: bool,
-    rested: bool,
-    agent: Option<&super::overlord::Pane>,
-) -> (bool, bool) {
-    let pre_take = seen["sortie"]["id"].is_null()
-        && seen["phase"] == "ready"
-        && seen["routed"] == true
-        && seen["taken"] == false
-        && seen["reported"] == false
-        && seen["retiring"] != true
-        && key_exists
-        && seen["provider_session"].is_string();
-    let limit = pre_take
-        && rested
-        && agent
-            .and_then(super::outcome::limit)
-            .is_some_and(|limit| limit.kind == "free_limit");
-    (pre_take, limit)
-}
-
 pub(super) fn note_says(
     mut says: String,
     standing: super::generated::Standing,
     note: Option<String>,
+    pre_limit: bool,
 ) -> String {
+    if pre_limit {
+        says = "Look: OpenCode hit the free limit before take; no exit was typed".to_owned();
+    }
     if let Some(note) = note
-        && matches!(
-            standing,
-            super::generated::Standing::Stalled | super::generated::Standing::Finished
-        )
+        && (pre_limit
+            || matches!(
+                standing,
+                super::generated::Standing::Stalled | super::generated::Standing::Finished
+            ))
     {
         says = format!("{says}; OpenCode free limit (429): {note}");
     }
@@ -139,7 +123,7 @@ pub(super) fn cleanup(ctx: &Context<'_>) {
     let mut state = load(ctx.files);
     if !state.clean || state.condition {
         clear_condition(ctx, &mut state);
-        save(ctx, &state);
+        let _ = save(ctx, &state);
     }
 }
 
@@ -347,7 +331,7 @@ pub(super) fn observe(
     let _guard = lock(ctx)?;
     let mut state = load(ctx.files);
     let note = free_limit(ctx, record, pane, &limit, sortie, &mut state);
-    save(ctx, &state);
+    let _ = save(ctx, &state);
     Some(note)
 }
 

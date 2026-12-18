@@ -117,10 +117,9 @@ fn a_peer_first_prompt_free_limit_before_take_switches() {
     let entry = super::super::super::delivery::worker_helpers::peer_entry(&tick, &name);
     assert_eq!(entry["standing"], "finished", "{tick}");
     assert_eq!(entry["act"], "look", "{tick}");
-    assert!(
-        entry["says"].as_str().unwrap_or_default().contains("switched to opencode-go/custom"),
-        "{entry}"
-    );
+    let says = entry["says"].as_str().unwrap_or_default();
+    assert!(says.contains("switched to opencode-go/custom"), "{entry}");
+    assert!(says.contains("no exit was typed") && !says.contains("Typing the exit text"), "{says}");
     let posts: Vec<Value> = peer.stand.posts(200).into_iter()
         .filter(|post| post["delivery"] == true && post["model"].is_object())
         .collect();
@@ -132,4 +131,68 @@ fn a_peer_first_prompt_free_limit_before_take_switches() {
         serde_json::from_slice(&fs::read(files.join("free-limit.json")).unwrap()).unwrap();
     assert_eq!(saved["episode"], posts[0]["id"]);
     assert_eq!(saved["state"], "done");
+}
+
+#[test]
+fn a_peer_first_prompt_free_limit_blocks_with_a_board_reason() {
+    let w = controller(&["fixture"], &[]);
+    let peer = Peer::new(&w);
+    let tree = peer.slot().join("tree");
+    peer.stand.set(vec![pane(
+        "%5",
+        "shell",
+        "",
+        "running",
+        json!({"pid":78,"started":7,"cwd":tree}),
+    )]);
+    assert_eq!(peer.step(&w)["act"], "idle");
+    switch(&w, "peer-limit-pre-take-block", true, &["codex"], 0);
+    let started = peer.step(&w)["reserve"].clone();
+    assert_eq!(started["act"], "started", "{started}");
+    let name = started["name"].as_str().unwrap().to_owned();
+    let files = tree.join(".worker/.ac");
+    let record_path = files.join("worker.json");
+    let mut record: Value = serde_json::from_slice(&fs::read(&record_path).unwrap()).unwrap();
+    record["entry_go_fallback"] = json!(true);
+    fs::write(&record_path, record.to_string()).unwrap();
+    fs::write(files.join("agent"), "124").unwrap();
+    let now = time();
+    peer.stand.set(vec![pane(
+        "%5",
+        "opencode",
+        "native-peer",
+        "idle",
+        json!({
+            "pid":124,"started":8,"cwd":tree,
+            "task":{"finished_at":now,"terminal":{"kind":"free_limit","after_seq":0,"failed_at":now,"retry_after_ms":1000}}
+        }),
+    )]);
+    assert_eq!(peer.follow(&w)["act"], "register");
+    peer.stand.quotas(json!({"accounts":[{
+        "id":"go:1a40d318853e04e906f7","provider":"go","updated_at":now,
+        "windows":[{"label":"5h","remaining":0},{"label":"7d","remaining":90},{"label":"month","remaining":90}]
+    }]}));
+    let tick: Value = serde_json::from_slice(&peer.tick(&w).stdout).unwrap();
+    let entry = super::super::super::delivery::worker_helpers::peer_entry(&tick, &name);
+    assert_eq!(entry["standing"], "finished", "{tick}");
+    assert_eq!(entry["act"], "look", "{tick}");
+    let says = entry["says"].as_str().unwrap_or_default();
+    assert!(says.contains("Go balance is exhausted"), "{entry}");
+    assert!(says.contains("no exit was typed") && !says.contains("Typing the exit text"), "{says}");
+    assert!(!peer.stand.posts(200).iter().any(|post| {
+        post["delivery"] == true && post["model"].is_object()
+    }));
+    let view = w.show();
+    let row = view["conditions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["subject"] == format!("Worker {name} free limit"))
+        .expect("the peer worker board reason");
+    assert_eq!(row["level"], "attention");
+    assert!(row["summary"].as_str().unwrap().contains("Go balance is exhausted"));
+    let saved: Value =
+        serde_json::from_slice(&fs::read(files.join("free-limit.json")).unwrap()).unwrap();
+    assert_eq!(saved["state"], "blocked");
+    assert_eq!(saved["condition"], true);
 }
