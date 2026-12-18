@@ -1,5 +1,4 @@
-//! The local operator CLI, and one in-process reader: a worker start reads one named provider key.
-//! No workspace route ever receives a value or a key.
+//! Local operator CLI and the worker start's key reader. No workspace route ever receives a value or a key.
 mod sealed;
 use super::Result;
 use serde_json::json;
