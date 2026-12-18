@@ -73,12 +73,14 @@ pub(crate) fn check_limits(
     let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as u64;
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
     let receipts = || {
-        db.prepare("SELECT key FROM workspace_requests WHERE key LIKE 'worker-limit-%'")
-            .unwrap()
-            .query_map([], |r| r.get::<_, String>(0))
-            .unwrap()
-            .collect::<Result<Vec<_>, _>>()
-            .unwrap()
+        db.prepare(
+            "SELECT key FROM workspace_requests WHERE key LIKE 'worker-limit-%' ORDER BY sequence",
+        )
+        .unwrap()
+        .query_map([], |r| r.get::<_, String>(0))
+        .unwrap()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap()
     };
     let observe = |w: &super::Workspace| {
         let out = pass(w);
@@ -132,14 +134,17 @@ pub(crate) fn check_limits(
         })
         .unwrap();
     let id = task["id"].as_str().unwrap();
+    let episode_key = |after_seq: u64| {
+        let episode = format!("{}:go_limit:{after_seq}", sortie["id"].as_str().unwrap());
+        let hash: String = <sha2::Sha256 as sha2::Digest>::digest(episode)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        format!("worker-limit-{hash}")
+    };
     // Exercise the same key as the valid limit before the first idle
     // observation lets delivery acknowledge a message between reject's two reads.
-    let episode = format!("{}:go_limit:0", sortie["id"].as_str().unwrap());
-    let key: String = <sha2::Sha256 as sha2::Digest>::digest(episode)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
-    let key = format!("worker-limit-{key}");
+    let key = episode_key(0);
     for failed_at in [1, now + 1] {
         let limit = json!({"kind":"go_limit","after_seq":0,"failed_at":failed_at,"finished_at":now,"provider_session":session});
         w.reject(&key, sortie["owner"].as_str().unwrap(), json!({"operation":"wait","task":task["id"],"expected":sortie["basis"],"sortie":sortie["id"],"uncertain":true,"reason":"","resume_when":"","worker_limit":limit}));
@@ -299,11 +304,12 @@ pub(crate) fn check_limits(
     restart(w);
     seen(&post);
     assert_eq!(matching(stand.posts(200), limit).len(), 1);
-    pane["task"]["terminal"]["after_seq"] = json!(1145);
+    let next_seq = 1145;
+    pane["task"]["terminal"]["after_seq"] = json!(next_seq);
     pane["task"]["terminal"]["retry_after_ms"] = json!(90000);
     step(w, pane.clone());
     step(w, pane);
-    assert_eq!(receipts().len(), 2);
+    assert_eq!(receipts(), [key, episode_key(next_seq)]);
     stand.set(vec![main.clone()]);
     let second = delivered(limit, 1);
     assert_eq!(second["pane"], "%90");
