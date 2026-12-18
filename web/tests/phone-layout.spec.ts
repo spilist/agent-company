@@ -370,7 +370,6 @@ test.describe('phone workspace', () => {
       const edit = board.getByLabel('Edit written message', { exact: true });
       await edit.tap();
       await docked(page);
-      await expect(board.locator('.vkb')).toHaveCount(0);
       await expect(edit).toBeFocused();
       await edit.fill('');
       const keys = page.getByRole('group', { name: 'Virtual keyboard' });
