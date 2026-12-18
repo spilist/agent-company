@@ -261,23 +261,7 @@ fn profile_paths(agent: &str) -> Result<(PathBuf, Option<PathBuf>)> {
     Ok((home, config))
 }
 
-/// A survey can identify the daemon's account even if the starter cannot launch it.
-pub fn profile_account(agent: &str, keys: ProviderKeys) -> Result<String> {
-    profile_account_for(agent, None, keys)
-}
-
-/// Resolve the survey fallback account using a named entry's declared profile, keeping
-/// ambient profile fallback only for legacy unnamed readings.
-pub fn profile_account_for(
-    agent: &str,
-    profile: Option<&str>,
-    keys: ProviderKeys,
-) -> Result<String> {
-    let (home, config) = profile_paths(agent)?;
-    let setting = explicit_setting(agent, profile)?;
-    let (profile, _) = profile_and_own_sign_in(agent, &home, config.as_deref(), setting)?;
-    Ok(read_identity(agent, &home, config.as_deref(), profile.as_deref(), keys)?.account)
-}
+pub use route::profile_account_for;
 
 impl Binding {
     /// Capture the environment of the starter, not the potentially different tmux server.
