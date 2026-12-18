@@ -295,8 +295,50 @@ Overlord's input lock also excludes only its own requests, not a person typing i
 A reader of the visible box was therefore withdrawn (main's review of PR #567).
 What is guaranteed: no exit, delivery or nudge is typed into OpenCode, and its pane is closed only after its own exit or a refused registration.
 What is not automated: an OpenCode worker's exit. After its report it keeps its slot until a person copies out any unsent text and quits the agent in its pane. `enter` then writes the exit status and the pane ends, and the next `pass` or peer tick releases the slot (`stand` in [Worker.lean](../../journal/spec/Worker.lean)), unless the slot holds uncommitted work.
-After a report with no exit mark, a missing pane without that status releases nothing regardless of who holds the conversation, because a tmux error gives Overlord an empty listing while the agent still runs. So closing the window, which kills `enter` first, leaves the slot held as `vanished`.
+After a take or report with no exit mark, a missing pane without that status releases nothing regardless of who holds the conversation, because a tmux error gives Overlord an empty listing while the agent still runs. So closing the window, which kills `enter` first, leaves the slot held as `vanished`.
 Confirm a real provider turn, the session ID and exit behavior on the target host before enabling unattended use.
+
+### Idle after taking work
+
+A [supervisor pass](outcome.rs) can see an idle worker with a running take and no report before the next goal check.
+It leaves the worker, grant, window, slot and checkout alone.
+Main receives a dated observation in the task conversation and checks the current state before intervening.
+
+[Observation.lean](../../journal/spec/Worker/Observation.lean) requires a stalled standing, the original task conversation, matching provider and a completed turn at or after take.
+An older report cannot end the local worker's current take on a revised task.
+Only the original task route and its live registration grant can authorize the observation.
+An unrelated grant cannot replace a revoked one.
+After a peer retakes a revised task, a historical cancellation still guards cleanup while the new take owns the observation.
+The completion must be at least twenty minutes old on synchronized clocks.
+An exact idle pane with no pending questions supplies that evidence.
+It says nothing about continuous inactivity, work in another process or a draft.
+An unknown host, an approximate observation or a missing completion cannot start an episode.
+The supervisor needs a live pass, a supported provider and the registered session.
+The time bound governs eligibility, and delivery still needs an available main.
+
+A receipt records each advance for the current take and native completion time.
+The controller accepts an idle alert only after a receipt records that same completion as observed.
+The first sample can record the completion even while a question is pending.
+An older completion cannot displace a newer one.
+The same completion can trigger one alert once eligible and cannot reopen after closing.
+Observing the same stage again writes nothing.
+
+The pass reads the pane before checking the current take so a previous report cannot authorize exit during a slow pane read.
+Before an ordinary exit, pane close or slot release, the local pass checks the task in the journal in case a take committed while the state response or pane lookup was in flight.
+For close and release it checks after verifying the pane or looking for a live agent and before returning any conversation.
+If the phase, revision, generation or take ID changed, or the check fails, the pass keeps the slot and leaves the route, grant and exit marker alone.
+It sends no keys on that decision.
+This check cannot prevent a take after the final journal read.
+Before sending an alert or confirming resumption, the pass records any newer completion and then checks the exact session once more.
+This retires the previous alert even if the second read fails.
+A matching idle confirmation can trigger the alert in the same pass.
+If the confirmation shows a still newer idle completion, the pass records it and leaves its confirmation to a later pass.
+Working without a timestamp can close only a known completion.
+If its first receipt arrives after the working pass, that receipt alone cannot send an alert, but a later matching idle confirmation can.
+Overlord can reuse a recent scan, so the two API reads need not come from independent scans.
+A matching OpenCode quota observation takes priority, even on a repeat of a previously notified limit.
+Two completions with the same provider timestamp share an episode.
+The [delivery selection](<../delivery/Delivery Contract.md>) rechecks current ownership before a delayed send.
 
 ### OpenCode worker limits
 
@@ -530,6 +572,10 @@ A tick follows every worker the peer started, then reserves:
 
 - The peer follows each slot holding a worker it started with the same [standing](../../journal/spec/Worker.lean) as `pass`: it types the exit text and closes the pane itself, and sends the registration and the final release to the controller.
   Once the worker's key is kept, each follow reads `GET /api/worker-facts?task=TASK` with that key instead of the whole `state`.
+  Before ordinary exit, pane close or release the peer reads the same facts again, after any final pane or live agent check.
+  A changed reply, a lost key between reads or a failed read keeps the slot without sending keys, marking exit or requesting release.
+  A worker still awaiting its first key keeps the existing registration and cleanup rules.
+  A take after the controller's last read can still race the reply or the cleanup itself.
   The answer covers only the key's own session: whether its `NAME-grant` exists, revoked or not, whether it took or reported TASK, whether TASK's conversation is assigned to it, and its provider session.
   An absent task gives false facts, and a finished worker's deleted key is refused as for `state`, so that worker's follow fails until the peer's copy is gone.
   A controller without this route answers `404` and every follow fails, so upgrade the controller before its peers.
@@ -539,7 +585,8 @@ A tick follows every worker the peer started, then reserves:
   For a draft Overlord sees, the next tick tries again. For input it cannot vouch for, which is every OpenCode prompt, the entry asks the pane owner to copy out any unsent text and quit the agent, not its window. Its pane then ends with an exit status and the next tick releases a clean slot, also after main took the conversation back.
   A failure every worker shares, Overlord's session list, stops the tick before anything is reserved.
   The tick prints `{"act","reserve","workers"}` and fails after the reserve step when any worker or the reservation needs a person, so a held worker stays visible on every tick.
-  OpenCode also includes the current owned sortie and up to two recent limit notice IDs.
+  For the current owned sortie the peer receives its engine, sortie, original route match and latest observation time and status.
+  OpenCode also receives up to two recent limit notice IDs.
   The response size stays bounded independently of task and comment counts; the [process tests](../command_test/peer_start.rs) check that another task’s comments leave the response unchanged.
 - With a free slot, the peer checks `peerNetwork` before discovery, again before nominating a task, before launching any fresh or replayed reply, before claiming a slot, creating a window, sending the entry command and spawning the CLI and around registration before delivering the key. Any entry at `$STORE/network-hold` or failure to check it blocks starts on that peer. On macOS each check also waits up to three seconds for a new Network.framework default path. A missing, unsatisfied, expensive or constrained path blocks work. The peer reads a single Network.framework snapshot via macstate-sys.
   A blocked step returns `network_hold` with `reason` and `resume`. Remove the marker when safe. Before window creation the peer releases the clean slot and can replay the reservation. A shell held before entry or spawn records an exit for normal checked retirement. The next eligible tick can start again. Exit and release continue. The default path cannot identify every hotspot or limit traffic from running CLIs.

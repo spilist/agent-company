@@ -27,6 +27,31 @@ pub(crate) fn assert_worker_taken(task: &Value, name: &str) {
     );
 }
 
+pub(crate) fn main_pending(w: &super::Workspace, task: &str) -> u64 {
+    w.show()["delivery"]["pending"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["thread"] == task && p["session"] == "z-main")
+        .map_or(0, |p| {
+            p["count"].as_u64().unwrap() - p["commander"].as_array().map_or(0, |a| a.len() as u64)
+        })
+}
+
+pub(crate) fn age_take(w: &super::Workspace, task: &str) -> u64 {
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    assert_eq!(
+        db.execute(
+            "UPDATE tasks SET document=json_set(document, '$.sorties[#-1].recorded_at',
+        strftime('%Y-%m-%dT%H:%M:%fZ','now','-30 minutes')) WHERE id=?1",
+            [task]
+        )
+        .unwrap(),
+        1
+    );
+    std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as u64 - 1_400_000
+}
+
 pub(crate) fn check_limits(
     w: &mut super::Workspace,
     stand: &Overlord,
@@ -79,6 +104,113 @@ pub(crate) fn check_limits(
             assert_eq!(result["standing"], "stalled", "{result}");
         }
     };
+    let view = w.show();
+    let ours = |s: &Value| {
+        view["sessions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|x| x["id"] == s["owner"] && x["provider_session"] == session)
+    };
+    let tasks = view["journal"]["tasks"].as_array().unwrap();
+    let (task, sortie) = tasks
+        .iter()
+        .find_map(|t| {
+            let current = t["sorties"]
+                .as_array()?
+                .iter()
+                .find(|s| s["id"] == t["current_sortie"])?;
+            ours(current).then_some((t, current))
+        })
+        .unwrap();
+    let id = task["id"].as_str().unwrap();
+    let finish = age_take(w, id);
+    let idle = |at| {
+        let mut sample = pane.clone();
+        sample["task"] = json!({"finished_at":at});
+        sample
+    };
+    let mut other = idle(finish);
+    other["session_id"] = json!("other");
+    step(w, other);
+    assert_eq!(main_pending(w, id), 0);
+    step(w, idle(finish));
+    step(w, idle(finish));
+    assert_eq!(main_pending(w, id), 1);
+    let mut busy = idle(finish);
+    busy["state"] = json!("working");
+    busy["task"] = Value::Null;
+    step(w, busy);
+    step(w, idle(finish));
+    assert_eq!(
+        main_pending(w, id),
+        0,
+        "same completion cannot reopen after work"
+    );
+    step(w, idle(finish + 1));
+    step(w, idle(finish));
+    assert_eq!(
+        main_pending(w, id),
+        1,
+        "late samples cannot retire newer observations"
+    );
+    let mut asked = idle(finish + 3);
+    asked["state"] = json!("needs_you");
+    asked["pending_questions"] = json!(1);
+    step(w, asked);
+    step(w, idle(finish + 2));
+    assert_eq!(
+        main_pending(w, id),
+        0,
+        "a superseded completion cannot reopen"
+    );
+    step(w, idle(finish + 3));
+    let main = super::pane("%90", "claude", "main", "idle", json!({}));
+    let matching = |posts: Vec<Value>, needle: &str| {
+        posts
+            .into_iter()
+            .filter(|p| p["text"].as_str().is_some_and(|body| body.contains(needle)))
+            .collect::<Vec<_>>()
+    };
+    let delivered = |needle: &str, index: usize| {
+        until(needle, || {
+            let posts = stand.posts(200);
+            if let Some(previous) = posts.iter().rev().find(|p| p["pane"] == "%90") {
+                let mut seen = main.clone();
+                seen["latest_request"] = previous["text"].clone();
+                stand.set(vec![seen]);
+            }
+            matching(posts, needle).get(index).cloned()
+        })
+    };
+    // Once all receipts are seen, a healthy dispatcher can stop polling.
+    let seen = |post: &Value| {
+        let id = post["id"].as_str().unwrap();
+        until("main observed this delivery", || {
+            db.query_row(
+                "SELECT 1 FROM workspace_deliveries WHERE id=?1 AND session='z-main' AND seen_at IS NOT NULL AND problem IS NULL",
+                [id], |_| Ok(()),
+            ).optional().unwrap()
+        });
+    };
+    let stalled = "was observed idle";
+    stand.set(vec![main.clone()]);
+    if peer.is_some() {
+        restart(w);
+    }
+    let wake = delivered(stalled, 0);
+    assert_eq!(wake["pane"], "%90");
+    seen(&wake);
+    let latest: String = db.query_row(
+        "SELECT id FROM workspace_comments WHERE thread=?1 AND id GLOB 'worker-idle-*' ORDER BY sequence DESC LIMIT 1",
+        [id], |row| row.get(0)
+    ).unwrap();
+    let body = wake["text"].as_str().unwrap();
+    assert!(
+        body.contains(&latest) && body.matches(stalled).count() == 1,
+        "{body}"
+    );
+    assert_eq!(w.basis_for(id), sortie["basis"]);
     pane["task"] = json!({"finished_at":now,"terminal":{"kind":"go_limit","after_seq":1123,"failed_at":now,"retry_after_ms":16628000,"message":"private"}});
     for (key, value) in [
         ("session_id", json!("foreign")),
@@ -101,25 +233,6 @@ pub(crate) fn check_limits(
         step(w, wrong);
     }
     // The server repeats the rule: a worker's own wait failing before its start or after its finish is refused.
-    let view = w.show();
-    let ours = |s: &Value| {
-        view["sessions"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|x| x["id"] == s["owner"] && x["provider_session"] == session)
-    };
-    let tasks = view["journal"]["tasks"].as_array().unwrap();
-    let (task, sortie) = tasks
-        .iter()
-        .find_map(|t| {
-            let current = t["sorties"]
-                .as_array()?
-                .iter()
-                .find(|s| s["id"] == t["current_sortie"])?;
-            ours(current).then_some((t, current))
-        })
-        .unwrap();
     let episode = format!("{}:go_limit:0", sortie["id"].as_str().unwrap());
     let key: String = <sha2::Sha256 as sha2::Digest>::digest(episode)
         .iter()
@@ -163,27 +276,9 @@ pub(crate) fn check_limits(
     recovered["task"]["terminal"] = json!({"kind":"resolved"});
     step(w, recovered);
     assert_eq!(receipts(), 1);
-    let main = super::pane("%90", "claude", "main", "idle", json!({}));
     stand.set(vec![main.clone()]);
-    let limits = |posts: Vec<Value>| {
-        posts.into_iter().filter(|p| {
-            p["text"]
-                .as_str()
-                .is_some_and(|text| text.contains("OpenCode Go limit (429)"))
-        })
-    };
-    let delivered = |index| {
-        until("a typed limit", || {
-            let posts = stand.posts(200);
-            if let Some(previous) = posts.iter().rev().find(|p| p["pane"] == "%90") {
-                let mut seen = main.clone();
-                seen["latest_request"] = previous["text"].clone();
-                stand.set(vec![seen]);
-            }
-            limits(posts).nth(index)
-        })
-    };
-    let post = delivered(0);
+    let limit = "OpenCode Go limit (429)";
+    let post = delivered(limit, 0);
     assert_eq!(post["pane"], "%90");
     let text = post["text"].as_str().unwrap();
     assert!(
@@ -191,27 +286,20 @@ pub(crate) fn check_limits(
         "{text}"
     );
     restart(w);
-    stand.rounds();
-    let id = post["id"].as_str().unwrap();
-    until("main saw the first limit", || {
-        db.query_row(
-            "SELECT 1 FROM workspace_deliveries WHERE id=?1 AND session='z-main' AND seen_at IS NOT NULL AND problem IS NULL",
-            [id],
-            |_| Ok(()),
-        ).optional().unwrap()
-    });
-    assert_eq!(limits(stand.posts(200)).count(), 1);
+    seen(&post);
+    assert_eq!(matching(stand.posts(200), limit).len(), 1);
     pane["task"]["terminal"]["after_seq"] = json!(1145);
     pane["task"]["terminal"]["retry_after_ms"] = json!(90000);
     step(w, pane.clone());
     step(w, pane);
     assert_eq!(receipts(), 2);
     stand.set(vec![main.clone()]);
-    let second = delivered(1);
+    let second = delivered(limit, 1);
     assert_eq!(second["pane"], "%90");
     assert!(second["text"].as_str().unwrap().contains("90000 ms"));
-    stand.rounds();
-    assert_eq!(limits(stand.posts(200)).count(), 2);
+    seen(&second);
+    assert_eq!(matching(stand.posts(200), limit).len(), 2);
+    assert_eq!(matching(stand.posts(200), stalled).len(), 1);
 }
 
 impl super::Stand {

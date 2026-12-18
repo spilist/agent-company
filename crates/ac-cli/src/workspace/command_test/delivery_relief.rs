@@ -33,7 +33,7 @@ pub(super) fn bind_main(w: &Workspace) {
     );
 }
 
-fn main_and_worker(w: &Workspace, thread: &str) {
+pub(super) fn main_and_worker(w: &Workspace, thread: &str) {
     bind_main(w);
     let source = w.show()["comments"][0]["source"].clone();
     w.apply(
@@ -52,19 +52,53 @@ fn main_and_worker(w: &Workspace, thread: &str) {
     );
 }
 
+pub(super) fn receive(w: &Workspace, stand: &Overlord, index: usize, provider: &str) -> Value {
+    let post = stand.post(200, index);
+    assert_eq!(post["expect_session_id"], provider);
+    assert_eq!(post["pane"], "%1");
+    stand.set(vec![pane(
+        "%1", "codex", provider, "idle",
+        json!({"latest_request": format!("Agent Company delivery {}", post["id"].as_str().unwrap())}),
+    )]);
+    until("the typed request seen", || seen(w, index).then_some(()));
+    post
+}
+
+// selected_exactly covers the rule. A claim leaves pending before the POST,
+// so check both in one snapshot and join each to its real transport request.
+// The only other typed text is main's reminder, which owed_replies selects.
+pub(super) fn delivered(w: &Workspace, stand: &Overlord, expected: &[(&str, &str)]) {
+    let view = w.show();
+    let delivery = &view["delivery"];
+    let attempts = delivery["attempts"].as_array().unwrap();
+    let posts = stand.posts(200);
+    assert_eq!(delivery["pending"], json!([]));
+    let main = &view["main_brief"]["main_session"];
+    assert!(view["owed_replies"].as_array().unwrap().iter().all(|o| o["session"] != *main));
+    assert_eq!(attempts.len(), expected.len());
+    assert_eq!(posts.len(), expected.len());
+    for ((a, post), &(session, comment)) in attempts.iter().zip(posts).zip(expected) {
+        assert_eq!(a["session"], session);
+        assert_eq!(a["messages"].as_array().unwrap().len(), 1);
+        assert_eq!(a["messages"][0]["id"], comment);
+        assert_eq!(a["id"], post["id"]);
+        assert_eq!(a["provider_session"], post["expect_session_id"]);
+    }
+}
+
+pub(super) fn instruction(w: &Workspace, stand: &Overlord, thread: &str, index: usize, provider: &str, body: &str) {
+    w.apply("instruction", "commander", json!({"operation":"comment","thread":thread,"body":body}));
+    let post = receive(w, stand, index, provider);
+    let text = post["text"].as_str().unwrap();
+    let quoted = text.lines().filter_map(|line| line.strip_prefix("> "));
+    assert!(quoted.eq([body]), "{text}");
+}
+
 /// The assigned worker has received the opening and holds this task's sortie.
 pub(super) fn taken_by_b() -> (Workspace, Overlord, String, Value) {
     let (w, stand, thread) = started(vec![pane("%1", "codex", "fixture-b", "idle", json!({}))]);
     main_and_worker(&w, &thread);
-    let first = stand.post(200, 0);
-    stand.set(vec![pane(
-        "%1",
-        "codex",
-        "fixture-b",
-        "idle",
-        json!({"latest_request": format!("Agent Company delivery {}", first["id"].as_str().unwrap())}),
-    )]);
-    until("the first text seen", || seen(&w, 0).then_some(()));
+    receive(&w, &stand, 0, "fixture-b");
     let picked = w.apply(
         "pickup-b",
         "worker-b",
@@ -119,7 +153,7 @@ fn a_pending_report_while_main_absent_reaches_the_next_main_once() {
     // Rotate main: pending goes to new main once.
     rotate_main(&w, || {});
     stand.set(vec![pane("%1", "codex", "fixture-e", "idle", json!({}))]);
-    let typed = stand.post(200, 1);
+    let typed = receive(&w, &stand, 1, "fixture-e");
     assert!(
         typed["text"]
             .as_str()
@@ -127,8 +161,7 @@ fn a_pending_report_while_main_absent_reaches_the_next_main_once() {
             .contains("Pending through vacancy."),
         "pending notice reaches next main once"
     );
-    stand.rounds();
-    assert_eq!(stand.posts(200).len(), 2, "one delivery only");
+    delivered(&w, &stand, &[("worker-b", "request"), ("worker-e", "report-b")]);
 }
 
 #[test]
@@ -140,7 +173,7 @@ fn a_report_notice_amend_does_not_retype() {
         json!({"operation":"report","task":thread,"expected":w.basis(),"sortie":sortie,"summary":"Original summary.","evidence":[{"reference":"fixture","observation":"Checked."}]}),
     );
     stand.set(vec![pane("%1", "codex", "fixture-c", "idle", json!({}))]);
-    let _typed = stand.post(200, 1);
+    receive(&w, &stand, 1, "fixture-c");
     // Amend the notice: should not create a correction text.
     let notice = w.show()["comments"]
         .as_array()
@@ -154,9 +187,7 @@ fn a_report_notice_amend_does_not_retype() {
         "worker-b",
         json!({"operation":"amend","thread":thread,"comment":notice.unwrap(),"body":"I changed my notice."}),
     );
-    stand.set(vec![pane("%1", "codex", "fixture-c", "idle", json!({}))]);
-    stand.rounds();
-    assert_eq!(stand.posts(200).len(), 2, "amend does not retype a notice");
+    delivered(&w, &stand, &[("worker-b", "request"), ("worker-c", "report-b")]);
 }
 
 #[test]
@@ -251,15 +282,7 @@ fn a_wait_does_not_push_to_commander_and_notice_is_not_counted_as_answer() {
 fn a_main_instruction_survives_a_relief() {
     let (w, stand, thread) = started(vec![pane("%1", "codex", "fixture-b", "idle", json!({}))]);
     main_and_worker(&w, &thread);
-    let first = stand.post(200, 0);
-    stand.set(vec![pane(
-        "%1",
-        "codex",
-        "fixture-b",
-        "idle",
-        json!({"latest_request": format!("Agent Company delivery {}", first["id"].as_str().unwrap())}),
-    )]);
-    until("the first text seen", || seen(&w, 0).then_some(()));
+    receive(&w, &stand, 0, "fixture-b");
     // Main writes while worker absent (only main present)
     stand.set(vec![pane("%1", "codex", "fixture-c", "idle", json!({}))]);
     w.apply(
@@ -303,7 +326,7 @@ fn a_main_instruction_survives_a_relief() {
         "pending survives relief"
     );
     stand.set(vec![pane("%1", "codex", "fixture-b", "idle", json!({}))]);
-    let second = stand.post(200, 1);
+    let second = receive(&w, &stand, 1, "fixture-b");
     assert!(
         second["text"]
             .as_str()
@@ -311,6 +334,7 @@ fn a_main_instruction_survives_a_relief() {
             .contains("MAIN INSTRUCTION written before the relief."),
         "instruction still types after relief"
     );
+    delivered(&w, &stand, &[("worker-b", "request"), ("worker-b", "main-instr")]);
 }
 #[test]
 fn a_report_records_and_shows_with_thread() {

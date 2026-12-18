@@ -247,7 +247,7 @@ pub fn stand(f: &Facts) -> Standing {
         if f.marked || (if f.reported {
             f.exited
         } else {
-            f.assigned
+            f.assigned && (!f.taken || f.exited)
         }) {
             if f.dirty {
                 Standing::LeftWork
@@ -367,6 +367,58 @@ pub fn restart_standing(gone: bool, exited: bool, rested: bool, pending: bool) -
     }
 }
 
+/// Each exact completion can age into one alert. Resumption or a limit closes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Idle {
+    Observed,
+    Alert,
+    Closed,
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn advance(p: u64, f: u64, prev: Idle, next: Idle) -> bool {
+    ((p < f) && !(next == Idle::Alert)) || ((p == f) && (((prev == Idle::Observed) && (next == Idle::Alert)) || (!(prev == Idle::Closed) && (next == Idle::Closed))))
+}
+
+/// Persist a newer completion before confirming an alert or resumption.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn first_stage(p: u64, f: u64, desired: Idle, confirm_work: bool) -> Idle {
+    if (p < f) && ((desired == Idle::Alert) || confirm_work) {
+        Idle::Observed
+    } else {
+        desired
+    }
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn idle_time(t: u64, f: u64, n: u64, next: Idle) -> bool {
+    ((t <= f) && (f <= n)) && (!(next == Idle::Alert) || (1200000 <= n.saturating_sub(f)))
+}
+
+/// Facts about an actual sample. Only the exact registered, assigned provider can advance.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn observable(s: Standing, assigned: bool, same: bool) -> bool {
+    (((s == Standing::Stalled) || (s == Standing::Working)) && assigned) && same
+}
+
+/// A repeated quota still covers its latest completion. A question cannot raise a new alert.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn observation(s: Standing, active: bool, quota: bool, old: bool) -> Idle {
+    if quota || ((s == Standing::Working) && active) {
+        Idle::Closed
+    } else if (s == Standing::Stalled) && old {
+        Idle::Alert
+    } else {
+        Idle::Observed
+    }
+}
+
 /// Only the exact running assignment can attribute a terminal limit to this worker.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
@@ -374,7 +426,7 @@ pub fn limit_alert(standing: Standing, assigned: bool, same: bool, kind: &str, t
     (((((standing == Standing::Stalled) && assigned) && same) && ((*kind == *(&"go_limit".to_owned())) || (*kind == *(&"free_limit".to_owned())))) && (taken <= failure)) && (failure <= finished)
 }
 
-/// An observation is a notice only for the current assigned OpenCode worker.
+/// The controller checks the worker, assignment and episode identity together.
 /// The existing wait authority must already have been checked.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
@@ -551,6 +603,26 @@ impl crate::test_lean::Case for ExitRefusal {
 
 #[cfg(test)]
 #[rustfmt::skip]
+impl crate::test_lean::Case for Idle {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Observed" => Self::Observed,
+            "Alert" => Self::Alert,
+            "Closed" => Self::Closed,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Observed => serde_json::json!(["Observed"]),
+            Self::Alert => serde_json::json!(["Alert"]),
+            Self::Closed => serde_json::json!(["Closed"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
 impl crate::test_lean::Case for Act {
     fn read(value: &serde_json::Value) -> Self {
         match value[0].as_str().unwrap() {
@@ -605,6 +677,11 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "exit_refusal" => exit_refusal(&<Option<String>>::read(&args[0]), Case::read(&args[1]), &<String>::read(&args[2])).show(),
         "peer_stand" => peer_stand(&<Facts>::read(&args[0]), Case::read(&args[1])).show(),
         "restart_standing" => restart_standing(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "advance" => advance(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "first_stage" => first_stage(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "idle_time" => idle_time(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "observable" => observable(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "observation" => observation(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "limit_alert" => limit_alert(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), &<String>::read(&args[3]), Case::read(&args[4]), Case::read(&args[5]), Case::read(&args[6])).show(),
         "limit_notice" => limit_notice(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "limit_episode" => limit_episode(&<String>::read(&args[0]), &<String>::read(&args[1]), Case::read(&args[2])).show(),
