@@ -112,7 +112,8 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
     } else {
         super::generated::stand(&facts)
     };
-    if let Some(sortie) = active.filter(|_| !displaced) {
+    let worker_key = credentials::path(store, Some(name))?;
+    let limit_note = if let Some(sortie) = active.filter(|_| !displaced) {
         let registered = named(&view["sessions"], "id", &json!(name))
             .filter(|s| s["engine"] == record["agent"])
             .and_then(|s| s["provider_session"].as_str());
@@ -125,11 +126,28 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
             registered,
             sortie,
             comments: &view["comments"],
+            name,
+            token: &token,
+            files: &files,
         }
-        .sync(&base, endpoint, &credentials::path(store, Some(name))?)?;
-    }
+        .sync(&base, endpoint, &worker_key)?
+    } else {
+        super::limit_recovery::cleanup(&super::limit_recovery::Context {
+            name,
+            token: &token,
+            files: &files,
+            endpoint,
+            base: &base,
+            key: &worker_key,
+        });
+        None
+    };
     let mut act = super::generated::standing_act(standing);
-    let mut says = super::generated::standing_says(standing);
+    let mut says = super::limit_recovery::note_says(
+        super::generated::standing_says(standing),
+        standing,
+        limit_note,
+    );
     let send = |by: &Path, key: &str, acting: Option<&str>, command: Value| {
         let request = json!({"key":format!("{name}-{key}"),"acting":acting,"command":command});
         let proof = acting.map(|_| starter);

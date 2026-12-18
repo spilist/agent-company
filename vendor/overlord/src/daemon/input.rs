@@ -47,6 +47,15 @@ struct KeysReq {
     /// advertised prompt channel is sent through its HTTP API instead of the composer.
     #[serde(default)]
     delivery: bool,
+    #[serde(default)]
+    model: Option<ModelRef>,
+}
+
+#[derive(Deserialize)]
+struct ModelRef {
+    #[serde(rename = "providerID")]
+    provider_id: String,
+    id: String,
 }
 
 struct PromptTarget {
@@ -221,7 +230,13 @@ impl Http {
                 }
                 return Ok(Some(target));
             }
+            if k.model.is_some() {
+                return Err((409, "pane does not run the expected idle OpenCode session".into()));
+            }
             check_idle(&sessions, &k.pane, screen)?;
+        }
+        if k.model.is_some() {
+            return Err((409, "model switch requires an idle OpenCode session".into()));
         }
         Ok(None)
     }
@@ -242,6 +257,16 @@ impl Http {
             let mut recent = lock(&self.input);
             if id.is_some_and(|id| recent.iter().any(|seen| seen == id)) {
                 return Ok(());
+            }
+            if k.model.is_some()
+                && (!k.delivery
+                    || !k.expect_idle
+                    || k.expect_session_id.is_none()
+                    || !k.submit
+                    || k.key.is_some()
+                    || k.raw)
+            {
+                return Err((400, "model switch requires an OpenCode prompt delivery".into()));
             }
             let target = self.check_expectations(k)?;
             if target.is_none() {
@@ -288,7 +313,8 @@ impl Http {
         let Some(id) = k.id.as_deref().filter(|id| !id.is_empty() && id.len() <= 80) else {
             return (false, Err((400, "prompt delivery requires id".into())));
         };
-        match prompt::deliver(target.tui_pid, &target.session, id, text) {
+        let model = k.model.as_ref().map(|m| (m.provider_id.as_str(), m.id.as_str()));
+        match prompt::deliver(target.tui_pid, &target.session, id, text, model) {
             prompt::Outcome::Delivered => (true, Ok(())),
             prompt::Outcome::Refused(why) => (false, Err((409, why))),
             prompt::Outcome::Uncertain(why) => (false, Err((502, why))),

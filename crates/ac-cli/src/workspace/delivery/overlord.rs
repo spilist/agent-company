@@ -244,6 +244,25 @@ pub(super) fn deliver(
         body["delivery"] = json!(true);
     }
     match post(base, "keys", body) {
+        Err(error) => Err(error),
+        Ok(Ok(_)) => Ok(None),
+        Ok(Err(refusal)) => Ok(Some(refusal)),
+    }
+}
+
+pub(in crate::workspace) fn switch_and_resume(
+    base: &str,
+    pane: &str,
+    session: &str,
+    id: &str,
+    text: &str,
+    provider: &str,
+    model: &str,
+) -> Result<Option<String>> {
+    let body = json!({"pane":pane,"text":text,"submit":true,"id":id,
+        "expect_session_id":session,"expect_idle":true,"delivery":true,
+        "model":{"providerID":provider,"id":model}});
+    match post(base, "keys", body) {
         Err(error) if unheard(error.as_ref()) => Ok(Some("overlord: connection refused".into())),
         Err(error) => Err(error),
         Ok(Ok(_)) => Ok(None),

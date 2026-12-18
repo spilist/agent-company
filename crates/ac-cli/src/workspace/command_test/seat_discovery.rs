@@ -43,7 +43,7 @@ fn muse_uses_the_daemon_allowance_without_a_local_probe() {
     pickup("muse", true);
 }
 
-pub(super) fn install(root: &Path, stand: &Overlord, cli: &str) {
+pub(crate) fn install(root: &Path, stand: &Overlord, cli: &str) {
     fs::remove_file(root.join("agents.json")).unwrap();
     fs::write(root.join("discovery"), "").unwrap();
     let (profile, content, provider) = match cli {

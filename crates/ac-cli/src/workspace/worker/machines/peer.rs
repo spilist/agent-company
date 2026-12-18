@@ -5,7 +5,7 @@ use super::{Result, network, overlord, retire, rotation, rules, seat, survey};
 use crate::{
     slots,
     workspace::{
-        credentials, repositories,
+        repositories,
         server::{Actor, ApiResult, App, blocking},
         worker::{StartFailure, base, generated, held, outcome, reclaim, resume, window},
     },
@@ -13,41 +13,12 @@ use crate::{
 use axum::extract::{Extension, Query, State};
 use rusqlite::OptionalExtension;
 use serde_json::{Value, json};
-use std::{
-    fs,
-    io::Write,
-    path::{Path, PathBuf},
-    sync::Arc,
-};
+use std::{fs, path::Path, sync::Arc};
 
+mod key;
 mod transport;
+use key::{keep, key_path};
 use transport::ask;
-
-fn key_path(store: &Path, name: &str) -> Result<PathBuf> {
-    credentials::path(store, Some(name))
-}
-
-/// Keeps the worker's key where its prompt says, readable only by this user.
-fn keep(store: &Path, name: &str, value: &str) -> Result<()> {
-    if !value.starts_with(&format!("{name}:")) {
-        return Err("The controller returned a key for another session".into());
-    }
-    let path = key_path(store, name)?;
-    let parent = path.parent().ok_or("Credential directory is missing")?;
-    crate::storage::create_directory(parent)?;
-    let mut file = tempfile::NamedTempFile::new_in(parent)?;
-    file.write_all(value.as_bytes())?;
-    file.as_file().sync_all()?;
-    match file.persist_noclobber(&path) {
-        Ok(_) => Ok(()),
-        Err(e) if e.error.kind() == std::io::ErrorKind::AlreadyExists => {
-            (fs::read_to_string(&path)? == value)
-                .then_some(())
-                .ok_or_else(|| "A different key is already kept for this worker".into())
-        }
-        Err(e) => Err(e.error.into()),
-    }
-}
 
 fn launch(
     store: &Path,
@@ -236,22 +207,40 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
         alive: agent.is_some(),
     };
     let standing = generated::peer_stand(&facts, seen["retiring"] == true);
-    // A historical cancellation can keep cleanup in retiring during a new take.
-    outcome::Check {
-        record: &record,
-        agent,
-        facts: &facts,
-        assigned: seen["routed"].as_bool().unwrap_or(facts.assigned),
-        registered: seen["provider_session"]
-            .as_str()
-            .filter(|_| seen["engine"] == record["agent"] || seen["engine"].is_null()),
-        last: serde_json::from_value(seen["idle"].clone())?,
-        sortie: &seen["sortie"],
-        comments: &seen["comments"],
-    }
-    .sync(base, endpoint, &key)?;
+    let limit_note = if !seen["sortie"]["id"].is_null() {
+        outcome::Check {
+            record: &record,
+            agent,
+            facts: &facts,
+            assigned: seen["routed"].as_bool().unwrap_or(facts.assigned),
+            registered: seen["provider_session"]
+                .as_str()
+                .filter(|_| seen["engine"] == record["agent"] || seen["engine"].is_null()),
+            last: serde_json::from_value(seen["idle"].clone())?,
+            sortie: &seen["sortie"],
+            comments: &seen["comments"],
+            name,
+            token: &token,
+            files: &files,
+        }
+        .sync(base, endpoint, &key)?
+    } else {
+        super::super::limit_recovery::cleanup(&super::super::limit_recovery::Context {
+            name,
+            token: &token,
+            files: &files,
+            endpoint,
+            base,
+            key: &key,
+        });
+        None
+    };
     let mut act = generated::standing_act(standing);
-    let mut says = generated::standing_says(standing);
+    let mut says = super::super::limit_recovery::note_says(
+        generated::standing_says(standing),
+        standing,
+        limit_note,
+    );
     let agent_name = record["agent"].as_str().unwrap_or_default();
     let pane_id = record["pane"].as_str();
     let request = record["request"].as_str().unwrap_or_default();

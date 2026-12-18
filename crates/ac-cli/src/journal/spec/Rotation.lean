@@ -13,14 +13,6 @@ structure Candidate where
 
 def enabledForRotation (configured skipped : Bool) : Bool := configured && !skipped
 
-def readingFresh (atMs nowMs : Nat) (reset : Option Nat) : Bool :=
-  nowMs - atMs ≤ 1200000 && atMs - nowMs ≤ 120000 && !reset.any (· ≤ nowMs)
-
-theorem reading_fresh_iff (atMs nowMs : Nat) (reset : Option Nat) :
-    readingFresh atMs nowMs reset = true ↔
-      nowMs ≤ atMs + 1200000 ∧ atMs ≤ nowMs + 120000 ∧ ∀ t ∈ reset, nowMs < t := by
-  cases reset <;> simp [readingFresh] <;> omega
-
 /-- A failed lookup belongs to the latest local collection, even when it
 retained older windows. Repeating a survey cannot renew that collection. -/
 def serviceMissing (surveyCurrent : Bool) (failureAt : Option Nat) (nowMs : Nat) : Bool :=
@@ -488,6 +480,7 @@ rust_module rules where
   emit_fn quotaAdmits
   emit_fn goFallback
   emit_fn routeReady
+  emit_fn freeLimitFallback
   emit_type Walk
   emit_fn finish
   emit_fn choose

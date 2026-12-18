@@ -170,7 +170,7 @@ When the cursor chooses OpenCode, ac lists models before it claims a slot, outsi
 A missing model or a failed or late listing excludes OpenCode from this choice, and the same tick chooses again from the cursor, which now stands at OpenCode, so the next CLI in ring order starts and OpenCode waits for its next turn; the refusal names the missing model or the failure.
 The check calls no model and keeps no state, so it costs no allowance; main measured the listing alone at over 20 seconds on a Mac, which every OpenCode choice pays.
 The legacy seat runner called the free model inside the slot and moved to paid on any failure; ac adopts neither.
-Allowance exhaustion is left to the installed plugin: after a start, it moves from the free model to the same paid model only on its exact free-limit 429 for that model, and only when the Go provider is enabled.
+Allowance exhaustion is handled only after an observed typed free-limit 429, as described under [OpenCode worker limits](#opencode-worker-limits); no other failure switches models.
 On a v2 login, the model a session actually ran is recorded in OpenCode's database, which is where main observed the free model with zero cost.
 
 A peer chooses its own CLI after the controller reserves a task for it, so the controller guards that choice through the reservation reply.
@@ -179,7 +179,7 @@ A peer from an older release sends no route and would run its built-in Go defaul
 A free route counts only for OpenCode, so a reading that claims one for another CLI still needs that CLI's quota.
 Registration cannot be the guard, because a peer registers only after its CLI has started.
 Upgrade the controller before its peers, because an older controller refuses a peer reading that carries a free route.
-Running out of the free allowance during a session is a separate observation task; ac does not detect it.
+The supervisor handles an observed free-limit 429 during a session under [OpenCode worker limits](#opencode-worker-limits); it does not infer exhaustion before or without that observation.
 
 ## Whose authority
 
@@ -292,7 +292,7 @@ The observer matches a unique unarchived top-level `session_v2` row created sinc
 It reads integer busy and idle times and leaves missing or ambiguous identity unconfirmed.
 A v1 database, resumed older sessions, nonstandard process names and multiple new rows can prevent registration.
 OpenCode does not supply a draft check for guarded typing, so Overlord refuses every guarded typed input to it: exit text and nudges answer `agent does not report whether its input is clear`, and nothing is typed. ac message delivery for an idle OpenCode session uses the separate prompt path below and never the composer.
-On Linux, Overlord reads a standalone TUI's unique `serve --stdio` child's loopback listener and `OPENCODE_PASSWORD` from `/proc`. A message request marked `delivery:true` for an idle OpenCode session derives an idempotent `msg_...` id from the ac delivery id and POSTs `/api/session/{id}/prompt` with `delivery:"queue"` and `resume:true`. 2xx is accepted once; 400/401/403/404/405/409/413 are definite refusals returned to ac as 409 (ac takes back the attempt), while 408/429, other statuses, and write/read failures are uncertain and never retried. If the scan or POST races a turn that just became busy, `queue` waits for that turn to end instead of steering it. The pane advertises `delivery:"prompt"` only when runtime discovery finds the private server; a readable Linux OpenCode process that is not `--standalone` advertises `none`, failed or incomplete discovery advertises `unknown`, typed CLIs advertise `typed` and unsupported CLIs `none`. The observer reads the latest delivered `session_message` user text as `latest_request`; inbox items waiting behind a turn are not messages and do not mark seen. Discovery is Linux-only; elsewhere `delivery` is unavailable and the guarded refusal stands.
+On Linux, Overlord reads a standalone TUI's unique `serve --stdio` child's loopback listener and `OPENCODE_PASSWORD` from `/proc`. A message request marked `delivery:true` for an idle OpenCode session derives an idempotent `msg_...` id from the ac delivery id and POSTs `/api/session/{id}/prompt` with `delivery:"queue"` and `resume:true`. A request carrying `model:{providerID,id}` is accepted only with that same guarded prompt delivery; Overlord first POSTs `/api/session/{id}/model`, requires its 2xx (including a bodyless 204 on a kept-alive connection), and only then sends the prompt within the same six-second budget. A definite model refusal sends no prompt. 2xx is accepted once; 400/401/403/404/405/409/413 are definite refusals returned to ac as 409 (ac takes back the attempt), while 408/429, other statuses, and write/read failures are uncertain and never retried. If the scan or POST races a turn that just became busy, `queue` waits for that turn to end instead of steering it. The pane advertises `delivery:"prompt"` only when runtime discovery finds the private server; a readable Linux OpenCode process that is not `--standalone` advertises `none`, failed or incomplete discovery advertises `unknown`, typed CLIs advertise `typed` and unsupported CLIs `none`. The observer reads the latest delivered `session_message` user text as `latest_request`; inbox items waiting behind a turn are not messages and do not mark seen. Discovery is Linux-only; elsewhere `delivery` is unavailable and the guarded refusal stands.
 A screen reader cannot replace that check. OpenCode 2.5.1 keeps an unsent draft only in memory, and text typed after it joins it: `exit` after `DRAFT` sends `DRAFTexit` and does not exit.
 On a Mac, main saw a draft scrolled above blank visible rows reappear with Up, so blank rows on screen do not prove an empty prompt.
 Overlord's input lock also excludes only its own requests, not a person typing into the pane between its check and the Enter that follows a paste by 150 ms, and main saw a simulated keypress joined as `exitHUMAN567`.
@@ -371,6 +371,19 @@ Check current progress and quota reset before resuming, especially if main was u
 A later recovery leaves the historical message intact.
 No provider error text, response or account is included.
 See the [qualification record](<../../../../../docs/design/reviews/Worker Limits.md>) before enabling the observer.
+
+On a free-limit observation, the same check also attempts automatic continuation on the paired Go model before retaining that notice.
+It reads only the local daemon's `/api/quotas` at the recorded Overlord base, the workspace state with the worker's own key, and the bound login.
+It requires the recorded automatic pair, `go_fallback` and the `entry_go_fallback` written by `enter`, and the [Lean rule](../../journal/spec/Rotation/Usage.lean) `freeLimitFallback`: the free limit is observed, Go was enabled at entry, the Go reading is fresh and positive before the switch, and its account still matches the login.
+It also requires the task to be running with the same current sortie owner, worker route and live grant; any change leaves the reason on the board without calling Overlord.
+The worker-owned `.worker/.ac/free-limit.lock` serializes one transition at a time and `.worker/.ac/free-limit.json` records the episode `worker-limit-<digest>`, state, reason and board condition.
+A successful switch and queued fixed continuation `Continue from where you left off.` becomes `done`; a definite Overlord or model refusal becomes `failed` with no retry in that episode; a lost, timed-out, throttled or 5xx answer becomes `uncertain` and retries the identical request id and body; a changed reading or authority re-evaluates from `blocked`.
+A new episode resets the episode state, and a missing or corrupt state file is treated as no prior recovery.
+When the switch is blocked, refused or uncertain, the worker reports its own attention reading `Worker <name> free limit` with the claim stamp and reason, so `show`, `look` and the board list the obstacle; the reading is retracted on recovery, episode end or release.
+While the standing is stalled, `says` also appends the recovery reason after the existing standing sentence.
+The fixed continuation and OpenCode's model switch leave any TUI dialog in place, so a person may still need to dismiss a visible free-limit dialog even after the server-side session continues on Go.
+Named OpenCode starts, missing `entry_go_fallback` records, generic `rate_limit` and `go_limit` observations, and workers without a fresh verified positive Go reading never switch.
+The [qualification record](<../../../../../docs/design/qualification/OpenCode Limit Fallback.md>) records the process fixture and the actual OpenCode 2.6.3 synthetic-provider observation.
 
 ## Machine evidence
 

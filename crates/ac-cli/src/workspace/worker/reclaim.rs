@@ -159,6 +159,47 @@ fn show(
     Ok(())
 }
 
+pub fn limit_subject(name: &str) -> String {
+    format!("Worker {name} free limit")
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn show_limit_stop(
+    endpoint: &str,
+    key: &Path,
+    name: &str,
+    view: &Value,
+    summary: &str,
+    token: &str,
+) -> Result<()> {
+    show(
+        endpoint,
+        key,
+        name,
+        Some(name),
+        view,
+        limit_subject(name),
+        "free-limit",
+        summary.to_owned(),
+        token,
+    )
+}
+
+pub fn clear_limit_stop(endpoint: &str, key: &Path, name: &str, view: &Value) -> Result<()> {
+    let subject = limit_subject(name);
+    let Some(row) = fresh::row(view, Some(name), &subject) else {
+        return Ok(());
+    };
+    let sequence = row["report_sequence"]
+        .as_u64()
+        .ok_or("The worker reading has no report sequence")?;
+    let request = json!({"key":tag("limit-clear"), "command":{
+        "operation":"retract","subjects":[subject],"report_sequence":sequence
+    }});
+    client::json_call(endpoint, key, "commands", Some(&request))?;
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn show_exit_blocked(
     endpoint: &str,

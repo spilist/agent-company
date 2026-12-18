@@ -1,0 +1,61 @@
+This page records the qualification of automatic OpenCode continuation after an observed free-limit 429 and the board reason shown when verified Go continuation is unavailable.
+The commander quotation in the task was read only through main's transcription; no independent source verification of it is claimed.
+The [worker contract](<../../../crates/ac-cli/src/workspace/worker/Worker Contract.md#opencode-worker-limits>) owns the behavior and the [rotation usage rule](<../../../crates/ac-cli/src/journal/spec/Rotation/Usage.lean>) owns the boolean rule.
+
+## What is checked
+
+The free-first pair and every start-time Go check in `Pair::parse`, `Pair::config`, `entry_config` and `entry_fallback_iff` are unchanged.
+`enter` records the actual `OPENCODE_CONFIG_CONTENT` outcome as `entry_go_fallback` before spawning the child.
+During a running automatic OpenCode worker, an Overlord terminal `free_limit` observation invokes the same supervisor check from local passes and peer ticks.
+Before any Overlord switch it requires the recorded pair and `go_fallback`, `entry_go_fallback`, a fresh positive Go reading for the bound account, an unchanged login, and the current running task, sortie owner, worker route and grant.
+The local `.worker/.ac/free-limit.json` record is keyed by the existing episode key `worker-limit-<digest>` and serialized by `.worker/.ac/free-limit.lock`.
+States are `pending`, `blocked`, `done`, `failed` and `uncertain`; only `uncertain` retries an episode request, with the identical request id and body.
+Blocked, failed and uncertain episodes publish the worker's own attention reading `Worker <name> free limit` with the reason and claim stamp; recovery, episode end and release retract it.
+The fixed continuation text is `Continue from where you left off.` and never resends the original task prompt.
+
+The Overlord prompt path sends `POST /api/session/{sessionID}/model` and then `POST /api/session/{sessionID}/prompt` inside one six-second budget.
+It completes a model switch at the response headers for a 204 without Content-Length on a kept-alive connection; a real OpenCode 2.6.3 private server answered the switch exactly that way.
+A definite model refusal sends no prompt; a timeout, throttling or 5xx stays uncertain; an idempotent repeat returns the original OpenCode user message.
+
+## Checks
+
+| Surface | Check | Result |
+|---|---|---|
+| Lean rule and generated Rust | `cargo xtask generate`, Lean theorem `free_limit_fallback_iff`, and the translated-rule sample comparison | `cargo xtask verify` on the candidate |
+| Overlord prompt client | `cargo test --manifest-path vendor/overlord/Cargo.toml daemon::input::prompt::tests` — 11 tests | pass |
+| Worker supervisor and board process fixture | `cargo xtask rust-test --test workspace-command -- worker_limit` — 10 tests covering positive, negative, stale, reset, other account, provider mismatch, read failure, changed login, missing entry/selection fields, generic limits, refusal, uncertain retry, blocked recovery, new episode, lock contention and a state race | pass |
+| Peer supervisor process fixture | `cargo xtask rust-test --test workspace-command -- peer_limit_test` — one automatic OpenCode peer start, take and free-limit tick switching once through the shared supervisor and recording no retry on the following tick | pass |
+| Rotation authorization decision | unit test `limit_recovery::tests::authority_requires_the_same_live_task_take_route_and_grant` | pass |
+
+The local process fixture uses the automatic `worker start` path, a real `enter` child, a stand-in Overlord recording every `/api/keys` body, and SQLite-backed workspace state.
+The peer fixture records a completed peer `enter` through the worker record and exercises the peer tick follow path against the same stand-in Overlord and workspace.
+It checks that the positive local and peer cases send exactly one model switch request with `providerID:"opencode-go"`, `id:"custom"` and the fixed continuation, and that a second pass or tick sends none.
+The negative cases record zero model requests, a distinct `says` suffix and the board reading with its claim stamp; `ac workspace look` lists the condition.
+The refusal case records one request and no retry in the episode; the uncertain case records two identical requests with the same id, then clears the condition.
+The lock test holds `.worker/.ac/free-limit.lock` across a pass and observes no switch until the lock is released.
+
+## Actual OpenCode 2.6.3 synthetic-provider observation
+
+Environment: `opencode --version` reported `2.6.3`, with a temporary `HOME` and project under `/tmp/opencode-observe`, and a local HTTP provider server on `127.0.0.1:18080`.
+The provider returned HTTP 429 with `{"error":{"type":"FreeUsageLimitError","message":"Free limit reached"}}` for model `free`, and a streaming OpenAI-compatible assistant turn `GO_TURN_OK` for model `go`.
+The configuration named provider `synthetic` with models `free` and `go` and base URL `http://127.0.0.1:18080/v1`.
+
+The server-side run created a free-model session, sent one prompt, and observed `idle` failed with `provider.free-limit` status `429`.
+It then sent the exact Overlord request shape: `POST /api/session/{id}/model` with `{"model":{"providerID":"synthetic","id":"go"}}` returned `204`; `POST /api/session/{id}/prompt` with the hashed `msg_...` id, `Continue from where you left off.`, `delivery:"queue"` and `resume:true` returned `200`.
+The next assistant message had model `synthetic/go`, finish `stop`, text `GO_TURN_OK`, and a `model-switched` record named `synthetic/go`.
+A repeat of the identical prompt returned the same user message id; the successful assistant turn count stayed `1` and the provider recorded no second Go call for the duplicate.
+Captured output: `1. create free-model session ...`, `2. initial free turn failed: {"type": "provider.free-limit", "status": 429, ...}`, `3. model switch status: 204`, `5. Go turn: {"model": {"id": "go", "providerID": "synthetic", ...}, "finish": "stop", "text": "GO_TURN_OK"}`, `7. duplicate same id: {"returned_id": ..., "assistant_before": 1, "assistant_after": 1, "go_provider_calls_before": 1, "go_provider_calls_after": 1, "go_text_count": 1}`.
+
+The TUI run used `opencode --auto --standalone --prompt work` in an isolated tmux socket with the same synthetic provider.
+Its pane showed `Free limit reached` and `You've used today's free messages.` and its session was `failed` with model `free`.
+The standalone TUI had a direct `serve --stdio --port 0` child; reading its loopback listener port and `OPENCODE_PASSWORD` from `/proc` gave the same private server Overlord discovers.
+After `POST /api/session/{id}/model` returned `204` and the continuation prompt returned `200`, the session produced the `synthetic/go` `GO_TURN_OK` turn and a `model-switched` record while the tmux pane still displayed `Free limit reached`.
+Repeating the identical prompt returned the same `msg_...` id and left one successful assistant turn and the same provider-call count.
+Captured output: `2. dialog visible before recovery: True`, `3. model switch status: 204`, `5. Go turn: ... "text": "GO_TURN_OK"`, `6. dialog still visible after server turn: True`, `8. duplicate continuation: {"assistant_go_turns_before": 1, "assistant_go_turns_after": 1, "go_provider_calls_before": 2, "go_provider_calls_after": 2, "text_GO_TURN_OK_count": 1}`.
+
+## Limits and remaining boundary
+
+No public OpenCode 2.6.3 API exposes remaining free daily usage before a call, so ac does not predict exhaustion or probe a model to discover it.
+The observed TUI dialog remains after the server-side session continues on Go; a person may still dismiss it.
+Other CLIs, named starts, generic `rate_limit`/`go_limit` observations and stale or negative Go readings never use this switch.
+The http scripts, tmux socket and temporary home above are observation fixtures outside the repository; the durable behavior is the checked code, generated rule, tests and documentation.

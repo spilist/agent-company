@@ -64,6 +64,7 @@ mod fresh;
 pub mod generated;
 pub(super) mod holdings;
 mod launch;
+mod limit_recovery;
 mod lost_restart;
 mod lost_seat;
 pub(crate) mod machines;
@@ -303,7 +304,7 @@ fn start(
 }
 
 fn enter(name: &str) -> Result<()> {
-    let (token, tree, files, record) = held(name)?;
+    let (token, tree, files, mut record) = held(name)?;
     let write = |file: &str, value: String| window::write(&token, files.join(file), value);
     if std::env::var("TMUX_PANE").ok().map(Value::from) != Some(record["pane"].clone()) {
         return Err(format!("Refused: this is not the pane recorded for worker {name}").into());
@@ -340,13 +341,22 @@ fn enter(name: &str) -> Result<()> {
     command.current_dir(&start.cwd);
     command.args(&start.argv[1..]).env_clear();
     command.envs(std::env::vars_os().filter(|(name, _)| name.to_str().is_some_and(kept)));
+    let mut entry_go = None;
     if let Some(binding) = binding {
         binding.apply(&mut command);
         if let Some(pair) = pair {
             let config =
                 pair.entry_config(&binding, record["go_fallback"] == true, snapshot.as_ref());
+            let fallback = config["enabled_providers"]
+                .as_array()
+                .is_some_and(|providers| providers.iter().any(|p| p == "opencode-go"));
             command.env("OPENCODE_CONFIG_CONTENT", config.to_string());
+            entry_go = Some(fallback);
         }
+    }
+    if let Some(fallback) = entry_go {
+        record["entry_go_fallback"] = json!(fallback);
+        write("worker.json", record.to_string())?;
     }
     if let Some(hold) = machines::network::before_start(&record)? {
         write("exit", hold.to_string())?;
