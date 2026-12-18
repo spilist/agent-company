@@ -408,11 +408,38 @@ def partitionDestination (kind : String) (found emptyUnknown hasReason : Bool) :
   if kind == "unknown" then emptyUnknown
   else (kind == "work" || kind == "answered" || kind == "promise" || kind == "declined") && found && (!(kind == "declined") || hasReason)
 
-/-- A reconstructed historical source stands only when its entire saved coverage agrees. -/
-def historicalSourceKnown (count last digest : Bool) : Bool := count && last && digest
+inductive HistoricalSource where
+  | unknown | dated | reusable
+  deriving Repr, DecidableEq
 
-theorem historical_source_wrong_digest_unknown (count last : Bool) :
-    historicalSourceKnown count last false = false := by simp [historicalSourceKnown]
+/-- A matching prefix can be reused across work times only if no row has any amendment. -/
+def historicalSource (count last digest edited : Bool) : HistoricalSource :=
+  if count && last && digest then
+    if edited then .dated else .reusable
+  else .unknown
+
+theorem history_verified_iff (count last digest edited : Bool) :
+    historicalSource count last digest edited ≠ .unknown ↔ count ∧ last ∧ digest := by
+  cases edited <;> simp [historicalSource, Bool.and_eq_true, and_assoc]
+
+theorem reusable_iff (count last digest edited : Bool) :
+    historicalSource count last digest edited = .reusable ↔ count ∧ last ∧ digest ∧ ¬edited := by
+  cases edited <;> simp [historicalSource, Bool.and_eq_true, and_assoc]
+  split <;> decide
+
+/-- The reader sees the same ordered rows and every amendment in one snapshot.
+    The two work times may choose different eligible versions on an edited row. -/
+theorem reusable_versions_agree {α : Type} (rows : List (List α)) (left right : α → Bool)
+    (count last digest edited : Bool)
+    (all_edits : ∀ xs ∈ rows, xs ≠ [] → edited = true)
+    (reuse : historicalSource count last digest edited = .reusable) :
+    rows.map (fun xs => xs.find? left) = rows.map (fun xs => xs.find? right) := by
+  obtain ⟨_, _, _, noEdits⟩ := (reusable_iff ..).mp reuse
+  apply List.map_congr_left
+  intro xs mem
+  by_cases empty : xs = []
+  · simp [empty]
+  · exact (noEdits (all_edits xs mem empty)).elim
 
 rust_module rules where
   emit_type Action
@@ -449,7 +476,8 @@ rust_module rules where
   emit_fn partitionSpan
   emit_fn partitionComplete
   emit_fn partitionDestination
-  emit_fn historicalSourceKnown
+  emit_type HistoricalSource
+  emit_fn historicalSource
   emit_type Source
   emit_type Identity
   emit_fn identity
