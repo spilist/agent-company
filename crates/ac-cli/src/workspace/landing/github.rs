@@ -53,7 +53,7 @@ impl GitHub<'_> {
         Ok((number, self.pull(number)?))
     }
 
-    fn list(&self, args: &[&str]) -> Result<Vec<Value>> {
+    pub(super) fn list(&self, args: &[&str]) -> Result<Vec<Value>> {
         let mut command = Command::new(self.executable);
         command.args(args);
         let value: Value = serde_json::from_slice(&super::bounded_nested(

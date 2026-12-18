@@ -213,7 +213,8 @@ Watch Verify on the actual merge and then `$STORE/landing-install.json` for the 
 Check `systemctl --user status "$unit"`, the live board, the installed revision and the task’s installation comment.
 Inspect installed captures and assess as under **Install the held merge**.
 The queue removes its own holds on confirmation and may start the next report before assessment.
-Only after assessment remove the local worker branch and comparison folder and close any superseded integration PRs.
+Only after assessment remove the local worker branch and comparison folder.
+The queue closes a superseded integration PR itself once its report's commit is on the fetched main, under [Superseded integrations](#superseded-integrations).
 
 ### Hold or disable
 
@@ -243,6 +244,31 @@ Preserve the holds across service restarts.
 GitHub can only condition the request on the head, so an outside writer during the request can require manual reconciliation.
 After a confirmed rejection clear the pending file only once no merge is outstanding.
 After confirmed installation and a recorded done result, remove any leftover matching reservation and hold if cleanup was interrupted.
+
+### Superseded integrations
+
+Each new base gives a report a new integration PR, so the earlier ones stay open behind it.
+After its reports were stepped, the queue reads the open PRs whenever the fetched main or its set of waiting reports changed.
+It closes a PR only when all of these hold:
+
+- The branch name, both parents and the rebuilt integration commit match a report of this workspace on that base.
+- The report's commit is an ancestor of the fetched main.
+- The queue no longer works on that report, and no merge hold names that head.
+
+The same request closes the PR and appends the reason to its description. The branch and the review trail stay.
+A PR whose commit is not on main is never closed: it may still wait for a decision or a repair.
+Nothing is read beside a merge hold, an installation or a red main, and a failed read or closure is tried again after ten minutes.
+The hold log names each PR left open and why, for example a waiting task or a head the queue cannot identify.
+Close those by hand only after matching the task: an accepted or cancelled task whose commit never reached main is abandoned work.
+
+Run `"$AC" worker integrations "$STORE"` in the primary checkout to read the same judgement for every open integration without closing anything.
+With `--check` it prints one line and exits 1 when any PR stays open beside the queue, which is the form a [standing condition](../web/Workspace.md#show-standing-conditions) check needs:
+
+```json
+{"subject": "Integration PR lifecycle", "command": ["sh", "-c", "cd CHECKOUT && exec ac worker integrations STORE --check"], "notify_main_if_unowned": true}
+```
+
+Replace `CHECKOUT` and `STORE` with the primary checkout and the store on that host.
 
 To pause the queue, remove the six settings added above and restart the service.
 An already launched installer runs independently, so wait for its result before making changes to the checkout or switching workflows.

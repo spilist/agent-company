@@ -41,6 +41,10 @@ fn github(dir: &Path, args: &[&str]) {
     };
     let path = url.strip_prefix("repos/spilist/agent-company/").unwrap();
     let queue = env::var_os("SERIAL_FIXTURE").is_some();
+    // The sweep of superseded integrations reads and closes beside the lane's own requests.
+    if queue && (path.starts_with("pulls?state=open") || *method == "PATCH") {
+        return unit_cases::retire(dir, args);
+    }
     if queue
         && *method == "GET"
         && let Ok(prefix) = fs::read_to_string(dir.join("fail-read"))

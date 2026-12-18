@@ -19,6 +19,9 @@ pub fn run(kind: &str, dir: &Path, args: &[&str]) {
         }
         return;
     }
+    if kind == "unit-retire" {
+        return retire(dir, args);
+    }
     let pr: Value = serde_json::from_slice(&fs::read(dir.join("pr")).unwrap()).unwrap();
     let branch = pr["head"]["ref"].as_str().unwrap();
     let commit = pr["head"]["sha"].as_str().unwrap();
@@ -62,5 +65,35 @@ pub fn run(kind: &str, dir: &Path, args: &[&str]) {
             exit(1);
         }
         _ => panic!("unexpected {kind} arguments {args:?}"),
+    }
+}
+
+/// The open listing comes from `open`. Each closure is recorded before its reply, which `lose`
+/// withholds.
+pub fn retire(dir: &Path, args: &[&str]) {
+    match args {
+        [_, _, _, _, "GET", path, "--jq", _] if path.contains("pulls?state=open&base=main&") => {
+            writeln!(super::append(&dir.join("listed")), "{path}").unwrap();
+            let first = path.ends_with("&page=1");
+            print!(
+                "{}",
+                if first {
+                    fs::read_to_string(dir.join("open")).unwrap_or("[]".into())
+                } else {
+                    "[]".into()
+                }
+            );
+        }
+        [_, _, _, _, "PATCH", path, "--input", "-"] => {
+            let request: Value = serde_json::from_reader(io::stdin().lock()).unwrap();
+            let number: u64 = path.rsplit('/').next().unwrap().parse().unwrap();
+            let sent = serde_json::json!({"path":path,"request":request});
+            writeln!(super::append(&dir.join("closed")), "{sent}").unwrap();
+            if dir.join("lose").exists() {
+                exit(1);
+            }
+            print!("{}", serde_json::json!({"number":number,"state":"closed"}));
+        }
+        _ => panic!("unexpected retire arguments {args:?}"),
     }
 }

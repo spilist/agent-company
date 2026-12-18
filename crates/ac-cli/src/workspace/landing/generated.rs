@@ -195,6 +195,59 @@ pub fn serial_parked(clear: bool, needs_main: bool, moved: bool, other_awaiting:
     !clear && !((needs_main && moved) && !other_awaiting)
 }
 
+/// `close` retires the pull request, `queued` leaves it to the queue's own waits, `kept` leaves it
+/// open for work that may still land, `left` leaves it for main and `unknown` decides nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Retirement {
+    Close,
+    Queued,
+    Kept,
+    Left,
+    Unknown,
+}
+
+/// `identified`: a report of this store, its base and the rebuilt integration all match the head.
+/// `onMain`: whether the source commit is an ancestor of the fetched main, when Git could tell.
+/// `held`: the queue has not finished that report, or a merge hold names the head. A live attempt
+/// is held whatever its ancestry, because the queue never reopens a closed integration.
+/// `current`: the report is its task's delivered report awaiting landing or judgement.
+/// `finished`: the task was accepted or cancelled, so nothing more will land for it.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn retirement(identified: bool, on_main: Option<bool>, held: bool, current: bool, finished: bool) -> Retirement {
+    if !identified {
+        Retirement::Unknown
+    } else {
+        match on_main {
+            None => Retirement::Unknown,
+            Some(true) => {
+                if held {
+                    Retirement::Queued
+                } else {
+                    Retirement::Close
+                }
+            }
+            Some(false) => {
+                if current {
+                    Retirement::Queued
+                } else if finished {
+                    Retirement::Left
+                } else {
+                    Retirement::Kept
+                }
+            }
+        }
+    }
+}
+
+/// The sweep reads the provider only after main or the queue changed, and never beside a merge
+/// hold, an installation or a red main.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn retirement_due(changed: bool, hold: bool, installing: bool, red: bool) -> bool {
+    ((changed && !hold) && !installing) && !red
+}
+
 /// Only a question for the commander may replace one asked of the commander, open or answered,
 /// so another actor cannot clear a pending or held decision by asking again.
 #[rustfmt::skip]
@@ -584,6 +637,30 @@ impl crate::test_lean::Case for MainChoice {
 
 #[cfg(test)]
 #[rustfmt::skip]
+impl crate::test_lean::Case for Retirement {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Close" => Self::Close,
+            "Queued" => Self::Queued,
+            "Kept" => Self::Kept,
+            "Left" => Self::Left,
+            "Unknown" => Self::Unknown,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Close => serde_json::json!(["Close"]),
+            Self::Queued => serde_json::json!(["Queued"]),
+            Self::Kept => serde_json::json!(["Kept"]),
+            Self::Left => serde_json::json!(["Left"]),
+            Self::Unknown => serde_json::json!(["Unknown"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
 impl crate::test_lean::Case for Facts {
     fn read(value: &serde_json::Value) -> Self {
         Self { present: crate::test_lean::Case::read(&value[0]), matching: crate::test_lean::Case::read(&value[1]), failed: crate::test_lean::Case::read(&value[2]), tested: crate::test_lean::Case::read(&value[3]), merged: crate::test_lean::Case::read(&value[4]), installed: crate::test_lean::Case::read(&value[5]) }
@@ -674,6 +751,8 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "install_clear" => install_clear(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5]), Case::read(&args[6])).show(),
         "needs_main_install" => needs_main_install(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5]), Case::read(&args[6])).show(),
         "serial_parked" => serial_parked(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "retirement" => retirement(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
+        "retirement_due" => retirement_due(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "displaces_commander" => displaces_commander(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "manual_clear" => manual_clear(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "review_replay" => review_replay(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),

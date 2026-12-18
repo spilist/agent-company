@@ -257,6 +257,9 @@ fn tick(
                 .push(format!("Queue report {} held. {error}", work.report));
         }
     }
+    if serial {
+        pass.reasons.extend(super::retire::sweep(root, &seen));
+    }
     if !pass.reasons.is_empty() {
         *hold = Some(pass.reasons.join("\n"));
     }
