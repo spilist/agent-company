@@ -106,6 +106,24 @@ pub(crate) fn project(
             } else {
                 status.seat.skipped_for(&host)
             };
+            let mut per_agent: BTreeMap<String, usize> = BTreeMap::new();
+            for name in &names {
+                let read = survey.as_ref().and_then(|s| {
+                    if s.workers.is_empty() {
+                        s.agents.get(name)
+                    } else {
+                        s.workers.get(name)
+                    }
+                });
+                if let Some(read) = read {
+                    let agent = read
+                        .agent
+                        .clone()
+                        .or_else(|| agent_by_name.get(name).cloned())
+                        .unwrap_or_else(|| name.clone());
+                    *per_agent.entry(agent).or_default() += 1;
+                }
+            }
             let agents = names
                 .iter()
                 .map(|name| {
@@ -123,9 +141,10 @@ pub(crate) fn project(
                     let spec = worker(&agent);
                     let skipped = skips.iter().any(|s| s == name || s == &agent);
                     let profile_key = read
-                        .and_then(|r| r.route.as_ref())
-                        .map(|r| r.profile.clone())
+                        .and_then(|r| r.explicit_profile.clone())
+                        .or_else(|| read.and_then(|r| r.route.as_ref().map(|r| r.profile.clone())))
                         .unwrap_or_default();
+                    let unique_agent = per_agent.get(&agent).copied().unwrap_or(0) == 1;
                     let records = history
                         .get(&(
                             host.clone(),
@@ -134,7 +153,9 @@ pub(crate) fn project(
                             profile_key.clone(),
                         ))
                         .or_else(|| {
-                            (!profile_key.is_empty()).then(|| {
+                            // Legacy rows have an empty profile; attach them only when this
+                            // host has one reading for the CLI, never guess between profiles.
+                            (!profile_key.is_empty() && unique_agent).then(|| {
                                 history.get(&(
                                     host.clone(),
                                     name.clone(),

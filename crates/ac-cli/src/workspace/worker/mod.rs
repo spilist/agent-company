@@ -177,9 +177,13 @@ fn start(
     let (selected, model) = if requested.is_empty() && explicit.is_none() {
         (Some(rotation::select(&store, &base)?), None)
     } else {
-        let (cli, _, _, entry_model) = chosen.as_ref().ok_or("AGENT is not a known agent")?;
+        let (cli, profile, _, entry_model) = chosen.as_ref().ok_or("AGENT is not a known agent")?;
+        let named_opencode = cli == "opencode" && profile.is_some();
+        if named_opencode && explicit.is_some() {
+            return Err("OpenCode direct starts do not accept --model in this slice; omit MODEL or use the CLI-scoped pair".into());
+        }
         let worker = ac_agents::worker::worker(cli).ok_or("AGENT is not a known agent")?;
-        let model = if cli == "opencode" && explicit.is_none() {
+        let model = if named_opencode {
             None
         } else {
             launch::named_model(worker, explicit, entry_model.as_deref())?
@@ -258,6 +262,9 @@ fn start(
         seat::record_start(&store, name, task)?;
     }
     let mut record = json!({"task":task,"agent":agent,"worker":worker_kind,"seat_start":is_seat});
+    if let Some(profile) = requested_profile {
+        record["worker_profile"] = json!(profile);
+    }
     if let Some((report, trigger, commit)) = resume {
         record["resume_report"] = json!(report);
         record["resume_trigger"] = json!(trigger);

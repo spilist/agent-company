@@ -85,6 +85,10 @@ struct Reading {
     configured: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     off: Option<bool>,
+    /// The configured worker's declared profile (`-` for own sign-in); absent on legacy
+    /// CLI readings and older surveys.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    explicit_profile: Option<String>,
     quota: Option<rotation::Quota>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     missing_cli_at: Option<u64>,
@@ -176,6 +180,7 @@ fn reading_for(
         observer,
         configured,
         off: configured.map(|value| !value),
+        explicit_profile: None,
         quota,
         missing_cli_at,
         free,
@@ -215,12 +220,12 @@ pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
         let configured = config
             .as_ref()
             .map(|entries| automatic.is_ok() && (entries.is_none() || listed));
-        agents.insert(
-            spec.name.to_owned(),
-            reading_for(
-                spec, binding, automatic, observer, listed, configured, &feed,
-            ),
+        let mut reading = reading_for(
+            spec, binding, automatic, observer, listed, configured, &feed,
         );
+        // The legacy CLI map carries eligibility only; disabled/off is reported per named worker.
+        reading.off = None;
+        agents.insert(spec.name.to_owned(), reading);
     }
     let mut workers = BTreeMap::new();
     if let Some((discovery, entries)) = configured_roster {
@@ -255,12 +260,12 @@ pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
             } else {
                 automatic.is_ok() && listed
             });
-            workers.insert(
-                entry.name.clone(),
-                reading_for(
-                    spec, binding, automatic, observer, listed, configured, &feed,
-                ),
+            let mut reading = reading_for(
+                spec, binding, automatic, observer, listed, configured, &feed,
             );
+            reading.off = Some(!entry.enabled);
+            reading.explicit_profile = entry.profile.clone();
+            workers.insert(entry.name.clone(), reading);
         }
     }
     Ok((

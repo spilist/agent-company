@@ -159,7 +159,7 @@ On macOS put them in the LaunchAgent plist's `EnvironmentVariables`.
 Then run `ac worker list` from a shell that exports the same two values and check that the OpenCode row shows both models and no `model_error`.
 The free model must be `opencode/NAME-free` for the Go model `opencode-go/NAME`, without a `#variant`, because the configuration's default model drops variants.
 Without both, rotation excludes OpenCode.
-A named start such as `opencode:MODEL`, or `opencode` alone, which reads `AC_WORKER_MODEL_OPENCODE`, binds no account and bypasses the pair, the check and the Go reading.
+A direct start by name, such as `opencode` for a named entry, rechecks the machine's OpenCode login and binds that account without requiring the automatic pair; it never reads the automatic pair environment and passes no `--model`. An explicit `opencode:MODEL` is refused in this slice instead of passing an unsupported option. Automatic OpenCode starts still run only the configured free-first pair with the Go reading and checking above.
 
 Every automatic start runs with `OPENCODE_CONFIG_CONTENT` that pins `model` and `small_model` to the free model and sets `enabled_providers`.
 The [quota reader](rotation.rs) checks that the Go reading is fresh and every window has credit.

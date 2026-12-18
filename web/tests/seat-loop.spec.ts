@@ -639,3 +639,25 @@ for (const width of [390, 1280]) test('local usage without a quota connection at
     await expect(page.getByText('Ruled out by opening the page.', { exact: false })).toBeVisible();
   } finally { await f.close(); }
 });
+
+test('Machines shows disabled unused workers as Off and changed external accounts as Not allowed', async ({ browser }) => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const f = new Fixture();
+  try {
+    await f.start();
+    const checked_at = Date.now();
+    const ready = { profile: 'recognized', observer: true, configured: true, quota: { positive: true, updated_at: checked_at, reset_at: null } };
+    const disabledMissing = { profile: 'missing', observer: false, configured: false, off: true, quota: null };
+    const changed = { profile: 'recognized', observer: true, configured: false, off: false, quota: null, route: { profile: 'og', provider: 'gate', readable: false, listed: false } };
+    writeFileSync(join(f.store, 'worker-local.json'), JSON.stringify([{ host: 'desk', checked_at, agents: { codex: changed, claude: ready, muse: disabledMissing } }, []]));
+    await page.clock.install();
+    await f.connect(page);
+    await page.getByRole('button', { name: 'Machines', exact: true }).click();
+    const panel = page.locator('.machines');
+    const off = panel.getByRole('button', { name: /Muse, Off/ }).first();
+    await expect(off).toContainText('Off');
+    await expect(off).toHaveAttribute('title', /disabled on that machine/);
+    const changedCell = panel.getByRole('button', { name: /Codex, Not allowed/ }).first();
+    await expect(changedCell).toContainText('Not allowed');
+  } finally { await f.close(); await page.close(); }
+});

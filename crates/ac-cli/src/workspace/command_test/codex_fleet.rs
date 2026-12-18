@@ -44,6 +44,7 @@ fn fixture(root: &Path) {
     let profile = "model_provider = \"gate\"\n[model_providers.gate]\nbase_url = \"https://gate.test/v1\"\nenv_key = \"GATE_KEY\"\n";
     fs::write(root.join("codex-home/og.config.toml"), profile).unwrap();
     fs::write(root.join("codex-home/alt.config.toml"), profile).unwrap();
+    fs::write(root.join("codex-home/bad.config.toml"), profile).unwrap();
     vault(root, &format!("export GATE_KEY='{KEY}'\n"));
 }
 
@@ -57,6 +58,7 @@ fn entries(root: &Path, default: bool, og: bool, alt: bool) {
     }
     if alt {
         rows.push(json!({"name":"codex-alt","agent":"codex","profile":"alt","account":gate_account(),"enabled":false}));
+        rows.push(json!({"name":"codex-wrong","agent":"codex","profile":"bad","account":"codex:00000000000000000000","enabled":true}));
     }
     fs::write(root.join("agents.json"), Value::Array(rows).to_string()).unwrap();
 }
@@ -164,11 +166,21 @@ fn named_entries_require_explicit_profiles_and_keep_models_and_consent_separate(
         json!({"profile":"og","provider":"gate","readable":false,"listed":true})
     );
     assert_eq!(workers["codex-alt"]["configured"], false);
+    assert_eq!(workers["codex-alt"]["off"], true);
     assert_eq!(
         workers["codex-alt"]["route"],
         json!({"profile":"alt","provider":"gate","readable":false,"listed":false})
     );
+    assert_eq!(workers["codex-wrong"]["configured"], false);
+    assert_eq!(workers["codex-wrong"]["off"], false);
+    assert_eq!(
+        workers["codex-wrong"]["route"],
+        json!({"profile":"bad","provider":"gate","readable":false,"listed":false})
+    );
+    assert_eq!(workers["codex"]["explicit_profile"], "-");
+    assert_eq!(workers["codex-og"]["explicit_profile"], "og");
     assert_eq!(workers["muse"]["configured"], false);
+    assert_eq!(workers["muse"]["off"], true);
 
     w.start();
     seat_loop::ready_task(&w);
@@ -195,6 +207,8 @@ fn named_entries_require_explicit_profiles_and_keep_models_and_consent_separate(
     assert_eq!(agent("codex-og")["availability"], "Fit");
     assert_eq!(agent("codex-alt")["availability"], "Profile not allowed");
     assert_eq!(agent("codex-alt")["off"], true);
+    assert_eq!(agent("codex-wrong")["availability"], "Profile not allowed");
+    assert_eq!(agent("codex-wrong")["off"], false);
     assert_eq!(agent("muse")["configured"], false);
     assert_eq!(agent("muse")["off"], true);
 
@@ -280,5 +294,82 @@ fn default_named_codex_overrides_ambient_profile_and_model() {
     let argv: Vec<_> = seen.lines().skip(1).collect();
     assert!(argv.contains(&"model-default"), "{argv:?}");
     assert!(!argv.contains(&"--profile"), "{argv:?}");
+    w.stop();
+}
+
+#[test]
+fn direct_named_opencode_start_ignores_pair_environment_and_refuses_model() {
+    let (mut w, root, stand) = setup();
+    let bin = root.join("node/v24/bin");
+    fs::write(bin.join("opencode"), AGENT).unwrap();
+    fs::set_permissions(bin.join("opencode"), PermissionsExt::from_mode(0o755)).unwrap();
+    let auth = root.join(".local/share/opencode");
+    fs::create_dir_all(&auth).unwrap();
+    fs::write(
+        auth.join("auth.json"),
+        r#"{"opencode-go":{"key":"opencode-test-key"}}"#,
+    )
+    .unwrap();
+    let digest = Sha256::digest(b"opencode-test-key");
+    let mut account = "go:".to_owned();
+    for byte in &digest[..10] {
+        account.push_str(&format!("{byte:02x}"));
+    }
+    fs::write(
+        root.join("agents.json"),
+        json!([{"name":"opencode","agent":"opencode","profile":"-","account":account,"enabled":true}])
+            .to_string(),
+    )
+    .unwrap();
+    stand.extensions(vec![
+        json!({"id":"opencode","kind":"agent","builtin":true,"enabled":true,"missing_requires":[]}),
+    ]);
+    w.start();
+    seat_loop::ready_task(&w);
+    stand.set(vec![pane(
+        "%5",
+        "shell",
+        "",
+        "running",
+        json!({"pid":77,"started":5,"cwd":root.join("slots/1/tree")}),
+    )]);
+    let mut refused = ac(&root, &["worker", "start"]);
+    refused
+        .arg(&w.store)
+        .arg(&w.endpoint)
+        .arg(w.credential(STARTER))
+        .args(["probe", TASK, "opencode:opencode-go/override", "%1"])
+        .env("AC_WORKER_FREE_MODEL_OPENCODE", "opencode/a-free")
+        .env("AC_WORKER_MODEL_OPENCODE", "opencode-go/a");
+    let refused = refused.output().unwrap();
+    assert!(!refused.status.success(), "{refused:?}");
+    assert!(
+        String::from_utf8_lossy(&refused.stderr).contains("do not accept --model"),
+        "{refused:?}"
+    );
+    assert!(stand.posts(201).is_empty());
+    let mut started = ac(&root, &["worker", "start"]);
+    started
+        .arg(&w.store)
+        .arg(&w.endpoint)
+        .arg(w.credential(STARTER))
+        .args(["probe", TASK, "opencode", "%1"])
+        .env("AC_WORKER_FREE_MODEL_OPENCODE", "opencode/a-free")
+        .env("AC_WORKER_MODEL_OPENCODE", "opencode-go/a");
+    let started = started.output().unwrap();
+    assert!(started.status.success(), "{started:?}");
+    let (_, record) = super::super::delivery::worker_helpers::worker_record(&stand, TASK);
+    assert_eq!(record["agent"], "opencode");
+    assert_eq!(record["worker"], "opencode");
+    assert!(record["model"].is_null(), "{record}");
+    assert_eq!(record["worker_profile"], "-");
+    let name = entry_name(&stand);
+    fs::write(root.join("slots/1/tree/go"), "").unwrap();
+    let output = enter(&root, &name);
+    assert!(output.status.success(), "{output:?}");
+    let seen = fs::read_to_string(root.join("slots/1/tree/seen")).unwrap();
+    let argv: Vec<_> = seen.lines().skip(1).collect();
+    assert!(argv.contains(&"--standalone"), "{argv:?}");
+    assert!(!argv.contains(&"--model"), "{argv:?}");
     w.stop();
 }

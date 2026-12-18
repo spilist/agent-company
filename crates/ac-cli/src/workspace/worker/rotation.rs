@@ -111,11 +111,15 @@ pub(super) struct Selected {
     model: Option<String>,
     pair: Option<launch::Pair>,
     fallback: bool,
+    profile: Option<String>,
 }
 
 impl Selected {
     /// Writes what `launch::begin` reads back in the pane.
     pub(super) fn record(&self, record: &mut Value) {
+        if let Some(profile) = &self.profile {
+            record["worker_profile"] = serde_json::json!(profile);
+        }
         if let Some(model) = &self.model {
             record["model"] = serde_json::json!(model);
         }
@@ -287,6 +291,10 @@ fn select_mode(
         model = entry_model;
     }
     let fallback = rotation_generated::go_fallback(pair.is_some(), positive);
+    let profile = entries
+        .iter()
+        .find(|entry| entry.name == choice)
+        .and_then(|entry| entry.profile.clone());
     Ok(Selected {
         worker: choice,
         agent,
@@ -294,6 +302,7 @@ fn select_mode(
         model,
         pair,
         fallback,
+        profile,
     })
 }
 

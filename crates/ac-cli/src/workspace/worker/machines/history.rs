@@ -62,8 +62,9 @@ pub(super) fn save(root: &Path, name: &str, record: &serde_json::Value, host: &s
         .as_str()
         .or_else(|| record["agent"].as_str())
         .unwrap_or_default();
-    let profile = record["account_binding"]["route"]["profile"]
+    let profile = record["worker_profile"]
         .as_str()
+        .or_else(|| record["account_binding"]["route"]["profile"].as_str())
         .unwrap_or_default();
     db.execute(
         "INSERT OR IGNORE INTO worker_runs(session,task,agent,worker,worker_profile,host) VALUES(?1,?2,?3,?4,?5,?6)",

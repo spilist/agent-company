@@ -176,7 +176,9 @@ pub(super) fn begin(
     let prompt = files.join("prompt.txt");
     if worker.name == "opencode"
         && (record["go_model"].is_string()
-            || (!record["account_binding"].is_null() && record["model"].is_string()))
+            || (record.get("worker").is_none()
+                && !record["account_binding"].is_null()
+                && record["model"].is_string()))
     {
         // An automatic start opens only the recorded pair, whatever the global configuration says.
         let pair = Pair::parse(
