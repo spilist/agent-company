@@ -3,11 +3,9 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { shot } from './comment-fixture.ts';
 import { expect, test, type Page } from '@playwright/test';
-import { Fixture } from './workspace-fixture.ts';
+import { Fixture, nextPoll, pauseClock } from './workspace-fixture.ts';
 
-async function seatForm(page: Page) {
-  return page.locator('form', { has: page.getByRole('button', { name: 'Save seat loop' }) });
-}
+const seatForm = (page: Page) => page.locator('form', { has: page.getByRole('button', { name: 'Save seat loop' }) });
 
 async function openSettings(page: Page) {
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
@@ -24,7 +22,7 @@ test('commander turns the seat loop on with a skip list, then off again', async 
     await fixture.start();
     await fixture.connect(page);
     await openSettings(page);
-    const form = await seatForm(page);
+    const form = seatForm(page);
     // Initially off (nothing stored means off).
     await expect(seatHead(page)).toContainText(/^Off/);
     await form.getByLabel('On', { exact: true }).check();
@@ -52,15 +50,14 @@ test('an untouched seat form follows another writer but an older edit cannot rep
   const fixture = new Fixture();
   try {
     await fixture.start();
-    await page.clock.install();
-    await page.clock.pauseAt(new Date(Date.now() + 1000));
+    await pauseClock(page);
     await fixture.connect(page);
     await openSettings(page);
     // The writer updates behind the form's back before the edit.
     await fixture.apply('commander', { operation: 'seat_loop', enabled: true, skip: ['muse'], reason: 'From elsewhere', expected: 0 });
-    await page.clock.fastForward(3000);
+    await nextPoll(page);
     await expect(seatHead(page)).toContainText(/On, skipping muse/);
-    const form = await seatForm(page);
+    const form = seatForm(page);
     await expect(form.getByLabel('On', { exact: true })).toBeChecked();
     await form.getByLabel('Reason').fill('On top of latest');
     const save = form.getByRole('button', { name: 'Save seat loop' });
@@ -77,7 +74,7 @@ test('an untouched seat form follows another writer but an older edit cannot rep
     await form.getByLabel('On', { exact: true }).uncheck();
     await form.getByLabel('Reason').fill('Turn it off from here');
     await fixture.apply('commander', { operation: 'seat_loop', enabled: true, skip: ['codex'], reason: 'From phone', expected: 2 });
-    await page.clock.fastForward(3000);
+    await nextPoll(page);
     await expect(seatHead(page)).toContainText(/On, skipping codex/);
     const refused = page.waitForResponse('**/api/commands');
     // The refusal must reveal a further update without a polling tick.
@@ -105,7 +102,7 @@ test('an idle tab loaded while On keeps Off after editing only the skip list', a
     // Another device turns it off; this tab receives the new state.
     await fixture.apply('commander', { operation: 'seat_loop', enabled: false, skip: [], reason: 'Off from phone', expected: 1 });
     await expect(seatHead(page)).toContainText(/^Off/, { timeout: 15000 });
-    const form = await seatForm(page);
+    const form = seatForm(page);
     await expect(form.getByLabel('On', { exact: true })).not.toBeChecked();
     await form.getByLabel('Skip CLIs (comma separated)').fill('muse');
     await form.getByLabel('Reason').fill('Only wanted to skip muse');
@@ -212,7 +209,7 @@ for (const width of [390, 1280]) {
       write('worker-peers.json', { laptop: refreshed, server });
       write('worker-runs.json', [{ ...run, test: false }]);
       const reported = f.show().journal.tasks.find(t => t.id === task)!.reports.at(-1)!.recorded_at;
-      await page.clock.fastForward(3000);
+      await nextPoll(page);
       await expect(code.locator('time')).toHaveAttribute('datetime', reported);
       await expect(code.locator('time')).toBeInViewport();
       await expect(code.locator('time')).toHaveText(/\d+\/\d+/);
@@ -223,7 +220,7 @@ for (const width of [390, 1280]) {
       ledger.exec("CREATE TABLE IF NOT EXISTS peer_starts(name TEXT PRIMARY KEY, task TEXT NOT NULL, host TEXT NOT NULL, expected TEXT NOT NULL, generation INTEGER NOT NULL, reserved_at INTEGER NOT NULL, agent TEXT, state TEXT NOT NULL CHECK(state IN ('reserved','registered','finished'))) STRICT;");
       ledger.prepare("INSERT INTO peer_starts VALUES(?, ?, 'laptop', '{}', 1, 1, 'codex', 'finished')").run(session, task);
       ledger.close();
-      await page.clock.fastForward(3000);
+      await nextPoll(page);
       await expect(code).toHaveAccessibleName(/ · Automatic, Auto off$/, { timeout: 15000 });
       await expect(code.locator('time')).toHaveText(/^↻\d+\/\d+$/);
       await expect(other).toHaveAccessibleName(/Ready/);
@@ -245,7 +242,7 @@ for (const width of [390, 1280]) {
       const phone = width === 390;
       const nearExpiry = () => Date.now() - 1_193_000;
       reportMissingCli(checked_at, phone ? nearExpiry() : Date.now());
-      await page.clock.fastForward(3000);
+      await nextPoll(page);
       const problem = cell('laptop agy');
       await expect(problem).toHaveText('CLI error');
       await expect(cell('local agy')).toHaveText('Missing');
@@ -268,7 +265,7 @@ for (const width of [390, 1280]) {
         reportMissingCli(Date.now(), Date.now());
       } else reportMissingCli(nearExpiry(), 1);
       await f.apply('commander', { operation: 'seat_loop', enabled: true, skip: [], reason: 'Check peer status', expected: 0 });
-      await page.clock.fastForward(3000);
+      await nextPoll(page);
       if (phone) await expect(problem).toHaveAttribute('aria-pressed', 'false');
       else await expect(problem).toHaveCount(0);
       await code.click();
@@ -277,7 +274,7 @@ for (const width of [390, 1280]) {
       await shot(page, info, `peer-auto-${width}`);
       if (phone) {
         reportMissingCli(1, Date.now());
-        await page.clock.fastForward(3000);
+        await nextPoll(page);
       }
       await expect(code).toHaveAccessibleName(/^laptop Codex, Stale,/, { timeout: 15000 });
       await expect(detail).toContainText('laptop · Codex · Stale');
@@ -285,7 +282,7 @@ for (const width of [390, 1280]) {
       await expect(code.locator('time')).toHaveAttribute('datetime', reported);
       await expect(other).toHaveCount(0);
       write('worker-peers.json', { server });
-      await page.clock.fastForward(3000);
+      await nextPoll(page);
       await expect(table.getByRole('button', { name: 'laptop No reading' })).toBeVisible();
       await expect(code.locator('time')).toHaveAttribute('datetime', reported);
       await expect(detail).toContainText('No current CLI check');
@@ -295,7 +292,7 @@ for (const width of [390, 1280]) {
       cleared.exec('DELETE FROM peer_starts');
       cleared.close();
       write('worker-runs.json', [{ ...run, host: 'local', test: false }]);
-      await page.clock.fastForward(3000);
+      await nextPoll(page);
       await expect(local.locator('time')).toHaveAttribute('datetime', reported, { timeout: 15000 });
       await expect(code).toHaveCount(0);
       await local.click();
@@ -330,6 +327,7 @@ for (const width of [390, 1280]) {
         const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '' } });
         await route.fulfill({ response, json: { ...await response.json(), overlord: f.origin } });
       });
+      await page.clock.install();
       await f.connect(page);
       await page.getByRole('button', { name: 'Machines', exact: true }).click();
       const panel = page.locator('.machines');
@@ -339,28 +337,30 @@ for (const width of [390, 1280]) {
       await expect.poll(() => page.evaluate(() => Array.from(document.fonts).filter(face => face.family.includes('Inconsolata') && face.status === 'loaded').length)).toBe(2);
       await shot(page, info, `no-reading-${width}`);
       const peer = panel.getByRole('button', { name: 'team-macbookpro No reading' });
-      if (width === 390) await peer.tap();
-      else await peer.click();
+      await (width === 390 ? peer.tap() : peer.click());
       await expect(panel).toContainText('no CLI survey');
       await shot(page, info, `peer-${width}`);
-      const surveys = join(f.store, 'worker-peers.json');
+      const survey = async (value: string) => {
+        writeFileSync(join(f.store, 'worker-peers.json'), value);
+        await nextPoll(page);
+      };
       const reading = JSON.stringify({ 'team-macbookpro': { host: 'team-macbookpro', checked_at, agents } });
       await peer.press('Shift+Tab');
       await page.keyboard.press('Tab');
       await expect(peer).toBeFocused();
-      writeFileSync(surveys, reading);
+      await survey(reading);
       await expect(panel.getByText('Ready', { exact: true })).toHaveCount(4);
       await expect(panel).not.toContainText('no CLI survey');
       expect(await panel.locator('button').evaluateAll(buttons => buttons.every(el => el.scrollWidth <= el.clientWidth))).toBe(true);
       await shot(page, info, `peer-arrived-${width}`);
       const heading = panel.getByRole('button', { name: /^team-macbookpro Checked/ });
       await expect(heading).toBeFocused({ timeout: 1500 });
-      writeFileSync(surveys, '{}');
+      await survey('{}');
       await expect(peer).toBeFocused();
       await page.keyboard.press('Shift+Tab');
       const desk = panel.getByRole('button', { name: 'desk No reading' });
       await expect(desk).toBeFocused();
-      writeFileSync(surveys, reading);
+      await survey(reading);
       await expect(heading).toBeVisible();
       await expect(desk).toBeFocused();
     } finally { await f.closeRouted(page); await page.close(); }
