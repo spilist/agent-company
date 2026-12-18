@@ -228,10 +228,10 @@
                 <details><summary>{p.agent} · {p.pane} · {p.state} · {p.sessions?.length ? 'registered as ' + p.sessions.join(', ') + ', ' + p.receiver : 'not registered'}</summary>{#each p.missing ?? [p.problem ?? p.receiver] as line}<p>{line}</p>{/each}</details>
               {/each}
             {/if}
+            {#if reading.failed}<p class="stale">A later reading at {stamp(reading.failed.at)} failed: {reading.failed.problem} What is shown was read before it.</p>{/if}
             {#if reading.request && !reading.request.ok}<p class="stale">Its worker loop's last request at {stamp(reading.request.at)} failed: {reading.request.problem}</p>
             {:else if reading.request && reading.request.age_seconds > 120 && !(reading.refusal && reading.refusal.age_seconds <= 120 && reading.refusal.at > reading.request.at)}<p class="stale">Its worker loop last asked the controller at {stamp(reading.request.at)}. A machine whose slots are all busy, or whose network is held, does not ask, so this alone does not show that it stopped.</p>{/if}
             {#if reading.refusal && reading.refusal.age_seconds <= 120}<p class="stale">The controller refused one of its workers at {stamp(reading.refusal.at)}: {reading.refusal.problem}</p>{/if}
-            {#if reading.failed}<p class="stale">A later reading at {stamp(reading.failed.at)} failed: {reading.failed.problem} What is shown was read before it.</p>{/if}
             <div class="meta">Read {stamp(reading.at)}</div>
           </div>
         {/if}

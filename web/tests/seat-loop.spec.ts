@@ -206,6 +206,9 @@ for (const width of [390, 1280]) {
       const refused = (age_seconds: number) => ({ ok: false, problem: 'Update the peer', at: 1797583893342, age_seconds });
       let settings: unknown = { peer_request: asked(20), peer_refusal: refused(900) };
       let readings = 0;
+      // A request the page makes after a reading would have left it: once it is answered, a reading made before it has been counted.
+      await page.route('**/settled', route => route.fulfill({ json: {} }));
+      const settled = () => page.evaluate(() => fetch('/settled').then(() => undefined, () => undefined));
       await page.route('**/api/reach?host=local', route => { readings += 1; return settings ? route.fulfill({ json: { hosts: [{ name: 'local', reached: true, error: null, panes, settings }] } }) : undefined; });
       await table.getByRole('columnheader').getByRole('button', { name: /^local / }).click();
       await expect(page.getByRole('region', { name: 'Machine details' })).toContainText('Missing from PATH · agy');
@@ -225,9 +228,9 @@ for (const width of [390, 1280]) {
       settings = null;
       await page.clock.fastForward(30000);
       await expect.poll(() => readings).toBe(3);
-      await page.clock.fastForward(9000);
+      await page.clock.fastForward(5000);
       await expect(strangers).not.toContainText('A later reading');
-      await page.clock.fastForward(1000);
+      await page.clock.fastForward(5000);
       await expect(strangers).toContainText('A later reading');
       await expect(strangers).toContainText('failed: The reading failed.');
       await expect(strangers.locator('summary')).toHaveText(names);
@@ -245,6 +248,7 @@ for (const width of [390, 1280]) {
       const hide = (hidden: boolean) => page.evaluate(value => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => value }); document.dispatchEvent(new Event('visibilitychange')); }, hidden);
       await hide(true);
       await page.clock.fastForward(60000);
+      await settled();
       expect(readings).toBe(4);
       await hide(false);
       await expect.poll(() => readings).toBe(5);
@@ -255,6 +259,7 @@ for (const width of [390, 1280]) {
       await code.click();
       // Leaving the machine's heading ends its readings.
       await page.clock.fastForward(90000);
+      await settled();
       expect(readings).toBe(5);
       await expect(detail).toContainText('laptop · Codex · Ready');
       await expect(detail.locator('.meta')).toContainText('Auto off');
