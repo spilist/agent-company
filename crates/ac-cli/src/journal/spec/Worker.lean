@@ -445,6 +445,7 @@ rust_module rules where
   emit_fn restartStanding
   emit_type Idle "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn advance
+  emit_fn firstStage
   emit_fn idleTime
   emit_fn observable
   emit_fn observation

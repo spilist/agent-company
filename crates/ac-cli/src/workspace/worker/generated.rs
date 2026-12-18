@@ -373,7 +373,18 @@ pub enum Idle {
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn advance(p: u64, f: u64, prev: Idle, next: Idle) -> bool {
-    (p < f) || ((p == f) && (((prev == Idle::Observed) && (next == Idle::Alert)) || (!(prev == Idle::Closed) && (next == Idle::Closed))))
+    ((p < f) && !(next == Idle::Alert)) || ((p == f) && (((prev == Idle::Observed) && (next == Idle::Alert)) || (!(prev == Idle::Closed) && (next == Idle::Closed))))
+}
+
+/// Persist a newer completion before confirming an alert or resumption.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn first_stage(p: u64, f: u64, desired: Idle, confirm_work: bool) -> Idle {
+    if (p < f) && ((desired == Idle::Alert) || confirm_work) {
+        Idle::Observed
+    } else {
+        desired
+    }
 }
 
 #[rustfmt::skip]
@@ -660,6 +671,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "peer_stand" => peer_stand(&<Facts>::read(&args[0]), Case::read(&args[1])).show(),
         "restart_standing" => restart_standing(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "advance" => advance(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "first_stage" => first_stage(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "idle_time" => idle_time(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "observable" => observable(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "observation" => observation(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),

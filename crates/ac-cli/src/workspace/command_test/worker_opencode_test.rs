@@ -96,6 +96,20 @@ fn an_opencode_worker_is_started_followed_and_closed() {
         json!({"operation":"take","task":TASK,"expected":w.basis()}),
     );
     stands(vec![agent("idle", json!({}))], "stalled");
+    // Only this pass reads the delayed idle sample. The same session has
+    // resumed by the time the supervisor can act on it.
+    let finish = super::super::worker_helpers::age_take(&w, TASK);
+    let late = agent("idle", json!({"task":{"finished_at":finish}}));
+    let (listener, base, readings) = Overlord::unreachable(vec![late.clone()]);
+    readings.then(vec![agent("working", json!({"task":null}))]);
+    Overlord::run(listener, readings);
+    let out = pass_command(&w).env("AC_OVERLORD", base).output().unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&out.stdout).unwrap()["standing"],
+        "stalled"
+    );
+    stands(vec![late], "stalled");
+    assert_eq!(super::super::worker_helpers::main_pending(&w, TASK), 0);
     super::super::worker_helpers::check_limits(
         &mut w,
         &stand,

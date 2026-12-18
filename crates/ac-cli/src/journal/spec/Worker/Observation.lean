@@ -14,8 +14,21 @@ inductive Idle where
   deriving Repr, DecidableEq
 
 def advance (p f : Nat) (prev next : Idle) : Bool :=
-  decide (p < f) || (p == f && ((prev == .observed && next == .alert) ||
-    (!(prev == .closed) && next == .closed)))
+  (decide (p < f) && !(next == .alert)) ||
+    (p == f && ((prev == .observed && next == .alert) ||
+      (!(prev == .closed) && next == .closed)))
+
+theorem alert_after_observation (p f : Nat) (prev : Idle) :
+    advance p f prev .alert = true ↔ p = f ∧ prev = .observed := by simp [advance]
+
+/-- Persist a newer completion before confirming an alert or resumption. -/
+def firstStage (p f : Nat) (desired : Idle) (confirmWork : Bool) : Idle :=
+  if decide (p < f) && (desired == .alert || confirmWork) then .observed else desired
+
+theorem newer_before_confirmation {p f : Nat} (h : p < f) (prev desired : Idle)
+    (work : Bool) (confirm : desired = .alert ∨ work = true) :
+    firstStage p f desired work = .observed ∧ advance p f prev .observed = true := by
+  simp [firstStage, advance, h, confirm]
 
 theorem stale_cannot_resume {p f : Nat} (h : f < p) (a b : Idle) : advance p f a b = false := by
   simp [advance, Nat.ne_of_gt h]; omega
@@ -42,6 +55,20 @@ theorem alert_iff (s : Standing) (a b active quota old : Bool) :
     (observable s a b = true ∧ observation s active quota old = .alert) ↔
       s = .stalled ∧ a ∧ b ∧ quota = false ∧ old := by
   cases s <;> simp [observable, observation, and_assoc] <;> split <;> simp_all
+
+/-- A confirmed sample can alert at any eligible age while its completion is open. -/
+theorem confirmed_alert_iff (s : Standing) (a b active quota : Bool) (t p f n : Nat) (prev : Idle) :
+    (observable s a b = true ∧
+      firstStage p f (observation s active quota (idleTime t f n .alert)) false = .alert ∧
+      advance p f prev .alert = true) ↔
+      p = f ∧ prev = .observed ∧ s = .stalled ∧ a ∧ b ∧ quota = false ∧
+        t ≤ f ∧ f + 1200000 ≤ n := by
+  rw [alert_after_observation]
+  by_cases h : p = f
+  · subst p
+    simp [firstStage]
+    rw [← and_assoc, alert_iff, idle_time_iff, and_comm]
+  · simp [h]
 
 theorem monotone (p f : Nat) (a b : Idle) (h : advance p f a b = true) :
     p ≤ f ∧ (p = f → a ≠ b) := by

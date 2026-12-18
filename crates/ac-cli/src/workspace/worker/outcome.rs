@@ -147,6 +147,11 @@ pub(super) struct Check<'a> {
     pub last: Option<Episode>,
 }
 
+struct Sample {
+    request: Value,
+    confirm: Option<WorkerIdle>,
+}
+
 impl Check<'_> {
     fn limit(pane: &overlord::Pane) -> Option<WorkerLimit> {
         let terminal = &pane.task["terminal"];
@@ -160,7 +165,7 @@ impl Check<'_> {
         })
     }
 
-    fn request(&self, pane: &overlord::Pane) -> Option<Value> {
+    fn sample(&self, pane: &overlord::Pane, first: bool) -> Option<Sample> {
         let standing = generated::stand(&generated::Facts {
             rested: rested(pane),
             ..*self.facts
@@ -177,7 +182,12 @@ impl Check<'_> {
             "expected":self.sortie["basis"],"sortie":sortie,
             "uncertain":true,"reason":"","resume_when":""
         });
-        let request = |key: String, command: Value| Some(json!({"key":key,"command":command}));
+        let sample = |key: String, command: Value, confirm| {
+            Some(Sample {
+                request: json!({"key":key,"command":command}),
+                confirm,
+            })
+        };
         let limit = Self::limit(pane).filter(|l| {
             pane.agent == "opencode" && l.qualifies(taken, standing, self.assigned, same)
         });
@@ -185,7 +195,7 @@ impl Check<'_> {
             let id = notice.notice_key(sortie);
             if named(self.comments, "id", &json!(id)).is_none() {
                 command["worker_limit"] = json!(notice);
-                return request(id, command);
+                return sample(id, command, None);
             }
         }
         // Peers connected to an older controller keep the existing limit protocol.
@@ -193,52 +203,63 @@ impl Check<'_> {
         // A repeated limit covers this completion even when it has no new notice.
         let now = u64::try_from(time::OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000)
             .ok()?;
+        let working = pane.state == "working";
         let finished_at = match &pane.task["finished_at"] {
-            Value::Null if pane.state == "working" => last.finished,
+            Value::Null if working => last.finished,
             at => at.as_u64()?,
         };
-        let stage = generated::observation(
+        let desired = generated::observation(
             standing,
-            pane.state == "working",
+            working,
             limit.is_some(),
             generated::idle_time(millis(taken)?, finished_at, now, Idle::Alert),
         );
         let idle = WorkerIdle {
             provider_session: provider.to_owned(),
             finished_at,
-            stage,
+            stage: generated::first_stage(last.finished, finished_at, desired, first && working),
         };
         if !idle.valid(taken, now, last) {
             return None;
         }
         command["worker_idle"] = json!(idle);
-        request(idle.key(sortie), command)
+        let confirm = first && (working || desired == Idle::Alert);
+        sample(idle.key(sortie), command, confirm.then_some(idle))
     }
 
-    pub fn sync(&self, base: &str, endpoint: &str, key: &Path) -> Result<()> {
+    pub fn sync(mut self, base: &str, endpoint: &str, key: &Path) -> Result<()> {
         let Some(p) = self.agent else { return Ok(()) };
-        let Some(mut request) = self.request(p) else {
+        let Some(sample) = self.sample(p, true) else {
             return Ok(());
         };
-        // Working may lack a timestamp. Recheck once after reading the receipt
-        // and use that sample, including a new completion on the same session.
-        if p.state == "working" {
-            let panes = overlord::sessions(base)?;
-            let confirmed = panes.iter().find(|q| {
-                !q.state_approx
-                    && q.agent == p.agent
-                    && q.pane == p.pane
-                    && q.pid == p.pid
-                    && q.started == p.started
-                    && q.cwd == p.cwd
-                    && q.session_id == p.session_id
+        let send = |request: &Value| {
+            client::json_call_timed(endpoint, key, "commands", Some(request), 8).map(|_| ())
+        };
+        let Some(candidate) = sample.confirm else {
+            return send(&sample.request);
+        };
+        // Retire the prior completion even if confirmation fails. A concurrent
+        // working pass can now close this one before a delayed alert arrives.
+        if candidate.stage == Idle::Observed {
+            send(&sample.request)?;
+            self.last = Some(Episode {
+                finished: candidate.finished_at,
+                stage: Some(Idle::Observed),
             });
-            let Some(current) = confirmed.and_then(|q| self.request(q)) else {
-                return Ok(());
-            };
-            request = current;
         }
-        client::json_call_timed(endpoint, key, "commands", Some(&request), 8)?;
+        let panes = overlord::sessions(base)?;
+        let confirmed = panes.iter().find(|q| {
+            !q.state_approx
+                && q.agent == p.agent
+                && q.pane == p.pane
+                && q.pid == p.pid
+                && q.started == p.started
+                && q.cwd == p.cwd
+                && q.session_id == p.session_id
+        });
+        if let Some(current) = confirmed.and_then(|q| self.sample(q, false)) {
+            send(&current.request)?;
+        }
         Ok(())
     }
 }

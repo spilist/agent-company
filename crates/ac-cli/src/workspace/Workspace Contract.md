@@ -268,7 +268,8 @@ A supervisor can use one typed field on `wait`, either `worker_limit` for an [Op
 Each observation requires the same work grant and the assigned session, its provider identity, running sortie, current basis and episode key.
 It requires `uncertain: true`, empty reason and resume text and no commit.
 The controller constructs the notice from typed fields and commits it with the receipt without changing the journal.
-The first observation of a recent turn and confirmation of resumption leave only a receipt.
+The first idle observation of a turn and confirmation of resumption leave only a receipt.
+An idle alert requires a prior observation of the same completion that is still open.
 The supervisor observes the provider locally, so the controller relies on the worker for that evidence.
 A peer omits idle observations when its controller lacks the feature. Older controllers reject the unknown field.
 Without either field the ordinary journal wait still applies.

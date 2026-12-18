@@ -317,16 +317,22 @@ The supervisor needs a live pass, a supported provider and the registered sessio
 The time bound governs eligibility, and delivery still needs an available main.
 
 A receipt records each advance for the current take and native completion time.
-The first sample can record the completion without an alert, including while a question is pending.
+The controller accepts an idle alert only after a receipt records that same completion as observed.
+The first sample can record the completion even while a question is pending.
+An older completion cannot displace a newer one.
 The same completion can trigger one alert once eligible and cannot reopen after closing.
-An older completion cannot displace a newer one. Observing the same stage again writes nothing.
+Observing the same stage again writes nothing.
+
 The pass reads the pane before checking the current take so a previous report cannot authorize exit during a slow pane read.
-A later dated completion retires the old observation.
-A working sample can lack a timestamp.
-Before clearing a receipt the pass rechecks the exact session and evaluates the returned state, including a later completion.
+Before sending an alert or confirming resumption, the pass records any newer completion and then checks the exact session once more.
+This retires the previous alert even if the second read fails.
+A matching idle confirmation can trigger the alert in the same pass.
+If the confirmation shows a still newer idle completion, the pass records it and leaves its confirmation to a later pass.
+Working without a timestamp can close only a known completion.
+If its first receipt arrives after the working pass, that receipt alone cannot send an alert, but a later matching idle confirmation can.
 Overlord can reuse a recent scan, so the two API reads need not come from independent scans.
 A matching OpenCode quota observation takes priority, even on a repeat of a previously notified limit.
-The latest timestamp comes from the provider. Two completions with the same timestamp share an episode.
+Two completions with the same provider timestamp share an episode.
 The [delivery selection](<../delivery/Delivery Contract.md>) rechecks current ownership before a delayed send.
 
 ### OpenCode worker limits
