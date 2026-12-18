@@ -275,7 +275,7 @@ fn default_named_codex_overrides_ambient_profile_and_model() {
     assert!(output.status.success(), "{output:?}");
     let seen = fs::read_to_string(root.join("slots/1/seen")).unwrap();
     let argv: Vec<_> = seen.lines().skip(1).collect();
-    assert!(argv.iter().any(|arg| *arg == "model-default"), "{argv:?}");
-    assert!(!argv.iter().any(|arg| *arg == "--profile"), "{argv:?}");
+    assert!(argv.contains(&"model-default"), "{argv:?}");
+    assert!(!argv.contains(&"--profile"), "{argv:?}");
     w.stop();
 }

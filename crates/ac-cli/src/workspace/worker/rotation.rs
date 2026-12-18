@@ -102,6 +102,9 @@ struct UsageAdmitsInputs {
     listed: bool,
 }
 
+type Automatic = (Option<String>, Option<launch::Pair>);
+type BindingChoice = (Binding, Automatic);
+
 /// One automatic choice: the named worker, its CLI, bound login and what it may run.
 pub(super) struct Selected {
     pub worker: String,
@@ -173,8 +176,8 @@ fn select_mode(
         .iter()
         .map(|entry| (entry.name.clone(), entry.agent.clone()))
         .collect();
-    let mut bindings: HashMap<String, (Binding, (Option<String>, Option<launch::Pair>))> =
-        HashMap::new();
+    let allowed = |entry: &Entry| named || (entry.name == entry.agent && entry.profile.is_none());
+    let mut bindings: HashMap<String, BindingChoice> = HashMap::new();
     for entry in &entries {
         let Some(spec) = worker(&entry.agent) else {
             continue;
@@ -219,14 +222,14 @@ fn select_mode(
     let (choice, positive) = loop {
         let excluded = failed.as_ref().map(|(agent, _)| agent.as_str());
         let choose = |prefer: bool, excluded: Option<&str>| {
-            choose_filtered(
+            choose_with(
                 store,
                 &path,
                 &snapshot,
-                named,
                 skips,
                 |entry| {
-                    excluded != Some(entry.name.as_str())
+                    allowed(entry)
+                        && excluded != Some(entry.name.as_str())
                         && (!prefer || deliverable(&entry.name))
                         && bindings.get(&entry.name).is_some_and(|(b, _)| {
                             b.account() == entry.account && b.verify(PROVIDER_KEYS).is_ok()
@@ -389,24 +392,10 @@ pub(super) fn observed(account: &Value, now: u64) -> Option<Quota> {
     q.fresh(now).then_some(q)
 }
 
-#[cfg(test)]
 fn choose_with(
     store: &Path,
     path: &Path,
     quotas: &Value,
-    skip: impl FnOnce() -> Result<Vec<String>>,
-    available: impl FnMut(&Entry) -> bool,
-    route: impl Fn(&str) -> UsageAdmitsInputs,
-    account: impl Fn(&str) -> Option<String>,
-) -> Result<(String, bool)> {
-    choose_filtered(store, path, quotas, true, skip, available, route, account)
-}
-
-fn choose_filtered(
-    store: &Path,
-    path: &Path,
-    quotas: &Value,
-    named: bool,
     skip: impl FnOnce() -> Result<Vec<String>>,
     mut available: impl FnMut(&Entry) -> bool,
     route: impl Fn(&str) -> UsageAdmitsInputs,
@@ -425,9 +414,6 @@ fn choose_filtered(
             })
             .collect()
     });
-    if !named {
-        entries.retain(|entry| entry.name == entry.agent && entry.profile.is_none());
-    }
     for entry in &mut entries {
         entry.enabled = rotation_generated::enabled_for_rotation(
             entry.enabled,

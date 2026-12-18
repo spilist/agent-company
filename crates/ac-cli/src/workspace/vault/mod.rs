@@ -275,13 +275,22 @@ fn settings(input: &[u8]) -> Result<BTreeMap<&str, Setting<'_>>> {
 
 #[test]
 fn a_worker_key_is_read_only_from_one_plain_line() {
-    let document = b"export BARE=sk-1 \nSINGLE='a b'\nDOUBLE=\"c d\" # note\nCOMMENTED=v # c\nHALF=sk-\"x\"\nREFERENCE=$OTHER\nTICK=`x`\nESCAPED=\"a\\\"b\"\nMULTI='first\nINSIDE=never'\nEMPTY=\n";
+    let document = b"export BARE=sk-1 \nSINGLE='a b'\nDOUBLE=\"c d\" # note\nCOMMENTED=v # c\nBARE_COMMENT=sk-1 # note\nQUOTED_EXPORT='sk-1' # note\nHALF=sk-\"x\"\nREFERENCE=$OTHER\nTICK=`x`\nESCAPED=\"a\\\"b\"\nMULTI='first\nINSIDE=never'\nEMPTY=\n";
     let read = settings(document).unwrap();
     let one_line = |name: &str| read[name].one_line;
     assert_eq!(one_line("BARE"), Some("sk-1"));
     assert_eq!(one_line("SINGLE"), Some("a b"));
     assert_eq!(one_line("DOUBLE"), Some("c d"));
-    for unread in ["COMMENTED", "HALF", "REFERENCE", "TICK", "ESCAPED", "MULTI"] {
+    assert_eq!(one_line("QUOTED_EXPORT"), Some("sk-1"));
+    for unread in [
+        "COMMENTED",
+        "BARE_COMMENT",
+        "HALF",
+        "REFERENCE",
+        "TICK",
+        "ESCAPED",
+        "MULTI",
+    ] {
         assert!(read[unread].ready, "{unread} is set");
         assert_eq!(one_line(unread), None, "{unread}");
     }

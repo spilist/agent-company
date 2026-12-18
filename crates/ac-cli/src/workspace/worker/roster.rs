@@ -63,15 +63,18 @@ fn parse(raw: RawEntry) -> Result<Entry> {
         )
         .into());
     }
-    if let Some(profile) = raw.profile.as_deref() {
-        if !valid_profile(profile) {
-            return Err(format!("Invalid profile for worker {name}").into());
-        }
+    if let Some(profile) = raw.profile.as_deref()
+        && !valid_profile(profile)
+    {
+        return Err(format!("Invalid profile for worker {name}").into());
     }
-    if let Some(model) = raw.model.as_deref() {
-        if !launch::plain(model) {
-            return Err(format!("Invalid model for worker {name}").into());
-        }
+    if let Some(model) = raw.model.as_deref()
+        && !launch::plain(model)
+    {
+        return Err(format!("Invalid model for worker {name}").into());
+    }
+    if raw.agent == "opencode" && raw.model.is_some() {
+        return Err("OpenCode model pair is CLI-scoped; remove model from a named entry".into());
     }
     Ok(Entry {
         name,
@@ -103,14 +106,14 @@ pub(super) fn configured(path: &Path) -> Result<Option<Vec<Entry>>> {
         if !names.insert(entry.name.clone()) {
             return Err("Worker entries must have distinct names".into());
         }
-        if let Some(profile) = &entry.profile {
-            if !routes.insert((entry.agent.clone(), profile.clone())) {
-                return Err(format!(
-                    "Worker entries for {} must name distinct profiles",
-                    entry.agent
-                )
-                .into());
-            }
+        if let Some(profile) = &entry.profile
+            && !routes.insert((entry.agent.clone(), profile.clone()))
+        {
+            return Err(format!(
+                "Worker entries for {} must name distinct profiles",
+                entry.agent
+            )
+            .into());
         }
     }
     for agent in entries.iter().map(|entry| entry.agent.as_str()) {
@@ -196,15 +199,15 @@ pub(super) fn requested(
     path: &Path,
     requested: &str,
 ) -> Result<(String, Option<String>, String, Option<String>)> {
-    if let Ok(Some(entries)) = configured(path) {
-        if let Some(entry) = entries.iter().find(|entry| entry.name == requested) {
-            return Ok((
-                entry.agent.clone(),
-                entry.profile.clone(),
-                entry.name.clone(),
-                entry.model.clone(),
-            ));
-        }
+    if let Ok(Some(entries)) = configured(path)
+        && let Some(entry) = entries.iter().find(|entry| entry.name == requested)
+    {
+        return Ok((
+            entry.agent.clone(),
+            entry.profile.clone(),
+            entry.name.clone(),
+            entry.model.clone(),
+        ));
     }
     if ac_agents::worker::worker(requested).is_some() {
         return Ok((requested.to_owned(), None, requested.to_owned(), None));
@@ -225,6 +228,7 @@ mod tests {
             r#"[{"name":"a","agent":"codex","profile":"og","account":"a","enabled":true},{"name":"b","agent":"codex","profile":"og","account":"b","enabled":true}]"#,
             r#"[{"name":"a","agent":"codex","profile":"og","account":"a","enabled":true},{"agent":"codex","account":"b","enabled":true}]"#,
             r#"[{"name":"a","agent":"codex","profile":"og","model":"-x","account":"a","enabled":true}]"#,
+            r#"[{"name":"opencode","agent":"opencode","profile":"-","model":"m","account":"a","enabled":true}]"#,
             r#"[{"agent":"codex","account":"a","enabled":true},{"agent":"codex","account":"b","enabled":true}]"#,
         ] {
             fs::write(&path, bad).unwrap();

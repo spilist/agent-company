@@ -111,6 +111,12 @@ pub(super) fn now() -> u64 {
     UNIX_EPOCH.elapsed().unwrap_or_default().as_millis() as u64
 }
 
+struct Feed<'a> {
+    accounts: &'a [Value],
+    quotas: &'a Value,
+    checked_at: u64,
+}
+
 fn reading_for(
     spec: &ac_agents::worker::Worker,
     binding: ac_agents::Result<Binding>,
@@ -118,9 +124,7 @@ fn reading_for(
     observer: Option<bool>,
     listed: bool,
     configured: Option<bool>,
-    accounts: &[Value],
-    quotas: &Value,
-    checked_at: u64,
+    feed: &Feed<'_>,
 ) -> Reading {
     let profile = match &binding {
         Ok(b) if b.verify(rotation::PROVIDER_KEYS).is_ok() => Profile::Recognized,
@@ -149,21 +153,21 @@ fn reading_for(
         .and_then(|b| Lane::read(b, listed));
     // A profile alone can explain a failed probe, never authorize a start.
     let missing = format!("{} CLI not found by the service", spec.name);
-    let profile_only = if account.is_none() && accounts.iter().any(|a| a["error"] == missing) {
+    let profile_only = if account.is_none() && feed.accounts.iter().any(|a| a["error"] == missing) {
         ac_agents::account::profile_account(spec.name, rotation::PROVIDER_KEYS).ok()
     } else {
         None
     };
     let local = account
         .or(profile_only.as_deref())
-        .and_then(|id| rotation::matching_account(accounts, id, spec.provider));
+        .and_then(|id| rotation::matching_account(feed.accounts, id, spec.provider));
     let quota = local
         .filter(|_| profile == Profile::Recognized)
-        .and_then(|a| rotation::observed(a, checked_at));
+        .and_then(|a| rotation::observed(a, feed.checked_at));
     // A failed refresh can retain older windows and their timestamp.
     let missing_cli_at = local
         .filter(|a| a["error"] == missing)
-        .and_then(|_| quotas["updated_at"].as_u64());
+        .and_then(|_| feed.quotas["updated_at"].as_u64());
     Reading {
         agent: Some(spec.name.to_owned()),
         profile,
@@ -188,6 +192,11 @@ pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
         .and_then(|path| rotation::roster(&path))
         .ok();
     let checked_at = now();
+    let feed = Feed {
+        accounts,
+        quotas: &quotas,
+        checked_at,
+    };
     let mut agents = BTreeMap::new();
     for spec in WORKERS {
         let binding = Binding::discover(spec.name, rotation::PROVIDER_KEYS);
@@ -206,8 +215,7 @@ pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
         agents.insert(
             spec.name.to_owned(),
             reading_for(
-                spec, binding, automatic, observer, listed, configured, accounts, &quotas,
-                checked_at,
+                spec, binding, automatic, observer, listed, configured, &feed,
             ),
         );
     }
@@ -247,8 +255,7 @@ pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
             workers.insert(
                 entry.name.clone(),
                 reading_for(
-                    spec, binding, automatic, observer, listed, configured, accounts, &quotas,
-                    checked_at,
+                    spec, binding, automatic, observer, listed, configured, &feed,
                 ),
             );
         }
