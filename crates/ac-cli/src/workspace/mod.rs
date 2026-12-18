@@ -112,7 +112,7 @@ pub use store::show;
 pub use types::{Command, Request};
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
-const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN
+const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN [--exit-on-stdin-close]
        ac workspace rules
        ac workspace describe [OPERATION...]
        ac workspace key STORE [SESSION]
@@ -140,6 +140,7 @@ const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN
        ac workspace task-sources ENDPOINT CREDENTIAL_FILE TASK
 
 Serve under /agent-company behind a tailnet-only proxy. Use 127.0.0.1:PORT or [::1]:PORT for ADDRESS.
+With --exit-on-stdin-close, serve exits 0 when standard input reaches end of file and 2 when it cannot be read, dropping active connections and keeping the store.
 ENDPOINT includes /agent-company; ORIGIN is the exact browser origin.
 reply --request explicitly asks the bound main for a reply. Use your own session credential.
 reply --to answers one peer request by its comment and latest digest from owed_replies.
@@ -199,7 +200,24 @@ pub fn run(args: &[String]) -> Result<()> {
     let args: Vec<_> = args.iter().map(String::as_str).collect();
     match args.as_slice() {
         ["--help" | "-h"] => println!("{HELP}"),
-        ["serve", root, assets, address, origin] => {
+        ["serve", root, assets, address, origin, owner @ ..]
+            if matches!(owner, [] | ["--exit-on-stdin-close"]) =>
+        {
+            if !owner.is_empty() {
+                // The owner holds the writer from spawn. EOF also covers death during startup.
+                std::thread::Builder::new().spawn(|| {
+                    let read = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink());
+                    if read.is_err() {
+                        use std::io::Write;
+                        let _ = writeln!(
+                            std::io::stderr(),
+                            "Could not read the server owner's standard input"
+                        );
+                        std::process::exit(2);
+                    }
+                    std::process::exit(0);
+                })?;
+            }
             server::serve(Path::new(root), Path::new(assets), address, origin)?
         }
         ["hook-capabilities"] => println!("workspace-reply-resolve-v1"),
