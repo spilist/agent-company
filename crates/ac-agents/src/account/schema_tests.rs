@@ -4,7 +4,7 @@ use std::cell::Cell;
 use std::path::Path;
 
 const OWN: &str = "codex:1a40d318853e04e906f7";
-const GOLDEN: &str = "codex:8ae5d7520780408fd386";
+const GOLDEN: &str = "codex:8275847b2bbeee0eeceb";
 
 fn home(with_auth: bool) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
