@@ -35,126 +35,72 @@ fn fired(w: &Workspace, thread: &str, qid: &str) {
     w.apply("answer1", "commander", json!({"operation":"answer","thread":thread,"question":qid,"basis":basis,"body":"Answer yes","images":null}));
 }
 
+/// Each key prints its own original receipt after an answer or a revision. The server checks
+/// the authenticated actor, text and options before validating a new question, and the CLI
+/// reports why a changed request was refused.
 #[test]
-fn ask_same_key_with_different_text_is_refused() {
+fn a_keyed_ask_retry_replays_only_the_same_decision_from_the_same_session() {
     let w = Workspace::new();
     w.open();
     let thread = w.show()["threads"][0]["id"].as_str().unwrap().to_owned();
     commissioned(&w);
-    assert!(
-        ask(&w, &thread, "worker-a", Some("k-diff"), &["Text one?"])
-            .status
-            .success()
-    );
-    assert!(
-        !ask(&w, &thread, "worker-a", Some("k-diff"), &["Text two?"])
-            .status
-            .success()
-    );
-    let blank = ask(&w, &thread, "worker-a", Some("k-diff"), &[""]);
-    assert!(!blank.status.success());
-    assert!(String::from_utf8_lossy(&blank.stderr).contains("already identifies different input"));
-    assert_eq!(w.show()["questions"].as_array().unwrap().len(), 1);
-}
-
-#[test]
-fn ask_deduped_key_after_answer_returns_original() {
-    let w = Workspace::new();
-    w.open();
-    let thread = w.show()["threads"][0]["id"].as_str().unwrap().to_owned();
-    commissioned(&w);
-    assert!(
-        ask(&w, &thread, "worker-a", Some("k1-bound"), &["X?"])
-            .status
-            .success()
-    );
-    assert!(
-        ask(&w, &thread, "worker-a", Some("k2-bound"), &["X?"])
-            .status
-            .success()
-    );
-    fired(&w, &thread, "k1-bound");
-    let out = ask(&w, &thread, "worker-a", Some("k2-bound"), &["X?"]);
-    assert!(out.status.success());
-    assert!(String::from_utf8_lossy(&out.stdout).contains("\"authority\""));
-    assert_eq!(w.show()["questions"].as_array().unwrap().len(), 1);
-}
-
-#[test]
-fn ask_same_key_after_answer_replays_instead_of_differing() {
-    let w = Workspace::new();
-    w.open();
-    let thread = w.show()["threads"][0]["id"].as_str().unwrap().to_owned();
-    commissioned(&w);
-    assert!(
-        ask(
-            &w,
-            &thread,
-            "worker-a",
-            Some("k-stale-replay"),
-            &["Stale replay?"]
-        )
-        .status
-        .success()
-    );
-    fired(&w, &thread, "k-stale-replay");
-    // The same key with the same text must replay the landed receipt with
-    // exit 0, even though the stale question is gone and a fresh ask would
-    // pick a different supersedes target.
-    let out = ask(
-        &w,
-        &thread,
+    let asked = |who, key, args: &[&str], ids: &str| {
+        let out = ask(&w, &thread, who, Some(key), args);
+        let state = w.show();
+        let now: Vec<&str> = state["questions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|q| q["id"].as_str().unwrap())
+            .collect();
+        assert_eq!(now.join(" "), ids, "{who} {key} {args:?}");
+        out
+    };
+    let replayed = |key, body, ids: &str| {
+        let out = asked("worker-a", key, &[body], ids);
+        let error = String::from_utf8_lossy(&out.stderr).into_owned();
+        (success(out), error)
+    };
+    let refused = |who, key, args: &[&str], ids: &str| {
+        let out = asked(who, key, args, ids);
+        assert!(!out.status.success(), "{who} {key} {args:?}");
+        let error = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            error.contains("already identifies different input"),
+            "{error}"
+        );
+    };
+    let first = replayed("k-first", "Proceed?", "k-first").0;
+    // The question advances the basis. Reusing it under an alias leaves the basis unchanged.
+    refused("worker-b", "k-first", &["Proceed?"], "k-first");
+    let alias = replayed("k-alias", "Proceed?", "k-first").0;
+    assert_eq!(alias["key"], "k-alias");
+    refused("worker-b", "k-alias", &["Proceed?"], "k-first");
+    fired(&w, &thread, "k-first");
+    assert_eq!(replayed("k-first", "Proceed?", "k-first").0, first);
+    let retry = replayed("k-alias", "Proceed?", "k-first").0;
+    assert!(retry.get("authority").is_some(), "{retry}");
+    assert_eq!(retry, alias);
+    refused("worker-a", "k-first", &["Something else?"], "k-first");
+    refused(
         "worker-a",
-        Some("k-stale-replay"),
-        &["Stale replay?"],
+        "k-first",
+        &["Proceed?", "--option", "Yes"],
+        "k-first",
     );
-    assert!(
-        out.status.success(),
-        "same-key retry after answer replays: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    assert_eq!(w.show()["questions"].as_array().unwrap().len(), 1);
-}
-
-#[test]
-fn ask_keyed_retry_with_changed_options_is_refused() {
-    let w = Workspace::new();
-    w.open();
-    let thread = w.show()["threads"][0]["id"].as_str().unwrap().to_owned();
-    commissioned(&w);
-    assert!(
-        ask(&w, &thread, "worker-a", Some("k-opt"), &["Keyed?"])
-            .status
-            .success()
-    );
-    fired(&w, &thread, "k-opt");
-    let out = ask(
-        &w,
-        &thread,
-        "worker-a",
-        Some("k-opt"),
-        &["Keyed?", "--option", "Yes"],
-    );
-    assert!(!out.status.success());
-    assert_eq!(w.show()["questions"].as_array().unwrap().len(), 1);
-}
-
-#[test]
-fn ask_key_reuse_by_another_session_is_refused() {
-    let w = Workspace::new();
-    w.open();
-    let thread = w.show()["threads"][0]["id"].as_str().unwrap().to_owned();
-    commissioned(&w);
-    w.apply("bind-b", "worker-b", json!({"operation":"bind","commission":"commission","generation":1,"session":"worker-b","reason":"Take over","evidence":[{"reference":"fixture provider enrollment","observation":"The named session is registered."}]}));
-    assert!(
-        ask(&w, &thread, "worker-b", Some("k-share"), &["Shared?"])
-            .status
-            .success()
-    );
-    let out = ask(&w, &thread, "worker-a", Some("k-share"), &["Shared?"]);
-    assert!(!out.status.success());
-    assert!(String::from_utf8_lossy(&out.stderr).contains("already identifies different input"));
-    assert_eq!(w.show()["questions"].as_array().unwrap().len(), 1);
+    refused("worker-a", "k-first", &[""], "k-first");
+    let next = replayed("k-next", "Next?", "k-first k-next").0;
+    let expected = w.show()["threads"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == thread)
+        .unwrap()["basis"]["task"]["expected"]
+        .clone();
+    w.apply("revise", "commander", json!({"operation":"revise","task":"ws-request-task","expected":expected,"title":"Changed outcome","requirements":"New criteria","consumer":"commander","reason":"Intent clarified"}));
+    let (retry, stale) = replayed("k-next", "Next?", "k-first k-next");
+    assert_eq!(retry, next);
+    assert!(stale.contains("is stale"), "{stale}");
 }
 
 #[test]
