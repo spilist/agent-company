@@ -71,8 +71,9 @@ impl Scan<'_> {
         let mut braces: Vec<bool> = Vec::new();
         let mut pending_control = false;
         let mut function_pending = false;
-        let mut function_body = false;
-        let mut class_pending = false;
+        let mut function_value = false;
+        let mut function_body: Option<bool> = None;
+        let mut class_pending: Option<bool> = None;
         let mut arrow_body = false;
         let mut regex_allowed = true;
         let mut expression_start = stop == Stop::Brace;
@@ -161,6 +162,7 @@ impl Scan<'_> {
                     );
                     let await_control = pending_control && word == b"await";
                     let at_statement = statement_start;
+                    let was_expression = expression_start;
                     if control {
                         pending_control = true;
                         regex_allowed = false;
@@ -192,10 +194,16 @@ impl Scan<'_> {
                         let block = matches!(word, b"else" | b"do" | b"try" | b"finally");
                         let function = word == b"function";
                         let class = word == b"class";
-                        function_pending |= function;
-                        class_pending |= class;
-                        regex_allowed = expression || block || function || class;
-                        expression_start = expression || function || class;
+                        let async_prefix = word == b"async" && was_expression;
+                        if function {
+                            function_pending = true;
+                            function_value = was_expression;
+                        }
+                        if class {
+                            class_pending = Some(was_expression);
+                        }
+                        regex_allowed = expression || block || function || class || async_prefix;
+                        expression_start = expression || function || class || async_prefix;
                         label_candidate =
                             at_statement && !expression && !block && !function && !class;
                     }
@@ -235,7 +243,7 @@ impl Scan<'_> {
                         1
                     } else if function_pending {
                         function_pending = false;
-                        2
+                        if function_value { 2 } else { 3 }
                     } else {
                         0
                     };
@@ -249,7 +257,9 @@ impl Scan<'_> {
                 }
                 b')' => {
                     let kind = parens.pop().unwrap_or(0);
-                    function_body |= kind == 2;
+                    if kind == 2 || kind == 3 {
+                        function_body = Some(kind == 2);
+                    }
                     pending_control = false;
                     regex_allowed = kind == 1;
                     expression_start = false;
@@ -274,11 +284,14 @@ impl Scan<'_> {
                     self.at += 1;
                 }
                 b'{' => {
-                    let value = expression_start || arrow_body || function_body || class_pending;
+                    let value = expression_start
+                        || arrow_body
+                        || function_body.unwrap_or(false)
+                        || class_pending.unwrap_or(false);
                     braces.push(value);
                     arrow_body = false;
-                    function_body = false;
-                    class_pending = false;
+                    function_body = None;
+                    class_pending = None;
                     match holes.last_mut() {
                         Some(inner) => *inner += 1,
                         None => depth += 1,

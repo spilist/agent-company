@@ -59,8 +59,10 @@ fn listed(root: &Path, args: &[&str]) -> io::Result<BTreeSet<String>> {
 
 pub fn check(root: &Path, base: Option<&str>, walked: &[PathBuf]) -> io::Result<Vec<Report>> {
     let prefix = length::git_output(root, &["rev-parse", "--show-prefix"])
-        .map(|prefix| String::from_utf8_lossy(&prefix).trim().to_owned())
-        .unwrap_or_default();
+        .ok_or_else(|| {
+            io::Error::other("comment path prefix is unreadable: git rev-parse --show-prefix")
+        })
+        .map(|prefix| String::from_utf8_lossy(&prefix).trim().to_owned())?;
     let language = |name: &str| language(&format!("{prefix}{name}"));
     let present = match length::git_output(
         root,

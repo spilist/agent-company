@@ -57,7 +57,11 @@ fn tree(root: &Path) -> Tree<'_> {
     tree.write("a.rs", RUST);
     tree.write("web/src/x.ts", SCRIPT);
     tree.write("web/src/P.svelte", PAGE);
-    tree.refused("a.rs [comment.new] 1 rust comment lines that no changed file held before");
+    let (passed, _) = tree.run();
+    assert!(
+        !passed,
+        "a checkout without readable git history is refused"
+    );
     tree.git(&["init"]);
     tree.git(&["add", "-A"]);
     tree.git(&["commit", "-m", "base"]);
@@ -186,11 +190,18 @@ fn a_new_web_or_specification_comment_is_refused_and_a_tool_directive_is_not() {
         ("const a = `${\"yield\"}` / 2; // two", "// two"),
         ("const a = /return/ / 2; // two", "// two"),
         ("const f = function() {} / 2; // two", "// two"),
+        ("const f = async function() {} / 2; // two", "// two"),
         ("const C = class {} / 2; // two", "// two"),
+        ("const C = class extends Object {} / 2; // two", "// two"),
         ("const g = () => {} / 2; // two", "// two"),
         ("export default /\"/.test(\"x\"); // two", "// two"),
         ("{} /\"/.test(String(1)); // two", "// two"),
         ("label: {} /\"/.test(String(1)); // two", "// two"),
+        ("function f() {}\n/\"/.test(\"x\"); // two", "// two"),
+        ("class C {}\n/\"/.test(\"x\"); // two", "// two"),
+        ("export function f() {}\n/\"/.test(\"x\"); // two", "// two"),
+        ("export class C {}\n/\"/.test(\"x\"); // two", "// two"),
+        ("async function f() {}\n/\"/.test(\"x\"); // two", "// two"),
     ] {
         tree.write("web/src/x.ts", &format!("{SCRIPT}{added}\n"));
         tree.refused(&format!("the first being `{first}`"));
@@ -258,6 +269,8 @@ fn a_new_web_or_specification_comment_is_refused_and_a_tool_directive_is_not() {
         ("quote.sql", "SELECT 'a\\' -- why\n;", "sql"),
         ("new.sh", "# why\necho hi\n", "shell"),
         ("quote.sh", "echo 'a\\' # why\necho ok\n", "shell"),
+        ("arith.sh", "n=$((1 << 2))\n# why\necho done\n", "shell"),
+        ("arith2.sh", "((1 << 2))\n# why\necho done\n", "shell"),
         ("S2.cfg", "INIT Init\n\\* violates why\n", "tla"),
         ("S.lean", "def s := \"-- no\" -- why\n", "lean"),
         ("S.lean", "/-- why -/\ndef s := '\"'\n", "lean-doc"),
@@ -295,4 +308,13 @@ fn a_new_web_or_specification_comment_is_refused_and_a_tool_directive_is_not() {
     tree.write("S.lean", "def s := \"-- no /- no -/\"\n");
     tree.write("S.tla", "s == \"(* no *)\"\n");
     tree.accepted("comment markers inside specification strings");
+    let nogit = tempfile::tempdir().unwrap();
+    let outside = Tree(nogit.path());
+    outside.write("web/docs/placeholder.txt", "x\n");
+    outside.write("web/src/x.ts", "// why\n");
+    let (passed, stdout) = outside.run_in("web");
+    assert!(
+        !passed,
+        "a subdirectory without readable git prefix is refused: {stdout}"
+    );
 }

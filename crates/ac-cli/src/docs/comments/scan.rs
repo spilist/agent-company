@@ -386,6 +386,7 @@ impl Scan<'_> {
     fn shell(&mut self) {
         let mut heredoc: Option<(Vec<u8>, bool)> = None;
         let mut pending_heredoc: Option<(Vec<u8>, bool)> = None;
+        let mut arithmetic = 0usize;
         while self.at < self.bytes.len() {
             if let Some((delim, strip)) = heredoc.clone() {
                 let end = self.find("\n");
@@ -401,7 +402,26 @@ impl Scan<'_> {
                 self.at = (end + 1).min(self.bytes.len());
                 continue;
             }
-            if self.at == 0 && self.starts("#!") {
+            if arithmetic == 0 && self.starts("$((") {
+                self.at += 3;
+                arithmetic = 2;
+            } else if arithmetic == 0 && self.starts("((") {
+                self.at += 2;
+                arithmetic = 2;
+            } else if arithmetic > 0 {
+                let byte = self.bytes[self.at];
+                if byte == b'(' {
+                    arithmetic += 1;
+                    self.at += 1;
+                } else if byte == b')' {
+                    arithmetic -= 1;
+                    self.at += 1;
+                } else if byte == b'"' || byte == b'\'' {
+                    self.shell_quoted(byte);
+                } else {
+                    self.at += 1;
+                }
+            } else if self.at == 0 && self.starts("#!") {
                 self.at = self.find("\n");
             } else if self.starts("<<<") {
                 self.at += 3;
@@ -422,7 +442,7 @@ impl Scan<'_> {
                 while self.at < self.bytes.len()
                     && !matches!(
                         self.bytes[self.at],
-                        b' ' | b'\t' | b'\n' | b';' | b'&' | b'|' | b'<' | b'>'
+                        b' ' | b'\t' | b'\n' | b';' | b'&' | b'|' | b'<' | b'>' | b'(' | b')'
                     )
                 {
                     let byte = self.bytes[self.at];
