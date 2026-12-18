@@ -333,6 +333,9 @@ fn reused_slot_worker_record_survives_old_pass() {
     let bytes = replacement.to_string();
     fs::write(&record, &bytes).unwrap();
     fs::write(&legacy, &bytes).unwrap();
+    // The replacement's refusal count shares the path the late success clears.
+    let count = r#"{"reason":"x","count":3}"#;
+    fs::write(old.files.join("exit-refusals"), count).unwrap();
 
     delay.holds(false);
     let late = pass.wait_with_output().unwrap();
@@ -346,5 +349,6 @@ fn reused_slot_worker_record_survives_old_pass() {
     assert_eq!(fs::read_to_string(legacy).unwrap(), bytes);
     assert!(!old.files.join("exit").exists());
     assert!(!old.files.join("status").exists());
+    assert_eq!(fs::read_to_string(old.files.join("exit-refusals")).unwrap(), count);
     assert!(!roots::has(&old.w, STARTER, BLOCKED));
 }

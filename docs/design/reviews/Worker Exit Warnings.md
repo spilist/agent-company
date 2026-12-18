@@ -89,7 +89,8 @@ The fixture rejected the first close key. A separate run changed the worker name
 
 Validating the claim under the slot lock when writing the marks prevented both outcomes.
 The fourth refusal kept the warning, returned `look` and sent no close key. A subsequent genuine exit still succeeded.
-The [slot reuse check](../../../crates/ac-cli/src/workspace/command_test/worker_exit_test.rs) holds a real reply and lets the old child finish after a different worker claims the path.
+The [slot reuse check](../../../crates/ac-cli/src/workspace/command_test/worker_exit_test.rs) holds a real reply, keeps the new holder's refusal count and lets the old child finish after a different worker claims the path.
+Removing the claim check from the counter removal, from every guarded write or from the exit mark alone fails it.
 This protects the local records written by the upgraded process. It cannot order two replies within the same claim or make a pane operation atomic with a local read.
 
 ### Rule placement
