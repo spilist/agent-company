@@ -111,6 +111,20 @@ fn a_profile_only_codex_is_found_bound_to_its_provider_and_entered_with_its_key(
     assert!(unnamed["account"].is_null(), "{unnamed}");
     assert!(unnamed["problem"].as_str().unwrap().contains("profile"));
 
+    // Profiles exist here: with none named nothing guesses the default sign-in, which the
+    // allowlist of this fixture still enables. Only an explicit `-` chooses it.
+    let unchosen = row(&root, |c| {
+        c.env_remove("AC_WORKER_PROFILE_CODEX");
+    });
+    assert_eq!(unchosen["recognized"], false, "{unchosen}");
+    assert!(unchosen["account"].is_null());
+    assert!(unchosen["problem"].as_str().unwrap().contains("names none"));
+    let own = row(&root, |c| {
+        c.env("AC_WORKER_PROFILE_CODEX", "-");
+    });
+    assert_eq!(own["account"], "codex:1a40d318853e04e906f7");
+    assert!(own["route"].is_null(), "{own}");
+
     // The allowlist still names the default sign-in: the profile is seen and not allowed.
     let unlisted = reading(&root);
     assert_eq!(unlisted["profile"], "recognized");

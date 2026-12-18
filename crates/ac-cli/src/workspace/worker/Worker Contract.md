@@ -117,7 +117,9 @@ Remove the optional file and override to return to discovery.
 Each choice checks local executables and login files and reads the local Overlord capabilities and quota cache before taking the cursor lock.
 The worker uses the starter's executable, PATH, HOME and relevant provider directory.
 When the starter's PATH lacks a CLI whose login it can read, for example after a Node version switch moved it, ac asks the person's login shell for its PATH and looks there.
-It runs `$SHELL -ilc` once with HOME, SHELL, USER and LOGNAME only, a null input and a ten-second limit, for sh, bash, zsh, dash and ksh, and remembers the answer for five minutes in that process.
+It runs `$SHELL -ilc` with HOME, SHELL, USER and LOGNAME only, a null input and a ten-second limit, for sh, bash, zsh, dash and ksh, and remembers the answer for five minutes in that process, so a corrected shell file can take that long to show in a running service.
+An interactive shell takes the terminal's foreground and returns it only on a clean exit, so a process with a controlling terminal, such as a worker's pane or a person's own start, asks with `-lc` instead and reads only what a login shell reads.
+One question asks for PATH and a profile's key together; a peer tick is a new process and asks again on each tick while its service PATH lacks the CLI.
 A CLI found this way starts with the login shell's whole PATH, so its own runtime is the one the person uses.
 Without SHELL, with another shell or when the shell does not have it either, the CLI stays missing.
 It rechecks the login before spawning and records a refusal in `status` if it changed.
@@ -187,23 +189,35 @@ Running out of the free allowance during a session is a separate observation tas
 
 ### CLI profile
 
-Set `AC_WORKER_PROFILE_CODEX=NAME` where that machine's starts run, as for the model pair, when Codex is used there through `codex --profile NAME`.
-Every Codex start from that environment, automatic or named, then passes `--profile NAME`; a named start binds and rechecks the login too, and reads no quota.
+Set `AC_WORKER_PROFILE_CODEX=NAME` when Codex is used on that machine through `codex --profile NAME`.
+Put it where the model pair goes: in `workspace.env` on the controller, and in the environment of the peer's tick unit or LaunchAgent on each peer.
+A named start reads the environment of the shell that runs `ac worker start`.
+Every Codex start from such an environment, automatic or named, passes `--profile NAME`; a named start binds and rechecks the login too, and reads no quota.
 The [registry row](../../../../ac-agents/src/worker.rs) declares the profile argument, and setting the variable for a CLI without one excludes that CLI.
-ac reads the profile as Codex layers it, without running Codex: `$CODEX_HOME/NAME.config.toml`, or the legacy `[profiles.NAME]` table, over `config.toml`.
+
+A machine that has any Codex profile and names none starts no Codex, automatic or named, and shows **Profile?** with that reason.
+Any `NAME.config.toml` beside `config.toml`, a `[profiles]` table or a root `profile` key counts.
+ac cannot tell whether the person runs Codex there only through a profile, so it never guesses the default sign-in; `AC_WORKER_PROFILE_CODEX=-` chooses the default sign-in explicitly.
+This also holds when a newer ac finds a Codex that an older one could not: nothing starts under an allowlisted default login until the machine says which sign-in to run.
+
+ac reads the profile as Codex layers it, without running Codex: `$CODEX_HOME/NAME.config.toml` over `config.toml`, each provider field through both.
 A profile that is absent or unreadable binds no account and nothing starts on the default sign-in instead.
-A worker observed Codex 0.177.4 read only the profile file and refuse `--profile` while the legacy table exists; ac resolves either and leaves that refusal to Codex.
+A worker observed Codex 0.177.4 read only that file and refuse `--profile NAME` while `config.toml` still holds `[profiles.NAME]` or `profile = "NAME"`, so ac treats that legacy form as unresolved too.
+Whether a later Codex accepts the legacy form is not observed.
 
 A profile keeps the ChatGPT account and its usage reading only when it names no provider or `openai`, and neither `openai_base_url` nor a `[model_providers.openai]` table overrides the address.
 Any other profile is its own account, a digest of the provider ID, its `base_url` and the value of its `env_key` variable, and Overlord has no usage reading for it.
-Such a profile starts only when this machine's `worker-agents.json` names that account, which `ac worker list` prints; under discovery it never starts.
-`usageAdmits` in [Rotation.lean](../../journal/spec/Rotation.lean) is that rule for the selector and the board, and leaves `quotaAdmits` and the Go fallback as they were.
+Such a profile starts only when this machine's `worker-agents.json` names that account, which `ac worker list` prints in the same environment; under discovery it never starts.
+`usageAdmits` in [Admission.lean](../../journal/spec/Rotation/Admission.lean) is that rule for the selector and the board, and leaves `quotaAdmits` and the Go fallback as they were.
 Listing the account is the operator's statement that this profile may run without a reading; ac cannot tell when its provider's allowance runs out.
 A changed key or address is another account, so the entry stops matching and the board shows **Not allowed**.
 
+To move a machine to a profile, set the variable, run `ac worker list` in that environment, replace the Codex entry of its `worker-agents.json` with the printed `account`, and only then rely on automatic starts.
+
 The record keeps the variable's name, never its value.
 At entry ac reads the value once, from the pane's environment or else from the login shell as above, checks the account digest with it and passes that same value to Codex.
-A value that differs from the one selection read refuses the start with the login mismatch in `status`.
+In a pane that means the tmux server's environment or a file a login shell reads, such as `.zprofile`, `.zshenv` or `.profile`; a key exported only in an interactive file such as `.zshrc` reaches selection in a service and not the pane.
+A value that differs from the one selection read, or none, refuses the start with the reason in `status`.
 A variable set nowhere shows **Key?** on the board.
 
 ## Whose authority
@@ -412,7 +426,7 @@ When upgrading, update the controller before importing surveys with this optiona
 Blank cells have neither a current profile observation nor a delivery.
 A machine heading opens its check time and missing executables, including CLIs absent everywhere.
 **Missing** means the worker could not find the CLI on its PATH or in the login shell.
-**Profile?** means the [CLI profile](#cli-profile) set on that machine was not found or cannot be read, and **Key?** that its provider key variable is not set.
+**Profile?** means the [CLI profile](#cli-profile) set on that machine cannot be read, or that the machine has profiles and names none, and **Key?** that its provider key variable is not set.
 **Not allowed** means the profile's usage cannot be read and that machine's allowlist does not name its account.
 The API's `availability` names each of these states instead of one `Unavailable`.
 A status with a profile also shows its name and provider ID, and that its usage is unreadable.

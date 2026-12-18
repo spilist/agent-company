@@ -96,14 +96,24 @@ fn a_profile_with_another_provider_is_its_own_account() {
     );
     assert_ne!(read(home, "og").unwrap().account, layered.account);
 
-    // The legacy table resolves the same provider when no profile file exists.
-    std::fs::remove_file(home.join(".codex/og.config.toml")).unwrap();
+    // A provider's table is merged key by key: the profile may change one field of it.
     write(
         home,
-        "config.toml",
-        &format!("{gate}\n[profiles.og]\nmodel_provider = \"gate\"\n"),
+        "og.config.toml",
+        "model_provider = \"gate\"\n[model_providers.gate]\nname = \"Gate\"\n",
     );
+    write(home, "config.toml", gate);
     assert_eq!(read(home, "og").unwrap().account, layered.account);
+
+    // Codex refuses --profile while the legacy form remains, with or without the profile file.
+    let legacy = format!("{gate}\n[profiles.og]\nmodel_provider = \"gate\"\n");
+    write(home, "config.toml", &legacy);
+    assert_eq!(problem(read(home, "og")), Some(RouteProblem::Profile));
+    std::fs::remove_file(home.join(".codex/og.config.toml")).unwrap();
+    assert_eq!(problem(read(home, "og")), Some(RouteProblem::Profile));
+    write(home, "config.toml", "profile = \"og\"\n");
+    write(home, "og.config.toml", "model_provider = \"gate\"\n");
+    assert_eq!(problem(read(home, "og")), Some(RouteProblem::Profile));
 
     // An address override alone leaves the sign-in's own endpoint, so its reading no longer applies.
     write(home, "config.toml", "");
@@ -189,13 +199,20 @@ fn a_login_shell_supplies_what_the_service_lacks() {
     )
     .unwrap();
     let sh = Path::new("/bin/sh");
-    assert_eq!(
-        shell::ask(sh, home, "AC_ROUTE_TEST_VALUE").as_deref(),
-        Some("from the profile")
-    );
-    assert_eq!(shell::ask(sh, home, "AC_ROUTE_TEST_UNSET"), None);
-    let path = shell::ask(sh, home, "PATH").unwrap();
-    assert!(path.starts_with(&format!("{}/node/v24/bin:", home.display())));
+    // One question answers the key and PATH; an unset variable answers nothing.
+    for terminal in [false, true] {
+        let answers = shell::ask(
+            sh,
+            home,
+            &["AC_ROUTE_TEST_VALUE", "AC_ROUTE_TEST_UNSET", "PATH"],
+            terminal,
+        );
+        assert_eq!(answers[0].as_deref(), Some("from the profile"));
+        assert_eq!(answers[1], None);
+        let path = answers[2].clone().unwrap();
+        assert!(path.starts_with(&format!("{}/node/v24/bin:", home.display())));
+    }
+    let path = shell::ask(sh, home, &["PATH"], false).remove(0).unwrap();
     // A CLI is found in that PATH exactly as in the service's.
     let bin = home.join("node/v24/bin");
     std::fs::create_dir_all(&bin).unwrap();
@@ -206,7 +223,34 @@ fn a_login_shell_supplies_what_the_service_lacks() {
     std::fs::set_permissions(bin.join("codex"), PermissionsExt::from_mode(0o755)).unwrap();
     assert_eq!(executable(&path, "codex"), Some(bin.join("codex")));
     // Nothing is asked of a shell that is unknown, relative, or of a name that is not a variable.
-    assert_eq!(shell::ask(Path::new("/bin/cat"), home, "PATH"), None);
-    assert_eq!(shell::ask(Path::new("sh"), home, "PATH"), None);
-    assert_eq!(shell::ask(sh, home, "PATH; echo x"), None);
+    assert_eq!(
+        shell::ask(Path::new("/bin/cat"), home, &["PATH"], false),
+        [None]
+    );
+    assert_eq!(shell::ask(Path::new("sh"), home, &["PATH"], false), [None]);
+    assert_eq!(shell::ask(sh, home, &["PATH; echo x"], false), [None]);
+}
+
+#[test]
+fn a_machine_with_profiles_must_name_the_sign_in_it_runs() {
+    let dir = home();
+    let codex = dir.path().join(".codex");
+    assert!(!route::any(&codex));
+    // Backups and other files beside config.toml are not profiles.
+    for other in [
+        "config.toml",
+        "config.toml.bak",
+        "notes.toml",
+        ".config.toml",
+    ] {
+        write(dir.path(), other, "model = \"m\"\n");
+        assert!(!route::any(&codex), "{other}");
+    }
+    write(dir.path(), "og.config.toml", "model = \"m\"\n");
+    assert!(route::any(&codex));
+    std::fs::remove_file(codex.join("og.config.toml")).unwrap();
+    for legacy in ["[profiles.og]\nmodel = \"m\"\n", "profile = \"og\"\n"] {
+        write(dir.path(), "config.toml", legacy);
+        assert!(route::any(&codex), "{legacy}");
+    }
 }

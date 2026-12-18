@@ -1,5 +1,6 @@
 //! A CLI profile names what bills a start. It is read the way Codex layers it, without running
-//! the CLI: `NAME.config.toml`, or the legacy `[profiles.NAME]`, over `config.toml`.
+//! the CLI: `NAME.config.toml` over `config.toml`. The legacy `[profiles.NAME]` is no profile,
+//! because Codex refuses `--profile NAME` while it remains.
 use super::{Result, shell};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -26,6 +27,8 @@ pub struct Route {
 pub enum RouteProblem {
     Profile,
     Key,
+    /// Profiles exist here and the installation names none, so which sign-in to run is unknown.
+    Unchosen,
 }
 
 impl std::fmt::Display for RouteProblem {
@@ -33,6 +36,9 @@ impl std::fmt::Display for RouteProblem {
         f.write_str(match self {
             Self::Profile => "The configured CLI profile was not found or cannot be read",
             Self::Key => "The profile's provider key variable is not set",
+            Self::Unchosen => {
+                "This CLI has profiles on this machine and its AC_WORKER_PROFILE setting names none; set it to the profile to run, or to - for the CLI's own sign-in"
+            }
         })
     }
 }
@@ -45,6 +51,28 @@ pub(super) struct Resolved {
     pub billed: Option<Vec<u8>>,
     /// The key variable and the value this reading used, for the child alone.
     pub secret: Option<(String, String)>,
+}
+
+/// The setting that chooses the CLI's own sign-in on a machine that also has profiles.
+pub(super) const OWN_SIGN_IN: &str = "-";
+
+/// Whether DIR holds a profile: a `NAME.config.toml`, a legacy table or a legacy default.
+/// A machine that uses one must say which sign-in ac runs before anything starts there.
+pub(super) fn any(dir: &Path) -> bool {
+    let layered = std::fs::read_dir(dir).is_ok_and(|entries| {
+        entries.flatten().any(|entry| {
+            entry
+                .file_name()
+                .to_str()
+                .and_then(|name| name.strip_suffix(".config.toml"))
+                .is_some_and(label)
+        })
+    });
+    layered
+        || document(&dir.join("config.toml"))
+            .ok()
+            .flatten()
+            .is_some_and(|base| base.get("profile").is_some() || base.get("profiles").is_some())
 }
 
 /// A name that is safe as a file stem, an argument and a label on another machine.
@@ -86,29 +114,28 @@ pub(super) fn resolve(
         return Err(RouteProblem::Profile.into());
     }
     let base = document(&dir.join("config.toml"))?;
-    let layer = document(&dir.join(format!("{name}.config.toml")))?;
+    let layer = document(&dir.join(format!("{name}.config.toml")))?.ok_or(RouteProblem::Profile)?;
     let base = base.as_ref().map(DocumentMut::as_item);
-    let layer = layer.as_ref().map(DocumentMut::as_item);
-    let legacy = base.and_then(|b| b.get("profiles")?.get(name));
-    if layer.is_none() && legacy.is_none() {
+    // Codex refuses `--profile NAME` while the legacy form of that profile remains.
+    let legacy = base.is_some_and(|b| {
+        b.get("profiles").and_then(|p| p.get(name)).is_some()
+            || b.get("profile").and_then(Item::as_str) == Some(name)
+    });
+    if legacy {
         return Err(RouteProblem::Profile.into());
     }
-    let setting = |key: &str| {
-        [layer, legacy, base]
-            .into_iter()
-            .flatten()
-            .find_map(|item| item.get(key))
-    };
+    let layers = [Some(layer.as_item()), base];
+    let setting = |key: &str| layers.iter().flatten().find_map(|item| item.get(key));
     let provider = text(setting("model_provider"))?.unwrap_or(OWN);
-    let table = [layer, base]
-        .into_iter()
-        .flatten()
-        .find_map(|item| item.get("model_providers")?.get(provider));
+    // Codex merges a provider's table key by key, so each field is read through both layers.
+    let table = |item: &&Item| item.get("model_providers")?.get(provider).cloned();
+    let tables: Vec<Item> = layers.iter().flatten().filter_map(table).collect();
+    let field = |key: &str| tables.iter().find_map(|table| table.get(key));
     let address = text(setting("openai_base_url"))?;
     let mut route = Route {
         profile: name.into(),
         provider: provider.into(),
-        readable: provider == OWN && table.is_none() && address.is_none(),
+        readable: provider == OWN && tables.is_empty() && address.is_none(),
         key: None,
     };
     if route.readable {
@@ -121,12 +148,10 @@ pub(super) fn resolve(
     if !label(provider) {
         return Err(RouteProblem::Profile.into());
     }
-    let address = text(table.and_then(|t| t.get("base_url")))?
-        .or(address)
-        .unwrap_or_default();
+    let address = text(field("base_url"))?.or(address).unwrap_or_default();
     let mut billed = format!("profile\0{provider}\0{address}\0").into_bytes();
     let mut secret = None;
-    if let Some(variable) = text(table.and_then(|t| t.get("env_key")))? {
+    if let Some(variable) = text(field("env_key"))? {
         if !shell::variable(variable) {
             return Err(RouteProblem::Profile.into());
         }

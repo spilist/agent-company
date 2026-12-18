@@ -69,7 +69,8 @@
   function status(a: Agent): [string, string] {
     if (serviceMissing(a)) return ['CLI error', 'The service could not find ' + a.name + '. Check the Overlord service PATH.'];
     if (a.profile === 'missing') return ['Missing', 'The worker could not find ' + a.name + ' on its PATH or in the login shell.'];
-    if (a.profile === 'unresolved') return ['Profile?', 'The profile set for ' + a.name + ' on this machine was not found or cannot be read. Nothing starts on the default sign-in instead.'];
+    if (a.profile === 'unresolved') return ['Profile?', 'The profile set for ' + a.name + ' on this machine has no readable NAME.config.toml, or a legacy [profiles] entry of that name blocks it. Nothing starts on the default sign-in instead.'];
+    if (a.profile === 'unchosen') return ['Profile?', 'This machine has ' + a.name + ' profiles and ac is told none. Set its AC_WORKER_PROFILE there to the profile to run, or to - for the default sign-in. Nothing starts until then.'];
     if (a.profile === 'keyless') return ['Key?', 'The provider key variable of the ' + a.name + ' profile is not set for the worker or its login shell.'];
     if (a.profile === 'go_login') return ['Go login', 'Signed in to Go. Usage unavailable.'];
     if (a.profile === 'unverified') return ['Login?', 'Could not verify the CLI login.'];

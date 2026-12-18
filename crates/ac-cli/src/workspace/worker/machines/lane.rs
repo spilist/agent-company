@@ -64,6 +64,7 @@ pub(super) fn availability(
         Profile::GoLogin => return "Go login",
         Profile::Unresolved => return "Profile not found",
         Profile::Keyless => return "Provider key not set",
+        Profile::Unchosen => return "Profile not chosen",
     }
     if !rules::route_ready(routed(agent), r.free) {
         return "No free-first model pair";

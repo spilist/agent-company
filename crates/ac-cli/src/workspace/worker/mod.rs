@@ -177,7 +177,7 @@ fn start(
     // A named start runs the installation's profile too, bound and rechecked like an automatic
     // one, so it cannot fall back to the CLI's default sign-in. It reads no quota.
     let named = match &selected {
-        None if ac_agents::account::profile_setting(requested)?.is_some() => {
+        None if ac_agents::account::profile_choice(requested)?.is_some() => {
             Some(ac_agents::account::Binding::discover(requested)?)
         }
         _ => None,

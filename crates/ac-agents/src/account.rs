@@ -68,6 +68,34 @@ pub fn profile_setting(agent: &str) -> Result<Option<String>> {
     }
 }
 
+/// Where a CLI that declares profiles keeps them: its provider directory.
+fn profiles(spec: &super::worker::Worker, home: &Path, config: Option<&Path>) -> PathBuf {
+    match config {
+        Some(dir) => dir.to_owned(),
+        None => home.join(Path::new(spec.profile).parent().unwrap_or(Path::new(""))),
+    }
+}
+
+/// The profile a new start of AGENT runs. A machine that has profiles and names none is refused
+/// instead of guessed, because the person may run that CLI only through a profile.
+fn chosen(agent: &str, home: &Path, config: Option<&Path>) -> Result<Option<String>> {
+    let spec = worker(agent).ok_or("Unknown worker CLI")?;
+    match profile_setting(agent)? {
+        Some(own) if own == route::OWN_SIGN_IN => Ok(None),
+        Some(name) => Ok(Some(name)),
+        None if spec.profile_arg.is_some() && route::any(&profiles(spec, home, config)) => {
+            Err(RouteProblem::Unchosen.into())
+        }
+        None => Ok(None),
+    }
+}
+
+/// `chosen` for the caller's environment: whether a start from here binds a profile.
+pub fn profile_choice(agent: &str) -> Result<Option<String>> {
+    let (home, config) = profile_paths(agent)?;
+    chosen(agent, &home, config.as_deref())
+}
+
 /// A variable of the worker's environment, else of the person's login shell.
 fn environment(home: &Path, name: &str) -> Option<String> {
     std::env::var(name)
@@ -124,10 +152,7 @@ fn read_identity(
             return Err(format!("{agent} takes no profile; unset its AC_WORKER_PROFILE").into());
         }
         Some(name) => {
-            let dir = match config {
-                Some(dir) => dir.to_owned(),
-                None => home.join(Path::new(spec.profile).parent().unwrap_or(Path::new(""))),
-            };
+            let dir = profiles(spec, home, config);
             Some(route::resolve(&dir, name, &|key| environment(home, key))?)
         }
     };
@@ -233,7 +258,7 @@ fn profile_paths(agent: &str) -> Result<(PathBuf, Option<PathBuf>)> {
 /// A survey can identify the daemon's account even if the starter cannot launch it.
 pub fn profile_account(agent: &str) -> Result<String> {
     let (home, config) = profile_paths(agent)?;
-    let profile = profile_setting(agent)?;
+    let profile = chosen(agent, &home, config.as_deref())?;
     Ok(read_identity(agent, &home, config.as_deref(), profile.as_deref())?.account)
 }
 
@@ -241,9 +266,9 @@ impl Binding {
     /// Capture the environment of the starter, not the potentially different tmux server.
     pub fn discover(agent: &str) -> Result<Self> {
         let (home, config) = profile_paths(agent)?;
-        let profile = profile_setting(agent)?;
         let path = std::env::var("PATH").map_err(|_| "Missing or non-UTF8 worker PATH")?;
-        let identity = read_identity(agent, &home, config.as_deref(), profile.as_deref());
+        let identity = chosen(agent, &home, config.as_deref())
+            .and_then(|profile| read_identity(agent, &home, config.as_deref(), profile.as_deref()));
         // A signed-in CLI the service PATH lost, for example after a Node version switch, is
         // looked up where the person runs it, and then starts with that shell's whole PATH.
         let signed_in = identity

@@ -94,6 +94,8 @@ enum Profile {
     Unresolved,
     /// The profile's provider key variable is set nowhere the worker reads.
     Keyless,
+    /// The CLI has profiles on that host and its installation names none.
+    Unchosen,
 }
 
 pub(super) fn now() -> u64 {
@@ -120,6 +122,7 @@ pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
             Err(e) => match e.downcast_ref::<RouteProblem>() {
                 Some(RouteProblem::Profile) => Profile::Unresolved,
                 Some(RouteProblem::Key) => Profile::Keyless,
+                Some(RouteProblem::Unchosen) => Profile::Unchosen,
                 None => Profile::Unverified,
             },
             _ => Profile::Unverified,
