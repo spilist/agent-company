@@ -396,6 +396,8 @@ pub struct History {
 
 #[derive(Serialize)]
 pub struct View {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub task: Option<String>,
     #[serde(flatten)]
     pub history: Option<History>,
     pub schema: &'static str,
