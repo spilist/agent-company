@@ -136,3 +136,96 @@ fn a_release_with_contended_state_lock_keeps_the_key_for_the_sweep() {
         .unwrap();
     assert!(f.condition().is_none(), "{:?}", f.condition());
 }
+
+#[test]
+fn a_legacy_go_first_start_uses_the_go_model_argument() {
+    let mut w = Workspace::empty();
+    let root = w.directory.path().to_path_buf();
+    seat_loop::project(&root);
+    let stand = Overlord::start(&w, vec![]);
+    discovery::install(&root, &stand, "opencode");
+    let dir = root.join(".local/share/opencode");
+    fs::remove_file(dir.join("opencode.db")).unwrap();
+    fs::write(
+        dir.join("auth.json"),
+        json!({"opencode-go":{"key":"account-private"}}).to_string(),
+    )
+    .unwrap();
+    record_free_limit_today(&root);
+    stand.quotas(quota(ACCOUNT, "go", now_ms(), 70.0, None));
+    wait_script(&root);
+    w.start();
+    seat_loop::ready_task(&w);
+    let tree = root.join("slots/1/tree");
+    let files = tree.join(".worker/.ac");
+    stand.set(vec![pane(
+        "%5",
+        "shell",
+        "",
+        "running",
+        json!({"session_id":null,"pid":77,"started":5,"cwd":tree}),
+    )]);
+    let (stand2, files2, tree2) = (stand.clone(), files.clone(), tree.clone());
+    stand.on_create(move || {
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(200));
+            let _ = fs::write(files2.join("agent"), "123");
+            stand2.set(vec![pane(
+                "%5",
+                "opencode",
+                "native-free",
+                "working",
+                json!({"pid":123,"started":6,"cwd":tree2,"task":{"finished_at":null},"delivery":"prompt"}),
+            )]);
+        });
+    });
+    let name = "w5";
+    let store = w.store.to_str().unwrap().to_owned();
+    let key = w.credential(STARTER).to_str().unwrap().to_owned();
+    let started = worker(
+        &w,
+        "",
+        &["start", &store, &w.endpoint, &key, name, TASK, "%1"],
+    )
+    .env("HOME", &root)
+    .env("AC_WORKER_MODEL_OPENCODE", "opencode-go/custom")
+    .env("AC_WORKER_FREE_MODEL_OPENCODE", "opencode/custom-free")
+    .output()
+    .unwrap();
+    assert!(
+        started.status.success(),
+        "{}",
+        String::from_utf8_lossy(&started.stderr)
+    );
+    let record: Value =
+        serde_json::from_slice(&fs::read(files.join("worker.json")).unwrap()).unwrap();
+    assert_eq!(record["agent"], "opencode");
+    assert_eq!(record["free_exhausted"], true);
+    assert_eq!(record["go_fallback"], true);
+    assert_eq!(record["account_binding"]["opencode_db"], false);
+    fs::remove_file(files.join("agent")).unwrap();
+    let mut entering = worker(&w, "%5", &["enter", name]);
+    entering.env("HOME", &root);
+    let mut entering = entering.spawn().unwrap();
+    let _child = until("the entered legacy child", || {
+        let pid = fs::read_to_string(files.join("agent")).ok()?.parse::<u64>().ok()?;
+        (pid != 123).then_some(pid)
+    });
+    until("the entered legacy configuration and argv", || {
+        (tree.join(".worker/config").exists() && tree.join(".worker/seen").exists()).then_some(())
+    });
+    let seen = fs::read_to_string(tree.join(".worker/seen")).unwrap();
+    assert!(
+        seen.lines().any(|line| line == "opencode-go/custom"),
+        "{seen}"
+    );
+    assert!(!seen.contains("opencode/custom-free"), "{seen}");
+    let config: Value =
+        serde_json::from_slice(&fs::read(tree.join(".worker/config")).unwrap()).unwrap();
+    assert_eq!(
+        config,
+        json!({"model":"opencode-go/custom","small_model":"opencode-go/custom","enabled_providers":["opencode-go"]})
+    );
+    fs::write(root.join("stop-opencode"), "").unwrap();
+    let _ = entering.wait();
+}

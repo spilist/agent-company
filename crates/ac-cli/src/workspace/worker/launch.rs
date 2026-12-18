@@ -263,9 +263,17 @@ pub(super) fn begin(
             record["go_model"].as_str().unwrap_or_default(),
         )
         .map_err(|e| format!("This automatic OpenCode start has no valid model pair: {e}"))?;
-        // The v2 interactive command has no --model; the configuration names it.
-        let argument =
-            (record["account_binding"]["opencode_db"] != true).then_some(pair.free.as_str());
+        // The v2 interactive command has no --model; the configuration names it. A legacy
+        // login still names the model explicitly, so a known-exhausted start passes Go.
+        let go_first = rotation_generated::go_first(
+            record["free_exhausted"] == true,
+            record["go_fallback"] == true,
+        );
+        let argument = (record["account_binding"]["opencode_db"] != true).then_some(if go_first {
+            pair.go.as_str()
+        } else {
+            pair.free.as_str()
+        });
         return Ok((worker.start(tree, &prompt, argument), Some(pair)));
     }
     Ok((worker.start(tree, &prompt, model), None))
@@ -324,5 +332,10 @@ fn only_the_same_model_pair_opens_and_keeps_the_complete_free_name() {
     record["go_fallback"] = json!(true);
     let (start, parsed) = begin(&record, Path::new("/tree"), Path::new("/files")).unwrap();
     assert_eq!(&start.argv[1..3], ["--model", free]);
+    assert_eq!(parsed.unwrap(), pair);
+    record["free_exhausted"] = json!(true);
+    let (start, parsed) = begin(&record, Path::new("/tree"), Path::new("/files")).unwrap();
+    assert_eq!(&start.argv[1..3], ["--model", go]);
+    assert!(!start.argv.iter().any(|argument| argument == free));
     assert_eq!(parsed.unwrap(), pair);
 }
