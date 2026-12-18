@@ -35,6 +35,17 @@ pub struct AclEffect {
     pub service: String,
     pub port: u16,
     pub base_etag: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview: Option<AclPreview>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AclPreview {
+    pub summary: String,
+    pub diff: String,
+    pub plan_digest: String,
+    pub digest: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -94,6 +105,7 @@ pub(in crate::workspace) fn record_plan(
         question,
     )?;
     policy::validate_question_effect(effect, &stored.respondent, &stored.options)?;
+    policy::validate_presentation(effect, &stored.body, &stored.grounds)?;
     let plan = PlanRecord {
         effect: effect.clone(),
         status: PlanStatus::Pending,

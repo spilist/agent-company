@@ -83,6 +83,63 @@ fn answer(w: &Workspace, id: &str, body: &str) -> Value {
 }
 
 #[test]
+fn altered_visible_preview_never_writes_the_policy() {
+    let initial = json!({"acls": [], "hosts": {"existing": "100.64.0.8"}});
+    let api = FakeApi::start(initial.clone());
+    let w = started(&api);
+    seed_vault(&w);
+    let cred = w.credential("commander");
+    let out = cli(
+        &w,
+        &api,
+        &[
+            "tailscale",
+            "acl",
+            "propose",
+            &w.endpoint,
+            cred.to_str().unwrap(),
+            "ws-request-task",
+            "tag:grokbot",
+            "svc:ac",
+            "10000",
+        ],
+    );
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let proposed: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let qid = proposed["question"].as_str().unwrap();
+    let shown = question(&w, qid)["grounds"]
+        .as_str()
+        .unwrap()
+        .replace("svc:ac", "svc:other");
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.execute(
+        "UPDATE workspace_questions SET document=json_set(document,'$.grounds',?1) WHERE id=?2",
+        rusqlite::params![shown, qid],
+    )
+    .unwrap();
+
+    answer(&w, qid, "적용");
+    assert!(wait_until(|| {
+        w.show()["comments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|comment| {
+                comment["actor"] == "controller"
+                    && comment["body"]
+                        .as_str()
+                        .is_some_and(|body| body.contains("정책을 바꾸지 않았습니다"))
+            })
+    }));
+    assert_eq!(api.post_successes(), 0);
+    assert_eq!(api.policy(), initial);
+}
+
+#[test]
 fn tailscale_board_decision_applies_with_conflict_recovery_and_secret_boundary() {
     let initial = json!({
         "acls": [{"action":"accept","src":["tag:grokbot"],"dst":["100.64.0.1:10000"]}],

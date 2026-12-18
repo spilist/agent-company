@@ -91,6 +91,7 @@ pub(super) fn apply_action(root: &Path, candidate: &Candidate, action: Action) -
             comment,
             question,
         } => {
+            let question = *question;
             plan.status = status;
             tx.execute(
                 "UPDATE workspace_tailscale_plans SET document=?1 WHERE question=?2",

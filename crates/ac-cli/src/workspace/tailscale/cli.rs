@@ -169,6 +169,7 @@ fn propose_acl(
         service: service.to_owned(),
         port,
         base_etag: acl.etag,
+        preview: None,
     };
     let planned = policy::plan(&acl.policy, &effect)?;
     if !planned.changed {
@@ -178,8 +179,11 @@ fn propose_acl(
         );
         return Ok(());
     }
-    let body = format!("Tailscale 접근 규칙을 적용할까요? `{source}` → `{service}` `tcp:{port}`");
-    let grounds = format!("바뀌는 줄:\n\n```diff\n{}```", planned.diff);
+    let effect = policy::bind_preview(&acl.policy, effect, &planned)?;
+    let preview = effect.preview.as_ref().expect("bound preview");
+    let body = preview.summary.clone();
+    let grounds = policy::grounds(&preview.diff);
+    let shown_diff = preview.diff.clone();
     let receipt = ask(
         endpoint,
         credential,
@@ -194,7 +198,7 @@ fn propose_acl(
         serde_json::to_string_pretty(&json!({
             "state": "proposed",
             "question": receipt["result"]["id"],
-            "diff": planned.diff,
+            "diff": shown_diff,
         }))?
     );
     Ok(())

@@ -10,6 +10,7 @@ fn effect() -> AclEffect {
         service: "svc:ac".into(),
         port: 10000,
         base_etag: "\"v1\"".into(),
+        preview: None,
     }
 }
 
@@ -54,6 +55,7 @@ fn question_effects_require_the_commander_and_exact_approval_option() {
     let acl = Effect::Acl(effect());
     let approve = vec![APPROVE.to_owned(), LATER.to_owned()];
     assert!(policy::validate_question_effect(&acl, "commander", &approve).is_ok());
+    assert!(policy::validate_presentation(&acl, "Apply?", "").is_err());
     assert!(policy::validate_question_effect(&acl, "worker-a", &approve).is_err());
     assert!(policy::validate_question_effect(&acl, "commander", &[LATER.to_owned()]).is_err());
     let setup = Effect::Setup(super::SetupEffect {
@@ -146,4 +148,38 @@ fn url_is_derived_from_service_tailnet_and_port_not_a_host_name() {
     assert!(policy::url("device", 10000, "example.com").is_err());
     assert!(policy::url("svc:ac", 0, "example.com").is_err());
     assert!(policy::url("svc:ac", 10000, "host/host").is_err());
+}
+
+#[test]
+fn approval_preview_is_bound_to_the_policy_plan_and_displayed_lines() {
+    let base = json!({"acls": [], "hosts": {"existing": "100.64.0.8"}});
+    let planned = policy::plan(&base, &effect()).unwrap();
+    let bound = policy::bind_preview(&base, effect(), &planned).unwrap();
+    let preview = bound.preview.as_ref().unwrap();
+    let shown = policy::grounds(&preview.diff);
+    assert!(policy::validate_for_apply(&bound, &base, &planned, &preview.summary, &shown,).is_ok());
+    assert!(
+        policy::validate_for_apply(
+            &bound,
+            &base,
+            &planned,
+            &preview.summary,
+            &format!("{shown}+different visible rule\n"),
+        )
+        .is_err()
+    );
+
+    let mut changed_base = base;
+    changed_base["hosts"]["concurrent"] = json!("100.64.0.9");
+    let changed_plan = policy::plan(&changed_base, &bound).unwrap();
+    assert!(
+        policy::validate_for_apply(
+            &bound,
+            &changed_base,
+            &changed_plan,
+            &preview.summary,
+            &shown,
+        )
+        .is_err()
+    );
 }

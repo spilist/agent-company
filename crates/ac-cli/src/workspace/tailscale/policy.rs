@@ -1,4 +1,4 @@
-use super::{AclEffect, Effect, Result};
+use super::{AclEffect, AclPreview, Effect, Result};
 use serde_json::{Value, json};
 
 pub const APPROVE: &str = "적용";
@@ -54,7 +54,16 @@ pub fn validate_effect(effect: &Effect) -> Result<()> {
             validate_source(&effect.source)?;
             validate_service(&effect.service)?;
             validate_port(effect.port)?;
-            validate_etag(&effect.base_etag)
+            validate_etag(&effect.base_etag)?;
+            if let Some(preview) = &effect.preview
+                && (preview.summary.is_empty()
+                    || preview.diff.is_empty()
+                    || !is_digest(&preview.plan_digest)
+                    || !is_digest(&preview.digest))
+            {
+                return Err("A Tailscale ACL approval needs a complete canonical preview".into());
+            }
+            Ok(())
         }
         Effect::Setup(effect) => {
             validate_source(&effect.source)?;
@@ -62,6 +71,13 @@ pub fn validate_effect(effect: &Effect) -> Result<()> {
             validate_port(effect.port)
         }
     }
+}
+
+fn is_digest(value: &str) -> bool {
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
 pub fn tailnet(suffix: &str) -> Result<&str> {
@@ -149,6 +165,126 @@ pub fn plan(policy: &Value, effect: &AclEffect) -> Result<Planned> {
         changed: true,
         diff,
     })
+}
+
+fn summary(effect: &AclEffect) -> String {
+    format!(
+        "Tailscale 접근 규칙을 적용할까요? `{}` → `{}` `tcp:{}`",
+        effect.source, effect.service, effect.port
+    )
+}
+
+pub fn grounds(diff: &str) -> String {
+    format!("바뀌는 줄:\n\n```diff\n{diff}```")
+}
+
+fn plan_digest(base: &Value, effect: &AclEffect, planned: &Planned) -> Result<String> {
+    let material = json!({
+        "version": 1,
+        "kind": "acl",
+        "source": effect.source,
+        "service": effect.service,
+        "port": effect.port,
+        "base_etag": effect.base_etag,
+        "base": base,
+        "desired": planned.policy,
+        "diff": planned.diff,
+    });
+    Ok(crate::storage::digest(&serde_json::to_vec(&material)?))
+}
+
+fn approval_digest(
+    effect: &AclEffect,
+    plan_digest: &str,
+    summary: &str,
+    diff: &str,
+) -> Result<String> {
+    let material = json!({
+        "version": 1,
+        "kind": "acl",
+        "source": effect.source,
+        "service": effect.service,
+        "port": effect.port,
+        "base_etag": effect.base_etag,
+        "plan_digest": plan_digest,
+        "summary": summary,
+        "diff": diff,
+    });
+    Ok(crate::storage::digest(&serde_json::to_vec(&material)?))
+}
+
+pub fn bind_preview(base: &Value, mut effect: AclEffect, planned: &Planned) -> Result<AclEffect> {
+    if !planned.changed {
+        return Err("An unchanged Tailscale policy needs no approval".into());
+    }
+    let summary = summary(&effect);
+    let plan_digest = plan_digest(base, &effect, planned)?;
+    let digest = approval_digest(&effect, &plan_digest, &summary, &planned.diff)?;
+    effect.preview = Some(AclPreview {
+        summary,
+        diff: planned.diff.clone(),
+        plan_digest,
+        digest,
+    });
+    Ok(effect)
+}
+
+pub fn validate_presentation(effect: &Effect, body: &str, shown_grounds: &str) -> Result<()> {
+    validate_effect(effect)?;
+    let Effect::Acl(effect) = effect else {
+        return Ok(());
+    };
+    let preview = effect
+        .preview
+        .as_ref()
+        .ok_or("A Tailscale ACL approval without its canonical preview is refused")?;
+    if body != preview.summary
+        || preview.summary != summary(effect)
+        || shown_grounds != grounds(&preview.diff)
+    {
+        return Err("The Tailscale decision text does not match its canonical plan preview".into());
+    }
+    if preview.digest
+        != approval_digest(
+            effect,
+            &preview.plan_digest,
+            &preview.summary,
+            &preview.diff,
+        )?
+    {
+        return Err("The Tailscale decision preview digest does not match its plan".into());
+    }
+    Ok(())
+}
+
+pub fn validate_for_apply(
+    effect: &AclEffect,
+    base: &Value,
+    planned: &Planned,
+    body: &str,
+    shown_grounds: &str,
+) -> Result<()> {
+    validate_presentation(&Effect::Acl(effect.clone()), body, shown_grounds)?;
+    if !planned.changed {
+        return Ok(());
+    }
+    let preview = effect.preview.as_ref().expect("validated above");
+    if preview.summary != summary(effect)
+        || preview.diff != planned.diff
+        || shown_grounds != grounds(&planned.diff)
+    {
+        return Err("The Tailscale policy plan differs from the approved preview".into());
+    }
+    let current_plan = plan_digest(base, effect, planned)?;
+    if preview.plan_digest != current_plan
+        || preview.digest
+            != approval_digest(effect, &current_plan, &summary(effect), &planned.diff)?
+    {
+        return Err(
+            "The current Tailscale policy plan differs from the approved plan revision".into(),
+        );
+    }
+    Ok(())
 }
 
 pub fn pretty(value: &Value) -> Result<String> {

@@ -16,6 +16,8 @@ pub(super) struct Candidate {
     pub(super) thread: String,
     state: Asking,
     respondent: String,
+    body: String,
+    grounds: String,
     recognition: Option<String>,
     answer: Option<(String, String)>,
 }
@@ -39,7 +41,7 @@ pub(super) enum Action {
     Followup {
         status: PlanStatus,
         comment: String,
-        question: NewQuestion,
+        question: Box<NewQuestion>,
     },
 }
 
@@ -81,6 +83,8 @@ fn candidates(root: &Path) -> Result<Vec<Candidate>> {
             thread: view.question.thread,
             state: view.state,
             respondent: view.question.respondent,
+            body: view.question.body,
+            grounds: view.question.grounds,
             recognition: view
                 .question
                 .recognition
@@ -107,41 +111,27 @@ fn retry_or_fail(attempts: u32, message: String) -> Action {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn followup(
-    question: &str,
-    old_status: PlanStatus,
-    comment: String,
-    source: &str,
-    service: &str,
-    port: u16,
-    base_etag: String,
-    diff: String,
-    reason: Option<&str>,
-) -> Action {
+fn followup(question: &str, old_status: PlanStatus, comment: String, effect: AclEffect) -> Action {
+    let preview = effect.preview.as_ref().expect("bound ACL preview");
     let new_key = key(
         "ts-acl",
-        &[question, &base_etag, source, service, &port.to_string()],
+        &[
+            question,
+            &effect.base_etag,
+            &effect.source,
+            &effect.service,
+            &effect.port.to_string(),
+        ],
     );
-    let question_text = match reason {
-        Some(reason) => format!(
-            "{reason} Tailscale 접근 규칙을 적용할까요? `{source}` → `{service}` `tcp:{port}`"
-        ),
-        None => format!("Tailscale 접근 규칙을 적용할까요? `{source}` → `{service}` `tcp:{port}`"),
-    };
     Action::Followup {
         status: old_status,
         comment: comment.replace("{question}", &new_key),
-        question: NewQuestion {
+        question: Box::new(NewQuestion {
             key: new_key,
-            body: question_text,
-            grounds: format!("바뀌는 줄:\n\n```diff\n{diff}```"),
-            effect: Effect::Acl(AclEffect {
-                source: source.to_owned(),
-                service: service.to_owned(),
-                port,
-                base_etag,
-            }),
-        },
+            body: preview.summary.clone(),
+            grounds: policy::grounds(&preview.diff),
+            effect: Effect::Acl(effect),
+        }),
     }
 }
 
@@ -151,30 +141,61 @@ fn conflict_action(
     source: &str,
     service: &str,
     port: u16,
-    diff: String,
-) -> Action {
+) -> Result<Action> {
+    fresh_action(
+        candidate,
+        acl,
+        source,
+        service,
+        port,
+        "다른 변경이 먼저 적용되어 정책을 덮어쓰지 않았습니다. 새 변경을 계산해 새 결정 `{question}`를 열었습니다.",
+    )
+}
+
+fn fresh_action(
+    candidate: &Candidate,
+    acl: &api::Acl,
+    source: &str,
+    service: &str,
+    port: u16,
+    comment: &str,
+) -> Result<Action> {
     let old = candidate.question.as_str();
+    let effect = AclEffect {
+        source: source.to_owned(),
+        service: service.to_owned(),
+        port,
+        base_etag: acl.etag.clone(),
+        preview: None,
+    };
+    let planned = policy::plan(&acl.policy, &effect)?;
+    let effect = policy::bind_preview(&acl.policy, effect, &planned)?;
     let new_key = key(
         "ts-acl",
         &[old, &acl.etag, source, service, &port.to_string()],
     );
-    let comment = format!(
-        "다른 변경이 먼저 적용되어 정책을 덮어쓰지 않았습니다. 새 변경을 계산해 새 결정 `{new_key}`를 열었습니다."
-    );
-    followup(
+    Ok(followup(
         old,
         PlanStatus::Conflict,
-        comment,
-        source,
-        service,
-        port,
-        acl.etag.clone(),
-        diff,
-        Some("Tailscale 정책이 그 사이 바뀌었습니다."),
-    )
+        comment.replace("{question}", &new_key),
+        effect,
+    ))
 }
 
 fn acl_decision(candidate: &Candidate, effect: &AclEffect) -> Result<Action> {
+    if let Err(error) = policy::validate_presentation(
+        &Effect::Acl(effect.clone()),
+        &candidate.body,
+        &candidate.grounds,
+    ) {
+        return Ok(Action::Set {
+            status: PlanStatus::Failed,
+            attempts: candidate.plan.attempts,
+            comment: Some(format!(
+                "승인된 미리보기를 확인하지 못해 정책을 바꾸지 않았습니다: {error}"
+            )),
+        });
+    }
     let home_value = env::var_os("HOME").ok_or("Missing HOME")?;
     let home = Path::new(&home_value);
     let Some(credentials) = api::read_credentials(home)? else {
@@ -242,14 +263,31 @@ fn acl_decision(candidate: &Candidate, effect: &AclEffect) -> Result<Action> {
         });
     }
     if acl.etag != effect.base_etag {
-        return Ok(conflict_action(
+        return conflict_action(
             candidate,
             &acl,
             &effect.source,
             &effect.service,
             effect.port,
-            planned.diff,
-        ));
+        );
+    }
+    if let Err(error) = policy::validate_for_apply(
+        effect,
+        &acl.policy,
+        &planned,
+        &candidate.body,
+        &candidate.grounds,
+    ) {
+        return fresh_action(
+            candidate,
+            &acl,
+            &effect.source,
+            &effect.service,
+            effect.port,
+            &format!(
+                "승인된 미리보기와 다시 계산한 계획이 달라 정책을 바꾸지 않았습니다 ({error}). 새 변경을 계산해 새 결정 `{{question}}`를 열었습니다."
+            ),
+        );
     }
     if candidate.plan.attempts >= MAX_ATTEMPTS {
         return Ok(Action::Set {
@@ -299,14 +337,13 @@ fn acl_decision(candidate: &Candidate, effect: &AclEffect) -> Result<Action> {
                         "Tailscale 정책 갱신이 충돌했지만 ETag가 같습니다".into(),
                     ))
                 } else {
-                    Ok(conflict_action(
+                    conflict_action(
                         candidate,
                         &now,
                         &effect.source,
                         &effect.service,
                         effect.port,
-                        planned_now.diff,
-                    ))
+                    )
                 }
             }
             Err(api::Failure::Refused(message)) => Ok(Action::Set {
@@ -379,6 +416,7 @@ fn setup_decision(candidate: &Candidate, effect: &SetupEffect) -> Result<Action>
         service: effect.service.clone(),
         port: effect.port,
         base_etag: acl.etag.clone(),
+        preview: None,
     };
     let planned = match policy::plan(&acl.policy, &acl_effect) {
         Ok(planned) => planned,
@@ -402,6 +440,8 @@ fn setup_decision(candidate: &Candidate, effect: &SetupEffect) -> Result<Action>
             )),
         });
     }
+    let acl_effect = policy::bind_preview(&acl.policy, acl_effect, &planned)?;
+    let preview = acl_effect.preview.as_ref().expect("bound ACL preview");
     let new_key = key(
         "ts-acl",
         &[
@@ -416,15 +456,12 @@ fn setup_decision(candidate: &Candidate, effect: &SetupEffect) -> Result<Action>
     Ok(Action::Followup {
         status: PlanStatus::Applied,
         comment,
-        question: NewQuestion {
+        question: Box::new(NewQuestion {
             key: new_key,
-            body: format!(
-                "Tailscale 접근 규칙을 적용할까요? `{}` → `{}` `tcp:{}`",
-                effect.source, effect.service, effect.port
-            ),
-            grounds: format!("바뀌는 줄:\n\n```diff\n{}```", planned.diff),
+            body: preview.summary.clone(),
+            grounds: policy::grounds(&preview.diff),
             effect: Effect::Acl(acl_effect),
-        },
+        }),
     })
 }
 
