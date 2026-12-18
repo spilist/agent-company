@@ -224,17 +224,19 @@ for (const width of [390, 1280]) {
       await page.clock.fastForward(30000);
       await expect(strangers).toContainText('does not ask, so this alone does not show that it stopped');
       expect(readings).toBe(2);
-      // A reading that is never answered is given up after ten seconds; the last one stays, dated, beside the failure.
+      // A reading that is never answered is given up after ten seconds; the sessions last read stay under the failure,
+      // and the notices that only an age can justify go.
       settings = null;
       await page.clock.fastForward(30000);
       await expect.poll(() => readings).toBe(3);
       await page.clock.fastForward(5000);
+      await settled();
       await expect(strangers).not.toContainText('A later reading');
       await page.clock.fastForward(5000);
-      await expect(strangers).toContainText('A later reading');
+      await expect(strangers.locator('p').first()).toContainText('A later reading');
       await expect(strangers).toContainText('failed: The reading failed.');
       await expect(strangers.locator('summary')).toHaveText(names);
-      await expect(strangers).toContainText('does not ask');
+      await expect(strangers).not.toContainText('does not ask');
       expect(readings).toBe(3);
       // A refusal newer than the last request shows the loop alive, so the quiet line goes.
       settings = { peer_request: asked(900), peer_refusal: refused(20) };

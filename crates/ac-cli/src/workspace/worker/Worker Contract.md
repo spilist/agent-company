@@ -441,12 +441,12 @@ Use it before reporting that a machine cannot be reached, and quote its line for
   The commander sees the same list under a machine's heading in Machines.
 - `settings.peer_request` is how that machine's worker loop last asked the controller, with its time and `age_seconds`: `ok`, or the `problem` the controller answered, such as a key that is not the current main's.
   It is absent for a machine that never asked, and is kept only while this machine's own survey lists that machine.
-  A machine whose slots are all busy, or whose network is held, does not ask, so an age of more than two minutes shows a loop that is quiet, not one that stopped; a refusal newer than the request and younger than two minutes shows it alive.
+  A machine whose slots are all busy, or whose network is held, does not ask, so an age of more than two minutes shows only that the loop is quiet: busy, held and stopped cannot be told apart from it; a refusal newer than the request and younger than two minutes shows it alive.
   `settings.peer_refusal` is the last read the controller refused one of that machine's workers, such as a peer too old to clean up a cancelled worker; it keeps its own time because the same tick goes on to ask for work successfully.
   Nothing clears a refusal, so one older than two minutes is past, and Machines stops showing it then.
   An open machine heading reads again 30 seconds after each reading ends, one at a time and never while the page is hidden, because a machine that stopped sends nothing that would cause a reading.
   It names a quiet loop only when no refusal younger than two minutes is newer than its last request, and gives a reading ten seconds.
-  After a failure it keeps the last reading in place, with the failure and its time above that reading's notices, whose ages stay as they were read.
+  After a failure it keeps the sessions last read in place under the failure and its time, and shows neither the request nor the refusal, since only a reading tells their age.
   One reading asks Overlord for the roster and then for every machine in it, whichever machine is open.
   Neither says which build the peer runs; an update named in a problem is the only signal.
 - `settings` is that machine's CLI settings with their check time: `configured` is what the machine's own survey read from its worker configuration, absent once the survey is stale or missing instead of a remembered value, and `skipped` is the central switch for that machine.
