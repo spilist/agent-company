@@ -72,6 +72,7 @@ fn a_keyed_ask_retry_replays_only_the_same_decision_from_the_same_session() {
     };
     let first = replayed("k-first", "Proceed?", "k-first").0;
     let alias = replayed("k-alias", "Proceed?", "k-first").0;
+    refused("worker-b", "k-alias", &["Proceed?"], "k-first");
     fired(&w, &thread, "k-first");
     assert_eq!(replayed("k-first", "Proceed?", "k-first").0, first);
     let retry = replayed("k-alias", "Proceed?", "k-first").0;
@@ -97,7 +98,6 @@ fn a_keyed_ask_retry_replays_only_the_same_decision_from_the_same_session() {
     let (retry, stale) = replayed("k-next", "Next?", "k-first k-next");
     assert_eq!(retry, next);
     assert!(stale.contains("is stale"), "{stale}");
-    refused("worker-b", "k-first", &["Proceed?"], "k-first k-next");
 }
 
 #[test]
