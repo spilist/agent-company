@@ -38,10 +38,18 @@ pub(super) fn observe(pid: i32, cwd: &str, agents: &[(i32, Agent, String, String
     current(&db, cwd, started)
 }
 
-fn standalone_server(pid: i32) -> Option<i32> {
-    if !procs::argv(pid)?.iter().skip(1).any(|arg| arg == "--standalone") {
-        return None;
-    }
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum PromptServer {
+    Prompt(u16, String),
+    NotStandalone,
+    Unknown,
+}
+
+fn standalone_args(args: &[String]) -> bool {
+    args.iter().skip(1).any(|arg| arg == "--standalone")
+}
+
+fn standalone_child(pid: i32) -> Option<i32> {
     let exe = procs::exe_path(pid)?;
     let mut servers = procs::children(pid).into_iter().filter(|child| {
         procs::exe_path(*child).as_ref() == Some(&exe)
@@ -51,6 +59,47 @@ fn standalone_server(pid: i32) -> Option<i32> {
     });
     let child = servers.next()?;
     servers.next().is_none().then_some(child)
+}
+
+fn standalone_server(pid: i32) -> Option<i32> {
+    standalone_args(&procs::argv(pid)?)
+        .then(|| standalone_child(pid))
+        .flatten()
+}
+
+/// The private HTTP endpoint of a standalone TUI's server child, on Linux where the
+/// listener port and `OPENCODE_PASSWORD` are readable from the child process.
+pub(crate) fn prompt_server(pid: i32) -> PromptServer {
+    let Some(args) = procs::argv(pid) else {
+        return PromptServer::Unknown;
+    };
+    if !standalone_args(&args) {
+        return PromptServer::NotStandalone;
+    }
+    let Some(server) = standalone_child(pid) else {
+        return PromptServer::Unknown;
+    };
+    let Some(port) = procs::tcp_listener(server) else {
+        return PromptServer::Unknown;
+    };
+    let Some(password) = procs::env_var(server, "OPENCODE_PASSWORD").filter(|p| !p.is_empty()) else {
+        return PromptServer::Unknown;
+    };
+    PromptServer::Prompt(port, password)
+}
+
+fn latest_request(db: &Connection, id: &str) -> Option<String> {
+    let text: String = db
+        .query_row(
+            "SELECT json_extract(data,'$.text') FROM session_message
+             WHERE session_id=?1 AND type='user' AND json_valid(data)
+               AND json_type(data,'$.text')='text'
+             ORDER BY seq DESC LIMIT 1",
+            [id],
+            |row| row.get(0),
+        )
+        .ok()?;
+    super::parse::request_prefix(&text)
 }
 
 fn millis(value: u64) -> u64 {
@@ -89,6 +138,7 @@ fn current(db: &Connection, cwd: &str, started: u64) -> Option<Observation> {
         return None;
     }
     let mut reading = observation(id.clone(), created, busy, idle);
+    reading.latest_request = latest_request(&snapshot, &id);
     if busy <= idle
         && let Some(end) = idle
     {
@@ -142,5 +192,36 @@ mod tests {
         db.execute_batch("INSERT INTO session_v2 VALUES ('other','slot',NULL,NULL,502,700,NULL);")
             .unwrap();
         assert!(current(&db, "slot", 500).is_none());
+    }
+
+    #[test]
+    fn latest_user_message_is_bounded_and_only_from_session_messages() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE session_v2(id,directory,parent_id,time_archived,time_created,time_busy,time_idle,idle_outcome);
+             INSERT INTO session_v2 VALUES ('a','slot',NULL,NULL,500,600,1200,'succeeded');
+             CREATE TABLE session_message(session_id,type,seq,time_created,data);",
+        )
+        .unwrap();
+        assert_eq!(super::latest_request(&db, "a"), None);
+        db.execute_batch(
+            "INSERT INTO session_message VALUES('a','synthetic',1,1,json_object('text','synthetic ignored'));",
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO session_message VALUES('a','user',2,2,json_object('text',?1))",
+            ["  first\n request  "],
+        )
+        .unwrap();
+        assert_eq!(super::latest_request(&db, "a").as_deref(), Some("first request"));
+        let long = "가".repeat(260);
+        db.execute(
+            "INSERT INTO session_message VALUES('a','user',3,3,json_object('text',?1))",
+            [long],
+        )
+        .unwrap();
+        let read = super::latest_request(&db, "a").unwrap();
+        assert_eq!(read.chars().count(), 241);
+        assert!(read.ends_with('…'));
     }
 }

@@ -60,9 +60,13 @@ pub(super) fn install(root: &Path, stand: &Overlord, cli: &str) {
         "muse" => (".config/muse/auth.json", json!({"fixture":true}), "muse"),
         _ => unreachable!(),
     };
-    let file = root.join(profile);
-    fs::create_dir_all(file.parent().unwrap()).unwrap();
-    fs::write(file, content.to_string()).unwrap();
+    if cli == "opencode" {
+        super::super::delivery::worker_helpers::opencode_login(root);
+    } else {
+        let file = root.join(profile);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, content.to_string()).unwrap();
+    }
     let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as u64;
     let bin = root.join("bin").join(cli);
     fake(&bin);
@@ -256,11 +260,12 @@ fn inventory_uses_the_callers_login_and_path_without_starting_a_worker() {
     let row = list(&bin);
     assert_eq!(row["recognized"], true);
     assert_eq!(row["observer"], true);
+    assert_eq!(row["delivery"], true);
     assert!(row["model_error"].is_string());
     assert_eq!(list(root)["recognized"], false);
     stand.extensions(vec![json!({"id":"opencode","kind":"agent","builtin":false,"enabled":true,"missing_requires":[]})]);
     assert_eq!(list(&bin)["observer"], false);
-    fs::remove_file(root.join(".local/share/opencode/auth.json")).unwrap();
+    fs::remove_file(root.join(".local/share/opencode/opencode.db")).unwrap();
     assert_eq!(list(&bin)["recognized"], false);
     assert!(!w.store.join("worker-rotation.sqlite").exists());
     assert!(stand.posts(201).is_empty());
@@ -448,7 +453,8 @@ fn stored_go_login_cannot_borrow_legacy_usage() {
     let data = root.join(".local/share/opencode");
     let db = rusqlite::Connection::open(data.join("opencode.db")).unwrap();
     db.execute_batch(
-        "CREATE TABLE credential(integration_id TEXT, active INTEGER, value TEXT);
+        "DROP TABLE IF EXISTS credential;
+        CREATE TABLE credential(integration_id TEXT, active INTEGER, value TEXT);
         INSERT INTO credential VALUES ('other-private',1,'{}'),('opencode-go',0,'{}');",
     )
     .unwrap();
@@ -475,7 +481,7 @@ fn stored_go_login_cannot_borrow_legacy_usage() {
     let login = probe("survey", &bin);
     assert_eq!(login["profile"], "recognized");
     assert_eq!(login["quota"], Value::Null);
-    fs::remove_file(data.join("auth.json")).unwrap();
+    let _ = fs::remove_file(data.join("auth.json"));
     assert_eq!(probe("survey", &bin), login);
     let listed = probe("list", &bin);
     assert_eq!(listed["recognized"], true);

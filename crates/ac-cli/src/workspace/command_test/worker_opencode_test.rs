@@ -28,6 +28,27 @@ fn refuse_stale_exit(w: &Workspace, reported: Value) {
 }
 
 #[test]
+fn an_advertised_prompt_channel_marks_only_that_delivery_and_records_seen() {
+    let (w, stand, _) = super::super::begun(
+        "opencode",
+        vec![super::pane("%1", "opencode", super::super::OWN, "idle", json!({"delivery":"prompt"}))],
+    );
+    let first = stand.post(200, 0);
+    assert_eq!(first["delivery"], true);
+    assert_eq!(first["expect_idle"], true);
+    assert_eq!(first["expect_session_id"], super::super::OWN);
+    let id = first["id"].as_str().unwrap();
+    stand.set(vec![super::pane(
+        "%1",
+        "opencode",
+        super::super::OWN,
+        "idle",
+        json!({"delivery":"prompt","latest_request":format!("Agent Company delivery {id} first")}),
+    )]);
+    super::super::until("the prompt delivery seen", || super::super::seen(&w, 0).then_some(()));
+}
+
+#[test]
 fn an_opencode_worker_is_started_followed_and_closed() {
     let (mut w, stand, root) = fixture();
     product(&w, &root, "opencode");

@@ -1,5 +1,6 @@
 //! Keyboard and tmux prefix-command input handling (`/api/keys`).
 
+use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
@@ -13,6 +14,7 @@ use crate::fs_util::lock;
 use crate::tmux;
 
 mod bindings;
+mod prompt;
 mod shortcut;
 const PREFIX_TTL: Duration = Duration::from_secs(3);
 
@@ -41,6 +43,15 @@ struct KeysReq {
     /// Send only while the agent in the pane waits for a new message with a clear input.
     #[serde(default)]
     expect_idle: bool,
+    /// ac message delivery, not an exit key. Only an idle OpenCode session with the
+    /// advertised prompt channel is sent through its HTTP API instead of the composer.
+    #[serde(default)]
+    delivery: bool,
+}
+
+struct PromptTarget {
+    tui_pid: i32,
+    session: String,
 }
 
 /// Whether `pane` runs an agent whose session is `expected`: after a CLI exits, its
@@ -93,6 +104,35 @@ pub(super) fn reported_input(sessions: &[Session], pane: &str, screen: &tmux::Sc
         Some(agent) => crate::file_state::input_clear(agent, screen),
         None => session.input_clear,
     }
+}
+
+fn remember(recent: &mut VecDeque<String>, id: &str) {
+    if recent.len() == 256 {
+        recent.pop_front();
+    }
+    recent.push_back(id.to_string());
+}
+
+/// An ac message delivery for an exact idle OpenCode session: no composer input is
+/// touched, so the screen-based input-clear check is not applicable. Everything else
+/// stays on the guarded keyboard path.
+fn prompt_target(k: &KeysReq, sessions: &[Session], pane: &str) -> Option<PromptTarget> {
+    if !k.delivery || !k.expect_idle || !k.submit || k.key.is_some() || k.raw {
+        return None;
+    }
+    let text = k.text.as_deref().filter(|text| !text.is_empty())?;
+    if text.len() > 16 * 1024 {
+        return None;
+    }
+    let session = sessions
+        .iter()
+        .find(|session| session.pane.id == pane && session.agent == Some(crate::procs::Agent::OpenCode))?;
+    let state = session.state.as_ref()?;
+    let id = state.session_id.as_deref()?;
+    (k.expect_session_id.as_deref() == Some(id)).then(|| PromptTarget {
+        tui_pid: session.pid,
+        session: id.to_owned(),
+    })
 }
 
 /// `expect_idle`: the agent waits for a new message and holds no unsent draft a paste
@@ -153,9 +193,9 @@ impl Http {
     /// With `expect_session_id` or `expect_idle`, re-detects the pane under the input
     /// lock and refuses input the named agent session would not receive, or would not
     /// receive as a new message.
-    fn check_expectations(&self, k: &KeysReq) -> Result<(), (u16, String)> {
+    fn check_expectations(&self, k: &KeysReq) -> Result<Option<PromptTarget>, (u16, String)> {
         if k.expect_session_id.is_none() && !k.expect_idle {
-            return Ok(());
+            return Ok(None);
         }
         // Copy mode and its kin take the keys themselves instead of the agent.
         match tmux::screen_info(&k.pane) {
@@ -174,10 +214,16 @@ impl Http {
         {
             return Err((409, "pane does not run the expected session".into()));
         }
-        match &screen {
-            Some(screen) => check_idle(&sessions, &k.pane, screen),
-            None => Ok(()),
+        if let Some(screen) = &screen {
+            if let Some(target) = prompt_target(k, &sessions, &k.pane) {
+                if let Some(why) = idle_refusal(&sessions, &k.pane) {
+                    return Err((409, why.into()));
+                }
+                return Ok(Some(target));
+            }
+            check_idle(&sessions, &k.pane, screen)?;
         }
+        Ok(None)
     }
 
     /// A scan no older than this request. An external adapter that answers from a
@@ -191,23 +237,62 @@ impl Http {
     }
 
     fn dispatch_keys(&self, k: &KeysReq) -> Result<(), (u16, String)> {
-        let mut recent = lock(&self.input);
         let id = k.id.as_deref().filter(|id| !id.is_empty() && id.len() <= 80);
-        if id.is_some_and(|id| recent.iter().any(|seen| seen == id)) {
+        let target = {
+            let mut recent = lock(&self.input);
+            if id.is_some_and(|id| recent.iter().any(|seen| seen == id)) {
+                return Ok(());
+            }
+            let target = self.check_expectations(k)?;
+            if target.is_none() {
+                let (mutated, res) = self.send(k);
+                if mutated {
+                    crate::live::invalidate(&k.pane);
+                }
+                if let Some(id) = id.filter(|_| mutated || res.is_ok()) {
+                    remember(&mut recent, id);
+                }
+                return res.map_err(|e| (400, e));
+            }
+            target
+        };
+        let Some(target) = target else {
             return Ok(());
-        }
-        self.check_expectations(k)?;
-        let (mutated, res) = self.send(k);
+        };
+        self.finish_prompt(k, id, &target)
+    }
+
+    /// The HTTP prompt runs outside the global input lock; its own idempotency key
+    /// covers a duplicate request that arrives before the first finishes.
+    fn finish_prompt(&self, k: &KeysReq, id: Option<&str>, target: &PromptTarget) -> Result<(), (u16, String)> {
+        let (mutated, res) = self.send_prompt(k, target);
         if mutated {
             crate::live::invalidate(&k.pane);
         }
-        if let Some(id) = id.filter(|_| mutated || res.is_ok()) {
-            if recent.len() == 256 {
-                recent.pop_front();
-            }
-            recent.push_back(id.to_string());
+        if res.is_ok()
+            && let Some(id) = id
+        {
+            let mut recent = lock(&self.input);
+            remember(&mut recent, id);
         }
-        res.map_err(|e| (400, e))
+        res
+    }
+
+    fn send_prompt(&self, k: &KeysReq, target: &PromptTarget) -> (bool, Result<(), (u16, String)>) {
+        let Some(text) = k.text.as_deref().filter(|text| !text.is_empty()) else {
+            return (false, Err((400, "text required".into())));
+        };
+        if text.len() > 16 * 1024 {
+            return (false, Err((400, "text too long".into())));
+        }
+        let Some(id) = k.id.as_deref().filter(|id| !id.is_empty() && id.len() <= 80) else {
+            return (false, Err((400, "prompt delivery requires id".into())));
+        };
+        match prompt::deliver(target.tui_pid, &target.session, id, text) {
+            prompt::Outcome::Delivered => (true, Ok(())),
+            prompt::Outcome::Refused(why) => (false, Err((409, why))),
+            prompt::Outcome::Uncertain(why) => (false, Err((502, why))),
+        }
     }
 
     fn handle_prefix(&self, k: &KeysReq) -> Option<(bool, Result<(), String>)> {
