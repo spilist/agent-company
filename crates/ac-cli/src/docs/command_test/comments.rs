@@ -188,10 +188,12 @@ fn a_new_web_comment_is_refused_through_typescript_and_svelte_tokenizers() {
         ("// @ts-check: reason", "// @ts-check: reason"),
         ("// @ts-nocheck: reason", "// @ts-nocheck: reason"),
         ("// @ts-ignore because", "// @ts-ignore because"),
+        ("/* @ts-ignore because */", "/* @ts-ignore because */"),
         (
             "// eslint-disable no-console -- reason",
             "// eslint-disable no-console -- reason",
         ),
+        ("// oxlint-disable -- reason", "// oxlint-disable -- reason"),
         ("// eslint-disable --reason", "// eslint-disable --reason"),
         (
             "/* eslint-enable --\n any explanation\n */",
@@ -215,6 +217,11 @@ fn a_new_web_comment_is_refused_through_typescript_and_svelte_tokenizers() {
         tree.write("web/src/x.ts", &format!("{SCRIPT}{added}\n"));
         tree.refused(&format!("the first being `{first}`"));
     }
+    tree.write(
+        "web/src/x.ts",
+        "// @ts-check because\nexport const x = 1;\n",
+    );
+    tree.refused("the first being `// @ts-check because`");
     tree.write(
         "web/src/x.ts",
         "export const x = 1;\n/** why */\n/** two */\n",
@@ -251,6 +258,8 @@ fn a_new_web_comment_is_refused_through_typescript_and_svelte_tokenizers() {
             .to_owned(),
         "<!-- svelte-ignore a11y_autofocus the profile has no limit reading -->\n<p>x</p>\n"
             .to_owned(),
+        "<!-- svelte-ignore a11y_autofocus , why -->\n<p>x</p>\n".to_owned(),
+        "<!-- svelte-ignore a11y_autofocus/why -->\n<p>x</p>\n".to_owned(),
         "<script lang=\"ts\">\n  let x = 1;\n  // why\n</script>\n<p>{x}</p>\n".to_owned(),
         "<script lang=\"ts\">\n  let x = 1;\n  /* why */\n</script>\n<p>{x}</p>\n".to_owned(),
         "<style>\n  /* why */\n</style>\n<p>x</p>\n".to_owned(),

@@ -213,9 +213,13 @@ fn ts_suppress_directive(raw: &str, opener: &str, word: &str) -> bool {
     if matches!(opener, "//" | "///") {
         raw.strip_prefix(opener).unwrap_or(raw).trim() == word
     } else if matches!(opener, "/*" | "/**") {
-        let body = raw.strip_suffix("*/").unwrap_or(raw);
-        let last = body.lines().next_back().unwrap_or("");
-        last.trim_start().trim_start_matches(['/', '*']).trim() == word
+        let last = raw.lines().next_back().unwrap_or("");
+        last.trim_start()
+            .trim_start_matches(['/', '*'])
+            .strip_suffix("*/")
+            .unwrap_or(last)
+            .trim()
+            == word
     } else {
         false
     }
@@ -269,9 +273,29 @@ pub(super) fn web_lines(kind: Kind, comments: Vec<WebComment>, directives: &[Str
                     .all(|byte| byte.is_ascii_alphanumeric() || b"_-/@".contains(&byte))
         };
         let svelte_rules = |arguments: &str| {
-            let arguments = arguments.trim();
-            let arguments = arguments.strip_suffix(',').unwrap_or(arguments).trim_end();
-            !arguments.is_empty() && arguments.split(',').all(|rule| name_ok(rule.trim()))
+            let mut rest = arguments.trim_start();
+            loop {
+                let length = rest
+                    .bytes()
+                    .take_while(|byte| {
+                        byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'$' | b'-')
+                    })
+                    .count();
+                if length == 0 {
+                    return false;
+                }
+                rest = &rest[length..];
+                if let Some(after) = rest.strip_prefix(',') {
+                    rest = after.trim_start();
+                    if rest.is_empty() {
+                        return true;
+                    }
+                } else if rest.trim().is_empty() {
+                    return true;
+                } else {
+                    return false;
+                }
+            }
         };
         let linter_rules = |arguments: &[&str]| {
             let joined = arguments.join(" ");
