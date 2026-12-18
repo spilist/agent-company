@@ -5,6 +5,8 @@ use std::fs;
 
 #[path = "serial_queue/helpers.rs"]
 mod helpers;
+#[path = "serial_queue/retired.rs"]
+mod retired;
 use helpers::{handoff_while_waiting, pause, twice, wait, web_trial};
 
 #[test]
@@ -444,6 +446,7 @@ fn exercise_queue(close_first: bool) {
             // An unrelated superseded report must not prevent the owner from completing.
             db.execute("INSERT INTO landing_progress(task,report,status) VALUES('superseded','old','active')", []).unwrap();
             assert!(hold.exists() && w.store.join("landing-install.json").exists());
+            retired::offer(&root, &repo);
             comments
                 .as_array_mut()
                 .unwrap()
@@ -480,6 +483,7 @@ fn exercise_queue(close_first: bool) {
             && repo.join("third").exists()
     );
     assert!(!repo.join("manual").exists());
+    retired::check(&root);
     let view = w.show();
     helpers::check_wait(&view, "ws-first-task", "Awaiting judgement", false);
     helpers::check_repair(&w);

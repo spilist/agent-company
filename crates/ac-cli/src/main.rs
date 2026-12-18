@@ -26,6 +26,9 @@ fn run() -> Result<bool, String> {
             .map_err(|error| error.to_string());
     }
     if args.first().is_some_and(|arg| arg == "worker") {
+        if let Some(fine) = workspace::worker::check(&args[1..]) {
+            return fine.map_err(|error| error.to_string());
+        }
         return workspace::worker::run(&args[1..])
             .map(|()| true)
             .map_err(|error| error.to_string());

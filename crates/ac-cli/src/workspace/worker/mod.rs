@@ -358,6 +358,14 @@ fn exit_status(files: &Path) -> Option<String> {
     })
 }
 
+pub fn check(args: &[String]) -> Option<Result<bool>> {
+    let [command, store, flag] = args else {
+        return None;
+    };
+    (command == "integrations" && flag == "--check")
+        .then(|| super::landing::retire::check(Path::new(store)))
+}
+
 pub fn run(args: &[String]) -> Result<()> {
     let args: Vec<_> = args.iter().map(String::as_str).collect();
     let standing = match args.as_slice() {
@@ -408,6 +416,7 @@ pub fn run(args: &[String]) -> Result<()> {
         }
         ["survey"] => serde_json::to_value(machines::survey(&base()?)?.0)?,
         ["merged"] => super::landing::manual::merged()?,
+        ["integrations", store] => super::landing::retire::integrations(Path::new(store))?,
         ["--help" | "-h"] => {
             println!("{HELP}");
             return Ok(());

@@ -1,3 +1,4 @@
+import Landing.Retire
 import Landing.Review
 import Lean
 import Translate
@@ -30,8 +31,7 @@ replaces one. The commander's and main's decisions are folded separately. -/
 def latestDecision (earlier : Option Bool) (sameReport superseded eligible installOption approved : Bool) : Option Bool :=
   if sameReport && !superseded && eligible && installOption then some approved else earlier
 
-theorem later_decision_replaces_earlier (earlier : Option Bool) (approved : Bool) :
-    latestDecision earlier true false true true approved = some approved := by rfl
+theorem later_decision_replaces_earlier (e : Option Bool) (a : Bool) : latestDecision e true false true true a = some a := by rfl
 
 theorem ineligible_question_keeps_earlier (earlier : Option Bool)
     (same superseded eligible option approved : Bool)
@@ -264,8 +264,7 @@ theorem reentry_preserves_every_recorded_hold (p s r h u : Bool) (c m : Option B
 def serialPriority (ready clear approved current : Bool) : Nat :=
   if ready then 2 else if clear && approved && current then 1 else 0
 
-theorem recheck_requires_current_answer (c a v : Bool) :
-    serialPriority false c a v = 1 ↔ c && a && v := by
+theorem recheck_requires_current_answer (c a v : Bool) : serialPriority false c a v = 1 ↔ c && a && v := by
   cases c <;> cases a <;> cases v <;> decide
 
 /-- Deliveries use journal sequence and turn zero. A claim follows all deliveries
@@ -274,8 +273,7 @@ def serialEarlier (seq turn other prior : Nat) : Bool := seq < other || (seq == 
 def serialPrefer (parked empty : Bool) (priority previous : Nat) (earlier : Bool) : Bool :=
   !parked && (empty || previous < priority || (priority == previous && earlier))
 
-theorem parked_never_selected (empty earlier : Bool) (p q : Nat) :
-    serialPrefer true empty p q earlier = false := by simp [serialPrefer]
+theorem parked_never_selected (empty earlier : Bool) (p q : Nat) : serialPrefer true empty p q earlier = false := by simp [serialPrefer]
 
 theorem higher_priority_wins_both_orders (a b : Bool) (p q : Nat) (h : q < p) :
     serialPrefer false false p q a = true ∧ serialPrefer false false q p b = false := by
@@ -418,8 +416,7 @@ theorem attempted_queue_never_reopens_or_reenqueues (present policy matching : B
   simp [queueAction]
   repeat' (first | split | simp_all)
 
-theorem uncertain_queue_wait_keeps_fence (merged : Bool) :
-    releaseFence true merged .wait = false := by cases merged <;> rfl
+theorem uncertain_queue_wait_keeps_fence (merged : Bool) : releaseFence true merged .wait = false := by cases merged <;> rfl
 
 theorem queued_without_fence_is_unprotected (attempted conflict : Bool) :
     queueUnprotected (some "queued") attempted false conflict = true := by
@@ -459,6 +456,9 @@ rust_module rules where
   emit_fn installClear
   emit_fn needsMainInstall
   emit_fn serialParked
+  emit_type Retirement
+  emit_fn retirement
+  emit_fn retirementDue
   emit_fn displacesCommander
   emit_fn manualClear
   emit_fn reviewReplay

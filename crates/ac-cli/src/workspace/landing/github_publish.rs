@@ -92,7 +92,7 @@ pub(super) fn verify_remote(git: &Path, checkout: &Path, repo: &str) -> Result<(
     Ok(())
 }
 
-fn pull_target(pr: &Value, repo: &str, branch: &str) -> bool {
+pub(super) fn pull_target(pr: &Value, repo: &str, branch: &str) -> bool {
     pr["head"]["ref"] == branch
         && pr["head"]["sha"].as_str().is_some_and(oid)
         && pr["head"]["repo"]["full_name"] == repo
