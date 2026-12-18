@@ -92,3 +92,12 @@ pub(super) fn delivery(view: &mut crate::workspace::delivery::Projection, thread
     view.pending
         .retain(|pending| thread_ids.contains(&pending.thread));
 }
+
+/// Interpretations a task read may rebuild sources from: its own work and non-work records.
+pub(super) fn own_work(interpretations: &[Value], task: &str) -> Vec<Value> {
+    interpretations
+        .iter()
+        .filter(|row| row["kind"] != "work" || row["object"] == task)
+        .cloned()
+        .collect()
+}

@@ -237,7 +237,12 @@ pub(super) fn snapshot(
     let history = if first {
         None
     } else {
-        let mut history = history::read(&tx, session, &threads, &interpretations, &mut comments)?;
+        // A task read rebuilds only its own opening words; sibling work opened from the same
+        // conversation would otherwise reconstruct every older source it saw.
+        let sources = task.map_or(interpretations.clone(), |task| {
+            task_view::own_work(&interpretations, task)
+        });
+        let mut history = history::read(&tx, session, &threads, &sources, &mut comments)?;
         if task.is_some() {
             task_view::owed_replies(&mut history, task_threads.as_deref().unwrap());
         }

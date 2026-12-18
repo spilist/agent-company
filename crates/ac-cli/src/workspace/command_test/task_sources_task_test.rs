@@ -282,3 +282,54 @@ fn a_look_read_keeps_board_rows_without_the_record_bodies_it_omits() {
         }
     }
 }
+
+#[test]
+fn a_task_read_rebuilds_only_its_own_opening_words_from_a_shared_conversation() {
+    let w = Workspace::new();
+    let main = start(&w);
+    let (mission, first) = create_work(&w, &main);
+    w.apply(
+        "between",
+        "commander",
+        json!({"operation":"comment","thread":main,"body":"WORDS-ONLY-THE-SECOND-TASK-SAW"}),
+    );
+    let second = w.apply("second-work", "worker-a", work(&w, &main, &mission))["result"]["object"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let read = |task: &str| {
+        success(
+            std::process::Command::new(env!("CARGO_BIN_EXE_ac"))
+                .args(["workspace", "task", &w.endpoint])
+                .arg(w.credential("worker-a"))
+                .arg(task)
+                .output()
+                .unwrap(),
+        )
+    };
+    let (a, b) = (read(&first), read(&second));
+    let tasks = |view: &Value| -> Vec<String> {
+        view["work_sources"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|source| source["task"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(tasks(&a), [first.clone()]);
+    assert_eq!(tasks(&b), [second.clone()]);
+    assert_eq!(a["work_sources"][0]["state"], "verified");
+    // The live conversation stays whole; only the rebuilt historical sources narrow.
+    assert!(
+        !a["work_sources"]
+            .to_string()
+            .contains("WORDS-ONLY-THE-SECOND-TASK-SAW")
+    );
+    assert!(
+        b["work_sources"]
+            .to_string()
+            .contains("WORDS-ONLY-THE-SECOND-TASK-SAW")
+    );
+    // The unnarrowed snapshot still carries both, so the narrowing is the task read's.
+    assert_eq!(tasks(&w.show()).len(), 2);
+}
