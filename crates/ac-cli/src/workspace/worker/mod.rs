@@ -178,16 +178,9 @@ fn start(
         (Some(rotation::select(&store, &base)?), None)
     } else {
         let (cli, profile, _, entry_model) = chosen.as_ref().ok_or("AGENT is not a known agent")?;
-        let named_opencode = cli == "opencode" && profile.is_some();
-        if named_opencode && explicit.is_some() {
-            return Err("OpenCode direct starts do not accept --model in this slice; omit MODEL or use the CLI-scoped pair".into());
-        }
         let worker = ac_agents::worker::worker(cli).ok_or("AGENT is not a known agent")?;
-        let model = if named_opencode {
-            None
-        } else {
-            launch::named_model(worker, explicit, entry_model.as_deref())?
-        };
+        let model =
+            launch::direct_model(worker, profile.is_some(), explicit, entry_model.as_deref())?;
         if ac_agents::agent(cli).is_none()
             && !overlord::capabilities(&base).is_ok_and(|caps| overlord::observes(&caps, worker))
         {

@@ -164,6 +164,23 @@ pub(super) fn named_model(
     Ok(Some(value.to_owned()))
 }
 
+/// The model for a direct requested start: named OpenCode entries use the standalone path and
+/// refuse an unsupported `:MODEL` in this slice; other entries keep the existing precedence.
+pub(super) fn direct_model(
+    worker: &ac_agents::worker::Worker,
+    named: bool,
+    explicit: Option<&str>,
+    entry_model: Option<&str>,
+) -> Result<Option<String>> {
+    if worker.name == "opencode" && named {
+        if explicit.is_some() {
+            return Err("OpenCode direct starts do not accept --model in this slice; omit MODEL or use the CLI-scoped pair".into());
+        }
+        return Ok(None);
+    }
+    named_model(worker, explicit, entry_model)
+}
+
 pub(super) fn begin(
     record: &Value,
     tree: &Path,
