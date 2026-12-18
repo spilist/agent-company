@@ -63,9 +63,16 @@ fn a_draft_is_its_authors_alone_stays_out_of_the_message_record_and_leaves_exact
     let view = w.show();
     assert_eq!(view["drafts"], json!([kept]));
     assert_eq!(view["drafts"][0]["command"], note("Written on the phone"));
-    for field in ["comments", "threads", "delivery", "questions", "goals"] {
+    for field in ["comments", "threads", "questions", "goals"] {
         assert_eq!(view[field], before[field], "a draft changes no {field}");
     }
+    // `receivers` is the delivery clock's own reading of each pane; it changes with time alone.
+    let sent = |view: &Value| {
+        let mut delivery = view["delivery"].clone();
+        delivery.as_object_mut().unwrap().remove("receivers");
+        delivery
+    };
+    assert_eq!(sent(&view), sent(&before), "a draft changes no delivery");
     assert_eq!(view["journal"]["entries"], before["journal"]["entries"]);
     assert_eq!(w.show_as("worker-a")["drafts"], json!([]));
 

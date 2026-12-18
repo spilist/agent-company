@@ -6,11 +6,20 @@ use std::{
 };
 
 pub(super) fn start_provider(w: &mut Workspace, kind: &str, pickup: &str) {
+    enable_provider(w, kind);
+    take(w, pickup);
+}
+
+/// Restart the server with the landing supervisor on; its first pass sees every report so far.
+pub(super) fn enable_provider(w: &mut Workspace, kind: &str) {
     let path = w.directory.path().join("landing-provider");
     crate::process_support::fixture(&path, kind);
     fs::write(w.directory.path().join("landing-enabled"), "").unwrap();
     w.stop();
     w.start();
+}
+
+pub(super) fn take(w: &Workspace, pickup: &str) {
     w.apply(
         pickup,
         "worker-a",

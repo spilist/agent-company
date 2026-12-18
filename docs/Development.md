@@ -57,6 +57,16 @@ The first two hex digits select one of 256 files. Installation reads the last su
 It measures the checks inside xtask and excludes Cargo startup and building xtask itself.
 These disposable timings can be removed without affecting verification or installation.
 
+`cargo xtask verify` starts at once and does not wait for a run in another checkout.
+A worker who chooses to wait for other full runs holds the one shared lock: `flock "$(git rev-parse --path-format=absolute --git-common-dir)/ac-verify.lock" cargo xtask verify`.
+The lock is optional and the gate does not take it by itself.
+No measurement shows that waiting finishes sooner, so start at once unless main asks for the lock on the task.
+Runs taken in turn cost waiting: two model runs took 160 seconds in turn instead of 72 side by side, one run behind a lock spent about 44 minutes outside its 12 minutes of checks, and a run holding a lock still failed at a load average of about 45.
+Every test must pass alone and inside the full run, on an idle or a loaded machine.
+A test the change does not touch that fails only in the full run shows a defect in that test, its fixture or the product, such as a shared port, a process, a clock or a background record.
+Post the failing test and its output on the task conversation, with which of the three it is when known, before running the gate again; a pass on the second run does not explain the first.
+The [first such repairs](<design/reviews/Gate Failures Under Load.md>) record how each cause was reproduced.
+
 ## Isolated tests
 
 Use temporary probes to reproduce an incident while fixing it. Before handoff, remove them and keep only checks that catch a distinct failure of a lasting user outcome.
