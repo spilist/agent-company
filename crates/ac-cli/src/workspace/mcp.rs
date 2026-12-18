@@ -157,6 +157,9 @@ impl Bridge<'_> {
     }
 }
 
+/// The one protocol version this bridge negotiates and, over HTTP, accepts in a header.
+const VERSION: &str = "2025-11-25";
+
 #[derive(Default)]
 enum Phase {
     #[default]
@@ -196,7 +199,7 @@ impl Phase {
                     return Some(error(id, -32602, "Invalid initialization parameters"));
                 }
                 *self = Self::Initializing;
-                json!({"protocolVersion":"2025-11-25","capabilities":{"tools":{}},"serverInfo":{"name":"ac","version":env!("CARGO_PKG_VERSION")}})
+                json!({"protocolVersion":VERSION,"capabilities":{"tools":{}},"serverInfo":{"name":"ac","version":env!("CARGO_PKG_VERSION")}})
             }
             _ if !matches!(self, Self::Ready) => {
                 return Some(error(id, -32002, "Initialize first"));

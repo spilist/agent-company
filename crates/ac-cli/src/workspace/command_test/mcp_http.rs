@@ -110,6 +110,67 @@ fn send(method: &str, url: &str, bearer: Option<&str>, body: &str) -> (u16, Stri
     (response.status().as_u16(), text)
 }
 
+/// Send a request up to its body, which it offers and holds back until the entry asks for it.
+fn open(url: &str, length: usize, head: &[u8]) -> TcpStream {
+    let address = url.trim_start_matches("http://").trim_end_matches("/mcp");
+    let mut stream = TcpStream::connect(address).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(20)))
+        .unwrap();
+    let line = format!(
+        "POST /mcp HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nExpect: 100-continue\r\nContent-Type: application/json\r\nContent-Length: {length}\r\n"
+    );
+    stream
+        .write_all(&[line.as_bytes(), head, b"\r\n"].concat())
+        .unwrap();
+    stream
+}
+
+/// The next response head: `100 Continue` once the entry waits for the body, or its refusal.
+fn head(stream: &mut TcpStream) -> String {
+    let mut head = Vec::new();
+    while !head.ends_with(b"\r\n\r\n") {
+        let mut byte = [0u8];
+        stream.read_exact(&mut byte).unwrap();
+        head.push(byte[0]);
+    }
+    String::from_utf8(head).unwrap()
+}
+
+/// The status and whether the response carried a body.
+fn answer(mut stream: TcpStream) -> (u16, bool) {
+    let status = head(&mut stream)
+        .split(' ')
+        .nth(1)
+        .unwrap()
+        .parse()
+        .unwrap();
+    let mut text = Vec::new();
+    stream.read_to_end(&mut text).unwrap();
+    (status, !text.is_empty())
+}
+
+/// A request the entry has admitted and whose body it is waiting for.
+fn paused(url: &str, lines: &[u8], body: &str) -> TcpStream {
+    let mut stream = open(url, body.len(), lines);
+    assert_eq!(head(&mut stream), "HTTP/1.1 100 Continue\r\n\r\n");
+    stream
+}
+
+fn finish(mut stream: TcpStream, body: &str) -> (u16, bool) {
+    stream.write_all(body.as_bytes()).unwrap();
+    answer(stream)
+}
+
+/// A request refused on its header lines alone, which may repeat a name or hold any byte.
+fn refused_head(url: &str, lines: &[u8], body: &str) -> (u16, bool) {
+    answer(open(url, body.len(), lines))
+}
+
+fn bearer(token: &str) -> Vec<u8> {
+    format!("Authorization: Bearer {token}\r\n").into_bytes()
+}
+
 fn rpc(method: &str, params: Value) -> String {
     json!({"jsonrpc":"2.0","id":1,"method":method,"params":params}).to_string()
 }
@@ -237,6 +298,85 @@ fn only_the_token_reaches_the_company_board_and_one_conversation_over_http() {
     assert_eq!(send("POST", url, Some(&token), &large).0, 413);
     assert_eq!(comments(&w), before);
 
+    // Any origin is refused whoever sends it, and a version other than the negotiated one with the token.
+    let fresh = |event: &str| {
+        let mut quote = quote.clone();
+        quote["event"] = json!(event);
+        tool("record_statement", quote)
+    };
+    let with = |token: &str, lines: &[u8]| [&bearer(token)[..], lines].concat();
+    let start = rpc(
+        "initialize",
+        json!({"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"fixture","version":"1"}}),
+    );
+    for (head, body, status) in [
+        (
+            with(&token, b"Origin: https://page.example\r\n"),
+            fresh("h1"),
+            403,
+        ),
+        (with(&token, b"Origin: null\r\n"), fresh("h2"), 403),
+        (
+            with(&token, b"Origin: http://localhost\r\n"),
+            fresh("h3"),
+            403,
+        ),
+        (with(&token, b"Origin: \xff\r\n"), fresh("h4"), 403),
+        (with(&token, b"Origin:\r\n"), fresh("h5"), 403),
+        (
+            b"Origin: https://stranger.example\r\n".to_vec(),
+            fresh("h6"),
+            403,
+        ),
+        (
+            with(&near[0], b"Origin: https://stranger.example\r\n"),
+            fresh("h7"),
+            403,
+        ),
+        (
+            with(&token, b"MCP-Protocol-Version: 2025-06-18\r\n"),
+            fresh("h8"),
+            400,
+        ),
+        (
+            with(&token, b"MCP-Protocol-Version: 2025-06-18\r\n"),
+            start,
+            400,
+        ),
+        (
+            with(
+                &token,
+                b"MCP-Protocol-Version: 2025-11-25\r\nMCP-Protocol-Version: 2026-07-28\r\n",
+            ),
+            fresh("h9"),
+            400,
+        ),
+        (
+            with(&token, b"MCP-Protocol-Version: \xff\r\n"),
+            fresh("h10"),
+            400,
+        ),
+        (
+            with(
+                &token,
+                b"MCP-Protocol-Version: 2025-11-25 \r\nmcp-protocol-version:\r\n",
+            ),
+            fresh("h11"),
+            400,
+        ),
+        (
+            b"MCP-Protocol-Version: 2026-07-28\r\n".to_vec(),
+            fresh("h12"),
+            401,
+        ),
+    ] {
+        let shown = String::from_utf8_lossy(&head).into_owned();
+        assert_eq!(refused_head(url, &head, &body), (status, false), "{shown}");
+    }
+    assert_eq!(comments(&w), before);
+    let named = with(&token, b"MCP-Protocol-Version: 2025-11-25\r\n");
+    assert_eq!(finish(paused(url, &named, &read), &read), (200, true));
+
     // The board covers work outside the connected conversation, without its text or local paths.
     let (failed, status) = call(url, &token, "status", json!({}));
     assert!(!failed, "{status}");
@@ -273,9 +413,26 @@ fn only_the_token_reaches_the_company_board_and_one_conversation_over_http() {
     assert!(!evidence.contains("Separate conversation"));
     assert_eq!(comments(&w), before + 2);
 
-    // Replacing the token file changes the key at once; a readable-by-others or missing file closes the entry.
+    // A request admitted while its body was awaited is handed on only if the token still stands.
     let next = format!("mcp-{}", "ab".repeat(32));
+    let kept = fresh("p1");
+    assert_eq!(
+        finish(paused(url, &bearer(&token), &kept), &kept),
+        (200, true)
+    );
+    assert_eq!(comments(&w), before + 3);
+    let (replaced, removed) = (fresh("p2"), fresh("p3"));
+    let waiting = paused(url, &bearer(&token), &replaced);
     fs::write(&token_file, format!("{next}\n")).unwrap();
+    assert_eq!(finish(waiting, &replaced), (401, false));
+    let waiting = paused(url, &bearer(&next), &removed);
+    fs::remove_file(&token_file).unwrap();
+    assert_eq!(finish(waiting, &removed), (401, false));
+    assert_eq!(comments(&w), before + 3);
+
+    // Replacing the token file changes the key at once; a readable-by-others or missing file closes the entry.
+    fs::write(&token_file, format!("{next}\n")).unwrap();
+    fs::set_permissions(&token_file, fs::Permissions::from_mode(0o600)).unwrap();
     assert_eq!(send("POST", url, Some(&token), &read).0, 401);
     assert!(!call(url, &next, "evidence", json!({})).0);
     fs::set_permissions(&token_file, fs::Permissions::from_mode(0o644)).unwrap();
@@ -296,10 +453,33 @@ fn only_the_token_reaches_the_company_board_and_one_conversation_over_http() {
     for expected in [
         "mcp initialize 2025-06-18 fixture; refused since the last admitted request: 36\n",
         "mcp tools/call record_statement; refused since the last admitted request: 0\n",
+        "mcp refused origin \"https://page.example\"\n",
+        "mcp refused origin \"null\"\n",
+        "mcp refused origin undecodable\n",
+        "mcp refused origin \"\"\n",
+        "mcp refused protocol version \"2025-06-18\"\n",
+        "mcp refused protocol version \"2026-07-28\"\n",
+        "mcp refused protocol version undecodable\n",
+        // The two origins and the version sent without the token are counted, not named.
+        "mcp tools/call evidence; refused since the last admitted request: 3\n",
     ] {
         assert!(said.contains(expected), "{said}");
     }
-    for hidden in [token.as_str(), next.as_str(), "Is it ready?", "Ready after"] {
+    assert_eq!(said.matches("mcp refused ").count(), 10, "{said}");
+    // The two requests whose token went while their bodies were awaited are counted as well.
+    assert_eq!(
+        said.matches("evidence; refused since the last admitted request: 3\n")
+            .count(),
+        2,
+        "{said}"
+    );
+    for hidden in [
+        token.as_str(),
+        next.as_str(),
+        "Is it ready?",
+        "Ready after",
+        "stranger.example",
+    ] {
         assert!(!said.contains(hidden), "{hidden} in {said}");
     }
     drop(served);
@@ -318,13 +498,13 @@ fn only_the_token_reaches_the_company_board_and_one_conversation_over_http() {
         list.contains("evidence") && !list.contains("record_statement"),
         "{list}"
     );
-    let mut fresh = quote;
-    fresh["event"] = json!("u2");
+    let mut unread = quote;
+    unread["event"] = json!("u2");
     assert_eq!(
-        call(&served.url, &token, "record_statement", fresh),
+        call(&served.url, &token, "record_statement", unread),
         (true, "Unknown tool".to_owned())
     );
-    assert_eq!(comments(&w), before + 2);
+    assert_eq!(comments(&w), before + 3);
     drop(served);
 
     // A workspace credential cannot serve as the token file.

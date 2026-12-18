@@ -1,5 +1,5 @@
 //! The same bridge over Streamable HTTP, for a client that can only add a URL and a header.
-use super::{Bridge, Phase, error};
+use super::{Bridge, Phase, VERSION, error};
 use crate::{
     storage,
     workspace::{Result, credentials},
@@ -8,7 +8,10 @@ use axum::{
     Json, Router,
     body::{Bytes, to_bytes},
     extract::{Request, State},
-    http::{HeaderMap, Method, StatusCode, header::WWW_AUTHENTICATE},
+    http::{
+        HeaderMap, HeaderValue, Method, StatusCode,
+        header::{AUTHORIZATION, ORIGIN, WWW_AUTHENTICATE},
+    },
     response::{IntoResponse, Response},
 };
 use serde_json::Value;
@@ -45,7 +48,7 @@ impl Entry {
             board: true,
         }
     }
-    /// Read on every request, so removing or replacing the file takes effect at once.
+    /// Read at each check, so removing or replacing the file refuses every request not yet handed on.
     fn token(&self) -> Option<String> {
         let file = fs::symlink_metadata(&self.token).ok()?;
         if !file.is_file() || file.mode() & 0o077 != 0 {
@@ -93,11 +96,39 @@ impl Entry {
     }
 }
 
+/// A header value as it may be written to the log: visible ASCII in quotes, or a fixed mark.
+fn shown(value: &HeaderValue) -> String {
+    value.to_str().map_or_else(
+        |_| "undecodable".to_owned(),
+        |text| format!("{:?}", text.chars().take(80).collect::<String>()),
+    )
+}
+
 async fn handle(State(entry): State<Arc<Entry>>, request: Request) -> Response {
-    // Before the path, the method and the body: a caller without the token learns nothing else.
-    if !entry.admits(request.headers()) {
+    let headers = request.headers();
+    let admitted = entry.admits(headers);
+    let unauthorized = || (StatusCode::UNAUTHORIZED, [(WWW_AUTHENTICATE, "Bearer")]);
+    // No browser is a client here, so any origin is an invalid one, with or without the token.
+    // Only a caller with the token is named in the log; the others are counted.
+    let refusal = if let Some(origin) = headers.get(ORIGIN) {
+        Some((StatusCode::FORBIDDEN, "origin", origin))
+    } else if !admitted {
+        // Before the path, the method and the body: a caller without the token learns nothing else.
         entry.refused.fetch_add(1, Ordering::Relaxed);
-        return (StatusCode::UNAUTHORIZED, [(WWW_AUTHENTICATE, "Bearer")]).into_response();
+        return unauthorized().into_response();
+    } else {
+        let mut versions = headers.get_all("mcp-protocol-version").iter();
+        versions
+            .find(|version| version.as_bytes() != VERSION.as_bytes())
+            .map(|version| (StatusCode::BAD_REQUEST, "protocol version", version))
+    };
+    if let Some((status, name, value)) = refusal {
+        if admitted {
+            eprintln!("mcp refused {name} {}", shown(value));
+        } else {
+            entry.refused.fetch_add(1, Ordering::Relaxed);
+        }
+        return status.into_response();
     }
     if request.uri().path() != "/mcp" {
         return StatusCode::NOT_FOUND.into_response();
@@ -105,15 +136,31 @@ async fn handle(State(entry): State<Arc<Entry>>, request: Request) -> Response {
     if request.method() != Method::POST {
         return StatusCode::METHOD_NOT_ALLOWED.into_response();
     }
+    let mut bearer = HeaderMap::new();
+    bearer.extend(
+        headers
+            .get(AUTHORIZATION)
+            .cloned()
+            .map(|v| (AUTHORIZATION, v)),
+    );
     let body = to_bytes(request.into_body(), LIMIT);
     let body = match tokio::time::timeout(Duration::from_secs(10), body).await {
         Ok(Ok(body)) => body,
         Ok(Err(_)) => return StatusCode::PAYLOAD_TOO_LARGE.into_response(),
         Err(_) => return StatusCode::REQUEST_TIMEOUT.into_response(),
     };
-    match tokio::task::spawn_blocking(move || entry.answer(&body)).await {
-        Ok(Some(response)) => Json(response).into_response(),
-        Ok(None) => StatusCode::ACCEPTED.into_response(),
+    // The token may have gone while the body arrived; past this check a call is not recalled.
+    let answer = move || {
+        let still = entry.admits(&bearer);
+        if !still {
+            entry.refused.fetch_add(1, Ordering::Relaxed);
+        }
+        still.then(|| entry.answer(&body))
+    };
+    match tokio::task::spawn_blocking(answer).await {
+        Ok(Some(Some(response))) => Json(response).into_response(),
+        Ok(Some(None)) => StatusCode::ACCEPTED.into_response(),
+        Ok(None) => unauthorized().into_response(),
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
 }

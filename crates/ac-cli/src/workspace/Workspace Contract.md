@@ -120,20 +120,28 @@ The entry starts only on a loopback address, with a session credential, an exist
 
 - The token is `mcp-` followed by 64 hexadecimal digits, which no workspace credential matches, so a workspace credential cannot serve as the token.
   A missing `TOKEN_FILE` is created with a new token and owner-only access, and its path is printed, never the token.
-  The file is read on every request and counts only as a regular file without group or other access, so removing it closes the entry at once and replacing it changes the token without a restart.
-- A request whose `Authorization: Bearer` value differs from the token receives `401` with an empty body, before its path, method or body is considered.
-  That holds for every well-formed request; the HTTP layer may answer a malformed one itself.
+  The file is read at each check and counts only as a regular file without group or other access, so replacing it changes the token without a restart.
+  Removing it refuses every new request and every request not yet handed on.
+- A request that carries an `Origin` header receives `403` with an empty body whatever else it carries, because no browser is a client of this entry.
+- Any other request whose `Authorization: Bearer` value differs from the token receives `401` with an empty body, before its path, method, body or other headers are considered.
+  Both hold for every well-formed request; the HTTP layer may answer a malformed one itself.
+- A request with the token and an `MCP-Protocol-Version` header receives `400` with an empty body unless every value of that header is `2025-11-25`, and that includes `initialize`; a request without the header is admitted.
+  An undecodable or repeated value of either header counts as present.
   An admitted request to another path receives `404`, another method `405`, and a body over 1 MiB or slower than ten seconds `413` or `408`.
+- The token is compared again after the body has arrived, immediately before the message is handed on, and a request that fails then receives `401`.
+  A call past that check is not recalled by removing the token or stopping the entry: it makes up to two workspace requests, each limited to 30 seconds.
 - The transport is [Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) with JSON responses and no session: `initialize` is answered at any time with protocol version `2025-11-25`, a notification with `202`, and any other request stands alone.
-  The entry sends no stream and no cross-origin headers, limits neither the request rate nor concurrent requests, does not time out an idle or slow connection, and does not check the `Origin` or `MCP-Protocol-Version` headers.
+  The entry sends no stream and no cross-origin headers, limits neither the request rate nor concurrent requests, and does not time out an idle or slow connection.
 - `read` offers and runs only the tools without arguments; `write` adds `record_statement`, `propose_goal` and `suggest_answer`.
 - `status` also carries `board`, the lines of `ac workspace look` for the connected session without the local endpoint and credential path.
   The board names goals, tasks, sessions, panes, conversations, questions, standing conditions and reports across the company, with their states, counts, waiting reasons and build timing, and holds no message text.
 - Each admitted JSON-RPC message writes one line to standard error with its method, the tool name or the requested protocol version and client name, and the number of requests refused since the previous line.
+  A request with the token that is refused for its `Origin` or protocol version writes one line with that value, quoted and cut to 80 characters, or `undecodable`.
+  A request refused without the token writes nothing and is only counted.
   Arguments, results and the token are not written.
 
 The entry carries the role of its session, so a holder of the token writes in the thread as that session whatever role it later receives.
-The [process test](command_test/mcp_http.rs) runs the entry on a real socket and checks near-miss tokens against real reads and writes, refusal before an unsent body, reconnection, work from another conversation on the board without its text, a reply read back, token replacement, file access and links, what the entry writes about itself, read mode and the start refusals.
+The [process test](command_test/mcp_http.rs) runs the entry on a real socket and checks near-miss tokens against real reads and writes, refusal before an unsent body, reconnection, origins and protocol versions with and without the token, work from another conversation on the board without its text, a reply read back, a token replaced or removed while an admitted request's body is awaited, token replacement, file access and links, what the entry writes about itself, read mode and the start refusals.
 The [operations guide](../../../../web/Workspace.md#remote-conversation-entry) owns exposure and shutdown.
 
 ## Delegation and consumer authority
