@@ -195,6 +195,9 @@ fn statements_are_the_persons_messages_and_deliveries_are_not() {
         row
     };
     let both = |first, second| format!("{} {}", notice(first), notice(second));
+    // No such row was seen; it holds that a human origin does not carry a meta row in.
+    let mut marked = shape("meta", "marked", 26, "A meta row beside a human origin.");
+    marked["origin"] = json!({"kind": "human"});
     let mut rows = vec![
         shape("meta", "meta", 0, "<local-command-caveat>Neutral caveat."),
         shape(
@@ -245,6 +248,7 @@ fn statements_are_the_persons_messages_and_deliveries_are_not() {
             23,
             "<local-command-stdout>Set model.</local-command-stdout>",
         ),
+        marked,
     ];
     let write = |rows: &[Value]| {
         let lines: String = rows.iter().map(|row| row.to_string() + "\n").collect();

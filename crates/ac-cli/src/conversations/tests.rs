@@ -376,12 +376,7 @@ fn claude_transcripts_share_the_archive_with_origin_and_exact_rows() {
     );
     let mut rows = vec![
         json!({"type": "mode", "mode": "normal"}),
-        claude_row(
-            "user",
-            "ab",
-            json!("c"),
-            json!({"isMeta": true, "origin": {"kind": "human"}}),
-        ),
+        claude_row("user", "ab", json!("caveat"), json!({"isMeta": true})),
         claude_row(
             "user",
             "abcdefghij",
