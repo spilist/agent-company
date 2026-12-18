@@ -333,13 +333,19 @@ test('finished tasks retain their result when their conversation has no assigned
       expect(f.thread(task).session).toBeNull();
       const status = phase === 'accepted' ? 'Complete' : phase === 'cancelled' ? 'Cancelled' : 'Needs an owner';
       await f.zoom(page, phase);
-      await expect(page.locator(`article[data-thread="${task}"] .status`)).toHaveText(status);
+      if (phase === 'ready') {
+        await expect(page.locator(`article[data-thread="${task}"] .status`)).toHaveText(status);
+      } else {
+        // Finished work folds by fact on the board.
+        await expect(page.getByRole('button', { name: `✓ Done · ${phase}`, exact: true })).toBeVisible();
+        expect(f.thread(task).done).toBe(true);
+      }
       expect(f.show().journal.tasks.find(t => t.id === task)!.state.phase).toBe(phase);
       await page.getByRole('toolbar', { name: 'Views', exact: true }).getByRole('button', { name: 'Home', exact: true }).click();
     }
     await f.zoom(page, cases[0].phase);
     await page.route('**/api/state*', async route => { const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '' } }); await route.fulfill({ response, json: { ...await response.json(), files: 'https://overlord.test/f/fixture' } }); });
-    await page.locator(`article[data-thread="${cases[0].task}"]`).click(); await page.getByText(/^Work · /).click();
+    await page.getByRole('button', { name: '✓ Done · accepted', exact: true }).click(); await page.getByText(/^Work · /).click();
     await expect(page.getByRole('link', { name: '/srv/.store/evidence/run log.json:12' })).toHaveAttribute('href', `https://overlord.test/f/fixture?file=%2Fsrv%2F.store%2Fevidence%2Frun%20log.json&line=12&from=${encodeURIComponent(page.url())}`);
   } finally { await f.closeRouted(page); }
 });

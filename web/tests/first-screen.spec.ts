@@ -494,7 +494,7 @@ test('toolbar labels fit the narrow phone rail', async ({ browser }) => {
   } finally { await context.close(); await f.close(); }
 });
 
-test('Home stays in place across terminal-mode switches and is tappable from a conversation', async ({ browser }) => {
+test('Home stays in place across terminal-mode switches and a conversation offers no duplicate Home button', async ({ browser }) => {
   test.setTimeout(60000);
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: 'light' });
   const page = await context.newPage();
@@ -515,14 +515,14 @@ test('Home stays in place across terminal-mode switches and is tappable from a c
       const after = (await home.boundingBox())!;
       expect(Math.abs(after.y - before.y)).toBeLessThanOrEqual(1);
     }
-    // Home is visible and tappable while a conversation covers the rail.
+    // The conversation header keeps Close but has no Home button beside the sidebar Home.
     await f.say(page, 'Open a conversation for Home.');
-    await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true })).toBeVisible();
-    const paneHome = page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByRole('button', { name: 'Home', exact: true });
-    await expect(paneHome).toBeVisible();
-    await paneHome.tap();
-    await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true })).toBeHidden();
-    await expect(page.getByRole('form', { name: 'New request composer', exact: true })).toBeVisible();
+    const pane = page.getByRole('complementary', { name: 'Selected conversation', exact: true });
+    await expect(pane).toBeVisible();
+    await expect(pane.getByRole('button', { name: 'Home', exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Close conversation', exact: true }).tap();
+    await expect(pane).toBeHidden();
+    await expect(page.getByRole('button', { name: 'Close conversation', exact: true })).toHaveCount(0); await expect(page.getByRole('region', { name: 'Everything else whiteboard', exact: true })).toBeVisible();
   } finally { await context.close(); await f.close(); }
 });
 

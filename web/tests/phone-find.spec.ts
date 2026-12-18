@@ -241,8 +241,11 @@ test.describe('first screen', () => {
       expect((await table.screenshot()).equals(quotaPixels)).toBe(true);
       await expect(opinion).toBeFocused();
       await expect(opinion).toBeInViewport({ ratio: 1 });
-      await expect(pane(page).getByRole('button', { name: 'Hide keyboard', exact: true })).toBeInViewport({ ratio: 1 });
-      await expect(pane(page).getByRole('button', { name: 'Send answer ↗' })).toBeInViewport({ ratio: 1 });
+      // A subpixel scroll offset can clip the 44px button by about 0.1px inside its scroll box.
+      const hide = pane(page).getByRole('button', { name: 'Hide keyboard', exact: true });
+      await expect(hide).toBeInViewport({ ratio: 0.99 });
+      expect(await hide.evaluate(el => el.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
+      await expect(pane(page).getByRole('button', { name: 'Send answer ↗', exact: true })).toBeInViewport({ ratio: 1 });
       expect(await bottom.evaluate(el => Math.round(el.getBoundingClientRect().bottom))).toBe(802);
       const reader = pane(page).locator('.pane-body');
       const before = await reader.evaluate(el => el.scrollTop);
@@ -412,7 +415,7 @@ test('a failed version check retries, and a new edit during a slow check protect
   } finally { await f.close(); }
 });
 
-test('an open written edit and a pending conversation change both defer reload', async ({ page }) => {
+test('an open written edit defers reload and a conversation has no manual Done control', async ({ page }) => {
   const f = await started(page);
   try {
     await open(page, 'Alpha plan');
@@ -438,20 +441,9 @@ test('an open written edit and a pending conversation change both defer reload',
     await wake();
     await expect(form.getByText('Final draft')).toBeVisible();
     await expect(page.getByText('New version ready')).toHaveCount(0);
-    let release!: () => void;
-    const waiting = new Promise<void>(done => release = done);
-    await page.route('**/api/conversation-fold', async route => { await waiting; await route.continue(); });
-    const done = page.getByRole('button', { name: 'Done', exact: true });
-    await done.click();
-    await expect(done).toHaveAttribute('aria-busy', 'true');
-    await page.route(manifest, route => route.fulfill({ json: { version: 'd'.repeat(40) } }));
-    await wake();
-    await expect(page.getByText('New version ready')).toBeVisible();
-    await expect(done).toHaveAttribute('aria-busy', 'true');
-    const response = page.waitForResponse('**/api/conversation-fold');
-    release();
-    expect((await response).ok()).toBe(true);
-    await expect(page.getByRole('button', { name: 'Reopen', exact: true })).toBeVisible();
+    // Opening a conversation records the current messages as seen without a manual Done button.
+    await expect(pane(page).getByRole('button', { name: 'Done', exact: true })).toHaveCount(0);
+    await expect(pane(page).getByRole('button', { name: 'Reopen', exact: true })).toHaveCount(0);
   } finally { await f.close(); }
 });
 

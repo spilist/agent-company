@@ -1,0 +1,113 @@
+<script lang="ts">
+  import { actorName, addressOf, isControllerNotice, isLandingRecord, messageOutcomes, outcomeSummary, placeOf, threadTitle, type Comment, type Thread, type Workspace } from './workspace.ts';
+  let { data, root, open }: { data: Workspace; root: string; open: (thread: string) => void } = $props();
+  const when = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const inside = (e: MouseEvent, go: () => void) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(); };
+  const firstLine = (body: string, limit = 140) => body.trim().replace(/\s+/g, ' ').slice(0, limit) || 'Attached image';
+  const contextOf = (thread: Thread, message: Comment) => {
+    const question = data.questions.find(q => q.answer === message.id || q.recognition?.reviewed?.includes(message.id) || (q.id === message.id && q.recognition));
+    return question ? `Decision · ${firstLine(question.body, 90)}` : `Reply · ${threadTitle(data, thread)}`;
+  };
+  const groups = $derived.by(() => {
+    const threads = new Map(data.threads.map(t => [t.id, t]));
+    const byThread = new Map<string, Comment[]>();
+    for (const comment of data.comments) {
+      if (comment.actor !== data.actor || isLandingRecord(comment)) continue;
+      const thread = threads.get(comment.thread);
+      if (!thread || (thread.opened_by_commander && isControllerNotice(comment))) continue;
+      byThread.set(comment.thread, [...(byThread.get(comment.thread) ?? []), comment]);
+    }
+    const items = [...byThread.entries()].flatMap(([id, said]) => {
+      const thread = threads.get(id)!;
+      const comments = data.comments.filter(c => c.thread === id && !isLandingRecord(c) && !(thread.opened_by_commander && isControllerNotice(c)));
+      const latest = comments.at(-1);
+      const reply = comments.filter(c => c.actor !== data.actor).at(-1);
+      const first = comments.find(c => c.actor !== 'controller' && !isLandingRecord(c));
+      const opened = thread.opened_by_commander ?? first?.actor === data.actor;
+      return [{
+        id,
+        thread,
+        said: said.toReversed(),
+        opened,
+        latest,
+        reply,
+        latestAt: latest?.recorded_at ?? said.at(-1)?.recorded_at ?? '',
+        finished: thread.done === true && !thread.status.needs_me && thread.commander_share !== true,
+      }];
+    }).sort((a, b) => b.latestAt.localeCompare(a.latestAt));
+    return {
+      opened: items.filter(item => !item.finished && item.opened),
+      replies: items.filter(item => !item.finished && !item.opened),
+      finished: items.filter(item => item.finished),
+    };
+  });
+</script>
+
+{#snippet said(item: (typeof groups.opened)[number], compact = false)}
+  {#each compact ? item.said.slice(0, 1) : item.said as message (message.id)}
+    <div class="said" data-outcome={messageOutcomes(data, message.id).map(o => o.kind).join(' ') || 'none'}>
+      <p>{firstLine(message.body, compact ? 100 : 180)}</p>
+      <span class="outcome-badge" data-outcome={messageOutcomes(data, message.id).map(o => o.kind).join(' ') || 'none'}>{outcomeSummary(data, message.id)}</span>
+    </div>
+  {/each}
+{/snippet}
+
+{#snippet card(item: (typeof groups.opened)[number], kind: 'opened' | 'reply' | 'finished', compact = false)}
+  <article class="recent" data-recent={item.thread.id} data-kind={kind}>
+    <a class="body" href={addressOf(data, root, placeOf(data, item.thread), item.thread.id)} onclick={e => inside(e, () => open(item.thread.id))}>
+      <span class="title">
+        {#if kind === 'reply'}<span class="context">{contextOf(item.thread, item.said[0])}</span>{:else}<b>{threadTitle(data, item.thread)}</b>{/if}
+        <time datetime={item.latestAt}>{when.format(new Date(item.latestAt))}</time>
+      </span>
+      {#if !compact}
+        {#if item.thread.status.label && item.thread.status.label !== 'Conversation'}<span class="standing" data-standing={item.thread.status.state}>{item.thread.status.label}</span>{/if}
+        {#if item.opened && item.reply}<span class="response"><strong>{actorName(data, item.reply.actor)}</strong> · {firstLine(item.reply.body, 120)}</span>{/if}
+        {#if kind === 'reply'}<span class="parent">{threadTitle(data, item.thread)}</span>{/if}
+        {@render said(item)}
+      {:else}
+        {@render said(item, true)}
+      {/if}
+    </a>
+  </article>
+{/snippet}
+
+<section aria-label="Recent conversations" class="recent-view">
+  <h2>Recent</h2>
+  {#if !groups.opened.length && !groups.replies.length && !groups.finished.length}<p class="muted">No messages from you yet.</p>{/if}
+  {#if groups.opened.length}
+    <section aria-label="Conversations started by you"><h3>Started by you</h3>{#each groups.opened as item (item.id)}{@render card(item, 'opened')}{/each}</section>
+  {/if}
+  {#if groups.replies.length}
+    <section aria-label="Replies and decisions"><h3>Replies and decisions</h3>{#each groups.replies as item (item.id)}{@render card(item, 'reply')}{/each}</section>
+  {/if}
+  {#if groups.finished.length}
+    <details class="finished">
+      <summary>{groups.finished.length} finished</summary>
+      {#each groups.finished as item (item.id)}{@render card(item, 'finished', true)}{/each}
+    </details>
+  {/if}
+</section>
+
+<style>
+  .recent-view h2 { margin: var(--g3) 0 0; padding: var(--g2) var(--g4); background: var(--row); font-size: var(--fs-ui); letter-spacing: .05em; text-transform: uppercase; color: var(--dim); }
+  h3 { margin: 0; padding: var(--g3) var(--g4) var(--g1); font-size: var(--fs-meta); font-weight: 700; letter-spacing: .04em; color: var(--dim); }
+  .recent { padding: var(--g2) var(--g4); border-bottom: 1px solid var(--line); display: grid; gap: var(--g1); min-width: 0; }
+  .recent[data-kind='reply'] { border-left: 3px solid var(--line-strong); padding-left: var(--g3); }
+  .body { display: grid; gap: var(--g1); text-decoration: none; color: var(--fg); min-width: 0; }
+  .title { display: flex; align-items: baseline; gap: var(--g2); justify-content: space-between; color: var(--fg); min-height: var(--tap); overflow-wrap: anywhere; }
+  .title b { min-width: 0; font-family: var(--sans); font-weight: 700; }
+  .title time { order: 0; flex: none; color: var(--dim); font-size: var(--fs-meta); white-space: nowrap; }
+  .context { font-size: var(--fs-ui); color: var(--fg-muted); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; }
+  .parent { font-size: var(--fs-meta); color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .standing { font-size: var(--fs-meta); color: var(--fg-muted); overflow-wrap: anywhere; }
+  .response { font-size: var(--fs-ui); color: var(--fg-muted); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .said { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--g2); min-width: 0; }
+  .said p { margin: 0; font-size: var(--fs-ui); line-height: 1.45; color: var(--fg); overflow-wrap: anywhere; }
+  .outcome-badge { flex: none; padding: 0 var(--g2); border-radius: var(--r-l); background: var(--row); font-size: var(--fs-meta); font-weight: 700; color: var(--fg); white-space: nowrap; }
+  .outcome-badge[data-outcome='none'] { color: var(--dim); font-weight: 400; background: transparent; }
+  .outcome-badge[data-outcome='declined'] { color: var(--need); background: var(--need-bg); }
+  details.finished { margin: 0; }
+  details.finished summary { padding: var(--g2) var(--g4); min-height: var(--tap); display: flex; align-items: center; cursor: pointer; color: var(--dim); font-size: var(--fs-ui); }
+  details.finished .recent { padding-top: 0; }
+  .muted { margin: 0; padding: var(--g3) var(--g4); color: var(--dim); font-size: var(--fs-ui); }
+</style>

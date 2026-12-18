@@ -116,17 +116,20 @@ fn an_ended_reporter_leaves_only_its_named_report_and_a_later_one_stands() {
         1
     );
 
-    // Once main has a conversation the silent reporters still shown are told, the ended one never.
+    // Once main is bound, the silent reporters still shown are told on the operational
+    // conversation the commander did not open, and the ended one never.
     let thread = main(&w);
     until("the two shown outages are told", 30, || {
         posts_by(&w, "controller").len() == 2
     });
+    let operations = w.show()["main_conversation"].as_str().unwrap().to_owned();
+    assert_ne!(operations, thread);
     let posts = posts_by(&w, "controller");
     assert_eq!(posts.len(), 2);
     for reporter in ["quiet", "told"] {
         let prefix = format!("Reporter {reporter} has gone quiet");
         assert!(
-            posts.iter().any(|post| post["thread"] == thread
+            posts.iter().any(|post| post["thread"] == operations
                 && post["body"].as_str().unwrap().starts_with(&prefix)),
             "{posts:?}"
         );

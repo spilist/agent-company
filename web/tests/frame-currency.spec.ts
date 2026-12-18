@@ -593,6 +593,9 @@ for (const first of [false, true]) test(`a request cancelled by opening a termin
   await expect.poll(() => lost).toBe(1);
   await expect(page.locator('body')).not.toHaveAttribute('data-flashed', 'yes');
   await page.clock.runFor(3000);
+  // A short disconnect stays quiet; when automatic retries keep failing for long, the banner appears.
+  await expect(banner).toHaveCount(0); await expect(page.getByText(/Last updated \d+s ago · reconnecting…/)).toBeVisible(); await expect(page.locator('body')).not.toHaveAttribute('data-flashed', 'yes');
+  lost = 10; await page.clock.runFor(15000);
   await expect(banner).toBeVisible();
   expect([...new Set(views)].sort()).toEqual(first ? ['first'] : ['board', 'first']);
 });
