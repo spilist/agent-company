@@ -1,6 +1,6 @@
 //! One reading of every machine for the commander and main: whether each Overlord answers, whose
 //! each pane is, whether ac may type there, and what an unregistered agent session lacks. It only
-//! reads; the verdict on typing is the delivery rule itself, never a second one.
+//! reads; the verdict on each registered pane is the delivery rule itself, never a second one.
 use super::{
     HostRead,
     generated::{self, Receiver},
@@ -40,20 +40,33 @@ fn word(known: Receiver) -> String {
     format!("{known:?}").to_lowercase()
 }
 
+const APPROXIMATE: &str = "Overlord identifies this session only approximately, so ac refuses to type into it, registered or not; connecting such a session without reopening it is not available yet";
+
 /// What an agent pane no session is registered for lacks before ac can exchange messages with
 /// it, each line from this reading; what cannot be seen from here is said so.
 fn missing(pane: &overlord::Pane, host: &str, seat: Option<&Value>) -> Vec<String> {
     let mut lines = vec![];
     match pane.session_id.as_deref() {
-        None => lines.push("Overlord reports no session ID for this pane, so it cannot be registered yet; a Codex session gets one after its first turn".to_owned()),
+        None => lines.push("Overlord reports no session ID for this pane, so it cannot be registered yet; some CLIs get one only after their first turn".to_owned()),
         Some(id) => lines.push(format!("No workspace session is registered with provider session {id}; register it as docs/Install.md (Start the session and register it) shows, with engine {} and a label naming {host}", pane.agent)),
     }
     if pane.state_approx {
-        lines.push("Overlord identifies this session only approximately, so ac would refuse to type into it even after registration; docs/Install.md (Start the session and register it) gives the start flags that make it exact".to_owned());
+        lines.push(APPROXIMATE.to_owned());
     }
     lines.push("Not observed from here: a credential for the session on that machine and that machine's route to this workspace, which the session needs to answer".to_owned());
+    let word = |value: &Value, yes: &str, no: &str| match value.as_bool() {
+        Some(true) => yes.to_owned(),
+        Some(false) => no.to_owned(),
+        None => format!("{yes} unknown"),
+    };
     lines.push(match seat {
-        Some(reading) => format!("Seat reading for {} on {host}: {reading}; it governs automatic starts only, not messages", pane.agent),
+        Some(cli) => format!(
+            "Automatic starts of {} on {host}, which messages do not depend on: profile {}, {}, {}",
+            pane.agent,
+            cli["profile"].as_str().unwrap_or("unread"),
+            word(&cli["configured"], "enabled in that machine's configuration", "disabled in that machine's configuration"),
+            word(&cli["skipped"], "skipped by the seat switch", "not skipped by the seat switch"),
+        ),
         None => format!("No current seat reading for {} on {host}, so why automatic starts report it unavailable is not observed", pane.agent),
     });
     lines
@@ -98,17 +111,30 @@ pub(in crate::workspace) fn reach(
             .iter()
             .map(|(name, url)| scope.spawn(move || read_host(url.clone(), name.clone())))
             .collect();
+        let reads = reads.into_iter().zip(&listed);
         reads
-            .into_iter()
-            .filter_map(|read| read.join().ok())
+            .map(|(read, (name, url))| {
+                read.join().unwrap_or_else(|_| HostRead {
+                    name: name.clone(),
+                    base: url.clone(),
+                    panes: None,
+                    problem: "the read of this machine failed inside the workspace".into(),
+                })
+            })
             .collect()
     });
     let db = storage::read_database(&root.join("journal.sqlite3"))?;
     let registered = db
         .prepare("SELECT id,json_extract(document,'$.provider_session') FROM workspace_sessions")?
-        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+        .query_map([], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
+        })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    let local = hosts.first().map(|h| h.name.clone()).unwrap_or_default();
+    let registered: Vec<(String, String)> = registered
+        .into_iter()
+        .filter_map(|(id, provider)| Some((id, provider?)))
+        .collect();
+    let local = names[0];
     let rows: Vec<Value> = hosts
         .iter()
         .filter(|host| only.is_none_or(|only| host.name == only))
@@ -131,6 +157,9 @@ pub(in crate::workspace) fn reach(
                         {
                             let (known, holder) = verdict(&hosts, provider);
                             row["receiver"] = json!(word(known));
+                            if known == Receiver::Approximate {
+                                row["problem"] = json!(APPROXIMATE);
+                            }
                             row["input"] = json!(
                                 generated::receiver_certain(known)
                                     && holder == Some(host.name.as_str())

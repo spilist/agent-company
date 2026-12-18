@@ -276,7 +276,7 @@ pub(crate) fn execute(db: &Connection, request: &Request) -> Result<Value> {
                     .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
         }) {
             return Err(format!(
-                "Seat-loop skip entry {entry} must be CLI or CLI@HOST, HOST being a machine's Overlord roster name"
+                "Seat-loop skip entry {entry} must be CLI or CLI@HOST, HOST being a machine's Overlord roster name of letters, digits, - and _"
             )
             .into());
         }
@@ -316,18 +316,21 @@ mod tests {
 
     #[test]
     fn a_scoped_entry_is_split_once_and_an_unread_own_name_refuses_instead_of_unskipping() {
-        let seat = Settings::skipping(&["muse", "opencode@peer-a", "codex@peer-c"]);
-        assert_eq!(seat.skipped_for("peer-a"), ["muse", "opencode"]);
-        assert_eq!(seat.skipped_for("peer-b"), ["muse"]);
-        assert_eq!(seat.unknown(&["peer-a", "peer-b"]), ["codex@peer-c"]);
-        assert_eq!(seat.skipped_anywhere(), ["codex", "muse", "opencode"]);
+        let seat = Settings::skipping(&["alpha", "beta@peer-a", "gamma@peer-c"]);
+        assert_eq!(seat.skipped_for("peer-a"), ["alpha", "beta"]);
+        assert_eq!(seat.skipped_for("peer-b"), ["alpha"]);
+        assert_eq!(seat.unknown(&["peer-a", "peer-b"]), ["gamma@peer-c"]);
+        assert_eq!(seat.skipped_anywhere(), ["alpha", "beta", "gamma"]);
         assert_eq!(
             seat.skipped_here(|| Ok("peer-c".into())).unwrap(),
-            ["codex", "muse"]
+            ["alpha", "gamma"]
         );
         assert!(seat.skipped_here(|| Err("down".into())).is_err());
         // Without a scoped entry the name is never asked for.
-        let plain = Settings::skipping(&["muse"]);
-        assert_eq!(plain.skipped_here(|| Err("down".into())).unwrap(), ["muse"]);
+        let plain = Settings::skipping(&["alpha"]);
+        assert_eq!(
+            plain.skipped_here(|| Err("down".into())).unwrap(),
+            ["alpha"]
+        );
     }
 }

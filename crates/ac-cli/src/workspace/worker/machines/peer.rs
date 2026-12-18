@@ -188,7 +188,11 @@ pub(in crate::workspace) async fn serve_facts(
         // Older peers might type exit into an idle cancelled worker, or
         // release its slot on a missed listing. They still run discovery.
         if facts["retiring"] == true && retirement != Some(true) {
-            return Err("Update the peer before cleaning up this cancelled worker".into());
+            let problem = "Update the peer before cleaning up this cancelled worker";
+            if let Some(host) = super::host::starter(&app.root, &actor) {
+                super::host::note(&app.root, &host, Some(problem));
+            }
+            return Err(problem.into());
         }
         Ok(facts)
     })

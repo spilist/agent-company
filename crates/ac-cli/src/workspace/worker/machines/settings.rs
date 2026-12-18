@@ -33,8 +33,12 @@ pub(crate) fn settings(
                         "skipped":skips.iter().any(|s| s == spec.name)})
                 })
                 .collect();
+            // The latest request this machine's worker loop made to the controller and how it
+            // ended; absent when it never asked, which a local machine never does.
+            let request = super::super::seat::read_state(root, &format!("peer_request_{host}"))
+                .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok());
             let value = serde_json::json!({"checked_at":survey.as_ref().map(|s| s.checked_at),
-                "fresh":fresh,"skip":seat.entries(),"clis":clis});
+                "fresh":fresh,"skip":seat.entries(),"clis":clis,"peer_request":request});
             (host, value)
         })
         .collect()
@@ -47,6 +51,10 @@ pub(crate) fn unknown_skip(
     seat: &super::super::seat_settings::Settings,
 ) -> Vec<String> {
     let (local, remote) = readings(root);
+    // Without this machine's own reading the machine list is unread, which is not unknown.
+    if local.is_none() {
+        return vec![];
+    }
     let known: Vec<&str> = local
         .iter()
         .map(|s| s.host.as_str())

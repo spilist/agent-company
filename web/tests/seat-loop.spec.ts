@@ -198,13 +198,18 @@ for (const width of [390, 1280]) {
       // The machine's live reading names the agent sessions ac does not know, never the registered one.
       await page.route('**/api/reach?host=local', route => route.fulfill({ json: { hosts: [{ name: 'local', reached: true, error: null, panes: [
         { pane: '%7', agent: 'codex', state: 'idle', sessions: [], input: false, missing: ['No workspace session is registered with provider session abc'] },
-        { pane: '%1', agent: 'codex', state: 'idle', sessions: ['worker'], input: true }] }] } }));
+        { pane: '%2', agent: 'codex', state: 'idle', sessions: ['mine'], input: false, receiver: 'approximate', problem: 'Overlord identifies this session only approximately' },
+        { pane: '%1', agent: 'codex', state: 'idle', sessions: ['worker'], input: true }],
+        settings: { peer_request: { ok: false, problem: 'Update the peer', at: 1797583293342 } } }] } }));
       await table.getByRole('columnheader').getByRole('button', { name: /^local / }).click();
       await expect(page.getByRole('region', { name: 'Machine details' })).toContainText('Missing from PATH · agy');
-      const strangers = page.getByLabel('Sessions not registered with ac');
-      await expect(strangers.locator('summary')).toHaveText(['codex · %7 · idle']);
-      await strangers.locator('summary').click();
+      const strangers = page.getByLabel('Sessions ac cannot reach');
+      await expect(strangers.locator('summary')).toHaveText(['codex · %7 · idle · not registered', 'codex · %2 · idle · registered as mine, approximate']);
+      await strangers.locator('summary').first().click();
       await expect(strangers).toContainText('No workspace session is registered');
+      await expect(strangers).toContainText('last request at');
+      await expect(strangers).toContainText('failed: Update the peer');
+      await shot(page, info, `unreached-${width}`);
       await shot(page, info, `host-${width}`);
       await code.click();
       await expect(detail).toContainText('laptop · Codex · Ready');

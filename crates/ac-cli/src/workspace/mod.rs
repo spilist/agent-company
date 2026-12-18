@@ -156,7 +156,7 @@ Ordinary apply sends key and command over HTTP; the credential determines the ac
 Actor fields are rejected. Redirects and direct database fallback are disabled.
 A request made with the administration key names `acting` and adds that session's credential file.
 Retry identical keys and input after an uncertain response.
-reach reads every machine in the workspace's Overlord roster at once, for the commander's or the current main's key: whether each answers (or its error), each pane with the registered sessions it runs and whether ac may type there, what an unregistered agent session lacks, and each machine's CLI settings with their check time. It types nothing and exits 2 when the roster is unread or HOST is not in it. Use it before reporting that a machine cannot be reached.
+reach reads every machine in the workspace's Overlord roster at once, for the commander's or the current main's key: whether each answers (or its error), each pane with the registered sessions it runs, whether ac's messages go there (input) and what delivery says of it now (receiver), what an unregistered agent session lacks, and each machine's CLI settings with their check time and its worker loop's last request. It types nothing and exits 2 when the roster is unread or HOST is not in it. Use it before reporting that a machine cannot be reached.
 show and inbox list standing conditions under `conditions`: current levels reported by checks.
 Level unknown with stale true means the reporter went quiet; a condition is not an instruction.
 The text look prints the human level-0 board as a short text: the header gives

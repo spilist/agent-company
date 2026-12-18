@@ -107,9 +107,12 @@ Preserve an existing positive hold and verify the result.
   Never bulk-acknowledge history or discard messages by age.
   Do not post a test comment.
 - Read every machine with `ac workspace reach ENDPOINT KEY` before acting on one or reporting that it cannot be reached, and quote its line for that machine.
-  It shows which panes are registered sessions and which are a person's; see [every machine in one reading](<../../../crates/ac-cli/src/workspace/worker/Worker Contract.md#every-machine-in-one-reading>).
+  It shows which panes are registered sessions and which are not ac's, which you treat as a person's; see [every machine in one reading](<../../../crates/ac-cli/src/workspace/worker/Worker Contract.md#every-machine-in-one-reading>).
   Do not guess SSH or call Overlord's `keys` or `terminal-create` by hand.
   To turn a CLI off on one machine, ask the commander for a `CLI@HOST` skip entry in the seat switch instead of editing that machine's files.
+  A machine's `settings.peer_request` there is its worker loop's last request to this controller; a problem or an old time means that loop is refused or stopped.
+- List the operator files this installation keeps outside the repository for its peers: the user units and timers whose command runs `ac worker pull --host` or `ac worker peer`, the scripts they call, the SSH configuration those name and any pinned peer executable.
+  Read each and check that none names the outgoing main's credential file and that the pinned peer build is the one this controller requires; record their paths in the handover, since no document in the repository can name them.
 - Before restarting Codex, inspect unacknowledged history, outstanding corrections and uncertain attempts with the bound main credential.
   Becoming ready can release pending input immediately.
   If the history is unresolved or a turn is active, keep reading manually and leave the pane running.

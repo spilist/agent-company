@@ -43,12 +43,14 @@
 
   // One live reading of the selected machine: whether its Overlord answers and which agent
   // sessions there are not registered with ac, each with what it lacks. Only the commander reads it.
-  type Pane = { pane: string; agent: string; state: string; missing?: string[] };
-  type Reach = { host: string; reached?: boolean; error?: string | null; strangers?: Pane[]; problem?: string };
+  type Pane = { pane: string; agent: string; state: string; sessions?: string[]; receiver?: string; problem?: string; missing?: string[] };
+  type Reach = { host: string; at: number; reached?: boolean; error?: string | null; strangers?: Pane[]; request?: { ok: boolean; problem: string | null; at: number } | null; problem?: string };
   let reading = $state<Reach>();
   const reachHost = $derived(reach && data.actor === 'commander' && selection && !selection.cli ? selection.host : '');
   $effect(() => {
     const name = reachHost;
+    // Read again when the machine's survey or the seat switch changes under an open panel.
+    void [host?.checked_at, data.seat?.version];
     reading = undefined;
     if (!name) return;
     const stop = new AbortController();
@@ -56,10 +58,10 @@
       .then(async response => {
         const body = await response.json().catch(() => null);
         const row = body?.hosts?.[0];
-        reading = !response.ok || !row ? { host: name, problem: body?.problem ?? body?.error ?? 'The reading failed.' }
-          : { host: name, reached: row.reached, error: row.error, strangers: (row.panes ?? []).filter((p: Pane) => p.missing) };
+        reading = !response.ok || !row ? { host: name, at: Date.now(), problem: body?.problem ?? body?.error ?? 'The reading failed.' }
+          : { host: name, at: Date.now(), reached: row.reached, error: row.error, request: row.settings?.peer_request, strangers: (row.panes ?? []).filter((p: Pane) => p.missing || p.problem) };
       })
-      .catch(() => { if (!stop.signal.aborted) reading = { host: name, problem: 'The reading failed.' }; });
+      .catch(() => { if (!stop.signal.aborted) reading = { host: name, at: Date.now(), problem: 'The reading failed.' }; });
     return () => stop.abort();
   });
 
@@ -191,16 +193,18 @@
           {#if !agent && host.facts}<div>{host.facts.fresh ? 'Observed' : 'Stale, observed'} {stamp(host.facts.observed_at)}</div>{/if}
         </div>
         {#if reading?.host === host.host && !agent}
-          <div aria-label="Sessions not registered with ac">
+          <div aria-label="Sessions ac cannot reach">
             {#if reading.problem}<p class="stale">{reading.problem}</p>
             {:else if !reading.reached}<p class="stale">Overlord on this machine did not answer{reading.error ? ': ' + reading.error : ''}. Its sessions are unknown.</p>
-            {:else if !reading.strangers?.length}<p>Every agent session Overlord shows here is registered with ac.</p>
+            {:else if !reading.strangers?.length}<p>ac can reach every agent session Overlord shows here.</p>
             {:else}
-              <p>Not registered with ac, so ac sends these sessions nothing:</p>
+              <p>ac sends these sessions nothing:</p>
               {#each reading.strangers as p (p.pane)}
-                <details><summary>{p.agent} · {p.pane} · {p.state}</summary>{#each p.missing ?? [] as line}<p>{line}</p>{/each}</details>
+                <details><summary>{p.agent} · {p.pane} · {p.state} · {p.sessions?.length ? 'registered as ' + p.sessions.join(', ') + ', ' + p.receiver : 'not registered'}</summary>{#each p.missing ?? [p.problem] as line}<p>{line}</p>{/each}</details>
               {/each}
             {/if}
+            {#if reading.request && !reading.request.ok}<p class="stale">Its worker loop's last request at {stamp(reading.request.at)} failed: {reading.request.problem}</p>{/if}
+            <div class="meta">Read {stamp(reading.at)}</div>
           </div>
         {/if}
         {#if agent?.last}{@render report(agent.last, 'Last report')}{/if}

@@ -21,7 +21,9 @@ fn one_reading_tells_an_unread_machine_from_an_empty_one_and_a_registered_pane_f
         pane("%4", "shell", "", "idle", json!({"session_id":null})),
     ];
     let mut w = Workspace::empty();
-    let stand = Overlord::start(&w, [persons.clone(), vec![own.clone()]].concat());
+    // A registered session whose pane Overlord only guesses at: known to ac, yet never typed into.
+    let guessed = pane("%2", "codex", "thread-automat", "idle", json!({"state_approx":true}));
+    let stand = Overlord::start(&w, [persons.clone(), vec![own.clone(), guessed]].concat());
     let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as u64;
     std::fs::create_dir_all(&w.store).unwrap();
     std::fs::write(w.store.join("worker-local.json"), json!([{"host":"fixture","checked_at":now,"agents":{}},[]]).to_string()).unwrap();
@@ -35,9 +37,14 @@ fn one_reading_tells_an_unread_machine_from_an_empty_one_and_a_registered_pane_f
     stand.set_peers(vec![json!({"name":"build","url":remote_base})]);
     w.apply("skip","commander",json!({"operation":"seat_loop","enabled":false,"skip":["codex@fixture","claude@nowhere"],"reason":"Fixture","expected":0}));
 
-    // A worker's key reads nothing, as for the terminal list.
+    // A worker's key reads nothing, as for the terminal list; the current main's reads it all.
     let refused = reach(&w, "automat", None);
     assert!(!refused.status.success(), "{refused:?}");
+    w.apply("request","commander",json!({"operation":"open","title":"Reach","body":"Look.","requirements":"Seen.","consumer":"commander","session":null}));
+    let source = w.show()["comments"][0]["source"].clone();
+    w.apply("commission","commander",json!({"operation":"commission","role":"main","sessions":["automat"],"scope":{"kind":"company"},"capabilities":["manage","work"],"source":source,"reason":"Fixture main"}));
+    w.apply("bind","automat",json!({"operation":"bind","commission":"commission","generation":0,"session":"automat","reason":"Fixture main","evidence":[{"reference":"fixture","observation":"Main is registered"}]}));
+    assert_eq!(success(reach(&w, "automat", None))["roster"], json!(["fixture", "build"]));
 
     // The peer does not answer: that is its error, not an empty machine. Nothing is typed.
     let reading = success(reach(&w, "commander", None));
@@ -48,11 +55,14 @@ fn one_reading_tells_an_unread_machine_from_an_empty_one_and_a_registered_pane_f
     assert!(build["settings"].is_null(), "no survey of the peer is a missing reading: {build}");
     let mine = row(&reading, "fixture", "%1");
     assert_eq!((&mine["sessions"], &mine["input"], &mine["receiver"]), (&json!(["worker-a"]), &json!(true), &json!("ready")));
+    let vague = row(&reading, "fixture", "%2");
+    assert_eq!((&vague["sessions"], &vague["input"], &vague["receiver"]), (&json!(["automat"]), &json!(false), &json!("approximate")));
+    assert!(vague["problem"].as_str().unwrap().contains("without reopening"), "{vague}");
     let stranger = row(&reading, "fixture", "%7");
     assert_eq!((&stranger["sessions"], &stranger["input"]), (&json!([]), &json!(false)));
     assert!(stranger["missing"][0].as_str().unwrap().contains("thread-b"), "{stranger}");
     let vague = row(&reading, "fixture", "%9")["missing"].to_string();
-    assert!(vague.contains("no session ID") && vague.contains("even after registration"), "{vague}");
+    assert!(vague.contains("no session ID") && vague.contains("registered or not"), "{vague}");
     let shell = row(&reading, "fixture", "%4");
     assert!(shell["input"] == false && shell["missing"].is_null(), "{shell}");
     // The setting is read per machine with its check time; an entry naming no machine shows.
@@ -60,6 +70,10 @@ fn one_reading_tells_an_unread_machine_from_an_empty_one_and_a_registered_pane_f
     let skipped = |name: &str| clis.as_array().unwrap().iter().find(|c| c["name"] == name).unwrap()["skipped"].clone();
     assert_eq!((skipped("codex"), skipped("claude")), (json!(true), json!(false)));
     assert!(reading["hosts"][0]["settings"]["checked_at"].is_u64());
+    assert!(reading["hosts"][0]["settings"]["peer_request"].is_null(), "this machine asks itself nothing");
+    let shown = w.show()["seat"]["machines"][0]["agents"].clone();
+    let cell = |name: &str| shown.as_array().unwrap().iter().find(|a| a["name"] == name).unwrap()["skipped"].clone();
+    assert_eq!((cell("codex"), cell("claude")), (json!(true), json!(false)), "the board skips it here only");
     assert_eq!(w.show()["seat"]["unknown_skip"], json!(["claude@nowhere"]));
     assert!(stand.posts(200).is_empty());
 

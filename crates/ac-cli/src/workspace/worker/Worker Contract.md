@@ -432,11 +432,15 @@ Use it before reporting that a machine cannot be reached, and quote its line for
   An unread roster, or a HOST the roster does not name, fails with exit status 2 and lists the roster names.
   `unlisted` names machines that have a seat reading but are no longer in the roster.
 - Each pane carries its Overlord pane, agent and state, the registered sessions it runs and `input`.
-  `input` is the [delivery rule](<../delivery/Delivery Contract.md>) itself: true only for the one certain pane of a registered session on the one machine holding it, and `receiver` gives that rule's word otherwise, such as `ambiguous` or `approximate`.
-  Working directories, requests and screen text are left out.
+  `input` says this is the pane ac's messages for that session go to: the one certain pane of a registered session on the one machine holding it, by the [delivery rule](<../delivery/Delivery Contract.md>) itself.
+  `receiver` is that rule's word for the pane now, such as `ready`, `busy`, `ambiguous` or `approximate`; delivery types only into `ready`, and the reading does not count a delivery in flight.
+  A registered session whose pane is `approximate` carries `problem`: ac refuses to type into it, and connecting it without reopening is not available yet.
+  Working directories, requests and screen text are left out; the provider session of an unregistered agent pane is given, since registering it needs that.
 - An agent pane that no session is registered for carries `missing`, read from the same observation: that no workspace session has its provider session, or that Overlord has no session ID for it yet; that an approximate identity would refuse input even after registration; that machine's seat reading for the CLI, or that none is current.
   A credential on that machine and its route to the workspace cannot be seen from here, and the line says so.
   The commander sees the same list under a machine's heading in Machines.
+- `settings.peer_request` is how that machine's worker loop last asked the controller, with its time: `ok`, or the `problem` the controller answered, such as a key that is not the current main's or a peer too old to clean up a cancelled worker.
+  It is absent for a machine that never asked, and an old time means the loop stopped.
 - `settings` is that machine's CLI settings with their check time: `configured` is what the machine's own survey read from its worker configuration, absent once the survey is stale or missing instead of a remembered value, and `skipped` is the central switch for that machine.
 
 ac types only into a pane it opened in that same call ([window.rs](window.rs)), a pane whose provider session equals a registered session's ([delivery](<../delivery/Delivery Contract.md>)), the exit keys of a worker it started ([pass.rs](pass.rs), [peer.rs](machines/peer.rs)) and the confirmed [shortcut](shortcut.rs) of a working local agent.
@@ -446,7 +450,8 @@ Nothing in Overlord enforces that last sentence: it rests on this instruction an
 A skip entry is `CLI` for every machine or `CLI@HOST` for the machine with that Overlord roster name, in the commander's seat switch in Settings; main reads it and asks the commander to change it.
 [Rotation.lean](../../journal/spec/Rotation.lean) `skipCovers` decides which machine an entry reaches, and every reader asks [seat_settings.rs](seat_settings.rs) for the CLIs skipped on one named machine, so no reader compares the stored text.
 A peer receives its own skips as plain CLI names, which a peer of any version applies.
-An entry naming a machine that no reading knows skips nothing; `.seat.unknown_skip`, `look` and Settings show it.
+An older controller reads `CLI@HOST` as no CLI at all, so remove scoped entries or make them unscoped before downgrading the controller.
+An entry naming a machine that this machine's reading and its roster do not know skips nothing; `.seat.unknown_skip`, `look` and Settings show it once this machine has a reading of its own.
 When an entry names a machine and the controller cannot read its own roster name, the seat tick stops with `skip_host` before it mirrors the configuration or chooses a CLI.
 
 ### Host facts
@@ -592,6 +597,10 @@ ac worker peer "$STORE" "$ENDPOINT" "$TARGET" -- ssh -o BatchMode=yes "$CONTROLL
 On Linux a user timer can run it, for example a `Type=oneshot` service with that command and a timer with `OnUnitActiveSec=30s`; on macOS a LaunchAgent with `StartInterval` 30.
 A tick holds a lock in STORE, so overlapping runs wait instead of opening a second window.
 A lost TARGET pane, for example after tmux restarts, makes every start fail until TARGET names a live pane again.
+
+An installation may instead run the tick from the controller, which opens the SSH connection to the peer, starts `ac worker peer` there and relays each request to `ac worker pull --host HOST` locally.
+Its unit, relay script, SSH configuration and any pinned peer executable are operator files outside this repository, so the next main cannot find them here: the relay takes the main key from the workspace settings (`AC_LANDING_KEY`) instead of naming a credential file, and [relief](<../../../../../docs/design/Relief.md>) lists these files at handover.
+A relay that passes a former main's key, or a peer executable older than the controller requires, shows as that machine's `peer_request` problem in the [reading](#every-machine-in-one-reading).
 
 After enrollment the commander's seat switch, skip list and the landing backlog are the only controls.
 The switch for one peer is a skip entry `CLI@HOST`, which reaches that peer as the plain CLI name in its next reservation reply, so no file on the peer is edited; see [every machine in one reading](#every-machine-in-one-reading).
