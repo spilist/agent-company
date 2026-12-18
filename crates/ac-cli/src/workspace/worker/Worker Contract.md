@@ -171,7 +171,7 @@ OpenCode 2.5.1 ignores `provider.<id>.whitelist`: with only `opencode` enabled, 
 A configured pair makes OpenCode eligible whatever the Go reading (`quotaAdmits`), unless today's typed free-limit 429 removes its free route as above; then positive Go credit is required. The login and account match, the skip list, the cursor and slot reservation still apply.
 
 When the cursor chooses OpenCode, ac lists models before it claims a slot, outside the cursor lock, under the bound login in an empty temporary directory.
-`opencode models` with the start's own configuration, `--standalone` for a database login as the start itself, must list the free model, and the Go model when the fallback is enabled, each as an exact line, within 60 seconds.
+`opencode models` with the start's own configuration, `--standalone` for a database login as the start itself, must list the free model, and the Go model when the fallback is enabled, each as an exact line, within 60 seconds; a known-exhausted Go-first start lists with `Pair::go_config` and requires only the paired Go model.
 A missing model or a failed or late listing excludes OpenCode from this choice, and the same tick chooses again from the cursor, which now stands at OpenCode, so the next CLI in ring order starts and OpenCode waits for its next turn; the refusal names the missing model or the failure.
 The check calls no model and keeps no state, so it costs no allowance; main measured the listing alone at over 20 seconds on a Mac, which every OpenCode choice pays.
 The legacy seat runner called the free model inside the slot and moved to paid on any failure; ac adopts neither.

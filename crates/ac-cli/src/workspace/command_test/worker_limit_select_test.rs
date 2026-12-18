@@ -358,3 +358,50 @@ fn selection_refusal_names_skip_disabled_and_missing_pair_blockers() {
     assert!(skipped.contains("OpenCode is skipped"), "{skipped}");
     assert!(stand.posts(201).is_empty());
 }
+
+#[test]
+fn a_known_free_exhausted_start_lists_and_checks_the_go_only_configuration() {
+    let mut w = Workspace::empty();
+    let root = w.directory.path().to_path_buf();
+    seat_loop::project(&root);
+    let stand = Overlord::start(&w, vec![]);
+    discovery::install(&root, &stand, "opencode");
+    record_free_limit_today(&root);
+    stand.quotas(quota(ACCOUNT, "go", now_ms(), 70.0, None));
+    let path = root.join("bin/opencode");
+    fs::write(
+        &path,
+        concat!(
+            "#!", "/bin/sh\n",
+            "if [ \"$1\" = \"models\" ]; then printf '%s' \"$OPENCODE_CONFIG_CONTENT\" > \"$HOME/models-config\"; printf '%s\\n' opencode-go/custom; exit 0; fi\n",
+            "exit 0\n",
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&path, PermissionsExt::from_mode(0o755)).unwrap();
+    w.start();
+    seat_loop::ready_task(&w);
+    let store = w.store.to_str().unwrap().to_owned();
+    let key = w.credential(STARTER).to_str().unwrap().to_owned();
+    let out = worker(
+        &w,
+        "",
+        &["start", &store, &w.endpoint, &key, "w5", TASK, "%1"],
+    )
+    .env("HOME", &root)
+    .env("AC_REPOSITORIES", root.join("missing-repositories.json"))
+    .env("AC_WORKER_MODEL_OPENCODE", "opencode-go/custom")
+    .env("AC_WORKER_FREE_MODEL_OPENCODE", "opencode/custom-free")
+    .output()
+    .unwrap();
+    let error = String::from_utf8_lossy(&out.stderr);
+    assert!(error.contains("no checkout"), "{error}");
+    assert!(!error.contains("model mismatch"), "{error}");
+    let config: Value =
+        serde_json::from_slice(&fs::read(root.join("models-config")).unwrap()).unwrap();
+    assert_eq!(
+        config,
+        json!({"model":"opencode-go/custom","small_model":"opencode-go/custom","enabled_providers":["opencode-go"]})
+    );
+    assert_eq!(stand.posts(201).len(), 0);
+}

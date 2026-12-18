@@ -327,9 +327,12 @@ fn negative_or_unreliable_go_credit_blocks_switch_and_shows_the_reason() {
     let stale = now.saturating_sub(1_300_000);
     let mut failed = quota(ACCOUNT, "go", now, 70.0, None);
     failed["accounts"][0]["error"] = json!("upstream failed");
+    let mut overflow = quota(ACCOUNT, "go", u64::MAX, 70.0, None);
+    overflow["accounts"][0]["updated_at"] = json!(u64::MAX);
     let cases = [
         ("exhausted", quota(ACCOUNT, "go", now, 0.0, None), "Go balance is exhausted"),
         ("stale", quota(ACCOUNT, "go", stale, 70.0, None), "the Go reading is stale"),
+        ("overflow", overflow, "the Go reading is stale"),
         (
             "reset",
             quota(ACCOUNT, "go", now, 70.0, Some(now / 1000)),

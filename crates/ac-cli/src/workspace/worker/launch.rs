@@ -216,7 +216,7 @@ fn go_unavailable(account: &Value, now: u64) -> &'static str {
     }
     if reset.is_some_and(|at: u64| at <= now) {
         "the Go quota reset has passed"
-    } else if now > updated + 1_200_000 || updated > now + 120_000 {
+    } else if now.saturating_sub(updated) > 1_200_000 || updated.saturating_sub(now) > 120_000 {
         "the Go reading is stale"
     } else {
         "the Go reading is incomplete"

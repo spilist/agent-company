@@ -284,9 +284,10 @@ pub(super) fn select_with(
                 None => e.to_string(),
             })?;
         let checked = match bindings.get(choice.as_str()) {
-            Some((binding, (_, Some(pair)), _)) if failed.is_none() => {
+            Some((binding, (_, Some(pair)), exhausted)) if failed.is_none() => {
                 let fallback = rotation_generated::go_fallback(true, positive);
-                super::free_check::check(binding, pair, fallback)
+                let go_first = rotation_generated::go_first(*exhausted, positive);
+                super::free_check::check(binding, pair, fallback, go_first)
             }
             _ => Ok(()),
         };
