@@ -250,7 +250,13 @@ pub(super) fn serve_and_capture(
     let origin = format!("http://127.0.0.1:{port}");
     let this = std::env::current_exe()?;
     let direct = ac.canonicalize()? == this;
-    let mut command = Command::new(this);
+    // An upgrade can replace the caller's PATH entry while we copy the store.
+    // Reopen the running image even after its old name has been unlinked.
+    let mut command = Command::new(if cfg!(target_os = "linux") {
+        Path::new("/proc/self/exe")
+    } else {
+        &this
+    });
     command.arg("workspace");
     if direct {
         command.arg("serve");

@@ -32,13 +32,16 @@ The service and the two tests of startup refusal keep the ordinary command.
 
 For the same executable, [look](../../../crates/ac-cli/src/workspace/look.rs) uses that pipe.
 Screen comparisons must also run earlier builds with their original arguments.
-On Linux the launcher arms a parent death signal, checks the parent again, then replaces itself with the selected executable.
+On Linux the caller starts its own running image through `/proc/self/exe`. An upgrade can replace its old path during the copy.
+For an earlier build the launcher arms a parent death signal, checks the parent again, then replaces itself with the selected executable.
 A separate monitor left the server alive when the monitor and owner were killed together.
 Other systems use a pipe to the launcher, which stops and reaps its own child. That requires the launcher to survive the owner.
 
 To repeat the Linux observation, serve a synthetic store independently, capture its copy and hold a request open after verifying HTTP on both ports.
 Terminate only the capture process. Check that the copy's listener and controller lock are released and the original still answers.
 Both servers previously survived. With the change, TERM and KILL each released the copy for the same executable, another build and a build predating the option.
+To check an upgrade, replace the caller's executable by rename before launch of the disposable server.
+Reopening the deleted path failed before serving. The running image still launched the selected earlier build and released it on owner loss.
 An abrupt exit can leave a scratch directory behind. No process scan or deletion of other captures is needed.
 
 ## Detection and recovery
