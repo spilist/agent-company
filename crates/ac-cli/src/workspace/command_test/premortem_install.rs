@@ -64,6 +64,21 @@ fn typed(stand: &Overlord, text: &str) -> Vec<String> {
         .collect()
 }
 
+/// Nothing is left to select, and every stored attempt is one real POST.
+fn settled(w: &Workspace, stand: &Overlord, total: usize) {
+    let view = w.show();
+    let d = &view["delivery"];
+    assert_eq!(d["pending"], json!([]));
+    let attempts: Vec<_> = d["attempts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a["id"].clone())
+        .collect();
+    let posts: Vec<_> = stand.posts(200).iter().map(|p| p["id"].clone()).collect();
+    assert_eq!((attempts.len(), &attempts), (total, &posts));
+}
+
 /// Waits for exactly one typed text holding `text`, and lets main see it.
 fn seen_once(stand: &Overlord, w: &Workspace, text: &str) {
     let id = until(text, || typed(stand, text).pop());
@@ -92,7 +107,7 @@ fn a_report_named_by_premortem_while_queued_is_told_once_more_when_installed() {
     seen_once(&stand, &w, TOLD);
     // Resample after both acknowledgements to catch a repeat across restart.
     sample(&mut w, 2);
-    stand.rounds();
+    settled(&w, &stand, 2);
     assert_eq!(typed(&stand, PREMORTEM).len(), 1);
     assert_eq!(typed(&stand, TOLD).len(), 1);
 }
@@ -120,10 +135,7 @@ fn a_premortem_not_yet_typed_gives_way_to_the_installed_report_notice() {
     });
     stand.set(main_pane("idle", json!({})));
     seen_once(&stand, &w, TOLD);
-    let view = w.show();
-    let d = &view["delivery"];
-    assert_eq!(d["pending"], json!([]));
-    assert_eq!(d["attempts"].as_array().unwrap().len(), 1);
+    settled(&w, &stand, 1);
     assert_eq!(typed(&stand, PREMORTEM).len(), 0);
     assert_eq!(typed(&stand, TOLD).len(), 1);
 }

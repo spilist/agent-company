@@ -89,9 +89,6 @@ fn a_report_notice_is_not_retyped_to_a_new_main_and_never_to_the_reporter_or_suc
     // A new main must not retype an already delivered notice.
     rotate_main(&w, || {});
     delivered(&w, &stand, &routes);
-    stand.set(vec![pane("%1", "codex", "fixture-e", "idle", json!({}))]);
-    stand.rounds();
-    delivered(&w, &stand, &routes);
 }
 #[test]
 fn a_long_valid_report_still_types_once_to_main_with_excerpt_and_report_id() {
@@ -226,8 +223,9 @@ fn main_turns(w: &Workspace, stand: &Overlord, total: usize) {
     let view = w.show();
     let d = &view["delivery"];
     assert!(d["pending"].as_array().unwrap().iter().all(|p| p["session"] != "worker-b"));
-    assert_eq!(d["attempts"].as_array().unwrap().len(), total);
-    assert_eq!(stand.posts(200).len(), total);
+    let attempts: Vec<_> = d["attempts"].as_array().unwrap().iter().map(|a| a["id"].clone()).collect();
+    let posts: Vec<_> = stand.posts(200).iter().map(|p| p["id"].clone()).collect();
+    assert_eq!((attempts.len(), &attempts), (total, &posts));
 }
 
 #[test]

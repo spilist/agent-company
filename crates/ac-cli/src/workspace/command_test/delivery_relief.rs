@@ -66,12 +66,15 @@ pub(super) fn receive(w: &Workspace, stand: &Overlord, index: usize, provider: &
 
 // selected_exactly covers the rule. A claim leaves pending before the POST,
 // so check both in one snapshot and join each to its real transport request.
+// The only other typed text is main's reminder, which owed_replies selects.
 pub(super) fn delivered(w: &Workspace, stand: &Overlord, expected: &[(&str, &str)]) {
     let view = w.show();
     let delivery = &view["delivery"];
     let attempts = delivery["attempts"].as_array().unwrap();
     let posts = stand.posts(200);
     assert_eq!(delivery["pending"], json!([]));
+    let main = &view["main_brief"]["main_session"];
+    assert!(view["owed_replies"].as_array().unwrap().iter().all(|o| o["session"] != *main));
     assert_eq!(attempts.len(), expected.len());
     assert_eq!(posts.len(), expected.len());
     for ((a, post), &(session, comment)) in attempts.iter().zip(posts).zip(expected) {
@@ -150,7 +153,7 @@ fn a_pending_report_while_main_absent_reaches_the_next_main_once() {
     // Rotate main: pending goes to new main once.
     rotate_main(&w, || {});
     stand.set(vec![pane("%1", "codex", "fixture-e", "idle", json!({}))]);
-    let typed = stand.post(200, 1);
+    let typed = receive(&w, &stand, 1, "fixture-e");
     assert!(
         typed["text"]
             .as_str()
@@ -158,8 +161,7 @@ fn a_pending_report_while_main_absent_reaches_the_next_main_once() {
             .contains("Pending through vacancy."),
         "pending notice reaches next main once"
     );
-    stand.rounds();
-    assert_eq!(stand.posts(200).len(), 2, "one delivery only");
+    delivered(&w, &stand, &[("worker-b", "request"), ("worker-e", "report-b")]);
 }
 
 #[test]
@@ -171,7 +173,7 @@ fn a_report_notice_amend_does_not_retype() {
         json!({"operation":"report","task":thread,"expected":w.basis(),"sortie":sortie,"summary":"Original summary.","evidence":[{"reference":"fixture","observation":"Checked."}]}),
     );
     stand.set(vec![pane("%1", "codex", "fixture-c", "idle", json!({}))]);
-    let _typed = stand.post(200, 1);
+    receive(&w, &stand, 1, "fixture-c");
     // Amend the notice: should not create a correction text.
     let notice = w.show()["comments"]
         .as_array()
@@ -185,9 +187,7 @@ fn a_report_notice_amend_does_not_retype() {
         "worker-b",
         json!({"operation":"amend","thread":thread,"comment":notice.unwrap(),"body":"I changed my notice."}),
     );
-    stand.set(vec![pane("%1", "codex", "fixture-c", "idle", json!({}))]);
-    stand.rounds();
-    assert_eq!(stand.posts(200).len(), 2, "amend does not retype a notice");
+    delivered(&w, &stand, &[("worker-b", "request"), ("worker-c", "report-b")]);
 }
 
 #[test]
