@@ -91,6 +91,7 @@ fn a_reviewer_run_records_skill_result_tokens_profile_and_is_idempotent_by_id() 
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     let run = success_json(&out);
     assert_eq!(run["status"], "succeeded");
+    assert_eq!(run["verified"], true);
     assert_eq!(run["receipt"], run["comment"]);
     assert_eq!(run["comment"], "reviewer-fixture-ok");
     assert_eq!(run["session"], "thread-test-1");
@@ -133,6 +134,7 @@ fn a_reviewer_run_records_skill_result_tokens_profile_and_is_idempotent_by_id() 
     let again = reviewer(&f, &["codex", "--subject", &commit, "--tree", f.repo.to_str().unwrap(), "--id", "reviewer-fixture-ok"]);
     assert!(again.status.success(), "{}", String::from_utf8_lossy(&again.stderr));
     assert_eq!(success_json(&again)["receipt"], "reviewer-fixture-ok");
+    assert_eq!(success_json(&again)["verified"], true);
     assert_eq!(std::fs::read_to_string(f.root.join("run-count")).unwrap().lines().count(), 1);
     // A changed prompt with the same id is refused before spawning.
     std::fs::write(f.root.join("prompt.md"), "CHANGED-PROMPT-MARKER\n").unwrap();
@@ -319,6 +321,34 @@ fn succeeded_id_replay_refuses_when_the_receipt_comment_is_gone() {
     assert_eq!(std::fs::read_to_string(f.root.join("run-count")).unwrap().lines().count(), 1);
     let view = f.w.show();
     let row = view["reviewers"].as_array().unwrap().iter().find(|r| r["id"] == "reviewer-replay-guard").unwrap();
+    assert_eq!(row["status"], "failed");
+    assert_eq!(row["verified"], false);
+}
+
+#[test]
+fn a_tampered_receipt_body_is_unverified_on_the_board_and_refused_on_replay() {
+    let f = fixture();
+    let commit = format!("commit:{}", f.head);
+    let out = reviewer(&f, &["codex", "--subject", &commit, "--tree", f.repo.to_str().unwrap(), "--id", "reviewer-body-tamper"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let db = rusqlite::Connection::open(f.w.store.join("journal.sqlite3")).unwrap();
+    db.execute("UPDATE workspace_comments SET body = replace(body, 'fake result', 'tampered result') WHERE id='reviewer-body-tamper'", []).unwrap();
+    let view = f.w.show();
+    let row = view["reviewers"].as_array().unwrap().iter().find(|r| r["id"] == "reviewer-body-tamper").unwrap();
+    assert_eq!(row["status"], "failed");
+    assert_eq!(row["verified"], false);
+    assert!(row["reason"].as_str().unwrap().contains("찾을 수 없거나 내용이 다름"));
+    let again = reviewer(&f, &["codex", "--subject", &commit, "--tree", f.repo.to_str().unwrap(), "--id", "reviewer-body-tamper"]);
+    assert!(!again.status.success());
+    let out = success_json(&again);
+    assert_eq!(out["status"], "failed");
+    assert_eq!(out["receipt"], Value::Null);
+    assert_eq!(std::fs::read_to_string(f.root.join("run-count")).unwrap().lines().count(), 1);
+    let db = rusqlite::Connection::open(f.w.store.join("worker-reviewers.sqlite")).unwrap();
+    let status: String = db.query_row("SELECT status FROM runs WHERE id='reviewer-body-tamper'", [], |r| r.get(0)).unwrap();
+    assert_eq!(status, "failed", "tampered replay must persist failed for /usage");
+    let view = f.w.show();
+    let row = view["reviewers"].as_array().unwrap().iter().find(|r| r["id"] == "reviewer-body-tamper").unwrap();
     assert_eq!(row["status"], "failed");
     assert_eq!(row["verified"], false);
 }

@@ -6,6 +6,8 @@ pub(crate) const PREFIX: &str = "<!-- ac-reviewer-run ";
 pub(crate) const SUFFIX: &str = " -->";
 pub(crate) const PART_PREFIX: &str = "<!-- ac-reviewer-part ";
 pub(crate) const MAX_COMMENT: usize = 65536;
+pub(crate) const INTEGRITY_REASON: &str =
+    "기본 검토 댓글 또는 결과 조각을 찾을 수 없거나 내용이 다름";
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Tokens {
@@ -251,7 +253,7 @@ pub(crate) fn merge_entries(
     use std::collections::{HashMap, HashSet};
     let mut by_id: HashMap<String, RunRecord> = HashMap::new();
     for mut record in ledger {
-        record.verified = true;
+        record.verified = record.reason.as_deref() != Some(INTEGRITY_REASON);
         by_id.insert(record.id.clone(), record);
     }
     let present: HashSet<String> = entries.iter().map(|(id, ..)| (*id).to_owned()).collect();

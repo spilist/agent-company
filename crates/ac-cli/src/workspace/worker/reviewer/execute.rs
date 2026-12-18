@@ -389,6 +389,7 @@ pub(crate) fn run(raw: &[String]) -> Result<()> {
         )?;
     }
     ready.comment = first;
+    ready.verified = true;
     ledger::save(&args.store, &ready, Some(&result), parts, posted, deadline)?;
     emit(
         record_json(&ready, Some(&result), context(&ready)),

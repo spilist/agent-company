@@ -229,6 +229,7 @@ fn resume_publish(
     }
     ready.comment = first.or_else(|| Some(saved.id.clone()));
     ready.reason = None;
+    ready.verified = true;
     ledger::save(
         &args.store,
         &ready,
@@ -280,10 +281,22 @@ fn existing_id(
         if !intact {
             let mut failed = saved.clone();
             failed.status = "failed".into();
-            failed.reason =
-                Some("기본 검토 댓글 또는 결과 조각을 찾을 수 없거나 내용이 다름".into());
+            failed.reason = Some(record::INTEGRITY_REASON.into());
             failed.comment = None;
             failed.verified = false;
+            let key = format!("{}-fail-replay-{}", failed.id, now_ms());
+            let body = record::failure_body(&failed, "");
+            if post_comment(&args.endpoint, &args.key, &args.thread, &key, &body).is_ok() {
+                failed.comment = Some(key);
+            }
+            ledger::save(
+                &args.store,
+                &failed,
+                stored.result.as_deref(),
+                stored.parts,
+                stored.posted,
+                stored.deadline,
+            )?;
             emit(
                 record_json(&failed, stored.result.as_deref(), context(&failed)),
                 proposal_info,
@@ -291,7 +304,7 @@ fn existing_id(
             return Err(failed.reason.unwrap_or_default().into());
         }
         let mut display = saved.clone();
-        display.verified = false;
+        display.verified = true;
         emit(
             record_json(&display, stored.result.as_deref(), context(&display)),
             proposal_info,
@@ -329,7 +342,11 @@ pub(crate) fn snapshot_records(
     comments: &[Comment],
     visible_threads: &[&str],
 ) -> Vec<RunRecord> {
-    let ledger = ledger::list(root)
+    let bodies: std::collections::HashMap<&str, &str> = comments
+        .iter()
+        .map(|comment| (comment.id.as_str(), comment.body.as_str()))
+        .collect();
+    let mut ledger: Vec<RunRecord> = ledger::list(root)
         .into_iter()
         .filter(|record| {
             visible_threads
@@ -337,6 +354,35 @@ pub(crate) fn snapshot_records(
                 .any(|thread| *thread == record.thread)
         })
         .collect();
+    for record in &mut ledger {
+        if record.status != "succeeded" {
+            continue;
+        }
+        let intact = ledger::get(root, &record.id)
+            .ok()
+            .flatten()
+            .and_then(|stored| stored.result)
+            .and_then(|result| {
+                record::render_success(record, &result)
+                    .ok()
+                    .map(|(_, expected)| {
+                        expected.iter().enumerate().all(|(index, body)| {
+                            let key = if index == 0 {
+                                record.id.clone()
+                            } else {
+                                format!("{}-p{}", record.id, index + 1)
+                            };
+                            bodies.get(key.as_str()) == Some(&body.as_str())
+                        })
+                    })
+            })
+            .unwrap_or(false);
+        if !intact {
+            record.status = "failed".into();
+            record.reason = Some(record::INTEGRITY_REASON.into());
+            record.comment = None;
+        }
+    }
     record::merge_records(ledger, comments, 50)
 }
 
