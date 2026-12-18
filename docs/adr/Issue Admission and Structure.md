@@ -38,7 +38,7 @@ Judge generated output by reproducibility and build/runtime cost.
 Owned code uses names, structure, contracts, and necessary machine annotations instead of explanatory comments.
 A machine annotation is text that a compiler, formatter, linter, generator or test runner reads and acts on.
 Rust attributes such as `#[allow(...)]`, `#[rustfmt::skip]` and `#[cfg(test)]` are annotations and are not comments; an attribute that carries `doc = "..."` or `reason = "..."` is a documentation comment in another spelling.
-In TypeScript and Svelte under `web/src` a comment is an annotation only on the line where it begins with one of these tool directives: `@ts-expect-error`, `@ts-ignore`, `@ts-nocheck`, `@ts-check`, `oxlint-disable`, `oxlint-enable`, `svelte-ignore`, `@vite-ignore` or `<reference`.
+In TypeScript and Svelte files under web/src, a comment is an annotation only on the line where it begins with one of these tool directives: `@ts-expect-error`, `@ts-ignore`, `@ts-nocheck`, `@ts-check`, `oxlint-disable`, `oxlint-enable`, `svelte-ignore`, `@vite-ignore` or `<reference`.
 The directive is read only in the comment form its tool reads: the TypeScript, oxlint and Vite directives in a line or block comment, `svelte-ignore` in an HTML comment, and `<reference` in a triple-slash comment; a CSS comment is never an annotation.
 The oxlint directives also have the `-line` and `-next-line` forms.
 The oxlint directives may be followed by comma-separated rule names, the Svelte directive by whitespace-separated rule names, and the reference by one attribute; any other spelling of the line makes it explanatory.
