@@ -229,13 +229,15 @@ fn exit_warnings_restart_after_success_or_a_reason_change_and_clear_on_work() {
     ).unwrap();
     assert_eq!(aged, 1);
     worker.step("look");
-    assert!(
-        worker.warning(BLOCKED).unwrap()["observed_at"]
-            .as_str()
-            .unwrap()
-            > seen
-    );
+    let renewed = worker.warning(BLOCKED).unwrap();
+    assert!(renewed["observed_at"].as_str().unwrap() > seen);
     assert_eq!(writes(&db), before + 1, "one refresh after aging");
+    // Replay the renewal so that membership stays true and only its version has expired.
+    let renewal: String = db.query_row(
+        "SELECT json_extract(request,'$.command') FROM workspace_requests WHERE sequence=?1",
+        [renewed["report_sequence"].as_i64().unwrap()], |r| r.get(0),
+    ).unwrap();
+    refused(worker.w.command("stale", STARTER, serde_json::from_str(&renewal).unwrap()), "report changed");
 
     // Allow the same synthetic worker to try exiting again after a recorded success.
     worker.exit();

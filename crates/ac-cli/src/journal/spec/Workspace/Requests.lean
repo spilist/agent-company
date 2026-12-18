@@ -1,4 +1,4 @@
-/-! Request keys: when a stored request answers a new one sent under the same key. Emitted from
+/-! Request replay and guarded reading edits. Emitted from
 `Workspace.lean`; the store replays identical bytes itself, names the fields that differ
 otherwise, and this rule decides. -/
 namespace AcWorkspace
@@ -35,5 +35,17 @@ theorem only_a_question_replays_changed_bytes (request command : List String) :
 
 theorem a_question_retry_after_the_world_moved_replays :
     replays true [] ["basis", "supersedes"] = true := by decide
+
+/-- A partial removal does not advance the report. Only removal of this subject
+    invalidates a single-subject edit. Other subjects come from the writer's transaction. -/
+def editReading (sameReporter : Bool) (seen current : Option Nat) (listed present : Bool) : Bool :=
+  sameReporter && (seen == current) && (listed == present)
+
+theorem edit_after_retractions (reporter : Bool) (seen current : Option Nat)
+    (subject : String) (rows removed : List String) :
+    editReading reporter seen current (rows.contains subject)
+      ((rows.filter fun s => !removed.contains s).contains subject) = true ↔
+    reporter = true ∧ seen = current ∧ (subject ∈ rows → subject ∉ removed) := by
+  by_cases h : subject ∈ rows <;> by_cases r : subject ∈ removed <;> simp [editReading, h, r]
 
 end AcWorkspace

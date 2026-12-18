@@ -197,6 +197,10 @@ pub(super) fn snapshot(
     super::board::pulse(rev, &questions, asked, &mut goals, &every, &journal, &tx)?;
     let decisions = super::board::decisions(&journal, &every, asked);
     let mut conditions = standing(&tx, root)?;
+    let own_report_sequence = viewer
+        .map(|actor| super::readings::report_sequence(&tx, actor))
+        .transpose()?
+        .flatten();
     super::duty::attach(&tx, &mut conditions)?;
     super::board::order(&mut conditions);
     let frames: Vec<Frame> = frames
@@ -321,6 +325,7 @@ pub(super) fn snapshot(
         delivery,
         drafts: super::drafts::all(&tx, viewer)?,
         conditions,
+        own_report_sequence,
         occurrences: super::duty::count(&tx)?,
         main_conversation: super::duty::main_conversation(&tx)?,
         wip: super::wip::view(&tx)?,
