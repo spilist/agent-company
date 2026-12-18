@@ -23,7 +23,7 @@ pub(crate) use mention::mentions;
 pub use overlord::{host, quotas};
 pub(super) use panes::facts;
 pub use panes::{Watch, chosen};
-pub(super) use store::{check_report, main_history, reach};
+pub(super) use store::{check_report, hosts::reach::reach, main_history};
 pub use store::{held, project, tick};
 pub use types::Projection;
 pub const RULES: &str = generated::RULES;

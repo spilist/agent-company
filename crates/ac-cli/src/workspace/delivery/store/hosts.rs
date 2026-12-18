@@ -1,7 +1,7 @@
 use super::{Delivery, NOW, Result, generated, overlord};
 use rusqlite::Connection;
 
-pub(super) mod reach;
+pub(in crate::workspace) mod reach;
 
 pub(super) fn runs(provider: &str, pane: &overlord::Pane) -> bool {
     pane.session_id
