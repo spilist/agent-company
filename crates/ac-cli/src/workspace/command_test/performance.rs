@@ -93,10 +93,33 @@ fn check_installation(key: &str, legacy: bool) {
     install(&w, 850, &origin);
 
     let mut slow = latest(&series);
-    assert!(slow["ms"].as_f64().unwrap() > 825.0, "{slow}");
+    let wall = &slow["build"]["wall_us"];
+    let cpu = &slow["build"]["thread_cpu_us"];
+    let used = cpu["open"].as_u64().unwrap();
+    assert!(wall["open"].as_u64().unwrap() > used + 825_000, "{slow}");
+    // A missing boundary silently rolls its time into the next interval.
+    let phases = [
+        "open",
+        "journal",
+        "conversations",
+        "wiki",
+        "board",
+        "history",
+        "delivery",
+        "finish",
+    ];
+    let mut total = 0;
+    for name in phases {
+        total += wall[name].as_u64().expect(name);
+        assert!(cpu[name].is_u64(), "{name}");
+    }
+    // Each interval drops less than a microsecond at the storage boundary.
+    let elapsed = (slow["ms"].as_f64().unwrap() * 1000.0).round() as u64;
+    assert!(elapsed.abs_diff(total) <= phases.len() as u64, "{slow}");
     let task = format!("ws-state-build-{}", slow["id"].as_str().unwrap());
     let mut replay = slow.clone();
     if legacy {
+        slow.as_object_mut().unwrap().remove("build");
         // An older uncommitted opening and its dependent comment precede real work.
         let pending = slow["state"]["pending"].as_array_mut().unwrap();
         let mut orphan = pending[0].clone();
@@ -135,6 +158,7 @@ fn check_installation(key: &str, legacy: bool) {
         });
     };
     drained();
+    assert_eq!(latest(&series)["build"], slow["build"]);
     // Before any follow-up or scheduled check, only the new incident needs main.
     let pickup = |view: &Value, holder: &str| {
         let notices: Vec<_> = view["comments"]
@@ -158,6 +182,9 @@ fn check_installation(key: &str, legacy: bool) {
         notices[0]["id"].clone()
     };
     let opened = w.show();
+    let latest_public = &opened["perf"]["history"][0];
+    assert_eq!(latest_public["rev"], slow["rev"]);
+    assert!(latest_public.get("build").is_none());
     let notice = pickup(&opened, "worker-a");
     let turn = |view: &Value, id: &str| {
         view["goals"]

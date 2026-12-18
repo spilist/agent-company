@@ -1,4 +1,4 @@
-use super::{Result, operations, types::*, wiki};
+use super::{Result, operations, perf::Phase, types::*, wiki};
 use crate::{journal, storage};
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
@@ -177,7 +177,7 @@ pub(super) fn schema(tx: &Connection) -> Result<()> {
 
 /// The workspace as `viewer` sees it; `session` narrows it to that session's conversations.
 pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<View> {
-    snapshot(root, session, viewer, false)
+    snapshot(root, session, viewer, false, &mut |_| {})
 }
 
 pub(super) fn snapshot(
@@ -185,14 +185,17 @@ pub(super) fn snapshot(
     session: Option<&str>,
     viewer: Option<&str>,
     first: bool,
+    measured: &mut dyn FnMut(Phase),
 ) -> Result<View> {
     let mut db = storage::read_database(&root.join("journal.sqlite3"))?;
     let tx = db.transaction()?;
     schema(&tx)?;
+    measured(Phase::Open);
     if let Some(id) = session {
         load_session(&tx, id)?;
     }
     let mut journal = history::journal(&tx, root)?;
+    measured(Phase::Journal);
     let sessions = sessions(&tx)?;
     let every = super::threads::all(&tx)?;
     let threads: Vec<_> = every
@@ -201,7 +204,9 @@ pub(super) fn snapshot(
         .cloned()
         .collect();
     let mut comments = read_comments(&tx, &threads)?;
+    measured(Phase::Conversations);
     let wiki = wiki::project(&tx, root, &threads)?;
+    measured(Phase::Wiki);
     let frames: Vec<Frame> = journal::store::query(
         &tx,
         "SELECT document FROM workspace_frames ORDER BY sequence",
@@ -245,6 +250,7 @@ pub(super) fn snapshot(
                     .any(|t| i["thread"] == t.id || i["object"] == t.id)
         })
         .collect();
+    measured(Phase::Board);
     // Neither thread status nor the phone menu uses reply or source history.
     let history = if first {
         None
@@ -257,7 +263,9 @@ pub(super) fn snapshot(
             &mut comments,
         )?)
     };
+    measured(Phase::History);
     let delivery = super::delivery::project(&tx, session, &every)?;
+    measured(Phase::Delivery);
     super::board::mark(&mut comments, &frames, &wiki);
     let threads = super::board::threads(
         &tx,
