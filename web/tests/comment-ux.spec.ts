@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { nextPoll } from './workspace-fixture.ts';
 import { kept, message, onScreen, open, pane, send, shot, sizes, started } from './comment-fixture.ts';
 
 for (const [name, width, height, touch] of sizes) test.describe(name, () => {
@@ -6,6 +7,7 @@ for (const [name, width, height, touch] of sizes) test.describe(name, () => {
 
   test('messages written on several post-its are kept by the workspace, show and change in a second browser, and leave together', async ({ page, browser }, info) => {
     test.setTimeout(60000);
+    await page.clock.install();
     const f = await started(page);
     const other = await browser.newContext({ viewport: { width, height }, hasTouch: touch });
     try {
@@ -62,6 +64,7 @@ for (const [name, width, height, touch] of sizes) test.describe(name, () => {
       await pane(second).getByRole('textbox', { name: 'Edit written message', exact: true }).fill('Beta note, finished on the other device');
       await kept(second).getByRole('button', { name: 'Save', exact: true }).click();
       await expect(kept(second)).toContainText('Beta note, finished on the other device');
+      await nextPoll(page);
       await open(page, 'Beta plan');
       await expect(kept(page), 'the first browser reads the change').toContainText('Beta note, finished on the other device');
       await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
@@ -72,6 +75,7 @@ for (const [name, width, height, touch] of sizes) test.describe(name, () => {
       await expect(kept(second)).toHaveCount(0);
       await expect.poll(() => f.show().comments.slice(posted).map(c => c.body)).toEqual(['Alpha note', 'Beta note, finished on the other device', 'Gamma plan']);
       expect(f.show().drafts).toEqual([]);
+      await nextPoll(page);
       await expect(page.locator('[data-thread] .kept'), 'what the other browser sent is no longer written here').toHaveCount(0);
       const alpha = f.show().comments.find(c => c.body === 'Alpha plan')!.thread;
       expect(f.show().comments.find(c => c.body === 'Alpha note')!.thread).toBe(alpha);
@@ -151,11 +155,13 @@ for (const [name, width, height, touch] of sizes) test.describe(name, () => {
   });
 
   test('a sent message is corrected in place by its author alone and its receiver is owed the correction', async ({ page }, info) => {
+    await page.clock.install();
     const f = await started(page);
     try {
       const original = f.show().comments.find(c => c.body === 'Alpha plan')!;
       await f.apply('fixture-codex', { operation: 'comment', thread: original.thread, body: 'An agent reply' });
       await f.read('fixture-codex', original);
+      await nextPoll(page);
       await open(page, 'Alpha plan');
       const own = pane(page).getByRole('article', { name: 'Message from You', exact: true });
       await expect(pane(page).getByLabel('Latest input delivery')).toContainText('Seen by fixture-codex');

@@ -69,6 +69,15 @@ export function recordState(page: Page) {
   return reads;
 }
 
+// Install before navigation. Only the test clock advances across the timeout boundary.
+export async function pauseClock(page: Page) {
+  await page.clock.install();
+  await page.clock.pauseAt(new Date(Date.now() + 1000));
+}
+
+// Advance the board's own interval, including its visibility check.
+export const nextPoll = (page: Page) => page.clock.fastForward(3000);
+
 // Synthetic board changes use the same refresh as the three-second poll.
 export const wake = (page: Page) => page.evaluate(() => window.dispatchEvent(new Event('online')));
 

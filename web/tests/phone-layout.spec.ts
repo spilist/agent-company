@@ -1,6 +1,6 @@
 import { test, expect, type Page, type Locator } from '@playwright/test';
 import { started, open, pane, message, send, kept, shot, longBoard, readingPosition } from './comment-fixture.ts';
-import { Fixture, OVERLORD, listed, serveEmbed, type Answer } from './workspace-fixture.ts';
+import { Fixture, OVERLORD, listed, pauseClock, serveEmbed, type Answer } from './workspace-fixture.ts';
 
 /** iOS Safari zooms into any focused field under 16px, which offsets every later tap (the typos). */
 test('every writing field is at least 16px on a phone', async ({ browser }) => {
@@ -599,23 +599,25 @@ test.describe('terminal inside the page', () => {
   });
 
   test('a terminal that does not open, starts late, shows another pane or is gone says so, and back still returns once', async ({ page }) => {
-    test.setTimeout(60_000);
-    const { f, thread } = await setup(page, 390, (host) => host === 'south' ? 'missing' : 'silent');
+    await pauseClock(page);
+    const { f } = await setup(page, 390, (host) => host === 'south' ? 'missing' : 'silent');
     try {
       const address = page.url();
       await message(page).fill('Still here');
       await choose(page, 390, 'north');
       const alert = panel(page).getByRole('alert');
-      await expect(alert).toContainText('is not answering, is older than AC, or is not configured with this board', { timeout: 12_000 });
+      await page.clock.fastForward(7999);
+      await expect(alert).toHaveCount(0);
+      await page.clock.fastForward(1);
+      await expect(alert).toContainText('is not answering, is older than AC, or is not configured with this board');
       await expect(alert.getByRole('link', { name: 'Open in Overlord' })).toHaveAttribute('href', `${OVERLORD}/t/north/1?from=${encodeURIComponent(address)}`);
-      // Retry builds a new frame rather than adding a step to the browser's history.
       await alert.getByRole('button', { name: 'Retry', exact: true }).tap();
       await expect(page.locator('.terminal-panel iframe')).toHaveCount(1);
       await expect(alert).toHaveCount(0);
-      // The frame speaks for itself from here on: a start after the wait clears the alarm, and a pane other than north's reads as gone.
       const embedded = () => page.frames().find(frame => frame.url().startsWith(`${OVERLORD}/embed/t/north/1`))!;
       const say = (message: Record<string, string>) => embedded().evaluate(([m, board]) => parent.postMessage({ overlord: 'terminal', ...m }, board), [message, f.origin] as const);
-      await expect(alert).toContainText('did not open here', { timeout: 12_000 });
+      await page.clock.fastForward(8000);
+      await expect(alert).toContainText('did not open here');
       await say({ state: 'booted' });
       await expect(alert).toHaveCount(0);
       await expect(panel(page).getByRole('status')).toContainText('Opening north %1');
@@ -633,12 +635,10 @@ test.describe('terminal inside the page', () => {
 
       await choose(page, 390, 'south');
       await expect(panel(page).getByRole('alert')).toContainText('This window is not open on south now');
-      // A frame that does not show the asked pane takes no input; the bar's Close still returns.
       await expect(page.locator('.terminal-panel iframe')).toHaveAttribute('inert', '');
       await panel(page).getByRole('button', { name: 'Close', exact: true }).tap();
       await expect(panel(page)).toHaveCount(0);
       await expect(page).toHaveURL(address);
-      expect(thread).toBeTruthy();
     } finally { await f.closeRouted(page); }
   });
 });
