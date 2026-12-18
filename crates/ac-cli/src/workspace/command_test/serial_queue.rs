@@ -113,6 +113,7 @@ fn exercise_queue(close_first: bool) {
     }
     w.stop();
     w.start();
+    let log = || fs::read_to_string(root.join("server.stderr")).unwrap();
     let revision = w.store.join("runtime/current/revision");
     let hold = repo.join(".git/ac-landing-pending");
     // One publication lane: at most one recorded publisher, however many reports wait.
@@ -200,9 +201,7 @@ fn exercise_queue(close_first: bool) {
         if close_first {
             save("ci", json!({"workflow_runs":[]}));
             wait(&root, "no Verify run yet", || {
-                fs::read_to_string(root.join("server.stderr"))
-                    .unwrap_or_default()
-                    .contains(&format!("No Verify pull_request run found for {head}"))
+                log().contains(&format!("No Verify pull_request run found for {head}"))
             });
             assert_eq!(lane(), ["ws-decision-a-report"]);
             let mut closed = pr.clone();
@@ -237,12 +236,7 @@ fn exercise_queue(close_first: bool) {
         let running = |status: &str| helpers::running(save, &head, &pr, status);
         let pending = || helpers::pending(&root, &head);
         let check_lane = || {
-            assert_eq!(
-                lane(),
-                vec![current.to_owned()],
-                "{}",
-                fs::read_to_string(root.join("server.stderr")).unwrap_or_default()
-            );
+            assert_eq!(lane(), vec![current.to_owned()], "{}", log());
             assert_eq!(branches().lines().count(), turn + 1);
         };
         let mut prior = None;
@@ -290,12 +284,7 @@ fn exercise_queue(close_first: bool) {
             }
         }
         // The supervisor prints a hold only when it changes; pending CI never shows this one.
-        let missing = || {
-            fs::read_to_string(root.join("server.stderr"))
-                .unwrap_or_default()
-                .matches("No complete Independent review")
-                .count()
-        };
+        let missing = || log().matches("No complete Independent review").count();
         let reviewed = missing();
         save(
             "jobs",
@@ -304,11 +293,23 @@ fn exercise_queue(close_first: bool) {
             {"name":format!("Verified tree {tree}"),"status":"completed","conclusion":"success"}]},
             {"name":"docs","run_id":9,"run_attempt":1,"head_sha":head,"status":"completed","conclusion":"success"}]}),
         );
-        save(
-            "ci",
-            json!({"workflow_runs":[{"id":9,"run_attempt":1,"event":"pull_request","name":"Verify","head_sha":head,
+        let verified = || {
+            save(
+                "ci",
+                json!({"workflow_runs":[{"id":9,"run_attempt":1,"event":"pull_request","name":"Verify","head_sha":head,
             "status":"completed","conclusion":"success","pull_requests":[pr]}]}),
-        );
+            )
+        };
+        // One wrong snapshot, then a fresh verified merge on the replacement base.
+        if turn == 6 {
+            pause(&w, task, "pause-merge", "worker-b");
+            web_trial(&root, &repo, &merged, &head, verified);
+        } else {
+            if turn == 3 {
+                git(&["push", "origin", &format!("+{head}:refs/pull/7/merge")]);
+            }
+            verified();
+        }
         if turn == 2 {
             // The next external review has not arrived. The lane must stay with this report;
             // releasing it here would publish a second integration on the same base.
@@ -324,24 +325,13 @@ fn exercise_queue(close_first: bool) {
             "commit",
             json!({"sha":merged,"tree":{"sha":tree},"parents":[{"sha":base},{"sha":head}]}),
         );
-        if index == 1 {
-            git(&["push", "origin", &format!("+{head}:refs/pull/7/merge")]);
-        }
         if turn == 3 {
             failed_screen_head = Some(head.clone());
             wait(&root, "screen failure yields", || {
-                fs::read_to_string(root.join("server.stderr"))
-                    .unwrap_or_default()
-                    .contains("differ from Verify")
+                log().contains("differ from Verify")
             });
             assert!(!hold.exists() && !root.join("sent").exists());
             continue;
-        }
-        if turn == 6 {
-            pause(&w, task, "pause-merge", "worker-b");
-        }
-        if index == 1 {
-            web_trial(&root, &repo, &merged);
         }
         let review = helpers::review(&w, task, &head, prior.as_ref());
         if turn <= 2 {
@@ -384,9 +374,7 @@ fn exercise_queue(close_first: bool) {
             reply(&mut comments);
         }
         wait(&root, "old push held", || {
-            fs::read_to_string(root.join("server.stderr"))
-                .unwrap_or_default()
-                .contains(&format!("No matching Verify push run for {merged}"))
+            log().contains(&format!("No matching Verify push run for {merged}"))
         });
         assert!(hold.exists());
         assert_ne!(fs::read_to_string(&revision).ok(), Some(merged.clone()));
@@ -414,7 +402,6 @@ fn exercise_queue(close_first: bool) {
             helpers::judge(&w, task, current, "late", &late);
         }
         if turn == 6 {
-            let log = || fs::read_to_string(root.join("server.stderr")).unwrap();
             let reason = "Installation decision no longer clear";
             let original = fs::read(&hold).unwrap();
             let prior = &serde_json::from_slice::<Value>(&original).unwrap()["review"];
@@ -437,10 +424,15 @@ fn exercise_queue(close_first: bool) {
             assert!(!w.store.join("landing-install.json").exists() && hold.exists());
             decide("late-block", "blocker");
             w.apply("clear-install", "commander", json!({"operation":"withdraw_question","thread":helpers::elsewhere(&w),"question":"pause-install","reason":"Settled"}));
+            fs::write(root.join("polls"), "").unwrap();
+            twice(&root, "polls");
+            assert!(!root.join("launches").exists());
             wait(&root, "late main blocker", || {
                 log().contains("Installation review held")
             });
             assert!(!w.store.join("landing-install.json").exists() && hold.exists());
+            let activating = root.join("unit-status.fixture");
+            fs::write(&activating, "unit-activating").unwrap();
             decide("resolve-block", "pass");
             assert_eq!(log().matches(reason).count(), 1);
             wait(&root, "installation reserved", || {
@@ -457,6 +449,7 @@ fn exercise_queue(close_first: bool) {
                 .unwrap()
                 .push(json!({"id":14,"user":{"login":"worker"},"body":"After launch"}));
             save("comments", comments);
+            fs::remove_file(activating).unwrap();
             w.start();
             wait(&root, "installed receipt", || !hold.exists());
             let saved: String = db

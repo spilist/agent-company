@@ -115,7 +115,7 @@ pub(super) fn twice(root: &Path, marker: &str) {
     });
 }
 
-pub(super) fn web_trial(root: &Path, repo: &Path, merged: &str) {
+pub(super) fn web_trial(root: &Path, repo: &Path, merged: &str, head: &str, ci: impl FnOnce()) {
     let log = || fs::read_to_string(root.join("server.stderr")).unwrap();
     let captures = repo.join(".git/ac-screens");
     let held = [1, 2, 3, 4].map(|i| i.to_string().repeat(40));
@@ -123,7 +123,6 @@ pub(super) fn web_trial(root: &Path, repo: &Path, merged: &str) {
         assert!(!repo.join(".git/ac-landing-pending").exists());
         assert!(!root.join("sent").exists());
     };
-    wait(root, "wrong trial", || log().contains("differ from Verify"));
     unsent();
     assert!(!captures.exists() && !root.join("failed-builds").exists());
     // Four comparisons are waiting for a decision. Their evidence holds no place, so the fifth
@@ -136,6 +135,7 @@ pub(super) fn web_trial(root: &Path, repo: &Path, merged: &str) {
         repo,
         &["push", "origin", &format!("+{merged}:refs/pull/7/merge")],
     );
+    ci();
     twice(root, "failed-builds");
     unsent();
     let photos = root.join("photos");
@@ -166,10 +166,11 @@ pub(super) fn web_trial(root: &Path, repo: &Path, merged: &str) {
     std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_ac"), root.join("screen-ac")).unwrap();
     twice(root, "failed-drivers");
     unsent();
+    let absent = format!("No Verify pull_request run found for {head}");
+    let changed = || log().matches(&absent).count();
+    let before = changed();
     fs::remove_file(root.join("pause-driver")).unwrap();
-    wait(root, "Verify changed during capture", || {
-        log().contains("No Verify pull_request run")
-    });
+    wait(root, "Verify changed during capture", || changed() > before);
     unsent();
     assert_eq!(
         log().matches("Screen build failed at cargo build").count(),
