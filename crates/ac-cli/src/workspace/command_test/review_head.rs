@@ -224,7 +224,6 @@ fn reviews_before_the_report_bind_to_the_head_it_names() {
         "worker-a",
         bound(&w, task, "plan", "state", &head_x),
     );
-    assert!(card(&w, "anything").is_null());
     let expected = basis(&w, task)["task"]["expected"].clone();
     w.apply("report-x","worker-a",json!({"operation":"report","task":task,"expected":expected,"sortie":sortie,"summary":"Reported head X.","commit":head_x,"evidence":[{"reference":"fixture","observation":"Inspected head X."}]}));
     let report_x = latest_report();

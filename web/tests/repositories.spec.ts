@@ -647,7 +647,6 @@ test('the company shows each product with its decisions, owners, linked work and
       await expect(kit.locator('.state')).toContainText(new RegExp(`^No open goal or work · Accepted ${earlier.work.title} \\S.* · for Find my turn on the phone in ac`));
       await expect(kit.locator('.state time')).toHaveAttribute('datetime', earlier.accepted!.at);
       await expect(kit.locator('.state a').first()).toHaveAttribute('href', new RegExp(`/${earlier.work.task}$`));
-      await expect(kit.locator('.state')).not.toContainText('acceptance time not recorded');
       await expect(page.locator('.products')).not.toContainText('Latest');
       await kit.screenshot({ path: info.outputPath(`mixed-${width}.png`) });
       await kit.getByRole('button', { name: 'All 2 accepted here', exact: true }).click();

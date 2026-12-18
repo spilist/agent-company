@@ -24,6 +24,17 @@ pub(in crate::workspace::delivery) fn marker_rows(
     pending_for(db, None, &routes, true, |_, _| Ok(None))
 }
 
+// An answer to a question that a session asked while it was bound main, for the current main.
+macro_rules! main_answer {
+    () => {
+        r#"EXISTS(SELECT 1 FROM workspace_answers a JOIN workspace_questions q ON q.id=a.question
+        JOIN workspace_commissions m ON m.role='main' AND m.revoked_at IS NULL AND m.session=?2
+        WHERE a.id=c.id AND EXISTS(
+            SELECT 1 FROM main_binds b JOIN workspace_requests r ON r.key=q.id
+            WHERE b.session=json_extract(q.document,'$.actor') AND b.sequence<r.sequence AND r.sequence<b.until))"#
+    };
+}
+
 // A provisional send counts for delivery, never for a worker read.
 macro_rules! selected {
     ($missing:literal) => {
@@ -33,11 +44,7 @@ WHERE thread=?1 AND not_own(c.actor,?2)
 AND "#, $missing, r#"
 AND selected(
     COALESCE(c.receiver=?2,0),
-    EXISTS(SELECT 1 FROM workspace_answers a JOIN workspace_questions q ON q.id=a.question
-        JOIN workspace_commissions m ON m.role='main' AND m.revoked_at IS NULL AND m.session=?2
-        WHERE a.id=c.id AND EXISTS(
-            SELECT 1 FROM main_binds b JOIN workspace_requests r ON r.key=q.id
-            WHERE b.session=json_extract(q.document,'$.actor') AND b.sequence<r.sequence AND r.sequence<b.until)),
+    "#, main_answer!(), r#",
     EXISTS(SELECT 1 FROM workspace_returns x
         JOIN workspace_commissions main ON main.role='main' AND main.revoked_at IS NULL AND main.session=?2
         WHERE x.thread=c.thread AND c.sequence<=x.through_sequence
@@ -48,8 +55,9 @@ AND selected(
     EXISTS(SELECT 1 FROM workspace_acknowledgements a JOIN workspace_commissions m ON m.session=a.session
         AND m.role='main' WHERE a.comment=c.id),
     COALESCE(json_extract(c.source,'$.kind'),'message'))
-AND incoming(c.route_role IS 'main' AND c.receiver IS ?2,c.main_author,
-    EXISTS(SELECT 1 FROM prior_main p WHERE p.comment=c.id AND p.digest=c.latest_digest))
+AND incoming(main_route(c.route_role IS 'main' AND c.receiver IS ?2,COALESCE(c.receiver=?2,0),"#, main_answer!(), r#"),
+    c.main_author,EXISTS(SELECT 1 FROM prior_main p WHERE p.comment=c.id AND p.digest=c.latest_digest
+        AND received(c.route_role IS 'main',p.evidence)))
 "#)
     };
 }
@@ -184,6 +192,8 @@ pub(in crate::workspace) fn check_report(
 /// Gives the unread selection its rule: SQLite asks the translated rules for each message.
 pub(super) fn rules(db: &Connection) -> Result<()> {
     use rusqlite::functions::FunctionFlags;
+    #[rustfmt::skip] db.create_scalar_function("received",2,FunctionFlags::SQLITE_DETERMINISTIC,|c| Ok(generated::received(c.get(0)?,&c.get::<String>(1)?)))?;
+    #[rustfmt::skip] db.create_scalar_function("main_route",3,FunctionFlags::SQLITE_DETERMINISTIC,|c| Ok(generated::main_route(c.get(0)?,c.get(1)?,c.get(2)?)))?;
     #[rustfmt::skip] db.create_scalar_function("incoming",3,FunctionFlags::SQLITE_DETERMINISTIC,|c| Ok(generated::incoming(c.get(0)?,c.get(1)?,c.get(2)?)))?;
     db.execute_batch(
         "CREATE TEMP VIEW IF NOT EXISTS main_reviews AS

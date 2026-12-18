@@ -106,11 +106,14 @@ fn wait_listening(stdout: std::process::ChildStdout) -> Result<Receiver<String>>
         }
     });
     let deadline = Instant::now() + Duration::from_secs(15);
-    while Instant::now() < deadline {
-        if let Ok(line) = recv.recv_timeout(Duration::from_millis(100))
-            && line.starts_with("Workspace listening on ")
-        {
-            return Ok(recv);
+    while let Some(left) = deadline.checked_duration_since(Instant::now()) {
+        match recv.recv_timeout(left) {
+            Ok(line) if line.starts_with("Workspace listening on ") => return Ok(recv),
+            Ok(_) => (),
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                return Err("The disposable server closed its output before readiness".into());
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => break,
         }
     }
     Err("The disposable server did not start listening within 15 seconds".into())
@@ -175,15 +178,19 @@ fn look(store: &str, out: Option<&str>) -> Result<()> {
     if !store.is_dir() {
         return Err(format!("{} is not a workspace store directory", store.display()).into());
     }
-    let runtime = store.join("runtime/current");
+    let current = store.join("runtime/current");
+    // Keep serving and reading the key with the same release across a switch.
+    let missing = || {
+        format!(
+            "No installed build at {}; install the build first (./install.sh)",
+            current.display()
+        )
+    };
+    let runtime = current.canonicalize().map_err(|_| missing())?;
     let ac = runtime.join("ac");
     let assets = runtime.join("workspace");
     if !ac.is_file() || !assets.join("index.html").is_file() {
-        return Err(format!(
-            "No installed build at {}; install the build first (./install.sh)",
-            runtime.display()
-        )
-        .into());
+        return Err(missing().into());
     }
     let stamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -241,17 +248,38 @@ pub(super) fn serve_and_capture(
     let port = free_port()?;
     let address = format!("127.0.0.1:{port}");
     let origin = format!("http://127.0.0.1:{port}");
-    let mut command = Command::new(ac);
+    let this = std::env::current_exe()?;
+    let direct = ac.canonicalize()? == this;
+    // An upgrade can replace the caller's PATH entry while we copy the store.
+    // Reopen the running image even after its old name has been unlinked.
+    let mut command = Command::new(if cfg!(target_os = "linux") {
+        Path::new("/proc/self/exe")
+    } else {
+        &this
+    });
+    command.arg("workspace");
+    if direct {
+        command.arg("serve");
+    } else {
+        // A comparison can run a release predating the stdin option.
+        command
+            .arg("look-serve")
+            .arg(std::process::id().to_string())
+            .arg(ac);
+    }
     command
-        .args(["workspace", "serve"])
         .arg(&copy)
         .arg(assets)
         .arg(&address)
         .arg(&origin)
+        .stdin(Stdio::piped())
         .env_clear()
         .env("HOME", scratch)
         .env("XDG_RUNTIME_DIR", scratch)
         .stdout(Stdio::piped());
+    if direct {
+        command.arg("--exit-on-stdin-close");
+    }
     let automatic = fixture.as_ref().is_some_and(|f| f.automatic);
     if automatic {
         command.stderr(Stdio::null());
@@ -261,6 +289,7 @@ pub(super) fn serve_and_capture(
     } else if let Some(file) = super::repositories::host_file() {
         command.env("AC_REPOSITORIES", file);
     }
+    // The parent death signal follows this thread, so it must outlive the child.
     let mut child = command.spawn()?;
     let stdout = child.stdout.take().expect("stdout is piped above");
     let outcome = (|| -> Result<()> {
@@ -306,7 +335,49 @@ pub(super) fn serve_and_capture(
         }
         Ok(())
     })();
-    let _ = child.kill();
-    let _ = child.wait();
+    // On Linux the other build replaces the launcher and has the same PID.
+    // Elsewhere wait closes the sole writer so the launcher can reap its child.
+    if cfg!(target_os = "linux") || direct {
+        let _ = child.kill();
+    }
+    child.wait()?;
     outcome
+}
+
+/// Protect an older build without an intermediate process that could itself die.
+#[cfg(target_os = "linux")]
+pub(super) fn serve(parent: &str, ac: &str, args: [&str; 4]) -> Result<()> {
+    use rustix::process::{
+        Pid, Signal, getppid, parent_process_death_signal, set_parent_process_death_signal,
+    };
+    use std::os::unix::process::CommandExt;
+    let expected = parent.parse::<i32>()?;
+    set_parent_process_death_signal(Some(Signal::KILL))?;
+    // The owner may already have exited before the signal was armed.
+    if parent_process_death_signal()? != Some(Signal::KILL)
+        || getppid().map(Pid::as_raw_pid) != Some(expected)
+    {
+        return Err("Cannot confirm the capture owner".into());
+    }
+    Err(Command::new(ac)
+        .args(["workspace", "serve"])
+        .args(args)
+        .exec()
+        .into())
+}
+
+/// A foreign build may predate the stdin option. Only this process holds its
+/// child handle. Owner loss before readiness closes the same pipe.
+#[cfg(not(target_os = "linux"))]
+pub(super) fn serve(_parent: &str, ac: &str, args: [&str; 4]) -> Result<()> {
+    let mut server = Command::new(ac)
+        .args(["workspace", "serve"])
+        .args(args)
+        .stdin(Stdio::null())
+        .spawn()?;
+    let read = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink());
+    let _ = server.kill();
+    server.wait()?;
+    read?;
+    Ok(())
 }

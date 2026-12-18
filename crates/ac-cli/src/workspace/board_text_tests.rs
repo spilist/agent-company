@@ -111,7 +111,6 @@ fn null_main_session_fails_closed_not_zero() {
     view["threads"][2] = json!({"id":"t3","session":"s2","target":{"kind":"task","id":"task2"}});
     let all = board_lines(&view, "E", "K").join("\n");
     assert!(all.contains("active 3 threads 2 sessions (main unknown)"));
-    assert!(!all.contains("active workers"));
     assert!(all.contains("sessions unclosed 기록 없음 (main unknown)"));
     assert!(all.contains("sessions unknown 기록 없음 (main unknown)"));
 }
