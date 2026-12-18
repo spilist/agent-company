@@ -45,4 +45,5 @@ The generated check's unique fault is the sampled kind/ignored-kind/order combin
 
 Before the change on HEAD `f17b5708`, the focused translation sample comparison took 9.79 s of test body time (49.71 s including Cargo startup and compile), and the shared `ac-verify` record for that tree was 383015 ms.
 After the change, the existing translation comparison remained 9.76 s of test body time and the new receipt correspondence took 2.58 s of test body time (3.14 s including runner).
-The full `cargo xtask verify` result and wall time on the final committed candidate are recorded in the task comment and report gate evidence; no production code path was changed.
+The full `cargo xtask verify` on commit `30a2f6a5` passed in 1167.42 s local verification (1167422 ms in the shared `ac-verify` record for tree `9c954aab`).
+Earlier full attempts failed only in existing concurrency-sensitive `workspace-command` process tests that passed alone under load, and the passing run passed every suite; no production code path was changed.
