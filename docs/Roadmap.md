@@ -61,6 +61,10 @@ The order below guides investment, without imposing a serial release train.
 2. Establish which Grok Bot surface can preserve sender, message identity, edits, reply destination and private connectivity.
    Identify the first unsupported action before choosing an adapter or MCP.
    A client may propose work without acquiring command authority.
+   The [custom connector](https://docs.grok.com/grok-bot/mcp) is the surface examined so far: a remote HTTPS server with a fixed header over Streamable HTTP, called from the provider's servers, or through the member's device once that device joins the tailnet.
+   Its documentation describes no sender or message identity, the server cannot call it, and it exposes no prompts, sampling or subscriptions; an address that only the tailnet reaches is the first unsupported action for a call from the provider's servers.
+   The [HTTP entry](<../crates/ac-cli/src/workspace/Workspace Contract.md#connected-conversation-over-http>) answers that surface on this machine and is not yet opened to it: no Grok Bot connection and no request from another machine has been observed.
+   The first real connection must show which protocol version the client requests, whether it accepts a port other than 443 and whether its model can supply stable conversation and message identifiers.
 3. Start with reading the status and grounds of that request.
    Then admit a scoped write, replay it after losing the acknowledgement and check the original speaker and scope on the board.
    An unresolved identity, missing interval or changed scope must be visible before action.

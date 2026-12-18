@@ -495,9 +495,64 @@ tailscale serve --bg --set-path /agent-company http://127.0.0.1:4817/agent-compa
 ```
 
 Verify the resulting URL, asset requests and API calls from a tailnet client; inspect `tailscale serve status --json` to confirm the exact handler.
-This deployment uses Serve's tailnet scope, without enabling Funnel.
+This deployment uses Serve's tailnet scope, without enabling Funnel for the workspace or its port.
 Do not reset unrelated Serve handlers when deploying or removing this service.
 Without `AC_COMMANDER_LOGIN`, the browser capability remains required in addition to tailnet membership.
+
+## Remote conversation entry
+
+The [HTTP entry](<../crates/ac-cli/src/workspace/Workspace Contract.md#connected-conversation-over-http>) lets a hosted client read the board and one conversation, and in `write` mode leave statements there.
+Opening it beyond this machine is the commander's decision, as are the path, the mode and the session.
+
+The token is the boundary only for a client that has no other way in.
+A device that joins the tailnet as the commander's own user is the commander to the [identity route](<../crates/ac-cli/src/workspace/Workspace Contract.md>) and reaches every tailnet-only service the policy allows it.
+Before connecting such a client, give its device a tag, which carries no user login, and a tailnet policy that allows the tag only this entry's port; then confirm from the device that the workspace and the terminal service no longer answer.
+Repeat that check whenever the client's device is replaced, because a device that joins again starts without the tag.
+
+1. Register a session used only for this entry as the commander with the `register` operation, which `ac workspace describe register` explains, under a name that says it is remote, create its credential with `ac workspace key STORE SESSION`, and choose the conversation it connects to.
+2. Start the entry on its own loopback port; the first start creates the token file.
+
+   ```sh
+   ac workspace mcp-http 127.0.0.1:4819 TOKEN_FILE http://127.0.0.1:4817/agent-company SESSION_CREDENTIAL THREAD read
+   ```
+
+3. Publish only `/mcp` of that port, on a port that serves nothing else.
+   A client whose device has joined the tailnet needs only Serve:
+
+   ```sh
+   tailscale serve --bg --https=10000 --set-path /mcp http://127.0.0.1:4819/mcp
+   ```
+
+   A client that can call only from its provider's servers needs [Funnel](https://tailscale.com/docs/features/tailscale-funnel) instead, which the tailnet policy must allow for this machine and which puts the hostname in certificate transparency logs:
+
+   ```sh
+   tailscale funnel --bg --https=10000 --set-path /mcp http://127.0.0.1:4819/mcp
+   ```
+
+4. Confirm with `tailscale serve status` and `tailscale funnel status` that only this handler has the scope you chose and the workspace port keeps its tailnet scope.
+5. Give the client the URL with this machine's full tailnet name, the port and `/mcp`, and the header `Authorization: Bearer` followed by the token.
+6. From the client's side, repeat one call without the header, with one character of the token changed and with the token; only the last may return anything but `401`.
+
+   ```sh
+   curl -s -o /dev/null -w '%{http_code}\n' -H 'Authorization: Bearer TOKEN' -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' https://MACHINE.TAILNET:10000/mcp
+   ```
+
+   On the Serve path a request from outside the tailnet must fail to connect at all.
+7. When the client's own calls fail with the token, read the entry's standard error.
+   A `403` means the client sends an `Origin` header, and a `400` that it names a protocol version other than the one the entry answers; either line shows the value.
+   When there is no line, the token did not match; repeat the previous step.
+   Neither has been observed with a real hosted client, nor has a client that disconnects after `initialize`.
+
+The client's provider stores the token.
+A holder of the token reads the whole connected conversation and the board, which names goals, tasks, sessions, panes, conversations, questions, standing conditions and reports.
+In `write` mode it also posts there as the session, which wakes the receiver without limit, and can take a relay identity before the real statement arrives.
+A statement left through the entry is an unverified quote by that session and opens no work.
+The client sees an answer only when it reads the conversation again, because the server cannot call it.
+The entry's standard error shows each admitted message and how many requests were refused without the token in between; a caller who holds connections open can deny the entry, which reads and writes nothing for them.
+
+To close the entry, remove the token file, which refuses every new request and every request not yet handed to the workspace, then stop the process and remove the handler with `tailscale serve --https=10000 --set-path /mcp off` or `tailscale funnel --https=10000 --set-path /mcp off`.
+A call already handed on is not recalled by either step and may still write for up to a minute.
+To change the token, remove the file and start the entry again, which creates a token nobody has seen, and update the client's header.
 
 ## Recovery
 
