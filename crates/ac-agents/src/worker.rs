@@ -11,6 +11,7 @@ pub struct Worker {
     pub provider: &'static str,
     pub profile: &'static str,
     pub identity: &'static str,
+    pub profile_arg: Option<&'static str>,
     args: &'static [&'static str],
     pub exit: &'static str,
     pub exit_key: bool,
@@ -23,6 +24,7 @@ pub const WORKERS: &[Worker] = &[
         provider: "codex",
         profile: ".codex/auth.json",
         identity: "/tokens/account_id",
+        profile_arg: Some("--profile"),
         args: &[],
         exit: "/exit",
         exit_key: false,
@@ -33,6 +35,7 @@ pub const WORKERS: &[Worker] = &[
         provider: "claude",
         profile: ".claude.json",
         identity: "/oauthAccount/accountUuid",
+        profile_arg: None,
         args: &[],
         exit: "/exit",
         exit_key: false,
@@ -43,6 +46,7 @@ pub const WORKERS: &[Worker] = &[
         provider: "muse",
         profile: ".config/muse/auth.json",
         identity: "",
+        profile_arg: None,
         args: &["--yolo", "--workspace", "{tree}"],
         exit: "/exit",
         exit_key: false,
@@ -53,6 +57,7 @@ pub const WORKERS: &[Worker] = &[
         provider: "go",
         profile: ".local/share/opencode/auth.json",
         identity: "/opencode-go/key",
+        profile_arg: None,
         args: &["--auto", "--prompt"],
         exit: "exit",
         exit_key: false,
@@ -63,6 +68,7 @@ pub const WORKERS: &[Worker] = &[
         provider: "google",
         profile: ".gemini/google_accounts.json",
         identity: "/active",
+        profile_arg: None,
         args: &["--dangerously-skip-permissions", "-i"],
         exit: "C-d",
         exit_key: true,
@@ -74,12 +80,21 @@ pub fn worker(name: &str) -> Option<&'static Worker> {
 }
 
 impl Worker {
-    pub fn start(&self, tree: &Path, prompt: &Path, model: Option<&str>) -> Start {
+    pub fn start(
+        &self,
+        tree: &Path,
+        prompt: &Path,
+        model: Option<&str>,
+        profile: Option<&str>,
+    ) -> Start {
         let mut start = if let Some(native) = agent(self.name) {
             native.interactive(tree, prompt)
         } else {
             self.command(tree, prompt)
         };
+        if let (Some(flag), Some(profile)) = (self.profile_arg, profile) {
+            start.argv.splice(1..1, [flag.into(), profile.into()]);
+        }
         if let Some(model) = model {
             start.argv.splice(1..1, ["--model".into(), model.into()]);
         }

@@ -202,6 +202,11 @@ impl Workspace {
             }
             server.env("PATH", format!("{}:/usr/bin:/bin", bin.display()));
         }
+        if root.join("codex-profile").exists() {
+            server.env("AC_WORKER_PROFILE_CODEX", "og");
+            server.env("SHELL", "/bin/sh");
+            server.env("PATH", "/usr/bin:/bin");
+        }
         server.env("XDG_RUNTIME_DIR", self.directory.path().join("run"));
         let log = self.directory.path().join("server.stderr");
         let mut child = server
