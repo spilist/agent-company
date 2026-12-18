@@ -18,7 +18,7 @@ Use credential paths only and never print their contents.
    Import it with `ac conversations import ENGINE STORE LOG`.
    Find the commander's current invocation or explicit designation in `ac conversations statements STORE PROVIDER_SESSION --sender person --json`.
    A Claude Code invocation is the statement whose text holds `<command-name>/relieve</command-name>`, with the commander's words in `<command-args>`.
-   Claude Code versions that write no human origin on that row leave it out, and built-in commands such as `/model` are never statements.
+   A Claude Code version that writes no human origin on that row leaves it out, and no built-in command row such as `/model` has been a statement in any version seen.
    If the invocation is absent after a fresh import, say so and ask the commander for one plain line that designates this session; never use the skill text or an earlier assignment in its place.
    Check its `EVENT` in `ac conversations history STORE PROVIDER_SESSION EVENT` and use the import's `snapshot` listed among that event's `sources` as `SNAPSHOT`.
    Do not guess from a recent log, another branch or an earlier assignment.

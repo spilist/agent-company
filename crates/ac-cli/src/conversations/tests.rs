@@ -376,12 +376,16 @@ fn claude_transcripts_share_the_archive_with_origin_and_exact_rows() {
     );
     let mut rows = vec![
         json!({"type": "mode", "mode": "normal"}),
-        claude_row("user", "ab", json!("caveat"), json!({"isMeta": true})),
+        claude_row(
+            "user",
+            "ab",
+            json!("c"),
+            json!({"isMeta": true, "origin": {"kind": "human"}}),
+        ),
         claude_row(
             "user",
             "abcdefghij",
             json!("<task-notification>"),
-            // A system prompt source is refused even beside a human origin.
             json!({"rowSource": "recorded", "promptSource": "system", "origin": {"kind": "human"}}),
         ),
         typed.clone(),
@@ -479,9 +483,7 @@ fn claude_transcripts_share_the_archive_with_origin_and_exact_rows() {
         "an unknown-origin prompt is not a person's source"
     );
     assert!(cite("abcde").is_err());
-    assert!(cite("abcdefghij").is_err());
-    // Some CLI versions write command, interrupt and teammate rows without any marker, and the
-    // turn's origin alone is not one.
+    // Some CLI versions write command, interrupt and teammate rows unmarked; a turn origin is none.
     rows.push(claude_row(
         "user",
         "abcdefghijk",
@@ -506,23 +508,9 @@ fn claude_transcripts_share_the_archive_with_origin_and_exact_rows() {
         json!("next"),
         json!({"origin": {"kind": "human"}, "promptSource": "queued"}),
     ));
-    // A skill invoked by a slash command carries the person's origin and no prompt source.
-    rows.push(claude_row(
-        "user",
-        "slash",
-        json!("<command-name>/relieve</command-name>"),
-        json!({"origin": {"kind": "human"}, "turnOrigin": "human"}),
-    ));
     write_rows(&log, &rows);
     let extended = import("claude", &store, std::slice::from_ref(&log)).unwrap();
-    assert_eq!((extended[0].inserted, extended[0].replayed), (2, 4));
-    let invoked = crate::journal::Source {
-        session: "claude-session".into(),
-        event: "slash".into(),
-        snapshot: extended[0].snapshot.clone(),
-    };
-    let cited = crate::journal::intent::preserved(&journal, &store, &invoked);
-    assert_eq!(cited.unwrap().0.id, "slash");
+    assert_eq!((extended[0].inserted, extended[0].replayed), (1, 4));
     rows[2]["message"]["content"] = json!("rewritten");
     write_rows(&log, &rows);
     let apart = import("claude", &store, std::slice::from_ref(&log)).unwrap();

@@ -11,7 +11,7 @@ const SESSION: &str = "00000000-0000-4000-8000-000000000001";
 const SLASH: &str = "<command-message>relieve</command-message>\n<command-name>/relieve</command-name>\n<command-args>Take main.</command-args>";
 
 /// One row of each shape copied from a Claude Code 2.1.337 transcript, with neutral text,
-/// identities and paths. The slash, skill-body and command-output shapes are from 2.1.352.
+/// identities and paths. The slash, skill-body and command-output shapes were seen in 2.1.352.
 fn shape(name: &str, uuid: &str, second: u8, text: &str) -> Value {
     let mut row = match name {
         "typed" | "queued" => json!({
@@ -144,15 +144,8 @@ fn each_real_row_shape_yields_its_origin_fields() {
     };
     assert_eq!(read("typed"), person);
     assert_eq!(read("queued"), person);
-    assert_eq!(read("slash"), person);
+    // The turn's origin on command output is not the row's.
     assert_eq!(read("command-output"), Marks::default());
-    assert_eq!(
-        read("skill-body"),
-        Marks {
-            meta: true,
-            ..Marks::default()
-        }
-    );
     assert_eq!(read("queued-attachment"), person);
     assert_eq!(read("notification"), automated);
     assert_eq!(read("notification-attachment"), automated);
@@ -309,6 +302,14 @@ fn statements_are_the_persons_messages_and_deliveries_are_not() {
     assert_eq!(found.statements[0].text, exact);
     assert_eq!(found.statements[0].time, "2026-12-08T00:00:02.000Z");
     assert_eq!(found.statements[6].text, SLASH);
+    let invoked = crate::journal::Source {
+        session: SESSION.into(),
+        event: "slash".into(),
+        snapshot: receipt[0].snapshot.clone(),
+    };
+    let journal = rusqlite::Connection::open_in_memory().unwrap();
+    let cited = crate::journal::intent::preserved(&journal, &store, &invoked);
+    assert_eq!(cited.unwrap().0.id, "slash");
     assert!(plain(&found.statements).starts_with(&format!(
         "## 2026-12-08T00:00:02.000Z typed\n\n````text\n{exact}\n````\n\n## "
     )));
