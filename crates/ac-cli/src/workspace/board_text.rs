@@ -36,12 +36,12 @@ fn len(value: &Value) -> usize {
 }
 
 /// Item lines under a summary, capped. The summary carries the drill.
-fn item_lines(
+fn item_lines<T>(
     lines: &mut Vec<String>,
-    items: &[Value],
+    items: &[T],
     jq_filter: &str,
     cap: usize,
-    label: fn(&Value) -> String,
+    label: impl Fn(&T) -> String,
 ) {
     for (shown, item) in items.iter().enumerate() {
         if shown >= cap {
@@ -62,13 +62,6 @@ mod questions;
 
 const TEXT_CAP: usize = 12;
 
-/// Terminal phases as generated from Lean (`journal/generated.rs` `Phase`).
-const TERMINAL: [&str; 2] = ["accepted", "cancelled"];
-
-const ACTIVE_JQ: &str = "[.journal.tasks[] | select(.state.phase == \"accepted\" or .state.phase == \"cancelled\") | .id] as $term | .threads[] | select(.session and .target.kind == \"task\" and (.target.id as $tid | $term | index($tid) | not))";
-const UNCLOSED_JQ: &str = ".main_brief.main_session as $m | .panes as $panes | [.journal.tasks[] | select(.state.phase == \"accepted\" or .state.phase == \"cancelled\") | .id] as $term | .threads[] | select(.session and .target.kind == \"task\" and (.target.id as $tid | $term | index($tid)) and (.session != $m) and (.id as $th | $panes | has($th)))";
-const UNKNOWN_JQ: &str = ".main_brief.main_session as $m | .panes as $panes | [.journal.tasks[] | select(.state.phase == \"accepted\" or .state.phase == \"cancelled\") | .id] as $term | .threads[] | select(.session and .target.kind == \"task\" and (.target.id as $tid | $term | index($tid)) and (.session != $m) and (.id as $th | $panes | has($th) | not))";
-const UNKNOWN_NOPANES_JQ: &str = ".main_brief.main_session as $m | [.journal.tasks[] | select(.state.phase == \"accepted\" or .state.phase == \"cancelled\") | .id] as $term | .threads[] | select(.session and .target.kind == \"task\" and (.target.id as $tid | $term | index($tid)) and (.session != $m))";
 const OMITTED_JQ: &str = ".questions, .owed_replies, .boards, .threads, .comments, .delivery, .promises, .retro, .main_brief, .stats, .schedules, .wiki, .links, .repositories";
 
 /// A thread bound to a task (the only threads that become item lines).
@@ -76,14 +69,8 @@ fn bound_task(thread: &Value) -> bool {
     !thread["session"].is_null() && thread["target"]["kind"].as_str() == Some("task")
 }
 
-/// A bound task thread whose journal phase is terminal.
-fn terminal_bound(phases: &std::collections::HashMap<&str, &str>, thread: &Value) -> bool {
-    bound_task(thread)
-        && matches!(phases.get(thread["target"]["id"].as_str().unwrap_or("")), Some(p) if TERMINAL.contains(p))
-}
-
 /// Distinct sessions among rows.
-fn sessions_of(rows: &[Value]) -> usize {
+fn sessions_of(rows: &[&Value]) -> usize {
     let mut names: Vec<&str> = rows.iter().filter_map(|t| t["session"].as_str()).collect();
     names.sort_unstable();
     names.dedup();
@@ -239,64 +226,57 @@ pub(super) fn board_lines(view: &Value, endpoint: &str, credential: &str) -> Vec
         len(&view["idle_offer"]["held"]),
         drill(".idle_offer.held")
     ));
-    // The verdict-giver reads which report failed the gate: the counts
-    // carry the totals, and the named lines carry the reports.
-    super::board_time::push_gate_lines(&mut lines, view, TEXT_CAP);
-
+    // Summary and drills use the same phase vocabulary, even on a later snapshot.
+    let finished = serde_json::json!(super::board::generated::finished_phases());
+    let done = format!("(.state.phase as $p | {finished} | index($p))");
+    let (closed, open): (Vec<_>, Vec<_>) = tasks
+        .iter()
+        .partition(|t| array(&finished).contains(&t["state"]["phase"]));
+    super::board_time::push_gate_lines(&mut lines, &open, &done, TEXT_CAP);
     let perf = super::perf::summary(view);
     lines.push(format!("state-build {perf} {}", drill(".perf")));
 
-    // Who does what: bound threads whose task has not accepted/cancelled.
-    let threads = array(&view["threads"]);
-    let phases: std::collections::HashMap<&str, &str> = tasks
+    let ids: std::collections::HashSet<_> =
+        closed.iter().filter_map(|t| t["id"].as_str()).collect();
+    let (terminal, active): (Vec<_>, Vec<_>) = array(&view["threads"])
         .iter()
-        .filter_map(|t| {
-            Some((
-                t["id"].as_str()?,
-                t["state"]["phase"].as_str().unwrap_or("기록 없음"),
-            ))
-        })
-        .collect();
-    let active: Vec<Value> = threads
-        .iter()
-        .filter(|thread| {
-            bound_task(thread)
-                && match phases.get(thread["target"]["id"].as_str().unwrap_or("")) {
-                    Some(phase) => !TERMINAL.contains(phase),
-                    None => true,
-                }
-        })
-        .cloned()
-        .collect();
-    // Main is the lifecycle owner; null fails closed as 기록 없음 below.
-    let main_session = view["main_brief"]["main_session"]
-        .as_str()
-        .map(str::to_owned);
-    let worker_active: Vec<Value> = active
-        .iter()
-        .filter(|t| t["session"].as_str() != main_session.as_deref())
-        .cloned()
-        .collect();
-    let main_active: Vec<Value> = active
-        .iter()
-        .filter(|t| t["session"].as_str() == main_session.as_deref())
-        .cloned()
-        .collect();
+        .filter(|t| bound_task(t))
+        .partition(|t| {
+            t["target"]["id"]
+                .as_str()
+                .is_some_and(|id| ids.contains(id))
+        });
+    let bound = format!(
+        r#"[.journal.tasks[] | select({done}) | .id] as $term | .threads[] | select(.session and .target.kind == "task")"#
+    );
+    let target = "(.target.id as $tid | $term | index($tid))";
+    let active_jq = format!("{bound} | select({target} | not)");
+    let main = view["main_brief"]["main_session"].as_str();
+    let roles = if let Some(main) = main {
+        let (own, workers): (Vec<_>, Vec<_>) =
+            active.iter().copied().partition(|t| t["session"] == main);
+        format!(
+            "workers {} threads {} sessions, main {} threads {} sessions",
+            workers.len(),
+            sessions_of(&workers),
+            own.len(),
+            sessions_of(&own)
+        )
+    } else {
+        format!(
+            "{} threads {} sessions (main unknown)",
+            active.len(),
+            sessions_of(&active)
+        )
+    };
     let registered = view["sessions"]
         .as_array()
-        .map_or("기록 없음".to_owned(), |sessions| {
-            sessions.len().to_string()
-        });
+        .map_or("기록 없음".to_owned(), |s| s.len().to_string());
     lines.push(format!(
-        "active workers {} threads {} sessions, main {} threads {} sessions registered {} {}",
-        worker_active.len(),
-        sessions_of(&worker_active),
-        main_active.len(),
-        sessions_of(&main_active),
-        registered,
-        drill(ACTIVE_JQ)
+        "active {roles} registered {registered} {}",
+        drill(&active_jq)
     ));
-    item_lines(&mut lines, &active, ACTIVE_JQ, TEXT_CAP, |thread| {
+    item_lines(&mut lines, &active, &active_jq, TEXT_CAP, |thread| {
         format!(
             "thread {} session {} {}",
             text(&thread["id"]),
@@ -305,135 +285,75 @@ pub(super) fn board_lines(view: &Value, endpoint: &str, credential: &str) -> Vec
         )
     });
 
-    let panes_map = view["panes"].as_object();
+    let panes = view["panes"].as_object();
     let openings = view["terminal_openings"]
         .as_array()
-        .map_or("기록 없음".to_owned(), |openings| {
-            openings.len().to_string()
-        });
-    // Unclosed means: terminal task, bound, pane shown, NOT main. Main's own
-    // window (%87 live while main lives) is not a window to close, so main's
-    // 82 old threads never count. Null main fails closed as 기록 없음.
-    let main_known = main_session.is_some();
-    match panes_map {
-        // No map: observation is missing, never a claim of zero.
-        None => {
-            lines.push(format!(
-                "sessions unclosed 기록 없음 (panes not observed) {}",
-                drill(".panes")
-            ));
-            let not_shown = threads
-                .iter()
-                .filter(|thread| {
-                    terminal_bound(&phases, thread)
-                        && thread["session"].as_str() != main_session.as_deref()
-                })
-                .count();
-            if main_known {
-                lines.push(format!(
-                    "sessions unknown {not_shown} threads (terminal task, pane not observed, main excluded) {}",
-                    drill(UNKNOWN_NOPANES_JQ)
-                ));
-            } else {
-                lines.push(format!(
-                    "sessions unknown 기록 없음 (main unknown) {}",
-                    drill(".main_brief.main_session")
-                ));
-            }
-            lines.push(format!(
-                "panes 기록 없음 terminal_openings {openings} {}",
-                drill("{panes, terminal_openings}")
-            ));
-        }
-        Some(map) => {
-            // Terminal and bound, split by the certain pane; absent is never closed.
-            let panes: std::collections::BTreeSet<&str> = map.keys().map(String::as_str).collect();
-            let shown: std::collections::BTreeSet<&str> =
-                map.values().filter_map(|v| v["pane"].as_str()).collect();
-            let shown_of = |rows: &[Value]| {
-                let mut set: std::collections::BTreeSet<&str> = std::collections::BTreeSet::new();
-                for row in rows {
-                    let pane = row["id"].as_str().unwrap_or("");
-                    if let Some(pane) = map.get(pane).and_then(|v| v["pane"].as_str()) {
-                        set.insert(pane);
-                    }
-                }
-                set.len()
-            };
-            // Exclude main (lifecycle owner). Main's window is alive because
-            // main is alive; counting it would report 82 instead of 0/1.
-            let unclosed: Vec<Value> = threads
-                .iter()
-                .filter(|thread| {
-                    terminal_bound(&phases, thread)
-                        && panes.contains(thread["id"].as_str().unwrap_or(""))
-                        && thread["session"].as_str() != main_session.as_deref()
-                })
-                .cloned()
-                .collect();
-            let unknown: Vec<Value> = threads
-                .iter()
-                .filter(|thread| {
-                    terminal_bound(&phases, thread)
-                        && !panes.contains(thread["id"].as_str().unwrap_or(""))
-                        && thread["session"].as_str() != main_session.as_deref()
-                })
-                .cloned()
-                .collect();
-            if main_known {
-                lines.push(format!(
-                    "sessions unclosed {} threads {} sessions pane {} (terminal task, pane live, main excluded) {}",
-                    unclosed.len(),
-                    sessions_of(&unclosed),
-                    shown_of(&unclosed),
-                    drill(UNCLOSED_JQ)
-                ));
-                for (shown, thread) in unclosed.iter().enumerate() {
-                    if shown >= TEXT_CAP {
-                        break;
-                    }
-                    let thread_id = thread["id"].as_str().unwrap_or("");
-                    let pane = map
-                        .get(thread_id)
-                        .and_then(|v| v["pane"].as_str())
-                        .unwrap_or("기록 없음");
-                    lines.push(format!(
-                        "unclosed {} session {} {} {}",
-                        text(&thread["target"]["id"]),
-                        text(&thread["session"]),
-                        text(&thread["id"]),
-                        pane
-                    ));
-                }
-                if unclosed.len() > TEXT_CAP {
-                    lines.push(format!(
-                        "... {} more {}",
-                        unclosed.len() - TEXT_CAP,
-                        drill(UNCLOSED_JQ)
-                    ));
-                }
-                lines.push(format!(
-                    "sessions unknown {} threads (terminal task, pane not shown, main excluded) {}",
-                    unknown.len(),
-                    drill(UNKNOWN_JQ)
-                ));
-            } else {
-                lines.push(format!(
-                    "sessions unclosed 기록 없음 (main unknown) {}",
-                    drill(".main_brief.main_session")
-                ));
-                lines.push(format!(
-                    "sessions unknown 기록 없음 (main unknown) {}",
-                    drill(".main_brief.main_session")
-                ));
-            }
-            let panes_line = format!("{} live ({} thread keys)", shown.len(), map.len());
-            lines.push(format!(
-                "panes {panes_line} terminal_openings {openings} {}",
-                drill("{panes, terminal_openings}")
-            ));
-        }
+        .map_or("기록 없음".to_owned(), |s| s.len().to_string());
+    // The main pane can outlive every task on it. Without its identity no other role is certain.
+    if panes.is_none() {
+        lines.push(format!(
+            "sessions unclosed 기록 없음 (panes not observed) {}",
+            drill(".panes")
+        ));
     }
+    if let Some(main) = main {
+        let retired = terminal.into_iter().filter(|t| t["session"] != main);
+        let other = format!(
+            ".main_brief.main_session as $m | .panes as $panes | {bound} | select($m and .session != $m and {target})"
+        );
+        if let Some(map) = panes {
+            fn key(t: &Value) -> &str {
+                t["id"].as_str().unwrap_or("")
+            }
+            let (unclosed, unknown): (Vec<_>, Vec<_>) =
+                retired.partition(|t| map.contains_key(key(t)));
+            let pane = |t: &&Value| map[key(t)]["pane"].as_str();
+            let shown: std::collections::BTreeSet<_> = unclosed.iter().filter_map(pane).collect();
+            let present = "(.id as $th | $panes | has($th))";
+            let visible = format!("{other} | select({present})");
+            lines.push(format!("sessions unclosed {} threads {} sessions pane {} (terminal task, pane live, main excluded) {}",
+                unclosed.len(), sessions_of(&unclosed), shown.len(), drill(&visible)));
+            item_lines(&mut lines, &unclosed, &visible, TEXT_CAP, |t| {
+                format!(
+                    "unclosed {} session {} {} {}",
+                    text(&t["target"]["id"]),
+                    text(&t["session"]),
+                    text(&t["id"]),
+                    pane(t).unwrap_or("기록 없음")
+                )
+            });
+            lines.push(format!(
+                "sessions unknown {} threads (terminal task, pane not shown, main excluded) {}",
+                unknown.len(),
+                drill(&format!("{other} | select({present} | not)"))
+            ));
+        } else {
+            lines.push(format!(
+                "sessions unknown {} threads (terminal task, pane not observed, main excluded) {}",
+                retired.count(),
+                drill(&other)
+            ));
+        }
+    } else {
+        let source = drill(".main_brief.main_session");
+        if panes.is_some() {
+            lines.push(format!(
+                "sessions unclosed 기록 없음 (main unknown) {source}"
+            ));
+        }
+        lines.push(format!(
+            "sessions unknown 기록 없음 (main unknown) {source}"
+        ));
+    }
+    let observed = panes.map_or("기록 없음".to_owned(), |map| {
+        let shown: std::collections::BTreeSet<_> =
+            map.values().filter_map(|v| v["pane"].as_str()).collect();
+        format!("{} live ({} thread keys)", shown.len(), map.len())
+    });
+    lines.push(format!(
+        "panes {observed} terminal_openings {openings} {}",
+        drill("{panes, terminal_openings}")
+    ));
 
     lines.push(format!(
         "omitted: bodies, boards, threads, comments, delivery, promises, main brief, retro, stats, schedules, wiki, links, charts {}",

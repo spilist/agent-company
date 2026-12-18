@@ -8,6 +8,13 @@ def finished : Phase → Bool
   | .accepted | .cancelled => true
   | _ => false
 
+/-- Terminal phases used by the CLI summary and by its filters on later snapshots. -/
+def finishedPhases : List Phase := phases.filter finished
+
+theorem membership_matches_finished (p : Phase) :
+    p ∈ finishedPhases ↔ finished p = true := by
+  cases p <;> decide
+
 /-- A goal is closed once it has work and all of it is finished. -/
 def goalClosed (work : List Phase) : Bool := !work.isEmpty && work.all finished
 theorem a_goal_closes_exactly_when_it_has_work_and_all_of_it_is_finished (work : List Phase) :

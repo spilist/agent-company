@@ -108,7 +108,10 @@ fn missing_optional_fields_print_as_unknown() {
 fn null_main_session_fails_closed_not_zero() {
     let mut view = fixture();
     view["main_brief"]["main_session"] = Value::Null;
+    view["threads"][2] = json!({"id":"t3","session":"s2","target":{"kind":"task","id":"task2"}});
     let all = board_lines(&view, "E", "K").join("\n");
+    assert!(all.contains("active 3 threads 2 sessions (main unknown)"));
+    assert!(!all.contains("active workers"));
     assert!(all.contains("sessions unclosed 기록 없음 (main unknown)"));
     assert!(all.contains("sessions unknown 기록 없음 (main unknown)"));
 }
@@ -139,33 +142,28 @@ fn accepted_threads_are_not_active_sessions() {
 }
 
 #[test]
-fn terminal_with_live_pane_is_unclosed_with_window_id() {
+fn only_a_finished_worker_with_a_visible_pane_is_unclosed() {
     let mut view = fixture();
-    view["journal"]["tasks"][1]["state"]["phase"] = Value::String("accepted".into());
-    view["threads"][1]["target"]["id"] = Value::String("task2".into());
-    view["panes"] = json!({"t2": {"host": "h", "pane": "%9"}, "tx": {"host": "h", "pane": "%7"}});
-    let all = board_lines(&view, "E", "K").join("\n");
-    assert!(all.contains("sessions unclosed 1 threads 1 sessions pane 1"));
-    assert!(all.contains("unclosed task2 session s2 t2 %9"));
-    assert!(all.contains("sessions unknown 0 threads"));
-}
-
-#[test]
-fn main_window_is_never_unclosed() {
-    // t1 is main (s1) on terminal task1 with a live pane: excluded.
-    // t2 is worker (s2) on terminal task2 with a live pane: counted.
-    let mut view = fixture();
-    view["journal"]["tasks"][0]["state"]["phase"] = Value::String("accepted".into());
-    view["journal"]["tasks"][1]["state"]["phase"] = Value::String("accepted".into());
-    view["threads"][1]["target"]["id"] = Value::String("task2".into());
+    view["journal"]["tasks"][0]["state"]["phase"] = json!("accepted");
+    view["journal"]["tasks"][1]["state"]["phase"] = json!("accepted");
+    view["journal"]["tasks"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"task3","state":{"phase":"cancelled"}}));
+    view["threads"][2] = json!({"id":"t3","session":"s2","target":{"kind":"task","id":"task3"}});
+    view["threads"][1]["target"]["id"] = json!("task2");
     view["panes"] = json!({
         "t1": {"host": "h", "pane": "%87"},
-        "t2": {"host": "h", "pane": "%9"}
+        "t2": {"host": "h", "pane": "%9"},
+        "t3": {"host": "h", "pane": "%9"},
+        "tx": {"host": "h", "pane": "%7"}
     });
     let all = board_lines(&view, "E", "K").join("\n");
-    assert!(all.contains("sessions unclosed 1 threads 1 sessions pane 1"));
+    assert!(all.contains("sessions unclosed 2 threads 1 sessions pane 1"));
     assert!(all.contains("unclosed task2 session s2 t2 %9"));
+    assert!(all.contains("unclosed task3 session s2 t3 %9"));
     assert!(!all.contains("unclosed task1 session s1 t1"));
+    assert!(all.contains("sessions unknown 0 threads"));
 }
 
 #[test]
@@ -258,7 +256,7 @@ fn gate_cap_drill_excludes_terminal_tasks() {
         }));
     }
     tasks.push(json!({
-        "id": "done", "state": {"phase": "accepted"},
+        "id": "done", "state": {"phase": "cancelled"},
         "reports": [{"id": "rdone", "outcome": "delivered", "gate": {"status": "fail", "observation": "x"}}]
     }));
     let mut view = fixture();
@@ -268,13 +266,11 @@ fn gate_cap_drill_excludes_terminal_tasks() {
         all.contains("... 2 more"),
         "cap hides two named lines: {all}"
     );
-    let drill = all
-        .lines()
-        .find(|l| l.contains("more") && l.contains(".journal.tasks[]"))
-        .unwrap();
-    assert!(
-        drill.contains(".state.phase != \"accepted\"")
-            && drill.contains(".state.phase != \"cancelled\""),
-        "cap drill must exclude terminal tasks: {drill}"
-    );
+    let summary = all.lines().find(|l| l.starts_with("gate pass ")).unwrap();
+    let query = summary.split_once('\'').unwrap().1.trim_end_matches('\'');
+    assert!(query.contains(r#"["accepted","cancelled"] | index($p)) | not"#));
+    assert!(query.contains(r#"last(.reports[]? | select(.outcome == "delivered"))"#));
+    assert!(all.contains(&format!(
+        r#"... 2 more '{query} | select(.gate == "fail" or .gate == "not_run")'"#
+    )));
 }

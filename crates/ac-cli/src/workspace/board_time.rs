@@ -24,18 +24,14 @@ pub(super) fn waited(since: &Value, observed: &Value) -> String {
 }
 
 /// One bucket per non-terminal task from its newest delivered report.
-pub(super) fn gate_lines(view: &Value) -> (String, Vec<String>) {
+pub(super) fn push_gate_lines(lines: &mut Vec<String>, open: &[&Value], done: &str, cap: usize) {
     let mut p = 0;
     let mut f = 0;
     let mut n = 0;
     let mut a = 0;
     let mut fails: Vec<String> = Vec::new();
     let mut not_runs: Vec<String> = Vec::new();
-    for t in view["journal"]["tasks"].as_array().into_iter().flatten() {
-        let phase = t["state"]["phase"].as_str().unwrap_or("");
-        if phase == "accepted" || phase == "cancelled" {
-            continue;
-        }
+    for t in open {
         let latest = t["reports"]
             .as_array()
             .into_iter()
@@ -60,24 +56,18 @@ pub(super) fn gate_lines(view: &Value) -> (String, Vec<String>) {
             _ => a += 1,
         }
     }
-    let mut items = fails;
-    items.extend(not_runs);
-    (
-        format!("gate pass {p} fail {f} not_run {n} absent {a} '.journal.tasks[]'"),
-        items,
-    )
-}
-
-pub(super) fn push_gate_lines(lines: &mut Vec<String>, view: &Value, cap: usize) {
-    let (counts, items) = gate_lines(view);
-    lines.push(counts);
-    let shown = items.len().min(cap);
-    lines.extend(items.iter().take(shown).cloned());
-    if items.len() > cap {
+    let query = format!(
+        r#".journal.tasks[] | select({done} | not) | .id as $task | last(.reports[]? | select(.outcome == "delivered")) | select(.) | {{task:$task, report:.id, gate:(.gate.status // "absent")}}"#
+    );
+    lines.push(format!(
+        "gate pass {p} fail {f} not_run {n} absent {a} '{query}'"
+    ));
+    let total = fails.len() + not_runs.len();
+    lines.extend(fails.into_iter().chain(not_runs).take(cap));
+    if total > cap {
         lines.push(format!(
-            "... {} more '{}'",
-            items.len() - cap,
-            ".journal.tasks[] | select(.state.phase != \"accepted\" and .state.phase != \"cancelled\" and (((.reports | map(select(.outcome == \"delivered\")) | last) // {} | .gate.status) == \"fail\" or ((.reports | map(select(.outcome == \"delivered\")) | last) // {} | .gate.status) == \"not_run\"))"
+            r#"... {} more '{query} | select(.gate == "fail" or .gate == "not_run")'"#,
+            total - cap
         ));
     }
 }
