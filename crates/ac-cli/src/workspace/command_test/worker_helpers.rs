@@ -35,6 +35,7 @@ pub(crate) fn check_limits(
     mut pane: Value,
     pass: impl Fn(&super::Workspace) -> std::process::Output,
 ) {
+    use rusqlite::OptionalExtension;
     use serde_json::json;
     let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as u64;
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
@@ -91,12 +92,42 @@ pub(crate) fn check_limits(
     for terminal in [
         json!({"kind":"go_limit","failed_at":1,"after_seq":0}),
         json!({"kind":"rate_limit","failed_at":now,"after_seq":0}),
-        json!({"kind":"unknown"}),
+        json!({"kind":"go_limit","failed_at":now+1,"after_seq":0}),
+        json!({"kind":"unknown","failed_at":now,"after_seq":0}),
         Value::Null,
     ] {
         let mut wrong = pane.clone();
         wrong["task"]["terminal"] = terminal;
         step(w, wrong);
+    }
+    // The server repeats the rule: a worker's own wait failing before its start or after its finish is refused.
+    let view = w.show();
+    let ours = |s: &Value| {
+        view["sessions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|x| x["id"] == s["owner"] && x["provider_session"] == session)
+    };
+    let tasks = view["journal"]["tasks"].as_array().unwrap();
+    let (task, sortie) = tasks
+        .iter()
+        .find_map(|t| {
+            let current = t["sorties"]
+                .as_array()?
+                .iter()
+                .find(|s| s["id"] == t["current_sortie"])?;
+            ours(current).then_some((t, current))
+        })
+        .unwrap();
+    let episode = format!("{}:go_limit:0", sortie["id"].as_str().unwrap());
+    let key: String = <sha2::Sha256 as sha2::Digest>::digest(episode)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    for failed_at in [1, now + 1] {
+        let limit = json!({"kind":"go_limit","after_seq":0,"failed_at":failed_at,"finished_at":now,"provider_session":session});
+        w.reject(&format!("worker-limit-{key}"), sortie["owner"].as_str().unwrap(), json!({"operation":"wait","task":task["id"],"expected":sortie["basis"],"sortie":sortie["id"],"uncertain":true,"reason":"","resume_when":"","worker_limit":limit}));
     }
     assert_eq!(receipts(), 0);
     db.execute_batch("CREATE TRIGGER refuse_limit BEFORE INSERT ON workspace_comments WHEN NEW.id LIKE 'worker-limit-%' BEGIN SELECT RAISE(IGNORE); END;").unwrap();
@@ -134,26 +165,22 @@ pub(crate) fn check_limits(
     assert_eq!(receipts(), 1);
     let main = super::pane("%90", "claude", "main", "idle", json!({}));
     stand.set(vec![main.clone()]);
-    let sent = || {
-        stand
-            .posts(200)
-            .into_iter()
-            .filter(|p| {
-                p["text"]
-                    .as_str()
-                    .unwrap_or_default()
-                    .contains("OpenCode Go limit (429)")
-            })
-            .collect::<Vec<_>>()
+    let limits = |posts: Vec<Value>| {
+        posts.into_iter().filter(|p| {
+            p["text"]
+                .as_str()
+                .is_some_and(|text| text.contains("OpenCode Go limit (429)"))
+        })
     };
     let delivered = |index| {
         until("a typed limit", || {
-            if let Some(previous) = stand.posts(200).iter().rev().find(|p| p["pane"] == "%90") {
+            let posts = stand.posts(200);
+            if let Some(previous) = posts.iter().rev().find(|p| p["pane"] == "%90") {
                 let mut seen = main.clone();
                 seen["latest_request"] = previous["text"].clone();
                 stand.set(vec![seen]);
             }
-            sent().get(index).cloned()
+            limits(posts).nth(index)
         })
     };
     let post = delivered(0);
@@ -165,7 +192,15 @@ pub(crate) fn check_limits(
     );
     restart(w);
     stand.rounds();
-    assert_eq!(sent().len(), 1);
+    let id = post["id"].as_str().unwrap();
+    until("main saw the first limit", || {
+        db.query_row(
+            "SELECT 1 FROM workspace_deliveries WHERE id=?1 AND session='z-main' AND seen_at IS NOT NULL AND problem IS NULL",
+            [id],
+            |_| Ok(()),
+        ).optional().unwrap()
+    });
+    assert_eq!(limits(stand.posts(200)).count(), 1);
     pane["task"]["terminal"]["after_seq"] = json!(1145);
     pane["task"]["terminal"]["retry_after_ms"] = json!(90000);
     step(w, pane.clone());
@@ -176,7 +211,7 @@ pub(crate) fn check_limits(
     assert_eq!(second["pane"], "%90");
     assert!(second["text"].as_str().unwrap().contains("90000 ms"));
     stand.rounds();
-    assert_eq!(sent().len(), 2);
+    assert_eq!(limits(stand.posts(200)).count(), 2);
 }
 
 impl super::Stand {
