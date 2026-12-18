@@ -182,6 +182,7 @@ pub(super) fn freeze(db: &Connection, root: &Path, main: &str, observed: &Value)
         actor: main.into(),
         acting: None,
         command: Command::Observe {
+            edit_reading: None,
             valid_seconds: 3600,
             unknown_seconds: None,
             settle_seconds: None,

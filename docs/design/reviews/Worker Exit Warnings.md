@@ -20,7 +20,7 @@ At `3f59ed78` the original six tests passed with each of the four changes below.
 The first three gaps were missing assertions on a durable effect.
 The last was a missing order of observations.
 The [publisher](../../../crates/ac-cli/src/workspace/worker/reclaim.rs) builds a new request key for each call.
-Two calls using one stale view can both write even though later readers see a single row.
+Two edits using one snapshot can reach the server. Once one commits, its report version prevents the other from committing.
 The [freshness check](../../../crates/ac-cli/src/workspace/worker/fresh.rs) covers the age and content of that view.
 The command tests count committed observe and retract requests by the starter to catch a second publication.
 
@@ -93,9 +93,36 @@ The [slot reuse check](../../../crates/ac-cli/src/workspace/command_test/worker_
 Removing the claim check from the counter removal, from every guarded write or from the exit mark alone fails it.
 This protects the local records written by the upgraded process. It cannot order two replies within the same claim or make a pane operation atomic with a local read.
 
+### A late warning
+
+The slot lock protects a local write. A warning can still cross a handover after the lock is released.
+On `6a6e8b42` an isolated worker pass paused after validating claim 1.1, either before the second board read or just before posting.
+Claim 1.2 then reached three refusals under the same worker name. In both runs the old pass changed its warning back to 1.1 and advanced the report from 11 to 12.
+
+With a single subject and the version from the pass's first read, both runs kept 1.2 at report 11.
+The controller takes other subjects from the transaction. This lets a pass retract an obsolete warning and publish another without restoring the first.
+The first writer can still win while a replacement has yet to publish. A conflicting edit waits for a later pass. Slot changes and controller commits have no shared transaction.
+
+### Reading the viewer's last report
+
+On `68d2ab06` the [snapshot](../../../crates/ac-cli/src/workspace/store.rs) began looking up the viewer's last report even when no readings remained.
+SQLite chose the operation index for the [sequence query](../../../crates/ac-cli/src/workspace/readings.rs).
+For a viewer who had never reported, finding no match meant reading every other reporter's observations.
+The existing checks had short histories, and the [installation timer](../../../crates/ac-cli/src/workspace/perf/timing.rs) reads without a viewer.
+
+In an isolated store, one reporter had a single current reading and 60,000 observation requests with distinct keys.
+Across seven CLI reads per build, a second session with no reports saw median times of 89 ms before the viewer lookup, 224 ms with it and 102 ms using the existing index on reporter and sequence.
+The latest reporter's medians were 104, 99 and 103 ms respectively.
+These are local debug measurements under the isolation launcher.
+
+The lookup uses the same maximum committed observation sequence for snapshots, edits, retractions and ending a reporter.
+After the last retraction the reporter still saw sequence 60002 and the second session saw an explicit null.
+With the index removed from a stopped fixture, local administration could still read and edit the surviving subject and reject a stale edit.
+Restarting the server restored the index and preserved the sequence.
+
 ### Rule placement
 
 - [Worker.lean](../../../crates/ac-cli/src/journal/spec/Worker.lean) emits `claimEnded` and `exitRefusal`. A legal release or next claim preserves an ended stamp. Actual inventory identity, generation updates and report ownership cross the filesystem and HTTP boundaries.
-- [Workspace.lean](../../../crates/ac-cli/src/journal/spec/Workspace.lean) emits the optional field and `reportCurrent` shared with ending a reporter. Each successful observe increases the reporter's sequence. The guarded comparison and deletion run in one SQLite transaction.
+- [Workspace.lean](../../../crates/ac-cli/src/journal/spec/Workspace.lean) emits the guards for retraction, ending a reporter and editing one subject. For any lists of subjects and removals, [edit_after_retractions](../../../crates/ac-cli/src/journal/spec/Workspace/Requests.lean) characterizes the edits that survive. The CLI checks reject an edit of removed A, edit B on that same report, keep C and replay the receipt. A delayed copy of the real renewal with a fresh key exercises version mismatch alone. The proof assumes the snapshot and writer supply the correct facts.
 - [Outage.tla](../../../crates/ac-cli/src/workspace/duty/spec/Outage.tla) checks `LaterReportKept` for a reporter ending. A delayed sweep shares the read, replacement and version check. The model abstracts all rows together and does not check which subjects a partial retract selects.
 - Run `cargo xtask rust-test --test workspace-command -- worker_ended_test worker_exit_test worker_roots_test`. The late-observe check resubmits the real command with a fresh key after an identical report. The recovery check restores a warning after its counter is gone. Removing the version comparison and gating recovery on the counter each let the corresponding defect through on the old checks. Both changes fail the revised checks.

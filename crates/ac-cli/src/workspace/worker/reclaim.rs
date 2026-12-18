@@ -9,24 +9,6 @@ use std::{
 
 static SEQ: AtomicU64 = AtomicU64::new(0);
 
-fn readings(view: &Value, acting: Option<&str>, subject: &str, extra: Value) -> Vec<Value> {
-    let mut out: Vec<Value> = view["conditions"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|condition| condition["session"] == json!(acting))
-        .filter(|condition| condition["subject"].as_str() != Some(subject))
-        .map(|condition| {
-            let level = condition
-                .get("reported")
-                .unwrap_or(&condition["level"]);
-            json!({"subject": condition["subject"], "level": level, "summary": condition["summary"]})
-        })
-        .collect();
-    out.push(extra);
-    out
-}
-
 fn tag(prefix: &str) -> String {
     let seq = SEQ.fetch_add(1, Ordering::Relaxed);
     let nanos = std::time::SystemTime::now()
@@ -73,10 +55,6 @@ pub(super) fn clear(
     };
     rows.retain(|row| row["summary"].as_str().is_some_and(|s| s.ends_with(&stamp)));
     retract(endpoint, starter, &rows, 8);
-}
-
-fn fresh(endpoint: &str, starter: &Path) -> Result<Value> {
-    client::json_call(endpoint, starter, "state", None)
 }
 
 /// The three board subjects that name one worker, by suffix; builders and the sweep share them.
@@ -164,13 +142,20 @@ fn show(
     if fresh::fresh_row(view, acting, &subject, &summary) {
         return Ok(());
     }
-    let extra = json!({"subject": subject.clone(), "level": "attention", "summary": summary});
-    let latest = fresh(endpoint, starter)?;
-    let list = readings(&latest, acting, &subject, extra);
+    let version = view
+        .get("own_report_sequence")
+        .ok_or("Update the controller before editing a reading")?;
+    let reporter = view["actor"].as_str().ok_or("Missing reporting session")?;
+    if acting != Some(reporter) {
+        return Err("The reporting session changed".into());
+    }
+    let present = fresh::row(view, acting, &subject).is_some();
     let request = json!({"key":format!("{name}-{}",tag(prefix)), "command":{
-        "operation":"observe","valid_seconds":3600,"readings":list
+        "operation":"observe","valid_seconds":3600,
+        "edit_reading":{"reporter":reporter,"report_sequence":version,"present":present},
+        "readings":[{"subject":subject,"level":"attention","summary":summary}]
     }});
-    let _ = client::json_call(endpoint, starter, "commands", Some(&request));
+    client::json_call(endpoint, starter, "commands", Some(&request))?;
     Ok(())
 }
 

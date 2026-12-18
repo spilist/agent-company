@@ -74,12 +74,24 @@ pub fn retract(db: &Connection, request: &Request, at: &str) -> Result<Value> {
 /// Each committed observe replaces the entire set. Retraction leaves the remaining
 /// subjects on that same report, and replay inserts no new request.
 pub fn report_sequence(db: &Connection, reporter: &str) -> Result<Option<u64>> {
-    Ok(db
+    // The operation index walks every observe for a viewer who has never reported.
+    // Local administration can read a store before the server installs the actor index.
+    let index = if db
         .prepare_cached(
-            "SELECT MAX(sequence) FROM workspace_requests
+            "SELECT 1 FROM sqlite_schema WHERE type='index' AND name='workspace_observe_by_actor'",
+        )?
+        .exists([])?
+    {
+        "INDEXED BY workspace_observe_by_actor"
+    } else {
+        ""
+    };
+    Ok(db
+        .prepare_cached(&format!(
+            "SELECT MAX(sequence) FROM workspace_requests {index}
              WHERE json_extract(request,'$.command.operation')='observe'
              AND json_extract(request,'$.actor')=?1",
-        )?
+        ))?
         .query_row([reporter], |row| row.get::<_, Option<i64>>(0))?
         .map(u64::try_from)
         .transpose()?)
@@ -136,6 +148,7 @@ pub fn observe(db: &Connection, request: &Request, at: &str) -> Result<Value> {
         unknown_seconds,
         settle_seconds,
         readings,
+        edit_reading,
     } = &request.command
     else {
         return Err("Not an observe request".into());
@@ -152,6 +165,42 @@ pub fn observe(db: &Connection, request: &Request, at: &str) -> Result<Value> {
         return Err("Fine ends an occurrence after 0 to 86400 seconds".into());
     }
     super::duty::settle(db, at, Some(&request.actor))?;
+    let prior = all(db)?;
+    let silent = prior.iter().any(|c| c.session == request.actor && c.stale);
+    let merged;
+    let readings = if let Some(edit) = edit_reading {
+        let [one] = readings.as_slice() else {
+            return Err("A reading edit needs exactly one subject".into());
+        };
+        let own = prior.into_iter().filter(|c| c.session == request.actor);
+        let mut siblings = Vec::new();
+        let mut present = false;
+        for row in own {
+            if row.subject == one.subject {
+                present = true;
+            } else {
+                siblings.push(Reading {
+                    subject: row.subject,
+                    level: row.reported,
+                    summary: row.summary,
+                });
+            }
+        }
+        if !generated::edit_reading(
+            edit.reporter == request.actor,
+            edit.report_sequence,
+            report_sequence(db, &request.actor)?,
+            edit.present,
+            present,
+        ) {
+            return Err("The report changed before the reading edit".into());
+        }
+        siblings.push(one.clone());
+        merged = siblings;
+        &merged
+    } else {
+        readings
+    };
     let named: Vec<&str> = readings.iter().map(|r| r.subject.as_str()).collect();
     subjects(&named)?;
     let summaries: Vec<String> = readings
@@ -170,9 +219,6 @@ pub fn observe(db: &Connection, request: &Request, at: &str) -> Result<Value> {
             line(summary, "Reading summary", 300)?;
         }
     }
-    let silent = all(db)?
-        .iter()
-        .any(|c| c.session == request.actor && c.stale);
     let mut changed = Vec::new();
     for (reading, summary) in readings.iter().zip(&summaries) {
         let level = reading.level.name();
