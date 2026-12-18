@@ -130,7 +130,7 @@ fn a_task_read_retries_a_bad_body_and_reports_the_recovered_failure() {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let endpoint = format!("http://{}/agent-company", listener.local_addr().unwrap());
     let server = std::thread::spawn(move || {
-        for body in ["{", r#"{"schema":"ac.workspace.v3"}"#] {
+        for body in ["{", r#"{"schema":"ac.workspace.v3","task":"some-task"}"#] {
             let (stream, _) = listener.accept().unwrap();
             let mut reader = BufReader::new(stream);
             loop {

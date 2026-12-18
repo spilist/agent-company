@@ -370,10 +370,7 @@ pub fn run(args: &[String]) -> Result<()> {
             "state",
             None,
         )?)?,
-        ["task", endpoint, credential, task] => {
-            crate::journal::store::validate_key(task)?;
-            print(&client::task_call(endpoint, Path::new(credential), task)?)?;
-        }
+        ["task", endpoint, credential, task] => print(&client::task(endpoint, credential, task)?)?,
         ["look", endpoint, credential] => {
             let view = client::board_call(endpoint, Path::new(credential))?;
             let offer = &view["idle_offer"];
