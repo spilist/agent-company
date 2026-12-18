@@ -201,23 +201,15 @@ fn a_new_web_comment_is_refused_through_typescript_and_svelte_tokenizers() {
         &format!("{PAGE}<!-- svelte-ignore a11y_autofocus a11y_no_static_element_interactions -->\n<a href=\"https://x\">x</a>\n"),
     );
     tree.accepted("a svelte directive and a link");
-    for (index, text) in [
+    for text in [
         "<!-- why -->\n<p>x</p>\n".to_owned(),
         "<script lang=\"ts\">\n  let x = 1;\n  // why\n</script>\n<p>{x}</p>\n".to_owned(),
         "<script lang=\"ts\">\n  let x = 1;\n  /* why */\n</script>\n<p>{x}</p>\n".to_owned(),
         "<style>\n  /* why */\n</style>\n<p>x</p>\n".to_owned(),
         "<script lang=\"ts\">\n  let x = 1;\n</script>\n<div>{x /* why */}</div>\n".to_owned(),
-    ]
-    .into_iter()
-    .enumerate()
-    {
+    ] {
         tree.write("web/src/P.svelte", &text);
-        tree.refused(&format!(
-            "web/src/P.svelte [comment.new] 1 web comment lines"
-        ));
-        if index == 4 {
-            break;
-        }
+        tree.refused("web/src/P.svelte [comment.new] 1 web comment lines");
     }
     tree.write(
         "web/src/P.svelte",
