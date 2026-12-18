@@ -296,11 +296,17 @@ pub fn stand(f: &Facts) -> Standing {
     }
 }
 
+/// Within the same inventory, a later claim or a release ends this stamp.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn claim_ended(stamp: u64, current: u64, held: bool) -> bool {
+    (stamp < current) || ((stamp == current) && !held)
+}
+
 /// The counter and board effects of one refused exit.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExitRefusal {
     pub count: u64,
-    pub reset: bool,
     pub blocked: bool,
 }
 
@@ -313,9 +319,9 @@ pub fn exit_refusal(old: &Option<String>, prior: Option<u64>, reason: &str) -> E
             ExitRefusal { count: match bump(n, true) {
                     Some(next) => next,
                     None => limit(),
-                }, reset: false, blocked: 2 <= n }
+                }, blocked: 2 <= n }
         }
-        (_, _) => ExitRefusal { count: 1, reset: true, blocked: false },
+        (_, _) => ExitRefusal { count: 1, blocked: false },
     }
 }
 
@@ -536,10 +542,10 @@ impl crate::test_lean::Case for Standing {
 #[rustfmt::skip]
 impl crate::test_lean::Case for ExitRefusal {
     fn read(value: &serde_json::Value) -> Self {
-        Self { count: crate::test_lean::Case::read(&value[0]), reset: crate::test_lean::Case::read(&value[1]), blocked: crate::test_lean::Case::read(&value[2]) }
+        Self { count: crate::test_lean::Case::read(&value[0]), blocked: crate::test_lean::Case::read(&value[1]) }
     }
     fn show(&self) -> serde_json::Value {
-        serde_json::json!([crate::test_lean::Case::show(&self.count), crate::test_lean::Case::show(&self.reset), crate::test_lean::Case::show(&self.blocked)])
+        serde_json::json!([crate::test_lean::Case::show(&self.count), crate::test_lean::Case::show(&self.blocked)])
     }
 }
 
@@ -595,6 +601,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "displaced" => displaced(&<Facts>::read(&args[0]), Case::read(&args[1])).show(),
         "trust_alert" => trust_alert(&<Facts>::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "stand" => stand(&<Facts>::read(&args[0])).show(),
+        "claim_ended" => claim_ended(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "exit_refusal" => exit_refusal(&<Option<String>>::read(&args[0]), Case::read(&args[1]), &<String>::read(&args[2])).show(),
         "peer_stand" => peer_stand(&<Facts>::read(&args[0]), Case::read(&args[1])).show(),
         "restart_standing" => restart_standing(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),

@@ -301,7 +301,7 @@ def Action.fields : Action → List (String × String)
   | .repository => [("slug", "String"), ("remote", "Option<String>"), ("reason", "String")]
   | .amend => [("thread", "String"), ("comment", "String"), ("body", "String")]
   | .observe => [("valid_seconds", "u64"), ("unknown_seconds", "Option<u64>"), ("settle_seconds", "Option<u64>"), ("readings", "Vec<super::types::Reading>")]
-  | .retract => [("subjects", "Vec<String>")] | .endReporter => [("reporter", "String"), ("report_sequence", "u64"), ("observed_at", "String"), ("reason", "String")]
+  | .retract => [("subjects", "Vec<String>"), ("report_sequence", "Option<u64>")] | .endReporter => [("reporter", "String"), ("report_sequence", "u64"), ("observed_at", "String"), ("reason", "String")]
   | .releaseTarget => [("slug", "String"), ("destination", "String"), ("host", "String"), ("executor", "String"), ("settings", "std::collections::BTreeMap<String, bool>"), ("expected", "Option<String>")]
   | .release => [("slug", "String"), ("destination", "String"), ("expected", "String"), ("revision", "String")]
   | .releaseClaim => [("slug", "String"), ("destination", "String"), ("host", "String"), ("release", "String"), ("verified_revision", "String")]
@@ -320,7 +320,7 @@ def rustCommands : String :=
   "#[serde(tag = \"operation\", rename_all = \"snake_case\", deny_unknown_fields)]\n" ++
   "pub enum Command {\n" ++ String.join (actions.map fun a =>
     "    " ++ a.name ++ " {\n" ++ String.join (a.fields.map fun (name, type) =>
-      (if name == "peer_recall" || name == "cancelled_peer" || name == "worker_limit" || (a == .placeGoal && (name == "mission_revision" || name == "display_title")) || name == "rationale" || name == "seat_ready" || name == "opinion_only" || name == "landing_review" || name == "request_reply" || name == "reply_digest" || name == "images" || name == "image_releases" || name == "about" || name == "grounds" || name == "evidence_html" || name == "unknown_seconds" || name == "settle_seconds" || name == "repository" || name == "remote" || name == "in_reply_to" || name == "outcome" || name == "outcome_kind" || name == "outcome_reference" || name == "outcome_phase" || name == "gate" || (name == "report" && a == .comment) || (name == "reason" && (a == .comment || a == .messageOutcome)) then "        #[serde(default, skip_serializing_if = \"Option::is_none\")]\n" else "") ++
+      (if a == .retract && name == "report_sequence" || name == "peer_recall" || name == "cancelled_peer" || name == "worker_limit" || (a == .placeGoal && (name == "mission_revision" || name == "display_title")) || name == "rationale" || name == "seat_ready" || name == "opinion_only" || name == "landing_review" || name == "request_reply" || name == "reply_digest" || name == "images" || name == "image_releases" || name == "about" || name == "grounds" || name == "evidence_html" || name == "unknown_seconds" || name == "settle_seconds" || name == "repository" || name == "remote" || name == "in_reply_to" || name == "outcome" || name == "outcome_kind" || name == "outcome_reference" || name == "outcome_phase" || name == "gate" || (name == "report" && a == .comment) || (name == "reason" && (a == .comment || a == .messageOutcome)) then "        #[serde(default, skip_serializing_if = \"Option::is_none\")]\n" else "") ++
       "        " ++ name ++ ": " ++ type ++ ",\n") ++ "    },\n") ++ "}\n\n" ++
   "impl Command {\n    pub fn action(&self) -> Action {\n        match self {\n" ++
   String.join (actions.map fun a => "            Self::" ++ a.name ++ " { .. } => Action::" ++ a.name ++ ",\n") ++
@@ -442,7 +442,13 @@ theorem reusable_versions_agree {α : Type} (rows : List (List α)) (left right 
   · simp [empty]
   · exact (noEdits (all_edits xs mem empty)).elim
 
+/-- Guard a delayed removal with the version read from the board. -/
+def reportCurrent (seen : Nat) (version : Option Nat) : Bool := version == some seen
+theorem later_report_kept (seen later : Nat) (changed : seen < later) :
+    reportCurrent seen (some later) = false := by simp [reportCurrent, Nat.ne_of_gt changed]
+
 rust_module rules where
+  emit_fn reportCurrent
   emit_type Action
   emit_type Guard "#[allow(dead_code)]"
   emit_type Capability "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"

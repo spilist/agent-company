@@ -1,7 +1,7 @@
 use super::*;
 use std::os::unix::fs::PermissionsExt;
 
-fn project(w: &Workspace, root: &std::path::Path) {
+pub(super) fn project(w: &Workspace, root: &std::path::Path) {
     let (project, bin) = (root.join("project"), root.join("bin"));
     std::fs::create_dir_all(&project).unwrap();
     std::fs::create_dir_all(&bin).unwrap();
@@ -39,7 +39,7 @@ pub(super) fn marker_for(slots: &std::path::Path, token: &str) -> String {
     format!(" claim:{}:{token}", state["inventory"].as_str().unwrap())
 }
 
-fn seed_rows(w: &Workspace, marked: &[(&str, String)]) {
+pub(super) fn seed_rows(w: &Workspace, marked: &[(&str, String)]) {
     let mut readings = Vec::new();
     for (subject, summary) in marked {
         readings.push(json!({"subject":subject,"level":"attention","summary":summary}));
@@ -55,7 +55,7 @@ fn seed_rows(w: &Workspace, marked: &[(&str, String)]) {
     ]}));
 }
 
-fn shown(w: &Workspace, session: &str, subject: &str) -> Value {
+pub(super) fn shown(w: &Workspace, session: &str, subject: &str) -> Value {
     w.show()["conditions"]
         .as_array()
         .into_iter()
@@ -65,7 +65,7 @@ fn shown(w: &Workspace, session: &str, subject: &str) -> Value {
         .unwrap_or(Value::Null)
 }
 
-fn has(w: &Workspace, session: &str, subject: &str) -> bool {
+pub(super) fn has(w: &Workspace, session: &str, subject: &str) -> bool {
     shown(w, session, subject)["subject"].is_string()
 }
 
@@ -79,7 +79,7 @@ fn slot_output_at(slots: &std::path::Path, args: &[&str]) -> std::process::Outpu
     command.output().unwrap()
 }
 
-fn claim_at(slots: &std::path::Path, project: &str, name: &str) -> String {
+pub(super) fn claim_at(slots: &std::path::Path, project: &str, name: &str) -> String {
     let output = slot_output_at(slots, &["claim", project, name]);
     assert!(
         output.status.success(),
@@ -92,16 +92,20 @@ fn claim_at(slots: &std::path::Path, project: &str, name: &str) -> String {
         .to_owned()
 }
 
-fn release_at(slots: &std::path::Path, name: &str) -> std::process::Output {
+pub(super) fn token_at(slots: &std::path::Path, name: &str) -> String {
     let output = slot_output_at(slots, &["list"]);
     let listed: Value = serde_json::from_slice(&output.stdout).unwrap();
-    let token = listed["slots"]
+    listed["slots"]
         .as_array()
         .unwrap()
         .iter()
         .find(|slot| slot["owner"] == json!(name))
         .and_then(|slot| slot["token"].as_str().map(str::to_owned))
-        .unwrap_or_default();
+        .unwrap_or_default()
+}
+
+pub(super) fn release_at(slots: &std::path::Path, name: &str) -> std::process::Output {
+    let token = token_at(slots, name);
     assert!(!token.is_empty(), "slot list shows no holder {name}");
     slot_output_at(slots, &["release", token.as_str()])
 }

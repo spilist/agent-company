@@ -39,24 +39,30 @@ pub fn subjects(named: &[&str]) -> Result<()> {
 /// A subject that is not reported is simply gone; retracting one that was never there removes
 /// nothing and still settles, so a retry is harmless.
 pub fn retract(db: &Connection, request: &Request, at: &str) -> Result<Value> {
-    let generated::Command::Retract { subjects: wanted } = &request.command else {
+    let generated::Command::Retract {
+        subjects: wanted,
+        report_sequence: expected,
+    } = &request.command
+    else {
         return Err("Not a retract request".into());
     };
     let named: Vec<&str> = wanted.iter().map(String::as_str).collect();
     subjects(&named)?;
+    if let Some(sequence) = expected
+        && !generated::report_current(*sequence, report_sequence(db, &request.actor)?)
+    {
+        return Err(
+            format!("Report {sequence} is no longer current; nothing was retracted").into(),
+        );
+    }
     let mut removed = Vec::new();
-    for subject in &named {
-        let found: bool = db.query_row(
-            "SELECT EXISTS(SELECT 1 FROM workspace_readings WHERE source=?1 AND subject=?2)",
+    for subject in named {
+        if db.execute(
+            "DELETE FROM workspace_readings WHERE source=?1 AND subject=?2",
             params![request.actor, subject],
-            |row| row.get(0),
-        )?;
-        if found {
-            db.execute(
-                "DELETE FROM workspace_readings WHERE source=?1 AND subject=?2",
-                params![request.actor, subject],
-            )?;
-            removed.push(subject.to_string());
+        )? != 0
+        {
+            removed.push(subject);
         }
     }
     super::duty::settle(db, at, Some(&request.actor))?;
@@ -100,7 +106,7 @@ pub fn end_reporter(db: &Connection, request: &Request, at: &str) -> Result<Valu
     if subjects.is_empty() {
         return Err(format!("{reporter} reports no readings to end").into());
     }
-    if report_sequence(db, reporter)? != Some(*expected)
+    if !generated::report_current(*expected, report_sequence(db, reporter)?)
         || subjects.iter().any(|(_, time)| time != observed_at)
     {
         return Err(format!(

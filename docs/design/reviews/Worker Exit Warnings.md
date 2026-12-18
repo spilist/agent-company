@@ -62,3 +62,19 @@ Across three serial runs of the compiled command tests on the same Linux host, t
 An additional run counting CLI executions in the isolation launcher recorded 156 before and 92 after, including 44 and 30 passes respectively.
 The cost includes worker entry and shutdown and excludes compilation.
 The elapsed times describe this fixture and machine.
+
+## A delayed clear after slot reuse
+
+On `82627e2a` pausing a sweep immediately before its POST let another holder replace an ended warning for slot 2 generation 1 with the same subject in generation 2.
+Resuming removed the new warning while an unrelated reading survived.
+Rechecking the inventory before sending still left the entire transport interval exposed.
+Guarding the write kept the complete new condition and refused the old sequence in the same experiment.
+Running cleanup only at the end of resume lost the first new warning beside 49 ordinary readings and one ended warning.
+Using resume's first snapshot before the pass retained the new warning and all 49 others, with four state requests in that one-worker tick, down from five.
+
+### Rule placement
+
+- [Worker.lean](../../../crates/ac-cli/src/journal/spec/Worker.lean) emits `claimEnded` and `exitRefusal`. A legal release or next claim preserves an ended stamp. Actual inventory identity, generation updates and report ownership cross the filesystem and HTTP boundaries.
+- [Workspace.lean](../../../crates/ac-cli/src/journal/spec/Workspace.lean) emits the optional field and `reportCurrent` shared with ending a reporter. Each successful observe increases the reporter's sequence. The guarded comparison and deletion run in one SQLite transaction.
+- [Outage.tla](../../../crates/ac-cli/src/workspace/duty/spec/Outage.tla) checks `LaterReportKept` for a reporter ending. A delayed sweep shares the read, replacement and version check. The model abstracts all rows together and does not check which subjects a partial retract selects.
+- Run `cargo xtask rust-test --test workspace-command -- worker_ended_test worker_exit_test worker_roots_test`. The late-observe check resubmits the real command with a fresh key after an identical report. The recovery check restores a warning after its counter is gone. Removing the version comparison and gating recovery on the counter each let the corresponding defect through on the old checks. Both changes fail the revised checks.

@@ -9,13 +9,7 @@ use std::{
 
 static SEQ: AtomicU64 = AtomicU64::new(0);
 
-fn readings(
-    view: &Value,
-    acting: Option<&str>,
-    subject: &str,
-    keep: bool,
-    extra: Option<Value>,
-) -> Vec<Value> {
+fn readings(view: &Value, acting: Option<&str>, subject: &str, extra: Value) -> Vec<Value> {
     let mut out: Vec<Value> = view["conditions"]
         .as_array()
         .into_iter()
@@ -29,34 +23,57 @@ fn readings(
             json!({"subject": condition["subject"], "level": level, "summary": condition["summary"]})
         })
         .collect();
-    if keep && let Some(extra) = extra {
-        out.push(extra);
-    }
+    out.push(extra);
     out
 }
 
-fn submit(endpoint: &str, starter: &Path, name: &str, tag: &str, command: Value) -> Result<()> {
-    let request = json!({"key": format!("{name}-{tag}"), "command": command});
-    client::json_call(endpoint, starter, "commands", Some(&request))?;
-    Ok(())
-}
-
-fn publish(
-    endpoint: &str,
-    starter: &Path,
-    name: &str,
-    prefix: &str,
-    list: Vec<Value>,
-) -> Result<()> {
-    let command = json!({"operation":"observe","valid_seconds":3600,"readings":list});
+fn tag(prefix: &str) -> String {
     let seq = SEQ.fetch_add(1, Ordering::Relaxed);
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
-    let tag = format!("{}-{}-{}-{}", prefix, std::process::id(), nanos, seq);
-    let _ = submit(endpoint, starter, name, &tag, command);
-    Ok(())
+    format!("{}-{}-{}-{}", prefix, std::process::id(), nanos, seq)
+}
+
+/// Every standing row of one reporter comes from the same observe, including
+/// what remains after partial retractions. Never send an unguarded clear.
+pub(super) fn retract(endpoint: &str, starter: &Path, rows: &[&Value], seconds: u64) {
+    let Some(sequence) = rows.first().and_then(|row| row["report_sequence"].as_u64()) else {
+        return;
+    };
+    if rows.iter().any(|row| row["report_sequence"] != sequence) {
+        return;
+    }
+    let subjects: Vec<_> = rows.iter().map(|row| &row["subject"]).collect();
+    let request = json!({"key":tag("worker-clear"), "command":{
+        "operation":"retract", "subjects":subjects, "report_sequence":sequence
+    }});
+    let _ = client::json_call_timed(endpoint, starter, "commands", Some(&request), seconds);
+}
+
+/// A still-held claim can clear only its own exact warnings.
+pub(super) fn clear(
+    endpoint: &str,
+    starter: &Path,
+    view: &Value,
+    acting: Option<&str>,
+    token: &str,
+    subjects: &[String],
+) {
+    let mut rows: Vec<_> = subjects
+        .iter()
+        .filter_map(|s| fresh::row(view, acting, s))
+        .collect();
+    if rows.is_empty() || token.is_empty() || acting.is_none() {
+        return;
+    }
+    let Ok(Some(inventory)) = slots::inventory() else {
+        return;
+    };
+    let stamp = stamp(&inventory, token);
+    rows.retain(|row| row["summary"].as_str().is_some_and(|s| s.ends_with(&stamp)));
+    retract(endpoint, starter, &rows, 8);
 }
 
 fn fresh(endpoint: &str, starter: &Path) -> Result<Value> {
@@ -139,24 +156,6 @@ pub fn show_ownerless(
     )
 }
 
-pub fn clear_ownerless(
-    endpoint: &str,
-    starter: &Path,
-    name: &str,
-    acting: Option<&str>,
-    view: &Value,
-) -> Result<()> {
-    clear(
-        endpoint,
-        starter,
-        name,
-        acting,
-        view,
-        subject(name),
-        "ownerless-clear",
-    )
-}
-
 #[allow(clippy::too_many_arguments)]
 fn show(
     endpoint: &str,
@@ -180,31 +179,11 @@ fn show(
     }
     let extra = json!({"subject": subject.clone(), "level": "attention", "summary": summary});
     let latest = fresh(endpoint, starter)?;
-    let list = readings(&latest, acting, &subject, true, Some(extra));
-    publish(endpoint, starter, name, prefix, list)
-}
-
-#[allow(clippy::too_many_arguments)]
-fn clear(
-    endpoint: &str,
-    starter: &Path,
-    name: &str,
-    acting: Option<&str>,
-    view: &Value,
-    subject: String,
-    prefix: &str,
-) -> Result<()> {
-    if !fresh::has_row(view, acting, &subject) {
-        return Ok(());
-    }
-    let seq = SEQ.fetch_add(1, Ordering::Relaxed);
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    let tag = format!("{}-{}-{}-{}", prefix, std::process::id(), nanos, seq);
-    let request = json!({"key": format!("{name}-{tag}"), "command": {"operation": "retract", "subjects": [subject]}});
-    client::json_call_timed(endpoint, starter, "commands", Some(&request), 8)?;
+    let list = readings(&latest, acting, &subject, extra);
+    let request = json!({"key":format!("{name}-{}",tag(prefix)), "command":{
+        "operation":"observe","valid_seconds":3600,"readings":list
+    }});
+    let _ = client::json_call(endpoint, starter, "commands", Some(&request));
     Ok(())
 }
 
@@ -233,24 +212,6 @@ pub fn show_exit_blocked(
     )
 }
 
-pub fn clear_exit_blocked(
-    endpoint: &str,
-    starter: &Path,
-    name: &str,
-    acting: Option<&str>,
-    view: &Value,
-) -> Result<()> {
-    clear(
-        endpoint,
-        starter,
-        name,
-        acting,
-        view,
-        exit_subject(name),
-        "exit-blocked-clear",
-    )
-}
-
 #[allow(clippy::too_many_arguments)]
 pub fn show_live_agent(
     endpoint: &str,
@@ -275,24 +236,6 @@ pub fn show_live_agent(
         "live-agent",
         summary,
         token,
-    )
-}
-
-pub fn clear_live_agent(
-    endpoint: &str,
-    starter: &Path,
-    name: &str,
-    acting: Option<&str>,
-    view: &Value,
-) -> Result<()> {
-    clear(
-        endpoint,
-        starter,
-        name,
-        acting,
-        view,
-        live_subject(name),
-        "live-agent-clear",
     )
 }
 
@@ -419,15 +362,21 @@ pub(super) fn record_exit_refusal(
         previous["count"].as_u64(),
         reason,
     );
-    if step.reset {
-        let _ = clear_exit_blocked(endpoint, starter, name, acting, view);
-    }
     let _ = fs::write(
         counter_file,
         json!({"reason": reason, "count": step.count}).to_string(),
     );
     if step.blocked {
         let _ = show_exit_blocked(endpoint, starter, name, acting, view, pane, reason, token);
+    } else {
+        clear(
+            endpoint,
+            starter,
+            view,
+            acting,
+            token,
+            &[exit_subject(name)],
+        );
     }
     step.blocked
 }
@@ -439,9 +388,21 @@ pub(super) fn clear_exit_refusals(
     name: &str,
     acting: Option<&str>,
     view: &Value,
+    token: &str,
 ) {
-    let _ = fs::remove_file(files.join("exit-refusals"));
-    let _ = clear_exit_blocked(endpoint, starter, name, acting, view);
+    let counter = files.join("exit-refusals");
+    if counter.exists() {
+        let _ = fs::remove_file(counter);
+    }
+    // A previous clear may have raced a newer report, even with no counter left.
+    clear(
+        endpoint,
+        starter,
+        view,
+        acting,
+        token,
+        &[exit_subject(name)],
+    );
 }
 
 pub(super) fn live_in_slot(

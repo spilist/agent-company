@@ -1,84 +1,22 @@
 use super::*;
-use std::os::unix::fs::PermissionsExt;
+use super::worker_roots_test::{self as roots, project, has, shown};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-fn project(w: &Workspace, root: &std::path::Path) {
-    let (project, bin) = (root.join("project"), root.join("bin"));
-    std::fs::create_dir_all(&project).unwrap();
-    std::fs::create_dir_all(&bin).unwrap();
-    git(&project, &["init", "--quiet"]);
-    git(
-        &project,
-        &["commit", "--quiet", "--allow-empty", "--message", "First"],
-    );
-    std::fs::write(bin.join("codex"), AGENT).unwrap();
-    std::fs::set_permissions(bin.join("codex"), PermissionsExt::from_mode(0o755)).unwrap();
-    w.apply("request", "commander", json!({"operation":"open","title":"Note","body":"Write a note","requirements":"A note exists.","consumer":"commander"}));
-    w.apply("other", "commander", json!({"operation":"discuss","target":{"kind":"task","id":TASK},"body":"Another discussion","session":null}));
-    register_starter(w);
-    let source = w.show()["comments"][0]["source"].clone();
-    w.apply("z-manage", "commander", json!({"operation":"grant","session":STARTER,"scope":{"kind":"company"},"capabilities":["manage","work"],"source":source,"reason":"The starter manages this task"}));
-    w.apply("main-commission", "commander", json!({"operation":"commission","role":"main","sessions":[STARTER],"scope":{"kind":"company"},"capabilities":["manage","work"],"source":w.show()["comments"][0]["source"],"reason":"Main owns returned conversations"}));
-    w.apply("main-bind", STARTER, json!({"operation":"bind","commission":"main-commission","generation":0,"session":STARTER,"reason":"Main is active","evidence":[{"reference":"fixture","observation":"Main is registered"}]}));
-    let id = "worker-a";
-    w.apply(id, "commander", json!({"operation":"register","session":id,"engine":"codex","provider_session":format!("fixture-{id}"),"label":id}));
-    assert!(
-        Command::new(env!("CARGO_BIN_EXE_ac"))
-            .args(["workspace", "key"])
-            .arg(&w.store)
-            .arg(id)
-            .output()
-            .unwrap()
-            .status
-            .success()
-    );
-}
-
-fn slot_output(root: &std::path::Path, args: &[&str]) -> std::process::Output {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_ac"));
-    command
-        .arg("slot")
-        .args(args)
-        .env("AC_SLOTS", root.join("slots"))
-        .env("AC_SLOT_COUNT", "5");
-    command.output().unwrap()
-}
-
 fn slot_token(root: &std::path::Path, name: &str) -> String {
-    let output = slot_output(root, &["list"]);
-    let listed: Value = serde_json::from_slice(&output.stdout).unwrap();
-    listed["slots"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|slot| slot["owner"] == json!(name))
-        .and_then(|slot| slot["token"].as_str().map(str::to_owned))
-        .unwrap_or_default()
+    roots::token_at(&root.join("slots"), name)
 }
 
 fn claim_slot(root: &std::path::Path, name: &str) -> String {
-    let project = root.join("project").to_str().unwrap().to_owned();
-    let output = slot_output(root, &["claim", project.as_str(), name]);
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    serde_json::from_slice::<Value>(&output.stdout).unwrap()["token"]
-        .as_str()
-        .unwrap()
-        .to_owned()
+    roots::claim_at(&root.join("slots"), root.join("project").to_str().unwrap(), name)
 }
 
 fn release_slot(root: &std::path::Path, name: &str) -> std::process::Output {
-    let token = slot_token(root, name);
-    assert!(!token.is_empty(), "slot list shows no holder {name}");
-    slot_output(root, &["release", token.as_str()])
+    roots::release_at(&root.join("slots"), name)
 }
 
 fn marker_for(root: &std::path::Path, token: &str) -> String {
-    super::worker_roots_test::marker_for(root.join("slots").as_path(), token)
+    roots::marker_for(&root.join("slots"), token)
 }
 
 fn poisoned() -> (u16, Arc<AtomicUsize>, Arc<AtomicBool>) {
@@ -128,33 +66,11 @@ fn start_live(w: &Workspace, stand: &Overlord, root: &std::path::Path, name: &st
 fn seed_rows(w: &Workspace, root: &std::path::Path) {
     let m5 = marker_for(root, slot_token(root, "w5").as_str());
     let m6 = marker_for(root, slot_token(root, "w6").as_str());
-    w.apply(
-        "rows",
-        STARTER,
-        json!({"operation":"observe","valid_seconds":3600,"readings":[
-            {"subject":"Worker w5 ownerless change","level":"attention","summary":format!("left behind{m5}")},
-            {"subject":"Worker w5 exit blocked","level":"attention","summary":format!("blocked{m5}")},
-            {"subject":"Worker w6 ownerless change","level":"attention","summary":format!("sibling{m6}")},
-            {"subject":"Heartbeat","level":"attention","summary":"kept"}
-        ]}),
-    );
-    w.apply("foreign", "worker-a", json!({"operation":"observe","valid_seconds":3600,"readings":[
-        {"subject":"Worker w5 ownerless change","level":"attention","summary":"belongs to another reporter"}
-    ]}));
-}
-
-fn shown(w: &Workspace, session: &str, subject: &str) -> Value {
-    w.show()["conditions"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .find(|c| c["session"] == json!(session) && c["subject"] == json!(subject))
-        .cloned()
-        .unwrap_or(Value::Null)
-}
-
-fn has(w: &Workspace, session: &str, subject: &str) -> bool {
-    shown(w, session, subject)["subject"].is_string()
+    roots::seed_rows(w, &[
+        ("Worker w5 ownerless change", format!("left behind{m5}")),
+        ("Worker w5 exit blocked", format!("blocked{m5}")),
+        ("Worker w6 ownerless change", format!("sibling{m6}")),
+    ]);
 }
 
 pub(super) fn pass_raw(w: &Workspace, name: &str) -> std::process::Output {
@@ -365,29 +281,32 @@ fn late_stale_observe_is_cleared_by_following_sweep() {
     let w5_token = claim_slot(&root, "w5");
     let mark = marker_for(&root, w5_token.as_str());
     assert!(release_slot(&root, "w5").status.success());
-    w.apply(
-        "rows",
-        STARTER,
-        json!({"operation":"observe","valid_seconds":3600,"readings":[
-            {"subject":"Worker w5 ownerless change","level":"attention","summary":format!("stale show{mark}")}
-        ]}),
-    );
+    let subject = "Worker w5 ownerless change";
+    let report = json!({"operation":"observe","valid_seconds":3600,"readings":[
+        {"subject":subject,"level":"attention","summary":format!("stale show{mark}")}
+    ]});
+    w.apply("rows", STARTER, report.clone());
+    let original = shown(&w, STARTER, subject);
     let _ = pass_raw(&w, "w6");
-    assert!(!has(&w, STARTER, "Worker w5 ownerless change"));
-    // A whole-set observe that read before the retract arrives after it.
-    w.apply(
-        "late",
-        STARTER,
-        json!({"operation":"observe","valid_seconds":3600,"readings":[
-            {"subject":"Worker w5 ownerless change","level":"attention","summary":format!("stale show{mark}")}
-        ]}),
-    );
-    assert!(has(&w, STARTER, "Worker w5 ownerless change"));
+    assert!(!has(&w, STARTER, subject));
+    // A late whole-set observe can restore the very same bytes. Deliver the
+    // actual sweep command again, under a new key, after the replacement.
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    let command: String = db.query_row(
+        "SELECT json_extract(request,'$.command') FROM workspace_requests
+         WHERE json_extract(request,'$.command.operation')='retract' ORDER BY sequence DESC LIMIT 1",
+        [], |row| row.get(0),
+    ).unwrap();
+    let command: Value = serde_json::from_str(&command).unwrap();
+    assert_eq!(command["report_sequence"], original["report_sequence"]);
+    w.apply("late", STARTER, report);
+    let next = shown(&w, STARTER, subject);
+    assert_eq!(next["summary"], original["summary"]);
+    assert_ne!(next["report_sequence"], original["report_sequence"]);
+    refused(w.command("delayed", STARTER, command), "no longer current");
+    assert_eq!(shown(&w, STARTER, subject), next);
     let _ = pass_raw(&w, "w6");
-    assert!(
-        !has(&w, STARTER, "Worker w5 ownerless change"),
-        "following sweep clears it again"
-    );
+    assert!(!has(&w, STARTER, subject), "following sweep clears it again");
 }
 
 #[test]

@@ -375,7 +375,10 @@ pub fn run(args: &[String]) -> Result<()> {
             None,
         )
         .map_err(|failure| failure.message)?,
-        ["pass", store, endpoint, key, name] => pass(Path::new(store), endpoint, key, name)?,
+        ["pass", store, endpoint, key, name] => {
+            sweep::sweep_ended(endpoint, Path::new(key));
+            pass(Path::new(store), endpoint, key, name)?
+        }
         ["enter", name] => return enter(name),
         ["review", pr, head] => super::landing::manual::review(pr.parse()?, head)?,
         ["screens", merge] => super::landing::screens::capture(merge)?,

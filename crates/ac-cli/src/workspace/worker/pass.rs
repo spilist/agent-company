@@ -8,7 +8,6 @@ use super::lost_seat::{lost_to_other, route_left};
 use super::reclaim::{base, conversation, held, named, source};
 
 pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> Result<Value> {
-    super::sweep::sweep_ended(endpoint, Path::new(starter));
     let (token, tree, files, record) = held(name)?;
     let (base, admin) = (base()?, store.join("administration.key"));
     let starter = Path::new(starter);
@@ -153,9 +152,8 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
             trust_alert::trust_question(endpoint, starter, name, &files, &record, &view)?;
         }
     }
-    if act != Act::Exit && files.join("exit-refusals").exists() {
-        let _ = super::reclaim::clear_exit_blocked(endpoint, starter, name, acting, &view);
-        let _ = fs::remove_file(files.join("exit-refusals"));
+    if act != Act::Exit {
+        super::reclaim::clear_exit_refusals(&files, endpoint, starter, name, acting, &view, &token);
     }
     if standing == super::generated::Standing::LeftWork {
         let _ =
@@ -262,7 +260,9 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
                 _ => status.is_none(),
             };
             if !refused {
-                super::reclaim::clear_exit_refusals(&files, endpoint, starter, name, acting, &view);
+                super::reclaim::clear_exit_refusals(
+                    &files, endpoint, starter, name, acting, &view, &token,
+                );
                 // A displaced restart waits for enter's child status even after a guarded send.
                 if !displaced {
                     fs::write(files.join("exit"), "")?;
@@ -316,9 +316,17 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
                         json!({"operation":"revoke","grant":format!("{name}-grant"),"reason":"The worker session ended"}),
                     )?;
                 }
-                let _ = super::reclaim::clear_ownerless(endpoint, starter, name, acting, &view);
-                let _ = super::reclaim::clear_exit_blocked(endpoint, starter, name, acting, &view);
-                let _ = super::reclaim::clear_live_agent(endpoint, starter, name, acting, &view);
+                super::reclaim::clear(
+                    endpoint,
+                    starter,
+                    &view,
+                    acting,
+                    &token,
+                    &[
+                        super::reclaim::subject(name),
+                        super::reclaim::live_subject(name),
+                    ],
+                );
                 if displaced {
                     recheck()?;
                 } else {
