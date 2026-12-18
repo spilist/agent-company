@@ -77,7 +77,7 @@ pub fn json_call_timed(
 pub fn task_call(endpoint: &str, credential: &Path, task: &str) -> Result<Value> {
     crate::journal::store::validate_key(task)?;
     let route = format!("state?task={task}");
-    let view = bounded_state_call(endpoint, credential, &route, None, "Task read", 20)?;
+    let view = bounded_state_call(endpoint, credential, &route, None, "Task read", 30)?;
     if view.get("task").and_then(Value::as_str) != Some(task) {
         return Err(
             "Workspace server did not narrow this task read; update the server before retrying"
