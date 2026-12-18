@@ -1,4 +1,5 @@
 import Rotation.Usage
+import Rotation.Admission
 import Lean
 import Translate
 
@@ -97,16 +98,6 @@ def eligible (enabled quota login : Bool) : Bool := enabled && quota && login
 theorem only_enabled_with_quota_and_matching_login_is_eligible (enabled quota login : Bool) :
     eligible enabled quota login = true ↔ enabled = true ∧ quota = true ∧ login = true := by
   cases enabled <;> cases quota <;> cases login <;> decide
-
-/-- The quota input of `eligible`. A configured free route spends no Go balance, so it
-starts while Go is exhausted or unknown; every other start needs a known positive balance. -/
-def quotaAdmits (freeRoute positive : Bool) : Bool := freeRoute || positive
-
-theorem without_a_free_route_quota_is_unchanged (positive : Bool) :
-    quotaAdmits false positive = positive := by cases positive <;> rfl
-
-theorem a_free_route_starts_without_known_go_balance :
-    quotaAdmits true false = true := rfl
 
 /-- The paid Go model of the pair opens as the free model's fallback only with a known
 positive Go balance; exhausted or unknown keeps the worker on the free model alone. -/
@@ -486,6 +477,7 @@ rust_module rules where
   emit_fn refreshDue
   emit_fn eligible
   emit_fn quotaAdmits
+  emit_fn usageAdmits
   emit_fn goFallback
   emit_fn routeReady
   emit_type Walk

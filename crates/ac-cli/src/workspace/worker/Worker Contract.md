@@ -72,6 +72,7 @@ The skip list applies to every unnamed selection.
 Codex and Claude may still require [slot trust](../../../../../docs/Install.md).
 Run `AC_OVERLORD=http://127.0.0.1:7378 ac worker list` in the service environment before enabling pickup.
 Each row shows whether ac found the executable and a readable login profile (`recognized`), whether the local daemon advertises an enabled native adapter (`observer`, null if unavailable), and any automatic model override or error.
+A recognized row also prints `account`, the ID an allowlist entry on this host names, and `route` when a [CLI profile](#cli-profile) is set.
 The command reads no quota, claims no slot and leaves the cursor untouched.
 It describes the caller's PATH and profile directories.
 Recognition alone does not prove a usable balance, an unexpired login or an observable active session.
@@ -89,7 +90,7 @@ Availability of a specific model within a subscription remains the CLI's decisio
 
 | Worker | Login and usage required for rotation |
 |---|---|
-| codex | Codex account ID under CODEX_HOME or the default profile, matching Overlord's codex account |
+| codex | Codex account ID under CODEX_HOME or the default profile, matching Overlord's codex account; with a [CLI profile](#cli-profile) billed by another provider, that profile's own account |
 | claude | Claude account UUID under CLAUDE_CONFIG_DIR or the default profile, matching Overlord's claude account |
 | muse | Default local profile and both allowance windows from `muse usage --json` |
 | opencode | OpenCode Go login matching the go account in Overlord and the [model pair](#automatic-opencode-model-pair); only a positive Go reading opens the paid [Go model](https://opencode.ai/docs/console/go/) |
@@ -105,7 +106,7 @@ On overflow the daemon removes ambiguous IDs before taking the first 32 accounts
 
 A local SQLite cursor serializes selections by CLI name in registry order, starting after the last choice and wrapping once.
 An existing `~/.config/agent-company/worker-agents.json` or explicit `AC_WORKER_AGENTS` path instead sets the order and limits the choice to matching enabled entries, for example `[{"agent":"codex","account":"codex:ACCOUNT_ID","enabled":true}]`.
-Use the exact local account ID from Overlord or leave discovery enabled.
+Use the exact local account ID from Overlord or from `ac worker list` on that host, or leave discovery enabled.
 The optional file saves previous enablement by path, CLI and account for skip restoration.
 Removing the file during discovery discards that saved state.
 An old saved value with no account does not authorize enabling a worker after upgrade.
@@ -115,6 +116,13 @@ Remove the optional file and override to return to discovery.
 
 Each choice checks local executables and login files and reads the local Overlord capabilities and quota cache before taking the cursor lock.
 The worker uses the starter's executable, PATH, HOME and relevant provider directory.
+When the starter's PATH lacks a CLI whose login it can read, for example after a Node version switch moved it, ac asks the person's login shell for its PATH and looks there.
+It runs `$SHELL -ilc` with HOME, SHELL, USER and LOGNAME only, a null input and a ten-second limit, for sh, bash, zsh, dash and ksh, and remembers that PATH for five minutes in the process, so a corrected shell file can take that long to show in a running service.
+An interactive shell takes the terminal's foreground and returns it only on a clean exit, so a process with a controlling terminal, such as a worker's pane or a person's own start, asks with `-lc` instead and reads only what a login shell reads.
+A peer tick is a new process and asks again on each tick while its service PATH lacks the CLI.
+After the answer or the limit ac ends the shell alone; a job its files left in the background is not followed.
+A CLI found this way starts with the login shell's whole PATH, so its own runtime is the one the person uses.
+Without SHELL, with another shell or when the shell does not have it either, the CLI stays missing; SHELL is the service's own variable, which a unit or LaunchAgent may have to set.
 It rechecks the login before spawning and records a refusal in `status` if it changed.
 Only a unique, matching observation with positive remaining usage in every window qualifies, except for the OpenCode free route below.
 Missing, failed, malformed or expired observations, timestamps over twenty minutes old or more than two minutes ahead, and a missing quota feed exclude routes that require positive credit.
@@ -179,6 +187,42 @@ A free route counts only for OpenCode, so a reading that claims one for another 
 Registration cannot be the guard, because a peer registers only after its CLI has started.
 Upgrade the controller before its peers, because an older controller refuses a peer reading that carries a free route.
 Running out of the free allowance during a session is a separate observation task; ac does not detect it.
+
+### CLI profile
+
+Set `AC_WORKER_PROFILE_CODEX=NAME` when Codex is used on that machine through `codex --profile NAME`.
+Put it where the model pair goes: in `workspace.env` on the controller, and in the environment of the peer's tick unit or LaunchAgent on each peer.
+A named start reads the environment of the shell that runs `ac worker start`.
+Every Codex start from such an environment, automatic or named, passes `--profile NAME`; a named start binds and rechecks the login too, and reads no quota.
+The [registry row](../../../../ac-agents/src/worker.rs) declares the profile argument, and setting the variable for a CLI without one excludes that CLI.
+
+A machine that has any Codex profile and names none starts no Codex, automatic or named, and shows **Profile?** with that reason.
+Any `NAME.config.toml` beside `config.toml`, a `[profiles]` table or a root `profile` key counts, and so does a `config.toml` that cannot be read.
+ac cannot tell whether the person runs Codex there only through a profile, so it never guesses the default sign-in; `AC_WORKER_PROFILE_CODEX=-` chooses the default sign-in explicitly.
+This also holds when a newer ac finds a Codex that an older one could not: nothing starts under an allowlisted default login until the machine says which sign-in to run.
+
+ac reads the profile as Codex layers it, without running Codex: `$CODEX_HOME/NAME.config.toml`, then the legacy `[profiles.NAME]` table, over `config.toml`, each provider field through the file and `config.toml`.
+A profile that is absent or unreadable binds no account and nothing starts on the default sign-in instead.
+A worker observed Codex 0.177.4 read only the file and refuse `--profile NAME` while `config.toml` still holds `[profiles.NAME]`; the Codex of the machine this was built for is newer and unobserved.
+ac resolves either form because the setting names the profile the person already runs, and leaves a refusal to Codex, whose exit the worker's `status` shows.
+
+A profile keeps the ChatGPT account and its usage reading only when it names no provider or `openai`, and neither `openai_base_url` nor a `[model_providers.openai]` table overrides the address.
+Any other profile is its own account, a digest of the provider ID, its `base_url` and the value of its `env_key` variable, and Overlord has no usage reading for it.
+Such a profile starts only when this machine's `worker-agents.json` names that account, which `ac worker list` prints in the same environment; under discovery it never starts.
+`usageAdmits` in [Admission.lean](../../journal/spec/Rotation/Admission.lean) is that rule for the selector and the board, and leaves `quotaAdmits` and the Go fallback as they were.
+Listing the account is the operator's statement that this profile may run without a reading; ac cannot tell when its provider's allowance runs out.
+A changed key or address is another account, so the entry stops matching and the board shows **Not allowed**.
+
+To move a machine to a profile, set the variable, run `ac worker list` in that environment, replace the Codex entry of its `worker-agents.json` with the printed `account`, and only then rely on automatic starts.
+
+The record keeps the variable's name, never its value, and ac keeps the value in no cache.
+Every reader, the survey, a selection and the entry in the pane, asks a plain login shell (`$SHELL -lc`) and nothing else, so they read the same files although their environments differ.
+The record keeps the starter's SHELL and the pane asks that shell, whatever its own is.
+Export the key where a login shell reads it, such as `.zprofile`, `.zshenv` or `.profile`; an interactive file such as `.zshrc` is not read, and the board then shows **Key?** before anything starts.
+A key set only in a process's environment is not used, since the pane would lack it, and a service without SHELL reads none.
+At entry ac reads the value once, checks the account digest with it and passes that same value to Codex.
+A value that differs from the one selection read, or none, refuses the start with the reason in `status`.
+A sign-in bound without a profile is also refused at entry when a profile has appeared on the machine since, unless `-` chose it.
 
 ## Whose authority
 
@@ -385,7 +429,11 @@ A retained balance keeps its original timestamp and cannot authorize pickup afte
 When upgrading, update the controller before importing surveys with this optional field, then [verify the new daemon reading](<../../../../../docs/design/reviews/Native Worker Observations.md#service-path-and-usage>).
 Blank cells have neither a current profile observation nor a delivery.
 A machine heading opens its check time and missing executables, including CLIs absent everywhere.
-**Missing** means the worker could not find the CLI on its PATH.
+**Missing** means the worker could not find the CLI on its PATH or in the login shell.
+**Profile?** means the [CLI profile](#cli-profile) set on that machine cannot be read, or that the machine has profiles and names none, and **Key?** that its provider key variable is not set.
+**Not allowed** means the profile's usage cannot be read and that machine's allowlist does not name its account.
+The API's `availability` names each of these states instead of one `Unavailable`.
+A status with a profile also shows its name and provider ID, and that its usage is unreadable.
 **At limit** means a current quota check found no allowance left.
 A date below the status identifies the last real report, marked ↻ when it came from an automatic start.
 Select a status to read the reason, full timestamp, automatic pickup, tests and task links.
@@ -485,6 +533,10 @@ Older peers omit `machine`; an older controller refuses a survey that carries it
 
 The operator runs `ac worker survey` on each peer under the worker's own environment and local `AC_OVERLORD`.
 It returns a host name, source time in epoch milliseconds, CLI facts without paths, profile contents or account identifiers, and the [host facts](#host-facts).
+A configured [CLI profile](#cli-profile) adds `route`: its name and provider ID, both limited to 64 letters, digits, `_`, `.` and `-`, whether the CLI's own usage reading applies and whether that host's allowlist names the account.
+No address, key, variable name or account ID is included.
+The controller honours `route` only for a CLI whose registry row declares a profile argument, so the same claim for another CLI still needs that CLI's quota.
+An older controller refuses a survey that carries `route` or one of the profile states `unresolved`, `keyless` and `unchosen`, so upgrade the controller before its peers.
 Keep these readings private.
 The controller reads `STORE/worker-peers.json`, an object keyed by the exact peer names in the controller's Overlord roster.
 Both the key and each survey's host must match.

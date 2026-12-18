@@ -118,12 +118,19 @@
 
   function status(a: Agent): [string, string] {
     if (serviceMissing(a)) return ['CLI error', 'The service could not find ' + a.name + '. Check the Overlord service PATH.'];
-    if (a.profile === 'missing') return ['Missing', 'The worker could not find ' + a.name + ' on PATH.'];
+    if (a.profile === 'missing') return ['Missing', 'The worker could not find ' + a.name + ' on its PATH, nor through the login shell, which is asked only when SHELL names sh, bash, zsh, dash or ksh.'];
+    if (a.profile === 'unresolved') return ['Profile?', 'The profile set for ' + a.name + ' on that machine cannot be read: it needs a NAME.config.toml or a [profiles] entry of that name. Nothing starts on the default sign-in instead.'];
+    if (a.profile === 'unchosen') return ['Profile?', 'That machine has ' + a.name + ' profiles, or a config.toml that cannot be read, and ac is told none. Set AC_WORKER_PROFILE_' + a.name.toUpperCase() + ' in its service or tick environment to the profile to run, or to - for the default sign-in. Nothing starts until then.'];
+    if (a.profile === 'keyless') return ['Key?', 'The provider key of the ' + a.name + ' profile is not exported in a file a login shell reads on that machine (.zprofile, .zshenv or .profile; .zshrc is not read), or its service has no SHELL.'];
     if (a.profile === 'go_login') return ['Go login', 'Signed in to Go. Usage unavailable.'];
     if (a.profile === 'unverified') return ['Login?', 'Could not verify the CLI login.'];
     if (a.name === 'opencode' && a.availability === 'Fit') return ['Ready', 'Eligible for a free start. The worker checks the model list at launch and enables Go only with verified credit.'];
+    // A profile billed by another provider has no usage reading; only that machine's allowlist admits it.
+    if (a.route && !a.route.readable && a.availability === 'Fit') return ['Ready', 'Starts without a usage reading because that machine\'s allowlist names the profile\'s account.'];
+    if (a.availability === 'Profile not allowed') return ['Not allowed', 'Usage for this profile cannot be read. To allow starts, add the account that ac worker list shows on that machine to its worker-agents.json.'];
     return reason[a.availability] ?? ['Unknown', a.availability];
   }
+  const route = (a: Agent) => a.route ? 'Profile ' + a.route.profile + ' · provider ' + a.route.provider + (a.route.readable ? '' : ' · usage unreadable') : '';
 </script>
 
 {#snippet report(work: MachineWork, label: string)}
@@ -201,6 +208,7 @@
         <strong>{host.host}{agent ? ' · ' + agent.label + ' · ' + status(agent)[0] : ''}</strong>
         {#if agent}
           <p>{status(agent)[1]}</p>
+          {#if agent.route}<p>{route(agent)}</p>{/if}
         {:else if host.local && host.checked_at == null}
           <p>The workspace has no local CLI check. Check the connection to Overlord.</p>
         {:else if host.checked_at == null}
@@ -209,7 +217,7 @@
           <p>The last check expired or the machine clocks disagree.</p>
         {:else}
           {@const missing = host.agents.filter(a => a.profile === 'missing').map(a => a.label)}
-          {#if missing.length}<p>Missing from PATH · {missing.join(', ')}</p>{/if}
+          {#if missing.length}<p>Missing from PATH and login shell · {missing.join(', ')}</p>{/if}
         {/if}
         {#if !agent && host.facts}<p class:stale={!host.facts.fresh}>{about(host).join(' · ')}</p>
         {:else if !agent && host.checked_at != null}<p class="stale">Host facts not reported</p>{/if}

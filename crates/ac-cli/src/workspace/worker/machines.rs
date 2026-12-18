@@ -5,7 +5,10 @@ use super::{
     seat,
 };
 use crate::{journal::Journal, storage, workspace::types::Session};
-use ac_agents::{account::Binding, worker::WORKERS};
+use ac_agents::{
+    account::{Binding, RouteProblem},
+    worker::WORKERS,
+};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -14,6 +17,8 @@ use std::{
 };
 
 mod facts;
+mod lane;
+use lane::{Lane, availability, profiled};
 mod history;
 pub(super) mod host;
 pub(in crate::workspace) use host::retire;
@@ -74,6 +79,10 @@ struct Reading {
     /// A configured OpenCode free route, which starts without a positive Go balance.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     free: bool,
+    /// The configured CLI profile this reading is for; absent on the CLI's default sign-in and
+    /// from older peers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    route: Option<Lane>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
@@ -83,6 +92,12 @@ enum Profile {
     Missing,
     Unverified,
     GoLogin,
+    /// The configured profile was not found or cannot be read.
+    Unresolved,
+    /// The profile's provider key variable is set nowhere the worker reads.
+    Keyless,
+    /// The CLI has profiles on that host and its installation names none.
+    Unchosen,
 }
 
 pub(super) fn now() -> u64 {
@@ -106,6 +121,12 @@ pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
             Ok(b) if b.verify().is_ok() => Profile::Recognized,
             Err(e) if e.to_string() == "Worker CLI is not installed" => Profile::Missing,
             Err(e) if e.is::<ac_agents::account::GoLogin>() => Profile::GoLogin,
+            Err(e) => match e.downcast_ref::<RouteProblem>() {
+                Some(RouteProblem::Profile) => Profile::Unresolved,
+                Some(RouteProblem::Key) => Profile::Keyless,
+                Some(RouteProblem::Unchosen) => Profile::Unchosen,
+                None => Profile::Unverified,
+            },
             _ => Profile::Unverified,
         };
         let account = binding
@@ -123,6 +144,14 @@ pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
                         .any(|e| e.agent == spec.name && e.enabled && account == Some(&e.account))
                 })
         });
+        let listed = matches!(&config, Some(Some(entries)) if entries
+            .iter()
+            .any(|e| e.agent == spec.name && e.enabled && account == Some(&e.account)));
+        let route = binding
+            .as_ref()
+            .ok()
+            .filter(|_| profile == Profile::Recognized)
+            .and_then(|b| Lane::read(b, listed));
         // A profile alone can explain a failed probe, never authorize a start.
         let missing = format!("{} CLI not found by the service", spec.name);
         let profile_only = if account.is_none() && accounts.iter().any(|a| a["error"] == missing) {
@@ -149,6 +178,7 @@ pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
                 quota,
                 missing_cli_at,
                 free,
+                route,
             },
         );
     }
@@ -245,6 +275,8 @@ struct Agent {
     name: &'static str,
     label: &'static str,
     profile: Option<Profile>,
+    /// The profile this CLI starts with on that host, when its labels are well formed.
+    route: Option<Lane>,
     /// Whether the machine's own worker configuration enables this CLI, as its current survey
     /// read it; absent without a current survey, never a default.
     configured: Option<bool>,
@@ -265,8 +297,10 @@ impl Reading {
                 self.configured == Some(true) && rules::route_ready(routed(agent), self.free),
                 skipped,
             ),
-            rules::quota_admits(
+            rules::usage_admits(
                 routed(agent) && self.free,
+                self.lane(agent).is_some_and(|l| !l.readable),
+                self.lane(agent).is_some_and(|l| l.listed),
                 self.quota
                     .as_ref()
                     .is_some_and(|q| q.positive && q.fresh(time)),
@@ -278,47 +312,13 @@ impl Reading {
         )
     }
 
+    /// The route this reading may claim: only a CLI that declares profiles, with plain labels.
+    fn lane(&self, agent: &str) -> Option<&Lane> {
+        self.route.as_ref().filter(|l| profiled(agent) && l.plain())
+    }
+
     fn service_missing(&self, current: bool, at: u64) -> bool {
         rules::service_missing(current, self.missing_cli_at, at)
-    }
-}
-
-fn availability(
-    agent: &str,
-    read: Option<&Reading>,
-    skipped: bool,
-    current: bool,
-    at: u64,
-    fit: bool,
-) -> &'static str {
-    let Some(r) = read else { return "No reading" };
-    if r.service_missing(current, at) {
-        return "CLI not found by the service";
-    }
-    if fit {
-        return "Fit";
-    }
-    if !current {
-        return "Stale or clock mismatch";
-    }
-    if skipped {
-        return "Skipped";
-    }
-    if r.profile != Profile::Recognized {
-        return "Unavailable";
-    }
-    if !rules::route_ready(routed(agent), r.free) {
-        return "No free-first model pair";
-    }
-    match (r.configured, r.observer, &r.quota) {
-        (None, _, _) => "Unreadable configuration",
-        (Some(false), _, _) => "Disabled, account mismatch or invalid model",
-        (_, None, _) => "Observer unknown",
-        (_, Some(false), _) => "Observer unavailable",
-        (_, _, None) => "Quota unknown",
-        (_, _, Some(q)) if !q.fresh(at) => "Quota expired",
-        (_, _, Some(q)) if !q.positive => "Quota exhausted",
-        _ => "Unavailable",
     }
 }
 
@@ -453,6 +453,7 @@ pub(crate) fn project(
                         name,
                         label: spec.label,
                         profile: read.filter(|_| fresh).map(|r| r.profile),
+                        route: read.filter(|_| fresh).and_then(|r| r.lane(name)).cloned(),
                         configured: read.filter(|_| fresh).and_then(|r| r.configured),
                         skipped,
                         availability: availability(name, read, skipped, fresh, time, fit),

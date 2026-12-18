@@ -78,6 +78,9 @@ pub(super) fn inventory() -> Value {
                 let model = launch::automatic(worker);
                 serde_json::json!({
                     "agent": worker.name,
+                    // What an allowlist entry on this host names; neither leaves it in a survey.
+                    "account": profile.as_ref().ok().map(|b| b.account()),
+                    "route": profile.as_ref().ok().and_then(|b| b.route()),
                     "working_shortcuts": ac_agents::worker::bindings::shortcuts(worker.name),
                     "recognized": profile.is_ok() || profile.as_ref().is_err_and(|e| e.is::<ac_agents::account::GoLogin>()),
                     "problem": profile.err().map(|e| e.to_string()),
@@ -89,6 +92,19 @@ pub(super) fn inventory() -> Value {
             })
             .collect(),
     )
+}
+
+/// Whether a binding runs a profile whose usage ac cannot read, for a CLI that declares profiles.
+pub(super) fn unreadable(binding: &Binding) -> bool {
+    binding.route().is_some_and(|route| !route.readable)
+}
+
+/// What lets a candidate start without a positive reading: the inputs of `usageAdmits`.
+#[derive(Default, Clone, Copy)]
+struct Route {
+    free: bool,
+    unreadable: bool,
+    listed: bool,
 }
 
 /// One automatic choice: the CLI, its bound login and what it may run.
@@ -167,9 +183,13 @@ pub(super) fn select_with(
                         .is_some_and(|(b, _)| b.account() == entry.account && b.verify().is_ok())
             },
             |agent| {
-                bindings
-                    .get(agent)
-                    .is_some_and(|(_, (_, pair))| pair.is_some())
+                let bound = bindings.get(agent);
+                Route {
+                    free: bound.is_some_and(|(_, (_, pair))| pair.is_some()),
+                    unreadable: bound.is_some_and(|(b, _)| unreadable(b)),
+                    // A binding is kept above only when a configured entry names its account.
+                    listed: config.is_some() && bound.is_some(),
+                }
             },
             |agent| bindings.get(agent).map(|(b, _)| b.account().to_string()),
         )
@@ -210,7 +230,7 @@ fn choose(store: &Path, path: &Path, quotas: &Value) -> Result<String> {
         quotas,
         || Ok(vec![]),
         |_| true,
-        |_| false,
+        |_| Route::default(),
         |_| None,
     )
     .map(|(c, _)| c)
@@ -300,7 +320,7 @@ fn choose_with(
     quotas: &Value,
     skip: impl FnOnce() -> Result<Vec<String>>,
     mut available: impl FnMut(&Entry) -> bool,
-    free: impl Fn(&str) -> bool,
+    route: impl Fn(&str) -> Route,
     account: impl Fn(&str) -> Option<String>,
 ) -> Result<(String, bool)> {
     let mut db = Connection::open(store.join("worker-rotation.sqlite"))?;
@@ -341,7 +361,13 @@ fn choose_with(
             if quota == Some(true) {
                 positive.insert(entry.agent.clone());
             }
-            let admits = rotation_generated::quota_admits(free(&entry.agent), quota == Some(true));
+            let Route {
+                free,
+                unreadable,
+                listed,
+            } = route(&entry.agent);
+            let admits =
+                rotation_generated::usage_admits(free, unreadable, listed, quota == Some(true));
             if entry.enabled && !admits {
                 match quota {
                     None => unknown += 1,
