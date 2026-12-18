@@ -283,18 +283,19 @@ fn start(
 }
 
 fn enter(name: &str) -> Result<()> {
-    let (_, tree, files, record) = held(name)?;
+    let (token, tree, files, record) = held(name)?;
+    let write = |file: &str, value: String| window::write(&token, files.join(file), value);
     if std::env::var("TMUX_PANE").ok().map(Value::from) != Some(record["pane"].clone()) {
         return Err(format!("Refused: this is not the pane recorded for worker {name}").into());
     }
     let (start, pair) = match begin(&record, &tree, &files) {
         Ok(begun) => begun,
         Err(error) => {
-            fs::write(files.join("status"), format!("not started: {error}"))?;
+            write("status", format!("not started: {error}"))?;
             return Err(error);
         }
     };
-    std::env::set_current_dir(&start.cwd)?;
+    // Keep the parent's slot root stable even when AC_SLOTS is relative.
     let snapshot = launch::entry_quotas(&record);
     let binding: Option<ac_agents::account::Binding> = if record["account_binding"].is_null() {
         None
@@ -302,12 +303,12 @@ fn enter(name: &str) -> Result<()> {
         let binding: ac_agents::account::Binding =
             serde_json::from_value(record["account_binding"].clone())?;
         if let Err(error) = binding.verify() {
-            fs::write(files.join("status"), format!("not started: {error}"))?;
+            write("status", format!("not started: {error}"))?;
             return Err(error);
         }
         Some(binding)
     };
-    let mut mark = fs::File::create_new(files.join("entered"))
+    let mut mark = slots::with_claim(&token, |_| fs::File::create_new(files.join("entered")))?
         .map_err(|error| format!("Refused: worker {name} was entered before ({error})"))?;
     write!(mark, "{}", std::process::id())?;
     let kept =
@@ -328,18 +329,23 @@ fn enter(name: &str) -> Result<()> {
         }
     }
     if let Some(hold) = machines::network::before_start(&record)? {
-        fs::write(files.join("exit"), hold.to_string())?;
+        write("exit", hold.to_string())?;
         return Err(format!("Worker not started: {hold}").into());
     }
     let status = match command.spawn() {
         Ok(mut child) => {
-            fs::write(files.join("agent"), child.id().to_string())?;
+            if let Err(error) = write("agent", child.id().to_string()) {
+                // A child without its PID record cannot be followed by the starter.
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(error);
+            }
             let code = child.wait()?.code();
             code.map_or("signal".into(), |code| code.to_string())
         }
         Err(error) => format!("not started: {error}"),
     };
-    Ok(fs::write(files.join("status"), status)?)
+    write("status", status)
 }
 
 // Older workers wrote exit records next to their own evidence. Only accept the

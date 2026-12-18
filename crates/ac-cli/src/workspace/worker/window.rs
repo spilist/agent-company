@@ -1,6 +1,6 @@
 //! The part of a start that needs no workspace authority: a slot, the prompt, a window and the
 //! typed enter line. A local start and a peer start both use it.
-use super::{StartFailure, launch::begin, named, seat};
+use super::{Result, StartFailure, launch::begin, named, seat};
 use crate::{slots, workspace::delivery::overlord};
 use serde_json::{Value, json};
 use std::{
@@ -9,6 +9,21 @@ use std::{
 };
 
 const CONTROL: &str = ".ac";
+
+/// The path survives slot reuse. A delayed reply must still belong to this claim.
+pub(super) fn write(token: &str, path: PathBuf, value: impl AsRef<[u8]>) -> Result<()> {
+    Ok(slots::with_claim(token, |_| fs::write(path, value))??)
+}
+
+pub(super) fn markers(token: &str, files: &Path) -> Result<(Option<String>, bool, Option<String>)> {
+    let status = super::exit_status(files);
+    let marked = fs::read_to_string(files.join("exit")).is_ok();
+    let child = fs::read_to_string(files.join("agent"))
+        .ok()
+        .filter(|_| status.is_none());
+    // Validate after the reads, including held's worker record, without locking over I/O.
+    slots::with_claim(token, |_| (status, marked, child))
+}
 
 /// Launch adapters use the canonical checkout or its parent. Both belong to the slot.
 pub(super) fn launch_dir(tree: &Path, cwd: &str) -> bool {
@@ -111,6 +126,7 @@ pub(super) fn window(
             return Err(StartFailure::from(error.to_string()));
         }
     };
+    let token = claim["token"].as_str().unwrap_or_default();
     let tree =
         fs::canonicalize(claim["tree"].as_str().unwrap_or_default()).map_err(StartFailure::held)?;
     let files = tree.join(".worker");
@@ -155,11 +171,8 @@ Take TASK, comment your plan on its conversation, do the work, then report one e
     }
     let (begun, _) = begin(&record, &tree, &files).map_err(StartFailure::held)?;
     let cwd = begun.cwd.to_string_lossy();
-    let save = |record: &Value| fs::write(files.join("worker.json"), record.to_string());
-    let release_slot = || {
-        slots::release(claim["token"].as_str().unwrap_or_default(), false)
-            .map_err(StartFailure::held)
-    };
+    let save = |record: &Value| write(token, files.join("worker.json"), record.to_string());
+    let release_slot = || slots::release(token, false).map_err(StartFailure::held);
     save(&record).map_err(StartFailure::held)?;
     let release = |error: String| {
         release_slot()?;
@@ -215,7 +228,7 @@ Take TASK, comment your plan on its conversation, do the work, then report one e
     );
     if let Some(hold) = super::machines::network::before_start(&record)? {
         // The shell exists. Let the ordinary identity-checked close and release finish it.
-        fs::write(files.join("exit"), "network hold").map_err(StartFailure::held)?;
+        write(token, files.join("exit"), "network hold").map_err(StartFailure::held)?;
         return Ok(Window::Held(hold));
     }
     if let Some(refusal) =

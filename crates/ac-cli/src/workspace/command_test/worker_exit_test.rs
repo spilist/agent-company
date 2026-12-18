@@ -305,3 +305,41 @@ fn a_live_agent_appearing_before_release_keeps_the_slot_and_one_warning() {
     worker.release();
     assert!(worker.warning(LIVE).is_none());
 }
+
+#[test]
+fn reused_slot_worker_record_survives_old_pass() {
+    use super::worker_roots_test as roots;
+    let mut old = Worker::reported();
+    let root = old.w.directory.path();
+    let slots = root.join("slots");
+    let mark = roots::marker_for(&slots, &roots::token_at(&slots, "w5"));
+    old.w.apply("rows", STARTER, json!({"operation":"observe","valid_seconds":3600,
+        "readings":[{"subject":BLOCKED, "level":"attention","summary":format!("blocked{mark}")}]}));
+
+    // Hold only this exit reply. Neither launch nor the replacement uses the delayed listener.
+    let pane = pane("%5", "codex", "thread-9", "idle", old.agent.clone());
+    let (listener, url, delay) = Overlord::unreachable(vec![pane]);
+    delay.holds(true);
+    Overlord::run(listener, delay.clone());
+    let pass = pass_command(&old.w).env("AC_OVERLORD", url).stderr(Stdio::piped()).spawn().unwrap();
+    delay.asked();
+    assert!(roots::release_at(&slots, "w5").status.success());
+    assert!(!old.home.join("tree/.worker").exists());
+    roots::claim_at(&slots, root.join("project").to_str().unwrap(), "w6");
+    fs::create_dir_all(&old.files).unwrap();
+    let record = old.files.join("worker.json");
+    let replacement = json!({"task":"none","agent":"codex","pane":"%9","pid":88,"started":6,"cwd":old.home});
+    fs::write(&record, replacement.to_string()).unwrap();
+
+    delay.holds(false);
+    let late = pass.wait_with_output().unwrap();
+    assert!(String::from_utf8_lossy(&late.stderr).contains("no longer this token's claim"));
+    assert_eq!(delay.posts(200).len(), 1);
+    fs::write(old.home.join("go"), "").unwrap();
+    assert_eq!(old.entered.wait().unwrap().code(), Some(2));
+    let _ = pass_command(&old.w).output().unwrap();
+    assert_eq!(fs::read_to_string(record).unwrap(), replacement.to_string());
+    assert!(!old.files.join("exit").exists());
+    assert!(!old.files.join("status").exists());
+    assert!(!roots::has(&old.w, STARTER, BLOCKED));
+}

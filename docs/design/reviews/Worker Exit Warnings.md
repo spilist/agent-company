@@ -80,6 +80,18 @@ A live slot record from before inventory IDs receives an ID on first use under t
 Running cleanup only at the end of resume lost the first new warning beside 49 ordinary readings and one ended warning.
 Using resume's first snapshot before the pass retained the new warning and all 49 others, with four state requests in that one-worker tick, down from five.
 
+### A late exit reply
+
+On `e0c2677d` a successful exit reply could still mark a replacement worker as finished.
+In an isolated CLI run, a second listener held the first claim's exit response while the same slot, name and pane were reused.
+The replacement reached three refusals. After the held success the next pass removed its warning and attempted to close the pane.
+The fixture rejected the first close key. A separate run changed the worker name and let the old child finish, leaving status `7` on the new claim.
+
+Validating the claim under the slot lock when writing the marks prevented both outcomes.
+The fourth refusal kept the warning, returned `look` and sent no close key. A subsequent genuine exit still succeeded.
+The [slot reuse check](../../../crates/ac-cli/src/workspace/command_test/worker_exit_test.rs) holds a real reply and lets the old child finish after a different worker claims the path.
+This protects the local records written by the upgraded process. It cannot order two replies within the same claim or make a pane operation atomic with a local read.
+
 ### Rule placement
 
 - [Worker.lean](../../../crates/ac-cli/src/journal/spec/Worker.lean) emits `claimEnded` and `exitRefusal`. A legal release or next claim preserves an ended stamp. Actual inventory identity, generation updates and report ownership cross the filesystem and HTTP boundaries.

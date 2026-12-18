@@ -25,7 +25,7 @@ The exit mark is written only when overlord accepted the typed exit or the agent
 
 ## Exit warnings
 
-For a local `pass`, the [refusal rule](../../journal/spec/Worker.lean) counts consecutive refusals with the same reason in the slot's `exit-refusals` file. The slot lock covers validation of the held token and each counter change, including removal. Network calls run outside that lock.
+For a local `pass`, the [refusal rule](../../journal/spec/Worker.lean) counts consecutive refusals with the same reason in the slot's `exit-refusals` file. The slot lock covers validation of the held token and each counter change, including removal. Local and peer exit marks, restart reservations and child status writes require the same claim. If the starter cannot publish its child's PID it stops and reaps that child. Network calls, process launch and waits run outside the lock.
 A different reason or an unreadable counter starts at one. Below three refusals the pass asks to clear an old warning for this claim.
 From the third refusal onward the pass returns `look` and asks for an actionable board warning.
 A successful exit or a return to work clears the counter and asks to remove the warning. Later working passes check for a surviving warning even when the counter has gone.

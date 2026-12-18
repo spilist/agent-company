@@ -313,44 +313,6 @@ fn late_stale_observe_is_cleared_by_following_sweep() {
 }
 
 #[test]
-fn reused_slot_worker_record_survives_old_pass() {
-    let (w, _stand, root) = fixture();
-    project(&w, &root);
-    start_live(&w, &_stand, &root, "w5", 1);
-    let mark = marker_for(&root, slot_token(&root, "w5").as_str());
-    w.apply(
-        "rows",
-        STARTER,
-        json!({"operation":"observe","valid_seconds":3600,"readings":[
-            {"subject":"Worker w5 exit blocked","level":"attention","summary":format!("blocked{mark}")}
-        ]}),
-    );
-    let released = release_slot(&root, "w5");
-    assert!(released.status.success());
-    assert!(
-        !root.join("slots/1/tree/.worker").exists(),
-        "released tree keeps no worker record"
-    );
-    // A new holder claims the same slot and writes its own worker record.
-    claim_slot(&root, "w6");
-    let files = root.join("slots/1/tree/.worker");
-    std::fs::create_dir_all(&files).unwrap();
-    std::fs::write(files.join("worker.json"), json!({"task":"none","agent":"codex","pane":"%9","pid":88,"started":6,"cwd":root.join("slots/1/tree").display().to_string()}).to_string()).unwrap();
-    let _ = pass_raw(&w, "w5");
-    let kept: Value =
-        serde_json::from_str(&std::fs::read_to_string(files.join("worker.json")).unwrap()).unwrap();
-    assert_eq!(
-        kept["pid"],
-        json!(88),
-        "old pass never deletes the new holder's record"
-    );
-    assert!(
-        !has(&w, STARTER, "Worker w5 exit blocked"),
-        "ended rows are swept"
-    );
-}
-
-#[test]
 fn idle_tick_with_zero_holders_still_retracts_via_server_timer() {
     let (mut w, _stand, root) = fixture();
     project(&w, &root);
