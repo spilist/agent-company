@@ -126,7 +126,7 @@ use offers::{discover, ledger, nominate, thread};
 fn two_hosts_reserve_one_task_once_and_only_the_owner_finishes_it() {
     let w = controller(&["peer-b", "peer-c"], &[]);
     assert_eq!(answer(&w, "peer-b", discover("peer-b"))["act"], "idle", "the switch is off");
-    switch(&w, "on", true, &[], 0);
+    switch(&w, "on", true, &["muse@peer-b"], 0);
     refused(&w, "peer-b", discover("peer-c"));
     refused(&w, "peer-x", discover("peer-x"));
     // Both answer at once for the one ready task; the controller seat lock serializes them.
@@ -139,6 +139,7 @@ fn two_hosts_reserve_one_task_once_and_only_the_owner_finishes_it() {
     assert!(acts == ["reserved", "idle"] || acts == ["idle", "reserved"], "{b} {c}");
     let (winner, other, won) = if acts[0] == "reserved" { ("peer-b", "peer-c", b) } else { ("peer-c", "peer-b", c) };
     assert_eq!(won["task"], TASK);
+    assert_eq!(won["skip"].as_array().unwrap().contains(&json!("muse")), winner == "peer-b", "{won}");
     assert_eq!(answer(&w, other, claim(other))["reason"], "stale");
     let phase = || {
         let reply = answer(&w, other, discover(other));
@@ -167,9 +168,9 @@ fn two_hosts_reserve_one_task_once_and_only_the_owner_finishes_it() {
     refused(&w, other, json!({"op":"finish","name":name,"gone":true}));
     refused(&w, winner, json!({"op":"finish","name":name,"gone":false}));
     // A skipped CLI is refused; replay of a finished registration precedes every gate.
-    switch(&w, "skip", true, &["codex"], 1);
-    assert_eq!(answer(&w, winner, register("codex"))["act"], "refused");
-    switch(&w, "unskip", true, &[], 2);
+    switch(&w, "skip", true, &[&format!("codex@{winner}")], 1);
+    assert_eq!(answer(&w, winner, register("codex"))["act"], "refused", "skipped on this host");
+    switch(&w, "unskip", true, &[&format!("codex@{other}")], 2); // The other host only.
     let first = answer(&w, winner, register("codex"));
     assert_eq!(first["act"], "registered");
     assert_eq!(phase(), "started");

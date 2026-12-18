@@ -157,13 +157,13 @@
   </div>
   {#if !disclosure}
     {#if data.overlord || data.actor === 'commander'}<div class="display tokens" id="Tokens" popover="auto" role="status">{@render tokens()}</div>{/if}
-    {#if data.seat?.machines}<div class="display" id="Machines" popover="auto"><Machines {data} {open} /></div>{/if}
+    {#if data.seat?.machines}<div class="display" id="Machines" popover="auto"><Machines {data} {open} reach={`${root.replace(/\/$/, "")}/api/reach`} {token} /></div>{/if}
   {/if}
 </nav>
 {#if disclosure?.active}
   <div class="board-stack rail-row">
     {#if disclosure.active === 'Tokens'}<div class="display tokens" role="status">{@render tokens()}</div>
-    {:else}<div class="display"><Machines {data} {open} /></div>{/if}
+    {:else}<div class="display"><Machines {data} {open} reach={`${root.replace(/\/$/, "")}/api/reach`} {token} /></div>{/if}
   </div>
 {/if}
 

@@ -195,8 +195,16 @@ for (const width of [390, 1280]) {
       await cell('server OpenCode').click();
       await expect(detail).toContainText('on PATH');
       await shot(page, info, `missing-${width}`);
+      // The machine's live reading names the agent sessions ac does not know, never the registered one.
+      await page.route('**/api/reach?host=local', route => route.fulfill({ json: { hosts: [{ name: 'local', reached: true, error: null, panes: [
+        { pane: '%7', agent: 'codex', state: 'idle', sessions: [], input: false, missing: ['No workspace session is registered with provider session abc'] },
+        { pane: '%1', agent: 'codex', state: 'idle', sessions: ['worker'], input: true }] }] } }));
       await table.getByRole('columnheader').getByRole('button', { name: /^local / }).click();
       await expect(page.getByRole('region', { name: 'Machine details' })).toContainText('Missing from PATH · agy');
+      const strangers = page.getByLabel('Sessions not registered with ac');
+      await expect(strangers.locator('summary')).toHaveText(['codex · %7 · idle']);
+      await strangers.locator('summary').click();
+      await expect(strangers).toContainText('No workspace session is registered');
       await shot(page, info, `host-${width}`);
       await code.click();
       await expect(detail).toContainText('laptop · Codex · Ready');

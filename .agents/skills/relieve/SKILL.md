@@ -106,6 +106,10 @@ Preserve an existing positive hold and verify the result.
   Recheck for corrections and handle owed replies with `in_reply_to`.
   Never bulk-acknowledge history or discard messages by age.
   Do not post a test comment.
+- Read every machine with `ac workspace reach ENDPOINT KEY` before acting on one or reporting that it cannot be reached, and quote its line for that machine.
+  It shows which panes are registered sessions and which are a person's; see [every machine in one reading](<../../../crates/ac-cli/src/workspace/worker/Worker Contract.md#every-machine-in-one-reading>).
+  Do not guess SSH or call Overlord's `keys` or `terminal-create` by hand.
+  To turn a CLI off on one machine, ask the commander for a `CLI@HOST` skip entry in the seat switch instead of editing that machine's files.
 - Before restarting Codex, inspect unacknowledged history, outstanding corrections and uncertain attempts with the bound main credential.
   Becoming ready can release pending input immediately.
   If the history is unresolved or a turn is active, keep reading manually and leave the pane running.

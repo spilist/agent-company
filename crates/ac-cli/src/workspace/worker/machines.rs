@@ -18,6 +18,8 @@ mod history;
 pub(super) mod host;
 pub(in crate::workspace) use host::retire;
 pub(super) mod network;
+mod settings;
+pub(crate) use settings::{settings, unknown_skip};
 pub(super) mod peer;
 pub(super) mod pull;
 pub(super) use history::registered;
@@ -243,6 +245,11 @@ struct Agent {
     name: &'static str,
     label: &'static str,
     profile: Option<Profile>,
+    /// Whether the machine's own worker configuration enables this CLI, as its current survey
+    /// read it; absent without a current survey, never a default.
+    configured: Option<bool>,
+    /// Whether the central seat switch skips this CLI on this machine.
+    skipped: bool,
     availability: &'static str,
     pickup: rules::Pickup,
     last: Option<history::Work>,
@@ -384,6 +391,7 @@ pub(crate) fn project(
     status: &seat::Status,
 ) -> Vec<Machine> {
     let (local, remote) = readings(root);
+    let named = local.is_some();
     let here = local
         .as_ref()
         .map_or("This machine".into(), |s| s.host.clone());
@@ -404,12 +412,19 @@ pub(crate) fn project(
                     fresh: rules::reading_fresh(facts.observed_at, time, None),
                     facts,
                 });
+            // Without a local reading this machine's roster name is unread, so a CLI that
+            // any entry skips shows as skipped here instead of being guessed on.
+            let skips = if local && !named {
+                status.seat.skipped_anywhere()
+            } else {
+                status.seat.skipped_for(&host)
+            };
             let agents = WORKERS
                 .iter()
                 .map(|spec| {
                     let name = spec.name;
                     let read = survey.as_ref().and_then(|s| s.agents.get(name));
-                    let skipped = status.skip.iter().any(|s| s == name);
+                    let skipped = skips.iter().any(|s| s == name);
 
                     let records = history
                         .get(&(host.clone(), name.into()))
@@ -438,6 +453,8 @@ pub(crate) fn project(
                         name,
                         label: spec.label,
                         profile: read.filter(|_| fresh).map(|r| r.profile),
+                        configured: read.filter(|_| fresh).and_then(|r| r.configured),
+                        skipped,
                         availability: availability(name, read, skipped, fresh, time, fit),
                         pickup,
                         last: records.last,

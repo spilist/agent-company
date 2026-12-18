@@ -2,12 +2,12 @@
   import { tick } from 'svelte';
   import AgentLabel from '../../vendor/overlord/web/src/AgentLabel.svelte';
   import type { Listing, Machine, MachineWork } from './workspace.ts';
-  let { data, open }: { data: Listing; open: (id: string) => void } = $props();
+  let { data, open, reach = '', token = '' }: { data: Listing; open: (id: string) => void; reach?: string; token?: string } = $props();
   type Agent = Machine['agents'][number];
   const pickup = { off: 'Auto off', unobserved: 'Auto unconfirmed', test_only: 'Auto tested', in_use: 'Auto in use' };
   const reason: Record<string, [string, string]> = {
     Fit: ['Ready', 'Login, model, monitoring and quota checks passed.'],
-    Skipped: ['Skipped', 'Excluded in Settings → Seat loop.'],
+    Skipped: ['Skipped', 'Excluded for this machine or for every machine in Settings → Seat loop.'],
     'Unreadable configuration': ['Config', 'Could not read the worker configuration.'],
     'Disabled, account mismatch or invalid model': ['Config', 'Check the enabled CLI, account and model.'],
     'No free-first model pair': ['Config', 'Upgrade older workers and set the free-first OpenCode model pair on this machine.'],
@@ -39,6 +39,28 @@
   const agent = $derived(host && cliName && rows.some(([cli]) => cli === cliName) ? cell(host, cliName) : undefined);
   $effect(() => {
     if (selection && (!host || (cliName && !agent))) selected = undefined;
+  });
+
+  // One live reading of the selected machine: whether its Overlord answers and which agent
+  // sessions there are not registered with ac, each with what it lacks. Only the commander reads it.
+  type Pane = { pane: string; agent: string; state: string; missing?: string[] };
+  type Reach = { host: string; reached?: boolean; error?: string | null; strangers?: Pane[]; problem?: string };
+  let reading = $state<Reach>();
+  const reachHost = $derived(reach && data.actor === 'commander' && selection && !selection.cli ? selection.host : '');
+  $effect(() => {
+    const name = reachHost;
+    reading = undefined;
+    if (!name) return;
+    const stop = new AbortController();
+    fetch(`${reach}?host=${encodeURIComponent(name)}`, { headers: { Authorization: `Bearer ${token}` }, signal: stop.signal })
+      .then(async response => {
+        const body = await response.json().catch(() => null);
+        const row = body?.hosts?.[0];
+        reading = !response.ok || !row ? { host: name, problem: body?.problem ?? body?.error ?? 'The reading failed.' }
+          : { host: name, reached: row.reached, error: row.error, strangers: (row.panes ?? []).filter((p: Pane) => p.missing) };
+      })
+      .catch(() => { if (!stop.signal.aborted) reading = { host: name, problem: 'The reading failed.' }; });
+    return () => stop.abort();
   });
 
   // A survey can move the focused machine between the list and the table.
@@ -168,6 +190,19 @@
           {#if host.checked_at != null}<div>Checked {stamp(host.checked_at)}</div>{/if}
           {#if !agent && host.facts}<div>{host.facts.fresh ? 'Observed' : 'Stale, observed'} {stamp(host.facts.observed_at)}</div>{/if}
         </div>
+        {#if reading?.host === host.host && !agent}
+          <div aria-label="Sessions not registered with ac">
+            {#if reading.problem}<p class="stale">{reading.problem}</p>
+            {:else if !reading.reached}<p class="stale">Overlord on this machine did not answer{reading.error ? ': ' + reading.error : ''}. Its sessions are unknown.</p>
+            {:else if !reading.strangers?.length}<p>Every agent session Overlord shows here is registered with ac.</p>
+            {:else}
+              <p>Not registered with ac, so ac sends these sessions nothing:</p>
+              {#each reading.strangers as p (p.pane)}
+                <details><summary>{p.agent} · {p.pane} · {p.state}</summary>{#each p.missing ?? [] as line}<p>{line}</p>{/each}</details>
+              {/each}
+            {/if}
+          </div>
+        {/if}
         {#if agent?.last}{@render report(agent.last, 'Last report')}{/if}
         {#if agent?.test}{@render report(agent.test, 'Test')}{/if}
       </section>
@@ -208,6 +243,7 @@
   section p { font: var(--fs-body)/1.4 var(--sans); }
   section p.stale { color: var(--dim); }
   .link { justify-content: flex-start; text-decoration: underline; }
+  summary { cursor: pointer; color: var(--fg); }
   p { margin: 0; }
   @media (any-pointer: coarse) { button, table:has(time) td button { min-height: var(--tap); } }
 </style>

@@ -115,7 +115,9 @@ impl Selected {
 
 pub(super) fn select(store: &Path, base: &str) -> Result<Selected> {
     let db = crate::storage::read_database(&store.join("journal.sqlite3"))?;
-    select_with(store, base, &|| Ok(seat_settings::settings(&db)?.skip))
+    select_with(store, base, &|| {
+        seat_settings::settings(&db)?.skipped_here(|| seat_settings::here(base))
+    })
 }
 
 /// Selects with the skip list the caller reads: the local switch, or the controller's for a peer.

@@ -243,7 +243,11 @@ impl Controller<'_> {
         let registered = session.is_some()
             && grant.is_some_and(|g| g["revoked_at"].is_null())
             && thread.is_some_and(|t| t["session"] == json!(name));
-        let skipped = self.settings.skip.iter().any(|s| s == agent)
+        let skipped = self
+            .settings
+            .skipped_for(self.host)
+            .iter()
+            .any(|s| s == agent)
             || ac_agents::worker::worker(agent).is_none();
         let act = rules::peer_register(
             owned && same,

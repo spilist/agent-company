@@ -422,6 +422,33 @@ The survey and selector require both the built-in Muse observer and quota collec
 Ready describes rotation prerequisites at check time.
 A free slot, an enabled controller and actual work still have to be observed separately.
 
+### Every machine in one reading
+
+`ac workspace reach ENDPOINT KEY [HOST]` answers for the commander's key or the current main's, and refuses a worker's.
+It asks the workspace, which reads its Overlord roster and then every machine in it at once through the peer addresses that delivery already uses, with no SSH and no other route.
+Use it before reporting that a machine cannot be reached, and quote its line for that machine.
+
+- A machine that does not answer has `reached` false with the error it gave; its panes are unknown, never empty.
+  An unread roster, or a HOST the roster does not name, fails with exit status 2 and lists the roster names.
+  `unlisted` names machines that have a seat reading but are no longer in the roster.
+- Each pane carries its Overlord pane, agent and state, the registered sessions it runs and `input`.
+  `input` is the [delivery rule](<../delivery/Delivery Contract.md>) itself: true only for the one certain pane of a registered session on the one machine holding it, and `receiver` gives that rule's word otherwise, such as `ambiguous` or `approximate`.
+  Working directories, requests and screen text are left out.
+- An agent pane that no session is registered for carries `missing`, read from the same observation: that no workspace session has its provider session, or that Overlord has no session ID for it yet; that an approximate identity would refuse input even after registration; that machine's seat reading for the CLI, or that none is current.
+  A credential on that machine and its route to the workspace cannot be seen from here, and the line says so.
+  The commander sees the same list under a machine's heading in Machines.
+- `settings` is that machine's CLI settings with their check time: `configured` is what the machine's own survey read from its worker configuration, absent once the survey is stale or missing instead of a remembered value, and `skipped` is the central switch for that machine.
+
+ac types only into a pane it opened in that same call ([window.rs](window.rs)), a pane whose provider session equals a registered session's ([delivery](<../delivery/Delivery Contract.md>)), the exit keys of a worker it started ([pass.rs](pass.rs), [peer.rs](machines/peer.rs)) and the confirmed [shortcut](shortcut.rs) of a working local agent.
+The reading types nothing, and main does not call Overlord's `keys` or `terminal-create` by hand.
+Nothing in Overlord enforces that last sentence: it rests on this instruction and on the switch below removing the reason to enter a peer.
+
+A skip entry is `CLI` for every machine or `CLI@HOST` for the machine with that Overlord roster name, in the commander's seat switch in Settings; main reads it and asks the commander to change it.
+[Rotation.lean](../../journal/spec/Rotation.lean) `skipCovers` decides which machine an entry reaches, and every reader asks [seat_settings.rs](seat_settings.rs) for the CLIs skipped on one named machine, so no reader compares the stored text.
+A peer receives its own skips as plain CLI names, which a peer of any version applies.
+An entry naming a machine that no reading knows skips nothing; `.seat.unknown_skip`, `look` and Settings show it.
+When an entry names a machine and the controller cannot read its own roster name, the seat tick stops with `skip_host` before it mirrors the configuration or chooses a CLI.
+
 ### Host facts
 
 Each survey also carries `machine`: what the host read about itself at `observed_at`, which the board judges with the same twenty-minute rule as the check.
@@ -566,7 +593,8 @@ On Linux a user timer can run it, for example a `Type=oneshot` service with that
 A tick holds a lock in STORE, so overlapping runs wait instead of opening a second window.
 A lost TARGET pane, for example after tmux restarts, makes every start fail until TARGET names a live pane again.
 
-After enrollment the commander's seat switch, skip list and the landing backlog are the only controls; there is no switch per peer.
+After enrollment the commander's seat switch, skip list and the landing backlog are the only controls.
+The switch for one peer is a skip entry `CLI@HOST`, which reaches that peer as the plain CLI name in its next reservation reply, so no file on the peer is edited; see [every machine in one reading](#every-machine-in-one-reading).
 The peer has no workspace server, so its timer does not compete with the controller's `every` clock and reads the central settings on each request.
 
 A tick follows every worker the peer started, then reserves:

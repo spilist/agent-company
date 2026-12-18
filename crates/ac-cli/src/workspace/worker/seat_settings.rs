@@ -6,8 +6,90 @@ use serde_json::Value;
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct Settings {
     pub enabled: bool,
-    pub skip: Vec<String>,
+    /// The entries as the commander wrote them, `CLI` or `CLI@HOST`. Private, so that every
+    /// reader asks which CLIs are skipped on one named machine instead of comparing raw text.
+    skip: Vec<String>,
     pub version: u64,
+}
+
+/// One stored entry as its CLI and the machine it is limited to, if any.
+fn scoped(entry: &str) -> (&str, Option<String>) {
+    match entry.split_once('@') {
+        Some((cli, host)) => (cli, Some(host.to_owned())),
+        None => (entry, None),
+    }
+}
+
+impl Settings {
+    #[cfg(test)]
+    pub(crate) fn skipping(skip: &[&str]) -> Self {
+        Self {
+            enabled: true,
+            skip: skip.iter().map(|s| (*s).to_owned()).collect(),
+            version: 0,
+        }
+    }
+
+    /// The entries as stored, for the switch itself and its display only.
+    pub(crate) fn entries(&self) -> &[String] {
+        &self.skip
+    }
+
+    /// The CLIs skipped on HOST, as plain CLI names.
+    pub(crate) fn skipped_for(&self, host: &str) -> Vec<String> {
+        let mut names: Vec<String> = self
+            .skip
+            .iter()
+            .map(|entry| scoped(entry))
+            .filter(|(_, scope)| super::rotation_generated::skip_covers(scope, host))
+            .map(|(cli, _)| cli.to_owned())
+            .collect();
+        names.sort();
+        names.dedup();
+        names
+    }
+
+    /// The CLIs skipped on this machine. Its own name is read only when an entry names a
+    /// machine, and a failed read is an error: guessing would turn a skipped CLI back on.
+    pub(crate) fn skipped_here(
+        &self,
+        name: impl FnOnce() -> Result<String>,
+    ) -> Result<Vec<String>> {
+        if self.skip.iter().all(|entry| scoped(entry).1.is_none()) {
+            return Ok(self.skipped_for(""));
+        }
+        let host = name().map_err(|error| {
+            format!("A skip entry names a machine and this machine's own name is unread: {error}")
+        })?;
+        Ok(self.skipped_for(&host))
+    }
+
+    /// Every CLI some entry skips, for a machine whose name is unread: shown as skipped rather
+    /// than guessed to be on.
+    pub(crate) fn skipped_anywhere(&self) -> Vec<String> {
+        let mut names: Vec<String> = self.skip.iter().map(|e| scoped(e).0.to_owned()).collect();
+        names.sort();
+        names.dedup();
+        names
+    }
+
+    /// Entries naming a machine that is none of KNOWN, which therefore skip nothing.
+    pub(crate) fn unknown(&self, known: &[&str]) -> Vec<String> {
+        self.skip
+            .iter()
+            .filter(|entry| {
+                scoped(entry)
+                    .1
+                    .is_some_and(|host| !known.contains(&host.as_str()))
+            })
+            .cloned()
+            .collect()
+    }
+}
+
+/// This machine's name in its Overlord's roster, the name a `CLI@HOST` entry uses.
+pub(crate) fn here(base: &str) -> Result<String> {
+    crate::workspace::delivery::overlord::host(base)
 }
 
 fn setting(db: &Connection, key: &str) -> Result<Option<i64>> {
@@ -182,9 +264,27 @@ pub(crate) fn execute(db: &Connection, request: &Request) -> Result<Value> {
     if reason.trim().is_empty() {
         return Err("Seat-loop reason cannot be empty".into());
     }
-    for name in skip {
+    for entry in skip {
+        let (name, host) = scoped(entry);
         if !known_cli(name) {
             return Err(format!("Unknown CLI {name} in seat-loop skip list").into());
+        }
+        if host.as_ref().is_some_and(|host| {
+            host.is_empty()
+                || !host
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+        }) {
+            return Err(format!(
+                "Seat-loop skip entry {entry} must be CLI or CLI@HOST, HOST being a machine's Overlord roster name"
+            )
+            .into());
+        }
+        if host.is_some() && skip.iter().any(|other| other == name) {
+            return Err(format!(
+                "Seat-loop skip list names {name} for every machine and for one; keep one of them"
+            )
+            .into());
         }
     }
     if skip.len() != skip.iter().collect::<std::collections::HashSet<_>>().len() {
@@ -208,4 +308,26 @@ pub(crate) fn execute(db: &Connection, request: &Request) -> Result<Value> {
     Ok(
         serde_json::json!({"enabled": enabled, "skip": skip, "reason": reason, "version": expected + 1}),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_scoped_entry_is_split_once_and_an_unread_own_name_refuses_instead_of_unskipping() {
+        let seat = Settings::skipping(&["muse", "opencode@peer-a", "codex@peer-c"]);
+        assert_eq!(seat.skipped_for("peer-a"), ["muse", "opencode"]);
+        assert_eq!(seat.skipped_for("peer-b"), ["muse"]);
+        assert_eq!(seat.unknown(&["peer-a", "peer-b"]), ["codex@peer-c"]);
+        assert_eq!(seat.skipped_anywhere(), ["codex", "muse", "opencode"]);
+        assert_eq!(
+            seat.skipped_here(|| Ok("peer-c".into())).unwrap(),
+            ["codex", "muse"]
+        );
+        assert!(seat.skipped_here(|| Err("down".into())).is_err());
+        // Without a scoped entry the name is never asked for.
+        let plain = Settings::skipping(&["muse"]);
+        assert_eq!(plain.skipped_here(|| Err("down".into())).unwrap(), ["muse"]);
+    }
 }

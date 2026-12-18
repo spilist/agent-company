@@ -1,0 +1,56 @@
+//! What the seat switch and each machine's survey say about its CLIs, for the reach reading and
+//! the switch's own display.
+use super::{WORKERS, now, readings, rules};
+use std::{collections::BTreeMap, path::Path};
+
+/// Each machine's CLI settings by roster name, for the reach reading: when its survey was taken,
+/// whether that is still current, and per CLI what the machine's own configuration says and
+/// whether the central switch skips it there. A value from an expired survey is withheld.
+pub(crate) fn settings(
+    root: &Path,
+    seat: &super::super::seat_settings::Settings,
+) -> BTreeMap<String, serde_json::Value> {
+    let (local, remote) = readings(root);
+    let time = now();
+    local
+        .into_iter()
+        .map(|s| (s.host.clone(), Some(s)))
+        .chain(remote)
+        .map(|(host, survey)| {
+            let fresh = survey
+                .as_ref()
+                .is_some_and(|s| rules::reading_fresh(s.checked_at, time, None));
+            let skips = seat.skipped_for(&host);
+            let clis: Vec<_> = WORKERS
+                .iter()
+                .map(|spec| {
+                    let read = survey
+                        .as_ref()
+                        .filter(|_| fresh)
+                        .and_then(|s| s.agents.get(spec.name));
+                    serde_json::json!({"name":spec.name,"profile":read.map(|r| r.profile),
+                        "configured":read.and_then(|r| r.configured),
+                        "skipped":skips.iter().any(|s| s == spec.name)})
+                })
+                .collect();
+            let value = serde_json::json!({"checked_at":survey.as_ref().map(|s| s.checked_at),
+                "fresh":fresh,"skip":seat.entries(),"clis":clis});
+            (host, value)
+        })
+        .collect()
+}
+
+/// Skip entries naming a machine that is neither this one nor a roster peer: they skip nothing,
+/// and the switch shows them so that a mistyped name is not read as a CLI turned off.
+pub(crate) fn unknown_skip(
+    root: &Path,
+    seat: &super::super::seat_settings::Settings,
+) -> Vec<String> {
+    let (local, remote) = readings(root);
+    let known: Vec<&str> = local
+        .iter()
+        .map(|s| s.host.as_str())
+        .chain(remote.keys().map(String::as_str))
+        .collect();
+    seat.unknown(&known)
+}
