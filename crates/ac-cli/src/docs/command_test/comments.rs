@@ -158,7 +158,7 @@ fn a_new_web_comment_is_refused_through_typescript_and_svelte_tokenizers() {
     let tree = tree(dir.path());
     tree.write(
         "web/src/x.ts",
-        "// note\n/// <reference path=\"x\" />\n/// <reference path='x' />\n/// <reference path = \"x\" />\n/// <reference types=\"node\" resolution-mode=\"import\" />\n/// <reference path=\"x\" preserve=\"true\" />\n// @ts-expect-error\n// @ts-expect-error: reason\n// @ts-ignore because\n/// @ts-ignore\n/// @ts-check: reason\n// @ts-check: reason\n// @ts-nocheck: reason\n/** @ts-ignore */\n/** @ts-expect-error */\n/* @ts-ignore */\n/* @vite-ignore */\n// oxlint-disable-next-line no-console, no-alert\n// oxlint-disable-next-line no-console,no-alert\n// eslint-disable-next-line no-console\n// eslint-disable no-console -- reason\n/* eslint-enable */\nconst r = /[//]/;\nconst s = \"/* not */\";\nconst t = `// not ${{'/* no */'}}`;\nexport const z = 1;\n",
+        "// note\n/// <reference path=\"x\" />\n/// <reference path='x' />\n/// <reference path = \"x\" />\n/// <reference types=\"node\" resolution-mode=\"import\" />\n/// <reference path=\"x\" preserve=\"true\" />\n// @ts-expect-error\n// @ts-expect-error: reason\n// @ts-ignore because\n// @ts-ignoreWhy\n/// @ts-ignore\n/// @ts-check: reason\n// @ts-check: reason\n// @ts-nocheck: reason\n/** @ts-ignore */\n/** @ts-expect-error */\n/* @ts-ignore */\n/*\n * @ts-ignore */\n/**\n * @ts-expect-error */\n/*** @ts-ignore */\n/*\n@ts-expect-error */\n/*\n@vite-ignore\n*/\n/* @vite-ignore */\n// oxlint-disable-next-line no-console, no-alert\n// oxlint-disable-next-line no-console,no-alert\n// eslint-disable-next-line no-console\n// eslint-disable no-console -- reason\n/* eslint-enable */\n/*\n oxlint-disable no-console */\n/* oxlint-disable no-console\n */\nconst r = /[//]/;\nconst s = \"/* not */\";\nconst t = `// not ${{'/* no */'}}`;\nexport const z = 1;\n",
     );
     tree.accepted("typescript directives and literals");
 
@@ -177,9 +177,11 @@ fn a_new_web_comment_is_refused_through_typescript_and_svelte_tokenizers() {
             "// @recovery Nothing is kept.",
             "// @recovery Nothing is kept.",
         ),
-        ("// @ts-ignoreWhy", "// @ts-ignoreWhy"),
-        ("/* @ts-ignore\n and why */", "and why */"),
+        ("/* @ts-ignore\n and why */", "/* @ts-ignore"),
+        ("/* @ts-ignore\n */", "/* @ts-ignore"),
         ("// @vite-ignore", "// @vite-ignore"),
+        ("// @ts-check: reason", "// @ts-check: reason"),
+        ("// @ts-nocheck: reason", "// @ts-nocheck: reason"),
         ("// oxlint-enable-line why", "// oxlint-enable-line why"),
         (
             "// oxlint-enable-next-line why",
@@ -218,7 +220,7 @@ fn a_new_web_comment_is_refused_through_typescript_and_svelte_tokenizers() {
 
     tree.write(
         "web/src/P.svelte",
-        &format!("{PAGE}<!-- svelte-ignore a11y_autofocus a11y_no_static_element_interactions -->\n<!-- svelte-ignore a11y_autofocus, a11y_no_static_element_interactions -->\n<a href=\"https://x\">x</a>\n"),
+        &format!("{PAGE}<!-- svelte-ignore a11y_autofocus a11y_no_static_element_interactions -->\n<!-- svelte-ignore a11y_autofocus\n-->\n<!--\n  svelte-ignore a11y_autofocus\n-->\n<!-- svelte-ignore a11y_autofocus, -->\n<a href=\"https://x\">x</a>\n"),
     );
     tree.accepted("a svelte directive and a link");
     for text in [
@@ -236,6 +238,12 @@ fn a_new_web_comment_is_refused_through_typescript_and_svelte_tokenizers() {
         "<script lang=\"ts\">\n  // @ts-expect-error\n  // @ts-check\n  /// <reference path=\"x\" />\n  let y = 1;\n</script>\n<p>{y}</p>\n",
     );
     tree.accepted("script directives");
+    tree.write(
+        "web/src/A.svelte",
+        "<script lang=\"ts\">\n  let x = 1;\n  /// <reference path=\"x\" />\n</script>\n<p>{x}</p>\n",
+    );
+    tree.refused("web/src/A.svelte [comment.new] 1 web comment lines");
+    fs::remove_file(dir.path().join("web/src/A.svelte")).unwrap();
     tree.write("web/src/P.svelte", PAGE);
     tree.write("web/src/new.cjs", "// why\n");
     tree.write("web/src/new.mts", "// why\n");

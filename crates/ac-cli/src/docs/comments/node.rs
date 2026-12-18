@@ -64,10 +64,14 @@ function svelteComments(text) {
     const key = start + ':' + end;
     if (!seen.has(key)) seen.set(key, { pos: start, end, code, text: text.slice(start, end) });
   };
+  const scripts = [];
   const visited = new Set();
   function walk(node) {
     if (!node || typeof node !== 'object' || visited.has(node)) return;
     visited.add(node);
+    if (node.type === 'Script' && node.content && typeof node.content.start === 'number' && typeof node.content.end === 'number') {
+      scripts.push({ start: node.content.start, end: node.content.end });
+    }
     if (node.type === 'Comment') add(node.start, node.end, false);
     if (Array.isArray(node.comments)) {
       for (const comment of node.comments) {
@@ -87,8 +91,21 @@ function svelteComments(text) {
     }
   }
   walk(ast);
-  return [...seen.values()].sort((a, b) => a.pos - b.pos)
-    .map((comment) => ({ text: comment.text, code: comment.code, leading: true }));
+  const all = [...seen.values()].sort((a, b) => a.pos - b.pos);
+  const leading = (comment) => {
+    const script = scripts.find((range) => comment.pos >= range.start && comment.pos <= range.end);
+    if (!script) return false;
+    let at = script.start;
+    for (const other of all) {
+      if (other === comment) break;
+      if (other.pos >= script.start && other.pos < comment.pos && other.end <= script.end) {
+        if (text.slice(at, other.pos).trim() !== '') return false;
+        at = other.end;
+      }
+    }
+    return text.slice(at, comment.pos).trim() === '';
+  };
+  return all.map((comment) => ({ text: comment.text, code: comment.code, leading: comment.code && leading(comment) }));
 }
 const output = input.map((file) => ({
   path: file.path,
@@ -184,6 +201,34 @@ pub(super) fn web_results(
         .collect())
 }
 
+fn delimiter_only(line: &str) -> bool {
+    let line = line.trim();
+    !line.is_empty()
+        && line
+            .bytes()
+            .all(|byte| matches!(byte, b'/' | b'*' | b'<' | b'!' | b'-' | b'>'))
+}
+
+fn ts_suppress_directive(raw: &str, opener: &str, word: &str) -> bool {
+    let rest = if matches!(opener, "//" | "///") {
+        raw.strip_prefix(opener).unwrap_or(raw).trim_start()
+    } else if matches!(opener, "/*" | "/**") {
+        let last = raw.split('\n').last().unwrap_or("");
+        last.trim_start()
+            .trim_start_matches(['/', '*'])
+            .trim_start()
+    } else {
+        return false;
+    };
+    rest.starts_with(word)
+}
+
+fn vite_ignore(raw: &str) -> bool {
+    raw.strip_prefix("/*")
+        .and_then(|rest| rest.strip_suffix("*/"))
+        .is_some_and(|inner| inner.trim() == "@vite-ignore")
+}
+
 pub(super) fn web_lines(kind: Kind, comments: Vec<WebComment>, directives: &[String]) -> Lines {
     let mut lines = Lines::default();
     for comment in comments {
@@ -201,17 +246,14 @@ pub(super) fn web_lines(kind: Kind, comments: Vec<WebComment>, directives: &[Str
         } else {
             ""
         };
+        let raw_lines: Vec<&str> = raw.split('\n').collect();
         let first = raw
             .strip_prefix(opener)
             .unwrap_or(raw)
             .lines()
             .next()
             .unwrap_or("");
-        let mut words = first
-            .split_whitespace()
-            .map(|word| word.trim_end_matches("*/").trim_end_matches("-->"))
-            .filter(|word| !word.is_empty() && *word != "/>");
-        let first_word = words.next().unwrap_or("");
+        let first_word = first.split_whitespace().next().unwrap_or("");
         let named = if first_word.starts_with("@ts-") {
             first_word
                 .split_once(':')
@@ -219,23 +261,22 @@ pub(super) fn web_lines(kind: Kind, comments: Vec<WebComment>, directives: &[Str
         } else {
             first_word
         };
-        let arguments: Vec<&str> = words.collect();
         let name_ok = |name: &str| {
             !name.is_empty()
                 && name
                     .bytes()
                     .all(|byte| byte.is_ascii_alphanumeric() || b"_-/@".contains(&byte))
         };
-        let svelte_rules = || {
-            arguments.iter().all(|rule| name_ok(rule))
-                || arguments
-                    .join(" ")
-                    .split(',')
-                    .all(|rule| name_ok(rule.trim()))
+        let svelte_rules = |arguments: &[&str]| {
+            arguments.is_empty() || arguments.iter().all(|rule| name_ok(rule)) || {
+                let joined = arguments.join(" ");
+                let trimmed = joined.trim_end_matches(',');
+                !trimmed.is_empty() && trimmed.split(',').all(|rule| name_ok(rule.trim()))
+            }
         };
-        let linter_rules = || {
+        let linter_rules = |arguments: &[&str]| {
             let mut rules = Vec::new();
-            for argument in &arguments {
+            for argument in arguments {
                 if argument.len() >= 2 && argument.bytes().all(|byte| byte == b'-') {
                     break;
                 }
@@ -244,49 +285,93 @@ pub(super) fn web_lines(kind: Kind, comments: Vec<WebComment>, directives: &[Str
             let joined = rules.join(" ");
             rules.is_empty() || joined.split(',').all(|rule| name_ok(rule.trim()))
         };
-        let allowed = match (opener, comment.code) {
-            ("///", true) => {
-                named == "<reference"
-                    || matches!(
-                        named,
-                        "@ts-expect-error" | "@ts-ignore" | "@ts-nocheck" | "@ts-check"
-                    )
-            }
-            ("<!--", false) => kind == Kind::Svelte && named == "svelte-ignore",
-            ("//" | "/*" | "/**", true) => named != "<reference" && named != "svelte-ignore",
-            _ => false,
+        let linter_text = if opener == "//" {
+            Some(first.trim())
+        } else if opener == "/*" {
+            raw.strip_prefix("/*")
+                .and_then(|rest| rest.strip_suffix("*/"))
+                .map(str::trim)
+        } else {
+            None
         };
-        let directive = allowed
-            && directives.iter().any(|word| match word.as_str() {
-                "<reference" => named == word && comment.leading && reference_directive(first),
-                "svelte-ignore" => named == word && svelte_rules(),
-                "@ts-expect-error" | "@ts-ignore" => {
-                    named == word && matches!(opener, "//" | "///" | "/*" | "/**")
+        let svelte_text = if opener == "<!--" {
+            raw.strip_prefix("<!--")
+                .and_then(|rest| rest.strip_suffix("-->"))
+                .map(str::trim)
+                .unwrap_or("")
+        } else {
+            ""
+        };
+        let mut svelte_words = svelte_text.split_whitespace();
+        let svelte_named = svelte_words.next().unwrap_or("");
+        let svelte_arguments: Vec<&str> = svelte_words.collect();
+        let allowed = (comment.code && matches!(opener, "//" | "///" | "/*" | "/**"))
+            || (!comment.code && opener == "<!--" && kind == Kind::Svelte);
+        let mut directive_word = None;
+        if allowed {
+            for word in directives {
+                let matched = match word.as_str() {
+                    "<reference" => {
+                        opener == "///"
+                            && named == word
+                            && comment.leading
+                            && reference_directive(first)
+                    }
+                    "svelte-ignore" => {
+                        opener == "<!--" && svelte_named == word && svelte_rules(&svelte_arguments)
+                    }
+                    "@ts-expect-error" | "@ts-ignore" => ts_suppress_directive(raw, opener, word),
+                    "@ts-check" | "@ts-nocheck" => {
+                        named == word && comment.leading && matches!(opener, "//" | "///")
+                    }
+                    "@vite-ignore" => vite_ignore(raw),
+                    word if word.starts_with("oxlint-") || word.starts_with("eslint-") => {
+                        let Some(text) = linter_text else {
+                            continue;
+                        };
+                        let mut words = text.split_whitespace();
+                        let linter_named = words.next().unwrap_or("");
+                        let arguments: Vec<&str> = words.collect();
+                        let named_ok = if word.ends_with("-enable") {
+                            linter_named == word
+                        } else {
+                            ["", "-line", "-next-line"]
+                                .iter()
+                                .any(|suffix| linter_named.strip_suffix(suffix) == Some(word))
+                        };
+                        named_ok && linter_rules(&arguments)
+                    }
+                    _ => false,
+                };
+                if matched {
+                    directive_word = Some(word.as_str());
+                    break;
                 }
-                "@ts-check" | "@ts-nocheck" => named == word && matches!(opener, "//" | "///"),
-                "@vite-ignore" => {
-                    named == word
-                        && opener == "/*"
-                        && raw
-                            .strip_prefix("/*")
-                            .and_then(|rest| rest.strip_suffix("*/"))
-                            .is_some_and(|inner| inner.trim() == "@vite-ignore")
-                }
-                word if word.starts_with("oxlint-") || word.starts_with("eslint-") => {
-                    let named_ok = if word.ends_with("-enable") {
-                        named == word
-                    } else {
-                        ["", "-line", "-next-line"]
-                            .iter()
-                            .any(|suffix| named.strip_suffix(suffix) == Some(word))
+            }
+        }
+        for (index, line) in raw_lines.iter().enumerate() {
+            if let Some(word) = directive_word {
+                let skip = delimiter_only(line)
+                    || match word {
+                        "<reference" | "@ts-check" | "@ts-nocheck" => true,
+                        "@ts-expect-error" | "@ts-ignore" => {
+                            matches!(opener, "//" | "///") || index + 1 == raw_lines.len()
+                        }
+                        "@vite-ignore" | "svelte-ignore" => line.contains(word),
+                        word if word.starts_with("oxlint-") || word.starts_with("eslint-") => {
+                            opener == "//"
+                                || line.split_whitespace().any(|token| {
+                                    token
+                                        .trim_start_matches(['/', '*'])
+                                        .trim_end_matches("*/")
+                                        .starts_with(word)
+                                })
+                        }
+                        _ => true,
                     };
-                    named_ok && linter_rules()
+                if skip {
+                    continue;
                 }
-                word => named == word && arguments.is_empty(),
-            });
-        for (index, line) in raw.split('\n').enumerate() {
-            if index == 0 && directive {
-                continue;
             }
             lines[2].push(line.trim().to_owned());
         }
