@@ -311,6 +311,40 @@ pub(super) fn capture(
     Ok(())
 }
 
+pub(super) fn prepare(db: &Connection) -> Result<()> {
+    db.execute_batch(
+        "CREATE TABLE IF NOT EXISTS activity_event (
+           id INTEGER PRIMARY KEY,
+           session TEXT NOT NULL,
+           provider TEXT NOT NULL,
+           checkout TEXT NOT NULL,
+           at INTEGER NOT NULL,
+           tool TEXT NOT NULL,
+           kind TEXT NOT NULL,
+           executable TEXT,
+           language TEXT,
+           subject TEXT,
+           inside INTEGER,
+           fingerprint TEXT NOT NULL,
+           event_hash TEXT NOT NULL,
+           UNIQUE(session, event_hash)
+         );
+         CREATE INDEX IF NOT EXISTS activity_event_at ON activity_event(id);
+         CREATE INDEX IF NOT EXISTS activity_event_checkout ON activity_event(checkout, id);",
+    )?;
+    Ok(())
+}
+
+pub(super) fn ask(name: &str, env: &Env, hook: &Hook, event: &Value) -> Result<String> {
+    if hook.moment == super::Moment::PreTool
+        && let Err(error) =
+            super::open_store(env.state).and_then(|db| capture(&db, env, name, hook, event))
+    {
+        eprintln!("ac activity capture: {error}");
+    }
+    Ok(crate::workspace::ask_hook(super::agent(name)?, hook, event))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -344,7 +378,7 @@ mod tests {
     }
 
     #[test]
-    fn claude_style_file_and_shell_inputs_are_normalized_without_commands() {
+    fn alternate_provider_file_and_shell_inputs_are_normalized_without_commands() {
         let checkout = Path::new("/repo");
         let event = json!({"tool_name":"Bash","tool_input":{"command":"python3 /state/tool.py --password hidden"}});
         let found = actions(&event, checkout);
