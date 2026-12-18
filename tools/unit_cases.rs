@@ -85,7 +85,16 @@ pub fn retire(dir: &Path, args: &[&str]) {
             print!("{}", Value::from(rows));
         }
         [_, _, _, _, "GET", path] => {
-            let found = open().into_iter().find(|pr| pr["number"] == number(path));
+            let moved = dir.join("retarget").exists();
+            let found = open()
+                .into_iter()
+                .find(|pr| pr["number"] == number(path))
+                .map(|mut pr| {
+                    if moved {
+                        pr["base"]["ref"] = serde_json::json!("other");
+                    }
+                    pr
+                });
             print!("{}", found.unwrap_or(serde_json::json!({"state":"closed"})));
         }
         [_, _, _, _, "PATCH", path, "--input", "-"] => {

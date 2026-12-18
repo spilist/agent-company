@@ -259,8 +259,14 @@ fn survey(at: &Checkout, gh: &GitHub) -> Result<(Vec<(Retirement, Value)>, bool)
 
 fn close(gh: &GitHub, row: &Value, main: &str) -> Result<()> {
     let number = row["pr"].as_u64().ok_or("Pull request number missing")?;
+    let branch = row["branch"]
+        .as_str()
+        .ok_or("Pull request branch missing")?;
     let pr = gh.pull(number)?;
-    if pr["state"] != "open" || pr["head"]["sha"] != row["head"] {
+    if pr["state"] != "open"
+        || pr["head"]["sha"] != row["head"]
+        || !github_publish::pull_target(&pr, gh.repository, branch)
+    {
         return Err("It changed after it was listed".into());
     }
     let body = format!(

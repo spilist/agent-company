@@ -265,6 +265,28 @@ fn the_condition_line_names_only_what_main_has_to_close_or_identify() {
 }
 
 #[test]
+fn changed_target_after_listing_is_not_closed() {
+    let (mut w, db) = world();
+    let source = w.source("retargeted", true);
+    w.task(&db, "retargeted", "accepted", &source);
+    let head = w.integration(&source);
+    w.publish(1, "retargeted", &head);
+    fs::write(
+        w.repo().join("open"),
+        Value::from(w.open.clone()).to_string(),
+    )
+    .unwrap();
+    fs::write(w.repo().join("retarget"), "").unwrap();
+    let lines = w.run("first", 100);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(
+        lines[0].starts_with("Integration PR #1 not closed. It changed after it was listed"),
+        "{lines:?}"
+    );
+    assert_eq!((w.count("listed"), w.count("closed")), (1, 0));
+}
+
+#[test]
 fn failed_first_closure_does_not_starve_later_integrations() {
     let (mut w, db) = world();
     for (number, name) in [(1, "first"), (2, "second")] {

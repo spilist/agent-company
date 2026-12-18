@@ -255,7 +255,7 @@ It closes a PR only when all of these hold:
 - The report's commit is an ancestor of the fetched main.
 - The queue is done with that report: it is installed, or it is no longer the latest report of an unfinished task, and no fence or merge hold names it.
 
-The queue reads the PR once more, then one request closes it and appends the reason to its description. The branch and the review trail stay.
+The queue reads the PR once more, then one request closes it and appends the reason to its description. The second read requires the PR to still be open with the same head and to still pass `pull_target` for this repository's main, so a PR retargeted to another branch is not closed. That narrows the stale read window; it is not an atomic conditional closure, and an outside edit between the read and the request can still be overwritten. The branch and the review trail stay.
 A PR whose commit is not on main is never closed: it may still wait for a decision or a repair.
 Nothing is read beside a merge hold, an installation or a red main.
 A sweep reads at most 500 open PRs and closes at most ten, and the next pass continues. A failed read or closure is tried again after ten minutes.

@@ -32,6 +32,7 @@ Verify receipt on the board and recovery on the next complete reading.
 If work is multiplying, pause publication before waiting for a queue repair.
 Preserve any merge or installation hold. Match the report, repository, exact head and both parents before retiring an obsolete PR.
 Keep the review trail and source branch. Never infer approval from an earlier head.
+The queue re-reads the PR before closing to check its state, exact head and main base target; that narrows the stale read window but does not make the closure an atomic conditional request.
 After resuming, compare distinct reports integrated and installed with PRs and CI runs per report, and check the oldest waiting report.
 A quiet queue that installs nothing still needs attention.
 
