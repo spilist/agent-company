@@ -113,6 +113,7 @@ pub(super) fn wait_receiver(w: &Workspace, word: &str, detail: Option<&str>) -> 
 
 fn counter(w: &Workspace) -> impl Fn() -> i64 {
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.busy_timeout(Duration::from_secs(5)).unwrap();
     move || {
         db.query_row("PRAGMA data_version", [], |r| r.get(0))
             .unwrap()
