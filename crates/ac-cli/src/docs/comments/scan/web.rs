@@ -435,6 +435,18 @@ impl Scan<'_> {
                     label_candidate = false;
                     self.at += 1;
                 }
+                b'#' if self.bytes.get(self.at + 1).is_some_and(|byte| {
+                    byte.is_ascii_alphabetic() || matches!(byte, b'_' | b'$') || *byte >= 0x80
+                }) =>
+                {
+                    pending_control = false;
+                    regex_allowed = false;
+                    expression_start = false;
+                    statement_start = false;
+                    label_candidate = false;
+                    member_access = true;
+                    self.at += 1;
+                }
                 b',' | b'?' | b'=' | b'+' | b'-' | b'*' | b'%' | b'<' | b'>' | b'&' | b'|'
                 | b'^' | b'~' => {
                     pending_control = false;

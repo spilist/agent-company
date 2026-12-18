@@ -1,6 +1,31 @@
 use super::{Scan, Stop};
 
 impl Scan<'_> {
+    fn attribute_name(&self) -> Vec<u8> {
+        let mut end = self.at;
+        while end > 0 && self.bytes[end - 1].is_ascii_whitespace() {
+            end -= 1;
+        }
+        if end == 0 || self.bytes[end - 1] != b'=' {
+            return Vec::new();
+        }
+        end -= 1;
+        while end > 0 && self.bytes[end - 1].is_ascii_whitespace() {
+            end -= 1;
+        }
+        let mut start = end;
+        while start > 0
+            && (self.bytes[start - 1].is_ascii_alphanumeric()
+                || matches!(self.bytes[start - 1], b'-' | b'_' | b':'))
+        {
+            start -= 1;
+        }
+        self.bytes[start..end]
+            .iter()
+            .map(u8::to_ascii_lowercase)
+            .collect()
+    }
+
     fn markup_tag(&mut self, expressions: bool) {
         let mut quote = 0u8;
         while self.at < self.bytes.len() {
@@ -18,8 +43,50 @@ impl Scan<'_> {
                     quote = 0;
                 }
             } else if byte == b'"' || byte == b'\'' {
-                quote = byte;
-                self.at += 1;
+                let attribute = self.attribute_name();
+                let kind = if attribute == b"style" {
+                    1
+                } else if attribute.starts_with(b"on") {
+                    2
+                } else {
+                    0
+                };
+                let close = self.bytes[self.at + 1..]
+                    .iter()
+                    .position(|current| *current == byte)
+                    .map(|offset| self.at + 1 + offset);
+                if kind != 0 && close.is_some() {
+                    let close = close.unwrap_or(self.at);
+                    let value_start = self.at + 1;
+                    let literal = &self.text[value_start..close];
+                    if expressions && literal.contains('{') {
+                        quote = byte;
+                        self.at += 1;
+                    } else {
+                        let found = {
+                            let mut inner = Scan {
+                                text: literal,
+                                bytes: literal.as_bytes(),
+                                at: 0,
+                                found: Vec::new(),
+                            };
+                            if kind == 1 {
+                                inner.style(literal.len());
+                            } else {
+                                inner.script(Stop::End);
+                            }
+                            inner.found
+                        };
+                        for (from, to, doc, code) in found {
+                            self.found
+                                .push((value_start + from, value_start + to, doc, code));
+                        }
+                        self.at = close + 1;
+                    }
+                } else {
+                    quote = byte;
+                    self.at += 1;
+                }
             } else if byte == b'>' {
                 self.at += 1;
                 return;

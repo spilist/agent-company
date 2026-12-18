@@ -221,6 +221,14 @@ fn a_new_web_or_specification_comment_is_refused_and_a_tool_directive_is_not() {
         ),
         ("const a = 1;\n<!-- two", "<!-- two"),
         ("const a = 1;\n--> two", "--> two"),
+        (
+            "class C { #return = 1; m() { return this.#return / 2; } } // two",
+            "// two",
+        ),
+        (
+            "class C { #async = 1; m() { return this.#async / 2; } } // two",
+            "// two",
+        ),
     ] {
         tree.write("web/src/x.ts", &format!("{SCRIPT}{added}\n"));
         tree.refused(&format!("the first being `{first}`"));
@@ -266,6 +274,8 @@ fn a_new_web_or_specification_comment_is_refused_and_a_tool_directive_is_not() {
         "<SCRIPT>\n// why\n</SCRIPT>\n",
         "<STYLE>\n/* why */\n</STYLE>\n",
         "<script>\n  // svelte-ignore a11y_autofocus\n</script>\n",
+        "<div style=\"/* why */ color: red\">x</div>\n",
+        "<button onclick=\"go(); // why\">x</button>\n",
         "<!-- @ts-ignore -->\n",
     ] {
         tree.write("web/src/P.svelte", &format!("{PAGE}{added}"));
@@ -305,6 +315,16 @@ fn a_new_web_or_specification_comment_is_refused_and_a_tool_directive_is_not() {
         ("S.tla", "\\* violates Safe\n", "tla"),
         ("S.cfg", "\\* violates Safe\n\\* why\nINIT Init\n", "tla"),
         ("web/src/app.html", "<!-- why -->\n<p>x</p>\n", "web"),
+        (
+            "web/src/app.html",
+            "<div style=\"/* why */ color: red\">x</div>\n",
+            "web",
+        ),
+        (
+            "web/src/app.html",
+            "<button onclick=\"go(); // why\">x</button>\n",
+            "web",
+        ),
     ] {
         tree.write(name, text);
         tree.refused(&format!("{name} [comment.new] 1 {kind} comment lines"));
