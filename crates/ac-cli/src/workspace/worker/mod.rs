@@ -67,7 +67,7 @@ mod launch;
 mod lost_restart;
 mod lost_seat;
 pub(crate) mod machines;
-mod outcome;
+pub(super) mod outcome;
 mod reclaim;
 mod shortcut;
 mod sweep;

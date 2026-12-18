@@ -5,7 +5,7 @@ use super::{Result, network, overlord, retire, rotation, rules, seat, survey};
 use crate::{
     slots,
     workspace::{
-        client, credentials, repositories,
+        credentials, repositories,
         server::{Actor, ApiResult, App, blocking},
         worker::{StartFailure, base, generated, held, outcome, reclaim, resume, window},
     },
@@ -103,7 +103,7 @@ fn finish(store: &Path, command: &[&str], name: &str, token: &str) -> Result<()>
 
 /// What `follow` reads about its own worker, served as `/worker-facts?task=TASK` for the session
 /// of the presented key only. The same rows `/state` shows, without the rest of the workspace, so
-/// the answer stays about a hundred bytes however many tasks and comments the workspace holds.
+/// the answer includes only the current take and bounded observation evidence.
 /// A revoked grant still counts, and an absent task gives false facts, as in `/state`.
 fn own_facts(root: &Path, session: &str, task: &str) -> Result<Value> {
     let mut db = crate::storage::read_database(&root.join("journal.sqlite3"))?;
@@ -120,10 +120,13 @@ fn own_facts(root: &Path, session: &str, task: &str) -> Result<Value> {
             .flatten())
     };
     let target = format!("task:{task}");
-    let revoked = retire::revoked(&tx, session, task)? == Some(true);
+    let authority = retire::revoked(&tx, session, task)?;
     let cancelled = retire::cancelled(&tx, root, session, task)?;
+    let route = text(
+        "SELECT id FROM workspace_threads WHERE session=?1 AND target_key=?2 ORDER BY id=?3 DESC LIMIT 1",
+        &[session, &target, task],
+    )?;
     let task = retire::task_document(&tx, task)?;
-    let assigned = "SELECT id FROM workspace_threads WHERE session = ?1 AND target_key = ?2";
     let registered = text(
         "SELECT document FROM workspace_sessions WHERE id = ?1",
         &[session],
@@ -134,17 +137,26 @@ fn own_facts(root: &Path, session: &str, task: &str) -> Result<Value> {
         "grant": text("SELECT id FROM workspace_grants WHERE id = ?1", &[&format!("{session}-grant")])?.is_some(),
         "taken": task.as_ref().is_some_and(|t| t.sorties.iter().any(|s| s.owner == session)),
         "reported": retire::reported(task.as_ref(), session),
-        "assigned": text(assigned, &[session, &target])?.is_some(),
+        "assigned": route.is_some(),
         "provider_session": registered.as_ref().map(|s| &s.provider_session),
     });
-    if rules::peer_silent(cancelled, revoked)
+    if rules::peer_silent(cancelled, authority == Some(true))
         || (facts["reported"] == true && retire::active(&tx, session)?)
     {
         facts["retiring"] = json!(true);
     }
-    if registered.is_some_and(|s| s.engine == "opencode") {
-        facts["sortie"] = json!(outcome::active(&serde_json::to_value(&task)?, session));
-        if let Some(task) = task {
+    if let (Some(reg), Some(task)) = (registered, task)
+        && let Some(take) = task.sorties.iter().find(|s| {
+            Some(&s.id) == task.current_sortie.as_ref()
+                && s.owner == session
+                && task.state.phase == crate::journal::generated::Phase::Running
+        })
+    {
+        facts["sortie"] = json!(take);
+        facts["engine"] = json!(reg.engine);
+        facts["routed"] = json!(authority == Some(false) && route.as_ref() == Some(&task.id));
+        facts["idle"] = json!(outcome::Episode::last(&tx, &task.id, &take.id)?);
+        if reg.engine == "opencode" {
             let mut notices = tx.prepare("SELECT id FROM workspace_comments WHERE thread=?1 AND actor=?2 AND id LIKE 'worker-limit-%' ORDER BY sequence DESC LIMIT 2")?;
             facts["comments"] = json!(
                 notices
@@ -194,21 +206,18 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
     };
     let here = |p: &&overlord::Pane| ours(p) && json!(p.cwd) == record["cwd"];
     let panes = overlord::sessions(base)?;
+    let key = key_path(store, name)?;
+    let read = || transport::facts(endpoint, &key, &record["task"]);
+    let seen = read()?;
+    let recheck = || -> Result<()> {
+        if read()? != seen {
+            return Err("The worker task changed before cleanup. Keeping the slot.".into());
+        }
+        Ok(())
+    };
     let pane = panes.iter().find(ours);
     let agent = pane.filter(|p| p.agent != "shell" && !p.state_approx);
     let certain = agent.and_then(|p| p.session_id.as_deref());
-    let asked = |p: &overlord::Pane| p.pending_questions > 0 || !p.task["finished_at"].is_u64();
-    // Without its key the worker can have taken nothing, so the journal facts are all false.
-    let key = key_path(store, name)?;
-    let seen = match key.exists() {
-        true => {
-            let task = record["task"].as_str().unwrap_or_default();
-            crate::journal::store::validate_key(task)?;
-            let route = format!("worker-facts?task={task}&retirement=true");
-            client::json_call(endpoint, &key, &route, None)?
-        }
-        false => Value::Null,
-    };
     let dirty = !slots::uncommitted(&tree)?.is_empty();
     let facts = generated::Facts {
         gone: pane.is_none(),
@@ -219,21 +228,26 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
         exited: status.is_some(),
         taken: seen["taken"] == true,
         reported: seen["reported"] == true,
-        rested: agent.is_some_and(|p| p.state == "idle" && !asked(p)),
+        rested: agent.is_some_and(outcome::rested),
         dirty,
         assigned: seen["assigned"] == true,
         alive: agent.is_some(),
     };
     let standing = generated::peer_stand(&facts, seen["retiring"] == true);
+    // A historical cancellation can keep cleanup in retiring during a new take.
     outcome::Check {
         record: &record,
         agent,
         facts: &facts,
-        registered: seen["provider_session"].as_str(),
+        assigned: seen["routed"].as_bool().unwrap_or(facts.assigned),
+        registered: seen["provider_session"]
+            .as_str()
+            .filter(|_| seen["engine"] == record["agent"] || seen["engine"].is_null()),
+        last: serde_json::from_value(seen["idle"].clone())?,
         sortie: &seen["sortie"],
         comments: &seen["comments"],
     }
-    .sync(endpoint, &key)?;
+    .sync(base, endpoint, &key)?;
     let mut act = generated::standing_act(standing);
     let mut says = generated::standing_says(standing);
     let agent_name = record["agent"].as_str().unwrap_or_default();
@@ -287,6 +301,7 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
             }
         }
         (generated::Act::Exit, Some(pane_id), _) => {
+            recheck()?;
             let worker =
                 ac_agents::worker::worker(agent_name).ok_or("AGENT is not a known agent")?;
             let session = seen["provider_session"].as_str();
@@ -316,6 +331,7 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
             if !overlord::sessions(base)?.iter().any(|p| here(&p)) {
                 return Err("The pane changed; nothing was closed".into());
             }
+            recheck()?;
             overlord::close(base, pane_id)?;
         }
         (generated::Act::Release, ..) => {
@@ -324,6 +340,7 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
                 act = generated::Act::Look;
                 says = format!("Look: pane {live} still runs {program} in the slot of {name}");
             } else {
+                recheck()?;
                 finish(store, command, name, &token)?;
             }
         }

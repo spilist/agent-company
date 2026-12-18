@@ -77,6 +77,14 @@ pub(super) fn machine(w: &Workspace, agent: &str) -> Value {
 }
 
 pub(super) fn check_delivery(w: &Workspace, task: &str) {
+    // A count of one could still be the idle alert. Only a receipt for this
+    // exact report should clear main's last pending notice before release.
+    let view = w.show_as(MAIN);
+    let report = view["comments"].as_array().unwrap().iter().find(|c| c["id"] == "peer-report").unwrap();
+    assert!(report["body"].as_str().unwrap().contains("report:ws-peer-report"));
+    w.apply("read-report", MAIN, json!({"operation":"acknowledge","thread":task,"comment":report["id"],"digest":report["source"]["snapshot"]}));
+    assert_eq!(crate::delivery::worker_helpers::main_pending(w, task), 0);
+
     let path = w.store.join("worker-peers.json");
     let mut survey = discover("fixture")["survey"].clone();
     // Changing readiness neither erases a delivery nor proves the timer still runs.
@@ -104,7 +112,7 @@ pub(super) fn get(w: &Workspace, key: &str, route: &str, encoding: &str) -> (u16
     (status, response.body_mut().with_config().limit(64 << 20).read_to_vec().unwrap())
 }
 
-/// What `follow` reads now for NAME's key, checked against what it derived from `/state` before.
+/// Check the compact reply against `/state` for this fixture's own session and take.
 pub(super) fn observed(w: &Workspace, name: &str, task: &str) -> Value {
     let key = fs::read_to_string(w.credential(name)).unwrap();
     let (status, small) = get(w, &key, &format!("worker-facts?task={task}"), "");
@@ -115,13 +123,27 @@ pub(super) fn observed(w: &Workspace, name: &str, task: &str) -> Value {
     let me = json!(name);
     let entry = find(&view["journal"]["tasks"], "id", &json!(task));
     let did = |list: &str, field: &str| entry.as_ref().is_some_and(|t| find(&t[list], field, &me).is_some());
-    let before = json!({
-        "grant": find(&view["grants"], "id", &json!(format!("{name}-grant"))).is_some(),
+    let grant = find(&view["grants"], "id", &json!(format!("{name}-grant")));
+    let session = find(&view["sessions"], "id", &me).unwrap();
+    let mut expected = json!({
+        "grant": grant.is_some(),
         "taken": did("sorties", "owner"),
         "reported": did("reports", "actor"),
         "assigned": view["threads"].as_array().unwrap().iter().any(|t| t["session"] == me && t["target"] == json!({"kind":"task","id":task})),
-        "provider_session": find(&view["sessions"], "id", &me).map_or(Value::Null, |s| s["provider_session"].clone()),
+        "provider_session": session["provider_session"],
     });
-    assert_eq!(facts, before, "the small answer means what /state meant");
+    if let Some(t) = entry.filter(|t| t["state"]["phase"] == "running")
+        && let Some(take) = find(&t["sorties"], "id", &t["current_sortie"])
+        && take["owner"] == me
+    {
+        let original = find(&view["threads"], "id", &json!(task));
+        let live = grant.is_some_and(|g| g["issuer"] == "administration" && g["revoked_at"].is_null());
+        expected["routed"] = json!(live && original.is_some_and(|t| t["session"] == me));
+        expected["engine"] = session["engine"].clone();
+        expected["sortie"] = take;
+        // These Codex takes have had no native observation yet.
+        expected["idle"] = json!({"finished":0,"stage":null});
+    }
+    assert_eq!(facts, expected, "the compact reply must describe only this worker");
     facts
 }
