@@ -100,7 +100,7 @@ pub(crate) fn check_limits(
         wrong["task"]["terminal"] = terminal;
         step(w, wrong);
     }
-    // The server repeats the rule: a worker's own wait whose failure follows its finish is refused.
+    // The server repeats the rule: a worker's own wait failing before its start or after its finish is refused.
     let view = w.show();
     let ours = |s: &Value| {
         view["sessions"]
@@ -125,8 +125,10 @@ pub(crate) fn check_limits(
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect();
-    let limit = json!({"kind":"go_limit","after_seq":0,"failed_at":now+1,"finished_at":now,"provider_session":session});
-    w.reject(&format!("worker-limit-{key}"), sortie["owner"].as_str().unwrap(), json!({"operation":"wait","task":task["id"],"expected":sortie["basis"],"sortie":sortie["id"],"uncertain":true,"reason":"","resume_when":"","worker_limit":limit}));
+    for failed_at in [1, now + 1] {
+        let limit = json!({"kind":"go_limit","after_seq":0,"failed_at":failed_at,"finished_at":now,"provider_session":session});
+        w.reject(&format!("worker-limit-{key}"), sortie["owner"].as_str().unwrap(), json!({"operation":"wait","task":task["id"],"expected":sortie["basis"],"sortie":sortie["id"],"uncertain":true,"reason":"","resume_when":"","worker_limit":limit}));
+    }
     assert_eq!(receipts(), 0);
     db.execute_batch("CREATE TRIGGER refuse_limit BEFORE INSERT ON workspace_comments WHEN NEW.id LIKE 'worker-limit-%' BEGIN SELECT RAISE(IGNORE); END;").unwrap();
     stand.set(vec![pane.clone()]);
