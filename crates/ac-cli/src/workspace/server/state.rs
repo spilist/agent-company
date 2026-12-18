@@ -9,6 +9,7 @@ use serde::Deserialize;
 pub(super) struct Selection {
     session: Option<String>,
     seat: Option<bool>,
+    task: Option<String>,
 }
 
 /// How long the stats view keeps one answer: the waits are shown to the minute.
@@ -34,10 +35,15 @@ pub(super) async fn snapshot(
             .map(IntoResponse::into_response);
     }
     // The first read is the board's rows cut down to what a phone draws first.
-    let kind = match headers.get("ac-view").and_then(|v| v.to_str().ok()) {
-        Some("board") => "board",
-        Some("first") => "first",
-        Some("stats") => "stats",
+    let kind = match (
+        selection.task.is_some(),
+        headers.get("ac-view").and_then(|v| v.to_str().ok()),
+    ) {
+        (true, _) => "full",
+        (_, Some("look")) => "look",
+        (_, Some("board")) => "board",
+        (_, Some("first")) => "first",
+        (_, Some("stats")) => "stats",
         _ => "full",
     };
     let board = kind != "full";
@@ -65,18 +71,65 @@ pub(super) async fn snapshot(
         }
         let overlord = app.overlord.as_ref().zip(app.host.get());
         let panes = overlord.map_or_else(Vec::new, |_| app.watch.panes());
-        let session = selection.session.as_deref();
+        let session = if selection.task.is_some() {
+            Some(actor.0.as_str())
+        } else {
+            selection.session.as_deref()
+        };
         let chosen = delivery::chosen(&app.root, &panes)?;
         let view = format!(
-            "{:?}{}{session:?}{overlord:?}{chosen:?}{kind}",
-            app.started, actor.0
+            "{:?}{}{session:?}{overlord:?}{chosen:?}{kind}{:?}",
+            app.started, actor.0, selection.task
         );
         let tag = format!("\"{}\"", store::tag(&app.root, &view, app.revision())?);
         if known.is_some_and(|known| known.to_str().is_ok_and(|known| known.contains(&tag))) {
             return Ok(json!({"tag": tag}));
         }
         let first = kind == "first";
-        let mut shown = store::snapshot(&app.root, session, Some(&actor.0), first, &mut |_| {})?;
+        let mut shown = store::snapshot(
+            &app.root,
+            session,
+            Some(&actor.0),
+            selection.task.as_deref(),
+            first,
+            &mut |_| {},
+        )?;
+        if kind == "look" {
+            let mut view = json!({
+                "schema": shown.schema,
+                "actor": &shown.actor,
+                "questions": &shown.questions,
+                "decisions": &shown.decisions,
+                "waiting": &shown.waiting,
+                "goals": &shown.goals,
+                "threads": &shown.threads,
+                "journal": {"tasks": &shown.journal.tasks},
+                "sessions": &shown.sessions,
+                "conditions": &shown.conditions,
+                "idle_offer": &shown.idle_offer,
+                "seat": &shown.seat,
+                "main_brief": {
+                    "main_session": &shown.main_brief.main_session,
+                    "possible_answers": &shown.main_brief.possible_answers,
+                },
+                "owed_replies": shown.history.as_ref().map_or(&[][..], |history| &history.owed_replies),
+                "push_devices": shown.push_devices,
+                "push_decisions": shown.push_decisions,
+                "push_delivery": &shown.push_delivery,
+                "perf": &shown.perf,
+                "installed": &shown.installed,
+            });
+            if let Some((_, host)) = overlord {
+                view["panes"] = json!({});
+                for thread in &shown.threads {
+                    if let Some(pane) = chosen.get(&thread.thread.id) {
+                        view["panes"][&thread.thread.id] = json!({"host":host,"pane":pane});
+                    }
+                }
+            }
+            view["terminal_openings"] = json!(terminal::all(&app.root, &shown.threads)?);
+            return Ok(json!({"tag": tag, "view": view}));
+        }
         // Select titles and opening messages from the typed rows without allocating
         // JSON for every task report, revision body and comment in the workspace.
         let rows = first.then(|| {
