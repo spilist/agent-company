@@ -1,6 +1,19 @@
 use super::{Overlord, until};
 use serde_json::Value;
 
+/// A v2 database login for a fixture account (the production automatic OpenCode mode).
+pub(crate) fn opencode_login(root: &std::path::Path) {
+    let dir = root.join(".local/share/opencode");
+    std::fs::create_dir_all(&dir).unwrap();
+    let db = rusqlite::Connection::open(dir.join("opencode.db")).unwrap();
+    db.execute_batch(
+        "DROP TABLE IF EXISTS credential;
+         CREATE TABLE credential(integration_id TEXT, active INTEGER, value TEXT);
+         INSERT INTO credential VALUES('opencode-go',1,'{\"type\":\"key\",\"key\":\"account-private\"}');",
+    )
+    .unwrap();
+}
+
 pub(crate) fn worker_record(stand: &Overlord, task: &str) -> (Value, Value) {
     let created = until("worker window", || stand.posts(201).first().cloned());
     let record: Value = serde_json::from_str(created["record"].as_str().unwrap()).unwrap();

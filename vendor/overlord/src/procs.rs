@@ -11,7 +11,7 @@ mod sys;
 use crate::fs_util::lock;
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
-pub use sys::{argv, children, cwd, exe_path, open_files_matching};
+pub use sys::{argv, children, cwd, env_var, exe_path, open_files_matching, tcp_listener};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Agent {

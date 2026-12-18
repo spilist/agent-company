@@ -18,6 +18,11 @@ fn prompt(agent: Agent) -> Option<(char, char)> {
 mod row;
 use row::row_cells;
 
+/// Whether this built-in adapter has a screen-based composer check for guarded typing.
+pub(crate) fn typed_input(agent: Agent) -> bool {
+    prompt(agent).is_some()
+}
+
 /// Whether `agent`'s input is clear on `screen`, an ANSI capture of its pane: the cursor
 /// rests right after the prompt marker that begins its row, with nothing behind it but a
 /// dim placeholder. Anything else is not clear: text typed there joins an unsent draft

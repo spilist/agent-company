@@ -287,9 +287,7 @@ impl Peer {
         fs::write(root.join("repositories.json"), json!({"ac": project}).to_string()).unwrap();
         fs::create_dir_all(root.join("codex-home")).unwrap();
         fs::write(root.join("codex-home/auth.json"), json!({"tokens":{"account_id":"account-private"}}).to_string()).unwrap();
-        let go = root.join("home/.local/share/opencode/auth.json");
-        fs::create_dir_all(go.parent().unwrap()).unwrap();
-        fs::write(go, json!({"opencode-go":{"key":"account-private"}}).to_string()).unwrap();
+        super::super::delivery::worker_helpers::opencode_login(&root.join("home"));
         // The peer's own Overlord; the controller already serves without one.
         let stand = Overlord::start(w, vec![]);
         stand.extensions(vec![

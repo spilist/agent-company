@@ -1,6 +1,6 @@
 //! Optional local supervisor for workers waiting on a newer main or commander message.
-use super::{Result, client, generated, holdings, pass, start, sweep};
-use crate::{slots, storage};
+use super::{Result, client, generated, holdings, pass, resume_unreachable, start, sweep};
+use crate::{slots, storage, workspace::delivery::overlord};
 use rusqlite::{OptionalExtension, params};
 use serde_json::Value;
 use std::{
@@ -54,8 +54,22 @@ pub(crate) fn holder<'a>(
 }
 
 pub(super) fn launch_lock(store: &Path, task: &str, automatic: bool) -> Result<fs::File> {
+    launch_lock_except(store, task, automatic, &[])
+}
+
+pub(super) fn launch_lock_except(
+    store: &Path,
+    task: &str,
+    automatic: bool,
+    ignore: &[String],
+) -> Result<fs::File> {
     let lock = serialize_launches(store)?;
-    if already_held(&held_all(store)?, task, automatic) {
+    let blocked = held_all(store)?.iter().any(|(owner, held_task)| {
+        !ignore.iter().any(|ignored| ignored == owner)
+            && (owner.starts_with(&prefix(task))
+                || (automatic && held_task.as_deref() == Some(task)))
+    });
+    if blocked {
         return Err(format!("A worker already holds a slot for task {task}").into());
     }
     Ok(lock)
@@ -321,15 +335,36 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
         } else {
             None
         };
-        let old_owner = task["sorties"]
-            .as_array()
-            .and_then(|s| s.iter().find(|s| s["id"] == task["current_sortie"]))
-            .and_then(|s| s["owner"].as_str());
-        let any_held = active.iter().any(|(owner, held_task)| {
+        let old_owner = resume_unreachable::old_owner(task);
+        let holder = |owner: &str, held_task: &Option<String>| {
             held_task.as_deref() == Some(id)
                 || owner.starts_with(&prefix(id))
-                || old_owner == Some(owner)
-        });
+                || old_owner.as_deref() == Some(owner)
+        };
+        let mut ignored: Vec<String> = Vec::new();
+        let mut any_held = active
+            .iter()
+            .any(|(owner, held_task)| holder(owner, held_task));
+        if eligible
+            && message.is_some()
+            && any_held
+            && let Some(old) = old_owner.as_deref()
+            && active
+                .iter()
+                .any(|(owner, held_task)| owner == old && holder(owner, held_task))
+        {
+            let base = super::reclaim::base().ok();
+            let caps = base
+                .as_ref()
+                .and_then(|base| overlord::capabilities(base).ok());
+            let panes = base.as_ref().and_then(|base| overlord::sessions(base).ok());
+            if resume_unreachable::undeliverable(&view, old, caps.as_ref(), panes.as_deref()) {
+                ignored.push(old.to_owned());
+                any_held = active
+                    .iter()
+                    .any(|(owner, held_task)| holder(owner, held_task) && owner != old);
+            }
+        }
         if generated::resume(eligible, message.is_some(), any_held, false) {
             let trigger = message.as_deref().ok_or("Missing restart trigger")?;
             if pending_deadline(store, id, report, trigger)?.is_some() {
@@ -354,6 +389,7 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
                 ],
                 true,
                 Some((report, trigger, commit)),
+                &ignored,
             ) {
                 Ok(_) => break,
                 Err(error) => {

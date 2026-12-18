@@ -26,7 +26,8 @@ fn distinct_go_profiles_reach_the_seat_selector() {
         .unwrap();
         let db = rusqlite::Connection::open(dir.join("opencode.db")).unwrap();
         db.execute_batch(
-            r#"CREATE TABLE credential(integration_id TEXT, active INTEGER, value TEXT);
+            r#"DROP TABLE IF EXISTS credential;
+            CREATE TABLE credential(integration_id TEXT, active INTEGER, value TEXT);
             INSERT INTO credential VALUES
                 ('opencode-go',0,'{"type":"key","key":"inactive"}'),
                 ('opencode-go',1,'{"type":"key","key":"account-private"}');"#,
