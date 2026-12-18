@@ -82,6 +82,41 @@ fn a_broken_skip_mirror_blocks_the_start() {
 }
 
 #[test]
+fn a_skip_naming_a_machine_blocks_the_start_while_this_machines_own_name_is_unread() {
+    let mut w = Workspace::empty();
+    let root = w.directory.path().to_path_buf();
+    seat_loop::project(&root);
+    let before = std::fs::read_to_string(root.join("agents.json")).unwrap();
+    let stand = Overlord::start(&w, vec![]);
+    // The roster does not parse, so this machine cannot learn its own name.
+    stand.set_peers(vec![json!("broken")]);
+    w.start();
+    seat_loop::ready_task(&w);
+    w.apply(
+        "seat-on",
+        "commander",
+        json!({"operation":"seat_loop","enabled":true,"skip":["codex@elsewhere"],"reason":"Turn it on","expected":0}),
+    );
+    super::delivery::until("the tick to stop on the unread name", || {
+        let view = w.show();
+        assert!(
+            !stand.requested_window(),
+            "a window was requested without the machine's name"
+        );
+        view["seat"]["reason"]
+            .as_str()?
+            .starts_with("skip_host: ")
+            .then_some(())
+    });
+    // Neither guessed on nor off: the configuration was not rewritten.
+    assert_eq!(
+        std::fs::read_to_string(root.join("agents.json")).unwrap(),
+        before
+    );
+    w.stop();
+}
+
+#[test]
 fn the_loop_follows_a_main_rotation_through_the_store_credential() {
     let mut w = Workspace::empty();
     let root = w.directory.path().to_path_buf();
