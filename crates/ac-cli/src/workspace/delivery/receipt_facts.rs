@@ -2,6 +2,17 @@ use super::receipt_fact_selected_ids;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
+struct Attempt<'a> {
+    id: &'a str,
+    thread: &'a str,
+    comment: &'a str,
+    session: &'a str,
+    generation: i64,
+    seen: bool,
+    hook: bool,
+    identity_wrong: bool,
+}
+
 struct Fixture {
     db: Connection,
     cases: u64,
@@ -87,17 +98,17 @@ impl Fixture {
             .unwrap();
     }
 
-    fn delivery(
-        &self,
-        id: &str,
-        thread: &str,
-        comment: &str,
-        session: &str,
-        generation: i64,
-        seen: bool,
-        hook: bool,
-        identity_wrong: bool,
-    ) {
+    fn delivery(&self, attempt: Attempt<'_>) {
+        let Attempt {
+            id,
+            thread,
+            comment,
+            session,
+            generation,
+            seen,
+            hook,
+            identity_wrong,
+        } = attempt;
         let mut document = json!({
             "id": if identity_wrong { format!("wrong-{id}") } else { id.to_owned() },
             "thread": thread,
@@ -196,43 +207,43 @@ impl Fixture {
                 }
                 "hook" => {
                     self.acknowledge_row("old1", &comment);
-                    self.delivery(
-                        &delivery_id,
-                        &thread,
-                        &comment,
-                        "old1",
+                    self.delivery(Attempt {
+                        id: &delivery_id,
+                        thread: &thread,
+                        comment: &comment,
+                        session: "old1",
                         generation,
-                        false,
-                        true,
-                        false,
-                    );
+                        seen: false,
+                        hook: true,
+                        identity_wrong: false,
+                    });
                 }
                 "seen" => {
                     self.acknowledge_row("old1", &comment);
-                    self.delivery(
-                        &delivery_id,
-                        &thread,
-                        &comment,
-                        "old1",
+                    self.delivery(Attempt {
+                        id: &delivery_id,
+                        thread: &thread,
+                        comment: &comment,
+                        session: "old1",
                         generation,
-                        true,
-                        false,
-                        false,
-                    );
+                        seen: true,
+                        hook: false,
+                        identity_wrong: false,
+                    });
                 }
                 "sent" => {
                     self.acknowledge_row("old2", &comment);
                     let sent_generation = if follows_main { 2 } else { 1 };
-                    self.delivery(
-                        &delivery_id,
-                        &thread,
-                        &comment,
-                        "old2",
-                        sent_generation,
-                        false,
-                        false,
-                        false,
-                    );
+                    self.delivery(Attempt {
+                        id: &delivery_id,
+                        thread: &thread,
+                        comment: &comment,
+                        session: "old2",
+                        generation: sent_generation,
+                        seen: false,
+                        hook: false,
+                        identity_wrong: false,
+                    });
                 }
                 "ignored_digest" => {
                     self.acknowledge_row("old1", &comment);
@@ -246,16 +257,16 @@ impl Fixture {
                 }
                 "ignored_identity" => {
                     self.acknowledge_row("old1", &comment);
-                    self.delivery(
-                        &delivery_id,
-                        &thread,
-                        &comment,
-                        "old1",
+                    self.delivery(Attempt {
+                        id: &delivery_id,
+                        thread: &thread,
+                        comment: &comment,
+                        session: "old1",
                         generation,
-                        true,
-                        false,
-                        true,
-                    );
+                        seen: true,
+                        hook: false,
+                        identity_wrong: true,
+                    });
                 }
                 "ignored_tenure" => {
                     self.acknowledge_row("old1", &comment);
