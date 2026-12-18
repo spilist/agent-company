@@ -128,4 +128,11 @@ fn handoff_counts_an_answer_only_when_main_duty_received_its_current_text() {
     w.apply("commission-a", "commander", json!({"operation":"commission","role":"main","sessions":["worker-a"],"scope":{"kind":"company"},"capabilities":["manage"],"source":source,"reason":"Third main"}));
     w.apply("bind-a", "worker-a", json!({"operation":"bind","commission":"commission-a","generation":0,"session":"worker-a","reason":"Third main active","evidence":[{"reference":"fixture","observation":"Registered"}]}));
     assert_eq!(sent_to("worker-a"), moved);
+    // Returned to main, the unobserved send is still no receipt; seen and hook claims are.
+    let t = w.show()["threads"][0].clone();
+    w.apply("back", "worker-a", json!({"operation":"return_thread","thread":thread,"session":"worker-c","generation":t["generation"]}));
+    let returned = sent_to("worker-a");
+    let has = |row: &str| returned.as_array().unwrap().iter().any(|id| id == row);
+    assert!(has("log-sent") && has("hand-late") && has("none"), "{returned}");
+    assert!(!has("hand-in") && !has("log-bind") && !has("log-hook"), "{returned}");
 }

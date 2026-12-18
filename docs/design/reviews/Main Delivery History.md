@@ -125,7 +125,8 @@ An answer on a conversation assigned to the reading session itself keeps that se
 
 Generation arithmetic was standing in for a fact the store did not record, whether the receiving session held main when it claimed.
 On the copy, 336 of 843 attempts made to a main in tenure sat on conversations that an assignment or return had moved since.
-A claim now records the request log position in its transaction, and a tenure holding that position proves the receipt whatever happens to the conversation later.
+A claim now records the request log position in its transaction, and once the attempt is seen or handed to a hook a tenure holding that position proves the receipt whatever happens to the conversation later.
+An unobserved send keeps only its route proof: review found that otherwise a text typed into a dead pane would count as received once its conversation returned to main, and no main would be sent it.
 Earlier attempts keep the route proofs.
 The fourteen attempts that the unmoved-conversation rule counts on the copy all fall inside a tenure of their session by timestamp as well.
 Timestamps were not used as the proof because a clock step would drop a commander message without a trace.
@@ -139,6 +140,6 @@ On a copy of the store with a simulated relief, the installed build left thirtee
 Those thirteen are the incident's messages off a main route; the fourteenth sat on a main route that was unbroken at the simulated relief and was pending for neither build.
 The successor of the incident had by then received the commander's seven itself, by hook claims on conversations assigned elsewhere and unmoved, so its attempts without a position left no residue there.
 That holds only while those conversations stay unmoved: a receipt made before claims carried a position lapses when its conversation is assigned or returned, and the text is then sent once more at the next relief.
-The copy held eight commander messages the current main had received that way.
+The copy held eight commander messages the current main had received by such attempts, the seven and the one on a main route.
 The process test cancels its task before the relief and the unreceived answer is still typed.
-The fixture gives one answer per fact the query passes: a hand acknowledgement inside and after the tenure, a position at the bind and at the revocation, an unobserved send, a hook claim, and an earlier attempt before and after the conversation moves.
+The fixture gives one answer per fact the query passes: a hand acknowledgement inside and after the tenure, a position at the bind and at the revocation, an unobserved send, a hook claim, and an earlier attempt before and after the conversation moves, then a third main and a return to main.

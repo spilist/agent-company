@@ -54,7 +54,8 @@ pub(super) fn position(db: &Connection) -> Result<u64> {
 }
 
 // One pass over the attempts of former mains, messages opened last: a claim that recorded
-// the log position is placed in the tenure holding it. An earlier attempt keeps its route's
+// the log position and was seen or handed to a hook is placed in the tenure holding it. An
+// unobserved send proves nothing beyond its route, so a return still sends its text again. An earlier attempt keeps its route's
 // tenure, or off a main route the session's last one, where only the conversation's
 // unchanged assignment is evidence. The last row kept for a message is its latest receipt,
 // so a later send that is no receipt there cannot hide an earlier one.
@@ -80,7 +81,8 @@ WITH sources AS MATERIALIZED (
                     THEN t.generation ELSE 0 END)),
              t.session IS NOT d.session AND t.generation=d.generation),
            d.seen_at IS NOT NULL,COALESCE(json_extract(d.document,'$.hook'),0)
-    FROM (SELECT *,json_extract(document,'$.log') AS log FROM workspace_deliveries) d
+    FROM (SELECT *,CASE WHEN seen_at IS NOT NULL OR json_extract(document,'$.hook')
+            THEN json_extract(document,'$.log') END AS log FROM workspace_deliveries) d
     CROSS JOIN workspace_threads t ON t.id=d.thread
     CROSS JOIN workspace_sessions s ON s.id=d.session AND s.id IS NOT (
         SELECT session FROM workspace_commissions WHERE role='main' AND revoked_at IS NULL)

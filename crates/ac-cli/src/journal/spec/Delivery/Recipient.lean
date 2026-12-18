@@ -78,9 +78,9 @@ theorem prior_evidence_exactly (held hand retained identity continuous observed 
 theorem an_unobserved_claim_remains_sent :
     priorEvidence true false true true true false false = "sent" := by decide
 
-/-- A claim records the request log's position, so a tenure of its session containing it
-proves main duty received the attempt whatever was assigned later. An attempt recorded
-before that proves it by its route: the same main route, or a conversation still assigned
+/-- A claim records the request log's position, so once the attempt was seen or handed to a
+hook a tenure of its session containing it proves main duty received the text whatever was
+assigned later. An unobserved attempt, and one recorded before that, prove it by the route: the same main route, or a conversation still assigned
 elsewhere at the attempt's generation, which only main's routes select for another session. -/
 def asMain (logged inTenure followsMain unbroken elsewhere : Bool) : Bool :=
   if logged then inTenure else if followsMain then unbroken else elsewhere

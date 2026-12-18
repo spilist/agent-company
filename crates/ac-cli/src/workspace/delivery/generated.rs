@@ -132,9 +132,9 @@ pub fn prior_evidence(held: bool, hand: bool, retained: bool, identity: bool, co
     }
 }
 
-/// A claim records the request log's position, so a tenure of its session containing it
-/// proves main duty received the attempt whatever was assigned later. An attempt recorded
-/// before that proves it by its route: the same main route, or a conversation still assigned
+/// A claim records the request log's position, so once the attempt was seen or handed to a
+/// hook a tenure of its session containing it proves main duty received the text whatever was
+/// assigned later. An unobserved attempt, and one recorded before that, prove it by the route: the same main route, or a conversation still assigned
 /// elsewhere at the attempt's generation, which only main's routes select for another session.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]

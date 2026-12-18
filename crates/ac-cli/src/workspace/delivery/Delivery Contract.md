@@ -33,13 +33,13 @@ For a text still held by a former main, the evidence is either a hand acknowledg
 A legacy hand acknowledgement without a digest cannot establish the text received and leaves the message eligible.
 The attempt must carry that message and digest, match the indexed attempt identity, thread, session and generation, and name the registered provider session.
 A claim records in its attempt the last sequence of the request log, read inside the claim's transaction.
-The attempt was received as main when a tenure of its session holds that position, from the bind's own sequence up to but excluding the sequence that ended it, whatever the conversation was assigned to later and also when that session was the conversation's own assignee.
-An attempt recorded before claims carried the position proves it by its route.
+An attempt that was observed or handed to a hook was received as main when a tenure of its session holds that position, from the bind's own sequence up to but excluding the sequence that ended it, whatever the conversation was assigned to later and also when that session was the conversation's own assignee.
+An unobserved attempt, and one recorded before claims carried the position, prove it only by their route.
 Each bind or revocation increments the generation on a continuous main route.
 Returning a conversation from a worker starts a new route.
-Such an attempt before that return or across a migrated return with unknown generation cannot suppress input on the new route.
-Off a main route it counts only while the conversation still has the attempt's generation and is not assigned to that session, since only main's routes select a text for a session that is not the assignee.
-An attempt that carries its position stays a receipt across a later assignment and return, on a conversation following main also when it was not observed.
+An attempt without that proof before that return or across a migrated return with unknown generation cannot suppress input on the new route.
+Off a main route an attempt without that proof counts only while the conversation still has the attempt's generation and is not assigned to that session, since only main's routes select a text for a session that is not the assignee.
+An unobserved send therefore never outlives a return or a reassignment: the next main is sent its text.
 A claim committed just before a relief can be typed just after it; it stays that tenure's receipt.
 
 An uncertain retained attempt blocks automatic retry on the same route even across relief.
