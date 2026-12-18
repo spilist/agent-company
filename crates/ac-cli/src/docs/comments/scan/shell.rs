@@ -29,6 +29,24 @@ impl Scan<'_> {
         }
     }
 
+    fn sql_escape_quoted(&mut self) {
+        self.at += 1;
+        while self.at < self.bytes.len() {
+            match self.bytes[self.at] {
+                b'\\' => self.at += 2,
+                b'\'' => {
+                    if self.bytes.get(self.at + 1) == Some(&b'\'') {
+                        self.at += 2;
+                    } else {
+                        self.at += 1;
+                        return;
+                    }
+                }
+                _ => self.at += 1,
+            }
+        }
+    }
+
     fn shell_quoted(&mut self, quote: u8) {
         self.at += 1;
         while self.at < self.bytes.len() {
@@ -81,7 +99,7 @@ impl Scan<'_> {
                 && (self.at == 0
                     || matches!(
                         self.bytes[self.at - 1],
-                        b' ' | b'\t' | b'\n' | b';' | b'&' | b'|' | b'(' | b')'
+                        b' ' | b'\t' | b'\n' | b';' | b'&' | b'|' | b'(' | b')' | b'`'
                     ))
             {
                 self.line_comment(false, false);
@@ -111,6 +129,11 @@ impl Scan<'_> {
                 self.line_comment(false, false);
             } else if self.starts("/*") {
                 self.block_comment("/*", "*/", false, false, false);
+            } else if matches!(self.bytes[self.at], b'E' | b'e')
+                && self.bytes.get(self.at + 1) == Some(&b'\'')
+            {
+                self.at += 1;
+                self.sql_escape_quoted();
             } else if let quote @ (b'"' | b'\'') = self.bytes[self.at] {
                 self.sql_quoted(quote);
             } else if self.bytes[self.at] == b'$' {
@@ -256,20 +279,25 @@ impl Scan<'_> {
 
     pub(super) fn config(&mut self) {
         let mut block_indent: Option<usize> = None;
+        let mut quote = 0u8;
         while self.at < self.bytes.len() {
             let end = self.find("\n");
             let line = &self.bytes[self.at..end];
             let indent = line.iter().take_while(|byte| **byte == b' ').count();
-            if let Some(base) = block_indent {
-                if line.iter().all(|byte| byte.is_ascii_whitespace()) || indent > base {
-                    self.at = (end + 1).min(self.bytes.len());
-                    continue;
+            if quote == 0 {
+                match block_indent {
+                    Some(base)
+                        if line.iter().all(|byte| byte.is_ascii_whitespace()) || indent > base =>
+                    {
+                        self.at = (end + 1).min(self.bytes.len());
+                        continue;
+                    }
+                    Some(_) => block_indent = None,
+                    None => {}
                 }
-                block_indent = None;
             }
             let start = self.at;
             let mut index = start;
-            let mut quote = 0u8;
             let mut block_indicator = false;
             while index < end {
                 let byte = self.bytes[index];
@@ -291,16 +319,20 @@ impl Scan<'_> {
                     self.found.push((index, end, false, false));
                     break;
                 }
-                if (byte == b'|' || byte == b'>')
-                    && (line[..index - start].contains(&b':')
-                        || line[..index - start]
+                if byte == b'|' || byte == b'>' {
+                    let prefix = &line[..index - start];
+                    let tail = &line[index + 1 - start..];
+                    let head = tail.split(|byte| *byte == b'#').next().unwrap_or(tail);
+                    if (prefix.contains(&b':')
+                        || prefix
                             .iter()
-                            .all(|byte| byte.is_ascii_whitespace()))
-                    && line[index + 1 - start..].iter().all(|byte| {
-                        byte.is_ascii_whitespace() || matches!(byte, b'+' | b'-' | b'0'..=b'9')
-                    })
-                {
-                    block_indicator = true;
+                            .all(|byte| byte.is_ascii_whitespace() || *byte == b'-'))
+                        && head.iter().all(|byte| {
+                            byte.is_ascii_whitespace() || matches!(byte, b'+' | b'-' | b'0'..=b'9')
+                        })
+                    {
+                        block_indicator = true;
+                    }
                 }
                 index += 1;
             }
@@ -308,6 +340,43 @@ impl Scan<'_> {
                 block_indent = Some(indent);
             }
             self.at = (end + 1).min(self.bytes.len());
+        }
+    }
+
+    pub(super) fn toml(&mut self) {
+        while self.at < self.bytes.len() {
+            if self.starts("\"\"\"") || self.starts("'''") {
+                let quote = self.bytes[self.at];
+                self.at += 3;
+                while self.at < self.bytes.len() {
+                    if quote == b'"' && self.bytes[self.at] == b'\\' {
+                        self.at += 2;
+                    } else if self.bytes[self.at..].starts_with(&[quote, quote, quote]) {
+                        self.at += 3;
+                        break;
+                    } else {
+                        self.at += 1;
+                    }
+                }
+            } else if self.bytes[self.at] == b'"' || self.bytes[self.at] == b'\'' {
+                let quote = self.bytes[self.at];
+                self.at += 1;
+                while self.at < self.bytes.len() {
+                    let byte = self.bytes[self.at];
+                    if quote == b'"' && byte == b'\\' {
+                        self.at += 2;
+                    } else if byte == quote || byte == b'\n' {
+                        self.at += 1;
+                        break;
+                    } else {
+                        self.at += 1;
+                    }
+                }
+            } else if self.bytes[self.at] == b'#' {
+                self.line_comment(false, false);
+            } else {
+                self.at += 1;
+            }
         }
     }
 }

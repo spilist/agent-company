@@ -1,15 +1,8 @@
 use super::{Scan, Stop};
 
 impl Scan<'_> {
-    fn attribute_name(&self) -> Vec<u8> {
-        let mut end = self.at;
-        while end > 0 && self.bytes[end - 1].is_ascii_whitespace() {
-            end -= 1;
-        }
-        if end == 0 || self.bytes[end - 1] != b'=' {
-            return Vec::new();
-        }
-        end -= 1;
+    fn name_before_eq(&self, eq: usize) -> Vec<u8> {
+        let mut end = eq;
         while end > 0 && self.bytes[end - 1].is_ascii_whitespace() {
             end -= 1;
         }
@@ -24,6 +17,43 @@ impl Scan<'_> {
             .iter()
             .map(u8::to_ascii_lowercase)
             .collect()
+    }
+
+    fn attribute_name(&self) -> Vec<u8> {
+        let mut eq = self.at;
+        while eq > 0 && self.bytes[eq - 1].is_ascii_whitespace() {
+            eq -= 1;
+        }
+        if eq > 0 && self.bytes[eq - 1] == b'=' {
+            self.name_before_eq(eq - 1)
+        } else {
+            Vec::new()
+        }
+    }
+
+    fn attribute_kind(attribute: &[u8]) -> u8 {
+        if attribute == b"style" {
+            1
+        } else if attribute.starts_with(b"on") {
+            2
+        } else {
+            0
+        }
+    }
+
+    fn scan_attribute_literal(kind: u8, literal: &str) -> Vec<(usize, usize, bool, bool)> {
+        let mut inner = Scan {
+            text: literal,
+            bytes: literal.as_bytes(),
+            at: 0,
+            found: Vec::new(),
+        };
+        if kind == 1 {
+            inner.style(literal.len());
+        } else {
+            inner.script(Stop::End);
+        }
+        inner.found
     }
 
     fn markup_tag(&mut self, expressions: bool) {
@@ -42,15 +72,32 @@ impl Scan<'_> {
                 if byte == quote {
                     quote = 0;
                 }
+            } else if byte == b'=' {
+                let attribute = self.name_before_eq(self.at);
+                let kind = Self::attribute_kind(&attribute);
+                let mut start = self.at + 1;
+                while start < self.bytes.len() && self.bytes[start].is_ascii_whitespace() {
+                    start += 1;
+                }
+                if kind != 0
+                    && start < self.bytes.len()
+                    && !matches!(self.bytes[start], b'"' | b'\'' | b'{')
+                {
+                    let end = self.bytes[start..]
+                        .iter()
+                        .position(|byte| byte.is_ascii_whitespace() || *byte == b'>')
+                        .map_or(self.bytes.len(), |offset| start + offset);
+                    let found = Self::scan_attribute_literal(kind, &self.text[start..end]);
+                    for (from, to, doc, code) in found {
+                        self.found.push((start + from, start + to, doc, code));
+                    }
+                    self.at = end;
+                } else {
+                    self.at += 1;
+                }
             } else if byte == b'"' || byte == b'\'' {
                 let attribute = self.attribute_name();
-                let kind = if attribute == b"style" {
-                    1
-                } else if attribute.starts_with(b"on") {
-                    2
-                } else {
-                    0
-                };
+                let kind = Self::attribute_kind(&attribute);
                 let close = self.bytes[self.at + 1..]
                     .iter()
                     .position(|current| *current == byte)
@@ -63,20 +110,7 @@ impl Scan<'_> {
                         quote = byte;
                         self.at += 1;
                     } else {
-                        let found = {
-                            let mut inner = Scan {
-                                text: literal,
-                                bytes: literal.as_bytes(),
-                                at: 0,
-                                found: Vec::new(),
-                            };
-                            if kind == 1 {
-                                inner.style(literal.len());
-                            } else {
-                                inner.script(Stop::End);
-                            }
-                            inner.found
-                        };
+                        let found = Self::scan_attribute_literal(kind, literal);
                         for (from, to, doc, code) in found {
                             self.found
                                 .push((value_start + from, value_start + to, doc, code));

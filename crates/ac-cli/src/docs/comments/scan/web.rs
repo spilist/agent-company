@@ -28,42 +28,6 @@ impl Scan<'_> {
         self.bytes.len()
     }
 
-    fn regex(&mut self) {
-        self.at += 1;
-        let mut class = false;
-        while self.at < self.bytes.len() {
-            match self.bytes[self.at] {
-                b'\\' => self.at += 1,
-                b'[' => class = true,
-                b']' => class = false,
-                b'/' if !class => {
-                    self.at += 1;
-                    return;
-                }
-                b'\n' => return,
-                _ => {}
-            }
-            self.at += 1;
-        }
-    }
-
-    fn template(&mut self) -> bool {
-        while self.at < self.bytes.len() {
-            if self.starts("\\") {
-                self.at += 2;
-            } else if self.starts("`") {
-                self.at += 1;
-                return false;
-            } else if self.starts("${") {
-                self.at += 2;
-                return true;
-            } else {
-                self.at += 1;
-            }
-        }
-        false
-    }
-
     pub(super) fn script(&mut self, stop: Stop) {
         let mut holes: Vec<usize> = Vec::new();
         let mut depth = 1usize;
@@ -83,6 +47,7 @@ impl Scan<'_> {
         let mut line_start = stop != Stop::Brace;
         let mut export_pending = false;
         let mut default_export = false;
+        let mut for_control = false;
         while self.at < self.bytes.len() {
             if stop == Stop::Tag && self.tag("</script") {
                 return;
@@ -212,6 +177,7 @@ impl Scan<'_> {
                         label_candidate = false;
                     } else if control {
                         pending_control = true;
+                        for_control = word == b"for";
                         regex_allowed = false;
                         expression_start = false;
                         label_candidate = false;
@@ -222,13 +188,13 @@ impl Scan<'_> {
                         label_candidate = false;
                     } else {
                         pending_control = false;
+                        for_control = false;
                         let mut expression = matches!(
                             word,
                             b"return"
                                 | b"typeof"
                                 | b"case"
                                 | b"in"
-                                | b"of"
                                 | b"void"
                                 | b"delete"
                                 | b"throw"
@@ -238,7 +204,7 @@ impl Scan<'_> {
                                 | b"new"
                                 | b"default"
                                 | b"extends"
-                        );
+                        ) || (word == b"of" && parens.last() == Some(&4));
                         let mut block = matches!(
                             word,
                             b"else"
@@ -251,7 +217,8 @@ impl Scan<'_> {
                         );
                         let function = word == b"function";
                         let class = word == b"class";
-                        let mut async_prefix = word == b"async" && was_expression;
+                        let mut async_prefix =
+                            word == b"async" && was_expression && self.next_word_is_function();
                         if was_default_export && word == b"async" {
                             expression = false;
                             block = false;
@@ -310,7 +277,7 @@ impl Scan<'_> {
                 }
                 b'(' => {
                     let kind = if pending_control {
-                        1
+                        if for_control { 4 } else { 1 }
                     } else if function_pending {
                         function_pending = false;
                         if function_value { 2 } else { 3 }
@@ -319,6 +286,7 @@ impl Scan<'_> {
                     };
                     parens.push(kind);
                     pending_control = false;
+                    for_control = false;
                     regex_allowed = true;
                     expression_start = true;
                     statement_start = false;
@@ -331,9 +299,9 @@ impl Scan<'_> {
                         function_body = Some(kind == 2);
                     }
                     pending_control = false;
-                    regex_allowed = kind == 1;
+                    regex_allowed = kind == 1 || kind == 4;
                     expression_start = false;
-                    statement_start = kind == 1;
+                    statement_start = kind == 1 || kind == 4;
                     label_candidate = false;
                     self.at += 1;
                 }

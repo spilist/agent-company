@@ -33,7 +33,8 @@ fn language(path: &str) -> Option<Language> {
         "css" if web => Some(Language::Style),
         "sql" => Some(Language::Sql),
         "sh" => Some(Language::Shell),
-        "yml" | "yaml" | "toml" => Some(Language::Config),
+        "yml" | "yaml" => Some(Language::Config),
+        "toml" => Some(Language::Toml),
         _ => None,
     }
 }

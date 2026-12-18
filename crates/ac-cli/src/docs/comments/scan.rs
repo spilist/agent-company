@@ -1,4 +1,5 @@
 mod markup;
+mod script;
 mod shell;
 mod web;
 
@@ -17,6 +18,7 @@ pub enum Language {
     Sql,
     Shell,
     Config,
+    Toml,
 }
 
 pub fn lines(language: Language, text: &str, directives: &[String]) -> Vec<(usize, String)> {
@@ -37,6 +39,7 @@ pub fn lines(language: Language, text: &str, directives: &[String]) -> Vec<(usiz
         Language::Sql => scan.sql(),
         Language::Shell => scan.shell(),
         Language::Config => scan.config(),
+        Language::Toml => scan.toml(),
     }
     let kind = |doc: bool| {
         let name = match (language, doc) {
@@ -47,7 +50,7 @@ pub fn lines(language: Language, text: &str, directives: &[String]) -> Vec<(usiz
             (Language::Tla | Language::Model, _) => "tla",
             (Language::Sql, _) => "sql",
             (Language::Shell, _) => "shell",
-            (Language::Config, _) => "config",
+            (Language::Config | Language::Toml, _) => "config",
             _ => "web",
         };
         KINDS.iter().position(|kind| *kind == name).unwrap()
@@ -325,8 +328,50 @@ impl Scan<'_> {
                 self.quoted(b'\'', true);
             } else if self.starts("'\"'") {
                 self.at += 3;
+            } else if self.starts("s!\"") || self.starts("m!\"") || self.starts("f!\"") {
+                self.lean_interpolated();
             } else if !self.starts("'") && self.rust_literal() {
                 continue;
+            } else {
+                self.at += 1;
+            }
+        }
+    }
+
+    fn lean_interpolated(&mut self) {
+        self.at += 3;
+        let mut braces = 0usize;
+        while self.at < self.bytes.len() {
+            let byte = self.bytes[self.at];
+            if braces == 0 {
+                if byte == b'\\' {
+                    self.at += 2;
+                } else if byte == b'"' {
+                    self.at += 1;
+                    return;
+                } else if byte == b'{' {
+                    braces = 1;
+                    self.at += 1;
+                } else {
+                    self.at += 1;
+                }
+            } else if self.starts("--") {
+                self.line_comment(false, false);
+            } else if self.starts("/-") {
+                let doc = self.starts("/--") || self.starts("/-!");
+                self.block_comment("/-", "-/", true, doc, false);
+            } else if byte == b'"' {
+                if !self.rust_literal() {
+                    self.at += 1;
+                }
+            } else if self.starts("'\\") {
+                self.quoted(b'\'', true);
+            } else if byte == b'{' {
+                braces += 1;
+                self.at += 1;
+            } else if byte == b'}' {
+                braces -= 1;
+                self.at += 1;
             } else {
                 self.at += 1;
             }

@@ -157,10 +157,10 @@ The service stays running and stored data is preserved.
 SQLite may update reader marks in the shared WAL index (`journal.sqlite3-shm`).
 [copy_store](../crates/ac-cli/src/workspace/look.rs#copy_store) copies the journal from one read snapshot pinned before the backup starts, so a writer that commits between backup steps cannot mix two states.
 [look](../crates/ac-cli/src/workspace/look.rs#look) resolves `runtime/current` once and both serves and reads the key from that release, so an installation that switches the link during a capture does not mix two.
-A capture folder inside the store is refused; its nearest existing ancestor is resolved before anything is created, so an alias such as `/var` for `/private/var` or a linked parent cannot hide one.
+The [look](../crates/ac-cli/src/workspace/look.rs#look) capture refuses a folder inside the store; its nearest existing ancestor is resolved before anything is created, so an alias such as `/var` for `/private/var` or a linked parent cannot hide one.
 Run it from the ac checkout after `cargo xtask web-bootstrap` (or set `AC_LOOK_WEB_DIR` to its `web` directory), since the capture script is `web/playwright.config.ts`.
 The disposable server uses a private home and runtime directory to keep the caller's [reply routes and pending markers](<design/reviews/Capture Reply Routes.md>) intact.
-An automatic queue comparison keeps the service's standard error and its own rule and capture output quiet, as the browser driver's output is, so only the comparison report reaches its reader.
+An automatic queue comparison in [serve_and_capture](../crates/ac-cli/src/workspace/look.rs#serve_and_capture) keeps the service's standard error and its own rule and capture output quiet, as the browser driver's output is, so only the comparison report reaches its reader.
 
 The [journal view](../web/Journal.md) renders persisted missions, tasks, reports and assessments; use `cargo xtask journal-view /path/to/store` after recording work.
 

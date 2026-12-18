@@ -141,7 +141,7 @@ fn a_new_web_or_specification_comment_is_refused_and_a_tool_directive_is_not() {
     tree.write(
         "web/src/x.ts",
         &format!(
-            "{SCRIPT}/// <reference path=\"x\" />\n// @ts-expect-error\n// oxlint-disable-next-line no-console, no-alert\nexport const y: number = `//${{'//'}}//` + \"https://x\" + String(/[/]\\/\\//);\nexport const z = y++ / 2 + (y) / 2;\n"
+            "{SCRIPT}/// <reference path=\"x\" />\n// @ts-expect-error\n// @ts-check\n// oxlint-disable-next-line no-console, no-alert\nexport const y: number = `//${{'//'}}//` + \"https://x\" + String(/[/]\\/\\//);\nexport const z = y++ / 2 + (y) / 2;\n"
         ),
     );
     tree.accepted("tool directives and comment markers inside literals");
@@ -232,6 +232,9 @@ fn a_new_web_or_specification_comment_is_refused_and_a_tool_directive_is_not() {
         ("class C extends /\"/.constructor {} // two", "// two"),
         ("debugger\n/\"/.test(\"x\"); // two", "// two"),
         ("break\n/\"/.test(\"x\"); // two", "// two"),
+        ("const of = 4; const y = of / 2; // two", "// two"),
+        ("const async = 4; const y = async / 2; // two", "// two"),
+        ("for (const x of /\"/.test(s)) {} // two", "// two"),
     ] {
         tree.write("web/src/x.ts", &format!("{SCRIPT}{added}\n"));
         tree.refused(&format!("the first being `{first}`"));
@@ -279,6 +282,8 @@ fn a_new_web_or_specification_comment_is_refused_and_a_tool_directive_is_not() {
         "<script>\n  // svelte-ignore a11y_autofocus\n</script>\n",
         "<div style=\"/* why */ color: red\">x</div>\n",
         "<button onclick=\"go(); // why\">x</button>\n",
+        "<div style=color:red/* why */>x</div>\n",
+        "<button onclick=go();//why>x</button>\n",
         "<script lang=\"ts\">\n  let x = 1;\n  <!-- svelte-ignore a11y_autofocus this-explains-why -->\n</script>\n",
         "<!-- @ts-ignore -->\n",
     ] {
@@ -302,6 +307,7 @@ fn a_new_web_or_specification_comment_is_refused_and_a_tool_directive_is_not() {
         ("new.sql", "-- why\nSELECT 1;\n", "sql"),
         ("block.sql", "/* why */\nSELECT 1;\n", "sql"),
         ("quote.sql", "SELECT 'a\\' -- why\n;", "sql"),
+        ("escape.sql", "SELECT E'it\\'s'; -- why\n", "sql"),
         ("new.sh", "# why\necho hi\n", "shell"),
         ("quote.sh", "echo 'a\\' # why\necho ok\n", "shell"),
         ("ansi.sh", "printf \"%s\\n\" $'it\\'s' # why\n", "shell"),
@@ -313,12 +319,19 @@ fn a_new_web_or_specification_comment_is_refused_and_a_tool_directive_is_not() {
             "shell",
         ),
         ("backtick.sh", "x=`# why`\n", "shell"),
+        ("embback.sh", "x=\"`# why\n`\"\n", "shell"),
         (".githooks/pre-commit", "# why\n", "shell"),
         ("arith.sh", "n=$((1 << 2))\n# why\necho done\n", "shell"),
         ("arith2.sh", "((1 << 2))\n# why\necho done\n", "shell"),
         ("S2.cfg", "INIT Init\n\\* violates why\n", "tla"),
+        ("I.lean", "def s := s!\"{x -- why\n}\"\n", "lean"),
         ("new.yml", "# why\nkey: value\n", "config"),
+        ("multi.yml", "key: \"a\nb\" # why\n", "config"),
+        ("head.yml", "key: | # why\n  # body\n", "config"),
         ("new.toml", "# why\nkey = 1\n", "config"),
+        ("inline.toml", "key = 1# why\n", "config"),
+        ("section.toml", "[a]# why\n", "config"),
+        ("multi.toml", "x = \"\"\"\na\n\"\"\" # why\n", "config"),
         ("S.lean", "def s := \"-- no\" -- why\n", "lean"),
         ("S.lean", "/-- why -/\ndef s := '\"'\n", "lean-doc"),
         ("S.tla", "s == \"\\\\* no\" \\* why\n", "tla"),
@@ -336,6 +349,16 @@ fn a_new_web_or_specification_comment_is_refused_and_a_tool_directive_is_not() {
         (
             "web/src/app.html",
             "<button onclick=\"go(); // why\">x</button>\n",
+            "web",
+        ),
+        (
+            "web/src/app.html",
+            "<div style=color:red/* why */>x</div>\n",
+            "web",
+        ),
+        (
+            "web/src/app.html",
+            "<button onclick=go();//why>x</button>\n",
             "web",
         ),
     ] {
