@@ -1,4 +1,4 @@
-use super::{Result, client, credentials, trust_alert};
+use super::{Result, client, credentials, trust_alert, window};
 use crate::{slots, workspace::delivery::overlord};
 use serde_json::{Value, json};
 use std::{fs, path::Path};
@@ -8,13 +8,11 @@ use super::lost_seat::{lost_to_other, route_left};
 use super::reclaim::{base, conversation, held, named, source};
 
 pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> Result<Value> {
-    super::sweep::sweep_ended(endpoint, Path::new(starter));
     let (token, tree, files, record) = held(name)?;
     let (base, admin) = (base()?, store.join("administration.key"));
     let starter = Path::new(starter);
-    let mark = |file: &str| fs::read_to_string(files.join(file)).ok();
-    let (status, marked) = (super::exit_status(&files), mark("exit").is_some());
-    let child = mark("agent").filter(|_| status.is_none());
+    let entered = fs::read_to_string(files.join("entered")).is_ok();
+    let (status, marked, child) = window::markers(&token, &files)?;
     let ours = |p: &&overlord::Pane| {
         let shell = json!(p.pid) == record["pid"] && json!(p.started) == record["started"];
         json!(p.pane) == record["pane"] && (shell || Some(p.pid.to_string()) == child)
@@ -184,9 +182,8 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
             trust_alert::trust_question(endpoint, starter, name, &files, &record, &view)?;
         }
     }
-    if act != Act::Exit && files.join("exit-refusals").exists() {
-        let _ = super::reclaim::clear_exit_blocked(endpoint, starter, name, acting, &view);
-        let _ = fs::remove_file(files.join("exit-refusals"));
+    if act != Act::Exit {
+        super::reclaim::clear_exit_refusals(&files, endpoint, starter, name, acting, &view, &token);
     }
     if standing == super::generated::Standing::LeftWork {
         let _ =
@@ -214,7 +211,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
         // Decide again on fresh state: one that registered, took or changed hands in between stays.
         let now = client::json_call(endpoint, starter, "state", None)?;
         if lost_to_other(&now, task_id, name) && slots::uncommitted(&tree)?.is_empty() {
-            fs::write(files.join("exit"), "")?;
+            window::write(&token, files.join("exit"), "")?;
             act = Act::Close;
             says = format!(
                 "Closing: session started for {task_id} lost the task to a session already working it; nothing was registered"
@@ -275,7 +272,8 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
                     let request = format!("{id}-exit");
                     // A lost reply may have sent the input. Only a definite refusal allows retry.
                     if displaced {
-                        fs::File::create_new(&pending)?.sync_all()?;
+                        slots::with_claim(&token, |_| fs::File::create_new(&pending))??
+                            .sync_all()?;
                     }
                     let refused = if worker.exit_key {
                         overlord::exit_key(&base, pane, session, &request, exit)?
@@ -285,7 +283,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
                     typed = json!(refused.as_deref().unwrap_or(exit));
                     if let Some(reason) = refused {
                         if displaced {
-                            fs::remove_file(&pending)?;
+                            slots::with_claim(&token, |_| fs::remove_file(&pending))??;
                         }
                         refusal = Some(reason);
                     }
@@ -294,10 +292,12 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
                 _ => status.is_none(),
             };
             if !refused {
-                super::reclaim::clear_exit_refusals(&files, endpoint, starter, name, acting, &view);
+                super::reclaim::clear_exit_refusals(
+                    &files, endpoint, starter, name, acting, &view, &token,
+                );
                 // A displaced restart waits for enter's child status even after a guarded send.
                 if !displaced {
-                    fs::write(files.join("exit"), "")?;
+                    window::write(&token, files.join("exit"), "")?;
                 }
             } else {
                 let reason = refusal.unwrap_or_else(|| "exit not typed".to_owned());
@@ -348,9 +348,17 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
                         json!({"operation":"revoke","grant":format!("{name}-grant"),"reason":"The worker session ended"}),
                     )?;
                 }
-                let _ = super::reclaim::clear_ownerless(endpoint, starter, name, acting, &view);
-                let _ = super::reclaim::clear_exit_blocked(endpoint, starter, name, acting, &view);
-                let _ = super::reclaim::clear_live_agent(endpoint, starter, name, acting, &view);
+                super::reclaim::clear(
+                    endpoint,
+                    starter,
+                    &view,
+                    acting,
+                    &token,
+                    &[
+                        super::reclaim::subject(name),
+                        super::reclaim::live_subject(name),
+                    ],
+                );
                 if displaced {
                     recheck()?;
                 } else {
@@ -368,6 +376,6 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
         _ => {}
     }
     Ok(
-        json!({"task":record["task"],"pane":record["pane"],"entered":mark("entered").is_some(),"session":certain,"registered":facts.registered,"taken":facts.taken,"reported":facts.reported,"status":status,"typed":typed,"standing":standing,"act":act,"says":says}),
+        json!({"task":record["task"],"pane":record["pane"],"entered":entered,"session":certain,"registered":facts.registered,"taken":facts.taken,"reported":facts.reported,"status":status,"typed":typed,"standing":standing,"act":act,"says":says}),
     )
 }

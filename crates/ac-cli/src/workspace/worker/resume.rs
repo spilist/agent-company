@@ -267,7 +267,11 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
             })
             .is_some_and(|s| s["owner"] == *owner);
         if is_auto || waiting_owner {
-            attempted_pass = true;
+            if !attempted_pass {
+                // Make room for a first warning even when all fifty subjects were occupied.
+                sweep::from_view(endpoint, &key, &view, std::time::Instant::now());
+                attempted_pass = true;
+            }
             let outcome = pass(
                 store,
                 endpoint,
