@@ -182,7 +182,7 @@ pub(super) fn installed(
     let named = task["revisions"].as_array().and_then(|r| r.last());
     let named = named.and_then(|r| r["consumer"].as_str());
     let mut reports = task["reports"].as_array().into_iter().flatten();
-    let reporter = reports.find(|r| r["id"] == work.report.as_str());
+    let reporter = reports.find(|r| r["id"] == task["latest_report"]);
     let reporter = reporter.and_then(|r| r["actor"].as_str());
     if named.is_none_or(|named| mains.shown(named, reporter) != actor)
         || db

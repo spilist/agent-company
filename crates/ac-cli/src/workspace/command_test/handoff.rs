@@ -209,17 +209,13 @@ fn handoff_moves_the_judging_seat_of_a_former_main_to_its_successor() {
     let w = Workspace::new();
     start(&w);
     let source = w.show()["comments"][0]["source"].clone();
-    w.apply("register-c","commander",json!({"operation":"register","session":"worker-c","engine":"codex","provider_session":"fixture-c","label":"worker-c"}));
-    assert!(
-        std::process::Command::new(env!("CARGO_BIN_EXE_ac"))
-            .args(["workspace", "key"])
-            .arg(&w.store)
-            .arg("worker-c")
-            .status()
-            .unwrap()
-            .success()
-    );
-    for id in ["worker-a", "worker-b", "worker-c"] {
+    for id in ["worker-c", "worker-d"] {
+        w.apply(&format!("register-{id}"),"commander",json!({"operation":"register","session":id,"engine":"codex","provider_session":format!("fixture-{id}"),"label":id}));
+        let mut key = std::process::Command::new(env!("CARGO_BIN_EXE_ac"));
+        key.args(["workspace", "key"]).arg(&w.store).arg(id);
+        assert!(key.status().unwrap().success());
+    }
+    for id in ["worker-a", "worker-b", "worker-c", "worker-d"] {
         w.apply(&format!("grant-{id}"),"commander",json!({"operation":"grant","session":id,"scope":{"kind":"company"},"capabilities":["work","assess"],"source":source,"reason":"Fixture authority outside the main role"}));
     }
     w.apply("job","commander",json!({"operation":"open","title":"Judged by main","body":"Deliver it.","requirements":"The result is delivered.","session":"worker-c","consumer":"worker-a"}));
@@ -274,7 +270,12 @@ fn handoff_moves_the_judging_seat_of_a_former_main_to_its_successor() {
         .iter()
         .find(|row| row["task"] == task);
     assert_eq!(wait.unwrap()["session"], "worker-b", "{waits}");
-    for (key, actor) in [("former-a", "worker-a"), ("third-c", "worker-c")] {
+    let refused = [
+        ("former-a", "worker-a"),
+        ("reporter-c", "worker-c"),
+        ("third-d", "worker-d"),
+    ];
+    for (key, actor) in refused {
         w.reject(key, actor, accept(&w));
     }
     assert_eq!(basis(&w), reported, "the report stands on its revision");

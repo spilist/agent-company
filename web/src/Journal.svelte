@@ -44,7 +44,7 @@
             </div>
           {/if}
           {#if assessment}<div class="assessment"><span class="eyebrow">Accepted by {assessment.consumer}</span><p>{assessment.summary}</p>{@render evidence(assessment.evidence)}</div>{/if}
-          {#if task.state.phase === 'reported'}<p class="next">Next: {revision.consumer}, or the current main when that consumer held main, assesses the delivered report against this task revision.</p>{/if}
+          {#if task.state.phase === 'reported'}<p class="next">Next: {revision.consumer}, or only the current main when that consumer held main, assesses the delivered report against this task revision.</p>{/if}
           <details class="history"><summary>Original requirements, sorties and assessments</summary>
             <p><strong>Task.</strong> <code>{task.id}</code></p>
             {#if task.reference}<p><strong>Work reference.</strong> <code>{task.reference}</code></p>{/if}
