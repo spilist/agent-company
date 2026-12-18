@@ -42,6 +42,9 @@ Terminate only the capture process. Check that the copy's listener and controlle
 Both servers previously survived. With the change, TERM and KILL each released the copy for the same executable, another build and a build predating the option.
 To check an upgrade, replace the caller's executable by rename before launch of the disposable server.
 Reopening the deleted path failed before serving. The running image still launched the selected earlier build and released it on owner loss.
+The kernel sends the parent death signal when the launching thread ends, so the caller starts and waits for the server on one thread.
+Three cases rest on the shared code and have no observation of their own: the landing comparison, owner loss before the server reports readiness, and systems other than Linux.
+For the command tests, end the test process after its servers are ready. Their servers previously kept running with the lock held and now exit.
 An abrupt exit can leave a scratch directory behind. No process scan or deletion of other captures is needed.
 
 ## Detection and recovery

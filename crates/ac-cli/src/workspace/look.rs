@@ -289,6 +289,7 @@ pub(super) fn serve_and_capture(
     } else if let Some(file) = super::repositories::host_file() {
         command.env("AC_REPOSITORIES", file);
     }
+    // The parent death signal follows this thread, so it must outlive the child.
     let mut child = command.spawn()?;
     let stdout = child.stdout.take().expect("stdout is piped above");
     let outcome = (|| -> Result<()> {
