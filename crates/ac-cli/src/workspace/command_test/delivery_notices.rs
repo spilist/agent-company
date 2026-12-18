@@ -1,8 +1,10 @@
 use super::*;
 use super::delivery_relief::{delivered, instruction, key, receive, rotate_main, taken_by_b};
 
-fn notice_to_main(w: &Workspace, stand: &Overlord, details: &[&str]) {
+fn notice_to_main(w: &Workspace, stand: &Overlord, message: &str, details: &[&str]) {
     stand.set(vec![pane("%1", "codex", "fixture-c", "idle", json!({}))]);
+    stand.post(200, 1);
+    delivered(w, stand, &[("worker-b", "request"), ("worker-c", message)]);
     let typed = receive(w, stand, 1, "fixture-c");
     let text = typed["text"].as_str().unwrap();
     assert!(text.len() < 20000, "notice is {} bytes", text.len());
@@ -16,7 +18,7 @@ fn a_worker_report_types_once_to_the_current_main() {
     let (w, stand, thread, sortie) = taken_by_b();
     let report = json!({"operation":"report","task":thread,"expected":w.basis(),"sortie":sortie,"summary":"Fixture done.","commit":"a".repeat(40),"evidence":[{"reference":"fixture","observation":"Checked."}]});
     w.apply("report-b", "worker-b", report.clone());
-    notice_to_main(&w, &stand, &[
+    notice_to_main(&w, &stand, "report-b", &[
         &format!("Report task:{thread}"), "Fixture done.", "pass/blocker/unknown",
         "fixture:Checked.", "gate:not_run", "report:ws-report-b",
     ]);
@@ -44,7 +46,7 @@ fn a_worker_wait_types_once_to_the_current_main() {
         "worker-b",
         json!({"operation":"wait","task":thread,"expected":w.basis(),"sortie":sortie,"reason":"Blocked on decision","resume_when":"main decides","uncertain":false}),
     );
-    notice_to_main(&w, &stand, &[
+    notice_to_main(&w, &stand, "wait-b", &[
         &format!("Waiting task:{thread}"), "Blocked on decision", "resume_when:main decides",
         "uncertain:false", "commit:none",
     ]);
@@ -58,7 +60,7 @@ fn a_report_notice_is_not_retyped_to_a_new_main_and_never_to_the_reporter_or_suc
         "worker-b",
         json!({"operation":"report","task":thread,"expected":w.basis(),"sortie":sortie,"summary":"Done once.","gate":{"status":"fail","observation":"make verify failed at docs check"},"evidence":[{"reference":"fixture","observation":"Checked."}]}),
     );
-    notice_to_main(&w, &stand, &["Done once.", "gate:fail", "make verify failed at docs check"]);
+    notice_to_main(&w, &stand, "report-b", &["Done once.", "gate:fail", "make verify failed at docs check"]);
     // Successor to the same thread does not get the notice.
     let t = w.show()["threads"][0].clone();
     w.apply(
@@ -101,7 +103,7 @@ fn a_long_valid_report_still_types_once_to_main_with_excerpt_and_report_id() {
         "worker-b",
         json!({"operation":"report","task":thread,"expected":w.basis(),"sortie":sortie,"gate":{"status":"pass","observation":observation},"summary":summary,"evidence":[{"reference":"fixture","observation":"z".repeat(70000)}]}),
     );
-    notice_to_main(&w, &stand, &[
+    notice_to_main(&w, &stand, "report-b", &[
         &format!("Report task:{thread}"), "report:ws-report-b", "LONGHEAD", "gate:pass",
     ]);
     let body: String = rusqlite::Connection::open(w.store.join("journal.sqlite3"))

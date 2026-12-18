@@ -55,6 +55,7 @@ pub(super) fn main_and_worker(w: &Workspace, thread: &str) {
 pub(super) fn receive(w: &Workspace, stand: &Overlord, index: usize, provider: &str) -> Value {
     let post = stand.post(200, index);
     assert_eq!(post["expect_session_id"], provider);
+    assert_eq!(post["pane"], "%1");
     stand.set(vec![pane(
         "%1", "codex", provider, "idle",
         json!({"latest_request": format!("Agent Company delivery {}", post["id"].as_str().unwrap())}),

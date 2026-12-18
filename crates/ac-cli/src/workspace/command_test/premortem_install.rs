@@ -56,7 +56,11 @@ fn typed(stand: &Overlord, text: &str) -> Vec<String> {
         .iter()
         .filter(|p| p["text"].as_str().unwrap().contains(text));
     found
-        .map(|p| p["id"].as_str().unwrap().to_owned())
+        .map(|p| {
+            assert_eq!(p["expect_session_id"], "fixture-worker-a");
+            assert_eq!(p["pane"], "%1");
+            p["id"].as_str().unwrap().to_owned()
+        })
         .collect()
 }
 
