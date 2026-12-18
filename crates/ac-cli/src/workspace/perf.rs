@@ -2,14 +2,17 @@
 
 use super::{Result, types::Level};
 use serde::{Deserialize, Serialize};
+use serde_json::value::{RawValue, to_raw_value};
 use std::{
     fs,
     path::{Path, PathBuf},
-    time::{Instant, SystemTime, UNIX_EPOCH},
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 mod incident;
+mod timing;
 pub(crate) use incident::{automatic, tick};
+pub(super) use timing::Phase;
 
 fn ratio(ms: f64, baseline: f64) -> Option<f64> {
     (baseline >= FLOOR_MS).then(|| ms / baseline)
@@ -61,6 +64,10 @@ struct Row {
         skip_serializing_if = "Option::is_none"
     )]
     ci: Option<Ci>,
+    // Keep private diagnostics across rewrites without decoding up to 500
+    // phase maps on every board and ETag read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    build: Option<Box<RawValue>>,
     rev: String,
     at: i64,
     ms: f64,
@@ -69,7 +76,8 @@ struct Row {
 fn optional<'de, D: serde::Deserializer<'de>, T: serde::de::DeserializeOwned>(
     d: D,
 ) -> std::result::Result<Option<T>, D::Error> {
-    Ok(serde_json::from_value(serde_json::Value::deserialize(d)?).ok())
+    let raw = <&RawValue>::deserialize(d)?;
+    Ok(serde_json::from_str(raw.get()).ok())
 }
 
 fn series_file(store: &Path) -> PathBuf {
@@ -95,13 +103,6 @@ pub(super) fn installed_rev(store: &Path) -> Option<String> {
     let text = fs::read_to_string(store.join("runtime/current/revision")).ok()?;
     let rev = text.trim().to_string();
     if rev.is_empty() { None } else { Some(rev) }
-}
-
-/// One healthy install's state-build cost on the production store (read-only).
-pub(crate) fn measure(store: &Path) -> Result<f64> {
-    let start = Instant::now();
-    let _view = super::store::show(store, None, None)?;
-    Ok(start.elapsed().as_secs_f64() * 1000.0)
 }
 
 fn acquire_lock(lock: &Path) -> Result<fs::File> {
@@ -211,7 +212,7 @@ pub(crate) fn mark_pending(store: &Path, revision: &str) -> Result<()> {
 /// Never fails the install: callers print the error and keep going.
 #[cfg(test)]
 fn append(store: &Path, revision: &str, ms: f64, origin: Option<&str>) -> Result<()> {
-    append_with_validation(store, revision, ms, origin, false, false)
+    append_with_validation(store, revision, ms, origin, false, false, None)
 }
 
 fn append_with_validation(
@@ -221,6 +222,7 @@ fn append_with_validation(
     origin: Option<&str>,
     invalid: bool,
     transient: bool,
+    build: Option<timing::Build>,
 ) -> Result<()> {
     if !ms.is_finite() || ms <= 0.0 {
         return Err("perf ms must be positive and finite".into());
@@ -253,6 +255,7 @@ fn append_with_validation(
     let mut current = Row {
         id,
         state: None,
+        build: build.and_then(|b| to_raw_value(&b).ok()),
         local_ms,
         ci,
         rev: revision.to_string(),
@@ -279,8 +282,8 @@ fn append_with_validation(
 /// The pending marker was written before the units started serving and is
 /// cleared only on success, so a repeat install reads unknown until its sample arrives.
 pub(crate) fn measure_and_append(store: &Path, revision: &str, origin: Option<&str>) {
-    let ms = match measure(store) {
-        Ok(ms) => ms,
+    let (ms, build) = match timing::measure(store) {
+        Ok(sample) => sample,
         Err(error) => {
             eprintln!("perf measure skipped: {error}");
             return;
@@ -302,7 +305,9 @@ pub(crate) fn measure_and_append(store: &Path, revision: &str, origin: Option<&s
         },
         None => (None, false, false),
     };
-    if let Err(error) = append_with_validation(store, revision, ms, origin, invalid, transient) {
+    if let Err(error) =
+        append_with_validation(store, revision, ms, origin, invalid, transient, Some(build))
+    {
         eprintln!("perf append skipped: {error}");
     }
 }
@@ -338,6 +343,7 @@ pub(crate) fn status(store: &Path) -> Perf {
         .unwrap_or_default();
     for row in &mut history {
         row.state = None;
+        row.build = None;
         row.id.clear();
     }
     let mut result = Perf {

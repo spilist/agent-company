@@ -35,6 +35,7 @@ fn old_revision_is_unknown_not_current() {
     let first = serde_json::to_string(&rows[0]).unwrap();
     let mut current = serde_json::to_value(&rows[1]).unwrap();
     current["ci"] = serde_json::json!({"run": 1});
+    current["build"] = serde_json::json!({"wall_us": false});
     fs::write(file, format!("{first}\n{current}\n")).unwrap();
     let now = status(store);
     assert!(now.history[0].ci.is_none());

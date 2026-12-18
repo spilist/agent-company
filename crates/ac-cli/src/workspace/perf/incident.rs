@@ -216,8 +216,10 @@ impl State {
             }
             let mut current = current.clone();
             current.state = None;
+            current.build = None;
             let previous = previous.cloned().map(|mut row| {
                 row.state = None;
+                row.build = None;
                 Box::new(row)
             });
             self.retries.push(Retry {

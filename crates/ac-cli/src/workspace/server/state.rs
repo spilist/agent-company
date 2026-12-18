@@ -76,7 +76,7 @@ pub(super) async fn snapshot(
             return Ok(json!({"tag": tag}));
         }
         let first = kind == "first";
-        let mut shown = store::snapshot(&app.root, session, Some(&actor.0), first)?;
+        let mut shown = store::snapshot(&app.root, session, Some(&actor.0), first, &mut |_| {})?;
         // Select titles and opening messages from the typed rows without allocating
         // JSON for every task report, revision body and comment in the workspace.
         let rows = first.then(|| {
