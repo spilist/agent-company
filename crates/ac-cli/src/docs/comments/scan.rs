@@ -80,17 +80,11 @@ pub fn lines(language: Language, text: &str, directives: &[String]) -> Vec<(usiz
                     .bytes()
                     .all(|byte| byte.is_ascii_alphanumeric() || b"_-/@".contains(&byte))
         };
-        let rules = || {
-            arguments.iter().enumerate().all(|(index, rule)| {
-                let name = if index + 1 == arguments.len() {
-                    Some(*rule)
-                } else {
-                    rule.strip_suffix(',')
-                };
-                name.is_some_and(name_ok)
-            })
-        };
         let svelte_rules = || arguments.iter().all(|rule| name_ok(rule));
+        let oxlint_rules = || {
+            let joined = arguments.join(" ");
+            arguments.is_empty() || joined.split(',').all(|rule| name_ok(rule.trim()))
+        };
         let directive = match language {
             Language::Script | Language::Svelte | Language::Html => {
                 let allowed = match (opener, code) {
@@ -111,7 +105,7 @@ pub fn lines(language: Language, text: &str, directives: &[String]) -> Vec<(usiz
                             ["", "-line", "-next-line"]
                                 .iter()
                                 .any(|suffix| named.strip_suffix(suffix) == Some(word))
-                                && rules()
+                                && oxlint_rules()
                         }
                         word => named == word && arguments.is_empty(),
                     })

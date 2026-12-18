@@ -312,22 +312,25 @@ impl Scan<'_> {
             let line = &self.bytes[self.at..end];
             let indent = line.iter().take_while(|byte| **byte == b' ').count();
             if quote == 0 {
-                if let Some((header, content)) = block_scalar {
-                    if line.iter().all(|byte| byte.is_ascii_whitespace()) {
+                match block_scalar {
+                    Some(_) if line.iter().all(|byte| byte.is_ascii_whitespace()) => {
                         self.at = (end + 1).min(self.bytes.len());
                         continue;
                     }
-                    let level = if content == usize::MAX {
-                        indent
-                    } else {
-                        content
-                    };
-                    if indent > header && indent >= level {
-                        block_scalar = Some((header, level));
-                        self.at = (end + 1).min(self.bytes.len());
-                        continue;
+                    Some((header, content)) => {
+                        let level = if content == usize::MAX {
+                            indent
+                        } else {
+                            content
+                        };
+                        if indent > header && indent >= level {
+                            block_scalar = Some((header, level));
+                            self.at = (end + 1).min(self.bytes.len());
+                            continue;
+                        }
+                        block_scalar = None;
                     }
-                    block_scalar = None;
+                    None => {}
                 }
             }
             let start = self.at;
@@ -345,7 +348,7 @@ impl Scan<'_> {
                     continue;
                 }
                 if byte == b'"' || byte == b'\'' {
-                    if yaml_quote_starts(&self.bytes, start, index) {
+                    if yaml_quote_starts(self.bytes, start, index) {
                         quote = byte;
                     }
                     index += 1;
