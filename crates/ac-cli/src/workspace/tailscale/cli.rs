@@ -1,4 +1,4 @@
-use super::{AclEffect, Effect, Result, SetupEffect, api, policy};
+use super::{AclEffect, Effect, Result, SetupEffect, VAULT_RECIPE, api, policy};
 use crate::workspace::client;
 use serde_json::{Value, json};
 use std::{env, path::Path};
@@ -148,27 +148,22 @@ fn propose_acl(
         port,
     };
     let Some(credentials) = api::read_credentials(home)? else {
-        let grounds = setup_grounds(port, service);
-        let body = "Tailscale 접근 규칙을 보드에서 바꾸려면 OAuth 클라이언트가 필요합니다. 아래 단계로 한 번만 만들어 주세요.";
-        let receipt = ask(
-            endpoint,
-            credential,
-            thread,
-            body,
-            &[policy::DONE, policy::LATER],
-            &grounds,
-            Some(&Effect::Setup(setup)),
-        )?;
-        println!(
-            "{}",
-            serde_json::to_string_pretty(
-                &json!({"state": "needs_oauth", "question": receipt["result"]["id"]})
-            )?
-        );
-        return Ok(());
+        return open_setup_card(endpoint, credential, thread, setup, None);
     };
-    let token = api::token(&credentials).map_err(|error| error.to_string())?;
-    let acl = api::get_acl(&token).map_err(|error| error.to_string())?;
+    let token = match api::token(&credentials) {
+        Ok(token) => token,
+        Err(api::Failure::Refused(message)) => {
+            return open_setup_card(endpoint, credential, thread, setup, Some(&message));
+        }
+        Err(api::Failure::Uncertain(message)) => return Err(message.into()),
+    };
+    let acl = match api::get_acl(&token) {
+        Ok(acl) => acl,
+        Err(api::Failure::Refused(message)) => {
+            return open_setup_card(endpoint, credential, thread, setup, Some(&message));
+        }
+        Err(api::Failure::Uncertain(message)) => return Err(message.into()),
+    };
     let effect = AclEffect {
         source: source.to_owned(),
         service: service.to_owned(),
@@ -205,17 +200,62 @@ fn propose_acl(
     Ok(())
 }
 
-fn setup_grounds(port: u16, service: &str) -> String {
+fn open_setup_card(
+    endpoint: &str,
+    credential: &Path,
+    thread: &str,
+    setup: SetupEffect,
+    detail: Option<&str>,
+) -> Result<()> {
+    let service = setup.service.clone();
+    let port = setup.port;
+    let grounds = match detail {
+        Some(detail) => format!(
+            "{detail}\n\n{}",
+            setup_grounds(
+                &service,
+                port,
+                "자격 증명이 거부되었습니다. 아래 단계로 볼트를 다시 채운 뒤 **했다**를 누르세요."
+            )
+        ),
+        None => setup_grounds(
+            &service,
+            port,
+            "접근 규칙을 보드에서 바꾸려면 OAuth 클라이언트가 필요합니다. 아래 단계로 한 번만 만들어 주세요.",
+        ),
+    };
+    let body = if detail.is_some() {
+        format!("Tailscale OAuth 자격 증명을 확인해 주세요. `{service}` `tcp:{port}`")
+    } else {
+        "Tailscale 접근 규칙을 보드에서 바꾸려면 OAuth 클라이언트가 필요합니다. 아래 단계로 한 번만 만들어 주세요.".into()
+    };
+    let receipt = ask(
+        endpoint,
+        credential,
+        thread,
+        &body,
+        &[policy::DONE, policy::LATER],
+        &grounds,
+        Some(&Effect::Setup(setup)),
+    )?;
+    println!(
+        "{}",
+        serde_json::to_string_pretty(
+            &json!({"state": "needs_oauth", "question": receipt["result"]["id"]})
+        )?
+    );
+    Ok(())
+}
+
+fn setup_grounds(service: &str, port: u16, intro: &str) -> String {
     format!(
-        "1. https://console.tailscale.com/admin/settings/trust-credentials 에서 **Credential → OAuth** 를 엽니다.\n\
+        "{intro}\n\n\
+         1. https://console.tailscale.com/admin/settings/trust-credentials 에서 **Credential → OAuth** 를 엽니다.\n\
          2. scopes: `policy_file`(Write), `devices:posture_attributes`(Write), `devices:core:read`(Read)를 고릅니다.\n\
          3. **Generate credential** 후 Client ID와 Client secret을 복사합니다.\n\
          4. 작업공간 호스트에서 아래를 실행해 붙여 넣습니다. 비밀은 볼트에만 남고 보드·저널·셸 기록에는 남지 않습니다.\n\n\
          ```sh\n\
-         read -rsp 'Tailscale OAuth Client ID: ' ID; echo\n\
-         read -rsp 'Tailscale OAuth Client secret: ' SECRET; echo\n\
-         printf 'TAILSCALE_OAUTH_CLIENT_ID=%s\\nTAILSCALE_OAUTH_CLIENT_SECRET=%s\\n' \"$ID\" \"$SECRET\" | ac vault import ac tailscale\n\
-         unset ID SECRET\n\
+         {VAULT_RECIPE}\n\
          ```\n\n\
          5. 이 결정에서 **했다**를 누르면 ac가 볼트를 확인하고 `{service}` `tcp:{port}` 접근 규칙 변경 결정을 엽니다. 아직 볼트가 비어 있으면 같은 안내를 다시 남깁니다."
     )

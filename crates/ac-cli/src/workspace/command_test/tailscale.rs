@@ -1,3 +1,5 @@
+#[path = "tailscale_recovery.rs"]
+mod recovery;
 #[path = "tailscale_api.rs"]
 mod tailscale_api;
 use self::tailscale_api::FakeApi;

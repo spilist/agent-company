@@ -17,6 +17,16 @@ pub const CLIENT_ID: &str = "TAILSCALE_OAUTH_CLIENT_ID";
 pub const CLIENT_SECRET: &str = "TAILSCALE_OAUTH_CLIENT_SECRET";
 pub const API_BASE_ENV: &str = "AC_TAILSCALE_API";
 pub const DEFAULT_API_BASE: &str = "https://api.tailscale.com";
+pub(super) const VAULT_RECIPE: &str = "read -rsp 'Tailscale OAuth Client ID: ' ID; echo\n\
+read -rsp 'Tailscale OAuth Client secret: ' SECRET; echo\n\
+printf 'TAILSCALE_OAUTH_CLIENT_ID=%s\\nTAILSCALE_OAUTH_CLIENT_SECRET=%s\\n' \"$ID\" \"$SECRET\" | ac vault import ac tailscale\n\
+unset ID SECRET";
+
+pub(super) fn repair_hint() -> String {
+    format!(
+        "볼트의 Tailscale OAuth 자격 증명을 확인하고 아래로 다시 넣은 뒤 `ac tailscale acl propose`를 다시 실행하세요.\n\n```sh\n{VAULT_RECIPE}\n```"
+    )
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

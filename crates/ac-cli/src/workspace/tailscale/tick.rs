@@ -1,4 +1,7 @@
-use super::{AclEffect, Effect, PlanRecord, PlanStatus, Result, SetupEffect, api, policy};
+use super::{
+    AclEffect, Effect, PlanRecord, PlanStatus, Result, SetupEffect, VAULT_RECIPE, api, policy,
+    repair_hint,
+};
 use crate::workspace::{board::generated::Asking, conversation, store};
 use rusqlite::OptionalExtension;
 use std::{env, path::Path, time::Duration};
@@ -51,12 +54,11 @@ fn candidates(root: &Path) -> Result<Vec<Candidate>> {
             "SELECT question, document FROM workspace_tailscale_plans \
              WHERE json_extract(document,'$.status') IN ('pending','retrying') ORDER BY question",
         )?;
-        let rows = statement
+        statement
             .query_map([], |row| {
                 Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
             })?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        rows
+            .collect::<rusqlite::Result<Vec<_>>>()?
     };
     let mut found = Vec::new();
     for (question, document) in rows {
@@ -95,7 +97,7 @@ fn retry_or_fail(attempts: u32, message: String) -> Action {
             status: PlanStatus::Failed,
             attempts: next,
             comment: Some(format!(
-                "Tailscale API 결과를 확인하지 못했습니다 ({message}). 정책을 확인한 뒤 다시 요청해 주세요."
+                "Tailscale API 결과를 확인하지 못했습니다 ({message}). 이전 갱신이 적용됐을 수 있으니 Tailscale 정책을 확인한 뒤 다시 요청해 주세요."
             )),
         }
     } else {
@@ -103,6 +105,7 @@ fn retry_or_fail(attempts: u32, message: String) -> Action {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn followup(
     question: &str,
     old_status: PlanStatus,
@@ -177,7 +180,10 @@ fn acl_decision(candidate: &Candidate, effect: &AclEffect) -> Result<Action> {
         return Ok(Action::Set {
             status: PlanStatus::Failed,
             attempts: candidate.plan.attempts,
-            comment: Some("볼트에 Tailscale OAuth 자격 증명이 없어 변경하지 않았습니다.".into()),
+            comment: Some(format!(
+                "볼트에 Tailscale OAuth 자격 증명이 없어 변경하지 않았습니다.\n\n{}",
+                repair_hint()
+            )),
         });
     };
     let token = match api::token(&credentials) {
@@ -186,7 +192,10 @@ fn acl_decision(candidate: &Candidate, effect: &AclEffect) -> Result<Action> {
             return Ok(Action::Set {
                 status: PlanStatus::Failed,
                 attempts: candidate.plan.attempts,
-                comment: Some(format!("{message}; 정책을 바꾸지 않았습니다.")),
+                comment: Some(format!(
+                    "{message}; 정책을 바꾸지 않았습니다.\n\n{}",
+                    repair_hint()
+                )),
             });
         }
         Err(api::Failure::Uncertain(message)) => {
@@ -199,14 +208,28 @@ fn acl_decision(candidate: &Candidate, effect: &AclEffect) -> Result<Action> {
             return Ok(Action::Set {
                 status: PlanStatus::Failed,
                 attempts: candidate.plan.attempts,
-                comment: Some(format!("{message}; 정책을 바꾸지 않았습니다.")),
+                comment: Some(format!(
+                    "{message}; 정책을 바꾸지 않았습니다.\n\n{}",
+                    repair_hint()
+                )),
             });
         }
         Err(api::Failure::Uncertain(message)) => {
             return Ok(retry_or_fail(candidate.plan.attempts, message));
         }
     };
-    let planned = policy::plan(&acl.policy, effect)?;
+    let planned = match policy::plan(&acl.policy, effect) {
+        Ok(planned) => planned,
+        Err(error) => {
+            return Ok(Action::Set {
+                status: PlanStatus::Failed,
+                attempts: candidate.plan.attempts,
+                comment: Some(format!(
+                    "Tailscale 정책을 해석하지 못해 변경하지 않았습니다: {error}"
+                )),
+            });
+        }
+    };
     if !planned.changed {
         return Ok(Action::Set {
             status: PlanStatus::Applied,
@@ -232,7 +255,7 @@ fn acl_decision(candidate: &Candidate, effect: &AclEffect) -> Result<Action> {
             status: PlanStatus::Failed,
             attempts: candidate.plan.attempts,
             comment: Some(
-                "Tailscale API 결과를 확인하지 못했습니다. 정책을 확인한 뒤 다시 요청해 주세요."
+                "Tailscale API 결과를 확인하지 못했습니다. 이전 갱신이 적용됐을 수 있으니 Tailscale 정책을 확인한 뒤 다시 요청해 주세요."
                     .into(),
             ),
         });
@@ -248,7 +271,18 @@ fn acl_decision(candidate: &Candidate, effect: &AclEffect) -> Result<Action> {
         }),
         api::Posted::Conflict => match api::get_acl(&token) {
             Ok(now) => {
-                let planned_now = policy::plan(&now.policy, effect)?;
+                let planned_now = match policy::plan(&now.policy, effect) {
+                    Ok(planned) => planned,
+                    Err(error) => {
+                        return Ok(Action::Set {
+                            status: PlanStatus::Failed,
+                            attempts: candidate.plan.attempts,
+                            comment: Some(format!(
+                                "Tailscale 정책을 해석하지 못해 변경하지 않았습니다: {error}"
+                            )),
+                        });
+                    }
+                };
                 if !planned_now.changed {
                     Ok(Action::Set {
                         status: PlanStatus::Applied,
@@ -277,7 +311,10 @@ fn acl_decision(candidate: &Candidate, effect: &AclEffect) -> Result<Action> {
             Err(api::Failure::Refused(message)) => Ok(Action::Set {
                 status: PlanStatus::Failed,
                 attempts: candidate.plan.attempts,
-                comment: Some(format!("{message}; 정책을 바꾸지 않았습니다.")),
+                comment: Some(format!(
+                    "{message}; 정책을 바꾸지 않았습니다.\n\n{}",
+                    repair_hint()
+                )),
             }),
             Err(api::Failure::Uncertain(message)) => {
                 Ok(retry_or_fail(candidate.plan.attempts, message))
@@ -299,9 +336,9 @@ fn setup_decision(candidate: &Candidate, effect: &SetupEffect) -> Result<Action>
         return Ok(Action::Set {
             status: PlanStatus::VaultMissing,
             attempts: candidate.plan.attempts,
-            comment: Some(
-                "볼트에 OAuth 자격 증명이 아직 없습니다. 아래를 실행한 뒤 `ac tailscale acl propose`를 다시 실행하세요.\n\n```sh\nread -rsp 'Tailscale OAuth Client ID: ' ID; echo\nread -rsp 'Tailscale OAuth Client secret: ' SECRET; echo\nprintf 'TAILSCALE_OAUTH_CLIENT_ID=%s\\nTAILSCALE_OAUTH_CLIENT_SECRET=%s\\n' \"$ID\" \"$SECRET\" | ac vault import ac tailscale\nunset ID SECRET\n```".into(),
-            ),
+            comment: Some(format!(
+                "볼트에 OAuth 자격 증명이 아직 없습니다. 아래를 실행한 뒤 `ac tailscale acl propose`를 다시 실행하세요.\n\n```sh\n{VAULT_RECIPE}\n```"
+            )),
         });
     };
     let token = match api::token(&credentials) {
@@ -310,7 +347,10 @@ fn setup_decision(candidate: &Candidate, effect: &SetupEffect) -> Result<Action>
             return Ok(Action::Set {
                 status: PlanStatus::Failed,
                 attempts: candidate.plan.attempts,
-                comment: Some(format!("{message}; 정책을 바꾸지 않았습니다.")),
+                comment: Some(format!(
+                    "{message}; 정책을 바꾸지 않았습니다.\n\n{}",
+                    repair_hint()
+                )),
             });
         }
         Err(api::Failure::Uncertain(message)) => {
@@ -323,7 +363,10 @@ fn setup_decision(candidate: &Candidate, effect: &SetupEffect) -> Result<Action>
             return Ok(Action::Set {
                 status: PlanStatus::Failed,
                 attempts: candidate.plan.attempts,
-                comment: Some(format!("{message}; 정책을 바꾸지 않았습니다.")),
+                comment: Some(format!(
+                    "{message}; 정책을 바꾸지 않았습니다.\n\n{}",
+                    repair_hint()
+                )),
             });
         }
         Err(api::Failure::Uncertain(message)) => {
@@ -336,7 +379,18 @@ fn setup_decision(candidate: &Candidate, effect: &SetupEffect) -> Result<Action>
         port: effect.port,
         base_etag: acl.etag.clone(),
     };
-    let planned = policy::plan(&acl.policy, &acl_effect)?;
+    let planned = match policy::plan(&acl.policy, &acl_effect) {
+        Ok(planned) => planned,
+        Err(error) => {
+            return Ok(Action::Set {
+                status: PlanStatus::Failed,
+                attempts: candidate.plan.attempts,
+                comment: Some(format!(
+                    "Tailscale 정책을 해석하지 못해 변경하지 않았습니다: {error}"
+                )),
+            });
+        }
+    };
     if !planned.changed {
         return Ok(Action::Set {
             status: PlanStatus::Applied,
@@ -414,19 +468,20 @@ fn decide(candidate: &Candidate) -> Result<Option<Action>> {
 }
 
 pub fn tick(root: &Path) -> Result<Option<Duration>> {
-    let _ = store::schema(&crate::storage::read_database(
-        &root.join("journal.sqlite3"),
-    )?)?;
+    {
+        let db = crate::storage::read_database(&root.join("journal.sqlite3"))?;
+        store::schema(&db)?;
+    }
     let pending = candidates(root)?;
     if pending.is_empty() {
         return Ok(None);
     }
     let mut retry = false;
     for candidate in &pending {
-        if let Some(action) = decide(candidate)? {
-            if super::apply::apply_action(root, candidate, action)? {
-                retry = true;
-            }
+        if let Some(action) = decide(candidate)?
+            && super::apply::apply_action(root, candidate, action)?
+        {
+            retry = true;
         }
     }
     Ok(retry.then_some(RETRY_DELAY))

@@ -18,6 +18,9 @@ pub(super) struct ApiState {
     etag: String,
     pub(super) oauth_forms: Vec<String>,
     pub(super) auth_headers: Vec<String>,
+    conflict_next_post: bool,
+    lose_next_post: bool,
+    post_successes: usize,
 }
 
 pub(super) struct FakeApi {
@@ -46,6 +49,9 @@ impl FakeApi {
             etag: "\"v1\"".into(),
             oauth_forms: Vec::new(),
             auth_headers: Vec::new(),
+            conflict_next_post: false,
+            lose_next_post: false,
+            post_successes: 0,
         }));
         let stop = Arc::new(AtomicBool::new(false));
         let owned = state.clone();
@@ -85,6 +91,15 @@ impl FakeApi {
     }
     pub(super) fn oauth_count(&self) -> usize {
         self.state.lock().unwrap().oauth_forms.len()
+    }
+    pub(super) fn conflict_next_post(&self) {
+        self.state.lock().unwrap().conflict_next_post = true;
+    }
+    pub(super) fn lose_next_post(&self) {
+        self.state.lock().unwrap().lose_next_post = true;
+    }
+    pub(super) fn post_successes(&self) -> usize {
+        self.state.lock().unwrap().post_successes
     }
 }
 
@@ -179,11 +194,29 @@ fn serve(stream: TcpStream, state: &Arc<Mutex<ApiState>>) -> std::io::Result<()>
                 reply(stream, 412, r#"{"message":"precondition failed"}"#, "");
                 return Ok(());
             }
+            if state.conflict_next_post {
+                state.conflict_next_post = false;
+                if !state.policy.get("hosts").is_some_and(Value::is_object) {
+                    state.policy["hosts"] = json!({});
+                }
+                state.policy["hosts"]["later"] = json!("100.64.0.10");
+                state.version += 1;
+                state.etag = format!("\"v{}\"", state.version);
+                drop(state);
+                reply(stream, 412, r#"{"message":"precondition failed"}"#, "");
+                return Ok(());
+            }
             state.policy = serde_json::from_str(&body).unwrap();
             state.version += 1;
             state.etag = format!("\"v{}\"", state.version);
+            state.post_successes += 1;
+            let lose = std::mem::take(&mut state.lose_next_post);
             let (policy, etag) = (state.policy.clone(), state.etag.clone());
             drop(state);
+            if lose {
+                reply(stream, 502, r#"{"message":"upstream closed"}"#, "");
+                return Ok(());
+            }
             reply(
                 stream,
                 200,
