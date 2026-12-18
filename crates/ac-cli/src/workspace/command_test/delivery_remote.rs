@@ -16,11 +16,7 @@ fn a_message_to_a_remote_worker_waits_while_its_host_is_down_and_arrives_once_on
             json!({"state_approx":approximate}),
         )]);
     };
-    let detail = |expected: &str| {
-        until(expected, || {
-            (receiver(&w, "busy")["detail"] == expected).then_some(())
-        });
-    };
+    let detail = |expected: &str| idle::wait_receiver(&w, "busy", Some(expected));
     peer("build_node-1");
     let down = receiver(&w, "unanswered");
     assert!(
@@ -83,8 +79,8 @@ fn a_message_to_a_remote_worker_waits_while_its_host_is_down_and_arrives_once_on
     stand.set(both);
     say(&w, "commander", &thread, "later");
     assert_eq!(receiver(&w, "ambiguous")["detail"], "");
+    // A read of the remote follows the local one on each pass.
     remote.rounds();
-    stand.rounds();
     assert_eq!(remote.posts(200).len(), 1, "ambiguous sends nothing");
     assert_eq!(stand.posts(200).len(), 0, "ambiguous sends nothing");
     assert_eq!(
