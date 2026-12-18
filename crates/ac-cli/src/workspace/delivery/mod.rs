@@ -29,4 +29,7 @@ pub use types::Projection;
 pub const RULES: &str = generated::RULES;
 
 #[cfg(test)]
-pub(super) use store::selected_ids;
+mod receipt_facts;
+
+#[cfg(test)]
+pub(super) use store::{receipt_fact_selected_ids, selected_ids};
