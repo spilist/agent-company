@@ -107,6 +107,7 @@ On overflow the daemon removes ambiguous IDs before taking the first 32 accounts
 
 A local SQLite cursor serializes selections by CLI name in registry order, starting after the last choice and wrapping once.
 An existing `~/.config/agent-company/worker-agents.json` or explicit `AC_WORKER_AGENTS` path instead sets the order and limits the choice to matching enabled entries, for example `[{"agent":"codex","account":"codex:ACCOUNT_ID","enabled":true}]`.
+An entry may also name a worker with `name`, an explicit `profile` (`-` for its own sign-in or `NAME` for a CLI profile), and an explicit `model`; named entries must set `profile` explicitly, duplicate effective `(agent, profile)` pairs are refused, and two profiles of one CLI remain separate workers. Entries without `name` keep the old `name=agent` and ambient `AC_WORKER_PROFILE_<CLI>` behaviour. Model precedence is explicit `NAME:MODEL`, then the entry's `model`, then `AC_WORKER_MODEL_<CLI>`, then the CLI default; the OpenCode pair remains CLI-scoped in this slice. A direct start resolves an exact named worker first and then the CLI registry; the slot records the CLI `agent` and separate named `worker` identity, and the journal engine stays the CLI name. `ac worker survey` keeps the legacy CLI `agents` map and adds a named `workers` map; Machines reads named workers with CLI fallback for older surveys, and this slice's allowlist matches the full named identity and account as before. Readable own-login identity consent and controller projection are later slices.
 Use the exact local account ID from Overlord or from `ac worker list` on that host, or leave discovery enabled.
 The optional file saves previous enablement by path, CLI and account for skip restoration.
 Removing the file during discovery discards that saved state.
@@ -158,7 +159,7 @@ On macOS put them in the LaunchAgent plist's `EnvironmentVariables`.
 Then run `ac worker list` from a shell that exports the same two values and check that the OpenCode row shows both models and no `model_error`.
 The free model must be `opencode/NAME-free` for the Go model `opencode-go/NAME`, without a `#variant`, because the configuration's default model drops variants.
 Without both, rotation excludes OpenCode.
-A named start such as `opencode:MODEL`, or `opencode` alone, which reads `AC_WORKER_MODEL_OPENCODE`, binds no account and bypasses the pair, the check and the Go reading.
+A direct start by name, such as `opencode` for a named entry, rechecks the machine's OpenCode login and binds that account without requiring the automatic pair; it never reads the automatic pair environment and passes no `--model`. An explicit `opencode:MODEL` on a configured named entry is refused in this slice instead of passing an unsupported option; the older discovery path keeps its existing behavior and tests until the next slice owns the CLI-supported start and exit path. Automatic OpenCode starts still run only the configured free-first pair with the Go reading and checking above.
 
 Every automatic start runs with `OPENCODE_CONFIG_CONTENT` that pins `model` and `small_model` to the free model and sets `enabled_providers`.
 The [quota reader](rotation.rs) checks that the Go reading is fresh and every window has credit.

@@ -639,3 +639,31 @@ for (const width of [390, 1280]) test('local usage without a quota connection at
     await expect(page.getByText('Ruled out by opening the page.', { exact: false })).toBeVisible();
   } finally { await f.close(); }
 });
+
+test('Machines shows disabled unused workers as Off and changed external accounts as Not allowed', async ({ browser }) => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const f = new Fixture();
+  try {
+    await f.start();
+    const checked_at = Date.now();
+    const disabledMissing = { agent: 'muse', profile: 'missing', observer: false, configured: false, off: true, quota: null, missing_cli_at: checked_at };
+    const changed = { agent: 'codex', profile: 'recognized', observer: true, configured: true, off: false, explicit_profile: 'og', quota: null, route: { profile: 'og', provider: 'gate', readable: false, listed: false } };
+    const ready = { agent: 'codex', profile: 'recognized', observer: true, configured: true, off: false, explicit_profile: 'og2', quota: { positive: true, updated_at: checked_at, reset_at: null }, route: { profile: 'og2', provider: 'gate', readable: false, listed: true } };
+    writeFileSync(join(f.store, 'worker-local.json'), JSON.stringify([{ host: 'desk', checked_at, agents: {}, workers: { codex: changed, 'codex-og': ready, muse: disabledMissing } }, []]));
+    await page.clock.install();
+    await f.connect(page);
+    await page.getByRole('button', { name: 'Machines', exact: true }).click();
+    const panel = page.locator('.machines');
+    const off = panel.getByRole('button', { name: /Muse, Off/ }).first();
+    await expect(off).toContainText('Off');
+    await expect(off).toHaveAttribute('title', /disabled on that machine/);
+    await expect(off).not.toHaveClass(/warn/);
+    const changedCell = panel.getByRole('button', { name: /Codex, Not allowed/ }).first();
+    await expect(changedCell).toContainText('Not allowed');
+    const readyCell = panel.getByRole('button', { name: /codex-og, Ready/ }).first();
+    await expect(readyCell).toContainText('Ready');
+    const namedHeader = panel.locator('th[scope="row"][aria-label="codex-og"]');
+    await expect(namedHeader).toHaveCount(1);
+    await expect(namedHeader).toContainText('codex-og');
+  } finally { await f.close(); await page.close(); }
+});

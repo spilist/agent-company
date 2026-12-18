@@ -1,5 +1,6 @@
 use super::*;
 use serde_json::json;
+use std::fs;
 
 fn muse_windows(now: u64) -> Value {
     let reset = now / 1000 + 600;
@@ -50,6 +51,38 @@ fn skips_exhausted_disabled_and_unknown_and_observes_config_changes() {
         sample["windows"][0]["resets_at"] = reset.clone();
         unknown(&sample);
     }
+}
+
+#[test]
+fn named_profiles_use_their_names_for_rotation_and_cli_skip_covers_both() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("worker-agents.json");
+    fs::write(
+        &path,
+        r#"[{"name":"codex","agent":"codex","profile":"-","account":"a","enabled":true},{"name":"codex-og","agent":"codex","profile":"og","account":"b","enabled":true}]"#,
+    )
+    .unwrap();
+    let now = UNIX_EPOCH.elapsed().unwrap().as_millis() as u64;
+    let quotas = json!({"accounts":[
+        {"id":"a","provider":"codex","updated_at":now,"windows":[{"remaining":10}]},
+        {"id":"b","provider":"codex","updated_at":now,"windows":[{"remaining":10}]}]});
+    let pick = |skip: &[String]| {
+        choose_with(
+            dir.path(),
+            &path,
+            &quotas,
+            || Ok(skip.to_vec()),
+            |_| true,
+            |_| UsageAdmitsInputs::default(),
+            |_| None,
+        )
+        .map(|(name, _)| name)
+    };
+    assert_eq!(pick(&[]).unwrap(), "codex");
+    assert_eq!(pick(&[]).unwrap(), "codex-og");
+    assert_eq!(pick(&[]).unwrap(), "codex");
+    let err = pick(&["codex".into()]).unwrap_err();
+    assert!(err.to_string().contains("No enabled worker CLI"), "{err}");
 }
 
 #[test]

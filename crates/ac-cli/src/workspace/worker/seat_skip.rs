@@ -1,7 +1,7 @@
 use super::{Result, seat::agents_path};
 use rusqlite::{OptionalExtension, TransactionBehavior};
 use serde_json::Value;
-use std::{fs, path::Path};
+use std::{collections::HashMap, fs, path::Path};
 
 pub(super) fn apply_skip(store: &Path, skip: &[String]) -> Result<()> {
     mirror(store, skip, &agents_path()?)
@@ -49,23 +49,45 @@ fn mirror(store: &Path, skip: &[String], path: &Path) -> Result<()> {
             })
             .optional()?,
     };
-    let prev: std::collections::HashMap<String, bool> = last
+    let prev: HashMap<String, bool> = last
         .as_deref()
         .map(|s| serde_json::from_str(s).unwrap_or_default())
         .unwrap_or_default();
-    let mut next = std::collections::HashMap::new();
-    let mut staged = std::collections::HashMap::new();
+    let mut legacy_counts = HashMap::new();
+    for entry in list.iter() {
+        if let (Some(agent), Some(account)) = (entry["agent"].as_str(), entry["account"].as_str()) {
+            *legacy_counts
+                .entry((agent.to_owned(), account.to_owned()))
+                .or_insert(0usize) += 1;
+        }
+    }
+    let mut next = HashMap::new();
+    let mut staged = HashMap::new();
     let mut changed = false;
     for entry in list.iter_mut() {
         let agent = entry["agent"].as_str().ok_or("Missing worker agent")?;
         let account = entry["account"].as_str().ok_or("Missing worker account")?;
-        let key = serde_json::to_string(&(&path, agent, account))?;
+        let worker_name = entry["name"].as_str().unwrap_or(agent);
+        let old_key = serde_json::to_string(&(&path, agent, account))?;
+        let key = match entry.get("name") {
+            Some(_) => {
+                let profile = entry["profile"].as_str().unwrap_or("");
+                serde_json::to_string(&(&path, worker_name, agent, profile, account))?
+            }
+            None => old_key.clone(),
+        };
+        let legacy = entry.get("name").is_some()
+            && legacy_counts.get(&(agent.to_owned(), account.to_owned())) == Some(&1);
         let enabled = entry["enabled"]
             .as_bool()
             .ok_or("Missing worker enablement")?;
-        let skipped = skip.iter().any(|name| name == agent);
-        let original = prev.get(&key).copied().unwrap_or(enabled);
-        if skipped || prev.contains_key(&key) {
+        let skipped = skip.iter().any(|name| name == agent || name == worker_name);
+        let original = prev
+            .get(&key)
+            .or_else(|| legacy.then(|| prev.get(&old_key)).flatten())
+            .copied()
+            .unwrap_or(enabled);
+        if skipped || prev.contains_key(&key) || (legacy && prev.contains_key(&old_key)) {
             staged.insert(key.clone(), original);
         }
         if skipped {
