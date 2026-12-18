@@ -198,7 +198,8 @@ The [registry row](../../../../ac-agents/src/worker.rs) declares the profile arg
 
 A machine that has any Codex profile and names none starts no Codex, automatic or named, and shows **Profile?** with that reason.
 Any `NAME.config.toml` beside `config.toml`, a `[profiles]` table or a root `profile` key counts, and so does a `config.toml` that cannot be read.
-ac cannot tell whether the person runs Codex there only through a profile, so it never guesses the default sign-in; `AC_WORKER_PROFILE_CODEX=-` chooses the default sign-in explicitly.
+ac cannot tell whether the person runs Codex there only through a profile, so it never guesses the default sign-in; `AC_WORKER_PROFILE_CODEX=-` chooses the default sign-in explicitly only when the profile-less path is verifiable.
+That path is verifiable only when `config.toml` is absent or has no root `profile`, no provider other than `openai`, no `[model_providers.openai]` or non-table `model_providers`, no `openai_base_url` or `chatgpt_base_url`, no `forced_login_method` or `forced_chatgpt_workspace_id`, and any `cli_auth_credentials_store` is `file`; another override, unreadable or invalid `config.toml` shows **Profile?** with the default-route reason before auth.json is read or a checkout, slot or window is touched.
 This also holds when a newer ac finds a Codex that an older one could not: nothing starts under an allowlisted default login until the machine says which sign-in to run.
 
 ac reads the profile as Codex layers it, without running Codex: `$CODEX_HOME/NAME.config.toml`, then the legacy `[profiles.NAME]` table, over `config.toml`, each provider field through the file and `config.toml`.
@@ -232,7 +233,7 @@ The record keeps the variable's name, never its value, and ac keeps the value in
 Every reader, the survey, a selection and the entry in the pane, reads the vault under the HOME the binding recorded, with a shared lock it releases before returning.
 At entry ac reads the value once, checks the account digest with it and passes that same value to Codex in that one variable.
 A value that differs from the one selection read, or none, refuses the start with the reason in `status`.
-A sign-in bound without a profile is also refused at entry when a profile has appeared on the machine since, unless `-` chose it.
+A sign-in bound without a profile is also refused at entry when a profile has appeared on the machine since, unless `-` chose it, and a default sign-in's root config is rechecked the same way.
 
 ## Whose authority
 
@@ -440,7 +441,7 @@ When upgrading, update the controller before importing surveys with this optiona
 Blank cells have neither a current profile observation nor a delivery.
 A machine heading opens its check time and missing executables, including CLIs absent everywhere.
 **Missing** means the worker could not find the CLI on its PATH or in the login shell.
-**Profile?** means the [CLI profile](#cli-profile) set on that machine cannot be read or uses an authentication method other than `env_key`, or that the machine has profiles and names none, and **Key?** that its provider key is not readable in that machine's vault.
+**Profile?** means the [CLI profile](#cli-profile) set on that machine cannot be read or uses an authentication method other than `env_key`, or the default sign-in is overridden by `config.toml`, or that the machine has profiles and names none, and **Key?** that its provider key is not readable in that machine's vault.
 **Not allowed** means another provider bills the profile, so ac cannot read its usage, and no enabled entry of that machine's allowlist names its account.
 The API's `availability` names each of these states instead of one `Unavailable`.
 A status with a profile also shows its name and provider ID, and the reason when its usage cannot be read.
@@ -546,7 +547,7 @@ It returns a host name, source time in epoch milliseconds, CLI facts without pat
 A configured [CLI profile](#cli-profile) adds `route`: its name and provider ID, both limited to 64 letters, digits, `_`, `.` and `-`, whether the CLI's own usage reading applies and whether that host's allowlist names the account.
 No address, key, variable name or account ID is included.
 The controller honours `route` only for a CLI whose registry row declares a profile argument, so the same claim for another CLI still needs that CLI's quota.
-An older controller refuses a survey that carries `route` or one of the profile states `unresolved`, `auth`, `keyless` and `unchosen`, so upgrade the controller before its peers.
+An older controller refuses a survey that carries `route` or one of the profile states `unresolved`, `auth`, `own`, `keyless` and `unchosen`, so upgrade the controller before its peers.
 Keep these readings private.
 The controller reads `STORE/worker-peers.json`, an object keyed by the exact peer names in the controller's Overlord roster.
 Both the key and each survey's host must match.

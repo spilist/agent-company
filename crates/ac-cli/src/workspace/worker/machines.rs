@@ -92,6 +92,7 @@ enum Profile {
     GoLogin,
     Unresolved,
     Auth,
+    Own,
     Keyless,
     Unchosen,
 }
@@ -120,6 +121,7 @@ pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
             Err(e) => match e.downcast_ref::<RouteProblem>() {
                 Some(RouteProblem::Profile) => Profile::Unresolved,
                 Some(RouteProblem::Auth) => Profile::Auth,
+                Some(RouteProblem::Own) => Profile::Own,
                 Some(RouteProblem::Key) => Profile::Keyless,
                 Some(RouteProblem::Unchosen) => Profile::Unchosen,
                 None => Profile::Unverified,

@@ -85,6 +85,9 @@ fn default_sign_in_allowed(
     if !own && spec.profile_arg.is_some() && route::any(&profile_directory(spec, home, config)) {
         return Err(RouteProblem::Unchosen.into());
     }
+    if spec.profile_arg.is_some() {
+        route::own(&profile_directory(spec, home, config))?;
+    }
     Ok(())
 }
 
@@ -140,7 +143,12 @@ fn read_identity(
 ) -> Result<Identity> {
     let spec = worker(agent).ok_or("Unknown worker CLI")?;
     let resolved = match profile {
-        None => None,
+        None => {
+            if spec.profile_arg.is_some() {
+                route::own(&profile_directory(spec, home, config))?;
+            }
+            None
+        }
         Some(_) if spec.profile_arg.is_none() => {
             return Err(format!("{agent} takes no profile; unset its AC_WORKER_PROFILE").into());
         }
@@ -366,6 +374,9 @@ fn no_keys(_: &Path, _: &str, _: &str) -> Option<String> {
 
 #[cfg(test)]
 mod route_tests;
+
+#[cfg(test)]
+mod own_tests;
 
 #[cfg(test)]
 mod tests {

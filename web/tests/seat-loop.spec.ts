@@ -397,7 +397,7 @@ for (const width of [390, 1280]) {
       const checked_at = Date.now();
       const ready = { profile: 'recognized', observer: true, configured: true, quota: { positive: true, updated_at: checked_at, reset_at: null } };
       const missing = { profile: 'missing', observer: false, configured: false, quota: null };
-      const agents = { codex: ready, claude: ready, agy: missing, opencode: missing, muse: missing };
+      const agents = { codex: ready, claude: ready, agy: missing, opencode: missing, muse: { ...missing, profile: 'own' } };
       writeFileSync(join(f.store, 'worker-local.json'), JSON.stringify([{ host: 'dev-workstation', checked_at, agents }, ['desk', 'team-macbookpro']]));
       await page.route('**/vendor/inconsolata-3.5.1/*.woff2', route => route.fulfill({
         path: join('../vendor/overlord/web', new URL(route.request().url()).pathname),
@@ -413,6 +413,11 @@ for (const width of [390, 1280]) {
       await expect(panel.getByText('Ready', { exact: true })).toHaveCount(2);
       await expect(panel.getByText('No reading', { exact: true })).toHaveCount(2);
       await expect(panel).not.toContainText('Missing');
+      const ownCell = panel.getByRole('button', { name: /muse, Profile\?/ }).first();
+      await expect(ownCell).toContainText('Profile?');
+      await expect(ownCell).toHaveAttribute('title', /overridden in config\.toml by a profile, provider, endpoint, login or workspace setting/);
+      await (width === 390 ? ownCell.tap() : ownCell.click());
+      await expect(panel).toContainText("cannot verify it as the CLI's own login");
       await expect.poll(() => page.evaluate(() => Array.from(document.fonts).filter(face => face.family.includes('Inconsolata') && face.status === 'loaded').length)).toBe(2);
       await shot(page, info, `no-reading-${width}`);
       const peer = panel.getByRole('button', { name: 'team-macbookpro No reading' });

@@ -34,6 +34,7 @@ pub struct Route {
 pub enum RouteProblem {
     Profile,
     Auth,
+    Own,
     Key,
     Unchosen,
 }
@@ -44,6 +45,9 @@ impl std::fmt::Display for RouteProblem {
             Self::Profile => "The configured CLI profile was not found or cannot be read",
             Self::Auth => {
                 "The configured CLI profile uses an authentication method other than env_key, which ac cannot bind to an account"
+            }
+            Self::Own => {
+                "The CLI's default sign-in is overridden in config.toml by a profile, provider, endpoint, login or workspace setting, so ac cannot verify it as its own login"
             }
             Self::Key => {
                 "The profile's provider key is not readable in this machine's ac vault: import a .env that sets its variable with `ac vault import ac worker-<CLI>` here, on one line, bare or in plain quotes without a backslash"
@@ -79,6 +83,40 @@ pub(super) fn any(dir: &Path) -> bool {
         || document(&dir.join("config.toml")).map_or(true, |base| {
             base.is_some_and(|base| base.get("profile").is_some() || base.get("profiles").is_some())
         })
+}
+
+pub(super) fn own(dir: &Path) -> Result<()> {
+    let Some(base) = document(&dir.join("config.toml")).map_err(|_| RouteProblem::Own)? else {
+        return Ok(());
+    };
+    let base = base.as_item();
+    if base.get("profile").is_some()
+        || base.get("openai_base_url").is_some()
+        || base.get("chatgpt_base_url").is_some()
+        || base.get("forced_login_method").is_some()
+        || base.get("forced_chatgpt_workspace_id").is_some()
+    {
+        return Err(RouteProblem::Own.into());
+    }
+    if base
+        .get("model_provider")
+        .is_some_and(|item| item.as_str() != Some(OWN))
+    {
+        return Err(RouteProblem::Own.into());
+    }
+    if let Some(item) = base.get("model_providers") {
+        let table = item.as_table_like().ok_or(RouteProblem::Own)?;
+        if table.get(OWN).is_some() {
+            return Err(RouteProblem::Own.into());
+        }
+    }
+    if base
+        .get("cli_auth_credentials_store")
+        .is_some_and(|item| item.as_str() != Some("file"))
+    {
+        return Err(RouteProblem::Own.into());
+    }
+    Ok(())
 }
 
 pub fn label(value: &str) -> bool {
