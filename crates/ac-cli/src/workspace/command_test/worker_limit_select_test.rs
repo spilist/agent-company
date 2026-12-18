@@ -1,0 +1,138 @@
+use super::*;
+
+#[test]
+fn known_free_exhaustion_without_go_does_not_start_free_opencode() {
+    let mut w = Workspace::empty();
+    let root = w.directory.path().to_path_buf();
+    seat_loop::project(&root);
+    let stand = Overlord::start(&w, vec![]);
+    discovery::install(&root, &stand, "opencode");
+    record_free_limit_today(&root);
+    stand.quotas(quota(ACCOUNT, "go", now_ms(), 0.0, None));
+    wait_script(&root);
+    w.start();
+    seat_loop::ready_task(&w);
+    let store = w.store.to_str().unwrap().to_owned();
+    let key = w.credential(STARTER).to_str().unwrap().to_owned();
+    let out = worker(
+        &w,
+        "",
+        &["start", &store, &w.endpoint, &key, "w5", TASK, "%1"],
+    )
+    .env("HOME", &root)
+    .env("AC_WORKER_MODEL_OPENCODE", "opencode-go/custom")
+    .env("AC_WORKER_FREE_MODEL_OPENCODE", "opencode/custom-free")
+    .output()
+    .unwrap();
+    assert!(!out.status.success());
+    let error = String::from_utf8_lossy(&out.stderr);
+    assert!(error.contains("No enabled worker CLI") && error.contains("exhausted"), "{error}");
+    assert!(error.contains("today's recorded free-limit 429"), "{error}");
+    assert!(!error.contains("needs its configured model pair"), "{error}");
+    assert!(stand.posts(201).is_empty());
+}
+
+#[test]
+fn a_known_free_limit_today_skips_opencode_and_starts_another_cli() {
+    let mut w = Workspace::empty();
+    let root = w.directory.path().to_path_buf();
+    seat_loop::project(&root);
+    let stand = Overlord::start(&w, vec![]);
+    discovery::install(&root, &stand, "opencode");
+    discovery::install(&root, &stand, "agy");
+    record_free_limit_today(&root);
+    stand.extensions(vec![
+        json!({"id":"opencode","kind":"agent","builtin":true,"enabled":true,"missing_requires":[]}),
+        json!({"id":"agy","kind":"agent","builtin":true,"enabled":true,"missing_requires":[]}),
+    ]);
+    let now = now_ms();
+    stand.quotas(json!({"accounts":[
+        {"id":ACCOUNT,"provider":"go","updated_at":now,"windows":[
+            {"label":"5h","remaining":0},{"label":"7d","remaining":90},{"label":"month","remaining":90}]},
+        {"id":"google:1a40d318853e04e906f7","provider":"google","updated_at":now,"windows":[{"remaining":70}]}
+    ]}));
+    w.start();
+    seat_loop::ready_task(&w);
+    let tree = root.join("slots/1/tree");
+    let files = tree.join(".worker/.ac");
+    stand.set(vec![pane(
+        "%5",
+        "shell",
+        "",
+        "running",
+        json!({"session_id":null,"pid":77,"started":5,"cwd":tree}),
+    )]);
+    let (stand2, files2, tree2) = (stand.clone(), files.clone(), tree.clone());
+    stand.on_create(move || {
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(200));
+            let _ = fs::write(files2.join("agent"), "123");
+            stand2.set(vec![pane(
+                "%5",
+                "agy",
+                "native-agy",
+                "working",
+                json!({"pid":123,"started":6,"cwd":tree2,"task":{"finished_at":null},"delivery":"prompt"}),
+            )]);
+        });
+    });
+    let store = w.store.to_str().unwrap().to_owned();
+    let key = w.credential(STARTER).to_str().unwrap().to_owned();
+    let out = worker(
+        &w,
+        "",
+        &["start", &store, &w.endpoint, &key, "w5", TASK, "%1"],
+    )
+    .env("HOME", &root)
+    .env("AC_WORKER_MODEL_OPENCODE", "opencode-go/custom")
+    .env("AC_WORKER_FREE_MODEL_OPENCODE", "opencode/custom-free")
+    .output()
+    .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let record: Value =
+        serde_json::from_slice(&fs::read(files.join("worker.json")).unwrap()).unwrap();
+    assert_eq!(record["agent"], "agy");
+    assert!(record["go_fallback"].is_null());
+    assert!(record["free_exhausted"].is_null());
+    assert!(!tree.join(".worker/config").exists());
+    let cursor = rusqlite::Connection::open(w.store.join("worker-rotation.sqlite")).unwrap();
+    let chosen: String = cursor
+        .query_row("SELECT agent FROM cursor", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(chosen, "agy");
+}
+
+#[test]
+fn a_release_with_contended_state_lock_keeps_the_key_for_the_sweep() {
+    let f = setup();
+    f.register();
+    f.take();
+    f.reset_quota(quota(ACCOUNT, "go", now_ms(), 0.0, None));
+    f.limit("free_limit", now_ms());
+    assert!(f.condition().is_some());
+    fs::write(f.files.join("exit"), "").unwrap();
+    f.stand.set(vec![]);
+    let guard = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .open(f.files.join("free-limit.lock"))
+        .unwrap();
+    guard.try_lock().unwrap();
+    let released = f.pass();
+    assert_eq!(released["act"], "release", "{released}");
+    assert!(f.w.credential("w5").exists(), "the key stays until its board reading is retracted");
+    drop(guard);
+    let store = f.w.store.to_str().unwrap().to_owned();
+    let endpoint = f.w.endpoint.clone();
+    let key = f.w.credential(STARTER).to_str().unwrap().to_owned();
+    let _ = worker(&f.w, "", &["pass", &store, &endpoint, &key, &f.name])
+        .env("HOME", &f.root)
+        .output()
+        .unwrap();
+    assert!(f.condition().is_none(), "{:?}", f.condition());
+}

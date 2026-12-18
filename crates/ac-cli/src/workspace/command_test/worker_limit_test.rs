@@ -384,6 +384,8 @@ fn negative_or_unreliable_go_credit_blocks_switch_and_shows_the_reason() {
 
 #[path = "worker_limit_guard_test.rs"]
 mod guard;
+#[path = "worker_limit_select_test.rs"]
+mod select;
 
 #[test]
 fn a_known_free_limit_today_starts_opencode_on_go() {

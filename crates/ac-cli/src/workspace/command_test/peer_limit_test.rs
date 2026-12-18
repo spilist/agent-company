@@ -190,7 +190,23 @@ fn a_peer_first_prompt_free_limit_blocks_with_a_board_reason() {
         .find(|row| row["subject"] == format!("Worker {name} free limit"))
         .expect("the peer worker board reason");
     assert_eq!(row["level"], "attention");
-    assert!(row["summary"].as_str().unwrap().contains("Go balance is exhausted"));
+    let summary = row["summary"].as_str().unwrap();
+    assert!(summary.contains("Go balance is exhausted"), "{summary}");
+    assert!(summary.contains("claim:"), "{summary}");
+    let look = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .args(["workspace", "look", &w.endpoint])
+        .arg(w.credential("commander"))
+        .env("AC_SLOTS", peer.root.join("slots"))
+        .env("AC_SLOT_COUNT", "5")
+        .output()
+        .unwrap();
+    assert!(look.status.success());
+    assert!(
+        String::from_utf8_lossy(&look.stdout)
+            .contains(&format!("condition Worker {name} free limit attention")),
+        "{}",
+        String::from_utf8_lossy(&look.stdout)
+    );
     let saved: Value =
         serde_json::from_slice(&fs::read(files.join("free-limit.json")).unwrap()).unwrap();
     assert_eq!(saved["state"], "blocked");

@@ -57,13 +57,19 @@ fn launch(
 }
 
 /// Releases the slot only after the controller confirmed the finish.
-fn finish(store: &Path, command: &[&str], name: &str, token: &str) -> Result<()> {
+fn finish(
+    store: &Path,
+    command: &[&str],
+    name: &str,
+    token: &str,
+    discard_key: bool,
+) -> Result<()> {
     let reply = ask(command, &json!({"op":"finish","name":name,"gone":true}))?;
     if reply["act"] != "finished" {
         return Err(format!("The controller did not finish {name}: {reply}").into());
     }
     let key = key_path(store, name)?;
-    if key.exists() {
+    if discard_key && key.exists() {
         fs::remove_file(key)?;
     }
     if !token.is_empty() {
@@ -314,7 +320,17 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
                 says = format!("Look: pane {live} still runs {program} in the slot of {name}");
             } else {
                 recheck()?;
-                finish(store, command, name, &token)?;
+                let cleared = super::super::limit_recovery::release_cleanup(
+                    &super::super::limit_recovery::Context {
+                        name,
+                        token: &token,
+                        files: &files,
+                        endpoint,
+                        base,
+                        key: &key,
+                    },
+                );
+                finish(store, command, name, &token, cleared)?;
             }
         }
         _ => {}
@@ -463,7 +479,7 @@ fn start(
             // Only a start that holds no slot gives its reservation back; an uncertain window
             // keeps the slot, and the next tick follows it.
             if resume::held()?.iter().all(|(owner, _)| owner != &name) {
-                finish(store, command, &name, "")?;
+                finish(store, command, &name, "", true)?;
             }
             Err(failure.message.into())
         }

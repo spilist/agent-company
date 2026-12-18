@@ -157,19 +157,28 @@ fn a_refused_or_uncertain_switch_has_the_defined_retry_outcome() {
         serde_json::from_slice(&fs::read(f.files.join("free-limit.json")).unwrap()).unwrap();
     assert_eq!(saved["state"], "uncertain");
     assert!(f.condition().is_some());
+    f.stand.answers(Some((409, "agent is not idle")));
+    let busy = f.pass();
+    assert!(busy["says"].as_str().unwrap_or_default().contains("outcome is unknown"), "{busy}");
+    let posts = f.model_posts();
+    assert_eq!(posts.len(), 2, "{posts:?}");
+    assert_eq!(posts[0]["id"], posts[1]["id"]);
+    let saved: Value =
+        serde_json::from_slice(&fs::read(f.files.join("free-limit.json")).unwrap()).unwrap();
+    assert_eq!(saved["state"], "uncertain");
     f.stand.answers(None);
     let second = f.pass();
     assert!(second["says"].as_str().unwrap_or_default().contains("switched to opencode-go/custom"), "{second}");
     let posts = f.model_posts();
-    assert_eq!(posts.len(), 2, "{posts:?}");
-    assert_eq!(posts[0]["id"], posts[1]["id"]);
-    assert_eq!(posts[0], posts[1], "the retry sends the identical request");
+    assert_eq!(posts.len(), 3, "{posts:?}");
+    assert_eq!(posts[0]["id"], posts[2]["id"]);
+    assert_eq!(posts[0], posts[2], "the retry sends the identical request");
     let saved: Value =
         serde_json::from_slice(&fs::read(f.files.join("free-limit.json")).unwrap()).unwrap();
     assert_eq!(saved["state"], "done");
     assert!(f.condition().is_none(), "{:?}", f.condition());
     f.pass();
-    assert_eq!(f.model_posts().len(), 2);
+    assert_eq!(f.model_posts().len(), 3);
 }
 
 #[test]
@@ -467,34 +476,4 @@ fn a_failed_intent_save_does_not_publish_a_board_reading() {
     let retried = f.pass();
     assert!(retried["says"].as_str().unwrap_or_default().contains("Go balance is exhausted"));
     assert!(f.condition().is_some());
-}
-
-#[test]
-fn known_free_exhaustion_without_go_does_not_start_free_opencode() {
-    let mut w = Workspace::empty();
-    let root = w.directory.path().to_path_buf();
-    seat_loop::project(&root);
-    let stand = Overlord::start(&w, vec![]);
-    discovery::install(&root, &stand, "opencode");
-    record_free_limit_today(&root);
-    stand.quotas(quota(ACCOUNT, "go", now_ms(), 0.0, None));
-    wait_script(&root);
-    w.start();
-    seat_loop::ready_task(&w);
-    let store = w.store.to_str().unwrap().to_owned();
-    let key = w.credential(STARTER).to_str().unwrap().to_owned();
-    let out = worker(
-        &w,
-        "",
-        &["start", &store, &w.endpoint, &key, "w5", TASK, "%1"],
-    )
-    .env("HOME", &root)
-    .env("AC_WORKER_MODEL_OPENCODE", "opencode-go/custom")
-    .env("AC_WORKER_FREE_MODEL_OPENCODE", "opencode/custom-free")
-    .output()
-    .unwrap();
-    assert!(!out.status.success());
-    let error = String::from_utf8_lossy(&out.stderr);
-    assert!(error.contains("No enabled worker CLI") && error.contains("exhausted"), "{error}");
-    assert!(stand.posts(201).is_empty());
 }

@@ -82,17 +82,42 @@ fn show_condition(ctx: &Context<'_>, state: &mut Saved, reason: &str) {
     );
 }
 
+fn clear_board(ctx: &Context<'_>) -> bool {
+    let Ok(view) = client::json_call(ctx.endpoint, ctx.key, "state", None) else {
+        return false;
+    };
+    reclaim::clear_limit_stop(ctx.endpoint, ctx.key, ctx.name, &view).is_ok()
+}
+
 fn clear_condition(ctx: &Context<'_>, state: &mut Saved) {
     if !state.condition && state.clean {
         return;
     }
-    let Ok(view) = client::json_call(ctx.endpoint, ctx.key, "state", None) else {
-        return;
-    };
-    if reclaim::clear_limit_stop(ctx.endpoint, ctx.key, ctx.name, &view).is_ok() {
+    if clear_board(ctx) {
         state.condition = false;
         state.clean = true;
     }
+}
+
+/// Release removes the worker key only when the owned board reading is gone.
+pub(super) fn release_cleanup(ctx: &Context<'_>) -> bool {
+    let Some(_guard) = lock(ctx) else {
+        return false;
+    };
+    if !clear_board(ctx) {
+        return false;
+    }
+    let mut state = load(ctx.files);
+    state.condition = false;
+    state.clean = true;
+    let _ = save(ctx, &state);
+    true
+}
+
+fn busy_refusal(refusal: &str) -> bool {
+    refusal.contains("agent is not idle")
+        || refusal.contains("agent state is unknown")
+        || refusal.contains("agent state is a guess")
 }
 
 pub(super) fn note_says(
@@ -290,6 +315,7 @@ fn free_limit(
         show_condition(ctx, state, &state.reason.clone());
         return state.reason.clone();
     }
+    let retrying = state.state == "uncertain";
     let (provider, model) = pair.go_ref();
     let session = limit.provider_session.as_str();
     match super::overlord::switch_and_resume(
@@ -299,6 +325,14 @@ fn free_limit(
             state.state = "done".into();
             state.reason = format!("switched to {} and queued continuation", pair.go);
             clear_condition(ctx, state);
+            state.reason.clone()
+        }
+        Ok(Some(refusal)) if retrying && busy_refusal(&refusal) => {
+            state.state = "uncertain".into();
+            state.reason =
+                "Go fallback outcome is unknown; the agent is busy and the same request will be retried"
+                    .to_owned();
+            show_condition(ctx, state, &state.reason.clone());
             state.reason.clone()
         }
         Ok(Some(refusal)) => {

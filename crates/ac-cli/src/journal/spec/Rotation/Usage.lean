@@ -115,7 +115,7 @@ theorem free_limit_fallback_iff (freeLimit entryGo positive : Bool)
       nowMs ≤ atMs + 1200000 ∧ atMs ≤ nowMs + 120000 ∧ ∀ t ∈ reset, nowMs < t := by
   simp [freeLimitFallback, reading_fresh_iff, and_assoc]
 
-/-- A visible free-limit 429 on the current local day removes the free route from
+/-- A visible free-limit 429 on the current UTC day removes the free route from
 selection; the paired Go route can still be chosen only with a positive Go reading. -/
 def freeRouteAvailable (pair freeExhausted : Bool) : Bool :=
   pair && !freeExhausted

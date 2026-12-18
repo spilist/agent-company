@@ -418,7 +418,18 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
                     {
                         overlord::close(&base, pane_id)?;
                     }
-                    let _ = fs::remove_file(credentials::path(store, Some(name))?);
+                    let cleared =
+                        super::limit_recovery::release_cleanup(&super::limit_recovery::Context {
+                            name,
+                            token: &token,
+                            files: &files,
+                            endpoint,
+                            base: &base,
+                            key: &worker_key,
+                        });
+                    if cleared {
+                        let _ = fs::remove_file(credentials::path(store, Some(name))?);
+                    }
                 }
                 slots::release(&token, false)?;
             }

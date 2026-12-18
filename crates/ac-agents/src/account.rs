@@ -200,7 +200,7 @@ impl Binding {
     /// Whether this OpenCode login's shared local database records a typed free-limit 429
     /// on the current UTC day. Unknown or unreadable evidence stays false.
     pub fn free_exhausted_today(&self, now_ms: u64) -> bool {
-        if self.agent != "opencode" || !self.opencode_db {
+        if self.agent != "opencode" {
             return false;
         }
         let path = self.home.join(".local/share/opencode/opencode.db");
@@ -219,7 +219,9 @@ impl Binding {
         };
         db.query_row(
             "SELECT EXISTS(SELECT 1 FROM session_message
-             WHERE type='idle' AND time_created >= ?1 AND time_created <= ?2
+             WHERE type='idle'
+               AND CASE WHEN time_created >= 100000000000000
+                        THEN time_created / 1000 ELSE time_created END BETWEEN ?1 AND ?2
                AND json_valid(data)
                AND json_extract(data,'$.outcome')='failed'
                AND json_extract(data,'$.error.type')='provider.free-limit'
@@ -318,7 +320,7 @@ mod tests {
             opencode_db: true,
         };
         let day = 86_400_000u64;
-        let now = day * 20 + 1_000;
+        let now = day * 20_000 + 1_000;
         let add = |at: u64, data: Value| {
             db.execute(
                 "INSERT INTO session_message VALUES('m','s','idle',1,?1,?1,?2)",
@@ -338,11 +340,56 @@ mod tests {
         );
         assert!(!binding.free_exhausted_today(now));
         add(
+            now * 1000,
+            json!({"outcome":"failed","error":{"type":"provider.free-limit","status":429}}),
+        );
+        assert!(
+            binding.free_exhausted_today(now),
+            "microsecond timestamps count"
+        );
+        db.execute("DELETE FROM session_message", []).unwrap();
+        add(
+            (now - day) * 1000,
+            json!({"outcome":"failed","error":{"type":"provider.free-limit","status":429}}),
+        );
+        assert!(
+            !binding.free_exhausted_today(now),
+            "yesterday in microseconds is not today"
+        );
+        add(
             now,
             json!({"outcome":"failed","error":{"type":"provider.free-limit","status":429}}),
         );
         assert!(binding.free_exhausted_today(now));
+        db.execute(
+            "INSERT INTO session_message VALUES('bad','s','idle',2,?1,?1,'not json')",
+            [now as i64],
+        )
+        .unwrap();
+        assert!(binding.free_exhausted_today(now));
+        let legacy = Binding {
+            opencode_db: false,
+            ..serde_json::from_value(json!({
+                "agent":"opencode","account":"go:test","home":dir.path()
+            }))
+            .unwrap()
+        };
+        assert!(
+            legacy.free_exhausted_today(now),
+            "legacy auth.json logins share the same evidence"
+        );
         assert!(!binding.free_exhausted_today(now + day));
+        db.execute("DROP TABLE session_message", []).unwrap();
+        assert!(
+            !binding.free_exhausted_today(now),
+            "missing schema is not evidence"
+        );
+        drop(db);
+        std::fs::remove_file(data.join("opencode.db")).unwrap();
+        assert!(
+            !binding.free_exhausted_today(now),
+            "missing database is not evidence"
+        );
     }
 
     #[test]

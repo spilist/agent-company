@@ -157,7 +157,7 @@ With verified Go credit, `Selected` records `free_exhausted`, and `goFirst` sele
 If entry-time Go verification fails for a known-exhausted start, `enter` writes a not-started status and refuses rather than running the free model.
 Without typed same-day evidence, including a missing table or unreadable database, the free-first pair and entry checks below are unchanged.
 
-Every automatic start runs with `OPENCODE_CONFIG_CONTENT` that pins `model` and `small_model` to the free model and sets `enabled_providers`.
+Every automatic start runs with `OPENCODE_CONFIG_CONTENT` that pins `model` and `small_model` to the free model and sets `enabled_providers`, except a known-exhausted Go-first start above, which pins both to the paired Go model and enables only `opencode-go`.
 The [quota reader](rotation.rs) checks that the Go reading is fresh and every window has credit.
 Given those observations, `entry_fallback_iff` in [Rotation.lean](../../journal/spec/Rotation.lean) requires credit at both selection and entry to enable the Go provider.
 The saved `go_fallback` flag means the paid model passed selection and listing.
@@ -168,7 +168,7 @@ On a peer the [network check](machines/network.rs) follows configuration, so the
 A later positive reading cannot enable a model that skipped the listing check.
 An exhausted, stale or missing Go reading leaves only the `opencode` provider, so no Go model, Kimi included, can run without a verified Go balance.
 OpenCode 2.5.1 ignores `provider.<id>.whitelist`: with only `opencode` enabled, main observed 11 models listed, and 42 with both providers. The other models of an enabled provider stay reachable, so the pinned models, the listing check below and the plugin's exact switch are the defence.
-A configured pair makes OpenCode eligible whatever the Go reading (`quotaAdmits`); the login and account match, the skip list, the cursor and slot reservation still apply.
+A configured pair makes OpenCode eligible whatever the Go reading (`quotaAdmits`), unless today's typed free-limit 429 removes its free route as above; then positive Go credit is required. The login and account match, the skip list, the cursor and slot reservation still apply.
 
 When the cursor chooses OpenCode, ac lists models before it claims a slot, outside the cursor lock, under the bound login in an empty temporary directory.
 `opencode models` with the start's own configuration, `--standalone` for a database login as the start itself, must list the free model, and the Go model when the fallback is enabled, each as an exact line, within 60 seconds.

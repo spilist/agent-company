@@ -457,7 +457,7 @@ pub fn free_limit_fallback(free_limit: bool, entry_go: bool, positive: bool, at_
     ((free_limit && entry_go) && positive) && reading_fresh(at_ms, now_ms, reset)
 }
 
-/// A visible free-limit 429 on the current local day removes the free route from
+/// A visible free-limit 429 on the current UTC day removes the free route from
 /// selection; the paired Go route can still be chosen only with a positive Go reading.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
