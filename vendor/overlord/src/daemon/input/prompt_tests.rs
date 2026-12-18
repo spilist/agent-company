@@ -483,3 +483,20 @@ fn a_prompt_connection_failure_after_a_model_switch_is_uncertain() {
     assert!(request.starts_with("POST /api/session/ses_ok/model HTTP/1.1\r\n"));
     assert!(matches!(outcome, Outcome::Uncertain(_)), "{outcome:?}");
 }
+
+#[test]
+fn an_ordinary_connect_timeout_is_refused_while_a_model_switch_or_post_switch_timeout_is_uncertain() {
+    let timeout = std::io::Error::new(std::io::ErrorKind::TimedOut, "timeout");
+    assert!(matches!(
+        connect_failure(&timeout, false, "prompt"),
+        Outcome::Refused(_)
+    ));
+    assert!(matches!(
+        connect_failure(&timeout, false, "model switch"),
+        Outcome::Uncertain(_)
+    ));
+    assert!(matches!(
+        connect_failure(&timeout, true, "prompt"),
+        Outcome::Uncertain(_)
+    ));
+}

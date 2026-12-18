@@ -77,6 +77,26 @@ pub(super) fn runs_session(sessions: &[Session], pane: &str, expected: &str) -> 
     })
 }
 
+/// Why a guarded session expectation fails: unknown or approximate pane state stays
+/// transient, while a genuine different session is a definite mismatch.
+pub(super) fn expected_session_refusal(
+    sessions: &[Session],
+    pane: &str,
+    expected: &str,
+) -> Option<&'static str> {
+    if runs_session(sessions, pane, expected) {
+        return None;
+    }
+    Some(match sessions.iter().find(|s| s.pane.id == pane && s.has_agent()) {
+        Some(session) => match session.state.as_ref() {
+            None => "agent state is unknown",
+            Some(state) if state.approx => "agent state is a guess",
+            Some(_) => "pane does not run the expected session",
+        },
+        None => "pane does not run the expected session",
+    })
+}
+
 /// Why the agent in `pane` would not take input as a new message, if it would not:
 /// A busy CLI may steer its current turn, queue a later turn or answer a prompt.
 pub(super) fn idle_refusal(sessions: &[Session], pane: &str) -> Option<&'static str> {
@@ -219,16 +239,8 @@ impl Http {
         };
         let sessions = self.scan_for_guard(&k.pane, screen.as_ref());
         if let Some(expected) = k.expect_session_id.as_deref()
-            && !runs_session(&sessions, &k.pane, expected)
+            && let Some(why) = expected_session_refusal(&sessions, &k.pane, expected)
         {
-            let why = match sessions.iter().find(|s| s.pane.id == k.pane && s.has_agent()) {
-                Some(session) => match session.state.as_ref() {
-                    None => "agent state is unknown",
-                    Some(state) if state.approx => "agent state is a guess",
-                    Some(_) => "pane does not run the expected session",
-                },
-                None => "pane does not run the expected session",
-            };
             return Err((409, why.into()));
         }
         if let Some(screen) = &screen {

@@ -173,13 +173,7 @@ fn exchange(
     let timeout = remaining.min(Duration::from_secs(2));
     let mut stream = match TcpStream::connect_timeout(&addr, timeout) {
         Ok(stream) => stream,
-        Err(error) if error.kind() == std::io::ErrorKind::TimedOut => {
-            return Outcome::Uncertain("OpenCode prompt server did not answer within the budget".into());
-        }
-        Err(_) if switched => {
-            return Outcome::Uncertain("OpenCode prompt connection failed after the model switch".into());
-        }
-        Err(_) => return Outcome::Refused("OpenCode prompt server is unavailable".into()),
+        Err(error) => return connect_failure(&error, switched, stage),
     };
     let Some(remaining) = LIMIT.checked_sub(started.elapsed()).filter(|left| !left.is_zero()) else {
         return Outcome::Uncertain("OpenCode prompt budget was exhausted before sending".into());
@@ -194,6 +188,16 @@ fn exchange(
         return Outcome::Uncertain("OpenCode prompt request outcome is unknown".into());
     }
     read_response(&mut stream, started, stage)
+}
+
+fn connect_failure(error: &std::io::Error, switched: bool, stage: &str) -> Outcome {
+    if switched {
+        return Outcome::Uncertain("OpenCode prompt connection failed after the model switch".into());
+    }
+    if stage == "model switch" && error.kind() == std::io::ErrorKind::TimedOut {
+        return Outcome::Uncertain("OpenCode prompt server did not answer within the budget".into());
+    }
+    Outcome::Refused("OpenCode prompt server is unavailable".into())
 }
 
 fn complete_response(bytes: &[u8], head: &mut Option<(usize, Option<usize>)>) -> bool {
