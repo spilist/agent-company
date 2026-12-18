@@ -180,6 +180,12 @@ fn start(
         }
         (None, model)
     };
+    let named = match &selected {
+        None if ac_agents::account::start_binds_its_login(requested)? => {
+            Some(rotation::named_binding(requested)?)
+        }
+        _ => None,
+    };
     let agent = selected.as_ref().map_or(requested, |s| s.agent.as_str());
     let delivery = overlord::capabilities(&base)
         .ok()
@@ -232,6 +238,9 @@ fn start(
     if let Some(selected) = &selected {
         record["account_binding"] = serde_json::to_value(&selected.binding)?;
         selected.record(&mut record);
+    }
+    if let Some(binding) = &named {
+        record["account_binding"] = serde_json::to_value(binding)?;
     }
     if let Some(model) = model {
         record["model"] = json!(model);
@@ -317,14 +326,18 @@ fn enter(name: &str) -> Result<()> {
     };
     // Keep the parent's slot root stable even when AC_SLOTS is relative.
     let snapshot = launch::entry_quotas(&record);
+    let mut provider_key = None;
     let binding: Option<ac_agents::account::Binding> = if record["account_binding"].is_null() {
         None
     } else {
         let binding: ac_agents::account::Binding =
             serde_json::from_value(record["account_binding"].clone())?;
-        if let Err(error) = binding.verify() {
-            write("status", format!("not started: {error}"))?;
-            return Err(error);
+        match binding.verified_provider_key(rotation::PROVIDER_KEYS) {
+            Ok(read) => provider_key = read,
+            Err(error) => {
+                write("status", format!("not started: {error}"))?;
+                return Err(error);
+            }
         }
         Some(binding)
     };
@@ -340,6 +353,9 @@ fn enter(name: &str) -> Result<()> {
     command.current_dir(&start.cwd);
     command.args(&start.argv[1..]).env_clear();
     command.envs(std::env::vars_os().filter(|(name, _)| name.to_str().is_some_and(kept)));
+    if let Some((variable, value)) = provider_key {
+        command.env(variable, value);
+    }
     if let Some(binding) = binding {
         binding.apply(&mut command);
         if let Some(pair) = pair {

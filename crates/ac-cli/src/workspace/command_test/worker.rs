@@ -18,6 +18,9 @@ pub(in super::super) fn git(project: &Path, args: &[&str]) {
 
 fn worker(w: &Workspace, tmux_pane: &str, args: &[&str]) -> Command {
     let root = w.directory.path();
+    let home = root.join("codex-home");
+    let _ = std::fs::create_dir_all(&home);
+    if !home.join("auth.json").exists() { std::fs::write(home.join("auth.json"), b"{\"tokens\":{\"account_id\":\"account-private\"}}").unwrap(); }
     let path = std::env::var("PATH").unwrap();
     let overlord = std::fs::read_to_string(root.join("overlord")).unwrap();
     let mut command = Command::new(env!("CARGO_BIN_EXE_ac"));
@@ -33,6 +36,8 @@ fn worker(w: &Workspace, tmux_pane: &str, args: &[&str]) -> Command {
         .env("AC_SLOT_COUNT", "5")
         .env("TMUX_PANE", tmux_pane);
     command
+        .env("HOME", root)
+        .env("CODEX_HOME", &home)
         .env("AC_OVERLORD", overlord)
         .env("AC_SECRET", "hidden");
     command.env("PATH", format!("{}:{path}", root.join("bin").display()));
@@ -168,8 +173,8 @@ fn a_worker_is_recorded_before_its_window_entered_once_in_its_pane_and_followed_
     let create = json!({"request_id":request,"kind":"window","target":"%1","cwd":slot(1)});
     assert_eq!(asked["sent"], create);
     assert_eq!(
-        record,
-        json!({"task":TASK,"agent":"codex","seat_start":false,"request":request})
+        (record["task"].clone(),record["agent"].clone(),record["seat_start"].clone(),record["request"].clone(),record["account_binding"]["agent"].clone(),record["account_binding"]["account"].clone(),record["account_binding"]["home"].clone()),
+        (json!(TASK),json!("codex"),json!(false),json!(request),json!("codex"),json!("codex:1a40d318853e04e906f7"),json!(root))
     );
     assert_eq!(
         stand.posts(200).len(),
