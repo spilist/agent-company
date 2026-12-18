@@ -154,7 +154,9 @@ pub(super) fn snapshot(
     let tx = db.transaction()?;
     schema(&tx)?;
     measured(Phase::Open);
-    if let Some(id) = session {
+    if let Some(id) = session
+        && (task.is_none() || session_exists(&tx, id)?)
+    {
         load_session(&tx, id)?;
     }
     let interpretations: Vec<Value> = journal::store::query(
@@ -185,6 +187,15 @@ pub(super) fn snapshot(
                 .filter(|interpretation| interpretation["object"] == task)
                 .filter_map(|interpretation| interpretation["thread"].as_str().map(str::to_owned)),
         );
+        ids.extend(
+            journal
+                .tasks
+                .iter()
+                .filter(|row| row.id == task)
+                .filter_map(|row| row.reference.as_deref())
+                .filter_map(|reference| reference.strip_prefix("ac:thread:"))
+                .map(str::to_owned),
+        );
         ids.sort();
         ids.dedup();
         ids
@@ -199,7 +210,6 @@ pub(super) fn snapshot(
         })
         .cloned()
         .collect();
-    let brief_threads = task.is_some().then(|| threads.clone());
     let mut comments = read_comments(&tx, &threads)?;
     measured(Phase::Conversations);
     let wiki = wiki::project(&tx, root, &threads)?;
@@ -209,16 +219,33 @@ pub(super) fn snapshot(
         "SELECT document FROM workspace_frames ORDER BY sequence",
         [],
     )?;
-    let questions = super::conversation::questions(&tx, &threads, viewer)?;
-    let all_questions = if task.is_none() {
-        session
-            .map(|_| super::conversation::questions(&tx, &every, viewer))
-            .transpose()?
+    let questions = if let Some(task) = task {
+        let mut questions = super::conversation::questions(&tx, &every, viewer)?;
+        questions.retain(|question| {
+            threads
+                .iter()
+                .any(|thread| thread.id == question.question.thread)
+                || question
+                    .question
+                    .affects
+                    .iter()
+                    .any(|target| matches!(target, Target::Task { id } if id == task))
+        });
+        questions
     } else {
-        None
+        super::conversation::questions(&tx, &threads, viewer)?
     };
-    let asked = all_questions.as_ref().unwrap_or(&questions);
-    let possible_answers = super::brief::possible_answers(&tx, viewer, &journal, &every, asked)?;
+    let all_questions = session
+        .map(|_| super::conversation::questions(&tx, &every, viewer))
+        .transpose()?;
+    let all_asked = all_questions.as_ref().unwrap_or(&questions);
+    let asked = if task.is_some() {
+        &questions
+    } else {
+        all_asked
+    };
+    let possible_answers =
+        super::brief::possible_answers(&tx, viewer, &journal, &every, all_asked)?;
     let mains = super::lifecycle::Mains::read(&tx)?;
     let mut goals = super::board::goals(
         &journal,
@@ -257,16 +284,22 @@ pub(super) fn snapshot(
     let history = if first {
         None
     } else {
-        Some(history::read(
-            &tx,
-            session,
-            &threads,
-            &interpretations,
-            &mut comments,
-        )?)
+        let mut history = history::read(&tx, session, &threads, &interpretations, &mut comments)?;
+        if task.is_some() {
+            history
+                .owed_replies
+                .retain(|reply| threads.iter().any(|thread| thread.id == reply.thread));
+        }
+        Some(history)
     };
     measured(Phase::History);
     let mut delivery = super::delivery::project(&tx, session, &every)?;
+    let main_brief = if task.is_some() {
+        let complete = super::delivery::project(&tx, None, &every)?;
+        super::brief::project(&tx, &journal, possible_answers, session, &complete, &every)?
+    } else {
+        super::brief::project(&tx, &journal, possible_answers, session, &delivery, &every)?
+    };
     if task.is_some() {
         let ids: std::collections::HashSet<_> =
             threads.iter().map(|thread| thread.id.as_str()).collect();
@@ -344,14 +377,6 @@ pub(super) fn snapshot(
     let idle_offer =
         super::idle_offer::project(&tx, &journal, threads.iter().map(|t| &t.thread), &goals)?;
     let links = super::links::all(&boards, &wiki, &repositories);
-    let main_brief = super::brief::project(
-        &tx,
-        &journal,
-        possible_answers,
-        session,
-        &delivery,
-        brief_threads.as_deref().unwrap_or(&every),
-    )?;
     let counts = super::push::devices::counts_readonly(root);
     Ok(View {
         history,
@@ -452,6 +477,14 @@ pub fn load_session(db: &Connection, id: &str) -> Result<Session> {
         "SELECT document FROM workspace_sessions WHERE id = ?1",
         id,
     )
+}
+
+fn session_exists(db: &Connection, id: &str) -> Result<bool> {
+    Ok(db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM workspace_sessions WHERE id=?1)",
+        [id],
+        |row| row.get(0),
+    )?)
 }
 
 pub(super) fn read_comments<C>(tx: &Connection, threads: &[Thread<C>]) -> Result<Vec<Comment>> {
