@@ -286,6 +286,7 @@ pub(super) fn claim(
         thread: thread.clone(),
         generation: u64::try_from(generation)?,
         hook: limit.is_some(),
+        log: Some(prior::position(&tx)?),
         messages: rows[..count]
             .iter()
             .map(|row| Message {
