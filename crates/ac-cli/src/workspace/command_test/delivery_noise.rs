@@ -226,17 +226,21 @@ fn a_listener_lost_after_idle_before_the_post_leaves_input_pending_for_reconnect
     stand.set_peers(vec![json!({"name":"peer","url":remote})]);
     listener.set_nonblocking(true).unwrap();
     let (stream, _) = until("the peer sessions read", || listener.accept().ok());
+    // Closing alone leaves the port accepting while a child that another test thread is starting
+    // still holds its copy of the socket; a connection made then is reset instead of refused.
+    rustix::net::shutdown(&listener, rustix::net::Shutdown::Read).unwrap();
     drop(listener);
     peer.answer(stream);
+    // The server's log keeps the refused send. The receiver's detail holds it only until the next
+    // read of the lost host, about two seconds later, and a refused read alone proves no send.
+    let log = w.directory.path().join("server.stderr");
     let first = until(
         "the result of the send after a successful idle read",
         || {
+            let refused = std::fs::read_to_string(&log).unwrap_or_default()
+                .contains(r#"reason="overlord: connection refused"#);
             let delivery = w.show()["delivery"].clone();
-            let detail = delivery["receivers"][0]["detail"]
-                .as_str()
-                .unwrap_or_default();
-            (detail.contains("refused") || delivery["attempts"][0]["problem"].is_string())
-                .then_some(delivery)
+            (refused || delivery["attempts"][0]["problem"].is_string()).then_some(delivery)
         },
     );
     assert_eq!(first["attempts"], json!([]), "{first}");

@@ -23,10 +23,13 @@ fn two_reports_merge_concurrently_and_install_serially() {
     w.apply("parallel-bind", "worker-b", json!({"operation":"bind","commission":"parallel-commission","generation":0,"session":"worker-b","reason":"Fixture","evidence":[{"reference":"fixture","observation":"Main is registered."}]}));
     let log = w.directory.path().join("parallel-log");
     let gate = w.directory.path().join("install-gate");
-    super::landing::start_provider(&mut w, "case-parallel", "parallel-pickup");
+    // The supervisor steps one report after the other and waits on a gated install. Both reports
+    // are recorded before its first pass, so neither starts behind the other's install.
+    super::landing::take(&w, "parallel-pickup");
     w.apply("parallel-report", "worker-a", json!({"operation":"report","task":"ws-request-task","expected":w.basis(),"sortie":"ws-parallel-pickup","summary":"Done","commit":"1".repeat(40),"evidence":[{"reference":"fixture","observation":"Done"}]}));
     super::landing::take_next(&w, "parallel-pickup2");
     w.apply("parallel-report2", "worker-a", json!({"operation":"report","task":"ws-next-task","expected":w.basis_for("ws-next-task"),"sortie":"ws-parallel-pickup2","summary":"Done","commit":"1".repeat(40),"evidence":[{"reference":"fixture","observation":"Done"}]}));
+    super::landing::enable_provider(&mut w, "case-parallel");
     let until = Instant::now() + Duration::from_secs(30);
     loop {
         let lines = fs::read_to_string(&log).unwrap_or_default();
