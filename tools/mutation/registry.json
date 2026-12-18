@@ -2,8 +2,16 @@
   "survivors": [],
   "test_review": {
     "basis": "Last registry audit (2026-12-12); test files changed since then were never reviewed.",
-    "history": [],
-    "reviewed": "aec3c558a0932590a5a3227fad1ebee62d3804a6"
+    "history": [
+      {
+        "date": "2026-12-18T09:35:07+00:00",
+        "files": 232,
+        "from": "aec3c558a0932590a5a3227fad1ebee62d3804a6",
+        "reason": "Read all 232 listed files' diffs aec3c558..67120d2c (0 unread); successors of the removed ask_keys_test.rs and ci-scope-test.sh cases matched in reply_command.rs and tools/xtask/ci_tests.rs; deleted 7 assertions in 6 files (6 absence-only after fault replay, 1 that could never fail); about 125 further absence candidates kept unproven and listed on ws-main-1218-testreview",
+        "to": "67120d2c38cd85236068ede530fe50b8838325b7"
+      }
+    ],
+    "reviewed": "67120d2c38cd85236068ede530fe50b8838325b7"
   },
   "tests": [
     {
