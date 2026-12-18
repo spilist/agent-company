@@ -15,6 +15,7 @@ use std::{
 mod go_store;
 pub use go_store::GO_METERS;
 mod route;
+mod route_schema;
 mod shell;
 pub use route::{Route, RouteProblem, label};
 
@@ -86,7 +87,7 @@ fn default_sign_in_allowed(
         return Err(RouteProblem::Unchosen.into());
     }
     if spec.profile_arg.is_some() {
-        route::own(&profile_directory(spec, home, config))?;
+        route::evaluate(&profile_directory(spec, home, config), None, &|_| None)?;
     }
     Ok(())
 }
@@ -142,10 +143,10 @@ fn read_identity(
     keys: ProviderKeys,
 ) -> Result<Identity> {
     let spec = worker(agent).ok_or("Unknown worker CLI")?;
-    let resolved = match profile {
+    let profile = match profile {
         None => {
             if spec.profile_arg.is_some() {
-                route::own(&profile_directory(spec, home, config))?;
+                route::evaluate(&profile_directory(spec, home, config), None, &|_| None)?;
             }
             None
         }
@@ -154,27 +155,21 @@ fn read_identity(
         }
         Some(name) => {
             let dir = profile_directory(spec, home, config);
-            Some(route::resolve(&dir, name, &|variable| {
-                keys(home, agent, variable)
-            })?)
+            let outcome =
+                route::evaluate(&dir, Some(name), &|variable| keys(home, agent, variable))?;
+            if let Some(billed) = outcome.billed {
+                return Ok(Identity {
+                    account: identity(spec.provider, &Sha256::digest(&billed))?,
+                    opencode_db: false,
+                    route: outcome.route,
+                    secret: outcome.secret,
+                });
+            }
+            outcome.route
         }
     };
-    let (route, secret) = match resolved {
-        Some(route::Resolved {
-            route,
-            billed: Some(billed),
-            secret,
-        }) => {
-            return Ok(Identity {
-                account: identity(spec.provider, &Sha256::digest(&billed))?,
-                opencode_db: false,
-                route: Some(route),
-                secret,
-            });
-        }
-        Some(resolved) => (Some(resolved.route), None),
-        None => (None, None),
-    };
+    let route = profile;
+    let secret = None;
     if agent == "opencode" {
         match go_store::profile(home) {
             go_store::Profile::Legacy => {}
@@ -377,6 +372,9 @@ mod route_tests;
 
 #[cfg(test)]
 mod own_tests;
+
+#[cfg(test)]
+mod schema_tests;
 
 #[cfg(test)]
 mod tests {

@@ -199,7 +199,31 @@ The [registry row](../../../../ac-agents/src/worker.rs) declares the profile arg
 A machine that has any Codex profile and names none starts no Codex, automatic or named, and shows **Profile?** with that reason.
 Any `NAME.config.toml` beside `config.toml`, a `[profiles]` table or a root `profile` key counts, and so does a `config.toml` that cannot be read.
 ac cannot tell whether the person runs Codex there only through a profile, so it never guesses the default sign-in; `AC_WORKER_PROFILE_CODEX=-` chooses the default sign-in explicitly only when the profile-less path is verifiable.
-That path is verifiable only when `config.toml` is absent or has no root `profile`, no provider other than `openai`, no `[model_providers.openai]` or non-table `model_providers`, no `openai_base_url` or `chatgpt_base_url`, no `forced_login_method` or `forced_chatgpt_workspace_id`, and any `cli_auth_credentials_store` is `file`; another override, unreadable or invalid `config.toml` shows **Profile?** with the default-route reason before auth.json is read or a checkout, slot or window is touched.
+ac computes Codex's effective settings once per start from `config.toml`, the selected legacy `[profiles.NAME]` table and `$CODEX_HOME/NAME.config.toml`, with the profile file overriding the legacy profile and both overriding `config.toml`; provider tables merge per key from the profile file over `config.toml`.
+The profile-less path, `-` and a named profile all pass that one computation, and one function decides its own-login or external-provider route from it.
+The profile-less path reads `config.toml` only and refuses a root `profile`; an explicit `AC_WORKER_PROFILE_CODEX=NAME` selects its profile even when a root `profile` key names another default.
+A profile-less setting with no profiles and a root `profile` or unreadable config returns **Unchosen** first; explicit `-` returns **Profile?** with the own-route reason for root `profile` or overrides.
+Any refusal occurs before auth.json is read or a checkout, slot or window is touched.
+The schema keys from `codex-rs/core/config.schema.json` that affect a model endpoint, provider, login or credential store are:
+
+| Schema key | Effect | Own login | External `env_key` profile |
+|---|---|---|---|
+| `model_provider` | selects the provider ID | absent or `openai` | a non-`openai` valid label; `openai` is refused |
+| `model_providers` | provider definitions and their fields | unused non-`openai` tables allowed; `[model_providers.openai]`, non-table values and unknown fields refused | the selected provider table only, using the closed field list below; `[model_providers.openai]`, non-table values and unknown fields refused |
+| `openai_base_url` | overrides the built-in `openai` endpoint | refused | refused |
+| `chatgpt_base_url` | overrides the ChatGPT endpoint | refused | refused |
+| `cli_auth_credentials_store` | CLI credential store | absent or `file` | absent or `file` |
+| `forced_login_method` | restricts the login method | refused | refused |
+| `forced_chatgpt_workspace_id` | restricts the ChatGPT workspace | refused | refused |
+| `oss_provider` | selects the local OSS provider | refused | refused |
+| `experimental_realtime_ws_base_url` | overrides the realtime websocket endpoint | refused | refused |
+| `experimental_realtime_webrtc_call_base_url` | overrides the realtime call endpoint | refused | refused |
+| `model_catalog_json` | points at a model catalog file | refused | refused |
+
+`profile` and `profiles` select or define config layers rather than set endpoint/provider/auth/store; the legacy table accepts only the 28 `ConfigProfile` schema keys, and a `profile` or `profiles` key inside a selected profile file is refused.
+The `mcp_*` authentication and OAuth keys in the schema configure MCP servers only and are not part of the Codex model-login route; every root, profile-layer or legacy key outside the schema sets is still refused.
+The schema keys in the table are also refused when inherited from `config.toml` into a named profile or overridden in its profile file, including legacy `[profiles.NAME]` keys.
+An inaccessible, malformed, oversized or wrongly typed `config.toml`, a non-table `profiles`, a non-table `model_providers`, or a non-string selector is refused before any account or vault read.
 This also holds when a newer ac finds a Codex that an older one could not: nothing starts under an allowlisted default login until the machine says which sign-in to run.
 
 ac reads the profile as Codex layers it, without running Codex: `$CODEX_HOME/NAME.config.toml`, then the legacy `[profiles.NAME]` table, over `config.toml`, each provider field through the file and `config.toml`.
@@ -207,10 +231,10 @@ A profile that is absent or unreadable binds no account and nothing starts on th
 A worker observed Codex 0.177.4 read only the file and refuse `--profile NAME` while `config.toml` still holds `[profiles.NAME]`; the Codex of the machine this was built for is newer and unobserved.
 ac resolves either form because the setting names the profile the person already runs, and leaves a refusal to Codex, whose exit the worker's `status` shows.
 
-A profile keeps the ChatGPT account and its usage reading only when it names no provider or `openai`, and neither `openai_base_url` nor a `[model_providers.openai]` table overrides the address.
-Any other profile is its own account only when it authenticates with `env_key` and nothing else: the provider is not `openai`, no `forced_login_method` is set, every provider table across the profile file and `config.toml` holds only non-authentication fields, and its `env_key` variable is readable.
-The accepted provider fields are `name`, `base_url`, `env_key`, `env_key_instructions`, `wire_api`, the retry, timeout and support flags, `capabilities` and `model_catalog_url`; `auth`, `aws`, `gateway_oauth`, `experimental_bearer_token`, `requires_openai_auth`, `credential_file`, `http_headers`, `env_http_headers`, `query_params` and any other field are refused before the vault is read.
-Such a profile's account is a digest of its provider ID, its `base_url` and the value of its `env_key` variable, and Overlord has no usage reading for it.
+A profile named `openai` keeps the ChatGPT account and its usage reading only when every row of the table takes the own-login allowed value; any other effective schema setting refuses it with **Profile?** and the authentication reason instead of binding auth.json.
+Any other profile is its own account only when it authenticates with `env_key` and nothing else: the table takes the external-profile values, every provider table across the profile file and `config.toml` holds only non-authentication fields, and its `env_key` variable is readable.
+Of the 25 `ModelProviderInfo` schema fields, the accepted non-authentication fields are `name`, `base_url`, `env_key`, `env_key_instructions`, `wire_api`, `request_max_retries`, `stream_max_retries`, `stream_idle_timeout_ms`, `websocket_connect_timeout_ms`, `supports_websockets`, `supports_standalone_web_search`, `capabilities` and `model_catalog_url`; the refused fields are `auth`, `aws`, `credential_file`, `env_http_headers`, `experimental_bearer_token`, `gateway_oauth`, `http_headers`, `location`, `project_id`, `query_params`, `requires_openai_auth` and `usage_url`, and every unknown field is refused before the vault is read.
+Such a profile's account is a digest of its provider ID, its `base_url` and the value of its `env_key` variable, with framing `profile\0provider\0base_url\0value`, and Overlord has no usage reading for it.
 A profile missing that bound credential binds no account, shows **Profile?** with the authentication reason, and is never selected or started.
 Such a profile starts, automatically or by name, only when an enabled Codex entry of this machine's `worker-agents.json` names that account, which `ac worker list` prints in the same environment.
 Under discovery, with a disabled entry, which is how Skip leaves one, or with a file that cannot be read, it never starts.
@@ -441,7 +465,7 @@ When upgrading, update the controller before importing surveys with this optiona
 Blank cells have neither a current profile observation nor a delivery.
 A machine heading opens its check time and missing executables, including CLIs absent everywhere.
 **Missing** means the worker could not find the CLI on its PATH or in the login shell.
-**Profile?** means the [CLI profile](#cli-profile) set on that machine cannot be read or uses an authentication method other than `env_key`, or the default sign-in is overridden by `config.toml`, or that the machine has profiles and names none, and **Key?** that its provider key is not readable in that machine's vault.
+**Profile?** means the [CLI profile](#cli-profile) set on that machine cannot be read, uses an authentication method other than `env_key` or another provider, endpoint or credential setting, or its own login route is overridden by `config.toml`, or that the machine has profiles and names none, and **Key?** that its provider key is not readable in that machine's vault.
 **Not allowed** means another provider bills the profile, so ac cannot read its usage, and no enabled entry of that machine's allowlist names its account.
 The API's `availability` names each of these states instead of one `Unavailable`.
 A status with a profile also shows its name and provider ID, and the reason when its usage cannot be read.

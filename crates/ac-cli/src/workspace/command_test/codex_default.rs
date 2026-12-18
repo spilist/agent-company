@@ -98,7 +98,7 @@ fn a_default_config_is_accepted_and_an_override_is_refused() {
         assert!(denied["account"].is_null(), "{denied}");
         let problem = denied["problem"].as_str().unwrap();
         assert!(
-            problem.contains("default sign-in is overridden"),
+            problem.contains("own login route is overridden"),
             "{denied}"
         );
         assert!(!denied.to_string().contains("override-secret"));
@@ -129,7 +129,7 @@ fn a_default_config_is_accepted_and_an_override_is_refused() {
         };
         let (started, said) = named(value, true);
         assert!(
-            !started && said.contains("default sign-in is overridden"),
+            !started && said.contains("own login route is overridden"),
             "{said}"
         );
         assert!(!said.contains("override-secret"), "{said}");
@@ -162,4 +162,93 @@ fn a_default_config_is_accepted_and_an_override_is_refused() {
         "an overridden default path starts nothing"
     );
     w.stop();
+}
+
+#[test]
+fn a_named_openai_profile_with_a_schema_override_is_refused_before_side_effects() {
+    for (label, base, layer) in [
+        (
+            "inherited",
+            "chatgpt_base_url = \"https://schema-secret.example/v1\"\n",
+            "model_provider = \"openai\"\n",
+        ),
+        (
+            "layer",
+            "model = \"m\"\n",
+            "model_provider = \"openai\"\ncli_auth_credentials_store = \"keyring\"\n",
+        ),
+    ] {
+        let mut w = Workspace::empty();
+        let root = w.directory.path().to_path_buf();
+        seat_loop::project(&root);
+        fixture(&root);
+        let stand = Overlord::start(&w, vec![]);
+        fs::write(root.join("codex-home/config.toml"), base).unwrap();
+        fs::write(root.join("codex-home/og.config.toml"), layer).unwrap();
+        let denied = row(&root, Some("og"));
+        assert_eq!(denied["recognized"], false, "{label}: {denied}");
+        assert!(denied["account"].is_null(), "{label}: {denied}");
+        let problem = denied["problem"].as_str().unwrap();
+        assert!(
+            problem.contains("authentication method other than env_key"),
+            "{label}: {denied}"
+        );
+        assert!(!denied.to_string().contains("schema-secret"), "{label}");
+        assert!(!denied.to_string().contains(&root.display().to_string()));
+        let surveyed = reading(&root, Some("og"));
+        assert_eq!(surveyed["profile"], "auth", "{label}: {surveyed}");
+        w.start();
+        seat_loop::ready_task(&w);
+        fs::write(root.join("agents.json"), "[").unwrap();
+        let named = |mapped: bool| {
+            let mut start = ac(&root, &["worker", "start"]);
+            start
+                .arg(&w.store)
+                .arg(&w.endpoint)
+                .arg(w.credential(STARTER))
+                .args(["probe", TASK, "codex", "%1"]);
+            setting(&mut start, Some("og"));
+            if mapped {
+                start.env("AC_REPOSITORIES", root.join("repositories.json"));
+            } else {
+                start.env_remove("AC_REPOSITORIES");
+            }
+            let output = start.output().unwrap();
+            (
+                output.status.success(),
+                String::from_utf8_lossy(&output.stderr).into_owned(),
+            )
+        };
+        let (started, said) = named(true);
+        assert!(
+            !started && said.contains("authentication method other than env_key"),
+            "{label}: {said}"
+        );
+        assert!(!said.contains("schema-secret"), "{label}: {said}");
+        let (_, unmapped) = named(false);
+        assert_eq!(unmapped, said, "{label}: refusal precedes checkout lookup");
+        assert!(!stand.requested_window(), "{label}: window requested");
+        let slots = ac(&root, &["slot", "list"]).output().unwrap();
+        assert!(!String::from_utf8_lossy(&slots.stdout).contains("probe"));
+        fs::write(
+            root.join("agents.json"),
+            json!([{"agent":"codex","account":"codex:1a40d318853e04e906f7","enabled":true}])
+                .to_string(),
+        )
+        .unwrap();
+        stand.set(vec![pane(
+            "%5",
+            "shell",
+            "",
+            "running",
+            json!({"pid":77,"started":5,"cwd":root.join("slots/1")}),
+        )]);
+        seat_loop::enable(&w);
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        assert!(
+            stand.posts(201).is_empty(),
+            "{label}: an overridden named profile starts nothing"
+        );
+        w.stop();
+    }
 }

@@ -155,7 +155,7 @@ fn the_provider_key_identifies_the_account_and_is_only_named() {
         "model_provider = \"gate\"\n[model_providers.gate]\nbase_url = \"https://gate.test/v1\"\nenv_key = \"GATE_KEY\"\n",
     );
     let with = |value: Option<&str>| {
-        route::resolve(&codex, "og", &|name| {
+        route::evaluate(&codex, Some("og"), &|name| {
             assert_eq!(name, "GATE_KEY");
             value.map(str::to_owned)
         })
@@ -174,7 +174,7 @@ fn the_provider_key_identifies_the_account_and_is_only_named() {
         first.secret,
         Some(("GATE_KEY".into(), "first-secret".into()))
     );
-    let recorded = serde_json::to_string(&first.route).unwrap();
+    let recorded = serde_json::to_string(&first.route.as_ref().unwrap()).unwrap();
     assert!(recorded.contains("GATE_KEY") && !recorded.contains("first-secret"));
     write(
         dir.path(),
@@ -205,7 +205,7 @@ fn a_profile_auth_must_be_bound_to_an_env_key() {
             write(home, "og.config.toml", layer);
         }
         let asked = std::cell::Cell::new(0);
-        let error = route::resolve(&codex, "og", &|_| {
+        let error = route::evaluate(&codex, Some("og"), &|_| {
             asked.set(asked.get() + 1);
             Some("secret-value".into())
         })
@@ -312,12 +312,12 @@ fn a_profile_auth_must_be_bound_to_an_env_key() {
     std::fs::remove_file(codex.join("og.config.toml")).ok();
     write(home, "config.toml", env);
     write(home, "og.config.toml", profile);
-    let first = route::resolve(&codex, "og", &|variable| {
+    let first = route::evaluate(&codex, Some("og"), &|variable| {
         assert_eq!(variable, "GATE_KEY");
         Some("first-key".into())
     })
     .unwrap();
-    let second = route::resolve(&codex, "og", &|_| Some("second-key".into())).unwrap();
+    let second = route::evaluate(&codex, Some("og"), &|_| Some("second-key".into())).unwrap();
     assert_ne!(first.billed, second.billed);
     let read = read(home, "og").unwrap();
     let binding = Binding {
