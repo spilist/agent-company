@@ -48,6 +48,8 @@ An explicit correction then replaces that fresh question with identical content 
 The [question view](../../../crates/ac-cli/src/workspace/conversation/questions.rs) projects the answer ID separately from the state and links.
 The test checks that the original answer ID survives both the fresh ask and its correction.
 Another case checks the first live options and swaps only their order, first under the original key and then under a new one.
+At `ea0a605f`, clearing the options in either printed receipt passed the test while the board still showed both options in order.
+The test now checks the expected order in each receipt and on the board.
 
 In the isolated `reply_command` suite on `82627e2a`, reversing the options, ignoring their order, generating a constant key, replacing an answered question, or storing a null authority or the wrong alias target each passed.
 The revised cases caught each change and still caught implicit reuse after an answer, forced replacement of a live duplicate and ignoring explicit correction.

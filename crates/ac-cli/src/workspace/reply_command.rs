@@ -321,25 +321,25 @@ fn keyless_asks_share_one_live_question_and_reopen_before_explicit_correction() 
 fn option_order_changes_the_decision() {
     let w = commissioned();
     let send = |key, first, second| {
-        ask(
-            &w,
-            THREAD,
-            "worker-a",
-            Some(key),
-            &["Pick one?", "--option", first, "--option", second],
-        )
+        let args = ["Pick one?", "--option", first, "--option", second];
+        ask(&w, THREAD, "worker-a", Some(key), &args)
     };
-    success(send("q1", "Yes", "No"));
+    let first = success(send("q1", "Yes", "No"));
     let board = w.show();
     decision(&board, "q1");
-    assert_eq!(board["questions"][0]["options"], json!(["Yes", "No"]));
+    let original = json!(["Yes", "No"]);
+    assert_eq!(first["result"]["options"], original);
+    assert_eq!(board["questions"][0]["options"], original);
+
     conflict(send("q1", "No", "Yes"));
-    success(send("q2", "No", "Yes"));
+    let second = success(send("q2", "No", "Yes"));
     let board = w.show();
     let rows = board["questions"].as_array().unwrap();
     assert_eq!(rows.len(), 2);
-    assert_eq!(rows[0]["options"], json!(["Yes", "No"]));
-    assert_eq!(rows[1]["options"], json!(["No", "Yes"]));
+    assert_eq!(rows[0]["options"], original);
+    let reversed = json!(["No", "Yes"]);
+    assert_eq!(second["result"]["options"], reversed);
+    assert_eq!(rows[1]["options"], reversed);
     assert_eq!(rows[1]["supersedes"], "q1");
     decision(&board, "q2");
 }
