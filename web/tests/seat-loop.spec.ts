@@ -133,8 +133,9 @@ for (const width of [390, 1280]) {
       // An older peer: its OpenCode reports no free route, so it is never offered whatever its quota.
       const opencode = { ...codex, quota: null };
       write('worker-local.json', [{ host: 'local', checked_at, agents: { codex, claude, muse: codex, agy: missing } }, ['laptop', 'server']]);
-      const laptop = { host: 'laptop', checked_at, agents: { codex, opencode } };
-      const server = { host: 'server', checked_at, agents: { codex, opencode: missing } };
+      const laptop = { host: 'laptop', checked_at, agents: { codex, opencode, muse: { ...missing, profile: 'unchosen' }, claude: { ...missing, profile: 'keyless' } } };
+      const route = { profile: 'og', provider: 'gate', readable: false, listed: true };
+      const server = { host: 'server', checked_at, agents: { codex: { ...codex, quota: null, route }, claude: { ...codex, quota: null, route }, opencode: missing, muse: { ...missing, profile: 'auth' } } };
       write('worker-peers.json', { laptop, server });
       await page.clock.install();
       await f.connect(page);
@@ -193,8 +194,22 @@ for (const width of [390, 1280]) {
       await expect(detail).toContainText('usage limit');
       await shot(page, info, `limit-${width}`);
       await cell('server OpenCode').click();
-      await expect(detail).toContainText('on PATH');
+      await expect(detail).toContainText('on its PATH, nor through the login shell');
       await shot(page, info, `missing-${width}`);
+      await cell('server Codex').click();
+      await expect(detail).toContainText("It starts without a usage reading because that machine's allowlist names the profile's account.");
+      await expect(detail).toContainText('Profile og · provider gate bills it, so ac cannot read its usage');
+      await shot(page, info, `profile-${width}`);
+      await expect(cell('server Claude')).toHaveText('No data');
+      await expect(cell('laptop Muse')).toHaveAttribute('title', /^That machine has muse profiles, or a config\.toml that cannot be read, and ac is told none\. Set AC_WORKER_PROFILE_MUSE /);
+      await expect(cell('laptop Muse')).toHaveText('Profile?');
+      await expect(cell('laptop Claude')).toHaveText('Key?');
+      await expect(cell('laptop Claude')).toHaveAttribute('title', /ac vault of that machine\. There, import a \.env that sets its variable with: ac vault import ac worker-claude\./);
+      await expect(cell('server Muse')).toHaveText('Profile?');
+      await expect(cell('server Muse')).toHaveAttribute('title', /uses an authentication method other than env_key, which ac cannot bind to an account\. Nothing starts\./);
+      await cell('server Muse').click();
+      await expect(detail).toContainText('uses an authentication method other than env_key');
+      await expect(detail).toContainText('Profile?');
       // The machine's live reading names the agent sessions ac does not know, never the registered one.
       // Each reading is answered from here, so the test decides what the machine says and counts the readings.
       const panes = [
@@ -211,7 +226,7 @@ for (const width of [390, 1280]) {
       const settled = () => page.evaluate(() => fetch('/settled').then(() => undefined, () => undefined));
       await page.route('**/api/reach?host=local', route => { readings += 1; return settings ? route.fulfill({ json: { hosts: [{ name: 'local', reached: true, error: null, panes, settings }] } }) : undefined; });
       await table.getByRole('columnheader').getByRole('button', { name: /^local / }).click();
-      await expect(page.getByRole('region', { name: 'Machine details' })).toContainText('Missing from PATH · agy');
+      await expect(page.getByRole('region', { name: 'Machine details' })).toContainText('Missing from PATH and login shell · agy');
       const strangers = page.getByLabel('Sessions ac cannot reach');
       const names = ['codex · %7 · idle · not registered', 'codex · %2 · idle · registered as mine, approximate', 'codex · %3 · idle · registered as twice, ambiguous'];
       await expect(strangers.locator('summary')).toHaveText(names);
