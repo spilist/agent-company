@@ -328,17 +328,22 @@ fn reused_slot_worker_record_survives_old_pass() {
     roots::claim_at(&slots, root.join("project").to_str().unwrap(), "w6");
     fs::create_dir_all(&old.files).unwrap();
     let record = old.files.join("worker.json");
+    let legacy = old.files.parent().unwrap().join("worker.json");
     let replacement = json!({"task":"none","agent":"codex","pane":"%9","pid":88,"started":6,"cwd":old.home});
-    fs::write(&record, replacement.to_string()).unwrap();
+    let bytes = replacement.to_string();
+    fs::write(&record, &bytes).unwrap();
+    fs::write(&legacy, &bytes).unwrap();
 
     delay.holds(false);
     let late = pass.wait_with_output().unwrap();
-    assert!(String::from_utf8_lossy(&late.stderr).contains("no longer this token's claim"));
+    let error = String::from_utf8_lossy(&late.stderr);
+    assert!(error.contains("no longer this token's claim"), "{error}");
     assert_eq!(delay.posts(200).len(), 1);
     fs::write(old.home.join("go"), "").unwrap();
     assert_eq!(old.entered.wait().unwrap().code(), Some(2));
     let _ = pass_command(&old.w).output().unwrap();
-    assert_eq!(fs::read_to_string(record).unwrap(), replacement.to_string());
+    assert_eq!(fs::read_to_string(record).unwrap(), bytes);
+    assert_eq!(fs::read_to_string(legacy).unwrap(), bytes);
     assert!(!old.files.join("exit").exists());
     assert!(!old.files.join("status").exists());
     assert!(!roots::has(&old.w, STARTER, BLOCKED));
