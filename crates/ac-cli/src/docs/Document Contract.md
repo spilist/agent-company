@@ -14,6 +14,23 @@ Differential tests compare generated execution with the Lean reference; boundary
 The optional metadata profile knows no ADR fields; the ADR profile composes common mapping requirements with decision requirements.
 The files profile describes selected files by name and byte size, and refuses archive names and sizes above the declared limit.
 With `--lengths`, it also counts repository source lines and refuses growth against the merge-base record using the generated admission rule; vendored files under `vendor/` are counted but not length-enforced.
+The same run reads every comment line in owned code: Rust (`rust`, and `rust-doc` for documentation comments and attributes carrying `doc = "..."` or `reason = "..."`), TypeScript, JavaScript, Svelte, HTML and CSS under `web/` (`web`), Lean (`lean`, and `lean-doc` for docstrings) and TLA+ modules and model configurations (`tla`).
+Vendored and generated files are not read; the name `generated.rs` and the folder `vendor/` are taken at their word, and no check here proves that such a file is reproduced or imported.
+In the web kind the first line of a comment is not read when it is exactly a directive of `commentDirectives` in [Contract.lean](spec/Contract.lean), with rule names separated by commas after an oxlint or Svelte directive, the `-line` and `-next-line` forms of the oxlint ones, or one `key="value"` after a reference; a rule name is not checked to exist.
+In a TLA+ model configuration a line `\* violates NAME` is not read, and in a module it is.
+The [structure decision](<../../../../docs/adr/Issue Admission and Structure.md>) lists the directives with its reasons.
+[check](comments.rs#check) compares the files that differ from a base revision, together with the files the base does not hold: for each kind, every comment line now in them must also be a comment line of them at the base, text for text and as many times.
+`commentsAccept` decides it, `comments_accept_iff` proves that this is the comparison, and `comments_accept_removal` proves that removing comment lines never turns an accepted change into a refused one.
+A comment therefore moves with its code into another file when its text is unchanged, and a reworded or new line is refused even when another line is removed in the same change.
+The base is `--base REV` or the one the [source check](sources.rs#base) uses: the pull request base or the push predecessor in CI, locally the merge base with `origin/main`, and the first parent when that is `HEAD` itself.
+Without a base every comment line counts as new, so a checkout whose history cannot be read is refused while it holds any.
+The run prints the totals by kind and, for each compared file, how its count changed, so a reviewer can tick removed comments against the commit that says where their knowledge went.
+A [scanner](comments/scan.rs) outside the proof finds the comments: it skips string, character, template and regular-expression literals and reads Svelte markup for `<!-- -->` and inside each `{...}` expression.
+It takes a `/` after `)` for division, so a regular expression written there can hide a comment on its line.
+Only the extensions above are read: SQL, TOML, YAML and shell comments are not, nor is TypeScript outside `web/`.
+Prose moved into a string constant, a test name or another attribute argument, such as `note = "..."` of `deprecated` or the text of `must_use`, is not seen and is left to review.
+Reverting a commit that removed comments adds their lines back and is refused, so such a change is repaired forward or checked with `--base`.
+A local result is only as current as the fetched `origin/main`; the run on the pull request's merge commit is the one that binds.
 awiki owns ordinary Markdown structure and links.
 The design profile adds no document rule: it checks common metadata and passes each note's presence, baseline membership, frontmatter and body to the [issue contract](<../issues/Issue Contract.md>), which owns design admission, note standing and the note template.
 The [shared frontmatter parser](../frontmatter.rs) also serves issue drafts without importing either consumer's domain requirements.

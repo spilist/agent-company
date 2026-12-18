@@ -173,6 +173,7 @@ Use `cargo xtask docs-verify` for ordinary prose iteration; it checks document p
 Consumed metadata and executable examples also require their affected checks.
 The files profile limits each handwritten source file to 500 physical lines and refuses growth against the merge-base record read from git, with no committed baseline file to reconcile. Vendored code under `vendor/` is counted in totals but not length-enforced.
 Verification prints physical line totals by category without gating those totals.
+The same step refuses a change that adds or rewords an explanatory comment line; the [document contract](<../crates/ac-cli/src/docs/Document Contract.md>) says what it reads, and `ac docs check --profile files --lengths --base REV docs` names every file holding one that is new since REV.
 Reuse passing evidence while its subject and assumptions remain unchanged, and run full verification once the integrated candidate is ready; further repairs require the affected checks again.
 `cargo xtask test slots` runs one domain, a folder of `crates/ac-cli/src`: its Lean build, generated freshness, TLA+ models, and its Rust unit and process tests.
 A nested domain is named by its path, as in `cargo xtask test workspace/duty`. Focused runs check TLA+ models directly in the selected folder’s `spec/`. Use `cargo xtask verify` for all nested models and shared helpers in `testing/`.

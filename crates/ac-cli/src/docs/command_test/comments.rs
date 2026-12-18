@@ -1,0 +1,218 @@
+use std::{fs, path::Path, process::Command};
+
+struct Tree<'a>(&'a Path);
+
+impl Tree<'_> {
+    fn write(&self, name: &str, text: &str) {
+        let path = self.0.join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+
+    fn git(&self, args: &[&str]) {
+        let output = Command::new("git")
+            .current_dir(self.0)
+            .args(["-c", "user.name=Test", "-c", "user.email=test"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{args:?}");
+    }
+
+    fn run(&self) -> (bool, String) {
+        self.run_in("")
+    }
+
+    fn run_in(&self, folder: &str) -> (bool, String) {
+        let output = Command::new(env!("CARGO_BIN_EXE_ac"))
+            .current_dir(self.0.join(folder))
+            .env("GITHUB_EVENT_NAME", "")
+            .args(["docs", "check", "--profile", "files", "--lengths", "docs"])
+            .output()
+            .unwrap();
+        (
+            output.status.success(),
+            String::from_utf8_lossy(&output.stdout).into_owned(),
+        )
+    }
+
+    fn refused(&self, fragment: &str) {
+        let (passed, stdout) = self.run();
+        assert!(!passed && stdout.contains(fragment), "{fragment}: {stdout}");
+    }
+
+    fn accepted(&self, case: &str) {
+        let (passed, stdout) = self.run();
+        assert!(passed, "{case}: {stdout}");
+    }
+}
+
+const RUST: &str = "// why\nfn a() {}\n/// what\nfn b() {}\n";
+const SCRIPT: &str = "// note\nexport const x = 1;\n";
+const PAGE: &str = "<script lang=\"ts\">\n  let x = 1;\n</script>\n<p>{x}</p>\n";
+
+fn tree(root: &Path) -> Tree<'_> {
+    let tree = Tree(root);
+    tree.write("docs/design/placeholder.txt", "x\n");
+    tree.write("a.rs", RUST);
+    tree.write("web/src/x.ts", SCRIPT);
+    tree.write("web/src/P.svelte", PAGE);
+    tree.refused("a.rs [comment.new] 1 rust comment lines that no changed file held before");
+    tree.git(&["init"]);
+    tree.git(&["add", "-A"]);
+    tree.git(&["commit", "-m", "base"]);
+    tree.git(&["tag", "base"]);
+    tree.git(&["update-ref", "refs/remotes/origin/main", "base"]);
+    tree.git(&["commit", "--allow-empty", "-m", "branch"]);
+    tree
+}
+
+#[test]
+fn a_new_rust_comment_is_refused_in_every_form_and_against_every_base() {
+    let dir = tempfile::tempdir().unwrap();
+    let tree = tree(dir.path());
+    let (passed, stdout) = tree.run();
+    assert!(passed, "{stdout}");
+    assert!(stdout.contains(
+        "comments: rust 1 lines, rust-doc 1 lines, web 1 lines, lean 0 lines, lean-doc 0 lines, tla 0 lines"
+    ));
+
+    tree.write("a.rs", &format!("{RUST}fn c() {{}} // again\n"));
+    tree.refused("a.rs [comment.new] 1 rust comment lines that no changed file held before, the first being `// again`");
+    tree.git(&["commit", "-am", "committed"]);
+    tree.refused("the first being `// again`");
+    tree.git(&["update-ref", "-d", "refs/remotes/origin/main"]);
+    tree.refused("comment record unavailable");
+    tree.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    tree.refused("the first being `// again`");
+    tree.git(&["update-ref", "refs/remotes/origin/main", "base"]);
+
+    tree.write("a.rs", "// other\nfn a() {}\n/// what\nfn b() {}\n");
+    tree.refused("the first being `// other`");
+    tree.write("a.rs", "/// why\nfn a() {}\n/// what\nfn b() {}\n");
+    tree.refused("a.rs [comment.new] 1 rust-doc comment lines");
+    for attribute in [
+        "#[doc = \"why\"]",
+        "#[cfg_attr(all(), doc = \"why\")]",
+        "#[allow(dead_code, reason = \"why\")]",
+    ] {
+        tree.write(
+            "a.rs",
+            &format!("fn a() {{}}\n/// what\n{attribute}\nfn b() {{}}\n"),
+        );
+        tree.refused("a.rs [comment.new] 1 rust-doc comment lines");
+    }
+    tree.write("a.rs", "fn a() {}\n/** what\n more */\nfn b() {}\n");
+    tree.refused("a.rs [comment.new] 2 rust-doc comment lines");
+    tree.write(
+        "a.rs",
+        &format!(
+            "{RUST}#[allow(dead_code)]\n#[doc(hidden)]\n#[cases(&[1, 2], r#\"[\"#)]\nfn t() {{\n    log(1, reason = 2)\n}}\nfn ñ() -> (char, char, char, &'static str, &'static str) {{\n    ('\"', '\\'', 'é', \"// no\", r##\"\"# /* no */\"##)\n}}\n"
+        ),
+    );
+    tree.accepted("attributes and comment markers inside literals");
+
+    tree.write("a.rs", "fn a() {}\nfn b() {}\n");
+    tree.write("b.rs", "    // why\nfn c() {}\n/// what\nfn d() {}\n");
+    tree.accepted("comments moved unchanged into a new file");
+    tree.write("a.rs", RUST);
+    tree.refused("b.rs [comment.new] 1 rust comment lines");
+    fs::remove_file(dir.path().join("b.rs")).unwrap();
+    tree.write("a_generated.rs", "// handwritten\n");
+    tree.refused("a_generated.rs [comment.new] 1 rust comment lines");
+    fs::remove_file(dir.path().join("a_generated.rs")).unwrap();
+    tree.write("sub/generated.rs", "// emitted\n");
+    tree.write("vendor/dep/lib.rs", "// upstream\n");
+    tree.accepted("generated and vendored source");
+    tree.write("a.rs", "fn a() {}\nfn b() {}\n");
+    tree.accepted("fewer comments");
+}
+
+#[test]
+fn a_new_web_or_specification_comment_is_refused_and_a_tool_directive_is_not() {
+    let dir = tempfile::tempdir().unwrap();
+    let tree = tree(dir.path());
+    tree.write(
+        "web/src/x.ts",
+        &format!(
+            "{SCRIPT}// @ts-expect-error\n// oxlint-disable-next-line no-console, no-alert\nexport const y: number = `//${{'//'}}//` + \"https://x\" + String(/[/]\\/\\//);\nexport const z = y++ / 2 + (y) / 2;\n"
+        ),
+    );
+    tree.accepted("tool directives and comment markers inside literals");
+    tree.write(
+        "web/src/x.ts",
+        &format!("{SCRIPT}/* @ts-ignore\n   and why */\nexport const y = 2;\n"),
+    );
+    tree.refused("web/src/x.ts [comment.new] 1 web comment lines that no changed file held before, the first being `and why */`");
+    for (added, first) in [
+        ("export const y = 2; /* two */", "/* two */"),
+        ("export let y = 2; y = y++ / 2; // two", "// two"),
+        (
+            "// @ts-expect-error since it is wrong",
+            "// @ts-expect-error since it is wrong",
+        ),
+        (
+            "/* @recovery Nothing is kept. */",
+            "/* @recovery Nothing is kept. */",
+        ),
+        ("// @ts-ignoreWhy", "// @ts-ignoreWhy"),
+        (
+            "// svelte-ignore a_rule and why",
+            "// svelte-ignore a_rule and why",
+        ),
+        ("export const y = x! / 2; // two", "// two"),
+    ] {
+        tree.write("web/src/x.ts", &format!("{SCRIPT}{added}\n"));
+        tree.refused(&format!("the first being `{first}`"));
+    }
+    tree.write("web/docs/placeholder.txt", "x\n");
+    let (passed, stdout) = tree.run_in("web");
+    assert!(
+        !passed && stdout.contains("src/x.ts [comment.new] 1 web"),
+        "{stdout}"
+    );
+    tree.write("web/src/x.ts", &format!("{SCRIPT}export const y = 2;\n"));
+    let (passed, stdout) = tree.run_in("web");
+    assert!(passed, "{stdout}");
+    tree.write("web/src/x.ts", SCRIPT);
+    tree.write(
+        "web/src/P.svelte",
+        &format!("{PAGE}<!-- svelte-ignore a11y_autofocus -->\n<a href=\"https://x\">x</a>\n"),
+    );
+    tree.accepted("a svelte directive and a link");
+    for added in [
+        "<!-- why -->\n",
+        "<script module>\n  // why\n</script>\n",
+        "<style>\n  /* why */\n</style>\n",
+        "<b onclick={() => {\n  x++; // why\n}}>{#if x}{x}{/if}</b>\n",
+        "<b>{#if x}{x}{/if}{x /* why */}</b>\n",
+    ] {
+        tree.write("web/src/P.svelte", &format!("{PAGE}{added}"));
+        tree.refused("web/src/P.svelte [comment.new] 1 web comment lines");
+    }
+    tree.write("web/src/P.svelte", PAGE);
+    for (name, text, kind) in [
+        (
+            "web/src/t.css",
+            "a { content: \"/* no */\"; } /* why */\n",
+            "web",
+        ),
+        ("web/static/s.js", "const s = '//'; // why\n", "web"),
+        ("S.lean", "def s := \"-- no\" -- why\n", "lean"),
+        ("S.lean", "/-- why -/\ndef s := '\"'\n", "lean-doc"),
+        ("S.tla", "s == \"\\\\* no\" \\* why\n", "tla"),
+        ("S.lean", "def s : Char := '\\\"' -- why\n", "lean"),
+        ("S.lean", "def s := r#\"a\"b\"# -- why\n", "lean"),
+        ("S.tla", "(* why *)\ns == 1\n", "tla"),
+        ("S.tla", "\\* violates Safe\n", "tla"),
+        ("S.cfg", "\\* violates Safe\n\\* why\nINIT Init\n", "tla"),
+        ("web/src/app.html", "<!-- why -->\n<p>x</p>\n", "web"),
+    ] {
+        tree.write(name, text);
+        tree.refused(&format!("{name} [comment.new] 1 {kind} comment lines"));
+        fs::remove_file(dir.path().join(name)).unwrap();
+    }
+    tree.write("S.lean", "def s := \"-- no /- no -/\"\n");
+    tree.write("S.tla", "s == \"(* no *)\"\n");
+    tree.accepted("comment markers inside specification strings");
+}

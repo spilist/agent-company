@@ -158,6 +158,24 @@ pub fn length_accepts(lines: u64, record: Option<u64>) -> bool {
     }
 }
 
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn occurrences(line: &str, lines: &[String]) -> u64 {
+    lines.iter().filter(|&x| (*x == *line)).cloned().collect::<Vec<_>>().len() as u64
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn comments_accept(lines: &[String], record: &[String]) -> bool {
+    lines.iter().all(|line| (occurrences(line, lines) <= occurrences(line, record)))
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn comment_directives() -> Vec<String> {
+    vec!["@ts-expect-error".to_owned(), "@ts-ignore".to_owned(), "@ts-nocheck".to_owned(), "oxlint-disable".to_owned(), "oxlint-enable".to_owned(), "svelte-ignore".to_owned(), "@vite-ignore".to_owned(), "<reference".to_owned()]
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     DependsOn,
@@ -268,6 +286,9 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "test_review_clear" => test_review_clear(Case::read(&args[0]), Case::read(&args[1])).show(),
         "test_review_advances" => test_review_advances(Case::read(&args[0]), Case::read(&args[1])).show(),
         "length_accepts" => length_accepts(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "occurrences" => occurrences(&<String>::read(&args[0]), &<Vec<String>>::read(&args[1])).show(),
+        "comments_accept" => comments_accept(&<Vec<String>>::read(&args[0]), &<Vec<String>>::read(&args[1])).show(),
+        "comment_directives" => comment_directives().show(),
         "vocabulary" => vocabulary().show(),
         "kind_name" => kind_name(Case::read(&args[0])).show(),
         "kind_inverse" => kind_inverse(Case::read(&args[0])).show(),
