@@ -359,9 +359,9 @@ fn direct_named_opencode_start_ignores_pair_environment_and_refuses_model() {
     let started = started.output().unwrap();
     assert!(started.status.success(), "{started:?}");
     assert!(
-        String::from_utf8_lossy(&started.stderr)
+        !String::from_utf8_lossy(&started.stderr)
             .contains("cannot receive ac messages in this start mode"),
-        "{started:?}"
+        "standalone named OpenCode is prompt-deliverable: {started:?}"
     );
     let (_, record) = super::super::delivery::worker_helpers::worker_record(&stand, TASK);
     assert_eq!(record["agent"], "opencode");

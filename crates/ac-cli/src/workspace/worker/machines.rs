@@ -128,10 +128,11 @@ fn reading_for(
     binding: ac_agents::Result<Binding>,
     automatic: ac_agents::Result<(Option<String>, Option<super::launch::Pair>)>,
     observer: Option<bool>,
-    listed: bool,
-    configured: Option<bool>,
+    flags: (bool, Option<bool>),
     feed: &Feed<'_>,
+    declared_profile: Option<&str>,
 ) -> Reading {
+    let (listed, configured) = flags;
     let profile = match &binding {
         Ok(b) if b.verify(rotation::PROVIDER_KEYS).is_ok() => Profile::Recognized,
         Err(e) if e.to_string() == "Worker CLI is not installed" => Profile::Missing,
@@ -160,7 +161,12 @@ fn reading_for(
     // A profile alone can explain a failed probe, never authorize a start.
     let missing = format!("{} CLI not found by the service", spec.name);
     let profile_only = if account.is_none() && feed.accounts.iter().any(|a| a["error"] == missing) {
-        ac_agents::account::profile_account(spec.name, rotation::PROVIDER_KEYS).ok()
+        ac_agents::account::profile_account_for(
+            spec.name,
+            declared_profile,
+            rotation::PROVIDER_KEYS,
+        )
+        .ok()
     } else {
         None
     };
@@ -221,7 +227,13 @@ pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
             .as_ref()
             .map(|entries| automatic.is_ok() && (entries.is_none() || listed));
         let mut reading = reading_for(
-            spec, binding, automatic, observer, listed, configured, &feed,
+            spec,
+            binding,
+            automatic,
+            observer,
+            (listed, configured),
+            &feed,
+            None,
         );
         // The legacy CLI map carries eligibility only; disabled/off is reported per named worker.
         reading.off = None;
@@ -261,7 +273,13 @@ pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
                 automatic.is_ok() && listed
             });
             let mut reading = reading_for(
-                spec, binding, automatic, observer, listed, configured, &feed,
+                spec,
+                binding,
+                automatic,
+                observer,
+                (listed, configured),
+                &feed,
+                entry.profile.as_deref(),
             );
             reading.off = Some(!entry.enabled);
             reading.explicit_profile = entry.profile.clone();
