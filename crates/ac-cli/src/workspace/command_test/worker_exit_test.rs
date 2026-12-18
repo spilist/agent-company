@@ -241,8 +241,8 @@ fn exit_warnings_restart_after_success_or_a_reason_change_and_clear_on_work() {
     worker.exit();
     fs::remove_file(&mark).unwrap();
     blocked(unclear, check_input);
+    // exit_refusal_exact covers a later change back to an earlier reason.
     blocked(unknown, "Wait for overlord to report the state of pane %5");
-    blocked(unclear, check_input);
 
     let warning = worker.warning(BLOCKED).unwrap();
     worker.agent_state("working");
