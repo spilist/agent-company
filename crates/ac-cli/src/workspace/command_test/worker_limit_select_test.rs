@@ -269,7 +269,7 @@ fn a_model_check_refusal_does_not_blame_go_credit_when_go_is_positive() {
     fs::write(
         &path,
         concat!(
-            "#!/bin/sh\n",
+            "#!", "/bin/sh\n",
             "if [ \"$1\" = \"models\" ]; then printf '%s\\n' opencode/custom-free; exit 0; fi\n",
             "while [ ! -e \"$HOME/stop-opencode\" ]; do sleep 0.05; done\n",
             "exit 0\n",
