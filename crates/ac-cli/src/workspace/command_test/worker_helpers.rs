@@ -52,6 +52,14 @@ pub(crate) fn age_take(w: &super::Workspace, task: &str) -> u64 {
     std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as u64 - 1_400_000
 }
 
+pub(crate) fn pass_standing(output: std::process::Output) -> Value {
+    let standing: Value = serde_json::from_slice(&output.stdout).unwrap_or_default();
+    let fine = !standing.is_null() && standing["act"] != "look";
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code() == Some(0), fine, "{said}");
+    standing["standing"].clone()
+}
+
 pub(crate) fn check_limits(
     w: &mut super::Workspace,
     stand: &Overlord,
@@ -124,16 +132,16 @@ pub(crate) fn check_limits(
         })
         .unwrap();
     let id = task["id"].as_str().unwrap();
-    // Exercise the same key and budget as the valid limit before the first idle
+    // Exercise the same key as the valid limit before the first idle
     // observation lets delivery acknowledge a message between reject's two reads.
-    let episode = format!("{}:go_limit:1123", sortie["id"].as_str().unwrap());
+    let episode = format!("{}:go_limit:0", sortie["id"].as_str().unwrap());
     let key: String = <sha2::Sha256 as sha2::Digest>::digest(episode)
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect();
     let key = format!("worker-limit-{key}");
     for failed_at in [1, now + 1] {
-        let limit = json!({"kind":"go_limit","after_seq":1123,"retry_after_ms":16628000,"failed_at":failed_at,"finished_at":now,"provider_session":session});
+        let limit = json!({"kind":"go_limit","after_seq":0,"failed_at":failed_at,"finished_at":now,"provider_session":session});
         w.reject(&key, sortie["owner"].as_str().unwrap(), json!({"operation":"wait","task":task["id"],"expected":sortie["basis"],"sortie":sortie["id"],"uncertain":true,"reason":"","resume_when":"","worker_limit":limit}));
     }
     assert!(receipts().is_empty());
@@ -225,7 +233,7 @@ pub(crate) fn check_limits(
         "{body}"
     );
     assert_eq!(w.basis_for(id), sortie["basis"]);
-    pane["task"] = json!({"finished_at":now,"terminal":{"kind":"go_limit","after_seq":1123,"failed_at":now,"retry_after_ms":16628000,"message":"private"}});
+    pane["task"] = json!({"finished_at":now,"terminal":{"kind":"go_limit","after_seq":0,"failed_at":now,"retry_after_ms":16628000,"message":"private"}});
     for (key, value) in [
         ("session_id", json!("foreign")),
         ("state", json!("working")),

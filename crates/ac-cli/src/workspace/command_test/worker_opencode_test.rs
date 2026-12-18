@@ -131,10 +131,8 @@ fn an_opencode_worker_is_started_followed_and_closed() {
     Overlord::run(listener, readings.clone());
     let observed = || {
         let out = pass_command(&w).env("AC_OVERLORD", &base).output().unwrap();
-        assert_eq!(
-        serde_json::from_slice::<Value>(&out.stdout).unwrap()["standing"],
-        "stalled"
-    );
+        assert_eq!(super::super::worker_helpers::pass_standing(out), "stalled");
+        assert!(readings.posts(200).is_empty());
     };
     observed();
     readings.set(vec![late]);
