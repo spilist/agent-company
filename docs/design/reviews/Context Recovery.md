@@ -89,6 +89,7 @@ The selection reviewer passed `97b9fd4` after re-implementing the classifier ove
 The evidence reviewer blocked `a9cd7d6` after running the adapter on a real 1.39 GB transcript: 186 rows written by older CLI versions without any marker were received as citable user events.
 
 - Act Before Ship: the adapter and the hook's reader now receive only rows marked as submitted prompts, so two human-origin command rows without the mark are also left in the source.
+  Reversed on 2026-12-18 for those rows alone: every user row with its own human origin and no prompt source in the local logs, three in all, is a skill a person invoked by slash command, so that origin now counts as the mark; built-in command rows carry no origin and stay unread.
 - The test encoded the gap. Act Before Ship: it now holds unmarked interrupt and command rows and asserts journal citation.
 - Unknown-origin prompts were admissible as a person's source. Act Before Ship for Claude Code events: journal admission requires user origin for them; the Codex migration remains with the session-recovery design.
 - The attestation path cannot read a Claude snapshot. Valid but Defer: it fails closed, and the contract states it.
