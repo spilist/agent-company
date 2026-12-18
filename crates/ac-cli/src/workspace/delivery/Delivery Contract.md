@@ -33,7 +33,7 @@ For a text still held by a former main, the evidence is either a hand acknowledg
 A legacy hand acknowledgement without a digest cannot establish the text received and leaves the message eligible.
 The attempt must carry that message and digest, match the indexed attempt identity, thread, session and generation, and name the registered provider session.
 A claim records in its attempt the last sequence of the request log, read inside the claim's transaction.
-The attempt was received as main when a tenure of its session holds that position, from the bind's own sequence up to but excluding the sequence that ended it, whatever the conversation was assigned to later.
+The attempt was received as main when a tenure of its session holds that position, from the bind's own sequence up to but excluding the sequence that ended it, whatever the conversation was assigned to later and also when that session was the conversation's own assignee.
 An attempt recorded before claims carried the position proves it by its route.
 Each bind or revocation increments the generation on a continuous main route.
 Returning a conversation from a worker starts a new route.
@@ -42,7 +42,7 @@ Off a main route it counts only while the conversation still has the attempt's g
 A claim committed just before a relief can be typed just after it; it stays that tenure's receipt.
 
 An uncertain retained attempt blocks automatic retry on the same route even across relief.
-On a conversation that does not follow main the page shows no previous receipt, so there an attempt that was neither observed nor handed to a hook leaves the answer eligible for the next main.
+On a conversation that does not follow main the page shows no previous receipt, so there an attempt that was neither observed nor handed to a hook leaves the answer eligible for the next main, and a later such attempt does not replace an earlier receipt.
 A successful refusal rollback removes the attempt and restores eligibility.
 The [history query](store/prior.rs) collects eligible evidence once per pending scan so [selection](store/selection.rs) can look up a message without scanning all attempts to the same recipient.
 The page uses that same evidence in `delivery.prior_main` to distinguish a hand acknowledgement, a hook claim, a send without observation and a seen attempt.

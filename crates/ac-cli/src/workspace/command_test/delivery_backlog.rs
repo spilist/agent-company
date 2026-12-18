@@ -35,6 +35,8 @@ fn handoff_types_only_the_answer_the_previous_main_never_received() {
     let late = ask(&w, &thread, "asks-late", "commander");
     answer(&w, &thread, "commander", "unreceived-answer", "asks-late", &late);
     stand.rounds();
+    // The task is finished before the relief: its phase decides nothing.
+    w.apply("finished", "commander", json!({"operation":"cancel","task":thread,"expected":w.basis(),"reason":"No longer needed"}));
     rotate_main(&w, || {});
     let pending = w.show()["delivery"]["pending"].clone();
     stand.set(vec![pane("%1", "codex", "fixture-e", "idle", json!({}))]);
@@ -90,12 +92,13 @@ fn handoff_counts_an_answer_only_when_main_duty_received_its_current_text() {
     attempt("log-sent", &at("read-in-tenure"), false, false);
     attempt("log-hook", &at("read-in-tenure"), false, true);
     attempt("old-seen", "NULL", true, false);
-    let pending = || {
+    let sent_to = |main: &str| {
         let view = w.show();
         let all = view["delivery"]["pending"].as_array().unwrap();
-        let mine = all.iter().find(|p| p["thread"] == thread && p["session"] == "worker-e").unwrap();
+        let mine = all.iter().find(|p| p["thread"] == thread && p["session"] == main).unwrap();
         mine["commander"].clone()
     };
+    let pending = || sent_to("worker-e");
     // In tenure: a hand acknowledgement, a seen claim from the bind's own position on, a hook claim
     // and, while the conversation is unmoved, an attempt recorded before claims carried a position.
     assert_eq!(pending(), json!(["hand-late", "log-revoke", "log-sent", "none"]));
@@ -112,4 +115,17 @@ fn handoff_counts_an_answer_only_when_main_duty_received_its_current_text() {
     // Assigned to the former main itself, its receipts as main still count and no other does.
     assign("to-c", "worker-c");
     assert_eq!(pending(), moved);
+    // A later main's unobserved send does not hide the receipt an earlier main recorded.
+    sql(&w, &format!(
+        "INSERT INTO workspace_acknowledgements(session,comment,recorded_at,amendment) VALUES ('worker-e','hand-in','then',0);
+         INSERT INTO workspace_deliveries(id,thread,session,generation,document,sent_at)
+         SELECT 'unseen-by-e',c.thread,'worker-e',t.generation,json_object('id','unseen-by-e','thread',c.thread,
+             'session','worker-e','generation',t.generation,'provider_session','fixture-e','log',{},
+             'messages',json_array(json_object('id',c.id,'digest',c.digest))),'then'
+         FROM workspace_comments c JOIN workspace_threads t ON t.id=c.thread WHERE c.id='hand-in'", at("bind-e")));
+    w.apply("revoke-e", "commander", json!({"operation":"revoke_commission","commission":"commission-e","reason":"Rotate again"}));
+    let source = w.show()["comments"][0]["source"].clone();
+    w.apply("commission-a", "commander", json!({"operation":"commission","role":"main","sessions":["worker-a"],"scope":{"kind":"company"},"capabilities":["manage"],"source":source,"reason":"Third main"}));
+    w.apply("bind-a", "worker-a", json!({"operation":"bind","commission":"commission-a","generation":0,"session":"worker-a","reason":"Third main active","evidence":[{"reference":"fixture","observation":"Registered"}]}));
+    assert_eq!(sent_to("worker-a"), moved);
 }

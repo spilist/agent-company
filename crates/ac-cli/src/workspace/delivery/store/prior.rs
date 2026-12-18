@@ -55,7 +55,8 @@ pub(super) fn position(db: &Connection) -> Result<u64> {
 // One pass over the attempts of former mains, messages opened last: a claim that recorded
 // the log position is placed in the tenure holding it. An earlier attempt keeps its route's
 // tenure, or off a main route the session's last one, where only the conversation's
-// unchanged assignment is evidence.
+// unchanged assignment is evidence. The last row kept for a message is its latest receipt,
+// so a later send that is no receipt there cannot hide an earlier one.
 pub(super) const COLLECT: &str = r#"
 WITH sources AS MATERIALIZED (
     SELECT e.comment,e.digest,e.thread,e.session,e.sequence,
@@ -88,7 +89,7 @@ WITH sources AS MATERIALIZED (
         ELSE (SELECT MAX(sequence) FROM main_binds WHERE session=d.session) END
     CROSS JOIN json_each(d.document,'$.messages') msg
 ), evidence AS MATERIALIZED (
-    SELECT c.id,c.latest_digest,h.session,h.attempt,h.sequence,
+    SELECT c.id,c.latest_digest,h.session,h.attempt,h.sequence,c.route_role,
            prior_evidence(a.amendment=c.latest AND COALESCE(h.digest=c.latest_digest,0),
                  h.hand,h.attempt IS NOT NULL,COALESCE(h.identity,0),
                  h.continuous,h.observed,h.hook) AS kind
@@ -99,5 +100,6 @@ WITH sources AS MATERIALIZED (
             SELECT session FROM workspace_commissions WHERE role='main' AND revoked_at IS NULL) END
 )
 INSERT OR REPLACE INTO prior_main(comment,digest,session,evidence,attempt)
-SELECT id,latest_digest,session,kind,attempt FROM evidence WHERE kind<>'' ORDER BY sequence
+SELECT id,latest_digest,session,kind,attempt FROM evidence WHERE kind<>''
+ORDER BY received(route_role IS 'main',kind),sequence
 "#;

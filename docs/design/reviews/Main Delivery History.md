@@ -103,7 +103,7 @@ The process regression requires a readable snapshot, pending input and a reply s
 
 ## Answers and moved conversations
 
-On 2026-12-18 a successor was sent eleven texts over twenty minutes, all several days old and none needing action.
+On 2026-12-18 a successor was sent twelve deliveries carrying fourteen messages over twenty minutes, all several days old and none needing action.
 Each was an answer to a question a former main had asked on a conversation that did not follow main.
 A read-only copy of the store showed four shapes.
 
@@ -112,7 +112,7 @@ A read-only copy of the store showed four shapes.
 | The former main acknowledged the answer by hand with its digest during its tenure | 5 | The evidence query kept receipts only for conversations following main |
 | The former main was typed the answer | 2 | The same filter |
 | The former main was typed the text on a main route that a worker assignment and return later broke | 1 | Generation arithmetic no longer matched |
-| The former main wrote the answer itself | 5 | Main's own posts were history only on a conversation following main |
+| The former main wrote the answer itself | 6 | Main's own posts were history only on a conversation following main |
 
 At `72332145` the [process test](../../../crates/ac-cli/src/workspace/command_test/delivery_backlog.rs) reproduced it at the stand-in receiver: after a relief the successor was typed an answer its predecessor had been seen to receive, an answer the predecessor wrote, and the one answer nobody had received.
 The messages had not stayed unread; the receipts existed and the answer route did not consult them.
@@ -136,4 +136,6 @@ An answer cannot be amended, so a former main's own answer cannot change after i
 A former main that amends its own post on a conversation following main after its relief is still not sent to the successor; that predates this change and remains open.
 
 On a copy of the store with a simulated relief, the installed build left thirteen texts on eleven conversations pending for the successor, the same backlog again, and this change left none while the current main had nothing unread.
+The successor of the incident had by then received all of them itself, by hook claims on conversations assigned elsewhere and unmoved, so the earlier attempts without a position left no residue there.
+The process test cancels its task before the relief and the unreceived answer is still typed.
 The fixture gives one answer per fact the query passes: a hand acknowledgement inside and after the tenure, a position at the bind and at the revocation, an unobserved send, a hook claim, and an earlier attempt before and after the conversation moves.
