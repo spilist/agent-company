@@ -32,6 +32,43 @@ fn readonly(cmd: &mut Command, path: &Path, targets: &Targets) -> io::Result<()>
     Ok(())
 }
 
+fn shared_modules(cmd: &mut Command, targets: &Targets) -> io::Result<()> {
+    let local = targets.root.join("web/node_modules");
+    let mut mounts = Vec::new();
+    if local.is_symlink() {
+        if let Ok(target) = local.canonicalize() {
+            mounts.push(target);
+        }
+    } else if local.is_dir() {
+        for entry in std::fs::read_dir(&local)? {
+            let entry = entry?;
+            if entry.file_type()?.is_symlink()
+                && let Ok(target) = entry.path().canonicalize()
+                && let Some(parent) = target.parent()
+                && parent != local
+                && !mounts.iter().any(|path| path == parent)
+            {
+                mounts.push(parent.to_path_buf());
+            }
+        }
+    }
+    for path in mounts {
+        readonly(cmd, &path, targets)?;
+    }
+    Ok(())
+}
+
+fn bind_node(cmd: &mut Command, targets: &Targets) -> io::Result<()> {
+    if let Some(node) = env::split_paths(&env::var_os("PATH").unwrap_or_default())
+        .map(|dir| dir.join("node"))
+        .find(|file| file.is_file())
+    {
+        targets.check_mount(&node)?;
+        cmd.arg("--ro-bind").arg(node).arg("/guard/node");
+    }
+    Ok(())
+}
+
 fn browser(cmd: &mut Command, targets: &Targets) -> io::Result<()> {
     let root = &targets.root;
     let build = root.join("web/build");
@@ -45,26 +82,14 @@ fn browser(cmd: &mut Command, targets: &Targets) -> io::Result<()> {
     }
     std::fs::create_dir_all(&results)?;
     cmd.arg("--bind").arg(&results).arg(&results);
-    let bin = root.join("web/node_modules/.bin");
-    if bin.is_symlink() {
-        readonly(cmd, bin.canonicalize()?.parent().unwrap(), targets)?;
-    }
     let browsers = env::var_os("PLAYWRIGHT_BROWSERS_PATH")
         .map(PathBuf::from)
         .unwrap_or_else(|| targets.home.join(".cache/ms-playwright"));
-    let node = env::split_paths(&env::var_os("PATH").unwrap_or_default())
-        .map(|dir| dir.join("node"))
-        .find(|file| file.is_file())
-        .ok_or_else(|| io::Error::other("test isolation requires node"))?;
     targets.check_mount(&browsers)?;
-    targets.check_mount(&node)?;
     cmd.env("PLAYWRIGHT_BROWSERS_PATH", "/browsers")
         .arg("--ro-bind")
         .arg(browsers)
-        .arg("/browsers")
-        .arg("--ro-bind")
-        .arg(node)
-        .arg("/guard/node");
+        .arg("/browsers");
     Ok(())
 }
 
@@ -104,6 +129,8 @@ fn sandbox(targets: &Targets) -> io::Result<Command> {
         }
     }
     readonly(&mut cmd, root, targets)?;
+    shared_modules(&mut cmd, targets)?;
+    bind_node(&mut cmd, targets)?;
     if root.join(".worker").is_dir() {
         cmd.arg("--tmpfs").arg(root.join(".worker"));
     }
