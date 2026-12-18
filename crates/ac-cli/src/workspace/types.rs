@@ -366,6 +366,9 @@ pub struct SeatStatus {
     pub(crate) machines: Vec<super::worker::machines::Machine>,
     pub enabled: bool,
     pub skip: Vec<String>,
+    /// Skip entries naming a machine that no reading or roster knows, so they skip nothing.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unknown_skip: Vec<String>,
     pub version: u64,
     pub reason: Option<String>,
 }

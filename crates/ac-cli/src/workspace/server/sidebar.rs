@@ -81,3 +81,33 @@ pub(super) async fn usage(
     })
     .await
 }
+
+#[derive(serde::Deserialize)]
+pub(super) struct Reach {
+    host: Option<String>,
+}
+
+/// Every machine as one reading, for the commander and the current main only: a worker's key is
+/// refused, as it is for the terminal list.
+pub(super) async fn reach(
+    State(app): State<Arc<App>>,
+    Extension(Actor(actor)): Extension<Actor>,
+    super::Query(Reach { host }): super::Query<Reach>,
+) -> ApiResult {
+    blocking(move || {
+        let db = crate::storage::read_database(&app.root.join("journal.sqlite3"))?;
+        let main = super::super::lifecycle::main_session(&db)?;
+        if actor != "commander" && main.as_deref() != Some(actor.as_str()) {
+            return Err("Only the commander and the current main read every machine".into());
+        }
+        let seat = super::super::worker::seat_settings::settings(&db)?;
+        let settings = super::super::worker::machines::settings(&app.root, &seat);
+        super::super::delivery::reach(
+            &app.root,
+            app.overlord.as_ref().map(|(base, _)| base.as_str()),
+            host.as_deref(),
+            settings,
+        )
+    })
+    .await
+}

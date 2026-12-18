@@ -16,7 +16,8 @@ impl Controller<'_> {
     /// start on its route, so a peer that picks its own CLI never falls back to a default model.
     fn reserved(&self, row: &Reservation, survey: &Survey) -> Result<Value> {
         let slug = repository(&self.view, &json!(row.task))?;
-        let mut skip = self.settings.skip.clone();
+        // Plain CLI names for this host only, so a peer of any version applies them.
+        let mut skip = self.settings.skipped_for(self.host);
         for agent in survey.unrouted() {
             if !skip.contains(&agent) {
                 skip.push(agent);
@@ -159,13 +160,15 @@ impl Controller<'_> {
             if *choice != candidate {
                 break;
             }
+            let skipped = self.settings.skipped_for(self.host);
             let time = now();
             let checked = survey.checked_at;
             let current =
                 rules::offer_current(time.saturating_sub(checked), checked.saturating_sub(time));
-            let fit = survey.agents.iter().any(|(agent, reading)| {
-                reading.fit(agent, self.settings.skip.contains(agent), current, time)
-            });
+            let fit = survey
+                .agents
+                .iter()
+                .any(|(agent, reading)| reading.fit(agent, skipped.contains(agent), current, time));
             if generated::seat_act(self.settings.enabled, landing, free > 0, true)
                 != generated::SeatAct::Start
                 || !rules::peer_start(

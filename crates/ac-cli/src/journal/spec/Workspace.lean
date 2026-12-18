@@ -3,6 +3,7 @@ import Translate
 import Workspace.Answers
 import Workspace.Reviews
 import Workspace.Requests
+import Workspace.Seat
 namespace AcWorkspace
 inductive Action where
   | register | grant | revoke | open | discuss | context | comment | assign | returnThread | take
@@ -115,17 +116,6 @@ theorem an_assignment_observed_before_a_return_still_wins (observed before : Nat
 def seatAssignAllowed (seat ready : Bool) : Bool := !seat || ready
 
 theorem seat_cannot_assign_nonready : seatAssignAllowed true false = false := by decide
-
-def granted (actor scope capability revoked : Bool) : Bool := actor && scope && capability && !revoked
-
-def commissioned (actor scope capability revoked generation enrolled : Bool) : Bool :=
-  granted actor scope capability revoked && generation && enrolled
-
-theorem replaced_binding_denied (actor scope capability revoked enrolled : Bool) :
-    commissioned actor scope capability revoked false enrolled = false := by simp [commissioned]
-
-theorem revoked_commission_denied (actor scope capability generation enrolled : Bool) :
-    commissioned actor scope capability true generation enrolled = false := by simp [commissioned, granted]
 
 theorem enrolled_successor_witness :   allowed .bind (fun g => g != .commander) = true := by decide
 
@@ -467,6 +457,9 @@ rust_module rules where
   emit_fn seatAssignAllowed
   emit_fn granted
   emit_fn commissioned
+  emit_fn shownJudge
+  emit_fn judges
+  emit_fn seated
   emit_fn recognizes
   emit_fn installationBound
   emit_fn compatibleReview

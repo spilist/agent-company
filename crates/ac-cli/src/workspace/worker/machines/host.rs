@@ -243,7 +243,11 @@ impl Controller<'_> {
         let registered = session.is_some()
             && grant.is_some_and(|g| g["revoked_at"].is_null())
             && thread.is_some_and(|t| t["session"] == json!(name));
-        let skipped = self.settings.skip.iter().any(|s| s == agent)
+        let skipped = self
+            .settings
+            .skipped_for(self.host)
+            .iter()
+            .any(|s| s == agent)
             || ac_agents::worker::worker(agent).is_none();
         let act = rules::peer_register(
             owned && same,
@@ -349,6 +353,23 @@ impl Controller<'_> {
     }
 }
 
+/// Keeps, where the reach reading shows it, how HOST's latest request ended (`request`) or the
+/// latest read the controller refused a worker HOST started (`refusal`). Each has its own row,
+/// since a tick that is refused for one worker goes on to ask successfully for work.
+pub(super) fn note(root: &Path, host: &str, kind: &str, problem: Option<&str>) {
+    let value = json!({"at":super::now(),"ok":problem.is_none(),"problem":problem}).to_string();
+    let _ = seat::reserved_db(root).and_then(|db| {
+        db.execute("INSERT INTO seat_state(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value", params![format!("peer_{kind}_{host}"), value])?;
+        Ok(())
+    });
+}
+
+/// The host that started worker NAME, when the ledger holds it.
+pub(super) fn starter(root: &Path, name: &str) -> Option<String> {
+    let db = read_ledger(root, true).ok()??;
+    named_row(&db, name).ok()?.map(|row| row.host)
+}
+
 /// Runs on the controller as the command a peer's SSH key is restricted to, with HOST fixed.
 pub(in crate::workspace::worker) fn serve(
     root: &Path,
@@ -356,6 +377,16 @@ pub(in crate::workspace::worker) fn serve(
     key: &Path,
     host: &str,
 ) -> Result<Value> {
+    let reply = answer(root, endpoint, key, host);
+    // Only a machine the controller's reading lists is kept, so a stray HOST leaves no row.
+    if super::readings(root).1.contains_key(host) {
+        let problem = reply.as_ref().err().map(|e| e.to_string());
+        note(root, host, "request", problem.as_deref());
+    }
+    reply
+}
+
+fn answer(root: &Path, endpoint: &str, key: &Path, host: &str) -> Result<Value> {
     // Never wait for a peer to send its request while holding the controller's seat lock.
     let request: Request = input()?;
     let lock = fs::File::create(root.join("worker-seat.lock"))?;

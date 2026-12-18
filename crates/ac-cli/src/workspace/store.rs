@@ -185,12 +185,14 @@ pub(super) fn snapshot(
         .transpose()?;
     let asked = all_questions.as_ref().unwrap_or(&questions);
     let possible_answers = super::brief::possible_answers(&tx, viewer, &journal, &every, asked)?;
+    let mains = super::lifecycle::Mains::read(&tx)?;
     let mut goals = super::board::goals(
         &journal,
         &every,
         asked,
         super::repositories::placement::current(&tx)?,
         super::worker::holdings::starts(root, &journal),
+        &mains,
     );
     let (perf, installed) = super::perf::projection(root);
     let rev = installed.as_ref().map(|i| i.rev.as_str());
@@ -289,7 +291,8 @@ pub(super) fn snapshot(
         super::types::SeatStatus {
             machines: super::worker::machines::project(root, &journal, &sessions, &status),
             enabled: status.enabled,
-            skip: status.skip,
+            skip: status.seat.entries().to_vec(),
+            unknown_skip: super::worker::machines::unknown_skip(root, &status.seat),
             version: status.version,
             reason: status.reason,
         }

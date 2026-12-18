@@ -208,10 +208,74 @@ for (const width of [390, 1280]) {
       await expect(cell('laptop Muse')).toHaveText('Profile?');
       await expect(cell('laptop Claude')).toHaveText('Key?');
       await expect(cell('laptop Claude')).toHaveAttribute('title', /\.zshrc is not read\)/);
+      // The machine's live reading names the agent sessions ac does not know, never the registered one.
+      // Each reading is answered from here, so the test decides what the machine says and counts the readings.
+      const panes = [
+        { pane: '%7', agent: 'codex', state: 'idle', sessions: [], input: false, missing: ['No workspace session is registered with provider session abc'] },
+        { pane: '%2', agent: 'codex', state: 'idle', sessions: ['mine'], input: false, receiver: 'approximate', problem: 'Overlord identifies this session only approximately' },
+        { pane: '%3', agent: 'codex', state: 'idle', sessions: ['twice'], input: false, receiver: 'ambiguous' },
+        { pane: '%1', agent: 'codex', state: 'idle', sessions: ['worker'], input: true }];
+      const asked = (age_seconds: number) => ({ ok: true, problem: null, at: 1797583293342, age_seconds });
+      const refused = (age_seconds: number) => ({ ok: false, problem: 'Update the peer', at: 1797583893342, age_seconds });
+      let settings: unknown = { peer_request: asked(20), peer_refusal: refused(900) };
+      let readings = 0;
+      // A request the page makes after a reading would have left it: once it is answered, a reading made before it has been counted.
+      await page.route('**/settled', route => route.fulfill({ json: {} }));
+      const settled = () => page.evaluate(() => fetch('/settled').then(() => undefined, () => undefined));
+      await page.route('**/api/reach?host=local', route => { readings += 1; return settings ? route.fulfill({ json: { hosts: [{ name: 'local', reached: true, error: null, panes, settings }] } }) : undefined; });
       await table.getByRole('columnheader').getByRole('button', { name: /^local / }).click();
       await expect(page.getByRole('region', { name: 'Machine details' })).toContainText('Missing from PATH and login shell · agy');
+      const strangers = page.getByLabel('Sessions ac cannot reach');
+      const names = ['codex · %7 · idle · not registered', 'codex · %2 · idle · registered as mine, approximate', 'codex · %3 · idle · registered as twice, ambiguous'];
+      await expect(strangers.locator('summary')).toHaveText(names);
+      await expect(strangers).not.toContainText('last asked');
+      await expect(strangers).not.toContainText('refused one of its workers');
+      expect(readings).toBe(1);
+      // Nothing in the list changes from here on: the open panel reads again by itself after 30 seconds
+      // and reports a loop that has gone quiet without claiming that it stopped.
+      settings = { peer_request: asked(900), peer_refusal: refused(900) };
+      await page.clock.fastForward(30000);
+      await expect(strangers).toContainText('does not ask, so this alone does not show that it stopped');
+      expect(readings).toBe(2);
+      // A reading that is never answered is given up after ten seconds; the sessions last read stay under the failure,
+      // and the notices that only an age can justify go.
+      settings = null;
+      await page.clock.fastForward(30000);
+      await expect.poll(() => readings).toBe(3);
+      await page.clock.fastForward(5000);
+      await settled();
+      await expect(strangers).not.toContainText('A later reading');
+      await page.clock.fastForward(5000);
+      await expect(strangers.locator('p').first()).toContainText('A later reading');
+      await expect(strangers).toContainText('failed: The reading failed.');
+      await expect(strangers.locator('summary')).toHaveText(names);
+      await expect(strangers).not.toContainText('does not ask');
+      expect(readings).toBe(3);
+      // A refusal newer than the last request shows the loop alive, so the quiet line goes.
+      settings = { peer_request: asked(900), peer_refusal: refused(20) };
+      await page.clock.fastForward(30000);
+      await expect(strangers).toContainText('refused one of its workers');
+      await expect(strangers).toContainText('Update the peer');
+      await expect(strangers).not.toContainText('last asked');
+      await expect(strangers).not.toContainText('A later reading');
+      expect(readings).toBe(4);
+      // A hidden page reads nothing, and reads at once when it is shown again.
+      const hide = (hidden: boolean) => page.evaluate(value => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => value }); document.dispatchEvent(new Event('visibilitychange')); }, hidden);
+      await hide(true);
+      await page.clock.fastForward(60000);
+      await settled();
+      expect(readings).toBe(4);
+      await hide(false);
+      await expect.poll(() => readings).toBe(5);
+      await strangers.locator('summary').first().click();
+      await expect(strangers).toContainText('No workspace session is registered');
+      await shot(page, info, `unreached-${width}`);
       await shot(page, info, `host-${width}`);
       await code.click();
+      // Leaving the machine's heading ends its readings.
+      await page.clock.fastForward(90000);
+      await settled();
+      expect(readings).toBe(5);
       await expect(detail).toContainText('laptop · Codex · Ready');
       await expect(detail.locator('.meta')).toContainText('Auto off');
       await expect(detail.getByText(/Test ·/)).toBeVisible();

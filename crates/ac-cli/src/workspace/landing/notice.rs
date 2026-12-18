@@ -171,10 +171,20 @@ pub(in crate::workspace) fn assess_key(task: &str, report: &str) -> String {
 
 /// Main hears of that turn once, and only when main judges the report. The key is the same at
 /// every pass and restart, so a report installed before this notice existed is told once too.
-pub(super) fn installed(db: &Connection, actor: &str, task: &Value, work: &Work) -> Result<()> {
+pub(super) fn installed(
+    db: &Connection,
+    mains: &lifecycle::Mains,
+    actor: &str,
+    task: &Value,
+    work: &Work,
+) -> Result<()> {
     let id = assess_key(&work.task, &work.report);
-    let judge = task["revisions"].as_array().and_then(|r| r.last());
-    if judge.is_none_or(|r| r["consumer"] != actor)
+    let named = task["revisions"].as_array().and_then(|r| r.last());
+    let named = named.and_then(|r| r["consumer"].as_str());
+    let mut reports = task["reports"].as_array().into_iter().flatten();
+    let reporter = reports.find(|r| r["id"] == task["latest_report"]);
+    let reporter = reporter.and_then(|r| r["actor"].as_str());
+    if named.is_none_or(|named| mains.shown(named, reporter) != actor)
         || db
             .prepare("SELECT 1 FROM workspace_comments WHERE id=?1")?
             .exists([&id])?
@@ -206,6 +216,7 @@ pub(in crate::workspace) fn refresh_assessments<C>(
     if !serial::enabled() || !db.table_exists(None, "landing_progress")? {
         return Ok(());
     }
+    let mains = lifecycle::Mains::read(db)?;
     let mut pending = db.prepare(
         "SELECT c.id,p.task,p.report,t.document FROM workspace_comments c
         JOIN landing_progress p ON p.task=c.thread AND p.status='done'
@@ -235,7 +246,7 @@ pub(in crate::workspace) fn refresh_assessments<C>(
         }
         let (main, asked, asks) = read.as_ref().unwrap();
         // The goal's repository names where a worker starts; it plays no part in the assessment.
-        let mut row = board::work_row(&document, &None, threads, asks, None);
+        let mut row = board::work_row(&document, &None, threads, asks, None, &mains);
         if row.hold_report(db, asked, &report).is_ok() && row.assessing(main.as_deref()) {
             db.execute("INSERT INTO live_assessments VALUES(?1)", [id])?;
         }

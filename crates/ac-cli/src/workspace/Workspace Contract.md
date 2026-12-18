@@ -112,6 +112,38 @@ Retry identical arguments after an uncertain outcome, even across restarts.
 A changed body under that identity is refused.
 The [process test](command_test/mcp.rs) runs the bridge against a disposable controller and checks replay, attribution, thread scope and a separate commander answer.
 
+## Connected conversation over HTTP
+
+A client that can only add a URL and a header, such as a Grok Bot custom connector, reaches the same bridge through `ac workspace mcp-http ADDRESS TOKEN_FILE ENDPOINT SESSION_CREDENTIAL THREAD read|write`.
+The tools, their arguments, the request keys and the refusal of commander and administration credentials are those of the stdio bridge.
+The entry starts only on a loopback address, with a session credential, an existing thread, a usable token file and the mode named; the operator's reverse proxy decides who can reach it.
+
+- The token is `mcp-` followed by 64 hexadecimal digits, which no workspace credential matches, so a workspace credential cannot serve as the token.
+  A missing `TOKEN_FILE` is created with a new token and owner-only access, and its path is printed, never the token.
+  The file is read at each check and counts only as a regular file without group or other access, so replacing it changes the token without a restart.
+  Removing it refuses every new request and every request not yet handed on.
+- A request that carries an `Origin` header receives `403` with an empty body whatever else it carries, because no browser is a client of this entry.
+- Any other request whose `Authorization: Bearer` value differs from the token receives `401` with an empty body, before its path, method, body or other headers are considered.
+  Both hold for every well-formed request; the HTTP layer may answer a malformed one itself.
+- A request with the token and an `MCP-Protocol-Version` header receives `400` with an empty body unless every value of that header is `2025-11-25`, and that includes `initialize`; a request without the header is admitted.
+  An undecodable or repeated value of either header counts as present.
+  An admitted request to another path receives `404`, another method `405`, and a body over 1 MiB or slower than ten seconds `413` or `408`.
+- The token is compared again after the body has arrived, immediately before the message is handed on, and a request that fails then receives `401`.
+  A call past that check is not recalled by removing the token or stopping the entry: it makes up to two workspace requests, each limited to 30 seconds.
+- The transport is [Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) with JSON responses and no session: `initialize` is answered at any time with protocol version `2025-11-25`, a notification with `202`, and any other request stands alone.
+  The entry sends no stream and no cross-origin headers, limits neither the request rate nor concurrent requests, and does not time out an idle or slow connection.
+- `read` offers and runs only the tools without arguments; `write` adds `record_statement`, `propose_goal` and `suggest_answer`.
+- `status` also carries `board`, the lines of `ac workspace look` for the connected session without the local endpoint and credential path.
+  The board names goals, tasks, sessions, panes, conversations, questions, standing conditions and reports across the company, with their states, counts, waiting reasons and build timing, and holds no message text.
+- Each admitted JSON-RPC message writes one line to standard error with its method, the tool name or the requested protocol version and client name, and the number of requests refused since the previous admitted message, not counting the refusals written as their own line.
+  A request with the token that is refused for its `Origin` or protocol version writes one line with that value, quoted and cut to 80 characters, or `undecodable`.
+  A request refused without the token writes nothing and is only counted.
+  Arguments, results and the token are not written.
+
+The entry carries the role of its session, so a holder of the token writes in the thread as that session whatever role it later receives.
+The [process test](command_test/mcp_http.rs) runs the entry on a real socket and checks near-miss tokens against real reads and writes, refusal before an unsent body, reconnection, origins and protocol versions with and without the token, work from another conversation on the board without its text, a reply read back, a token replaced or removed while an admitted request's body is awaited, token replacement, file access and links, what the entry writes about itself, read mode and the start refusals.
+The [operations guide](../../../../web/Workspace.md#remote-conversation-entry) owns exposure and shutdown.
+
 ## Delegation and consumer authority
 
 Only the commander registers provider sessions, issues grants and revokes them.
@@ -132,10 +164,25 @@ Assignment alone grants none of them.
 An execution grant permits atomic pickup of eligible unassigned work or work routed to the actor.
 Journal generation and sortie checks still fence competing or stale owners.
 Management authority permits revision, cancellation, context changes and routing within scope.
-Assessment requires both an assessment grant and the current task's named consumer.
+Assessment requires both an assessment grant and the current task's judging seat.
 The [journal acceptance rule](<../journal/Journal Contract.md#consumer-assessment>) checks the consumer's evidence against the current numbered counterexamples.
 The receipt records the specific authority and authenticated actor; task requirements and assessments retain consumer provenance.
 A technical consumer may assess its own implementation when explicitly authorized, while independent critique remains a different context claim.
+
+### The judging seat
+
+The named consumer holds a task's judging seat, with one exception: a consumer that has held the main role was named as main, so the seat follows the role.
+After a change of main, the current main assesses the standing report on its existing revision, from its own observation; `revise` is not needed and the report is not released.
+The former main no longer judges it, even with an assessment grant of its own, and nobody does while no main is bound.
+A main that inherits the seat never judges a report it delivered itself; that report needs the commander's revision, and until then the views name the former main.
+A session named as an independent judge loses its seat the same way once it has held main and been relieved.
+To name a judge independent of the role, name the commander or a session that has never held main.
+Naming a former main is not refused, because automatic revisions carry the consumer over; every view shows the seat's holder at once.
+Board rows, the waiting list, the pulse, the installed-report notice, the premortem, the retro summary and the owed wiki conclusion name the same seat; while it is vacant they name the former main, which the pulse marks as former.
+The notice of an installed report is told once per report, so a successor reads an earlier one in the conversation.
+The bind history decides who held main and who holds it now; the Lean rules `judgeSeat`, `judges`, `shownJudge` and `seated` in the [seat definition](../journal/spec/Workspace/Seat.lean) decide the rest.
+The assessment records the session that judged, and usage counts an accepted change when that session judged from the seat.
+Only the workspace's `lifecycle::record` tells the journal who holds the seat; any other journal caller keeps the named consumer.
 Only actual human input establishes human acceptance; access to the commander credential is not evidence that a human supplied a particular judgment.
 
 Registered participants can contribute messages, proposals and independent-review records without authority to adopt decisions.
@@ -310,6 +357,7 @@ The snapshot is read for the credential's identity, and the page renders what it
 `work_sources` projects each visible conversation-first `work` interpretation's source thread at its saved coverage basis: it proposes message versions by recorded time, and exposes commander events only if the message count, last identity and complete coverage digest match.
 A missing or malformed basis, changed bytes, a same-time ambiguity that does not match the digest, or an amended commander message whose original has non-text content gives `unknown` with no historical messages; the original attachment remains on its conversation.
 This is the conversation recorded by `work`, not a claim that all relevant input was captured or that delegated `open` cites its request; current and later conversation messages remain separate.
+`reach ENDPOINT CREDENTIAL_FILE [HOST]` gives the commander and the current main [every machine in one reading](<worker/Worker Contract.md#every-machine-in-one-reading>).
 `task-sources ENDPOINT CREDENTIAL_FILE TASK` derives the worker's `origin` from the same snapshot on every outcome, naming records by ID and count without copying bodies.
 Its `kind` is `work` when a `work` interpretation names the task, `commander_open` when the commander wrote the task's first revision and `delegated_open` otherwise; `words` follows [SourceOrigin.lean](<../journal/spec/SourceOrigin.lean>) `originWords`: `verified` with at least one recovered commander message, `none_in_scope` for a verified scope without one, and `unknown` for an unlinked, unverified or missing source, so a delegated `open` or an absent projection never reads as zero.
 `scope` gives the covered message count, the commander's count and the rest, which are citations, peer requests or notices; `mission_source` is the authority the mission cites, `requirements_by` the actor of the revision that last changed the requirements, and `missing` one sentence per unknown.
@@ -354,7 +402,7 @@ Directory listings return at most 2,000 visible regular files or directories, an
 The browser exposes no write operations.
 A document is listed from the first 4096 bytes of a regular file, and a symbolic link, to a file or to a folder, is never followed.
 An `answer` may carry preserved `images`, kept with its message as a comment's are.
-Each goal's `work` lists its tasks with the `judge`, the consumer named to assess it, the `phase` with its `label`, the `standing` words the goal list shows and whether it is `undecided`: a question that is neither answered nor superseded was asked in a conversation about that task or names it in `affects`, whatever the task's phase.
+Each goal's `work` lists its tasks with the `judge`, the holder of its [judging seat](#the-judging-seat) now (`accepted.by` names who judged), the `phase` with its `label`, the `standing` words the goal list shows and whether it is `undecided`: a question that is neither answered nor superseded was asked in a conversation about that task or names it in `affects`, whatever the task's phase.
 A task holds the completion conditions that share one judge and one piece of work, so the lines inside its requirements have no state of their own; `work` adds a task when a judge or a state differs, and adding one to a closed goal opens it again.
 A goal is `untouched` while all its work is ready and none is undecided, and the page then shows only its line; accepted work is counted and not listed unless it is undecided.
 `standing` is `Your decision` when such a question is the viewer's to answer; otherwise it is the phase's words, `Awaiting judgement` for reported work, after `Undecided` when any such question is open.

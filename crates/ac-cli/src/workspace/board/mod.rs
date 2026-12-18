@@ -397,6 +397,7 @@ pub fn goals<C>(
     questions: &[QuestionView],
     mut placements: HashMap<String, placement::Placement>,
     mut starts: HashMap<String, StartHold>,
+    mains: &crate::workspace::lifecycle::Mains,
 ) -> Vec<Goal> {
     let asks = asks(threads, questions);
     journal
@@ -414,6 +415,7 @@ pub fn goals<C>(
                         threads,
                         &asks,
                         starts.remove(&task.id),
+                        mains,
                     )
                 })
                 .collect();

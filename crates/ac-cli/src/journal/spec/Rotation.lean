@@ -471,6 +471,7 @@ rust_module rules where
   emit_fn pickup
   emit_type Candidate
   emit_fn enabledForRotation
+  emit_fn skipCovers
   emit_fn readingFresh
   emit_fn serviceMissing
   emit_fn refreshDue

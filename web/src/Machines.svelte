@@ -2,12 +2,12 @@
   import { tick } from 'svelte';
   import AgentLabel from '../../vendor/overlord/web/src/AgentLabel.svelte';
   import type { Listing, Machine, MachineWork } from './workspace.ts';
-  let { data, open }: { data: Listing; open: (id: string) => void } = $props();
+  let { data, open, reach = '', token = '' }: { data: Listing; open: (id: string) => void; reach?: string; token?: string } = $props();
   type Agent = Machine['agents'][number];
   const pickup = { off: 'Auto off', unobserved: 'Auto unconfirmed', test_only: 'Auto tested', in_use: 'Auto in use' };
   const reason: Record<string, [string, string]> = {
     Fit: ['Ready', 'Login, model, monitoring and quota checks passed.'],
-    Skipped: ['Skipped', 'Excluded in Settings → Seat loop.'],
+    Skipped: ['Skipped', 'Excluded for this machine or for every machine in Settings → Seat loop.'],
     'Unreadable configuration': ['Config', 'Could not read the worker configuration.'],
     'Disabled, account mismatch or invalid model': ['Config', 'Check the enabled CLI, account and model.'],
     'No free-first model pair': ['Config', 'Upgrade older workers and set the free-first OpenCode model pair on this machine.'],
@@ -40,6 +40,56 @@
   $effect(() => {
     if (selection && (!host || (cliName && !agent))) selected = undefined;
   });
+
+  // One live reading of the selected machine: whether its Overlord answers and which agent
+  // sessions there are not registered with ac, each with what it lacks. Only the commander reads it.
+  type Pane = { pane: string; agent: string; state: string; sessions?: string[]; input?: boolean; receiver?: string; problem?: string; missing?: string[] };
+  type Reach = { host: string; at: number; reached?: boolean; error?: string | null; strangers?: Pane[]; request?: Kept | null; refusal?: Kept | null; problem?: string; failed?: { at: number; problem: string } };
+  type Kept = { ok: boolean; problem: string | null; at: number; age_seconds: number };
+  let reading = $state<Reach>();
+  const reachHost = $derived(reach && data.actor === 'commander' && selection && !selection.cli ? selection.host : '');
+  const reachKey = $derived(`${host?.checked_at}|${data.seat?.version}`);
+  $effect(() => {
+    const name = reachHost;
+    // Read again when the machine's survey or the seat switch changes under an open panel, and
+    // every 30 seconds besides: a machine that stopped sends nothing that would cause a reading.
+    void reachKey;
+    if (!name) return;
+    let stopped = false;
+    let busy = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let limit: ReturnType<typeof setTimeout> | undefined;
+    let one: AbortController | undefined;
+    // One reading at a time, each given ten seconds, and none while the page is hidden.
+    async function read() {
+      clearTimeout(timer);
+      if (stopped || busy || document.hidden) return;
+      busy = true;
+      one = new AbortController();
+      limit = setTimeout(() => one?.abort(), 10000);
+      let next: Reach;
+      try {
+        const response = await fetch(`${reach}?host=${encodeURIComponent(name)}`, { headers: { Authorization: `Bearer ${token}` }, signal: one.signal });
+        const body = await response.json().catch(() => null);
+        const row = body?.hosts?.[0];
+        next = !response.ok || !row ? { host: name, at: Date.now(), problem: body?.problem ?? body?.error ?? 'The reading failed.' }
+          : { host: name, at: Date.now(), reached: row.reached, error: row.error, request: row.settings?.peer_request, refusal: row.settings?.peer_refusal, strangers: (row.panes ?? []).filter((p: Pane) => p.missing || (p.sessions?.length && !p.input)) };
+      } catch { next = { host: name, at: Date.now(), problem: 'The reading failed.' }; }
+      clearTimeout(limit);
+      busy = false;
+      if (stopped) return;
+      // A later reading that fails leaves the last one's sessions in place, dated, under the failure.
+      // Its request and refusal go: each is shown by its age, which only a reading can tell.
+      const last = reading;
+      reading = next.problem && last?.host === name && !last.problem ? { ...last, request: undefined, refusal: undefined, failed: { at: next.at, problem: next.problem } } : next;
+      timer = setTimeout(() => void read(), 30000);
+    }
+    const visible = () => void read();
+    document.addEventListener('visibilitychange', visible);
+    void read();
+    return () => { stopped = true; clearTimeout(timer); clearTimeout(limit); one?.abort(); document.removeEventListener('visibilitychange', visible); };
+  });
+  $effect(() => { if (reading && reading.host !== reachHost) reading = undefined; });
 
   // A survey can move the focused machine between the list and the table.
   let panel: HTMLDivElement;
@@ -176,6 +226,24 @@
           {#if host.checked_at != null}<div>Checked {stamp(host.checked_at)}</div>{/if}
           {#if !agent && host.facts}<div>{host.facts.fresh ? 'Observed' : 'Stale, observed'} {stamp(host.facts.observed_at)}</div>{/if}
         </div>
+        {#if reading?.host === host.host && !agent}
+          <div aria-label="Sessions ac cannot reach">
+            {#if reading.failed}<p class="stale">A later reading at {stamp(reading.failed.at)} failed: {reading.failed.problem} The sessions below were read before it, and what its worker loop last asked is not shown.</p>{/if}
+            {#if reading.problem}<p class="stale">{reading.problem}</p>
+            {:else if !reading.reached}<p class="stale">Overlord on this machine did not answer{reading.error ? ': ' + reading.error : ''}. Its sessions are unknown.</p>
+            {:else if !reading.strangers?.length}<p>ac can reach every agent session Overlord shows here.</p>
+            {:else}
+              <p>ac sends these sessions nothing:</p>
+              {#each reading.strangers as p (p.pane)}
+                <details><summary>{p.agent} · {p.pane} · {p.state} · {p.sessions?.length ? 'registered as ' + p.sessions.join(', ') + ', ' + p.receiver : 'not registered'}</summary>{#each p.missing ?? [p.problem ?? p.receiver] as line}<p>{line}</p>{/each}</details>
+              {/each}
+            {/if}
+            {#if reading.request && !reading.request.ok}<p class="stale">Its worker loop's last request at {stamp(reading.request.at)} failed: {reading.request.problem}</p>
+            {:else if reading.request && reading.request.age_seconds > 120 && !(reading.refusal && reading.refusal.age_seconds <= 120 && reading.refusal.at > reading.request.at)}<p class="stale">Its worker loop last asked the controller at {stamp(reading.request.at)}. A machine whose slots are all busy, or whose network is held, does not ask, so this alone does not show that it stopped.</p>{/if}
+            {#if reading.refusal && reading.refusal.age_seconds <= 120}<p class="stale">The controller refused one of its workers at {stamp(reading.refusal.at)}: {reading.refusal.problem}</p>{/if}
+            <div class="meta">Read {stamp(reading.at)}</div>
+          </div>
+        {/if}
         {#if agent?.last}{@render report(agent.last, 'Last report')}{/if}
         {#if agent?.test}{@render report(agent.test, 'Test')}{/if}
       </section>
@@ -216,6 +284,7 @@
   section p { font: var(--fs-body)/1.4 var(--sans); }
   section p.stale { color: var(--dim); }
   .link { justify-content: flex-start; text-decoration: underline; }
+  summary { cursor: pointer; color: var(--fg); }
   p { margin: 0; }
   @media (any-pointer: coarse) { button, table:has(time) td button { min-height: var(--tap); } }
 </style>
