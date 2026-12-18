@@ -307,7 +307,7 @@ fn a_profile_with_unbound_auth_is_neither_listed_nor_selected() {
     let stand = Overlord::start(&w, vec![]);
     fs::write(
         root.join("codex-home/og.config.toml"),
-        "model_provider = \"gate\"\n[model_providers.gate]\nbase_url = \"https://gate.test/v1\"\nenv_key = \"GATE_KEY\"\nexperimental_bearer_token = \"direct-secret-token\"\n",
+        "model_provider = \"gate\"\n[model_providers.gate]\nbase_url = \"https://gate.test/v1\"\nexperimental_bearer_token = \"direct-secret-token\"\ncredential_file = \"/secret/credentials.json\"\n[model_providers.gate.auth]\ncommand = \"direct-secret-command\"\nargs = [\"direct-secret-argument\"]\n",
     )
     .unwrap();
     let digest = Sha256::digest(b"profile\0gate\0https://gate.test/v1\0");
@@ -325,10 +325,23 @@ fn a_profile_with_unbound_auth_is_neither_listed_nor_selected() {
         problem.contains("authentication method other than env_key"),
         "{denied}"
     );
-    assert!(!denied.to_string().contains("direct-secret-token"));
     let surveyed = reading(&root);
     assert_eq!(surveyed["profile"], "auth", "{surveyed}");
-    assert!(!surveyed.to_string().contains("direct-secret-token"));
+    for private in [
+        "direct-secret-token",
+        "direct-secret-command",
+        "direct-secret-argument",
+        "/secret/credentials.json",
+    ] {
+        assert!(
+            !denied.to_string().contains(private),
+            "{private} in {denied}"
+        );
+        assert!(
+            !surveyed.to_string().contains(private),
+            "{private} in {surveyed}"
+        );
+    }
     w.start();
     seat_loop::ready_task(&w);
     let named = |change: &dyn Fn(&mut Command)| {
@@ -360,6 +373,7 @@ fn a_profile_with_unbound_auth_is_neither_listed_nor_selected() {
         !started && said.contains("authentication method other than env_key"),
         "{said}"
     );
+    assert!(!said.contains("direct-secret"), "{said}");
     nothing_started("the auth refusal");
     let (_, unmapped) = named(&|c| {
         c.env_remove("AC_REPOSITORIES");
