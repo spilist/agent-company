@@ -318,7 +318,7 @@ pub fn project(db: &Connection, root: &Path, threads: &[Thread]) -> Result<Wiki>
                 .iter()
                 .any(|p| p.current && p.proposal.thread == thread.id);
             let owner = task
-                .map(|t| mains.judge(&t.requirements().consumer))
+                .map(|t| mains.judge(t))
                 .filter(|c| !c.trim().is_empty());
             let owner = owner.as_deref().unwrap_or("main");
             owed.push(Owed {

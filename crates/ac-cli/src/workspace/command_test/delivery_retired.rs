@@ -98,21 +98,17 @@ fn check_assessment_order(in_office: bool) {
     assess(&w, &thread, "commander", "commander-judged", "reject");
     main_consumes(&w, &thread);
     submit(&w, &thread, "second", "main-judged");
-    let judge = |by: &str| assess(&w, &thread, by, "main-judged", "reject");
-    if in_office {
-        judge("worker-c");
-    }
-    rotate_main(&w, || {
-        if !in_office {
-            // The judging seat left with the role, so the former main's own grant no longer judges.
-            w.reject("vacant-judge","worker-c",json!({"operation":"assess","task":thread,"expected":w.basis(),"report":"ws-main-judged","verdict":"reject","summary":"Review.","evidence":[{"reference":"fixture","observation":"Lost input."}]}));
-        }
-    });
+    assess(&w, &thread, "worker-c", "main-judged", "reject");
+    rotate_main(&w, || {});
     if !in_office {
-        // The successor inherits the seat and judges the standing report from its own reading.
-        let source = w.show()["comments"][0]["source"].clone();
-        w.apply("successor-assesses","commander",json!({"operation":"grant","session":"worker-e","scope":{"kind":"target","key":format!("task:{thread}")},"capabilities":["assess"],"source":source,"reason":"Main judges on the board"}));
-        judge("worker-e");
+        // The seat now leaves with the role, so nobody judges in a vacancy. A judgement recorded
+        // before that rule stands after the end of its judge's tenure: place this one there.
+        sql(&w, "CREATE TEMP TABLE swap AS SELECT
+            (SELECT sequence FROM workspace_requests WHERE key='judge-main-judged') AS judged,
+            (SELECT sequence FROM workspace_requests WHERE key='revoke-main-duty') AS revoked;
+            UPDATE workspace_requests SET sequence=-1 WHERE key='judge-main-judged';
+            UPDATE workspace_requests SET sequence=(SELECT judged FROM swap) WHERE key='revoke-main-duty';
+            UPDATE workspace_requests SET sequence=(SELECT revoked FROM swap) WHERE key='judge-main-judged';");
     }
     wait_and_resume(&w, &thread, "third");
     submit(&w, &thread, "fourth", "replacement");
@@ -123,7 +119,7 @@ fn check_assessment_order(in_office: bool) {
     for kept in ["report:ws-commander-judged", "report:ws-replacement", "Waiting task:", "Fresh-input"] {
         assert!(text.contains(kept), "{kept} missing from {text}");
     }
-    assert!(!text.contains("report:ws-main-judged"), "{text}");
+    assert_eq!(text.contains("report:ws-main-judged"), !in_office, "{text}");
     if !in_office {
         return; // Ordinary delivery may now acknowledge this notice.
     }

@@ -181,7 +181,10 @@ pub(super) fn installed(
     let id = assess_key(&work.task, &work.report);
     let named = task["revisions"].as_array().and_then(|r| r.last());
     let named = named.and_then(|r| r["consumer"].as_str());
-    if named.is_none_or(|named| mains.judge(named) != actor)
+    let mut reports = task["reports"].as_array().into_iter().flatten();
+    let reporter = reports.find(|r| r["id"] == work.report.as_str());
+    let reporter = reporter.and_then(|r| r["actor"].as_str());
+    if named.is_none_or(|named| mains.shown(named, reporter) != actor)
         || db
             .prepare("SELECT 1 FROM workspace_comments WHERE id=?1")?
             .exists([&id])?

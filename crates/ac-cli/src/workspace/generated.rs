@@ -322,12 +322,13 @@ pub fn commissioned(actor: bool, scope: bool, capability: bool, revoked: bool, g
     (granted(actor, scope, capability, revoked) && generation) && enrolled
 }
 
-/// The session a view names as judge: the seat's holder, and the named consumer while the main
-/// seat is vacant, which the pulse marks as a former main.
+/// The session a view names as judge: the seat's holder, and the named consumer while nobody can
+/// judge from the seat, which the pulse marks as a former main: the main seat is vacant, or the live
+/// main delivered the report itself (`own`).
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn shown_judge(named: &str, held: bool, live: &Option<String>) -> String {
-    if held {
+pub fn shown_judge(named: &str, held: bool, own: bool, live: &Option<String>) -> String {
+    if held && !own {
         match live {
             Some(main) => main.to_owned(),
             None => named.to_owned(),
@@ -872,7 +873,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "seat_assign_allowed" => seat_assign_allowed(Case::read(&args[0]), Case::read(&args[1])).show(),
         "granted" => granted(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "commissioned" => commissioned(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
-        "shown_judge" => shown_judge(&<String>::read(&args[0]), Case::read(&args[1]), &<Option<String>>::read(&args[2])).show(),
+        "shown_judge" => shown_judge(&<String>::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), &<Option<String>>::read(&args[3])).show(),
         "judges" => judges(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "seated" => seated(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "recognizes" => recognizes(&<Vec<String>>::read(&args[0]), &<String>::read(&args[1]), &<String>::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),

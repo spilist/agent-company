@@ -142,10 +142,12 @@ A technical consumer may assess its own implementation when explicitly authorize
 The named consumer holds a task's judging seat, with one exception: a consumer that has held the main role was named as main, so the seat follows the role.
 After a change of main, the current main assesses the standing report on its existing revision, from its own observation; `revise` is not needed and the report is not released.
 The former main no longer judges it, even with an assessment grant of its own, and nobody does while no main is bound.
-A main that inherits the seat never judges a report it delivered itself; that report needs the commander's revision.
+A main that inherits the seat never judges a report it delivered itself; that report needs the commander's revision, and until then the views name the former main.
+A session named as an independent judge loses its seat the same way once it has held main and been relieved.
 To name a judge independent of the role, name the commander or a session that has never held main.
 Naming a former main is not refused, because automatic revisions carry the consumer over; every view shows the seat's holder at once.
 Board rows, the waiting list, the pulse, the installed-report notice, the premortem, the retro summary and the owed wiki conclusion name the same seat; while it is vacant they name the former main, which the pulse marks as former.
+The notice of an installed report is told once per report, so a successor reads an earlier one in the conversation.
 The bind history decides who held main and who holds it now; the Lean rules `judgeSeat`, `judges`, `shownJudge` and `seated` in the [seat definition](../journal/spec/Workspace/Seat.lean) decide the rest.
 The assessment records the session that judged, and usage counts an accepted change when that session judged from the seat.
 Only the workspace's `lifecycle::record` tells the journal who holds the seat; any other journal caller keeps the named consumer.
@@ -367,7 +369,7 @@ Directory listings return at most 2,000 visible regular files or directories, an
 The browser exposes no write operations.
 A document is listed from the first 4096 bytes of a regular file, and a symbolic link, to a file or to a folder, is never followed.
 An `answer` may carry preserved `images`, kept with its message as a comment's are.
-Each goal's `work` lists its tasks with the `judge`, the consumer named to assess it, the `phase` with its `label`, the `standing` words the goal list shows and whether it is `undecided`: a question that is neither answered nor superseded was asked in a conversation about that task or names it in `affects`, whatever the task's phase.
+Each goal's `work` lists its tasks with the `judge`, the holder of its [judging seat](#the-judging-seat), the `phase` with its `label`, the `standing` words the goal list shows and whether it is `undecided`: a question that is neither answered nor superseded was asked in a conversation about that task or names it in `affects`, whatever the task's phase.
 A task holds the completion conditions that share one judge and one piece of work, so the lines inside its requirements have no state of their own; `work` adds a task when a judge or a state differs, and adding one to a closed goal opens it again.
 A goal is `untouched` while all its work is ready and none is undecided, and the page then shows only its line; accepted work is counted and not listed unless it is undecided.
 `standing` is `Your decision` when such a question is the viewer's to answer; otherwise it is the phase's words, `Awaiting judgement` for reported work, after `Undecided` when any such question is open.

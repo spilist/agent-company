@@ -54,7 +54,7 @@ pub(super) fn summary(db: &Connection, tasks: &[Task]) -> Result<String> {
         let mut line = format!(
             "\n- {} · {title:.48} · {phase} · 담당 {owner} · 비교 요청 {}",
             task.id,
-            mains.judge(&task.requirements().consumer)
+            mains.judge(task)
         );
         if let Some(r) = report {
             line.push_str(&format!(" · 마지막 보고 {} ({})", r.id, r.actor));

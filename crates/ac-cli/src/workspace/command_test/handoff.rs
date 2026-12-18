@@ -253,10 +253,18 @@ fn handoff_moves_the_judging_seat_of_a_former_main_to_its_successor() {
     for (key, actor) in [("vacant-a", "worker-a"), ("vacant-b", "worker-b")] {
         w.reject(key, actor, accept(&w));
     }
-    w.apply("next","commander",json!({"operation":"commission","role":"main","sessions":["worker-b"],"scope":{"kind":"company"},"capabilities":["manage","assess"],"source":source,"reason":"Second commission."}));
-    let mut bind = binding(0, "worker-b");
-    bind["commission"] = json!("next");
-    w.apply("bind-next", "worker-b", bind);
+    // The reporter holds main for a tenure: it inherits no seat over its own report.
+    for (session, key) in [("worker-c", "own"), ("worker-b", "next")] {
+        w.apply(key,"commander",json!({"operation":"commission","role":"main","sessions":[session],"scope":{"kind":"company"},"capabilities":["manage","assess"],"source":source,"reason":"A later commission."}));
+        let mut bind = binding(0, session);
+        bind["commission"] = json!(key);
+        w.apply(&format!("bind-{key}"), session, bind);
+        if session == "worker-c" {
+            assert_eq!(judge(&w, "worker-c"), "worker-a", "nobody judges it yet");
+            w.reject("own-report", "worker-c", accept(&w));
+            w.apply("end-own","commander",json!({"operation":"revoke_commission","commission":key,"reason":"Replace the holder."}));
+        }
+    }
 
     assert_eq!(judge(&w, "worker-b"), "worker-b");
     let waits = w.show_as("worker-b")["waiting"].clone();

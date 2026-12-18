@@ -57,7 +57,7 @@ pub(in crate::workspace) fn work_row<C>(
         .collect(),
         task: task.id.clone(),
         title: task.requirements().title.clone(),
-        judge: mains.judge(&task.requirements().consumer),
+        judge: mains.judge(task),
         phase: task.state.phase,
         label: generated::phase_label(task.state.phase),
         standing,

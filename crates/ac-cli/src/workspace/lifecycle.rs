@@ -69,9 +69,20 @@ impl Mains {
         self.held.contains(session)
     }
 
-    /// The session a report waits on (Lean `shownJudge`).
-    pub fn judge(&self, named: &str) -> String {
-        generated::shown_judge(named, self.held(named), &self.live)
+    /// The session a task's latest report waits on (Lean `shownJudge`).
+    pub fn judge(&self, task: &journal::types::Task) -> String {
+        let latest = |r: &&journal::types::Report| Some(&r.id) == task.latest_report.as_ref();
+        let reporter = task.reports.iter().rev().find(latest);
+        self.shown(
+            &task.requirements().consumer,
+            reporter.map(|r| r.actor.as_str()),
+        )
+    }
+
+    /// As `judge`, from the named consumer and the session that delivered the latest report.
+    pub fn shown(&self, named: &str, reporter: Option<&str>) -> String {
+        let own = reporter.is_some() && reporter == self.live.as_deref();
+        generated::shown_judge(named, self.held(named), own, &self.live)
     }
 
     /// Whether a recorded assessment by `judge` came from the seat of `named` (Lean `seated`).

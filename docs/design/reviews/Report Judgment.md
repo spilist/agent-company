@@ -13,7 +13,7 @@ The successor's typed batch included the replacement report but omitted the repo
 ## Check
 
 The paired process test in `command_test/delivery_retired.rs` moves the same assessment across revocation and inspects the successor's typed text.
-The report must arrive only in the vacancy case. In both cases the replacement, wait and fresh input must arrive.
+The report must arrive only in the vacancy case, which the test now places in the request history because no session can judge in a vacancy any more. In both cases the replacement, wait and fresh input must arrive.
 The in-office case also checks that skipping the notice records no read and that an amendment restores eligibility.
 
 Posts and questions already use request order to establish historical authorship.

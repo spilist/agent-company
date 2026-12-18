@@ -51,15 +51,20 @@ theorem whoever_judges_holds_the_seat (actor named : String) (held reporter : Bo
 theorem a_vacant_main_seat_has_no_judge (named : String) :
     judgeSeat named true none = none := by simp [judgeSeat]
 
-/-- The session a view names as judge: the seat's holder, and the named consumer while the main
-seat is vacant, which the pulse marks as a former main. -/
-def shownJudge (named : String) (held : Bool) (live : Option String) : String :=
-  if held then (match live with | some main => main | none => named) else named
+/-- The session a view names as judge: the seat's holder, and the named consumer while nobody can
+judge from the seat, which the pulse marks as a former main: the main seat is vacant, or the live
+main delivered the report itself (`own`). -/
+def shownJudge (named : String) (held own : Bool) (live : Option String) : String :=
+  if held && !own then (match live with | some main => main | none => named) else named
 
 theorem a_view_names_the_holder_of_the_seat (named seat : String) (held : Bool)
     (live : Option String) (h : judgeSeat named held live = some seat) :
-    shownJudge named held live = seat := by
+    shownJudge named held false live = seat := by
   cases held <;> cases live <;> simp_all [judgeSeat, shownJudge]
+
+theorem a_view_never_names_a_main_for_its_own_report (named : String) (held : Bool)
+    (live : Option String) : shownJudge named held true live = named := by
+  cases held <;> simp [shownJudge]
 
 /-- Whether a recorded assessment was made from the task's judging seat, read after the fact:
 `same`: its judge is the consumer the task names; `held`: that consumer held the main role;
