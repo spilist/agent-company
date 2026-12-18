@@ -13,6 +13,7 @@ const TASK: &str = "ws-request-task";
 const KEY: &str = "gate-secret-value";
 const DEFAULT_ACCOUNT: &str = "codex:1a40d318853e04e906f7";
 const TITLE: &str = r#"tui.terminal_title=["spinner","run-state","thread-id"]"#;
+const SHEBANG: &str = concat!("#!", "/bin/sh");
 
 #[derive(Clone, Copy)]
 pub(super) enum PathKind {
@@ -132,9 +133,8 @@ fn tool(root: &Path, row: &Row) -> String {
     } else {
         ""
     };
-    format!(
-        r#"#!/bin/sh
-want_home='{}' want_path='{}' want_codex_home='{}' want_key='{}' want_pwd='{}' want_prompt='Read the file {}/prompt.txt and do what it says.'
+    let body = format!(
+        r#"want_home='{}' want_path='{}' want_codex_home='{}' want_key='{}' want_pwd='{}' want_prompt='Read the file {}/prompt.txt and do what it says.'
 {{
   [ "$HOME" = "$want_home" ] && echo home=ok || echo home=bad
   [ "$PATH" = "$want_path" ] && echo path=ok || echo path=bad
@@ -158,7 +158,8 @@ want_home='{}' want_path='{}' want_codex_home='{}' want_key='{}' want_pwd='{}' w
         key,
         root.join("slots/1").display(),
         files.display(),
-    )
+    );
+    format!("{SHEBANG}\n{body}")
 }
 
 pub(super) fn fixture(root: &Path, row: &Row) {
@@ -168,7 +169,7 @@ pub(super) fn fixture(root: &Path, row: &Row) {
     fs::set_permissions(&bin, PermissionsExt::from_mode(0o755)).unwrap();
     let decoy = root.join("pane-bin/codex");
     fs::create_dir_all(decoy.parent().unwrap()).unwrap();
-    fs::write(&decoy, "#!/bin/sh\necho decoy > seen\n").unwrap();
+    fs::write(&decoy, format!("{SHEBANG}\necho decoy > seen\n")).unwrap();
     fs::set_permissions(&decoy, PermissionsExt::from_mode(0o755)).unwrap();
     match row.path {
         PathKind::NamedProfile => {
