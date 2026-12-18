@@ -271,7 +271,7 @@ pub(crate) fn read(endpoint: &str, credential: &Path, task: &str) -> Result<Valu
         }
     };
     origin["later"]["terminal"] = terminal;
-    Ok(json!({
+    let mut answer = json!({
         "task": task,
         "thread": resolved["thread"],
         "session": resolved["session"],
@@ -281,7 +281,11 @@ pub(crate) fn read(endpoint: &str, credential: &Path, task: &str) -> Result<Valu
         "work_source": work_source,
         "nearest_captured_input": nearest,
         "scope": SCOPE,
-    }))
+    });
+    if let Some(read) = view.get("read") {
+        answer["read"] = read.clone();
+    }
+    Ok(answer)
 }
 
 const SCOPE: &str = "origin says what is known about the commander's words at creation and where later input is; work_source holds the verified creation-time commander messages of a work whatever is known about the terminal; nearest_captured_input is only the nearest captured prompt before the task opened, of unknown authorship and relevance.";

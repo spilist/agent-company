@@ -78,7 +78,7 @@ pub fn task_call(endpoint: &str, credential: &Path, task: &str) -> Result<Value>
     let route = format!("state?task={task}");
     let mut failures = Vec::new();
     for attempt in 1..=2 {
-        match acting_call_timed(endpoint, credential, None, &route, None, 15) {
+        match acting_call_timed(endpoint, credential, None, &route, None, 20) {
             Ok(mut view) => {
                 if !failures.is_empty() {
                     view["read"] = serde_json::json!({
@@ -88,8 +88,18 @@ pub fn task_call(endpoint: &str, credential: &Path, task: &str) -> Result<Value>
                 }
                 return Ok(view);
             }
-            Err(error) if error.is::<Refused>() => return Err(error),
+            Err(error) if error.is::<Refused>() || permanent(&error.to_string()) => {
+                return Err(error);
+            }
             Err(error) => failures.push(format!("attempt {attempt}: {error}")),
+        }
+        if attempt == 1 {
+            // A timed-out request can still be building on the server. Space the retry slightly,
+            // with enough jitter that waiting readers do not retry in lockstep.
+            let jitter = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(250, |elapsed| elapsed.subsec_millis() % 750);
+            std::thread::sleep(Duration::from_millis(250 + u64::from(jitter)));
         }
     }
     Err(format!(
@@ -97,6 +107,25 @@ pub fn task_call(endpoint: &str, credential: &Path, task: &str) -> Result<Value>
         failures.join("; ")
     )
     .into())
+}
+
+fn permanent(error: &str) -> bool {
+    error.starts_with("Workspace response exceeds the ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_response_over_the_limit_is_not_retried() {
+        assert!(permanent(
+            "Workspace response exceeds the 64 MiB limit for this read"
+        ));
+        assert!(!permanent(
+            "Workspace snapshot timed out while reading the response body"
+        ));
+    }
 }
 
 pub fn acting_call(
