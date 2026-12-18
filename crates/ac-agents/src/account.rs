@@ -11,6 +11,8 @@ use std::{
     process::Command,
 };
 
+mod agy;
+pub use agy::LoginRequired;
 #[path = "../../../vendor/overlord/src/quota_collect/go_store.rs"]
 mod go_store;
 pub use go_store::GO_METERS;
@@ -116,7 +118,7 @@ pub fn start_binds_its_login(agent: &str) -> Result<bool> {
     let (home, config) = profile_paths(agent)?;
     let (profile, own) = profile_and_own_sign_in(agent, &home, config.as_deref())?;
     let profile_arg = worker(agent).is_some_and(|spec| spec.profile_arg.is_some());
-    Ok(profile.is_some() || own || profile_arg)
+    Ok(profile.is_some() || own || profile_arg || agent == "agy")
 }
 
 fn nonempty_absolute(value: Option<std::ffi::OsString>, name: &str) -> Result<Option<PathBuf>> {
@@ -150,9 +152,24 @@ fn read_identity(
     profile: Option<&str>,
     keys: ProviderKeys,
 ) -> Result<Identity> {
+    read_identity_at(agent, home, config, profile, keys, None, None)
+}
+
+fn read_identity_at(
+    agent: &str,
+    home: &Path,
+    config: Option<&Path>,
+    profile: Option<&str>,
+    keys: ProviderKeys,
+    executable: Option<&Path>,
+    path: Option<&str>,
+) -> Result<Identity> {
     let spec = worker(agent).ok_or("Unknown worker CLI")?;
     if agent == "pi" {
         return pi::identity(home, config, profile, keys);
+    }
+    if spec.name == "agy" {
+        return agy::identity(home, executable, path);
     }
     let profile = match profile {
         None => {
@@ -277,7 +294,39 @@ impl Binding {
     /// Capture the environment of the starter, not the potentially different tmux server.
     pub fn discover(agent: &str, keys: ProviderKeys) -> Result<Self> {
         let (home, config) = profile_paths(agent)?;
-        let path = std::env::var("PATH").map_err(|_| "Missing or non-UTF8 worker PATH")?;
+        let mut path = std::env::var("PATH").map_err(|_| "Missing or non-UTF8 worker PATH")?;
+        if agent == "agy" {
+            let (profile, own) = profile_and_own_sign_in(agent, &home, config.as_deref())?;
+            let mut executable = shell::executable(&path, agent);
+            if executable.is_none()
+                && let Some(login) = shell::login_path(&home)
+                && let Some(found) = shell::executable(&login, agent)
+            {
+                path = login;
+                executable = Some(found);
+            }
+            let executable = executable.ok_or("Worker CLI is not installed")?;
+            let identity = read_identity_at(
+                agent,
+                &home,
+                config.as_deref(),
+                profile.as_deref(),
+                keys,
+                Some(&executable),
+                Some(&path),
+            )?;
+            return Ok(Self {
+                account: identity.account,
+                opencode_db: false,
+                route: identity.route,
+                own_sign_in_chosen: own,
+                agent: agent.into(),
+                home,
+                config,
+                executable: Some(executable),
+                path: Some(path),
+            });
+        }
         let choice = profile_and_own_sign_in(agent, &home, config.as_deref());
         let own_sign_in_chosen = choice.as_ref().is_ok_and(|(_, own)| *own);
         let identity = choice.and_then(|(profile, _)| {
@@ -360,7 +409,15 @@ impl Binding {
         if profile.is_none() {
             default_sign_in_allowed(&self.agent, &self.home, config, self.own_sign_in_chosen)?;
         }
-        let read = read_identity(&self.agent, &self.home, config, profile, keys)?;
+        let read = read_identity_at(
+            &self.agent,
+            &self.home,
+            config,
+            profile,
+            keys,
+            self.executable.as_deref(),
+            self.path.as_deref(),
+        )?;
         if read.account != self.account
             || read.opencode_db != self.opencode_db
             || read.route != self.route
@@ -379,6 +436,10 @@ impl Binding {
         command.env("HOME", &self.home);
         if let Some(path) = &self.path {
             command.env("PATH", path);
+        }
+        if self.agent == "agy" {
+            command.env(agy::FORCE_FILE, "1");
+            return;
         }
         let variable = match self.agent.as_str() {
             "codex" => "CODEX_HOME",
