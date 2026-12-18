@@ -74,6 +74,31 @@ pub fn json_call_timed(
     acting_call_timed(endpoint, credential, None, route, request, seconds)
 }
 
+pub fn task_call(endpoint: &str, credential: &Path, task: &str) -> Result<Value> {
+    let route = format!("state?task={task}");
+    let mut failures = Vec::new();
+    for attempt in 1..=2 {
+        match acting_call_timed(endpoint, credential, None, &route, None, 15) {
+            Ok(mut view) => {
+                if !failures.is_empty() {
+                    view["read"] = serde_json::json!({
+                        "attempts": attempt,
+                        "failures": failures,
+                    });
+                }
+                return Ok(view);
+            }
+            Err(error) if error.is::<Refused>() => return Err(error),
+            Err(error) => failures.push(format!("attempt {attempt}: {error}")),
+        }
+    }
+    Err(format!(
+        "Task read failed after two bounded attempts ({}); retry later or use a healthy connection",
+        failures.join("; ")
+    )
+    .into())
+}
+
 pub fn acting_call(
     endpoint: &str,
     credential: &Path,
@@ -93,7 +118,7 @@ fn acting_call_timed(
     seconds: u64,
 ) -> Result<Value> {
     let (agent, url, authorization) = connection(endpoint, credential, route, seconds)?;
-    send(agent, url, authorization, acting, request, route)
+    send(agent, url, authorization, acting, request, route, None)
 }
 
 // Check the same bytes that go on the wire, even if the file changes between calls.
@@ -111,7 +136,12 @@ pub(super) fn session_call(
         .filter(|id| !super::generated::reserved(id))
         .ok_or("MCP requires a session credential")?;
     crate::journal::store::validate_key(session)?;
-    send(agent, url, authorization, None, request, route)
+    send(agent, url, authorization, None, request, route, None)
+}
+
+pub fn board_call(endpoint: &str, credential: &Path) -> Result<Value> {
+    let (agent, url, authorization) = connection(endpoint, credential, "state", 30)?;
+    send(agent, url, authorization, None, None, "state", Some("look"))
 }
 
 fn send(
@@ -121,6 +151,7 @@ fn send(
     acting: Option<&Path>,
     request: Option<&Value>,
     route: &str,
+    view: Option<&str>,
 ) -> Result<Value> {
     let acting = acting.map(fs::read_to_string).transpose()?;
     let acting = acting.as_deref().map_or("", str::trim);
@@ -131,11 +162,16 @@ fn send(
             .header("authorization", &authorization)
             .header("acting-authorization", acting)
             .send_json(request),
-        None if state => agent
-            .get(&url)
-            .header("authorization", &authorization)
-            .header("accept-encoding", "gzip")
-            .call(),
+        None if state => {
+            let mut request = agent
+                .get(&url)
+                .header("authorization", &authorization)
+                .header("accept-encoding", "gzip");
+            if let Some(view) = view {
+                request = request.header("ac-view", view);
+            }
+            request.call()
+        }
         None => agent
             .get(&url)
             .header("authorization", &authorization)

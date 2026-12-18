@@ -237,7 +237,7 @@ pub(crate) fn terminal_after(
 /// Every outcome has one shape: what the terminal cannot tell leaves only the terminal fields
 /// unknown, and the work source printed is the one the origin verdict was judged on.
 pub(crate) fn read(endpoint: &str, credential: &Path, task: &str) -> Result<Value> {
-    let view = client::call(endpoint, credential, "state", None)?;
+    let view = client::task_call(endpoint, credential, task)?;
     let (mut origin, work_source) = super::task_origin::derive(&view, task);
     let resolved = resolve(&view, task);
     let provider = resolved["provider_session"].as_str();

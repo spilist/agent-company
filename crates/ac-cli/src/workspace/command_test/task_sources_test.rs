@@ -108,6 +108,123 @@ fn verified_words_and_their_source_survive_a_terminal_that_cannot_be_resolved() 
     }
 }
 
+#[test]
+fn a_task_read_keeps_its_conversation_and_sources_without_another_tasks_records() {
+    let w = Workspace::new();
+    let main = start(&w);
+    let (_, task) = create_work(&w, &main);
+    let other = w.apply(
+        "other-matter",
+        "commander",
+        json!({"operation":"discuss","target":{"kind":"main"},"body":"UNRELATED-TASK-BODY","session":null}),
+    )["result"]["thread"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    w.apply(
+        "task-note",
+        "worker-a",
+        json!({"operation":"comment","thread":task,"body":"TASK-SPECIFIC-CORRECTION"}),
+    );
+    w.apply(
+        "other-note",
+        "worker-a",
+        json!({"operation":"comment","thread":other,"body":"UNRELATED-COMMENT-BODY"}),
+    );
+    let read = |command: &str| {
+        let mut process = std::process::Command::new(env!("CARGO_BIN_EXE_ac"));
+        process
+            .args(["workspace", command, &w.endpoint])
+            .arg(w.credential("worker-b"));
+        if command == "task" {
+            process.arg(&task);
+        }
+        process.output().unwrap()
+    };
+    let task_output = read("task");
+    let full_output = read("show");
+    let focused: Value = super::super::success(task_output.clone());
+    assert!(task_output.stdout.len() < full_output.stdout.len());
+    assert_eq!(
+        focused["threads"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|thread| thread["target"] == json!({"kind":"task","id":task}))
+            .count(),
+        1
+    );
+    assert!(
+        focused["journal"]["tasks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|row| row["id"] == task)
+    );
+    assert!(
+        focused["comments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|comment| comment["thread"] == task || comment["thread"] == main)
+    );
+    assert!(focused.to_string().contains("TASK-SPECIFIC-CORRECTION"));
+    assert!(!focused.to_string().contains("UNRELATED-TASK-BODY"));
+    assert!(!focused.to_string().contains("UNRELATED-COMMENT-BODY"));
+    assert!(focused.get("main_brief").is_some());
+    assert!(
+        focused["interpretations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["object"] == task)
+    );
+    assert!(
+        task_sources(&w, tempfile::tempdir().unwrap().path(), &task)["origin"]["words"]
+            == "verified"
+    );
+}
+
+#[test]
+fn a_look_read_keeps_board_rows_without_the_record_bodies_it_omits() {
+    let w = Workspace::new();
+    let main = start(&w);
+    let (_, task) = create_work(&w, &main);
+    w.apply(
+        "hidden-record",
+        "worker-a",
+        json!({"operation":"comment","thread":task,"body":"BODY-OMITTED-BY-LOOK"}),
+    );
+    let key = fs::read_to_string(w.credential("commander")).unwrap();
+    let agent: ureq::Agent = ureq::Agent::config_builder().build().into();
+    let mut response = agent
+        .get(format!("{}/api/state", w.endpoint))
+        .header("authorization", format!("Bearer {}", key.trim()))
+        .header("accept-encoding", "identity")
+        .header("ac-view", "look")
+        .call()
+        .unwrap();
+    let body = response.body_mut().read_to_string().unwrap();
+    let view: Value = serde_json::from_str(&body).unwrap();
+    assert!(
+        view["threads"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|thread| thread["target"] == json!({"kind":"task","id":task}))
+    );
+    assert!(
+        view["journal"]["tasks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["id"] == task)
+    );
+    assert!(view.get("comments").is_none());
+    assert!(view.get("wiki").is_none());
+    assert!(!body.contains("BODY-OMITTED-BY-LOOK"));
+}
+
 /// A command line from the member skill: the first line, or inline code span, holding `marker`.
 fn skill_command(marker: &str) -> String {
     let skill = include_str!("../../../../../.agents/skills/member/SKILL.md");

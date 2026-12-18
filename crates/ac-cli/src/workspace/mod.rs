@@ -125,6 +125,7 @@ const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN [--exi
        ac workspace ask THREAD TEXT [--about wiki:PUBLICATION_ID | --about thread:THREAD_ID] [--option TEXT]... [--grounds TEXT | --grounds-file FILE] [--evidence-file FILE] [--image DIGEST]... [--image-file FILE]... [--respondent SESSION]
        ac workspace resolve THREAD COMMENT DIGEST REASON
        ac workspace show ENDPOINT CREDENTIAL_FILE
+       ac workspace task ENDPOINT CREDENTIAL_FILE TASK
        ac workspace look ENDPOINT CREDENTIAL_FILE
        ac workspace inbox ENDPOINT CREDENTIAL_FILE SESSION [WAIT_SECONDS]
        ac workspace upload-image ENDPOINT CREDENTIAL_FILE FILE
@@ -369,8 +370,12 @@ pub fn run(args: &[String]) -> Result<()> {
             "state",
             None,
         )?)?,
+        ["task", endpoint, credential, task] => {
+            crate::journal::store::validate_key(task)?;
+            print(&client::task_call(endpoint, Path::new(credential), task)?)?;
+        }
         ["look", endpoint, credential] => {
-            let view = client::call(endpoint, Path::new(credential), "state", None)?;
+            let view = client::board_call(endpoint, Path::new(credential))?;
             let offer = &view["idle_offer"];
             let capacity = crate::slots::availability().ok();
             let mut lines = board_text::board_lines(&view, endpoint, credential);
