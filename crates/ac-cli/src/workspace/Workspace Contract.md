@@ -208,7 +208,7 @@ Explicit links between retro periods take precedence.
 The same projection checks old answer links, decision lists, push capture and goal conditions.
 If the premise changes while a question is redone, it also reads as stale with `question_stale`, `needs_me` true and `also_needs_me`.
 The redoing card reads `mending` while the thread carries that stale signal.
-Without an explicit replacement, identical text, respondent, alternatives, affected targets and evidence reuse a question still awaiting an answer.
+Without an explicit replacement, identical text, respondent, ordered alternatives, affected targets, subject and evidence [reuse a current question still awaiting an answer](../journal/spec/Board/Questions.lean).
 `withdraw_question` requires `manage` on the conversation, its unsettled question ID and a nonblank reason.
 It ends any redo and keeps the actor, reason and time in `withdrawal` on the question.
 A withdrawn question stays closed across later asks and retro periods.
