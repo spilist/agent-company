@@ -1,6 +1,6 @@
 use super::claude::claude_with;
 use super::codex::parse_codex_result;
-use super::google::parse_google_payload;
+use super::google::{parse_google_payload, signed_in_email};
 use super::*;
 
 #[test]
@@ -54,6 +54,43 @@ fn codex_normalizes_and_redacts_credentials() {
     assert_eq!(codex_out["banked_expires_at"], json!(1800000010));
     assert_eq!(codex_out["banked_expiries"], json!([1800000010, 1800000020]));
     assert!(!codex_out.to_string().contains("account-private"));
+}
+
+#[test]
+fn google_status_identity_vector_matches_ac() {
+    assert_eq!(
+        signed_in_email("noise\nSigned in as account-private (Google OAuth).\n").as_deref(),
+        Some("account-private")
+    );
+    assert_eq!(signed_in_email("Error: not signed in\n"), None);
+    let account = new_account("google", "account-private", 1000);
+    assert_eq!(account["id"], "google:1a40d318853e04e906f7");
+}
+
+#[test]
+fn google_uses_the_gemini_group_once_for_the_one_point_six_payload() {
+    let mut out = new_account("google", "account-private", 1000);
+    let payload = json!({
+        "command": {"name": "usage", "data": {"groups": [
+            {"name": "Gemini Models", "buckets": [
+                {"name": "Weekly Limit Remaining", "remaining_fraction": 0.98, "reset_time": "2026-12-25T21:42:00Z"},
+                {"name": "Five Hour Limit Remaining", "remaining_fraction": 0.5, "reset_time": "2026-12-19T02:42:00Z"}
+            ]},
+            {"name": "Claude and GPT models", "buckets": [
+                {"name": "Weekly Limit Remaining", "remaining_fraction": 0.1},
+                {"name": "Five Hour Limit Remaining", "remaining_fraction": 0.2}
+            ]}
+        ]}}
+    });
+    parse_google_payload(&mut out, &payload);
+    let windows = out["windows"].as_array().unwrap();
+    assert_eq!(windows.len(), 2);
+    assert_eq!(windows[0]["label"], "7d");
+    assert_eq!(windows[0]["remaining"].as_f64().unwrap().round(), 98.0);
+    assert_eq!(windows[1]["label"], "5h");
+    assert_eq!(windows[1]["remaining"].as_f64().unwrap().round(), 50.0);
+    assert_eq!(out["error"], Value::Null);
+    assert!(!out.to_string().contains("account-private"));
 }
 
 #[test]
