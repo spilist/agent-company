@@ -77,9 +77,14 @@ pub(super) fn inventory() -> Value {
                 let profile = Binding::discover(worker.name);
                 let model = launch::automatic(worker);
                 let delivery = caps.as_ref().and_then(|c| overlord::delivers(c, worker.name));
+                let model_name = match &model {
+                    Ok((Some(model), _)) => Some(model.as_str()),
+                    Ok((None, _)) => None,
+                    Err(_) => Some("unavailable"),
+                };
                 let supported = worker.delivery_supported(
                     profile.as_ref().ok().map(|binding| binding.opencode_db()),
-                    model.as_ref().ok().and_then(|(model, _)| model.as_deref()),
+                    model_name,
                 );
                 let delivery = delivery.map(|advertised| advertised && supported);
                 serde_json::json!({
