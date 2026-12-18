@@ -181,6 +181,7 @@ On a v2 login, the model a session actually ran is recorded in OpenCode's databa
 A peer chooses its own CLI after the controller reserves a task for it, so the controller guards that choice through the reservation reply.
 Every reply, new or replayed, adds to the peer's skip list each CLI whose reading lacks its route (`routeReady`): OpenCode unless the peer's current survey reports the free route.
 A peer from an older release sends no route and would run its built-in Go default, so OpenCode is always skipped there even when another CLI's reading earned the reservation, and the machine view shows `No free-first model pair`.
+An OpenCode survey reading also records `free_exhausted` from the bound login's current-UTC-day local database evidence. On an exhausted day the configured pair remains routable only with a fresh positive Go reading: `Reading::fit` admits OpenCode through Go quota rather than the free route, and `Survey::unrouted` adds OpenCode to the skip list when the pair route is absent or same-day exhaustion leaves no positive Go reading, so a Go-positive exhausted peer remains routable and is not skipped.
 A free route counts only for OpenCode, so a reading that claims one for another CLI still needs that CLI's quota.
 Registration cannot be the guard, because a peer registers only after its CLI has started.
 Upgrade the controller before its peers, because an older controller refuses a peer reading that carries a free route.

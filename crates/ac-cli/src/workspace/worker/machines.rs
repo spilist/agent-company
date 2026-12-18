@@ -40,11 +40,9 @@ impl Survey {
     pub(super) fn unrouted(&self) -> Vec<String> {
         WORKERS
             .iter()
-            .filter(|w| {
-                !rules::route_ready(
-                    routed(w.name),
-                    self.agents.get(w.name).is_some_and(|r| r.free),
-                )
+            .filter(|w| match self.agents.get(w.name) {
+                Some(reading) => !reading.routable(w.name, self.checked_at),
+                None => !rules::route_ready(routed(w.name), false),
             })
             .map(|w| w.name.to_owned())
             .collect()
@@ -74,6 +72,9 @@ struct Reading {
     /// A configured OpenCode free route, which starts without a positive Go balance.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     free: bool,
+    /// The bound login's local database records a typed free-limit 429 on the current UTC day.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    free_exhausted: bool,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
@@ -115,6 +116,11 @@ pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
             .map(|b| b.account());
         let automatic = super::launch::automatic(spec);
         let free = automatic.as_ref().is_ok_and(|(_, pair)| pair.is_some());
+        let free_exhausted = spec.name == "opencode"
+            && binding
+                .as_ref()
+                .ok()
+                .is_some_and(|b| b.free_exhausted_today(checked_at));
         let configured = config.as_ref().map(|entries| {
             automatic.is_ok()
                 && entries.as_ref().is_none_or(|entries| {
@@ -149,6 +155,7 @@ pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
                 quota,
                 missing_cli_at,
                 free,
+                free_exhausted,
             },
         );
     }
@@ -257,20 +264,33 @@ struct Agent {
 }
 
 impl Reading {
+    fn positive(&self, time: u64) -> bool {
+        self.quota
+            .as_ref()
+            .is_some_and(|q| q.positive && q.fresh(time))
+    }
+
+    /// The actual free route: the configured pair, unless today's typed evidence exhausted it.
+    fn free_route(&self, agent: &str) -> bool {
+        routed(agent) && self.free && !self.free_exhausted
+    }
+
+    /// A configured pair route remains routable on a free-exhausted day only with positive Go.
+    fn routable(&self, agent: &str, time: u64) -> bool {
+        rules::route_ready(routed(agent), self.free)
+            && (!routed(agent) || !self.free_exhausted || self.positive(time))
+    }
+
     /// `agent` names the CLI this reading is for; an OpenCode reading without a free route comes
-    /// from a peer that would run its own default model, so it never fits.
+    /// from a peer that would run its own default model, so it never fits. An exhausted free
+    /// route needs a fresh positive Go reading, like the local selector.
     fn fit(&self, agent: &str, skipped: bool, current: bool, time: u64) -> bool {
         rules::eligible(
             rules::enabled_for_rotation(
                 self.configured == Some(true) && rules::route_ready(routed(agent), self.free),
                 skipped,
             ),
-            rules::quota_admits(
-                routed(agent) && self.free,
-                self.quota
-                    .as_ref()
-                    .is_some_and(|q| q.positive && q.fresh(time)),
-            ),
+            rules::quota_admits(self.free_route(agent), self.positive(time)),
             current
                 && !self.service_missing(current, time)
                 && self.observer == Some(true)
