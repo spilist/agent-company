@@ -262,8 +262,38 @@ fn existing_id(
         return Err("같은 --id에 다른 thread/subject/prompt/commit을 재사용할 수 없음".into());
     }
     if saved.status == "succeeded" {
+        let bodies = stored
+            .result
+            .as_deref()
+            .and_then(|result| record::render_success(saved, result).ok())
+            .map(|(_, bodies)| bodies);
+        let intact = bodies.as_ref().is_some_and(|bodies| {
+            bodies.iter().enumerate().all(|(index, body)| {
+                let key = if index == 0 {
+                    saved.id.clone()
+                } else {
+                    format!("{}-p{}", saved.id, index + 1)
+                };
+                local_comment_body(args, &key).as_deref() == Some(body.as_str())
+            })
+        });
+        if !intact {
+            let mut failed = saved.clone();
+            failed.status = "failed".into();
+            failed.reason =
+                Some("기본 검토 댓글 또는 결과 조각을 찾을 수 없거나 내용이 다름".into());
+            failed.comment = None;
+            failed.verified = false;
+            emit(
+                record_json(&failed, stored.result.as_deref(), context(&failed)),
+                proposal_info,
+            )?;
+            return Err(failed.reason.unwrap_or_default().into());
+        }
+        let mut display = saved.clone();
+        display.verified = false;
         emit(
-            record_json(saved, stored.result.as_deref(), context(saved)),
+            record_json(&display, stored.result.as_deref(), context(&display)),
             proposal_info,
         )?;
         return Ok(());

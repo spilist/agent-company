@@ -301,3 +301,24 @@ fn a_stale_posting_row_resumes_missing_parts_without_spawning_or_keeping_old_rea
     }
     assert_eq!(rebuilt, big);
 }
+
+#[test]
+fn succeeded_id_replay_refuses_when_the_receipt_comment_is_gone() {
+    let f = fixture();
+    let commit = format!("commit:{}", f.head);
+    let out = reviewer(&f, &["codex", "--subject", &commit, "--tree", f.repo.to_str().unwrap(), "--id", "reviewer-replay-guard"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let db = rusqlite::Connection::open(f.w.store.join("journal.sqlite3")).unwrap();
+    db.execute("DELETE FROM workspace_comments WHERE id='reviewer-replay-guard'", []).unwrap();
+    let again = reviewer(&f, &["codex", "--subject", &commit, "--tree", f.repo.to_str().unwrap(), "--id", "reviewer-replay-guard"]);
+    assert!(!again.status.success());
+    let out = success_json(&again);
+    assert_eq!(out["status"], "failed");
+    assert_eq!(out["receipt"], Value::Null);
+    assert!(out["reason"].as_str().unwrap().contains("기본 검토 댓글"));
+    assert_eq!(std::fs::read_to_string(f.root.join("run-count")).unwrap().lines().count(), 1);
+    let view = f.w.show();
+    let row = view["reviewers"].as_array().unwrap().iter().find(|r| r["id"] == "reviewer-replay-guard").unwrap();
+    assert_eq!(row["status"], "failed");
+    assert_eq!(row["verified"], false);
+}
