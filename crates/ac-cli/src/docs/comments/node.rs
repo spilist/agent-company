@@ -254,7 +254,10 @@ pub(super) fn web_lines(kind: Kind, comments: Vec<WebComment>, directives: &[Str
             .next()
             .unwrap_or("");
         let first_word = first.split_whitespace().next().unwrap_or("");
-        let named = if first_word.starts_with("@ts-") {
+        let named = if first_word
+            .get(..4)
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("@ts-"))
+        {
             first_word
                 .split_once(':')
                 .map_or(first_word, |(name, _)| name)
@@ -268,11 +271,12 @@ pub(super) fn web_lines(kind: Kind, comments: Vec<WebComment>, directives: &[Str
                     .all(|byte| byte.is_ascii_alphanumeric() || b"_-/@".contains(&byte))
         };
         let svelte_rules = |arguments: &[&str]| {
-            arguments.is_empty() || arguments.iter().all(|rule| name_ok(rule)) || {
-                let joined = arguments.join(" ");
-                let trimmed = joined.trim_end_matches(',');
-                !trimmed.is_empty() && trimmed.split(',').all(|rule| name_ok(rule.trim()))
-            }
+            !arguments.is_empty()
+                && (arguments.iter().all(|rule| name_ok(rule)) || {
+                    let joined = arguments.join(" ");
+                    let trimmed = joined.trim_end_matches(',');
+                    !trimmed.is_empty() && trimmed.split(',').all(|rule| name_ok(rule.trim()))
+                })
         };
         let linter_rules = |arguments: &[&str]| {
             let mut rules = Vec::new();
@@ -313,7 +317,7 @@ pub(super) fn web_lines(kind: Kind, comments: Vec<WebComment>, directives: &[Str
                 let matched = match word.as_str() {
                     "<reference" => {
                         opener == "///"
-                            && named == word
+                            && named.eq_ignore_ascii_case(word)
                             && comment.leading
                             && reference_directive(first)
                     }
@@ -322,7 +326,9 @@ pub(super) fn web_lines(kind: Kind, comments: Vec<WebComment>, directives: &[Str
                     }
                     "@ts-expect-error" | "@ts-ignore" => ts_suppress_directive(raw, opener, word),
                     "@ts-check" | "@ts-nocheck" => {
-                        named == word && comment.leading && matches!(opener, "//" | "///")
+                        named.eq_ignore_ascii_case(word)
+                            && comment.leading
+                            && matches!(opener, "//" | "///")
                     }
                     "@vite-ignore" => vite_ignore(raw),
                     word if word.starts_with("oxlint-") || word.starts_with("eslint-") => {
@@ -353,19 +359,8 @@ pub(super) fn web_lines(kind: Kind, comments: Vec<WebComment>, directives: &[Str
             if let Some(word) = directive_word {
                 let skip = delimiter_only(line)
                     || match word {
-                        "<reference" | "@ts-check" | "@ts-nocheck" => true,
-                        "@ts-expect-error" | "@ts-ignore" => {
-                            matches!(opener, "//" | "///") || index + 1 == raw_lines.len()
-                        }
-                        "@vite-ignore" | "svelte-ignore" => line.contains(word),
-                        word if word.starts_with("oxlint-") || word.starts_with("eslint-") => {
-                            opener == "//"
-                                || line.split_whitespace().any(|token| {
-                                    token
-                                        .trim_start_matches(['/', '*'])
-                                        .trim_end_matches("*/")
-                                        .starts_with(word)
-                                })
+                        "@ts-expect-error" | "@ts-ignore" if matches!(opener, "/*" | "/**") => {
+                            line.trim().is_empty() || index + 1 == raw_lines.len()
                         }
                         _ => true,
                     };
@@ -381,9 +376,13 @@ pub(super) fn web_lines(kind: Kind, comments: Vec<WebComment>, directives: &[Str
 
 fn reference_directive(line: &str) -> bool {
     let line = line.trim();
-    let Some(rest) = line.strip_prefix("<reference") else {
+    let Some(rest) = line.get(.."<reference".len()) else {
         return false;
     };
+    if !rest.eq_ignore_ascii_case("<reference") {
+        return false;
+    }
+    let rest = &line["<reference".len()..];
     if !rest.chars().next().is_some_and(char::is_whitespace) {
         return false;
     }
