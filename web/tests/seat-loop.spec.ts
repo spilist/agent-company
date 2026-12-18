@@ -417,7 +417,7 @@ for (const width of [390, 1280]) {
       await expect(ownCell).toContainText('Profile?');
       await expect(ownCell).toHaveAttribute('title', /overridden in config\.toml by a profile, provider, endpoint, login or workspace setting/);
       await (width === 390 ? ownCell.tap() : ownCell.click());
-      await expect(panel).toContainText("cannot verify it as the CLI's own login");
+      await expect(panel).toContainText("cannot verify it as its own login");
       await expect.poll(() => page.evaluate(() => Array.from(document.fonts).filter(face => face.family.includes('Inconsolata') && face.status === 'loaded').length)).toBe(2);
       await shot(page, info, `no-reading-${width}`);
       const peer = panel.getByRole('button', { name: 'team-macbookpro No reading' });
