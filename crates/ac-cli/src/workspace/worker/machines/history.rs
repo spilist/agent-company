@@ -200,12 +200,17 @@ pub(super) fn collect(
                 run.profile.clone(),
             )
         });
+        let profile_differs =
+            !location.3.is_empty() && !run.profile.is_empty() && location.3 != run.profile;
         if location.0 != run.host
             || location.1 != run.worker
             || location.2 != run.agent
-            || location.3 != run.profile
+            || profile_differs
         {
             conflicts.insert(run.session.clone());
+        }
+        if location.3.is_empty() {
+            location.3 = run.profile.clone();
         }
         let id = (run.session.clone(), run.task.clone());
         runs.entry(id)
