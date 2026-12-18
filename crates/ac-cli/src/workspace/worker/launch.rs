@@ -143,6 +143,8 @@ pub(super) fn begin(
     let worker = ac_agents::worker::worker(record["agent"].as_str().unwrap_or_default())
         .ok_or("AGENT is not a known agent")?;
     let model = record["model"].as_str();
+    // The profile is part of the bound login, so a start cannot name one without its account.
+    let profile = record["account_binding"]["route"]["profile"].as_str();
     let prompt = files.join("prompt.txt");
     if worker.name == "opencode" && !record["account_binding"].is_null() {
         // An automatic start opens only the recorded pair, whatever the global configuration says.
@@ -154,9 +156,9 @@ pub(super) fn begin(
         // The v2 interactive command has no --model; the configuration names it.
         let argument =
             (record["account_binding"]["opencode_db"] != true).then_some(pair.free.as_str());
-        return Ok((worker.start(tree, &prompt, argument), Some(pair)));
+        return Ok((worker.start(tree, &prompt, argument, None), Some(pair)));
     }
-    Ok((worker.start(tree, &prompt, model), None))
+    Ok((worker.start(tree, &prompt, model, profile), None))
 }
 
 #[test]
@@ -164,13 +166,18 @@ fn model_is_one_argument_even_when_the_cli_has_a_default() {
     for worker in ac_agents::worker::WORKERS {
         for value in ["first", "second model"] {
             let chosen = model(worker, Some(value)).unwrap();
-            let start = worker.start(Path::new("/tree"), Path::new("/prompt"), chosen.as_deref());
+            let (tree, prompt) = (Path::new("/tree"), Path::new("/prompt"));
+            let start = worker.start(tree, prompt, chosen.as_deref(), Some("named"));
             assert_eq!(start.argv.iter().filter(|a| *a == "--model").count(), 1);
             assert_eq!(start.argv[2], value);
+            // Only a CLI whose registry row declares a profile argument receives one.
+            let profile: Vec<_> = start.argv[3..5].iter().collect();
+            assert_eq!(profile == ["--profile", "named"], worker.name == "codex");
+            assert_eq!(start.argv.contains(&"named".into()), worker.name == "codex");
         }
     }
     let opencode = ac_agents::worker::worker("opencode").unwrap();
-    let named = opencode.start(Path::new("/tree"), Path::new("/prompt"), None);
+    let named = opencode.start(Path::new("/tree"), Path::new("/prompt"), None, None);
     assert_eq!(&named.argv[1..4], ["--auto", "--standalone", "--prompt"]);
     assert!(model(opencode, Some("-x")).is_err());
 }
