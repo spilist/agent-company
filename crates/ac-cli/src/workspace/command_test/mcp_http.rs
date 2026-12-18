@@ -10,6 +10,23 @@ use std::{
 struct Entry {
     child: Child,
     url: String,
+    started: String,
+}
+
+impl Entry {
+    /// Stop the entry and return what it said, on start and for each admitted message.
+    fn said(&mut self) -> String {
+        self.child.kill().unwrap();
+        self.child.wait().unwrap();
+        let mut log = String::new();
+        self.child
+            .stderr
+            .take()
+            .unwrap()
+            .read_to_string(&mut log)
+            .unwrap();
+        format!("{}{log}", self.started)
+    }
 }
 
 impl Drop for Entry {
@@ -52,13 +69,30 @@ fn serve(w: &Workspace, token: &Path, thread: &str, mode: &str) -> Entry {
         url.starts_with("http://127.0.0.1:") && url.ends_with("/mcp"),
         "{line}"
     );
-    Entry { child, url }
+    Entry {
+        child,
+        url,
+        started: line,
+    }
 }
 
 fn refused(mut command: Command, says: &str) {
-    let output = command.output().unwrap();
+    let mut child = command.spawn().unwrap();
+    let asked = Instant::now();
+    // An entry that starts instead would wait for requests without end.
+    while child.try_wait().unwrap().is_none() {
+        if asked.elapsed() > Duration::from_secs(20) {
+            child.kill().unwrap();
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let output = child.wait_with_output().unwrap();
     let said = String::from_utf8_lossy(&output.stderr);
-    assert!(!output.status.success() && said.contains(says), "{said}");
+    assert!(
+        output.status.code().is_some_and(|code| code != 0) && said.contains(says),
+        "{said}"
+    );
 }
 
 /// The status and the body of one request.
@@ -103,10 +137,10 @@ fn comments(w: &Workspace) -> usize {
 fn only_the_token_reaches_the_company_board_and_one_conversation_over_http() {
     let w = Workspace::new();
     let main = start(&w);
-    w.apply("other","commander",json!({"operation":"discuss","target":{"kind":"main"},"body":"Separate conversation","session":null}));
-    create_work(&w, &main);
+    let other = w.apply("other","commander",json!({"operation":"discuss","target":{"kind":"main"},"body":"Separate conversation","session":null}))["result"]["thread"].as_str().unwrap().to_owned();
+    create_work(&w, &other);
     let token_file = w.directory.path().join("remote.token");
-    let served = serve(&w, &token_file, &main, "write");
+    let mut served = serve(&w, &token_file, &main, "write");
     let url = served.url.as_str();
     let token = fs::read_to_string(&token_file).unwrap();
     assert!(token.starts_with("mcp-") && token.len() == 68, "{token}");
@@ -198,7 +232,8 @@ fn only_the_token_reaches_the_company_board_and_one_conversation_over_http() {
         send("POST", &url.replace("/mcp", "/other"), Some(&token), &read).0,
         404
     );
-    let large = format!("{write}{}", " ".repeat(1024 * 1024));
+    // One byte over, so the entry has read all of it when it refuses.
+    let large = format!("{write}{}", " ".repeat(1024 * 1024 + 1 - write.len()));
     assert_eq!(send("POST", url, Some(&token), &large).0, 413);
     assert_eq!(comments(&w), before);
 
@@ -249,6 +284,24 @@ fn only_the_token_reaches_the_company_board_and_one_conversation_over_http() {
     assert!(!call(url, &next, "evidence", json!({})).0);
     fs::remove_file(&token_file).unwrap();
     assert_eq!(send("POST", url, Some(&next), &read).0, 401);
+    let elsewhere = w.directory.path().join("elsewhere.token");
+    fs::write(&elsewhere, &next).unwrap();
+    fs::set_permissions(&elsewhere, fs::Permissions::from_mode(0o600)).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, &token_file).unwrap();
+    assert_eq!(send("POST", url, Some(&next), &read).0, 401);
+    fs::remove_file(&token_file).unwrap();
+
+    // The entry names what it admitted and how many it refused, never the token or what was said.
+    let said = served.said();
+    for expected in [
+        "mcp initialize 2025-06-18 fixture; refused since the last admitted request: 36\n",
+        "mcp tools/call record_statement; refused since the last admitted request: 0\n",
+    ] {
+        assert!(said.contains(expected), "{said}");
+    }
+    for hidden in [token.as_str(), next.as_str(), "Is it ready?", "Ready after"] {
+        assert!(!said.contains(hidden), "{hidden} in {said}");
+    }
     drop(served);
 
     // Read mode neither offers nor runs a tool that writes.
@@ -274,13 +327,12 @@ fn only_the_token_reaches_the_company_board_and_one_conversation_over_http() {
     assert_eq!(comments(&w), before + 2);
     drop(served);
 
-    // A workspace credential cannot be the token, even when the caller presents it.
+    // A workspace credential cannot serve as the token file.
     let session = w.credential("worker-b");
-    let served = serve(&w, &session, &main, "read");
-    let presented = fs::read_to_string(&session).unwrap();
-    assert_eq!(send("POST", &served.url, Some(&presented), &read).0, 401);
-    drop(served);
-
+    refused(
+        entry(&w, "127.0.0.1:0", &session, "worker-b", &main, "read"),
+        "TOKEN_FILE",
+    );
     refused(
         entry(&w, "0.0.0.0:0", &token_file, "worker-b", &main, "read"),
         "loopback",

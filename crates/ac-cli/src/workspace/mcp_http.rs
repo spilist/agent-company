@@ -148,6 +148,9 @@ pub(in crate::workspace) fn run(
     if !token.exists() {
         credentials::create(token, &format!("mcp-{}", credentials::secret()?))?;
     }
+    if entry.token().is_none() {
+        return Err("TOKEN_FILE must be an owner-only regular file holding an mcp- token; remove it to have one created".into());
+    }
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
@@ -158,12 +161,7 @@ pub(in crate::workspace) fn run(
         token.display()
     );
     let app = Router::new().fallback(handle).with_state(entry);
-    runtime.block_on(async {
-        axum::serve(listener, app)
-            .with_graceful_shutdown(async {
-                let _ = tokio::signal::ctrl_c().await;
-            })
-            .await
-    })?;
+    // No graceful shutdown: nothing is held between requests, and a stalled caller must not delay a stop.
+    runtime.block_on(async { axum::serve(listener, app).await })?;
     Ok(())
 }

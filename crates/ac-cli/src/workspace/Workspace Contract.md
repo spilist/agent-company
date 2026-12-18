@@ -116,7 +116,7 @@ The [process test](command_test/mcp.rs) runs the bridge against a disposable con
 
 A client that can only add a URL and a header, such as a Grok Bot custom connector, reaches the same bridge through `ac workspace mcp-http ADDRESS TOKEN_FILE ENDPOINT SESSION_CREDENTIAL THREAD read|write`.
 The tools, their arguments, the request keys and the refusal of commander and administration credentials are those of the stdio bridge.
-The entry starts only on a loopback address, with a session credential and an existing thread, and with the mode named; the operator's reverse proxy decides who can reach it.
+The entry starts only on a loopback address, with a session credential, an existing thread, a usable token file and the mode named; the operator's reverse proxy decides who can reach it.
 
 - The token is `mcp-` followed by 64 hexadecimal digits, which no workspace credential matches, so a workspace credential cannot serve as the token.
   A missing `TOKEN_FILE` is created with a new token and owner-only access, and its path is printed, never the token.
@@ -125,15 +125,15 @@ The entry starts only on a loopback address, with a session credential and an ex
   That holds for every well-formed request; the HTTP layer may answer a malformed one itself.
   An admitted request to another path receives `404`, another method `405`, and a body over 1 MiB or slower than ten seconds `413` or `408`.
 - The transport is [Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) with JSON responses and no session: `initialize` is answered at any time with protocol version `2025-11-25`, a notification with `202`, and any other request stands alone.
-  The entry sends no stream and no cross-origin headers, limits neither the request rate nor concurrent requests, and does not check the `Origin` or `MCP-Protocol-Version` headers.
+  The entry sends no stream and no cross-origin headers, limits neither the request rate nor concurrent requests, does not time out an idle or slow connection, and does not check the `Origin` or `MCP-Protocol-Version` headers.
 - `read` offers and runs only the tools without arguments; `write` adds `record_statement`, `propose_goal` and `suggest_answer`.
 - `status` also carries `board`, the lines of `ac workspace look` for the connected session without the local endpoint and credential path.
-  The board names goals, tasks, sessions, conversations and questions across the company and holds no message text.
-- Each admitted request writes one line to standard error with its method, the tool name or the requested protocol version and client name, and the number of requests refused since the previous line.
+  The board names goals, tasks, sessions, panes, conversations, questions, standing conditions and reports across the company, with their states, counts, waiting reasons and build timing, and holds no message text.
+- Each admitted JSON-RPC message writes one line to standard error with its method, the tool name or the requested protocol version and client name, and the number of requests refused since the previous line.
   Arguments, results and the token are not written.
 
 The entry carries the role of its session, so a holder of the token writes in the thread as that session whatever role it later receives.
-The [process test](command_test/mcp_http.rs) runs the entry on a real socket and checks near-miss tokens against real reads and writes, refusal before an unsent body, reconnection, the board's scope, a reply read back, token replacement, file access, read mode and the start refusals.
+The [process test](command_test/mcp_http.rs) runs the entry on a real socket and checks near-miss tokens against real reads and writes, refusal before an unsent body, reconnection, work from another conversation on the board without its text, a reply read back, token replacement, file access and links, what the entry writes about itself, read mode and the start refusals.
 The [operations guide](../../../../web/Workspace.md#remote-conversation-entry) owns exposure and shutdown.
 
 ## Delegation and consumer authority

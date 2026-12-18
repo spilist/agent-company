@@ -49,6 +49,11 @@ pub(super) fn secret() -> Result<String> {
 /// Write a new owner-only secret file; one that appeared meanwhile is kept.
 pub(super) fn create(path: &Path, value: &str) -> Result<()> {
     let parent = path.parent().ok_or("Credential directory is missing")?;
+    let parent = if parent.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        parent
+    };
     let mut file = tempfile::NamedTempFile::new_in(parent)?;
     file.write_all(value.as_bytes())?;
     file.as_file().sync_all()?;
