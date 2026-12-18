@@ -35,10 +35,10 @@ impl Fixture {
             CREATE TEMP TABLE live_assessments(id TEXT PRIMARY KEY) WITHOUT ROWID;
             INSERT INTO missions(id,document) VALUES ('m-fact','{}');
             INSERT INTO workspace_sessions(id,document) VALUES
-                ('old1','{"engine":"codex","provider_session":"p-old1"}'),
-                ('old2','{"engine":"codex","provider_session":"p-old2"}'),
-                ('cur','{"engine":"codex","provider_session":"p-cur"}'),
-                ('worker','{"engine":"codex","provider_session":"p-worker"}');
+                ('old1','{"engine":"fixture","provider_session":"p-old1"}'),
+                ('old2','{"engine":"fixture","provider_session":"p-old2"}'),
+                ('cur','{"engine":"fixture","provider_session":"p-cur"}'),
+                ('worker','{"engine":"fixture","provider_session":"p-worker"}');
             INSERT INTO workspace_commissions(id,role,document,generation,session,revoked_at,revocation_reason) VALUES
                 ('m-old1','main','{}',1,'old1','then','rotated'),
                 ('m-old2','main','{}',1,'old2','then','rotated'),
