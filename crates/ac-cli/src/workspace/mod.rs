@@ -140,6 +140,7 @@ const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN [--exi
        ac workspace task-sources ENDPOINT CREDENTIAL_FILE TASK
 
 Serve under /agent-company behind a tailnet-only proxy. Use 127.0.0.1:PORT or [::1]:PORT for ADDRESS.
+With --exit-on-stdin-close, serve exits 0 when standard input reaches end of file and 2 when it cannot be read, dropping active connections and keeping the store.
 ENDPOINT includes /agent-company; ORIGIN is the exact browser origin.
 reply --request explicitly asks the bound main for a reply. Use your own session credential.
 reply --to answers one peer request by its comment and latest digest from owed_replies.
