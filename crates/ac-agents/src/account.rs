@@ -159,6 +159,9 @@ fn read_identity_at(
 ) -> Result<Identity> {
     let spec = worker(agent).ok_or("Unknown worker CLI")?;
     if spec.name == "agy" {
+        if profile.is_some() {
+            return Err(format!("{agent} takes no profile; unset its AC_WORKER_PROFILE").into());
+        }
         return agy::identity(home, executable, path);
     }
     let profile = match profile {
@@ -283,6 +286,11 @@ impl Binding {
         let mut path = std::env::var("PATH").map_err(|_| "Missing or non-UTF8 worker PATH")?;
         if agent == "agy" {
             let (profile, own) = profile_and_own_sign_in(agent, &home, config.as_deref())?;
+            if profile.is_some() {
+                return Err(
+                    format!("{agent} takes no profile; unset its AC_WORKER_PROFILE").into(),
+                );
+            }
             let mut executable = shell::executable(&path, agent);
             if executable.is_none()
                 && let Some(login) = shell::login_path(&home)

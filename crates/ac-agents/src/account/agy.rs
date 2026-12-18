@@ -224,6 +224,25 @@ exit 2
     }
 
     #[test]
+    fn agy_takes_no_profile_setting() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = fake(dir.path());
+        let error = match super::super::read_identity_at(
+            "agy",
+            dir.path(),
+            None,
+            Some("unexpected"),
+            &|_, _, _| None,
+            Some(&exe),
+            None,
+        ) {
+            Err(error) => error,
+            Ok(_) => panic!("profile should be refused"),
+        };
+        assert!(error.to_string().contains("takes no profile"));
+    }
+
+    #[test]
     fn missing_or_expired_login_is_required_while_unreadable_output_is_not() {
         let dir = tempfile::tempdir().unwrap();
         let home = dir.path();

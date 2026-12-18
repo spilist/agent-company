@@ -114,7 +114,7 @@ fn host_url(host: &str, roster: Option<&overlord::Roster>, page: Option<&str>) -
 
 fn text(host: &str, url: Option<&str>) -> (String, String) {
     let command = "AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 agy login --no-browser";
-    let body = format!("agy 로그인 필요: {host}\n이 기기에서 직접 로그인해 주세요: `{command}`");
+    let body = format!("agy 로그인 필요: {host}\n이 기기에서 직접 로그인해 주세요: {command}");
     let link = url.map_or_else(
         || "Overlord 웹 Terminal 주소(AC_OVERLORD_PAGE)가 설정되지 않았습니다".into(),
         |url| format!("[Overlord 웹 Terminal]({url})"),
