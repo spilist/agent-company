@@ -20,6 +20,12 @@ pub(crate) mod discovery;
 #[path = "go_profiles.rs"]
 mod go_profiles;
 
+#[path = "codex_profile.rs"]
+mod codex_profile;
+
+#[path = "codex_default.rs"]
+mod codex_default;
+
 fn pickup_through(
     cli: &str,
     discover: bool,
