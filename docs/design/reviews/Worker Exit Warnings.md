@@ -62,3 +62,40 @@ Across three serial runs of the compiled command tests on the same Linux host, t
 An additional run counting CLI executions in the isolation launcher recorded 156 before and 92 after, including 44 and 30 passes respectively.
 The cost includes worker entry and shutdown and excludes compilation.
 The elapsed times describe this fixture and machine.
+
+## A delayed clear after slot reuse
+
+On `82627e2a` pausing a sweep immediately before its POST let another holder replace an ended warning for slot 2 generation 1 with the same subject in generation 2.
+Resuming removed the new warning while an unrelated reading survived.
+Rechecking the inventory before sending still left the entire transport interval exposed.
+Guarding the write kept the complete new condition and refused the old sequence in the same experiment.
+
+A second overlap on `476e173e` delayed a working pass after it read slot 1 generation 1.
+Releasing and claiming that slot again let generation 2 reach three refusals before resuming the old pass.
+The warning survived the old pass, but its counter disappeared and a fourth identical refusal cleared the warning.
+Checking the token under the slot lock during counter changes preserved the warning and the fourth pass returned `look`.
+The working pass checks the full marker even with no counter. Dropping this check passed all sixteen earlier tests and failed the revised recovery case on another inventory.
+A live slot record from before inventory IDs receives an ID on first use under that lock. A missing file remains a read failure.
+
+Running cleanup only at the end of resume lost the first new warning beside 49 ordinary readings and one ended warning.
+Using resume's first snapshot before the pass retained the new warning and all 49 others, with four state requests in that one-worker tick, down from five.
+
+### A late exit reply
+
+On `e0c2677d` a successful exit reply could still mark a replacement worker as finished.
+In an isolated CLI run, a second listener held the first claim's exit response while the same slot, name and pane were reused.
+The replacement reached three refusals. After the held success the next pass removed its warning and attempted to close the pane.
+The fixture rejected the first close key. A separate run changed the worker name and let the old child finish, leaving status `7` on the new claim.
+
+Validating the claim under the slot lock when writing the marks prevented both outcomes.
+The fourth refusal kept the warning, returned `look` and sent no close key. A subsequent genuine exit still succeeded.
+The [slot reuse check](../../../crates/ac-cli/src/workspace/command_test/worker_exit_test.rs) holds a real reply, keeps the new holder's refusal count and lets the old child finish after a different worker claims the path.
+Removing the claim check from the counter removal, from every guarded write or from the exit mark alone fails it.
+This protects the local records written by the upgraded process. It cannot order two replies within the same claim or make a pane operation atomic with a local read.
+
+### Rule placement
+
+- [Worker.lean](../../../crates/ac-cli/src/journal/spec/Worker.lean) emits `claimEnded` and `exitRefusal`. A legal release or next claim preserves an ended stamp. Actual inventory identity, generation updates and report ownership cross the filesystem and HTTP boundaries.
+- [Workspace.lean](../../../crates/ac-cli/src/journal/spec/Workspace.lean) emits the optional field and `reportCurrent` shared with ending a reporter. Each successful observe increases the reporter's sequence. The guarded comparison and deletion run in one SQLite transaction.
+- [Outage.tla](../../../crates/ac-cli/src/workspace/duty/spec/Outage.tla) checks `LaterReportKept` for a reporter ending. A delayed sweep shares the read, replacement and version check. The model abstracts all rows together and does not check which subjects a partial retract selects.
+- Run `cargo xtask rust-test --test workspace-command -- worker_ended_test worker_exit_test worker_roots_test`. The late-observe check resubmits the real command with a fresh key after an identical report. The recovery check restores a warning after its counter is gone. Removing the version comparison and gating recovery on the counter each let the corresponding defect through on the old checks. Both changes fail the revised checks.

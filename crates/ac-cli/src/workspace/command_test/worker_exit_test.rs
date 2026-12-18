@@ -187,6 +187,11 @@ fn writes(db: &Connection) -> i64 {
 #[test]
 fn exit_warnings_restart_after_success_or_a_reason_change_and_clear_on_work() {
     let worker = Worker::reported();
+    // A pre-upgrade holder has a token but no inventory identity yet.
+    let state = worker.home.parent().unwrap().join("state.json");
+    let mut slots: Value = serde_json::from_slice(&fs::read(&state).unwrap()).unwrap();
+    assert!(slots.as_object_mut().unwrap().remove("inventory").is_some());
+    fs::write(state, serde_json::to_vec(&slots).unwrap()).unwrap();
     let db = Connection::open(worker.w.store.join("journal.sqlite3")).unwrap();
     let mark = worker.files.join("exit");
     let unclear = "agent input is not clear";
@@ -205,6 +210,7 @@ fn exit_warnings_restart_after_success_or_a_reason_change_and_clear_on_work() {
         worker.step("look");
         let row = worker.warning(BLOCKED).unwrap();
         assert!(row["summary"].as_str().unwrap().contains(action), "{row}");
+        assert!(row["summary"].as_str().unwrap().contains(" claim:"));
         assert_eq!(writes(&db), before + 1, "one warning for {reason}");
         row
     };
@@ -235,13 +241,26 @@ fn exit_warnings_restart_after_success_or_a_reason_change_and_clear_on_work() {
     worker.exit();
     fs::remove_file(&mark).unwrap();
     blocked(unclear, check_input);
+    // exit_refusal_exact covers a later change back to an earlier reason.
     blocked(unknown, "Wait for overlord to report the state of pane %5");
-    blocked(unclear, check_input);
 
+    let warning = worker.warning(BLOCKED).unwrap();
     worker.agent_state("working");
     worker.step("wait");
     assert!(worker.warning(BLOCKED).is_none());
     assert!(!worker.files.join("exit-refusals").exists());
+    // Recovery with no counter can only clear this inventory's exact marker.
+    let summary = warning["summary"].as_str().unwrap();
+    let (plain, marker) = summary.rsplit_once(" claim:").unwrap();
+    let foreign = format!("{plain} claim:other:{}", marker.split_once(':').unwrap().1);
+    for (key, text) in [("peer", foreign.as_str()), ("legacy", plain), ("renew", summary)] {
+        worker.w.apply(key, STARTER, json!({"operation":"observe","valid_seconds":3600,"readings":[
+            {"subject":BLOCKED,"level":"attention","summary":text}
+        ]}));
+        let prior = worker.warning(BLOCKED).unwrap();
+        worker.step("wait");
+        assert_eq!(worker.warning(BLOCKED), (text != summary).then_some(prior));
+    }
     worker.agent_state("idle");
     worker.exit();
     fs::remove_file(&mark).unwrap();
@@ -285,4 +304,51 @@ fn a_live_agent_appearing_before_release_keeps_the_slot_and_one_warning() {
     stand.set(vec![]);
     worker.release();
     assert!(worker.warning(LIVE).is_none());
+}
+
+#[test]
+fn reused_slot_worker_record_survives_old_pass() {
+    use super::worker_roots_test as roots;
+    let mut old = Worker::reported();
+    let root = old.w.directory.path();
+    let slots = root.join("slots");
+    let mark = roots::marker_for(&slots, &roots::token_at(&slots, "w5"));
+    old.w.apply("rows", STARTER, json!({"operation":"observe","valid_seconds":3600,
+        "readings":[{"subject":BLOCKED, "level":"attention","summary":format!("blocked{mark}")}]}));
+
+    // Hold only this exit reply. Neither launch nor the replacement uses the delayed listener.
+    let pane = pane("%5", "codex", "thread-9", "idle", old.agent.clone());
+    let (listener, url, delay) = Overlord::unreachable(vec![pane]);
+    delay.holds(true);
+    Overlord::run(listener, delay.clone());
+    let pass = pass_command(&old.w).env("AC_OVERLORD", url).stderr(Stdio::piped()).spawn().unwrap();
+    delay.asked();
+    assert!(roots::release_at(&slots, "w5").status.success());
+    assert!(!old.home.join("tree/.worker").exists());
+    roots::claim_at(&slots, root.join("project").to_str().unwrap(), "w6");
+    fs::create_dir_all(&old.files).unwrap();
+    let record = old.files.join("worker.json");
+    let legacy = old.files.parent().unwrap().join("worker.json");
+    let replacement = json!({"task":"none","agent":"codex","pane":"%9","pid":88,"started":6,"cwd":old.home});
+    let bytes = replacement.to_string();
+    fs::write(&record, &bytes).unwrap();
+    fs::write(&legacy, &bytes).unwrap();
+    // The replacement's refusal count shares the path the late success clears.
+    let count = r#"{"reason":"x","count":3}"#;
+    fs::write(old.files.join("exit-refusals"), count).unwrap();
+
+    delay.holds(false);
+    let late = pass.wait_with_output().unwrap();
+    let error = String::from_utf8_lossy(&late.stderr);
+    assert!(error.contains("no longer this token's claim"), "{error}");
+    assert_eq!(delay.posts(200).len(), 1);
+    fs::write(old.home.join("go"), "").unwrap();
+    assert_eq!(old.entered.wait().unwrap().code(), Some(2));
+    let _ = pass_command(&old.w).output().unwrap();
+    assert_eq!(fs::read_to_string(record).unwrap(), bytes);
+    assert_eq!(fs::read_to_string(legacy).unwrap(), bytes);
+    assert!(!old.files.join("exit").exists());
+    assert!(!old.files.join("status").exists());
+    assert_eq!(fs::read_to_string(old.files.join("exit-refusals")).unwrap(), count);
+    assert!(!roots::has(&old.w, STARTER, BLOCKED));
 }

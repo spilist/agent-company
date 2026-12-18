@@ -197,9 +197,7 @@ pub(in crate::workspace) async fn serve_facts(
 
 fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str) -> Result<Value> {
     let (token, tree, files, record) = held(name)?;
-    let mark = |file: &str| fs::read_to_string(files.join(file)).ok();
-    let (status, marked) = (super::super::exit_status(&files), mark("exit").is_some());
-    let child = mark("agent").filter(|_| status.is_none());
+    let (status, marked, child) = window::markers(&token, &files)?;
     let ours = |p: &&overlord::Pane| {
         let shell = json!(p.pid) == record["pid"] && json!(p.started) == record["started"];
         json!(p.pane) == record["pane"] && (shell || Some(p.pid.to_string()) == child)
@@ -264,7 +262,7 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
             command,
             &json!({"op":"trust","name":name,"agent":agent_name,"request":request}),
         )?;
-        fs::write(files.join("trust-asked"), "")?;
+        window::write(&token, files.join("trust-asked"), "")?;
     }
     match (act, pane_id, certain) {
         (generated::Act::Register, _, Some(session)) => {
@@ -292,7 +290,7 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
                 // The CLI holds no key. Close its window and mark it ended; a later tick releases
                 // the slot through the ordinary release once the pane is seen gone.
                 overlord::close(base, pane_id)?;
-                fs::write(files.join("exit"), "")?;
+                window::write(&token, files.join("exit"), "")?;
                 act = generated::Act::Close;
                 says = format!("Refused by the controller; closing the window: {reply}");
             } else {
@@ -318,7 +316,7 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
                 _ => None,
             };
             match refused {
-                None => fs::write(files.join("exit"), "")?,
+                None => window::write(&token, files.join("exit"), "")?,
                 Some(reason) => {
                     act = generated::Act::Look;
                     let summary =

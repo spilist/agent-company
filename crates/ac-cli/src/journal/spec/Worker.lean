@@ -305,10 +305,21 @@ def Standing.act : Standing → Act
   | .working => .wait
   | _ => .look
 
+/-- Within the same inventory, a later claim or a release ends this stamp. -/
+def claimEnded (stamp current : Nat) (held : Bool) : Bool :=
+  decide (stamp < current) || (stamp == current && !held)
+
+theorem current_holder_survives (n : Nat) : claimEnded n n true = false := by simp [claimEnded]
+
+theorem ended_stays_ended (stamp current : Nat) (held : Bool)
+    (ended : claimEnded stamp current held = true) :
+    claimEnded stamp current false = true ∧ claimEnded stamp (current + 1) true = true := by
+  simp [claimEnded] at *
+  omega
+
 /-- The counter and board effects of one refused exit. -/
 structure ExitRefusal where
   count : Nat
-  reset : Bool
   blocked : Bool
   deriving Repr, DecidableEq
 
@@ -317,12 +328,11 @@ def exitRefusal (old : Option String) (prior : Option Nat) (reason : String) : E
   match old == some reason, prior with
   | true, some n =>
     ⟨match AcJournal.bump n true with | some next => next | none => AcJournal.limit,
-      false, decide (2 ≤ n)⟩
-  | _, _ => ⟨1, true, false⟩
+      decide (2 ≤ n)⟩
+  | _, _ => ⟨1, false⟩
 
 theorem exit_refusal_exact (old : Option String) (prior : Option Nat) (reason : String) :
     let step := exitRefusal old prior reason
-    (step.reset = true ↔ old ≠ some reason ∨ prior = none) ∧
     (step.blocked = true ↔ 3 ≤ step.count) ∧
     step.count = min AcJournal.limit (if old = some reason then prior.getD 0 + 1 else 1) := by
   have enough : 3 ≤ AcJournal.limit := by decide
@@ -439,6 +449,7 @@ rust_module rules where
   emit_fn trustAlert
   emit_type Standing "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn stand
+  emit_fn claimEnded
   emit_type ExitRefusal
   emit_fn exitRefusal
   emit_fn peerStand
