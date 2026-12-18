@@ -274,7 +274,7 @@ fn decision(board: &Value, id: &str) {
 }
 
 #[test]
-fn keyless_asks_share_one_live_question_then_open_another_after_the_answer() {
+fn keyless_asks_share_one_live_question_and_reopen_before_explicit_correction() {
     let w = commissioned();
     let send = || success(ask(&w, THREAD, "worker-a", None, &["Same text again?"]));
     let first = send();
@@ -296,10 +296,25 @@ fn keyless_asks_share_one_live_question_then_open_another_after_the_answer() {
     assert!(rows[0]["superseded_by"].is_null() && rows[1]["supersedes"].is_null());
     assert_eq!(rows[1]["id"], opened);
     decision(&board, opened);
+    w.apply(
+        "q3",
+        "worker-a",
+        json!({
+            "operation":"question", "thread":THREAD, "basis":delegation::basis(&w, THREAD),
+            "body":"Same text again?", "options":[], "respondent":"commander",
+            "affects":[], "supersedes":opened
+        }),
+    );
+    let board = w.show();
+    let rows = board["questions"].as_array().unwrap();
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[1]["superseded_by"], "q3");
+    assert_eq!(rows[2]["supersedes"], opened);
+    decision(&board, "q3");
 }
 
 #[test]
-fn option_order_changes_the_decision_and_an_explicit_correction_can_keep_it() {
+fn option_order_changes_the_decision() {
     let w = commissioned();
     let send = |key, first, second| {
         ask(
@@ -311,7 +326,9 @@ fn option_order_changes_the_decision_and_an_explicit_correction_can_keep_it() {
         )
     };
     success(send("q1", "Yes", "No"));
-    decision(&w.show(), "q1");
+    let board = w.show();
+    decision(&board, "q1");
+    assert_eq!(board["questions"][0]["options"], json!(["Yes", "No"]));
     let conflict = send("q1", "No", "Yes");
     assert!(!conflict.status.success());
     assert!(
@@ -325,21 +342,6 @@ fn option_order_changes_the_decision_and_an_explicit_correction_can_keep_it() {
     assert_eq!(rows[1]["options"], json!(["No", "Yes"]));
     assert_eq!(rows[1]["supersedes"], "q1");
     decision(&board, "q2");
-    w.apply(
-        "q3",
-        "worker-a",
-        json!({
-            "operation":"question", "thread":THREAD, "basis":delegation::basis(&w, THREAD),
-            "body":"Pick one?", "options":["No","Yes"], "respondent":"commander",
-            "affects":[], "supersedes":"q2"
-        }),
-    );
-    let board = w.show();
-    let rows = board["questions"].as_array().unwrap();
-    assert_eq!(rows.len(), 3);
-    assert_eq!(rows[1]["superseded_by"], "q3");
-    assert_eq!(rows[2]["supersedes"], "q2");
-    decision(&board, "q3");
 }
 
 #[test]

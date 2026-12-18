@@ -41,7 +41,9 @@ It proves exactly when a question is reused, when an implicit ask opens a fresh 
 The [server](../../../crates/ac-cli/src/workspace/conversation.rs) supplies the comparison and persists the links.
 The command test asks twice without specifying a key, checks two distinct receipts for one live decision and then asks again after an answer.
 The fresh question must have no replacement link.
-Another case swaps only the option order, first under the original key and then under a new one, before explicitly replacing the second question with identical content.
+An explicit correction then replaces that fresh question with identical content and links both directions.
+Another case checks the first live options and swaps only their order, first under the original key and then under a new one.
 
 In the isolated suite on `82627e2a`, reversing the options, ignoring their order, generating a constant key, replacing an answered question, or storing a null authority or the wrong alias target each passed.
 The revised cases caught each change and still caught implicit reuse after an answer, forced replacement of a live duplicate and ignoring explicit correction.
+Two further changes exposed gaps in the first reduction. Hiding the initial options or requiring a prior replacement link for explicit correction now fails as it did on the baseline.
