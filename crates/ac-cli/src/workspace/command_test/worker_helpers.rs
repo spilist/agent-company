@@ -52,6 +52,14 @@ pub(crate) fn age_take(w: &super::Workspace, task: &str) -> u64 {
     std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as u64 - 1_400_000
 }
 
+pub(crate) fn pass_standing(output: std::process::Output) -> Value {
+    let standing: Value = serde_json::from_slice(&output.stdout).unwrap_or_default();
+    let fine = !standing.is_null() && standing["act"] != "look";
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code() == Some(0), fine, "{said}");
+    standing["standing"].clone()
+}
+
 pub(crate) fn check_limits(
     w: &mut super::Workspace,
     stand: &Overlord,
@@ -65,11 +73,13 @@ pub(crate) fn check_limits(
     let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as u64;
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
     let receipts = || {
-        db.query_row(
-            "SELECT COUNT(*) FROM workspace_requests WHERE key LIKE 'worker-limit-%'",
-            [],
-            |r| r.get::<_, i64>(0),
+        db.prepare(
+            "SELECT key FROM workspace_requests WHERE key LIKE 'worker-limit-%' ORDER BY sequence",
         )
+        .unwrap()
+        .query_map([], |r| r.get::<_, String>(0))
+        .unwrap()
+        .collect::<Result<Vec<_>, _>>()
         .unwrap()
     };
     let observe = |w: &super::Workspace| {
@@ -124,6 +134,23 @@ pub(crate) fn check_limits(
         })
         .unwrap();
     let id = task["id"].as_str().unwrap();
+    let episode_key = |after_seq: u64| {
+        let episode = format!("{}:go_limit:{after_seq}", sortie["id"].as_str().unwrap());
+        let hash: String = <sha2::Sha256 as sha2::Digest>::digest(episode)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        format!("worker-limit-{hash}")
+    };
+    // Exercise the same key as the valid limit before the first idle
+    // observation lets delivery acknowledge a message between reject's two reads.
+    let key = episode_key(0);
+    for failed_at in [1, now + 1] {
+        let limit = json!({"kind":"go_limit","after_seq":0,"failed_at":failed_at,"finished_at":now,"provider_session":session});
+        w.reject(&key, sortie["owner"].as_str().unwrap(), json!({"operation":"wait","task":task["id"],"expected":sortie["basis"],"sortie":sortie["id"],"uncertain":true,"reason":"","resume_when":"","worker_limit":limit}));
+    }
+    assert!(receipts().is_empty());
+    step(w, pane.clone());
     let finish = age_take(w, id);
     let idle = |at| {
         let mut sample = pane.clone();
@@ -211,7 +238,7 @@ pub(crate) fn check_limits(
         "{body}"
     );
     assert_eq!(w.basis_for(id), sortie["basis"]);
-    pane["task"] = json!({"finished_at":now,"terminal":{"kind":"go_limit","after_seq":1123,"failed_at":now,"retry_after_ms":16628000,"message":"private"}});
+    pane["task"] = json!({"finished_at":now,"terminal":{"kind":"go_limit","after_seq":0,"failed_at":now,"retry_after_ms":16628000,"message":"private"}});
     for (key, value) in [
         ("session_id", json!("foreign")),
         ("state", json!("working")),
@@ -232,17 +259,6 @@ pub(crate) fn check_limits(
         wrong["task"]["terminal"] = terminal;
         step(w, wrong);
     }
-    // The server repeats the rule: a worker's own wait failing before its start or after its finish is refused.
-    let episode = format!("{}:go_limit:0", sortie["id"].as_str().unwrap());
-    let key: String = <sha2::Sha256 as sha2::Digest>::digest(episode)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
-    for failed_at in [1, now + 1] {
-        let limit = json!({"kind":"go_limit","after_seq":0,"failed_at":failed_at,"finished_at":now,"provider_session":session});
-        w.reject(&format!("worker-limit-{key}"), sortie["owner"].as_str().unwrap(), json!({"operation":"wait","task":task["id"],"expected":sortie["basis"],"sortie":sortie["id"],"uncertain":true,"reason":"","resume_when":"","worker_limit":limit}));
-    }
-    assert_eq!(receipts(), 0);
     db.execute_batch("CREATE TRIGGER refuse_limit BEFORE INSERT ON workspace_comments WHEN NEW.id LIKE 'worker-limit-%' BEGIN SELECT RAISE(IGNORE); END;").unwrap();
     stand.set(vec![pane.clone()]);
     let (refused, worker) = observe(w);
@@ -259,10 +275,10 @@ pub(crate) fn check_limits(
     }
     let error = String::from_utf8_lossy(&refused.stderr);
     assert!(error.contains("notice was not recorded"), "{error}");
-    assert_eq!(receipts(), 0);
+    assert!(receipts().is_empty());
     db.execute_batch("DROP TRIGGER refuse_limit").unwrap();
     step(w, pane.clone());
-    assert_eq!(receipts(), 1);
+    assert_eq!(receipts(), [key.as_str()]);
     restart(w);
     step(w, pane.clone());
     let mut repeated = pane.clone();
@@ -271,11 +287,11 @@ pub(crate) fn check_limits(
     repeated["task"]["finished_at"] = json!(later);
     repeated["task"]["terminal"]["retry_after_ms"] = json!(16000000);
     step(w, repeated);
-    assert_eq!(receipts(), 1);
+    assert_eq!(receipts(), [key.as_str()]);
     let mut recovered = pane.clone();
     recovered["task"]["terminal"] = json!({"kind":"resolved"});
     step(w, recovered);
-    assert_eq!(receipts(), 1);
+    assert_eq!(receipts(), [key.as_str()]);
     stand.set(vec![main.clone()]);
     let limit = "OpenCode Go limit (429)";
     let post = delivered(limit, 0);
@@ -288,11 +304,12 @@ pub(crate) fn check_limits(
     restart(w);
     seen(&post);
     assert_eq!(matching(stand.posts(200), limit).len(), 1);
-    pane["task"]["terminal"]["after_seq"] = json!(1145);
+    let next_seq = 1145;
+    pane["task"]["terminal"]["after_seq"] = json!(next_seq);
     pane["task"]["terminal"]["retry_after_ms"] = json!(90000);
     step(w, pane.clone());
     step(w, pane);
-    assert_eq!(receipts(), 2);
+    assert_eq!(receipts(), [key, episode_key(next_seq)]);
     stand.set(vec![main.clone()]);
     let second = delivered(limit, 1);
     assert_eq!(second["pane"], "%90");
