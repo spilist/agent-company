@@ -403,15 +403,10 @@ def limitAlert (standing : Standing) (assigned same : Bool) (kind : String)
     (kind == "go_limit" || kind == "free_limit") &&
     decide (taken ≤ failure) && decide (failure ≤ finished)
 
-theorem old_failure_is_irrelevant (s : Standing) (a b : Bool) (k : String) (t f i : Nat)
-    (old : f < t) : limitAlert s a b k t f i = false := by
-  simp [limitAlert, Nat.not_le_of_lt old]
-
-theorem no_foreign_alert (s : Standing) (a : Bool) (k : String) (t f i : Nat) :
-    limitAlert s a false k t f i = false := by simp [limitAlert]
-
-theorem transient_is_not_exhaustion (s : Standing) (a b : Bool) (t f i : Nat) :
-    limitAlert s a b "rate_limit" t f i = false := by simp [limitAlert]
+theorem limit_alert_iff (s : Standing) (a b : Bool) (k : String) (t f i : Nat) :
+    limitAlert s a b k t f i = true ↔
+      s = .stalled ∧ a ∧ b ∧ (k = "go_limit" ∨ k = "free_limit") ∧ t ≤ f ∧ f ≤ i := by
+  simp [limitAlert, and_assoc]
 
 /-- An observation is a notice only for the current assigned OpenCode worker.
 The existing wait authority must already have been checked. -/
