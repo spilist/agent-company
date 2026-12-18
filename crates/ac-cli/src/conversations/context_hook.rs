@@ -1,3 +1,4 @@
+mod activity;
 mod output;
 mod recent;
 pub(super) use recent::read_recent;
@@ -156,6 +157,11 @@ fn handle_event(hook: &Hook, name: &str, env: &Env, event: &Value) -> Result<Str
     match hook.moment {
         Moment::Other => Ok("{}\n".into()),
         Moment::Boundary | Moment::PreTool | Moment::Stop => {
+            if hook.moment == Moment::PreTool {
+                if let Err(error) = activity::capture(&db()?, env, name, hook, event) {
+                    eprintln!("ac activity capture: {error}");
+                }
+            }
             Ok(crate::workspace::ask_hook(agent(name)?, hook, event))
         }
         Moment::Prompt => {
@@ -362,6 +368,26 @@ fn open_store(root: &Path) -> Result<Connection> {
     let mut db = Connection::open(path)?;
     db.busy_timeout(Duration::from_secs(5))?;
     db.execute_batch("CREATE TABLE IF NOT EXISTS input_event (id INTEGER PRIMARY KEY, session TEXT NOT NULL, turn TEXT NOT NULL, text TEXT NOT NULL); CREATE INDEX IF NOT EXISTS input_event_session ON input_event(session, id);")?;
+    db.execute_batch(
+        "CREATE TABLE IF NOT EXISTS activity_event (
+           id INTEGER PRIMARY KEY,
+           session TEXT NOT NULL,
+           provider TEXT NOT NULL,
+           checkout TEXT NOT NULL,
+           at INTEGER NOT NULL,
+           tool TEXT NOT NULL,
+           kind TEXT NOT NULL,
+           executable TEXT,
+           language TEXT,
+           subject TEXT,
+           inside INTEGER,
+           fingerprint TEXT NOT NULL,
+           event_hash TEXT NOT NULL,
+           UNIQUE(session, event_hash)
+         );
+         CREATE INDEX IF NOT EXISTS activity_event_at ON activity_event(id);
+         CREATE INDEX IF NOT EXISTS activity_event_checkout ON activity_event(checkout, id);",
+    )?;
     // Earlier hook generations write only the original columns; their rows take the stored
     // default agent and have an unknown checkout, source and time.
     let columns = [

@@ -137,6 +137,12 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         },
     );
     every(5, state.clone(), "write daily retros", super::retro::tick);
+    every(
+        60,
+        state.clone(),
+        "scan structure smells",
+        super::smells::tick,
+    );
     if let Some((base, _)) = state.overlord.clone() {
         let app = state.clone();
         std::thread::spawn(move || {

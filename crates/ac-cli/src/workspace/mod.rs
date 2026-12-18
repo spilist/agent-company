@@ -58,6 +58,7 @@ mod schedule;
 mod server;
 mod settings;
 mod settings_write;
+mod smells;
 mod source_inventory;
 mod stats;
 mod store;
