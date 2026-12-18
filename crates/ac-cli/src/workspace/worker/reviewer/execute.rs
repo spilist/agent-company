@@ -6,7 +6,9 @@ use super::check::{
 };
 use super::prepare::{add_argv, check_unchanged, prepare_temp, select};
 use super::record::{RunRecord, record_json};
-use super::{Result, context, emit, existing_id, fail, ledger, output, post_comment, record};
+use super::{
+    Result, context, emit, existing_id, fail, ledger, output, post_comment, publish_failed, record,
+};
 use crate::{storage::digest, workspace::settings::worker_setting};
 use std::{fs, time::Instant};
 
@@ -328,7 +330,11 @@ pub(crate) fn run(raw: &[String]) -> Result<()> {
     record.model = Some(parsed.model);
     record.tokens = parsed.tokens;
     let result = parsed.result;
-    let (mut ready, bodies) = match record::render_success(&record, &result) {
+    let mut prepared = record.clone();
+    prepared.status = "succeeded".into();
+    prepared.comment = Some(id.clone());
+    prepared.reason = None;
+    let (mut ready, bodies) = match record::render_success(&prepared, &result) {
         Ok(value) => value,
         Err(reason) => {
             return fail(
@@ -342,9 +348,9 @@ pub(crate) fn run(raw: &[String]) -> Result<()> {
         }
     };
     let parts = bodies.len() as u64;
-    ready.status = "succeeded".into();
     let mut posting = ready.clone();
     posting.status = "posting".into();
+    posting.comment = None;
     ledger::save(&args.store, &posting, Some(&result), parts, 0, deadline)?;
     let (mut posted, mut first) = (0u64, None);
     for (index, body) in bodies.iter().enumerate() {
@@ -355,18 +361,16 @@ pub(crate) fn run(raw: &[String]) -> Result<()> {
             format!("{id}-p{part}")
         };
         if let Err(error) = post_comment(&args.endpoint, &args.key, &args.thread, &key, body) {
-            let mut failed = ready.clone();
-            failed.status = "failed".into();
-            failed.reason = Some(format!(
-                "댓글 조각 {part}/{parts} 게시 실패: {error} (posted {posted})"
-            ));
-            failed.comment = first.clone();
-            ledger::save(&args.store, &failed, Some(&result), parts, posted, deadline)?;
-            emit(
-                record_json(&failed, Some(&result), context(&failed)),
+            return publish_failed(
+                &args,
+                ready.clone(),
+                &result,
+                parts,
+                posted,
+                deadline,
                 proposal_info.as_ref(),
-            )?;
-            return Err(failed.reason.unwrap_or_default().into());
+                format!("댓글 조각 {part}/{parts} 게시 실패: {error} (posted {posted})"),
+            );
         }
         posted = part;
         if first.is_none() {

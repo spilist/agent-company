@@ -149,7 +149,7 @@ fn read_record(row: &rusqlite::Row<'_>) -> rusqlite::Result<RunRecord> {
     })
 }
 
-const SELECT: &str = "SELECT id,at,deadline,thread,subject,agent,profile,provider,account,model,session,path,commit_sha,prompt_sha,critique_sha,duration_ms,exit_code,status,reason,tokens_input,tokens_read,tokens_write,tokens_output,result,result_sha256,result_bytes,parts,posted,comment,posted_by,updated_at FROM runs";
+const SELECT: &str = "SELECT id,at,deadline,thread,subject,agent,profile,provider,account,model,session,path,commit_sha,prompt_sha,critique_sha,duration_ms,exit_code,status,reason,tokens_input,tokens_read,tokens_write,tokens_output,result,result_sha256,result_bytes,parts,posted,comment,posted_by,updated_at,deadline FROM runs";
 
 pub(super) fn get(root: &Path, id: &str) -> Result<Option<Stored>> {
     if !root.join(FILE).exists() {
@@ -175,9 +175,14 @@ pub(super) fn get(root: &Path, id: &str) -> Result<Option<Stored>> {
     let deadline = row.get::<_, i64>(2)? as u64;
     drop(rows);
     drop(stmt);
-    if record.status == "started" && now() > deadline {
-        record.status = "failed".into();
-        record.reason = Some("결과 기록 전 중단됨".into());
+    if now() > deadline {
+        if record.status == "started" {
+            record.status = "failed".into();
+            record.reason = Some("결과 기록 전 중단됨".into());
+        } else if record.status == "posting" {
+            record.status = "failed".into();
+            record.reason = Some("게시 완료 기록 전 중단됨".into());
+        }
     }
     Ok(Some(Stored {
         record,
@@ -196,7 +201,7 @@ pub(super) fn reconcile_stale(root: &Path, at: u64) -> Result<()> {
         return Ok(());
     };
     db.execute(
-        "UPDATE runs SET status='failed', reason=COALESCE(reason,'결과 기록 전 중단되어 실패'), updated_at=?1 WHERE status='started' AND deadline < ?2",
+        "UPDATE runs SET status='failed', reason=CASE WHEN status='posting' THEN COALESCE(reason,'게시 완료 기록 전 중단되어 실패') ELSE COALESCE(reason,'결과 기록 전 중단되어 실패') END, updated_at=?1 WHERE status IN ('started','posting') AND deadline < ?2",
         params![at as i64, at as i64],
     )?;
     Ok(())
@@ -222,14 +227,24 @@ pub(super) fn list(root: &Path) -> Vec<RunRecord> {
     let Ok(mut stmt) = db.prepare(&format!("{SELECT} ORDER BY at DESC LIMIT 300")) else {
         return vec![];
     };
-    let Ok(rows) = stmt.query_map([], read_record) else {
+    let Ok(rows) = stmt.query_map([], |row| {
+        let record = read_record(row)?;
+        let deadline = row.get::<_, i64>(31)? as u64;
+        Ok((record.status.clone(), deadline, record))
+    }) else {
         return vec![];
     };
+    let now = now();
     rows.filter_map(|row| row.ok())
-        .map(|mut record| {
-            if record.status == "started" {
-                record.status = "failed".into();
-                record.reason = Some("결과 기록 전 중단되었거나 진행 중".into());
+        .map(|(status, deadline, mut record)| {
+            if now > deadline {
+                if status == "started" {
+                    record.status = "failed".into();
+                    record.reason = Some("결과 기록 전 중단된 실행".into());
+                } else if status == "posting" {
+                    record.status = "failed".into();
+                    record.reason = Some("게시 완료 기록 전 중단된 실행".into());
+                }
             }
             record
         })

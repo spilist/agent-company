@@ -123,8 +123,12 @@ fn a_reviewer_run_records_skill_result_tokens_profile_and_is_idempotent_by_id() 
     assert_eq!(row["tokens"]["output"], 5);
     assert!(row["critique_skill_sha256"].as_str().is_some_and(|s| s.len() == 64));
     let comment = view["comments"].as_array().unwrap().iter().find(|c| c["id"] == "reviewer-fixture-ok").unwrap();
-    assert!(comment["body"].as_str().unwrap().contains("fake result"));
-    assert!(comment["body"].as_str().unwrap().contains("<!-- ac-reviewer-run "));
+    let body = comment["body"].as_str().unwrap();
+    assert!(body.contains("fake result"));
+    assert!(body.contains("<!-- ac-reviewer-run "));
+    let first_line = body.lines().next().unwrap();
+    assert!(first_line.contains("\"status\":\"succeeded\""), "{first_line}");
+    assert!(first_line.contains("\"comment\":\"reviewer-fixture-ok\""), "{first_line}");
     // Reusing the id returns the saved run without spawning another CLI.
     let again = reviewer(&f, &["codex", "--subject", &commit, "--tree", f.repo.to_str().unwrap(), "--id", "reviewer-fixture-ok"]);
     assert!(again.status.success(), "{}", String::from_utf8_lossy(&again.stderr));
@@ -260,4 +264,40 @@ fn proposal_subject_appends_stored_content_and_settings_fallback_passes_profile(
     assert!(argv.contains("--profile") && argv.contains("opengateway"), "{argv}");
     let seen = std::fs::read_to_string(f.root.join("prompt-seen.txt")).unwrap();
     assert!(seen.contains("PROPOSAL-CONTENT-MARKER"));
+}
+
+#[test]
+fn a_stale_posting_row_resumes_missing_parts_without_spawning_or_keeping_old_reason() {
+    let f = fixture();
+    let mut big = String::new();
+    for i in 0..30000 { big.push_str(if i % 3 == 0 { "가나다" } else { "abc " }); }
+    std::fs::write(f.root.join("fake-result"), &big).unwrap();
+    let commit = format!("commit:{}", f.head);
+    let out = reviewer(&f, &["codex", "--subject", &commit, "--tree", f.repo.to_str().unwrap(), "--id", "reviewer-resume-1"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let run = success_json(&out);
+    let parts = run["result_parts"].as_u64().unwrap();
+    assert!(parts >= 2);
+    let db = rusqlite::Connection::open(f.w.store.join("worker-reviewers.sqlite")).unwrap();
+    db.execute("UPDATE runs SET status='posting', posted=1, reason='이전 게시 실패', deadline=0 WHERE id='reviewer-resume-1'", []).unwrap();
+    let again = reviewer(&f, &["codex", "--subject", &commit, "--tree", f.repo.to_str().unwrap(), "--id", "reviewer-resume-1"]);
+    assert!(again.status.success(), "{}", String::from_utf8_lossy(&again.stderr));
+    let resumed = success_json(&again);
+    assert_eq!(resumed["status"], "succeeded");
+    assert_eq!(resumed["receipt"], "reviewer-resume-1");
+    assert_eq!(resumed["reason"], Value::Null);
+    assert_eq!(std::fs::read_to_string(f.root.join("run-count")).unwrap().lines().count(), 1);
+    let view = f.w.show();
+    let row = view["reviewers"].as_array().unwrap().iter().find(|r| r["id"] == "reviewer-resume-1").unwrap();
+    assert_eq!(row["status"], "succeeded");
+    assert_eq!(row["verified"], true);
+    assert_eq!(row["reason"], Value::Null);
+    let mut rebuilt = String::new();
+    for i in 1..=parts {
+        let key = if i == 1 { "reviewer-resume-1".to_owned() } else { format!("reviewer-resume-1-p{i}") };
+        let body = view["comments"].as_array().unwrap().iter().find(|c| c["id"] == key).unwrap()["body"].as_str().unwrap();
+        if i == 1 { rebuilt.push_str(body.split_once("\n\n").unwrap().1); }
+        else { rebuilt.push_str(body.split_once('\n').unwrap().1); }
+    }
+    assert_eq!(rebuilt, big);
 }

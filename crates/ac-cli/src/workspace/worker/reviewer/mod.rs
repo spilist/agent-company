@@ -1,7 +1,7 @@
 //! One ac-owned non-interactive reviewer run: select, execute, validate, record.
 use super::{Result, client};
-use crate::{storage::digest, workspace::types::Comment};
-use check::Args;
+use crate::{storage, workspace::types::Comment};
+use check::{Args, now_ms};
 use record::record_json;
 use serde_json::{Value, json};
 use std::path::Path;
@@ -80,6 +80,61 @@ fn fail(
     Err(note.unwrap_or(reason).into())
 }
 
+fn local_comment_body(args: &Args, id: &str) -> Option<String> {
+    let journal = args.store.join("journal.sqlite3");
+    if journal.exists() {
+        let db = storage::read_database(&journal).ok()?;
+        return db
+            .query_row(
+                "SELECT body FROM workspace_comments WHERE id=?1 AND thread=?2",
+                rusqlite::params![id, args.thread],
+                |row| row.get::<_, String>(0),
+            )
+            .ok();
+    }
+    let view = client::call(&args.endpoint, &args.key, "state", None).ok()?;
+    view["comments"]
+        .as_array()?
+        .iter()
+        .find(|comment| comment["id"] == id && comment["thread"] == args.thread.as_str())
+        .and_then(|comment| comment["body"].as_str())
+        .map(str::to_owned)
+}
+
+fn local_journal(args: &Args) -> bool {
+    args.store.join("journal.sqlite3").exists()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn publish_failed(
+    args: &Args,
+    mut failed: RunRecord,
+    result: &str,
+    parts: u64,
+    posted: u64,
+    deadline: u64,
+    proposal_info: Option<&Value>,
+    detail: String,
+) -> Result<()> {
+    failed.status = "failed".into();
+    failed.reason = Some(detail.clone());
+    failed.comment = None;
+    let key = format!("{}-fail-{posted}-{}", failed.id, now_ms());
+    let body = record::failure_body(&failed, "");
+    match post_comment(&args.endpoint, &args.key, &args.thread, &key, &body) {
+        Ok(()) => failed.comment = Some(key),
+        Err(error) => {
+            failed.reason = Some(format!("{detail}; 실패 댓글 기록 실패: {error}"));
+        }
+    }
+    ledger::save(&args.store, &failed, Some(result), parts, posted, deadline)?;
+    emit(
+        record_json(&failed, Some(result), context(&failed)),
+        proposal_info,
+    )?;
+    Err(failed.reason.unwrap_or(detail).into())
+}
+
 fn resume_publish(
     args: &Args,
     stored: ledger::Stored,
@@ -87,16 +142,15 @@ fn resume_publish(
     proposal_info: Option<&Value>,
 ) -> Result<()> {
     let saved = stored.record;
-    let mut ready = saved.clone();
-    ready.status = "posting".into();
-    let (mut ready, bodies) = record::render_success(&ready, result)
+    let mut base = saved.clone();
+    base.status = "succeeded".into();
+    base.comment = Some(saved.id.clone());
+    base.reason = None;
+    let (mut ready, bodies) = record::render_success(&base, result)
         .map_err(|e| -> Box<dyn std::error::Error> { e.into() })?;
-    ready.status = "succeeded".into();
-    ready.result_sha256 = Some(digest(result.as_bytes()));
-    ready.result_bytes = Some(result.len() as u64);
-    ready.result_parts = Some(bodies.len() as u64);
+    let parts = bodies.len() as u64;
     let (mut posted, mut first) = (
-        stored.posted,
+        stored.posted.min(parts),
         if stored.posted > 0 {
             Some(saved.id.clone())
         } else {
@@ -105,35 +159,57 @@ fn resume_publish(
     );
     for (index, body) in bodies.iter().enumerate() {
         let part = index as u64 + 1;
-        if part <= posted {
-            continue;
-        }
         let key = if part == 1 {
             saved.id.clone()
         } else {
             format!("{}-p{part}", saved.id)
         };
+        if part <= posted {
+            if let Some(existing) = local_comment_body(args, &key) {
+                if existing != *body {
+                    return publish_failed(
+                        args,
+                        ready.clone(),
+                        result,
+                        parts,
+                        posted,
+                        stored.deadline,
+                        proposal_info,
+                        format!("기존 댓글 조각 {part}/{parts} 내용이 다름"),
+                    );
+                }
+                continue;
+            }
+            posted = part - 1;
+            first = if posted > 0 {
+                Some(saved.id.clone())
+            } else {
+                None
+            };
+        }
         if let Err(error) = post_comment(&args.endpoint, &args.key, &args.thread, &key, body) {
-            let mut failed = ready.clone();
-            failed.status = "failed".into();
-            failed.reason = Some(format!(
-                "댓글 조각 {part}/{} 게시 실패: {error} (posted {posted})",
-                bodies.len()
-            ));
-            failed.comment = first.clone();
-            ledger::save(
-                &args.store,
-                &failed,
-                Some(result),
-                bodies.len() as u64,
+            return publish_failed(
+                args,
+                ready.clone(),
+                result,
+                parts,
                 posted,
                 stored.deadline,
-            )?;
-            emit(
-                record_json(&failed, Some(result), context(&failed)),
                 proposal_info,
-            )?;
-            return Err(failed.reason.unwrap_or_default().into());
+                format!("댓글 조각 {part}/{parts} 게시 실패: {error} (posted {posted})"),
+            );
+        }
+        if local_journal(args) && local_comment_body(args, &key).as_deref() != Some(body.as_str()) {
+            return publish_failed(
+                args,
+                ready.clone(),
+                result,
+                parts,
+                posted,
+                stored.deadline,
+                proposal_info,
+                format!("댓글 조각 {part}/{parts} 게시 후 기록을 찾을 수 없음"),
+            );
         }
         posted = part;
         if first.is_none() {
@@ -146,17 +222,18 @@ fn resume_publish(
             &args.store,
             &intermediate,
             Some(result),
-            bodies.len() as u64,
+            parts,
             posted,
             stored.deadline,
         )?;
     }
-    ready.comment = first;
+    ready.comment = first.or_else(|| Some(saved.id.clone()));
+    ready.reason = None;
     ledger::save(
         &args.store,
         &ready,
         Some(result),
-        bodies.len() as u64,
+        parts,
         posted,
         stored.deadline,
     )?;
@@ -191,11 +268,18 @@ fn existing_id(
         )?;
         return Ok(());
     }
-    if saved.status == "started" {
-        emit(record_json(saved, None, context(saved)), proposal_info)?;
+    if saved.status == "started" || saved.status == "posting" {
+        emit(
+            record_json(saved, stored.result.as_deref(), context(saved)),
+            proposal_info,
+        )?;
         return Err("같은 --id 실행이 아직 진행 중이거나 기한 안에 결과를 남기지 못함".into());
     }
-    if saved.status == "failed" && stored.result.is_some() && stored.posted < stored.parts {
+    if saved.status == "failed"
+        && stored.result.is_some()
+        && stored.parts > 0
+        && stored.posted <= stored.parts
+    {
         let result = stored.result.clone().unwrap_or_default();
         return resume_publish(args, stored, &result, proposal_info);
     }

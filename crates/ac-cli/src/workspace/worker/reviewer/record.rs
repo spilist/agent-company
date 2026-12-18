@@ -112,12 +112,6 @@ pub(crate) fn header(record: &RunRecord) -> String {
         number(record.result_parts),
     )
 }
-pub(crate) fn header_prefix(record: &RunRecord) -> String {
-    // Used while measuring the first chunk before result_parts is final; same width or wider.
-    let mut probe = record.clone();
-    probe.result_parts = Some(999);
-    header(&probe)
-}
 pub(crate) fn failure_body(record: &RunRecord, stderr: &str) -> String {
     let mut rec = record.clone();
     rec.status = if record.status == "timeout" {
@@ -185,25 +179,31 @@ pub(crate) fn render_success(
     record: &RunRecord,
     result: &str,
 ) -> Result<(RunRecord, Vec<String>), String> {
+    // Fixed reserves keep chunk boundaries identical across fresh runs and resume.
+    const FIRST_RESERVE: usize = 8192;
+    const PART_RESERVE: usize = 160;
     let mut rec = record.clone();
+    rec.verified = false;
+    rec.status = "succeeded".into();
+    if rec.comment.is_none() {
+        rec.comment = Some(rec.id.clone());
+    }
+    rec.reason = None;
     rec.result_sha256 = Some(crate::storage::digest(result.as_bytes()));
     rec.result_bytes = Some(result.len() as u64);
-    let marker_probe = {
-        let mut probe = rec.clone();
-        probe.result_parts = Some(999);
-        marker(&probe)
-    };
-    let header_probe = header_prefix(&rec);
-    let first_cap = MAX_COMMENT
-        .checked_sub(marker_probe.len() + 1 + header_probe.len() + 2)
-        .ok_or("첫 댓글 머리글이 64KiB를 넘음")?;
-    let part_reserve = 80;
-    let rest_cap = MAX_COMMENT.saturating_sub(part_reserve + rec.id.len());
-    let chunks = chunk_result(result, first_cap, rest_cap)?;
-    rec.result_parts = Some(chunks.len() as u64);
     rec.tokens = record.tokens.clone();
+    let chunks = chunk_result(
+        result,
+        MAX_COMMENT.saturating_sub(FIRST_RESERVE),
+        MAX_COMMENT.saturating_sub(PART_RESERVE),
+    )?;
+    rec.result_parts = Some(chunks.len() as u64);
     let m = marker(&rec);
     let h = header(&rec);
+    let prefix_len = m.len() + 1 + h.len() + 2;
+    if prefix_len > FIRST_RESERVE {
+        return Err("첫 댓글 머리글이 예약된 8KiB를 넘음".into());
+    }
     let mut bodies = Vec::with_capacity(chunks.len());
     let first = format!("{m}\n{h}\n\n{}", chunks[0]);
     if first.len() > MAX_COMMENT {

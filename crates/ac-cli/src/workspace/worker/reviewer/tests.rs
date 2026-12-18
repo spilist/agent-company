@@ -2,6 +2,7 @@ use super::check::now_ms;
 use super::prepare::add_argv;
 use super::record::{Tokens, marker, merge_entries, parse_marker, render_success};
 use super::*;
+use crate::storage::digest;
 use ac_agents::account::Binding;
 use std::path::Path;
 use std::process::Command;
@@ -286,6 +287,19 @@ fn ledger_keeps_state_and_reconciles_stale_started_rows() {
     assert_eq!(listed.len(), 1);
     assert!(listed[0].verified);
     assert!(!ledger::tag(root).is_empty());
+    // A stale posting row is reconciled on read and never shown as an in-flight success.
+    let mut posting = record.clone();
+    posting.id = "reviewer-posting".into();
+    posting.status = "posting".into();
+    posting.comment = None;
+    ledger::save(root, &posting, Some("ok"), 2, 1, 1).unwrap();
+    let stale = ledger::get(root, "reviewer-posting").unwrap().unwrap();
+    assert_eq!(stale.record.status, "failed");
+    assert!(stale.record.reason.unwrap().contains("게시 완료"));
+    let listed = ledger::list(root);
+    let row = listed.iter().find(|r| r.id == "reviewer-posting").unwrap();
+    assert_eq!(row.status, "failed");
+    assert!(row.reason.as_deref().unwrap().contains("게시 완료"));
 }
 
 #[test]
