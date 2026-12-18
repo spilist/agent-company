@@ -78,11 +78,41 @@ theorem prior_evidence_exactly (held hand retained identity continuous observed 
 theorem an_unobserved_claim_remains_sent :
     priorEvidence true false true true true false false = "sent" := by decide
 
-/-- Main's own posts and exact receipts stay in history across relief. -/
-def incoming (followsMain ownPost receipt : Bool) : Bool := !(followsMain && (ownPost || receipt))
-theorem incoming_exactly (followsMain ownPost receipt : Bool) :
-    incoming followsMain ownPost receipt = true ↔ followsMain = false ∨ (ownPost = false ∧ receipt = false) := by
-  cases followsMain <;> cases ownPost <;> cases receipt <;> decide
+/-- A claim records the request log's position, so once the attempt was seen or handed to a
+hook a tenure of its session containing it proves main duty received the text whatever was
+assigned later. An unobserved attempt, and one recorded before that, prove it by the route: the same main route, or a conversation still assigned
+elsewhere at the attempt's generation, which only main's routes select for another session. -/
+def asMain (logged inTenure followsMain unbroken elsewhere : Bool) : Bool :=
+  if logged then inTenure else if followsMain then unbroken else elsewhere
+theorem as_main_exactly (logged inTenure followsMain unbroken elsewhere : Bool) :
+    asMain logged inTenure followsMain unbroken elsewhere = true ↔
+      (logged = true ∧ inTenure = true) ∨ (logged = false ∧ followsMain = true ∧ unbroken = true) ∨
+      (logged = false ∧ followsMain = false ∧ elsewhere = true) := by
+  cases logged <;> cases inTenure <;> cases followsMain <;> cases unbroken <;> cases elsewhere <;> decide
+
+/-- Main duty's history is asked wherever a text is selected for main as main: a conversation
+following main, and an answer to main on a conversation assigned elsewhere. A session's own
+assigned conversation keeps its per-session reading. -/
+def mainRoute (followsMain assigned mainAnswer : Bool) : Bool := followsMain || (!assigned && mainAnswer)
+theorem main_route_exactly (followsMain assigned mainAnswer : Bool) :
+    mainRoute followsMain assigned mainAnswer = true ↔
+      followsMain = true ∨ (assigned = false ∧ mainAnswer = true) := by
+  cases followsMain <;> cases assigned <;> cases mainAnswer <;> decide
+
+/-- An unobserved send is a receipt only on a conversation following main, where the page
+shows it beside the text; elsewhere the next main is still sent the text. -/
+def received (followsMain : Bool) (evidence : String) : Bool :=
+  !(evidence == "") && (followsMain || !(evidence == "sent"))
+theorem received_exactly (followsMain : Bool) (evidence : String) :
+    received followsMain evidence = true ↔
+      evidence ≠ "" ∧ (followsMain = true ∨ evidence ≠ "sent") := by
+  simp [received]
+
+/-- Main's own posts and exact receipts stay in history across relief, on each main route. -/
+def incoming (duty ownPost receipt : Bool) : Bool := !(duty && (ownPost || receipt))
+theorem incoming_exactly (duty ownPost receipt : Bool) :
+    incoming duty ownPost receipt = true ↔ duty = false ∨ (ownPost = false ∧ receipt = false) := by
+  cases duty <;> cases ownPost <;> cases receipt <;> decide
 
 /-- Replies and resolutions belong to the holder at the time of the response. -/
 def responder (followsMain bound assigned : Bool) : Bool := if followsMain then bound else assigned

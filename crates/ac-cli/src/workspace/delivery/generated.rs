@@ -132,11 +132,44 @@ pub fn prior_evidence(held: bool, hand: bool, retained: bool, identity: bool, co
     }
 }
 
-/// Main's own posts and exact receipts stay in history across relief.
+/// A claim records the request log's position, so once the attempt was seen or handed to a
+/// hook a tenure of its session containing it proves main duty received the text whatever was
+/// assigned later. An unobserved attempt, and one recorded before that, prove it by the route: the same main route, or a conversation still assigned
+/// elsewhere at the attempt's generation, which only main's routes select for another session.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn incoming(follows_main: bool, own_post: bool, receipt: bool) -> bool {
-    !(follows_main && (own_post || receipt))
+pub fn as_main(logged: bool, in_tenure: bool, follows_main: bool, unbroken: bool, elsewhere: bool) -> bool {
+    if logged {
+        in_tenure
+    } else if follows_main {
+        unbroken
+    } else {
+        elsewhere
+    }
+}
+
+/// Main duty's history is asked wherever a text is selected for main as main: a conversation
+/// following main, and an answer to main on a conversation assigned elsewhere. A session's own
+/// assigned conversation keeps its per-session reading.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn main_route(follows_main: bool, assigned: bool, main_answer: bool) -> bool {
+    follows_main || (!assigned && main_answer)
+}
+
+/// An unobserved send is a receipt only on a conversation following main, where the page
+/// shows it beside the text; elsewhere the next main is still sent the text.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn received(follows_main: bool, evidence: &str) -> bool {
+    !(*evidence == *(&"".to_owned())) && (follows_main || !(*evidence == *(&"sent".to_owned())))
+}
+
+/// Main's own posts and exact receipts stay in history across relief, on each main route.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn incoming(duty: bool, own_post: bool, receipt: bool) -> bool {
+    !(duty && (own_post || receipt))
 }
 
 /// An ordinary wait predating main's judgment on the current report.
@@ -694,6 +727,9 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "not_own" => not_own(&<String>::read(&args[0]), &<String>::read(&args[1])).show(),
         "same_route" => same_route(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "prior_evidence" => prior_evidence(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5]), Case::read(&args[6])).show(),
+        "as_main" => as_main(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
+        "main_route" => main_route(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "received" => received(Case::read(&args[0]), &<String>::read(&args[1])).show(),
         "incoming" => incoming(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "settled_wait" => settled_wait(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "retire_notice" => retire_notice(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
