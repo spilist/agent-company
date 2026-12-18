@@ -335,9 +335,14 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
         Command::Wait {
             worker_limit: Some(_),
             ..
-        } => notice::limit(db, request, assigned.as_deref(), at),
+        }
+        | Command::Wait {
+            worker_idle: Some(_),
+            ..
+        } => notice::observation(db, request, assigned.as_deref(), at),
         Command::Wait {
             worker_limit: None,
+            worker_idle: None,
             task,
             expected,
             sortie,

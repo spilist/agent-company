@@ -1,6 +1,7 @@
 import Lean
 import Translate
 import Emit
+import Worker.Observation
 
 namespace AcWorker
 
@@ -269,17 +270,11 @@ def trustAlert (f : Facts) (child detected : Bool) : Bool :=
 theorem no_trust_alert_without_a_detected_dialog (f : Facts) (child : Bool) :
     trustAlert f child false = false := by simp [trustAlert]
 
-/-- Where a session stands. -/
-inductive Standing where
-  | released | leftWork | vanished | foreign | owing | ended | died | seen | unseen | finished
-  | finishing | retiring | quit | stalled | working | exitPending
-  deriving Repr, DecidableEq
-
 /-- An unmarked reported worker needs a recorded exit even while assigned.
 A failed pane listing can look empty while the agent still runs. -/
 def stand (f : Facts) : Standing :=
   if f.gone then
-    if f.marked || (if f.reported then f.exited else f.assigned) then
+    if f.marked || (if f.reported then f.exited else f.assigned && (!f.taken || f.exited)) then
       (if f.dirty then .leftWork else .released)
     else .vanished
   else if f.assigned && !f.alive && f.exited && f.matching then
@@ -405,41 +400,18 @@ theorem a_pane_is_closed_exactly_when_marked_matching_and_owing_no_report :
       ((f.assigned = true ∧ f.alive = false ∧ f.exited = true) ∨ (f.taken = false ∨ f.reported = true)) := by facts
 
 theorem a_slot_is_released_exactly_after_its_dead_pane_is_gone_with_no_uncommitted_work :
-    ∀ f : Facts, (stand f).act = .release ↔ f.dirty = false ∧ ((f.gone = true ∧ (f.marked = true ∨ (f.reported = false ∧ f.assigned = true) ∨ (f.reported = true ∧ f.exited = true))) ∨ (f.gone = false ∧ f.matching = true ∧ f.assigned = true ∧ f.alive = false ∧ f.exited = true ∧ f.marked = false)) := by
+    ∀ f : Facts, (stand f).act = .release ↔ f.dirty = false ∧ ((f.gone = true ∧ (f.marked = true ∨ (f.reported = false ∧ f.assigned = true ∧ (f.taken = false ∨ f.exited = true)) ∨ (f.reported = true ∧ f.exited = true))) ∨ (f.gone = false ∧ f.matching = true ∧ f.assigned = true ∧ f.alive = false ∧ f.exited = true ∧ f.marked = false)) := by
   facts
 
-/-- A missing pane cannot establish exit after a report or loss of assignment. -/
+/-- A missing pane cannot establish exit after a take, a report or loss of assignment. -/
 theorem a_missing_pane_alone_never_releases_a_worker :
-    ∀ f : Facts, f.gone = true → f.marked = false → (f.reported = true ∨ f.assigned = false) → f.exited = false →
+    ∀ f : Facts, f.gone = true → f.marked = false → (f.taken = true ∨ f.reported = true ∨ f.assigned = false) → f.exited = false →
       (stand f).act ≠ .release := by facts
 
 theorem a_pass_waits_exactly_for_an_unseen_or_unrested_agent_and_otherwise_acts_or_asks_a_person :
     ∀ f : Facts, (stand f).act = .wait ↔ f.gone = false ∧ f.matching = true ∧ f.marked = false ∧
       f.exited = false ∧ (f.registered = false ∧ f.certain = false ∨
         f.registered = true ∧ f.rested = false) := by facts
-
-/-- Only the exact running assignment can attribute a terminal limit to this worker. -/
-def limitAlert (standing : Standing) (assigned same : Bool) (kind : String)
-    (taken failure finished : Nat) : Bool :=
-  standing == .stalled && assigned && same &&
-    (kind == "go_limit" || kind == "free_limit") &&
-    decide (taken ≤ failure) && decide (failure ≤ finished)
-
-theorem limit_alert_iff (s : Standing) (a b : Bool) (k : String) (t f i : Nat) :
-    limitAlert s a b k t f i = true ↔
-      s = .stalled ∧ a ∧ b ∧ (k = "go_limit" ∨ k = "free_limit") ∧ t ≤ f ∧ f ≤ i := by
-  simp [limitAlert, and_assoc]
-
-/-- An observation is a notice only for the current assigned OpenCode worker.
-The existing wait authority must already have been checked. -/
-def limitNotice (current assigned registered matchingKey : Bool) : Bool :=
-  current && assigned && registered && matchingKey
-
-theorem no_stale_notice (a r k : Bool) : limitNotice false a r k = false := by simp [limitNotice]
-
-/-- A new resolution starts a distinct episode within a sortie. -/
-def limitEpisode (sortie kind : String) (resolved : Nat) : String :=
-  sortie ++ ":" ++ kind ++ ":" ++ toString resolved
 
 rust_module rules where
   emit_fn trustAdd
@@ -471,6 +443,12 @@ rust_module rules where
   emit_fn exitRefusal
   emit_fn peerStand
   emit_fn restartStanding
+  emit_type Idle "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_fn advance
+  emit_fn firstStage
+  emit_fn idleTime
+  emit_fn observable
+  emit_fn observation
   emit_fn limitAlert
   emit_fn limitNotice
   emit_fn limitEpisode

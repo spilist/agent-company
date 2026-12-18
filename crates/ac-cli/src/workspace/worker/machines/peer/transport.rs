@@ -1,11 +1,24 @@
 use super::{Result, Value};
 use std::{
     io::{Read, Write},
+    path::Path,
     process::{Command, Stdio},
     time::{Duration, Instant},
 };
 
 const ANSWER: Duration = Duration::from_secs(120);
+
+/// Read only this worker's facts. A missing key before registration is normal.
+/// A failed keyed read cannot authorize cleanup.
+pub(super) fn facts(endpoint: &str, key: &Path, task: &Value) -> Result<Value> {
+    if !key.try_exists()? {
+        return Ok(Value::Null);
+    }
+    let task = task.as_str().ok_or("Missing worker task")?;
+    crate::journal::store::validate_key(task)?;
+    let route = format!("worker-facts?task={task}&retirement=true");
+    crate::workspace::client::json_call(endpoint, key, &route, None)
+}
 
 /// Sends one request to the controller command and reads its one JSON answer.
 /// A missing or late answer changes nothing here; the same request is sent again next tick.

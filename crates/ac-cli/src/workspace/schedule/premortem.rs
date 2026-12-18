@@ -5,6 +5,7 @@ use crate::journal::generated::Phase;
 use crate::workspace::{
     board, conversation, duty, landing, repositories, retro, task_time, threads,
     types::{QuestionView, Thread},
+    worker::outcome::Episode,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
@@ -223,7 +224,13 @@ pub(super) fn sample(db: &Connection, root: &Path, now: u64) -> Result<(String, 
                     |r| r.get(0),
                 )
                 .optional()?;
-            let told = author.as_deref() == Some("controller");
+            // Don't spend the per-take fallback on a worker already reporting this pause.
+            let idle = if task.state.phase == Phase::Running {
+                Episode::current(db, &task.id, event)?
+            } else {
+                None
+            };
+            let told = author.as_deref() == Some("controller") || idle.is_some();
             let paused = if report.is_empty() {
                 pause(db, &threads, &questions, &task.id, report, ready)?
             } else {
@@ -305,7 +312,7 @@ pub(super) fn sample(db: &Connection, root: &Path, now: u64) -> Result<(String, 
                 "pickup":ready,
                 "goal":id, "task":task.id, "judge":judge, "since":since,
                 "age_seconds":age, "state":state, "pause":paused,
-                "notice":(told||state=="outstanding").then_some(key),
+                "notice":idle.or_else(||(told||state=="outstanding").then_some(key)),
                 "landing":queue,"next":action, "latest_main_comment":response
             });
         }
@@ -351,7 +358,8 @@ pub(in crate::workspace) fn refresh<C>(db: &Connection, threads: &[Thread<C>]) -
     )?;
     let mut pending = db.prepare(
         "SELECT c.id,c.thread FROM workspace_comments c
-        WHERE c.id GLOB 'premortem-*' AND c.actor='controller'
+        WHERE ((c.id GLOB 'premortem-*' AND c.actor='controller')
+               OR (c.id GLOB 'worker-idle-*' AND json_extract(c.source,'$.kind')='wait_notice'))
         AND NOT EXISTS(SELECT 1 FROM workspace_acknowledgements a
         JOIN workspace_commissions m ON m.session=a.session AND m.role='main' WHERE a.comment=c.id)",
     )?;
@@ -360,9 +368,23 @@ pub(in crate::workspace) fn refresh<C>(db: &Connection, threads: &[Thread<C>]) -
     let mut current = None;
     while let Some(row) = rows.next()? {
         let key = row.get_ref(0)?.as_str()?;
-        let event = &key["premortem-".len()..];
         let thread = row.get_ref(1)?.as_str()?;
-        let (task, phase, field, report, ready) = if crate::workspace::perf::automatic(thread) {
+        let idle = key.starts_with("worker-idle-");
+        let observation;
+        let event = if idle {
+            observation = db.query_row("SELECT json_extract(request,'$.command.sortie')
+               FROM workspace_requests WHERE key=?1 AND json_extract(request,'$.command.worker_idle.stage')='alert'",
+               [key], |r|r.get::<_,String>(0)).optional()?;
+            let Some(event) = observation.as_deref() else {
+                continue;
+            };
+            event
+        } else {
+            &key["premortem-".len()..]
+        };
+        let (task, phase, field, report, ready) = if idle {
+            (thread, "running", "$.current_sortie", "", false)
+        } else if crate::workspace::perf::automatic(thread) {
             if !threads
                 .iter()
                 .any(|t| t.id == thread && t.route_role.as_deref() == Some("main"))
@@ -409,6 +431,12 @@ pub(in crate::workspace) fn refresh<C>(db: &Connection, threads: &[Thread<C>]) -
              AND json_extract(document,'$.state.phase')=?4",
             )?
             .exists([task, field, event, phase])?
+        {
+            continue;
+        }
+        if phase == "running"
+            && !ready
+            && Episode::current(db, task, event)?.as_deref() != idle.then_some(key)
         {
             continue;
         }

@@ -221,6 +221,10 @@ fn two_hosts_reserve_one_task_once_and_only_the_owner_finishes_it() {
     // Observing this worker costs the same as another conversation grows.
     let mine = fs::read_to_string(w.credential(&name)).unwrap();
     let small = get(&w, &mine, &format!("worker-facts?task={TASK}"), "").1;
+    // The previous owner sees its old take but no facts about the successor.
+    let mut detached = absent;
+    detached["taken"] = json!(true);
+    assert_eq!(serde_json::from_slice::<Value>(&small).unwrap(), detached);
     w.apply("second", "commander", json!({"operation":"open","title":"Other work","body":"Busy.","requirements":"Reports.","consumer":"commander","session":null}));
     w.apply("comment", "commander", json!({"operation":"comment","thread":SECOND,"body":"Another task progressed."}));
     assert_eq!(get(&w, &mine, &format!("worker-facts?task={TASK}"), "").1, small);
@@ -403,8 +407,19 @@ fn a_peer_starts_codex_and_then_opencode_through_report_and_release() {
     assert_eq!(assigned["session"], name);
     w.apply("peer-take", &name, json!({"operation":"take","task":TASK,"expected":assigned["basis"]["task"]["expected"]}));
     let sortie = w.show()["journal"]["tasks"].as_array().unwrap().iter().find(|t| t["id"] == TASK).unwrap()["current_sortie"].clone();
+    use super::super::delivery::worker_helpers::{age_take, main_pending};
+    let finish = age_take(&w, TASK);
+    peer.stand.set(vec![running("idle", json!(finish))]);
+    let observed_idle:Value=serde_json::from_slice(&peer.tick(&w).stdout).unwrap();
+    assert_eq!(observed_idle["workers"][0]["standing"],"stalled");
+    assert_eq!(main_pending(&w, TASK), 0, "the trust question still needs an answer");
+    let held = w.show()["questions"].as_array().unwrap().iter().find(|q| q["id"] == trust[0]["id"]).unwrap().clone();
+    w.apply("trusted","commander",json!({"operation":"answer","thread":TASK,"question":held["id"],"basis":held["response_basis"],"body":"Resolved"}));
+    assert_eq!(main_pending(&w, TASK), 1, "main can now check the idle worker");
+    w.read_message(&name,"trusted","Resolved");
     w.apply("peer-report", &name, json!({"operation":"report","task":TASK,"expected":w.basis_for(TASK),"sortie":sortie,"summary":"A peer started me.","evidence":[{"reference":"fixture","observation":"Reported from the peer"}]}));
     assert_eq!(observed(&w, &name, TASK)["reported"], true);
+    assert_eq!(main_pending(&w, TASK), 1, "only the report remains");
     routes::check_delivery(&w, TASK);
     // A network hold still permits exit, close and release.
     fs::write(peer.store.join("network-hold"), "").unwrap();
@@ -419,6 +434,8 @@ fn a_peer_starts_codex_and_then_opencode_through_report_and_release() {
     fs::remove_file(peer.store.join("network-hold")).unwrap();
     let view = w.show();
     assert_eq!(thread(&view, TASK)["session"], MAIN);
+    // Settle the returned answer before testing an unrelated delivery on the next take.
+    w.apply("trust-complete",MAIN,json!({"operation":"comment","thread":TASK,"body":"The worker read the trust answer and reported."}));
     let task = view["journal"]["tasks"].as_array().unwrap().iter().find(|t| t["id"] == TASK).unwrap().clone();
     assert_eq!(task["state"]["phase"], "reported");
     assert_eq!(task["sorties"].as_array().unwrap().len(), 1);
@@ -446,12 +463,11 @@ fn a_peer_starts_codex_and_then_opencode_through_report_and_release() {
     let session = w.show()["sessions"].as_array().unwrap().iter().find(|s| s["id"] == go).unwrap().clone();
     assert_eq!((session["engine"].clone(), session["provider_session"].clone()), (json!("opencode"), json!("native-go")));
     w.apply("go-take", &go, json!({"operation":"take","task":SECOND,"expected":w.basis_for(SECOND)}));
+    // A controller restart can deliver this input during the invalid-limit checks.
+    w.read_message(&go, "second", "Take it too.");
     super::super::delivery::worker_helpers::check_limits(&mut w, &peer.stand, Some(&go), restart, opencode("idle", json!(1)), |w| peer.tick(w));
     let sortie = w.show()["journal"]["tasks"].as_array().unwrap().iter().find(|t| t["id"] == SECOND).unwrap()["current_sortie"].clone();
     switch(&w, "pause-again", false, &[], 1);
-    let view = w.show();
-    let original = view["comments"].as_array().unwrap().iter().find(|c| c["id"] == "second").unwrap();
-    w.apply("go-read", &go, json!({"operation":"acknowledge","thread":SECOND,"comment":"second","digest":original["source"]["snapshot"]}));
     w.apply("go-report", &go, json!({"operation":"report","task":SECOND,"expected":w.basis_for(SECOND),"sortie":sortie,"summary":"OpenCode on a peer.","evidence":[{"reference":"fixture","observation":"Reported from the peer"}]}));
     assert_eq!(routes::machine(&w, "opencode")["last"]["seat_start"], json!(true), "OpenCode's peer start is recorded too");
     peer.stand.set(vec![opencode("idle", json!(1))]);
