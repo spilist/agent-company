@@ -173,6 +173,20 @@ fn agy_login_watch_opens_one_decision_per_host_and_closes_only_on_signed_in() {
     devices.execute("INSERT INTO devices(id,route,endpoint,decisions,comments) VALUES('test_device_123456','overlord','https://push.example.test/phone',1,0)", []).unwrap();
     drop(devices);
     w.start();
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    let authority = || -> (i64, i64, i64) {
+        (
+            db.query_row("SELECT COUNT(*) FROM workspace_sessions", [], |r| r.get(0))
+                .unwrap(),
+            db.query_row("SELECT COUNT(*) FROM workspace_grants", [], |r| r.get(0))
+                .unwrap(),
+            db.query_row("SELECT COUNT(*) FROM workspace_commissions", [], |r| {
+                r.get(0)
+            })
+            .unwrap(),
+        )
+    };
+    let initial_authority = authority();
     let reading =
         |profile: &str| json!({"profile":profile,"observer":true,"configured":true,"quota":null});
     let local = |profile: &str, checked: u64| {
@@ -213,7 +227,6 @@ fn agy_login_watch_opens_one_decision_per_host_and_closes_only_on_signed_in() {
         assert!(grounds.contains("agy login --status"));
         ids.push(q["id"].as_str().unwrap().to_owned());
     }
-    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
     let outbox = || -> i64 {
         db.query_row(
             "SELECT COUNT(*) FROM workspace_push_outbox WHERE kind='decision'",
@@ -222,15 +235,6 @@ fn agy_login_watch_opens_one_decision_per_host_and_closes_only_on_signed_in() {
         )
         .unwrap()
     };
-    let authority = || -> (i64, i64) {
-        (
-            db.query_row("SELECT COUNT(*) FROM workspace_sessions", [], |r| r.get(0))
-                .unwrap(),
-            db.query_row("SELECT COUNT(*) FROM workspace_grants", [], |r| r.get(0))
-                .unwrap(),
-        )
-    };
-    let initial_authority = authority();
     assert_eq!(outbox(), 2);
     std::thread::sleep(std::time::Duration::from_millis(2200));
     assert_eq!(w.show()["decisions"].as_array().unwrap().len(), 2);
@@ -279,5 +283,85 @@ fn agy_login_watch_opens_one_decision_per_host_and_closes_only_on_signed_in() {
     let second = reopened["decisions"][0]["question"].as_str().unwrap();
     assert!(second.ends_with("-2"));
     assert_eq!(outbox(), 3);
+    let question = reopened["questions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|q| q["id"] == second)
+        .unwrap()
+        .clone();
+    w.apply(
+        "answer-login",
+        "commander",
+        json!({
+            "operation":"answer",
+            "thread":question["thread"],
+            "question":second,
+            "basis":question["response_basis"],
+            "body":"Not signed in yet"
+        }),
+    );
+    let again = until("answered but still missing opens attempt 3", || {
+        let view = w.show();
+        let decisions = view["decisions"].as_array()?.clone();
+        (decisions.len() == 1
+            && decisions[0]["question"] != second
+            && decisions[0]["question"]
+                .as_str()
+                .is_some_and(|id| id.ends_with("-3")))
+        .then_some(view)
+    });
+    assert_eq!(again["decisions"].as_array().unwrap().len(), 1);
+    assert_eq!(outbox(), 4);
     assert_eq!(authority(), initial_authority);
+}
+
+#[test]
+fn worker_list_reads_agy_status_without_leaking_token_or_cli_output() {
+    use std::os::unix::fs::PermissionsExt;
+    let w = Workspace::empty();
+    let root = w.directory.path();
+    let bin = root.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    let token = root.join(".gemini/antigravity-cli/antigravity-oauth-token-unified");
+    fs::create_dir_all(token.parent().unwrap()).unwrap();
+    let secret = "TOKEN_SECRET_SHOULD_NOT_LEAK";
+    fs::write(&token, secret).unwrap();
+    let script = format!(
+        "{}{}",
+        "#!",
+        "/bin/sh\nif [ -f \"$HOME/signed\" ]; then printf 'Signed in as account-private (Google OAuth).\\n'; exit 0; fi\ncat \"$HOME/.gemini/antigravity-cli/antigravity-oauth-token-unified\" >&2\nexit 1\n"
+    );
+    fs::write(bin.join("agy"), script).unwrap();
+    fs::set_permissions(bin.join("agy"), fs::Permissions::from_mode(0o755)).unwrap();
+    let run = || {
+        let output = Command::new(env!("CARGO_BIN_EXE_ac"))
+            .args(["worker", "list"])
+            .env_clear()
+            .env("HOME", root)
+            .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
+            .env("AC_WORKER_MODEL_AGY", "gemini-helium-high")
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+        let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+        assert!(output.status.success(), "{stderr}");
+        assert!(!stdout.contains(secret) && !stderr.contains(secret));
+        let rows: Vec<Value> = serde_json::from_str(&stdout).unwrap();
+        rows.into_iter().find(|r| r["agent"] == "agy").unwrap()
+    };
+    let missing = run();
+    assert_eq!(missing["recognized"], false);
+    assert!(
+        missing["problem"]
+            .as_str()
+            .unwrap()
+            .contains("missing or expired")
+    );
+    fs::write(root.join("signed"), "").unwrap();
+    let signed = run();
+    assert_eq!(signed["recognized"], true);
+    assert_eq!(signed["account"], "google:1a40d318853e04e906f7");
+    assert_eq!(signed["problem"], Value::Null);
+    assert_eq!(signed["model"], "gemini-helium-high");
 }

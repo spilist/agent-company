@@ -199,6 +199,10 @@ pub fn announce_decision(
             return;
         }
     }
+    if let Err(error) = db.execute_batch("SAVEPOINT push_capture") {
+        failure(db, &error);
+        return;
+    }
     if let Err(error) = insert(
         db,
         &format!("decision:{question}"),
@@ -207,6 +211,12 @@ pub fn announce_decision(
         body,
         at,
     ) {
+        if let Err(rollback) = db.execute_batch("ROLLBACK TO push_capture") {
+            failure(db, &rollback);
+        }
+        failure(db, &error);
+    }
+    if let Err(error) = db.execute_batch("RELEASE push_capture") {
         failure(db, &error);
     }
 }
