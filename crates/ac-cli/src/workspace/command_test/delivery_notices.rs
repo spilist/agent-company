@@ -1,15 +1,14 @@
 use super::*;
-use super::delivery_relief::{key, rotate_main, taken_by_b};
+use super::delivery_relief::{delivered, instruction, key, receive, rotate_main, taken_by_b};
 
-fn notice_to_main(stand: &Overlord, details: &[&str]) -> Value {
+fn notice_to_main(w: &Workspace, stand: &Overlord, details: &[&str]) {
     stand.set(vec![pane("%1", "codex", "fixture-c", "idle", json!({}))]);
-    let typed = stand.post(200, 1);
+    let typed = receive(w, stand, 1, "fixture-c");
     let text = typed["text"].as_str().unwrap();
     assert!(text.len() < 20000, "notice is {} bytes", text.len());
     for detail in ["title:Deliver", "worker:worker-b"].iter().chain(details) {
         assert!(text.contains(*detail), "missing {detail} in {text}");
     }
-    typed
 }
 
 #[test]
@@ -17,7 +16,7 @@ fn a_worker_report_types_once_to_the_current_main() {
     let (w, stand, thread, sortie) = taken_by_b();
     let report = json!({"operation":"report","task":thread,"expected":w.basis(),"sortie":sortie,"summary":"Fixture done.","commit":"a".repeat(40),"evidence":[{"reference":"fixture","observation":"Checked."}]});
     w.apply("report-b", "worker-b", report.clone());
-    notice_to_main(&stand, &[
+    notice_to_main(&w, &stand, &[
         &format!("Report task:{thread}"), "Fixture done.", "pass/blocker/unknown",
         "fixture:Checked.", "gate:not_run", "report:ws-report-b",
     ]);
@@ -27,21 +26,15 @@ fn a_worker_report_types_once_to_the_current_main() {
         "worker-b",
         json!({"operation":"comment","thread":thread,"body":"a plan record"}),
     );
-    stand.rounds();
-    assert_eq!(
-        stand.posts(200).len(),
-        2,
-        "progress after report does not type again"
-    );
-    assert_eq!(
-        w.show()["delivery"]["pending"],
-        json!([]),
-        "no pending after delivery"
-    );
+    delivered(&w, &stand, &[("worker-b", "request"), ("worker-c", "report-b")]);
     // Double-apply is idempotent: notice is one row.
     w.apply("report-b", "worker-b", report);
     let notices: i64 = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap().query_row("SELECT COUNT(*) FROM workspace_comments WHERE thread=?1 AND json_extract(source,'$.kind')='report_notice'", [&thread], |r| r.get(0)).unwrap();
     assert_eq!(notices, 1, "one report notice row after double-apply");
+    // Keep progress out of the next commander message on the worker route too.
+    stand.set(vec![pane("%1", "codex", "fixture-b", "idle", json!({}))]);
+    instruction(&w, &stand, &thread, 2, "fixture-b", "commander still reaches the worker");
+    delivered(&w, &stand, &[("worker-b", "request"), ("worker-c", "report-b"), ("worker-b", "instruction")]);
 }
 #[test]
 fn a_worker_wait_types_once_to_the_current_main() {
@@ -51,13 +44,11 @@ fn a_worker_wait_types_once_to_the_current_main() {
         "worker-b",
         json!({"operation":"wait","task":thread,"expected":w.basis(),"sortie":sortie,"reason":"Blocked on decision","resume_when":"main decides","uncertain":false}),
     );
-    notice_to_main(&stand, &[
+    notice_to_main(&w, &stand, &[
         &format!("Waiting task:{thread}"), "Blocked on decision", "resume_when:main decides",
         "uncertain:false", "commit:none",
     ]);
-    stand.rounds();
-    assert_eq!(stand.posts(200).len(), 2, "one wait notice only");
-    assert_eq!(w.show()["delivery"]["pending"], json!([]));
+    delivered(&w, &stand, &[("worker-b", "request"), ("worker-c", "wait-b")]);
 }
 #[test]
 fn a_report_notice_is_not_retyped_to_a_new_main_and_never_to_the_reporter_or_successor() {
@@ -67,15 +58,7 @@ fn a_report_notice_is_not_retyped_to_a_new_main_and_never_to_the_reporter_or_suc
         "worker-b",
         json!({"operation":"report","task":thread,"expected":w.basis(),"sortie":sortie,"summary":"Done once.","gate":{"status":"fail","observation":"make verify failed at docs check"},"evidence":[{"reference":"fixture","observation":"Checked."}]}),
     );
-    let first_main = notice_to_main(&stand, &["Done once.", "gate:fail", "make verify failed at docs check"]);
-    stand.set(vec![pane(
-        "%1",
-        "codex",
-        "fixture-c",
-        "idle",
-        json!({"latest_request": format!("Agent Company delivery {}", first_main["id"].as_str().unwrap())}),
-    )]);
-    until("the main text seen", || seen(&w, 1).then_some(()));
+    notice_to_main(&w, &stand, &["Done once.", "gate:fail", "make verify failed at docs check"]);
     // Successor to the same thread does not get the notice.
     let t = w.show()["threads"][0].clone();
     w.apply(
@@ -89,7 +72,7 @@ fn a_report_notice_is_not_retyped_to_a_new_main_and_never_to_the_reporter_or_suc
     w.apply("assign-d", "worker-c", json!({"operation":"assign","thread":thread,"generation":t["generation"],"expected":t["basis"]["task"]["expected"],"session":"worker-d","reason":"Successor"}));
     // Successor gets the commander's opening, not the notice.
     stand.set(vec![pane("%1", "codex", "fixture-d", "idle", json!({}))]);
-    let succ_first = stand.post(200, 2);
+    let succ_first = receive(&w, &stand, 2, "fixture-d");
     let succ_text = succ_first["text"].as_str().unwrap().to_owned();
     assert!(
         !succ_text.contains("Report task:"),
@@ -99,33 +82,14 @@ fn a_report_notice_is_not_retyped_to_a_new_main_and_never_to_the_reporter_or_suc
         succ_text.contains("From commander"),
         "successor gets the commander opening"
     );
-    stand.set(vec![pane(
-        "%1",
-        "codex",
-        "fixture-d",
-        "idle",
-        json!({"latest_request": format!("Agent Company delivery {}", succ_first["id"].as_str().unwrap())}),
-    )]);
-    until("the successor text seen", || seen(&w, 2).then_some(()));
-    stand.set(vec![pane("%1", "codex", "fixture-c", "idle", json!({}))]);
-    stand.rounds();
-    assert_eq!(
-        stand.posts(200).len(),
-        3,
-        "successor and reporter do not get the notice, successor gets opening"
-    );
+    let routes = [("worker-b", "request"), ("worker-c", "report-b"), ("worker-d", "request")];
+    delivered(&w, &stand, &routes);
     // A new main must not retype an already delivered notice.
     rotate_main(&w, || {});
-    // Inspect selection before the new pane can consume a stray notice.
-    assert_eq!(w.show()["delivery"]["pending"], json!([]), "already acknowledged before handoff");
+    delivered(&w, &stand, &routes);
     stand.set(vec![pane("%1", "codex", "fixture-e", "idle", json!({}))]);
     stand.rounds();
-    assert_eq!(
-        stand.posts(200).len(),
-        3,
-        "new main does not retype an already delivered notice"
-    );
-    assert_eq!(w.show()["delivery"]["pending"], json!([]));
+    delivered(&w, &stand, &routes);
 }
 #[test]
 fn a_long_valid_report_still_types_once_to_main_with_excerpt_and_report_id() {
@@ -137,7 +101,7 @@ fn a_long_valid_report_still_types_once_to_main_with_excerpt_and_report_id() {
         "worker-b",
         json!({"operation":"report","task":thread,"expected":w.basis(),"sortie":sortie,"gate":{"status":"pass","observation":observation},"summary":summary,"evidence":[{"reference":"fixture","observation":"z".repeat(70000)}]}),
     );
-    notice_to_main(&stand, &[
+    notice_to_main(&w, &stand, &[
         &format!("Report task:{thread}"), "report:ws-report-b", "LONGHEAD", "gate:pass",
     ]);
     let body: String = rusqlite::Connection::open(w.store.join("journal.sqlite3"))
@@ -163,8 +127,7 @@ fn a_long_valid_report_still_types_once_to_main_with_excerpt_and_report_id() {
         "z".repeat(70000),
         "the full evidence stays on the report"
     );
-    assert_eq!(stand.posts(200).len(), 2, "one text to main only");
-    assert_eq!(w.show()["delivery"]["pending"], json!([]));
+    delivered(&w, &stand, &[("worker-b", "request"), ("worker-c", "report-b")]);
 }
 
 const OWN: &str = "ws-own-task";
@@ -176,6 +139,7 @@ fn main_pane(state: &str, more: Value) -> Vec<Value> {
 
 fn seen_by_main(stand: &Overlord, w: &Workspace, index: usize) -> String {
     let typed = stand.post(200, index);
+    assert_eq!(typed["expect_session_id"], "fixture-worker-b");
     let id = typed["id"].as_str().unwrap();
     let seen_id = json!({"latest_request": format!("Agent Company delivery {id}")});
     stand.set(main_pane("idle", seen_id));
@@ -238,11 +202,29 @@ fn queued(consumer: &str, before: impl Fn(&Workspace, &Overlord)) -> (Workspace,
     assert!(seen_by_main(&stand, &w, 0).contains(&format!("Report task:{OWN}")));
     before(&w, &stand);
     install(&mut w, OWN, "ws-own-report", None);
-    until("a queue pass", || {
-        let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).ok()?;
-        db.table_exists(None, "landing_checks").ok()?.then_some(())
-    });
+    queue_pass(&w);
     (w, stand)
+}
+
+// The first queue transaction creates the table. After restart that same
+// transaction purges stale checks for completed reports, after deciding notices.
+fn queue_pass(w: &Workspace) {
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    until("a queue pass", || {
+        let ready: bool = db.query_row(
+            "SELECT NOT EXISTS(SELECT 1 FROM landing_checks WHERE report='ws-own-report')",
+            [], |row| row.get(0)
+        ).ok()?;
+        ready.then_some(())
+    });
+}
+
+fn main_turns(w: &Workspace, stand: &Overlord, total: usize) {
+    let view = w.show();
+    let d = &view["delivery"];
+    assert!(d["pending"].as_array().unwrap().iter().all(|p| p["session"] != "worker-b"));
+    assert_eq!(d["attempts"].as_array().unwrap().len(), total);
+    assert_eq!(stand.posts(200).len(), total);
 }
 
 #[test]
@@ -253,8 +235,7 @@ fn an_installed_queue_report_reaches_its_judging_main_once_after_its_wait() {
         w.apply("hold","worker-b",json!({"operation":"question","thread":OWN,"basis":basis,"body":"Hold the judgement?","options":["Yes","No"],"respondent":"commander","affects":[],"supersedes":null}));
     });
     until("the notice recorded", || (assess_notices(&w) == 1).then_some(()));
-    stand.rounds();
-    assert_eq!(stand.posts(200).len(), 1, "held by the question");
+    main_turns(&w, &stand, 1);
     let basis = own_thread(&w, "commander")["basis"].clone();
     w.apply("settle","commander",json!({"operation":"answer","thread":OWN,"question":"hold","basis":basis,"body":"No"}));
     until("main told of its turn", || {
@@ -268,9 +249,10 @@ fn an_installed_queue_report_reaches_its_judging_main_once_after_its_wait() {
     assert_eq!(state, "your_assessment", "the Board reads the same turn");
     // Neither queue passes nor a restart repeat the same turn.
     w.stop();
+    sql(&w, "INSERT INTO landing_checks VALUES('ws-own-report','{}')");
     w.start();
-    stand.rounds();
-    stand.rounds();
+    queue_pass(&w);
+    main_turns(&w, &stand, 2);
     assert_eq!(told(&stand), 1);
     assert_eq!(assess_notices(&w), 1);
 }
@@ -278,8 +260,6 @@ fn an_installed_queue_report_reaches_its_judging_main_once_after_its_wait() {
 #[test]
 fn an_installed_queue_report_judged_by_another_tells_main_nothing() {
     let (w, stand) = queued("commander", |_, _| {});
-    stand.rounds();
-    stand.rounds();
-    assert_eq!(stand.posts(200).len(), 1);
+    main_turns(&w, &stand, 1);
     assert_eq!(assess_notices(&w), 0);
 }

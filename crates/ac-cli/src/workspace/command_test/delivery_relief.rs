@@ -33,7 +33,7 @@ pub(super) fn bind_main(w: &Workspace) {
     );
 }
 
-fn main_and_worker(w: &Workspace, thread: &str) {
+pub(super) fn main_and_worker(w: &Workspace, thread: &str) {
     bind_main(w);
     let source = w.show()["comments"][0]["source"].clone();
     w.apply(
@@ -52,19 +52,49 @@ fn main_and_worker(w: &Workspace, thread: &str) {
     );
 }
 
+pub(super) fn receive(w: &Workspace, stand: &Overlord, index: usize, provider: &str) -> Value {
+    let post = stand.post(200, index);
+    assert_eq!(post["expect_session_id"], provider);
+    stand.set(vec![pane(
+        "%1", "codex", provider, "idle",
+        json!({"latest_request": format!("Agent Company delivery {}", post["id"].as_str().unwrap())}),
+    )]);
+    until("the typed request seen", || seen(w, index).then_some(()));
+    post
+}
+
+// selected_exactly covers the rule. A claim leaves pending before the POST,
+// so check both in one snapshot and join each to its real transport request.
+pub(super) fn delivered(w: &Workspace, stand: &Overlord, expected: &[(&str, &str)]) {
+    let view = w.show();
+    let delivery = &view["delivery"];
+    let attempts = delivery["attempts"].as_array().unwrap();
+    let posts = stand.posts(200);
+    assert_eq!(delivery["pending"], json!([]));
+    assert_eq!(attempts.len(), expected.len());
+    assert_eq!(posts.len(), expected.len());
+    for ((a, post), &(session, comment)) in attempts.iter().zip(posts).zip(expected) {
+        assert_eq!(a["session"], session);
+        assert_eq!(a["messages"].as_array().unwrap().len(), 1);
+        assert_eq!(a["messages"][0]["id"], comment);
+        assert_eq!(a["id"], post["id"]);
+        assert_eq!(a["provider_session"], post["expect_session_id"]);
+    }
+}
+
+pub(super) fn instruction(w: &Workspace, stand: &Overlord, thread: &str, index: usize, provider: &str, body: &str) {
+    w.apply("instruction", "commander", json!({"operation":"comment","thread":thread,"body":body}));
+    let post = receive(w, stand, index, provider);
+    let text = post["text"].as_str().unwrap();
+    let quoted = text.lines().filter_map(|line| line.strip_prefix("> "));
+    assert!(quoted.eq([body]), "{text}");
+}
+
 /// The assigned worker has received the opening and holds this task's sortie.
 pub(super) fn taken_by_b() -> (Workspace, Overlord, String, Value) {
     let (w, stand, thread) = started(vec![pane("%1", "codex", "fixture-b", "idle", json!({}))]);
     main_and_worker(&w, &thread);
-    let first = stand.post(200, 0);
-    stand.set(vec![pane(
-        "%1",
-        "codex",
-        "fixture-b",
-        "idle",
-        json!({"latest_request": format!("Agent Company delivery {}", first["id"].as_str().unwrap())}),
-    )]);
-    until("the first text seen", || seen(&w, 0).then_some(()));
+    receive(&w, &stand, 0, "fixture-b");
     let picked = w.apply(
         "pickup-b",
         "worker-b",

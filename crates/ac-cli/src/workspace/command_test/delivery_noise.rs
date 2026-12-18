@@ -1,36 +1,12 @@
 use super::*;
 
-fn consume_first(w: &Workspace, stand: &Overlord, session: &str) -> Value {
-    let first = stand.post(200, 0);
-    stand.set(vec![pane(
-        "%1",
-        "codex",
-        session,
-        "idle",
-        json!({"latest_request": format!("Agent Company delivery {}", first["id"].as_str().unwrap())}),
-    )]);
-    until("the first text seen", || seen(w, 0).then_some(()));
-    first
-}
-
-fn key(w: &Workspace, id: &str) {
-    assert!(
-        Command::new(env!("CARGO_BIN_EXE_ac"))
-            .args(["workspace", "key"])
-            .arg(&w.store)
-            .arg(id)
-            .output()
-            .unwrap()
-            .status
-            .success()
-    );
-}
+use super::delivery_relief::{delivered, instruction, key, main_and_worker, receive};
 
 #[test]
 fn worker_progress_comments_stay_in_the_conversation_and_never_reach_a_pane() {
     let (w, stand, thread) = started(vec![pane("%1", "codex", OWN, "idle", json!({}))]);
     key(&w, "worker-a");
-    consume_first(&w, &stand, OWN);
+    receive(&w, &stand, 0, OWN);
     w.apply(
         "progress-one",
         "worker-a",
@@ -41,13 +17,7 @@ fn worker_progress_comments_stay_in_the_conversation_and_never_reach_a_pane() {
         "worker-a",
         json!({"operation":"comment","thread":thread,"body":"a design is recorded here"}),
     );
-    stand.rounds();
-    assert_eq!(stand.posts(200).len(), 1, "worker progress is never typed");
-    assert_eq!(
-        w.show()["delivery"]["pending"],
-        json!([]),
-        "never counted as waiting input"
-    );
+    delivered(&w, &stand, &[("worker-a", "request")]);
     assert!(
         w.show()["comments"]
             .as_array()
@@ -56,55 +26,8 @@ fn worker_progress_comments_stay_in_the_conversation_and_never_reach_a_pane() {
             .any(|c| c["body"] == "worker progress record"),
         "the record stays readable in the conversation"
     );
-    w.apply(
-        "instruction",
-        "commander",
-        json!({"operation":"comment","thread":thread,"body":"commander instruction"}),
-    );
-    let second = stand.post(200, 1);
-    assert!(
-        second["text"]
-            .as_str()
-            .unwrap()
-            .contains("> commander instruction"),
-        "the commander path is unchanged"
-    );
-}
-
-fn main_and_worker(w: &Workspace, thread: &str) -> Value {
-    key(w, "worker-a");
-    let source = w.show()["comments"][0]["source"].clone();
-    w.apply(
-        "register-c",
-        "commander",
-        json!({"operation":"register","session":"worker-c","engine":"codex","provider_session":"fixture-c","label":"worker-c"}),
-    );
-    key(w, "worker-c");
-    w.apply(
-        "main-duty",
-        "commander",
-        json!({"operation":"commission","role":"main","sessions":["worker-c"],"scope":{"kind":"company"},"capabilities":["manage","work"],"source":source,"reason":"Main handles returned work"}),
-    );
-    w.apply(
-        "main-binding",
-        "worker-c",
-        json!({"operation":"bind","commission":"main-duty","generation":0,"session":"worker-c","reason":"Main is active","evidence":[{"reference":"fixture","observation":"Main is registered"}]}),
-    );
-    w.apply(
-        "register-b",
-        "commander",
-        json!({"operation":"register","session":"worker-b","engine":"codex","provider_session":"fixture-b","label":"worker-b"}),
-    );
-    key(w, "worker-b");
-    let grant = json!({"operation":"grant","session":"worker-b","scope":{"kind":"target","key":format!("task:{thread}")},"capabilities":["work"],"source":source,"reason":"Started as a worker for this task"});
-    w.apply("worker-b-grant", "commander", grant);
-    let t = w.show()["threads"][0].clone();
-    w.apply(
-        "assign-b",
-        "worker-c",
-        json!({"operation":"assign","thread":thread,"generation":t["generation"],"expected":t["basis"]["task"]["expected"],"session":"worker-b","reason":"Worker starts"}),
-    );
-    t
+    instruction(&w, &stand, &thread, 1, OWN, "commander instruction");
+    delivered(&w, &stand, &[("worker-a", "request"), ("worker-a", "instruction")]);
 }
 
 #[test]
@@ -115,20 +38,10 @@ fn progress_stays_in_history_across_assignment_and_return() {
     main_and_worker(&w, &thread);
     say(&w, "worker-a", &thread, "predecessor-progress-record");
     stand.set(vec![pane("%1", "codex", "fixture-b", "idle", json!({}))]);
-    let first = consume_first(&w, &stand, "fixture-b");
+    let first = receive(&w, &stand, 0, "fixture-b");
     assert!(first["text"].as_str().unwrap().contains("> First line"));
     assert!(!first["text"].as_str().unwrap().contains("progress-record"));
-    stand.rounds();
-    assert_eq!(
-        stand.posts(200).len(),
-        1,
-        "the backlog is never typed to the successor"
-    );
-    assert_eq!(
-        w.show()["delivery"]["pending"],
-        json!([]),
-        "the record is never counted as waiting input"
-    );
+    delivered(&w, &stand, &[("worker-b", "request")]);
     assert!(
         w.show()["comments"]
             .as_array()
@@ -173,64 +86,6 @@ fn progress_stays_in_history_across_assignment_and_return() {
 }
 
 #[test]
-fn a_reported_worker_is_not_woken_by_progress_and_still_gets_the_commander() {
-    let (w, stand, thread) = started(vec![pane("%1", "codex", "fixture-b", "idle", json!({}))]);
-    main_and_worker(&w, &thread);
-    consume_first(&w, &stand, "fixture-b");
-    let picked = w.apply(
-        "pickup-b",
-        "worker-b",
-        json!({"operation":"take","task":thread,"expected":w.basis()}),
-    );
-    let after = w.show()["journal"]["tasks"][0]["state"].clone();
-    let expected =
-        json!({"mission_revision":1,"revision":after["revision"],"generation":after["generation"]});
-    w.apply(
-        "report-b",
-        "worker-b",
-        json!({"operation":"report","task":thread,"expected":expected,"sortie":picked["result"]["key"],"summary":"Fixture result observed.","evidence":[{"reference":"fixture","observation":"Checked."}]}),
-    );
-    // Report types once to main.
-    stand.set(vec![pane("%1", "codex", "fixture-c", "idle", json!({}))]);
-    let typed = stand.post(200, 1);
-    assert!(
-        typed["text"]
-            .as_str()
-            .unwrap()
-            .contains("Fixture result observed."),
-        "report types to main"
-    );
-    // Progress after the report does not wake the worker nor main.
-    w.apply(
-        "progress-one",
-        "worker-b",
-        json!({"operation":"comment","thread":thread,"body":"already reported behind progress"}),
-    );
-    stand.rounds();
-    assert_eq!(
-        stand.posts(200).len(),
-        2,
-        "progress after the report does not wake anyone"
-    );
-    assert_eq!(w.show()["delivery"]["pending"], json!([]));
-    // Commander still reaches the worker.
-    stand.set(vec![pane("%1", "codex", "fixture-b", "idle", json!({}))]);
-    w.apply(
-        "instruction",
-        "commander",
-        json!({"operation":"comment","thread":thread,"body":"commander still reaches the worker"}),
-    );
-    let second = stand.post(200, 2);
-    assert!(
-        second["text"]
-            .as_str()
-            .unwrap()
-            .contains("> commander still reaches the worker"),
-        "commander input still types"
-    );
-}
-
-#[test]
 fn an_answer_to_the_current_main_question_types_but_a_non_main_question_does_not() {
     let (w, stand, thread) = started(vec![]);
     main_and_worker(&w, &thread);
@@ -261,7 +116,7 @@ fn an_answer_to_the_current_main_question_types_but_a_non_main_question_does_not
     // Leave both panes out until the two answers are in history. The assigned worker
     // could otherwise receive the question before main receives the answer.
     stand.set(vec![pane("%1", "codex", "fixture-c", "idle", json!({}))]);
-    let typed = consume_first(&w, &stand, "fixture-c");
+    let typed = receive(&w, &stand, 0, "fixture-c");
     assert_eq!(stand.posts(200).len(), 1, "one answer POST");
     assert_eq!(typed["expect_session_id"], "fixture-c");
     let text = typed["text"].as_str().unwrap();

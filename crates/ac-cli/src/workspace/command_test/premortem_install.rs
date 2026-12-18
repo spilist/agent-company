@@ -116,8 +116,10 @@ fn a_premortem_not_yet_typed_gives_way_to_the_installed_report_notice() {
     });
     stand.set(main_pane("idle", json!({})));
     seen_once(&stand, &w, TOLD);
-    stand.rounds();
-    stand.rounds();
+    let view = w.show();
+    let d = &view["delivery"];
+    assert_eq!(d["pending"], json!([]));
+    assert_eq!(d["attempts"].as_array().unwrap().len(), 1);
     assert_eq!(typed(&stand, PREMORTEM).len(), 0);
     assert_eq!(typed(&stand, TOLD).len(), 1);
 }
