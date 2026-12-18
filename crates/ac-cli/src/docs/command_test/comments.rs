@@ -160,6 +160,11 @@ fn a_new_web_comment_is_refused_through_typescript_and_svelte_tokenizers() {
         "web/src/x.ts",
         "// note\n/// <reference path=\"x\" />\n/// <reference path='x' />\n/// <reference path = \"x\" />\n/// <reference types=\"node\" resolution-mode=\"import\" />\n/// <reference path=\"x\" preserve=\"true\" />\n/// <REFERENCE types=\"node\" />\n// @ts-expect-error\n// @ts-expect-error: reason\n// @ts-ignore because\n// @ts-ignoreWhy\n/// @ts-ignore\n/// @ts-check: reason\n// @ts-check: reason\n// @ts-nocheck: reason\n// @TS-CHECK: reason\n// @TS-NOCHECK: reason\n/** @ts-ignore */\n/** @ts-expect-error */\n/**\n\n * @ts-ignore */\n/* @ts-ignore */\n/*\n * @ts-ignore */\n/**\n * @ts-expect-error */\n/*** @ts-ignore */\n/*\n@ts-expect-error */\n/*\n@vite-ignore\n*/\n/* @vite-ignore */\n// oxlint-disable-next-line no-console, no-alert\n// oxlint-disable-next-line no-console,no-alert\n// eslint-disable-next-line no-console\n// eslint-disable no-console -- reason\n/* eslint-enable */\n/*\n oxlint-disable no-console */\n/* oxlint-disable no-console\n */\n/* oxlint-disable\n no-console */\n/*\n oxlint-disable\n no-console */\n/* oxlint-disable\n no-console,\n no-alert */\n/* oxlint-disable no-console\n\n */\n/* eslint-disable\n no-console */\n/*\n eslint-disable no-console,\n no-alert\n*/\n/*\n eslint-disable no-console\n -- because\n*/\nconst r = /[//]/;\nconst s = \"/* not */\";\nconst t = `// not ${{'/* no */'}}`;\nexport const z = 1;\n",
     );
+    tree.refused("web/src/x.ts [comment.new]");
+    tree.write(
+        "web/src/x.ts",
+        "/// <reference path=\"x\" />\n// @ts-expect-error\n// @ts-ignore\n// @ts-check\n// @ts-nocheck\n// @TS-CHECK\n/* @ts-ignore */\n/*\n@vite-ignore\n*/\n// oxlint-disable-next-line no-console, no-alert\n// eslint-disable-next-line no-console\n/* eslint-enable */\n/*\n oxlint-disable no-console,\n no-alert */\nconst r = /[//]/;\nconst s = \"/* not */\";\nconst t = `// not ${{'/* no */'}}`;\nexport const z = 1;\n",
+    );
     tree.accepted("typescript directives and literals");
 
     for (added, first) in [
@@ -182,6 +187,16 @@ fn a_new_web_comment_is_refused_through_typescript_and_svelte_tokenizers() {
         ("// @vite-ignore", "// @vite-ignore"),
         ("// @ts-check: reason", "// @ts-check: reason"),
         ("// @ts-nocheck: reason", "// @ts-nocheck: reason"),
+        ("// @ts-ignore because", "// @ts-ignore because"),
+        (
+            "// eslint-disable no-console -- reason",
+            "// eslint-disable no-console -- reason",
+        ),
+        ("// eslint-disable --reason", "// eslint-disable --reason"),
+        (
+            "/* eslint-enable --\n any explanation\n */",
+            "/* eslint-enable --",
+        ),
         ("// oxlint-enable-line why", "// oxlint-enable-line why"),
         (
             "// oxlint-enable-next-line why",
@@ -222,11 +237,20 @@ fn a_new_web_comment_is_refused_through_typescript_and_svelte_tokenizers() {
         "web/src/P.svelte",
         &format!("{PAGE}<!-- svelte-ignore a11y_autofocus a11y_no_static_element_interactions -->\n<!-- svelte-ignore a11y_autofocus\n-->\n<!--\n  svelte-ignore a11y_autofocus\n-->\n<!-- svelte-ignore a11y_autofocus, -->\n<!-- svelte-ignore\n  a11y_autofocus -->\n<!--\n  svelte-ignore\n  a11y_autofocus\n-->\n<!--\n  svelte-ignore a11y_autofocus\n\n-->\n<!-- svelte-ignore a11y_autofocus,\n a11y_no_static_element_interactions -->\n<a href=\"https://x\">x</a>\n"),
     );
+    tree.refused("web/src/P.svelte [comment.new]");
+    tree.write(
+        "web/src/P.svelte",
+        &format!("{PAGE}<!-- svelte-ignore a11y_autofocus, a11y_no_static_element_interactions -->\n<!-- svelte-ignore a11y_autoFocus\n-->\n<!--\n  svelte-ignore a11y_autofocus\n-->\n<!-- svelte-ignore a11y_autofocus, -->\n<!-- svelte-ignore\n  a11y_autofocus -->\n<!--\n  svelte-ignore\n  a11y_autofocus\n-->\n<!-- svelte-ignore a11y_autofocus,\n a11y_no_static_element_interactions -->\n<a href=\"https://x\">x</a>\n"),
+    );
     tree.accepted("a svelte directive and a link");
     for text in [
         "<!-- why -->\n<p>x</p>\n".to_owned(),
         "<!-- svelte-ignore -->\n<p>x</p>\n".to_owned(),
         "<!--svelte-ignore-->\n<p>x</p>\n".to_owned(),
+        "<!-- svelte-ignore a11y_autofocus a11y_no_static_element_interactions -->\n<p>x</p>\n"
+            .to_owned(),
+        "<!-- svelte-ignore a11y_autofocus the profile has no limit reading -->\n<p>x</p>\n"
+            .to_owned(),
         "<script lang=\"ts\">\n  let x = 1;\n  // why\n</script>\n<p>{x}</p>\n".to_owned(),
         "<script lang=\"ts\">\n  let x = 1;\n  /* why */\n</script>\n<p>{x}</p>\n".to_owned(),
         "<style>\n  /* why */\n</style>\n<p>x</p>\n".to_owned(),

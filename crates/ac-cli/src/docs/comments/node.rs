@@ -210,17 +210,15 @@ fn delimiter_only(line: &str) -> bool {
 }
 
 fn ts_suppress_directive(raw: &str, opener: &str, word: &str) -> bool {
-    let rest = if matches!(opener, "//" | "///") {
-        raw.strip_prefix(opener).unwrap_or(raw).trim_start()
+    if matches!(opener, "//" | "///") {
+        raw.strip_prefix(opener).unwrap_or(raw).trim() == word
     } else if matches!(opener, "/*" | "/**") {
-        let last = raw.split('\n').next_back().unwrap_or("");
-        last.trim_start()
-            .trim_start_matches(['/', '*'])
-            .trim_start()
+        let body = raw.strip_suffix("*/").unwrap_or(raw);
+        let last = body.lines().next_back().unwrap_or("");
+        last.trim_start().trim_start_matches(['/', '*']).trim() == word
     } else {
-        return false;
-    };
-    rest.starts_with(word)
+        false
+    }
 }
 
 fn vite_ignore(raw: &str) -> bool {
@@ -270,24 +268,18 @@ pub(super) fn web_lines(kind: Kind, comments: Vec<WebComment>, directives: &[Str
                     .bytes()
                     .all(|byte| byte.is_ascii_alphanumeric() || b"_-/@".contains(&byte))
         };
-        let svelte_rules = |arguments: &[&str]| {
-            !arguments.is_empty()
-                && (arguments.iter().all(|rule| name_ok(rule)) || {
-                    let joined = arguments.join(" ");
-                    let trimmed = joined.trim_end_matches(',');
-                    !trimmed.is_empty() && trimmed.split(',').all(|rule| name_ok(rule.trim()))
-                })
+        let svelte_rules = |arguments: &str| {
+            let arguments = arguments.trim();
+            let arguments = arguments.strip_suffix(',').unwrap_or(arguments).trim_end();
+            !arguments.is_empty() && arguments.split(',').all(|rule| name_ok(rule.trim()))
         };
         let linter_rules = |arguments: &[&str]| {
-            let mut rules = Vec::new();
-            for argument in arguments {
-                if argument.len() >= 2 && argument.bytes().all(|byte| byte == b'-') {
-                    break;
-                }
-                rules.push(*argument);
-            }
-            let joined = rules.join(" ");
-            rules.is_empty() || joined.split(',').all(|rule| name_ok(rule.trim()))
+            let joined = arguments.join(" ");
+            arguments.is_empty()
+                || joined.split(',').all(|rule| {
+                    let rule = rule.trim();
+                    !rule.starts_with("--") && name_ok(rule)
+                })
         };
         let linter_text = if opener == "//" {
             Some(first.trim())
@@ -306,9 +298,9 @@ pub(super) fn web_lines(kind: Kind, comments: Vec<WebComment>, directives: &[Str
         } else {
             ""
         };
-        let mut svelte_words = svelte_text.split_whitespace();
-        let svelte_named = svelte_words.next().unwrap_or("");
-        let svelte_arguments: Vec<&str> = svelte_words.collect();
+        let (svelte_named, svelte_arguments) = svelte_text
+            .split_once(char::is_whitespace)
+            .unwrap_or((svelte_text, ""));
         let allowed = (comment.code && matches!(opener, "//" | "///" | "/*" | "/**"))
             || (!comment.code && opener == "<!--" && kind == Kind::Svelte);
         let mut directive_word = None;
@@ -322,11 +314,11 @@ pub(super) fn web_lines(kind: Kind, comments: Vec<WebComment>, directives: &[Str
                             && reference_directive(first)
                     }
                     "svelte-ignore" => {
-                        opener == "<!--" && svelte_named == word && svelte_rules(&svelte_arguments)
+                        opener == "<!--" && svelte_named == word && svelte_rules(svelte_arguments)
                     }
                     "@ts-expect-error" | "@ts-ignore" => ts_suppress_directive(raw, opener, word),
                     "@ts-check" | "@ts-nocheck" => {
-                        named.eq_ignore_ascii_case(word)
+                        first.trim().eq_ignore_ascii_case(word)
                             && comment.leading
                             && matches!(opener, "//" | "///")
                     }
