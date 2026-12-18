@@ -5,7 +5,7 @@ use super::{Result, network, overlord, retire, rotation, rules, seat, survey};
 use crate::{
     slots,
     workspace::{
-        client, credentials, repositories,
+        credentials, repositories,
         server::{Actor, ApiResult, App, blocking},
         worker::{StartFailure, base, generated, held, outcome, reclaim, resume, window},
     },
@@ -206,16 +206,14 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
     };
     let here = |p: &&overlord::Pane| ours(p) && json!(p.cwd) == record["cwd"];
     let panes = overlord::sessions(base)?;
-    // Without its key the worker can have taken nothing, so the journal facts are all false.
     let key = key_path(store, name)?;
-    let seen = match key.exists() {
-        true => {
-            let task = record["task"].as_str().unwrap_or_default();
-            crate::journal::store::validate_key(task)?;
-            let route = format!("worker-facts?task={task}&retirement=true");
-            client::json_call(endpoint, &key, &route, None)?
+    let read = || transport::facts(endpoint, &key, &record["task"]);
+    let seen = read()?;
+    let recheck = || -> Result<()> {
+        if read()? != seen {
+            return Err("The worker task changed before cleanup. Keeping the slot.".into());
         }
-        false => Value::Null,
+        Ok(())
     };
     let pane = panes.iter().find(ours);
     let agent = pane.filter(|p| p.agent != "shell" && !p.state_approx);
@@ -303,6 +301,7 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
             }
         }
         (generated::Act::Exit, Some(pane_id), _) => {
+            recheck()?;
             let worker =
                 ac_agents::worker::worker(agent_name).ok_or("AGENT is not a known agent")?;
             let session = seen["provider_session"].as_str();
@@ -332,6 +331,7 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
             if !overlord::sessions(base)?.iter().any(|p| here(&p)) {
                 return Err("The pane changed; nothing was closed".into());
             }
+            recheck()?;
             overlord::close(base, pane_id)?;
         }
         (generated::Act::Release, ..) => {
@@ -340,6 +340,7 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
                 act = generated::Act::Look;
                 says = format!("Look: pane {live} still runs {program} in the slot of {name}");
             } else {
+                recheck()?;
                 finish(store, command, name, &token)?;
             }
         }

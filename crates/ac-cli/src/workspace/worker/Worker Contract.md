@@ -324,8 +324,10 @@ The same completion can trigger one alert once eligible and cannot reopen after 
 Observing the same stage again writes nothing.
 
 The pass reads the pane before checking the current take so a previous report cannot authorize exit during a slow pane read.
-An ordinary local exit also checks the recorded task in the local journal in case a take committed while the state response was in flight.
-If the phase, revision, generation or take ID changed, or the check fails, the pass keeps the slot without sending or marking exit.
+Before an ordinary exit, pane close or slot release, the local pass checks the task in the journal in case a take committed while the state response or pane lookup was in flight.
+For close and release it checks after verifying the pane or looking for a live agent and before returning any conversation.
+If the phase, revision, generation or take ID changed, or the check fails, the pass keeps the slot and leaves the route, grant and exit marker alone.
+It sends no keys on that decision.
 This check cannot prevent a take after the final journal read.
 Before sending an alert or confirming resumption, the pass records any newer completion and then checks the exact session once more.
 This retires the previous alert even if the second read fails.
@@ -570,6 +572,10 @@ A tick follows every worker the peer started, then reserves:
 
 - The peer follows each slot holding a worker it started with the same [standing](../../journal/spec/Worker.lean) as `pass`: it types the exit text and closes the pane itself, and sends the registration and the final release to the controller.
   Once the worker's key is kept, each follow reads `GET /api/worker-facts?task=TASK` with that key instead of the whole `state`.
+  Before ordinary exit, pane close or release the peer reads the same facts again, after any final pane or live agent check.
+  A changed reply, a lost key between reads or a failed read keeps the slot without sending keys, marking exit or requesting release.
+  A worker still awaiting its first key keeps the existing registration and cleanup rules.
+  A take after the controller's last read can still race the reply or the cleanup itself.
   The answer covers only the key's own session: whether its `NAME-grant` exists, revoked or not, whether it took or reported TASK, whether TASK's conversation is assigned to it, and its provider session.
   An absent task gives false facts, and a finished worker's deleted key is refused as for `state`, so that worker's follow fails until the peer's copy is gone.
   A controller without this route answers `404` and every follow fails, so upgrade the controller before its peers.

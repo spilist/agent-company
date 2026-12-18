@@ -77,6 +77,14 @@ pub(super) fn machine(w: &Workspace, agent: &str) -> Value {
 }
 
 pub(super) fn check_delivery(w: &Workspace, task: &str) {
+    // A count of one could still be the idle alert. Only a receipt for this
+    // exact report should clear main's last pending notice before release.
+    let view = w.show_as(MAIN);
+    let report = view["comments"].as_array().unwrap().iter().find(|c| c["id"] == "peer-report").unwrap();
+    assert!(report["body"].as_str().unwrap().contains("report:ws-peer-report"));
+    w.apply("read-report", MAIN, json!({"operation":"acknowledge","thread":task,"comment":report["id"],"digest":report["source"]["snapshot"]}));
+    assert_eq!(crate::delivery::worker_helpers::main_pending(w, task), 0);
+
     let path = w.store.join("worker-peers.json");
     let mut survey = discover("fixture")["survey"].clone();
     // Changing readiness neither erases a delivery nor proves the timer still runs.

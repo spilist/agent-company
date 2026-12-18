@@ -94,3 +94,33 @@ With both held responses the pass refused the stale decision, sent no input to a
 The next pass saw the current take and a fresh report then permitted exactly one exit.
 The existing OpenCode fixture replays the earlier response to detect this fault without a timed wait.
 The local read and external input remain separate operations, so the check cannot cover a later take or recall an input already sent.
+
+## A first take before cleanup
+
+At `0a1f2b33` the same delay affected a peer exit and both paths for release and pane close.
+The fixture held a ready reply until the controller had committed the first take with a live grant and the conversation still assigned.
+An idle peer received one `/exit` and an exit marker.
+With no pane, local and peer release returned the conversation, revoked the grant and reset the running task to ready.
+In a separate pass after an earlier accepted exit, both paths attempted two more inputs to close the pane.
+The local pass also returned the running task's conversation.
+
+The [standing rules](../../../crates/ac-cli/src/journal/spec/Worker.lean) at lines 275–305 and 335–340 describe the supplied facts.
+The [local pass](../../../crates/ac-cli/src/workspace/worker/pass.rs) at lines 309–358 checked the pane or live agent before cleanup without checking for a new take.
+The [peer](../../../crates/ac-cli/src/workspace/worker/machines/peer.rs) at lines 210–219 and 305–347 relied on its first reply.
+The [controller](../../../crates/ac-cli/src/workspace/worker/machines/host.rs) at lines 320–338 checked the host and departure evidence on release.
+Neither pane identity nor a prior exit marker establishes that the worker still owes no report.
+
+The local pass now reuses the indexed task check before returning any conversation.
+The peer rereads its own compact facts before exit, close or release.
+The five held replies and three peer rereads with a simulated HTTP 503 all left the same worker record, slot token, key, grant, take, route and marker intact.
+There were no new input attempts or launches.
+After a fresh report the fixtures completed cleanup, preserved that report and returned the route to main.
+The checks cannot prevent a take after the final read, including while a peer reply is in transit.
+
+## Which message survived
+
+At `0a1f2b33` the [peer test](../../../crates/ac-cli/src/workspace/command_test/peer_start.rs) at lines 418–423 counted one notice both before and after report.
+Selecting the idle notice in place of the report only while the worker still held the conversation passed that test.
+The simulated recipient observed the wrong message ID.
+The [same fixture](../../../crates/ac-cli/src/workspace/command_test/peer_routes.rs) now acknowledges the exact report and checks that no notice remains before release.
+The same fault left one pending and failed the check.

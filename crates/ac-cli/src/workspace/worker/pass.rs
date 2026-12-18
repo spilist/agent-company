@@ -23,7 +23,8 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
     let panes = overlord::sessions(&base)?;
     let view = client::json_call(endpoint, starter, "state", None)?;
     let grant = named(&view["grants"], "id", &json!(format!("{name}-grant")));
-    let task = named(&view["journal"]["tasks"], "id", &record["task"]);
+    let task_id = &record["task"];
+    let task = named(&view["journal"]["tasks"], "id", task_id);
     let did =
         |list: &str, key: &str| task.is_some_and(|t| named(&t[list], key, &json!(name)).is_some());
     let assigned = view["threads"].as_array().is_some_and(|threads| {
@@ -71,6 +72,25 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
         starter: acting,
     };
     let displaced = restart.displaced(&tree, &view, &facts, &panes)?;
+    // A take can commit while the state response or a pane lookup is in flight.
+    // Check the recorded task before ordinary exit, close or release effects.
+    let check_task = |action: &str| -> Result<()> {
+        let db = crate::storage::read_database(&store.join("journal.sqlite3"))?;
+        let current = super::machines::retire::task_document(
+            &db,
+            task_id.as_str().ok_or("Missing worker task")?,
+        )?
+        .ok_or("Missing worker task before cleanup")?;
+        if task.is_none_or(|seen| {
+            seen["state"] != json!(current.state)
+                || seen["current_sortie"] != json!(current.current_sortie)
+        }) {
+            return Err(
+                format!("The worker task changed before {action}. Keeping the slot.").into(),
+            );
+        }
+        Ok(())
+    };
     let recheck = || -> Result<()> {
         let now = client::json_call(endpoint, starter, "state", None)?;
         let current = overlord::sessions(&base)?;
@@ -122,6 +142,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
         if displaced {
             return recheck();
         }
+        check_task("cleanup")?;
         for thread in view["threads"]
             .as_array()
             .into_iter()
@@ -173,7 +194,6 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
     }
     // A seat start that lost the race to a session already working the task, before any
     // registration or grant, holds nothing: close its pane so the standing flow releases the slot.
-    let task_id = &record["task"];
     let seat_state = if act == Act::Register {
         super::seat_backoff::started_by_seat(
             store,
@@ -242,20 +262,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
             if displaced {
                 recheck()?;
             } else {
-                // A take can commit while the state response is in flight.
-                // Check this task locally before sending exit or marking it.
-                let db = crate::storage::read_database(&store.join("journal.sqlite3"))?;
-                let current = super::machines::retire::task_document(
-                    &db,
-                    task_id.as_str().ok_or("Missing worker task")?,
-                )?
-                .ok_or("Missing worker task before exit")?;
-                if task.is_none_or(|seen| {
-                    seen["state"] != json!(current.state)
-                        || seen["current_sortie"] != json!(current.current_sortie)
-                }) {
-                    return Err("The worker task changed before exit. Keeping the slot.".into());
-                }
+                check_task("exit")?;
             }
             let agent = record["agent"].as_str().unwrap_or_default();
             let worker = ac_agents::worker::worker(agent).ok_or("AGENT is not a known agent")?;
