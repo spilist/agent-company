@@ -10,7 +10,7 @@ pub(crate) mod links;
 mod log;
 mod muse;
 mod opencode;
-pub(crate) use opencode::{Terminal, prompt_server, standalone};
+pub(crate) use opencode::{Terminal, prompt_server};
 mod parse;
 mod sessions;
 mod tracker;

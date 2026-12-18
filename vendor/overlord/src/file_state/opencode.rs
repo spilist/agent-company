@@ -53,11 +53,6 @@ fn standalone_server(pid: i32) -> Option<i32> {
     servers.next().is_none().then_some(child)
 }
 
-/// Whether the TUI runs in standalone mode with a private stdio server child.
-pub(crate) fn standalone(pid: i32) -> bool {
-    standalone_server(pid).is_some()
-}
-
 /// The private HTTP endpoint of a standalone TUI's server child, on Linux where the
 /// listener port and `OPENCODE_PASSWORD` are readable from the child process.
 pub(crate) fn prompt_server(pid: i32) -> Option<(u16, String)> {

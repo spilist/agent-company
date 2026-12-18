@@ -154,9 +154,6 @@ pub(super) fn select_with(
     }
     // A free route's models are checked after the cursor commits and outside its lock. A failed check
     // excludes it and chooses again from that cursor, which is the next CLI in ring order.
-    let prefer_delivery = WORKERS.iter().any(|spec| {
-        bindings.contains_key(spec.name) && overlord::delivers(&caps, spec.name) != Some(false)
-    });
     let mut failed: Option<(String, String)> = None;
     let (choice, positive) = loop {
         let excluded = failed.as_ref().map(|(agent, _)| agent.as_str());
@@ -167,7 +164,6 @@ pub(super) fn select_with(
             skips,
             |entry| {
                 excluded != Some(entry.agent.as_str())
-                    && (!prefer_delivery || overlord::delivers(&caps, &entry.agent) != Some(false))
                     && bindings
                         .get(entry.agent.as_str())
                         .is_some_and(|(b, _)| b.account() == entry.account && b.verify().is_ok())

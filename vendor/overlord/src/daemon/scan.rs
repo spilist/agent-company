@@ -281,7 +281,11 @@ fn insert_state_fields(
 fn delivery_mode(s: &Session) -> &'static str {
     match s.agent {
         Some(agent) if crate::file_state::typed_input(agent) => "typed",
-        Some(procs::Agent::OpenCode) if cfg!(target_os = "linux") && crate::file_state::standalone(s.pid) => "prompt",
+        Some(procs::Agent::OpenCode)
+            if cfg!(target_os = "linux") && crate::file_state::prompt_server(s.pid).is_some() =>
+        {
+            "prompt"
+        }
         _ => "none",
     }
 }

@@ -72,7 +72,7 @@ The skip list applies to every unnamed selection.
 Codex and Claude may still require [slot trust](../../../../../docs/Install.md).
 Run `AC_OVERLORD=http://127.0.0.1:7378 ac worker list` in the service environment before enabling pickup.
 Each row shows whether ac found the executable and a readable login profile (`recognized`), whether the local daemon advertises an enabled native adapter (`observer`, null if unavailable), its `delivery` path (`true`, `false` or null when the daemon does not report one), and any automatic model override or error.
-Automatic rotation prefers CLIs whose `delivery` is not false when another available CLI exists, and still falls back when none advertises a path; a named or selected start whose delivery is false prints that fact before claiming its slot (visible on stderr), while explicit named starts remain allowed.
+A named or selected start whose delivery is false prints that fact before claiming its slot (visible on stderr); explicit named starts remain allowed, and automatic repair can replace an old undeliverable holder.
 The command reads no quota, claims no slot and leaves the cursor untouched.
 It describes the caller's PATH and profile directories.
 Recognition alone does not prove a usable balance, an unexpired login or an observable active session.

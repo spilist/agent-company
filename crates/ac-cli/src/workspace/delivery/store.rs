@@ -442,7 +442,7 @@ fn serve(
         (known, detail, target)
     };
     let mut refused = vec![];
-    if let Some((host, ref pane)) = target
+    if let Some((host, pane)) = target
         && let Some((id, text)) = claim(
             db,
             root,

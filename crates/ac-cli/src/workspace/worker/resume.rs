@@ -335,7 +335,7 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
         } else {
             None
         };
-        let old_owner = resume_unreachable::old_owner(&task);
+        let old_owner = resume_unreachable::old_owner(task);
         let holder = |owner: &str, held_task: &Option<String>| {
             held_task.as_deref() == Some(id)
                 || owner.starts_with(&prefix(id))
@@ -345,23 +345,24 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
         let mut any_held = active
             .iter()
             .any(|(owner, held_task)| holder(owner, held_task));
-        if eligible && message.is_some() && any_held {
-            if let Some(old) = old_owner.as_deref()
-                && active
+        if eligible
+            && message.is_some()
+            && any_held
+            && let Some(old) = old_owner.as_deref()
+            && active
+                .iter()
+                .any(|(owner, held_task)| owner == old && holder(owner, held_task))
+        {
+            let base = super::reclaim::base().ok();
+            let caps = base
+                .as_ref()
+                .and_then(|base| overlord::capabilities(base).ok());
+            let panes = base.as_ref().and_then(|base| overlord::sessions(base).ok());
+            if resume_unreachable::undeliverable(&view, old, caps.as_ref(), panes.as_deref()) {
+                ignored.push(old.to_owned());
+                any_held = active
                     .iter()
-                    .any(|(owner, held_task)| owner == old && holder(owner, held_task))
-            {
-                let base = super::reclaim::base().ok();
-                let caps = base
-                    .as_ref()
-                    .and_then(|base| overlord::capabilities(base).ok());
-                let panes = base.as_ref().and_then(|base| overlord::sessions(base).ok());
-                if resume_unreachable::undeliverable(&view, old, caps.as_ref(), panes.as_deref()) {
-                    ignored.push(old.to_owned());
-                    any_held = active
-                        .iter()
-                        .any(|(owner, held_task)| holder(owner, held_task) && owner != old);
-                }
+                    .any(|(owner, held_task)| holder(owner, held_task) && owner != old);
             }
         }
         if generated::resume(eligible, message.is_some(), any_held, false) {
