@@ -413,7 +413,7 @@ for (const width of [390, 1280]) {
       await expect(panel.getByText('Ready', { exact: true })).toHaveCount(2);
       await expect(panel.getByText('No reading', { exact: true })).toHaveCount(2);
       await expect(panel).not.toContainText('Missing');
-      const ownCell = panel.getByRole('button', { name: /muse, Profile\?/ }).first();
+      const ownCell = panel.getByRole('button', { name: /Muse, Profile\?/ }).first();
       await expect(ownCell).toContainText('Profile?');
       await expect(ownCell).toHaveAttribute('title', /overridden in config\.toml by a profile, provider, endpoint, login or workspace setting/);
       await (width === 390 ? ownCell.tap() : ownCell.click());
