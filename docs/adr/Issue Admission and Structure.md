@@ -40,6 +40,7 @@ A machine annotation is text that a compiler, formatter, linter, generator or te
 Rust attributes such as `#[allow(...)]`, `#[rustfmt::skip]` and `#[cfg(test)]` are annotations and are not comments; an attribute that carries `doc = "..."` or `reason = "..."` is a documentation comment in another spelling.
 In TypeScript, JavaScript and Svelte a comment is an annotation only on the line where it begins with one of these tool directives: `@ts-expect-error`, `@ts-ignore`, `@ts-nocheck`, `oxlint-disable`, `oxlint-enable`, `svelte-ignore`, `@vite-ignore` or `<reference`.
 The directive is read only in the comment form its tool reads: the TypeScript, oxlint and Vite directives in a line or block comment, `svelte-ignore` in an HTML comment, and `<reference` in a triple-slash comment; a CSS comment is never an annotation.
+The oxlint directives also have the `-line` and `-next-line` forms.
 The oxlint and Svelte directives may be followed by rule names separated by commas and the reference by one attribute; any other word after a directive makes the line explanatory.
 Rule names are not checked to exist, so a line naming a rule its tool does not read is still unread by the gate and review rejects unused directives.
 A `#!` interpreter line at the start of a shell script is a machine annotation.

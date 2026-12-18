@@ -7,6 +7,7 @@ pub enum Language {
     Rust,
     Script,
     Svelte,
+    Html,
     Style,
     Lean,
     Tla,
@@ -26,6 +27,7 @@ pub fn lines(language: Language, text: &str, directives: &[String]) -> Vec<(usiz
         Language::Rust => scan.rust(),
         Language::Script => scan.script(Stop::End),
         Language::Svelte => scan.svelte(),
+        Language::Html => scan.html(),
         Language::Style => scan.style(text.len()),
         Language::Lean => scan.lean(),
         Language::Tla | Language::Model => scan.tla(),
@@ -102,7 +104,13 @@ pub fn lines(language: Language, text: &str, directives: &[String]) -> Vec<(usiz
                         word => named == word && arguments.is_empty(),
                     })
             }
-            Language::Model => named == "violates" && arguments.len() == 1,
+            Language::Model => {
+                from == 0
+                    && comment.starts_with("\\* violates ")
+                    && named == "violates"
+                    && arguments.len() == 1
+                    && !arguments[0].is_empty()
+            }
             _ => false,
         };
         let kind = kind(doc);
@@ -330,6 +338,37 @@ impl Scan<'_> {
         }
     }
 
+    fn sql_quoted(&mut self, quote: u8) {
+        self.at += 1;
+        while self.at < self.bytes.len() {
+            if self.bytes[self.at] == quote {
+                self.at += 1;
+                if self.bytes.get(self.at) == Some(&quote) {
+                    self.at += 1;
+                } else {
+                    return;
+                }
+            } else {
+                self.at += 1;
+            }
+        }
+    }
+
+    fn shell_quoted(&mut self, quote: u8) {
+        self.at += 1;
+        while self.at < self.bytes.len() {
+            let byte = self.bytes[self.at];
+            if quote == b'"' && byte == b'\\' {
+                self.at += 2;
+            } else if byte == quote {
+                self.at += 1;
+                return;
+            } else {
+                self.at += 1;
+            }
+        }
+    }
+
     fn sql(&mut self) {
         while self.at < self.bytes.len() {
             if self.starts("--") {
@@ -337,7 +376,7 @@ impl Scan<'_> {
             } else if self.starts("/*") {
                 self.block_comment("/*", "*/", false, false, false);
             } else if let quote @ (b'"' | b'\'') = self.bytes[self.at] {
-                self.quoted(quote, true);
+                self.sql_quoted(quote);
             } else {
                 self.at += 1;
             }
@@ -345,9 +384,72 @@ impl Scan<'_> {
     }
 
     fn shell(&mut self) {
+        let mut heredoc: Option<(Vec<u8>, bool)> = None;
+        let mut pending_heredoc: Option<(Vec<u8>, bool)> = None;
         while self.at < self.bytes.len() {
+            if let Some((delim, strip)) = heredoc.clone() {
+                let end = self.find("\n");
+                let mut line = &self.bytes[self.at..end];
+                if strip {
+                    while let Some(rest) = line.strip_prefix(b"\t") {
+                        line = rest;
+                    }
+                }
+                if line == delim.as_slice() {
+                    heredoc = None;
+                }
+                self.at = (end + 1).min(self.bytes.len());
+                continue;
+            }
             if self.at == 0 && self.starts("#!") {
                 self.at = self.find("\n");
+            } else if self.starts("<<<") {
+                self.at += 3;
+            } else if self.starts("<<") {
+                self.at += 2;
+                let strip = self.starts("-");
+                if strip {
+                    self.at += 1;
+                }
+                while self
+                    .bytes
+                    .get(self.at)
+                    .is_some_and(|byte| matches!(byte, b' ' | b'\t'))
+                {
+                    self.at += 1;
+                }
+                let mut delim = Vec::new();
+                while self.at < self.bytes.len()
+                    && !matches!(
+                        self.bytes[self.at],
+                        b' ' | b'\t' | b'\n' | b';' | b'&' | b'|' | b'<' | b'>'
+                    )
+                {
+                    let byte = self.bytes[self.at];
+                    if byte == b'\'' || byte == b'"' {
+                        let quote = byte;
+                        self.at += 1;
+                        while self.at < self.bytes.len() && self.bytes[self.at] != quote {
+                            delim.push(self.bytes[self.at]);
+                            self.at += 1;
+                        }
+                        if self.at < self.bytes.len() {
+                            self.at += 1;
+                        }
+                    } else if byte == b'\\' {
+                        self.at += 1;
+                        if self.at < self.bytes.len() {
+                            delim.push(self.bytes[self.at]);
+                            self.at += 1;
+                        }
+                    } else {
+                        delim.push(byte);
+                        self.at += 1;
+                    }
+                }
+                if !delim.is_empty() {
+                    pending_heredoc = Some((delim, strip));
+                }
             } else if self.starts("#")
                 && (self.at == 0
                     || matches!(
@@ -357,9 +459,14 @@ impl Scan<'_> {
             {
                 self.line_comment(false, false);
             } else if let quote @ (b'"' | b'\'') = self.bytes[self.at] {
-                self.quoted(quote, false);
+                self.shell_quoted(quote);
             } else if self.starts("\\") {
                 self.at += 2;
+            } else if self.starts("\n") {
+                self.at += 1;
+                if heredoc.is_none() {
+                    heredoc = pending_heredoc.take();
+                }
             } else {
                 self.at += 1;
             }

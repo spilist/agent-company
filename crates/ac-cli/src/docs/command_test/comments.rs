@@ -185,6 +185,12 @@ fn a_new_web_or_specification_comment_is_refused_and_a_tool_directive_is_not() {
         ("const a = [.../\"/.exec(s)]; // two", "// two"),
         ("const a = `${\"yield\"}` / 2; // two", "// two"),
         ("const a = /return/ / 2; // two", "// two"),
+        ("const f = function() {} / 2; // two", "// two"),
+        ("const C = class {} / 2; // two", "// two"),
+        ("const g = () => {} / 2; // two", "// two"),
+        ("export default /\"/.test(\"x\"); // two", "// two"),
+        ("{} /\"/.test(String(1)); // two", "// two"),
+        ("label: {} /\"/.test(String(1)); // two", "// two"),
     ] {
         tree.write("web/src/x.ts", &format!("{SCRIPT}{added}\n"));
         tree.refused(&format!("the first being `{first}`"));
@@ -247,10 +253,12 @@ fn a_new_web_or_specification_comment_is_refused_and_a_tool_directive_is_not() {
         ),
         ("web/static/s.js", "const s = '//'; // why\n", "web"),
         ("web/src/new.cjs", "// why\n", "web"),
-        ("web/src/new.tsx", "// why\n", "web"),
         ("new.sql", "-- why\nSELECT 1;\n", "sql"),
         ("block.sql", "/* why */\nSELECT 1;\n", "sql"),
+        ("quote.sql", "SELECT 'a\\' -- why\n;", "sql"),
         ("new.sh", "# why\necho hi\n", "shell"),
+        ("quote.sh", "echo 'a\\' # why\necho ok\n", "shell"),
+        ("S2.cfg", "INIT Init\n\\* violates why\n", "tla"),
         ("S.lean", "def s := \"-- no\" -- why\n", "lean"),
         ("S.lean", "/-- why -/\ndef s := '\"'\n", "lean-doc"),
         ("S.tla", "s == \"\\\\* no\" \\* why\n", "tla"),
@@ -266,10 +274,24 @@ fn a_new_web_or_specification_comment_is_refused_and_a_tool_directive_is_not() {
         fs::remove_file(dir.path().join(name)).unwrap();
     }
     tree.write("ok.sh", concat!("#", "!", "/bin/sh\necho hi\n"));
-    tree.write("ok.sql", "SELECT '-- no', '/* no */';\n");
-    tree.accepted("a shell interpreter line and SQL string literals");
+    tree.write("ok.sql", "SELECT '-- no', '/* no */', 'it''s -- no';\n");
+    tree.write(
+        "heredoc.sh",
+        "cat <<'EOF'\n# literal data\nEOF\necho done\n",
+    );
+    tree.write(
+        "web/src/literal.html",
+        "<div data-x=\"{ foo /* literal */ }\">x</div>\n",
+    );
+    tree.write("web/src/unread.tsx", "// not read\n");
+    tree.accepted(
+        "a shell interpreter line, heredoc data, HTML braces, SQL literals and unread JSX",
+    );
     fs::remove_file(dir.path().join("ok.sh")).unwrap();
     fs::remove_file(dir.path().join("ok.sql")).unwrap();
+    fs::remove_file(dir.path().join("heredoc.sh")).unwrap();
+    fs::remove_file(dir.path().join("web/src/literal.html")).unwrap();
+    fs::remove_file(dir.path().join("web/src/unread.tsx")).unwrap();
     tree.write("S.lean", "def s := \"-- no /- no -/\"\n");
     tree.write("S.tla", "s == \"(* no *)\"\n");
     tree.accepted("comment markers inside specification strings");

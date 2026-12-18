@@ -24,10 +24,9 @@ fn language(path: &str) -> Option<Language> {
         "lean" => Some(Language::Lean),
         "tla" => Some(Language::Tla),
         "cfg" => Some(Language::Model),
-        "ts" | "tsx" | "mts" | "cts" | "js" | "jsx" | "mjs" | "cjs" if web => {
-            Some(Language::Script)
-        }
-        "svelte" | "html" if web => Some(Language::Svelte),
+        "ts" | "mts" | "cts" | "js" | "mjs" | "cjs" if web => Some(Language::Script),
+        "svelte" if web => Some(Language::Svelte),
+        "html" if web => Some(Language::Html),
         "css" if web => Some(Language::Style),
         "sql" => Some(Language::Sql),
         "sh" => Some(Language::Shell),

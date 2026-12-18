@@ -67,11 +67,17 @@ impl Scan<'_> {
     pub(super) fn script(&mut self, stop: Stop) {
         let mut holes: Vec<usize> = Vec::new();
         let mut depth = 1usize;
-        let mut parens: Vec<bool> = Vec::new();
+        let mut parens: Vec<u8> = Vec::new();
         let mut braces: Vec<bool> = Vec::new();
         let mut pending_control = false;
+        let mut function_pending = false;
+        let mut function_body = false;
+        let mut class_pending = false;
+        let mut arrow_body = false;
         let mut regex_allowed = true;
-        let mut expression_start = true;
+        let mut expression_start = stop == Stop::Brace;
+        let mut statement_start = stop != Stop::Brace;
+        let mut label_candidate = false;
         while self.at < self.bytes.len() {
             if stop == Stop::Tag && self.tag("</script") {
                 return;
@@ -84,18 +90,26 @@ impl Scan<'_> {
                 self.block_comment("/*", "*/", false, false, true);
                 continue;
             }
+            if !self.bytes[self.at].is_ascii_whitespace() && self.bytes[self.at] != b'{' {
+                arrow_body = false;
+            }
             if self.starts("++") || self.starts("--") {
                 self.at += 2;
                 pending_control = false;
                 regex_allowed = false;
                 expression_start = false;
+                statement_start = false;
+                label_candidate = false;
                 continue;
             }
             if self.starts("=>") {
                 self.at += 2;
                 pending_control = false;
+                arrow_body = true;
                 regex_allowed = true;
                 expression_start = false;
+                statement_start = false;
+                label_candidate = false;
                 continue;
             }
             if self.starts("...") {
@@ -103,6 +117,8 @@ impl Scan<'_> {
                 pending_control = false;
                 regex_allowed = true;
                 expression_start = true;
+                statement_start = false;
+                label_candidate = false;
                 continue;
             }
             let byte = self.bytes[self.at];
@@ -113,6 +129,8 @@ impl Scan<'_> {
                     pending_control = false;
                     regex_allowed = false;
                     expression_start = false;
+                    statement_start = false;
+                    label_candidate = false;
                 }
                 b'`' => {
                     self.at += 1;
@@ -125,6 +143,8 @@ impl Scan<'_> {
                         expression_start = false;
                     }
                     pending_control = false;
+                    statement_start = false;
+                    label_candidate = false;
                 }
                 byte if byte.is_ascii_alphabetic() || byte == b'_' || byte == b'$' => {
                     let start = self.at;
@@ -140,14 +160,17 @@ impl Scan<'_> {
                         b"if" | b"while" | b"for" | b"with" | b"catch" | b"switch"
                     );
                     let await_control = pending_control && word == b"await";
+                    let at_statement = statement_start;
                     if control {
                         pending_control = true;
                         regex_allowed = false;
                         expression_start = false;
+                        label_candidate = false;
                     } else if await_control {
                         pending_control = true;
                         regex_allowed = true;
                         expression_start = true;
+                        label_candidate = false;
                     } else {
                         pending_control = false;
                         let expression = matches!(
@@ -164,11 +187,19 @@ impl Scan<'_> {
                                 | b"await"
                                 | b"instanceof"
                                 | b"new"
+                                | b"default"
                         );
                         let block = matches!(word, b"else" | b"do" | b"try" | b"finally");
-                        regex_allowed = expression || block;
-                        expression_start = expression;
+                        let function = word == b"function";
+                        let class = word == b"class";
+                        function_pending |= function;
+                        class_pending |= class;
+                        regex_allowed = expression || block || function || class;
+                        expression_start = expression || function || class;
+                        label_candidate =
+                            at_statement && !expression && !block && !function && !class;
                     }
+                    statement_start = false;
                 }
                 byte if byte.is_ascii_digit() => {
                     while self.at < self.bytes.len()
@@ -180,47 +211,74 @@ impl Scan<'_> {
                     pending_control = false;
                     regex_allowed = false;
                     expression_start = false;
+                    statement_start = false;
+                    label_candidate = false;
                 }
                 b'/' if regex_allowed => {
                     self.regex();
                     pending_control = false;
                     regex_allowed = false;
                     expression_start = false;
+                    statement_start = false;
+                    label_candidate = false;
                 }
                 b'/' => {
                     self.at += 1;
                     pending_control = false;
                     regex_allowed = true;
                     expression_start = true;
+                    statement_start = false;
+                    label_candidate = false;
                 }
                 b'(' => {
-                    parens.push(pending_control);
+                    let kind = if pending_control {
+                        1
+                    } else if function_pending {
+                        function_pending = false;
+                        2
+                    } else {
+                        0
+                    };
+                    parens.push(kind);
                     pending_control = false;
                     regex_allowed = true;
                     expression_start = true;
+                    statement_start = false;
+                    label_candidate = false;
                     self.at += 1;
                 }
                 b')' => {
-                    let control = parens.pop().unwrap_or(false);
+                    let kind = parens.pop().unwrap_or(0);
+                    function_body |= kind == 2;
                     pending_control = false;
-                    regex_allowed = control;
+                    regex_allowed = kind == 1;
                     expression_start = false;
+                    statement_start = kind == 1;
+                    label_candidate = false;
                     self.at += 1;
                 }
                 b'[' => {
                     pending_control = false;
                     regex_allowed = true;
                     expression_start = true;
+                    statement_start = false;
+                    label_candidate = false;
                     self.at += 1;
                 }
                 b']' => {
                     pending_control = false;
                     regex_allowed = false;
                     expression_start = false;
+                    statement_start = false;
+                    label_candidate = false;
                     self.at += 1;
                 }
                 b'{' => {
-                    braces.push(expression_start);
+                    let value = expression_start || arrow_body || function_body || class_pending;
+                    braces.push(value);
+                    arrow_body = false;
+                    function_body = false;
+                    class_pending = false;
                     match holes.last_mut() {
                         Some(inner) => *inner += 1,
                         None => depth += 1,
@@ -228,6 +286,8 @@ impl Scan<'_> {
                     pending_control = false;
                     regex_allowed = true;
                     expression_start = true;
+                    statement_start = !value;
+                    label_candidate = false;
                     self.at += 1;
                 }
                 b'}' => {
@@ -244,19 +304,25 @@ impl Scan<'_> {
                                 expression_start = false;
                             }
                             pending_control = false;
+                            statement_start = false;
+                            label_candidate = false;
                         }
                         Some(inner) => {
                             *inner -= 1;
                             let object = braces.pop().unwrap_or(false);
                             regex_allowed = !object;
                             expression_start = false;
+                            statement_start = !object;
                             pending_control = false;
+                            label_candidate = false;
                         }
                         None => {
                             let object = braces.pop().unwrap_or(false);
                             regex_allowed = !object;
                             expression_start = false;
+                            statement_start = !object;
                             pending_control = false;
+                            label_candidate = false;
                             depth = depth.saturating_sub(1);
                             if stop == Stop::Brace && depth == 0 {
                                 return;
@@ -269,25 +335,49 @@ impl Scan<'_> {
                     pending_control = false;
                     regex_allowed = !postfix;
                     expression_start = !postfix;
+                    statement_start = false;
+                    label_candidate = false;
                     self.at += 1;
                 }
                 b'.' => {
                     pending_control = false;
                     regex_allowed = false;
                     expression_start = false;
+                    statement_start = false;
+                    label_candidate = false;
                     self.at += 1;
                 }
-                b';' | b',' | b':' | b'?' | b'=' | b'+' | b'-' | b'*' | b'%' | b'<' | b'>'
-                | b'&' | b'|' | b'^' | b'~' => {
+                b':' => {
+                    pending_control = false;
+                    regex_allowed = true;
+                    expression_start = !label_candidate;
+                    statement_start = label_candidate;
+                    label_candidate = false;
+                    self.at += 1;
+                }
+                b';' => {
+                    pending_control = false;
+                    regex_allowed = true;
+                    expression_start = false;
+                    statement_start = true;
+                    label_candidate = false;
+                    self.at += 1;
+                }
+                b',' | b'?' | b'=' | b'+' | b'-' | b'*' | b'%' | b'<' | b'>' | b'&' | b'|'
+                | b'^' | b'~' => {
                     pending_control = false;
                     regex_allowed = true;
                     expression_start = true;
+                    statement_start = false;
+                    label_candidate = false;
                     self.at += 1;
                 }
                 _ => {
                     pending_control = false;
                     regex_allowed = true;
                     expression_start = true;
+                    statement_start = false;
+                    label_candidate = false;
                     self.at += 1;
                 }
             }
@@ -335,6 +425,14 @@ impl Scan<'_> {
     }
 
     pub(super) fn svelte(&mut self) {
+        self.markup(true);
+    }
+
+    pub(super) fn html(&mut self) {
+        self.markup(false);
+    }
+
+    fn markup(&mut self, svelte: bool) {
         while self.at < self.bytes.len() {
             if self.starts("<!--") {
                 let from = self.at;
@@ -358,13 +456,13 @@ impl Scan<'_> {
                 let name = &self.bytes[start..end];
                 let script = name.eq_ignore_ascii_case(b"script");
                 let style = name.eq_ignore_ascii_case(b"style");
-                self.markup_tag(true);
+                self.markup_tag(svelte);
                 if script {
                     self.script(Stop::Tag);
                 } else if style {
                     self.style(self.find_tag("</style"));
                 }
-            } else if self.starts("{") {
+            } else if svelte && self.starts("{") {
                 self.at += 1 + usize::from(
                     self.bytes
                         .get(self.at + 1)
