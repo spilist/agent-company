@@ -388,6 +388,14 @@ pub fn enabled_for_rotation(configured: bool, skipped: bool) -> bool {
     configured && !skipped
 }
 
+/// Whether a skip entry reaches HOST: an entry without a host scope reaches every machine and a
+/// scoped one only the machine it names.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn skip_covers(scope: &Option<String>, host: &str) -> bool {
+    (*scope == *(&None)) || (*scope == *(&Some(host.to_owned())))
+}
+
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn reading_fresh(at_ms: u64, now_ms: u64, reset: Option<u64>) -> bool {
@@ -741,6 +749,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "replace_last" => replace_last(&<Delivery>::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "pickup" => pickup(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
         "enabled_for_rotation" => enabled_for_rotation(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "skip_covers" => skip_covers(&<Option<String>>::read(&args[0]), &<String>::read(&args[1])).show(),
         "reading_fresh" => reading_fresh(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "service_missing" => service_missing(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "refresh_due" => refresh_due(Case::read(&args[0])).show(),

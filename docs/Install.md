@@ -215,6 +215,7 @@ curl -s -H 'X-Overlord: ac' 'http://127.0.0.1:7378/api/sessions?watcher=1' | jq 
 ```
 
 Read the entry's `session_id`, `PROVIDER` below.
+On `MAIN`, `ac workspace reach ENDPOINT KEY NEW` shows the same session as not registered, with its provider session and whether its identity is exact enough to receive input.
 Tell main `SESSION`, `PROVIDER` and the task.
 The commands below run on `MAIN` using the workspace administration credential; `STORE` is its existing workspace store, and `commander.key` below stands for its administration key. Do not run land2.sh on `NEW`; landing runs on `MAIN` with `AC_LANDING_PROVIDER=builtin:github` as documented in the landing provider.
 Replace uppercase placeholders in each example with the actual values before running it:

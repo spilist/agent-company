@@ -195,8 +195,23 @@ for (const width of [390, 1280]) {
       await cell('server OpenCode').click();
       await expect(detail).toContainText('on PATH');
       await shot(page, info, `missing-${width}`);
+      // The machine's live reading names the agent sessions ac does not know, never the registered one.
+      await page.route('**/api/reach?host=local', route => route.fulfill({ json: { hosts: [{ name: 'local', reached: true, error: null, panes: [
+        { pane: '%7', agent: 'codex', state: 'idle', sessions: [], input: false, missing: ['No workspace session is registered with provider session abc'] },
+        { pane: '%2', agent: 'codex', state: 'idle', sessions: ['mine'], input: false, receiver: 'approximate', problem: 'Overlord identifies this session only approximately' },
+        { pane: '%3', agent: 'codex', state: 'idle', sessions: ['twice'], input: false, receiver: 'ambiguous' },
+        { pane: '%1', agent: 'codex', state: 'idle', sessions: ['worker'], input: true }],
+        settings: { peer_request: { ok: true, problem: null, at: 1797583293342, age_seconds: 900 }, peer_refusal: { ok: false, problem: 'Update the peer', at: 1797583293342, age_seconds: 20 } } }] } }));
       await table.getByRole('columnheader').getByRole('button', { name: /^local / }).click();
       await expect(page.getByRole('region', { name: 'Machine details' })).toContainText('Missing from PATH · agy');
+      const strangers = page.getByLabel('Sessions ac cannot reach');
+      await expect(strangers.locator('summary')).toHaveText(['codex · %7 · idle · not registered', 'codex · %2 · idle · registered as mine, approximate', 'codex · %3 · idle · registered as twice, ambiguous']);
+      await strangers.locator('summary').first().click();
+      await expect(strangers).toContainText('No workspace session is registered');
+      await expect(strangers).toContainText('has not asked since');
+      await expect(strangers).toContainText('refused one of its workers');
+      await expect(strangers).toContainText('Update the peer');
+      await shot(page, info, `unreached-${width}`);
       await shot(page, info, `host-${width}`);
       await code.click();
       await expect(detail).toContainText('laptop · Codex · Ready');

@@ -289,7 +289,8 @@ pub(super) fn snapshot(
         super::types::SeatStatus {
             machines: super::worker::machines::project(root, &journal, &sessions, &status),
             enabled: status.enabled,
-            skip: status.skip,
+            skip: status.seat.entries().to_vec(),
+            unknown_skip: super::worker::machines::unknown_skip(root, &status.seat),
             version: status.version,
             reason: status.reason,
         }

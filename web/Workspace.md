@@ -101,6 +101,7 @@ This is a display preference. It leaves tasks, promises, delivery and reply obli
 Tap **Machines** on the left rail to check [CLI readiness and last work](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#machine-evidence>).
 Choose a status for its reason and reports, a machine for its latest check, or the question mark beside Auto for help.
 Machines without a current check or any reports appear below the table.
+Select a machine's heading as the commander to list the agent sessions Overlord shows there that are [not registered with ac](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#every-machine-in-one-reading>), each with what it lacks.
 When Overlord is configured, **Tokens** just above it opens the [quota bar](../vendor/overlord/web/src/QuotaBar.svelte).
 The commander can also open **Tokens → AC usage & weekly change** without Overlord.
 Choose the last hour, day or seven days and use **Refresh** to read new records.

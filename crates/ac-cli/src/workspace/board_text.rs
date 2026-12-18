@@ -354,6 +354,21 @@ pub(super) fn board_lines(view: &Value, endpoint: &str, credential: &str) -> Vec
         "panes {observed} terminal_openings {openings} {}",
         drill("{panes, terminal_openings}")
     ));
+    let machines = view["seat"]["machines"]
+        .as_array()
+        .map_or("기록 없음".to_owned(), |list| list.len().to_string());
+    let unknown = view["seat"]["unknown_skip"]
+        .as_array()
+        .filter(|list| !list.is_empty())
+        .map(|list| {
+            let names: Vec<_> = list.iter().filter_map(Value::as_str).collect();
+            format!(" skip entries naming no machine: {}", names.join(", "))
+        })
+        .unwrap_or_default();
+    // Where main looks before saying a machine cannot be reached: one reading, no guessed route.
+    lines.push(format!(
+        "machines {machines}{unknown} reach, panes, owners and CLI settings of each: ac workspace reach {endpoint} {credential} [HOST] (commander and main)"
+    ));
 
     lines.push(format!(
         "omitted: bodies, boards, threads, comments, delivery, promises, main brief, retro, stats, schedules, wiki, links, charts {}",

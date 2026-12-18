@@ -133,11 +133,31 @@ fn only_the_commander_sets_the_seat_switch_and_skip_list() {
         json!({"operation":"seat_loop","enabled":true,"skip":["muse","muse"],"reason":"Skip"}),
     );
 
+    // A host scope is CLI@HOST with a roster-shaped name, never beside the same CLI unscoped.
+    for (index, skip) in [
+        json!(["muse@"]),
+        json!(["muse@a@b"]),
+        json!(["muse@two words"]),
+        json!(["future-cli9@peer-1"]),
+        json!(["muse", "muse@peer-1"]),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        w.reject(
+            &format!("seat-bad-scope-{index}"),
+            "commander",
+            json!({"operation":"seat_loop","enabled":true,"skip":skip,"reason":"Skip","expected":0}),
+        );
+    }
+
     w.apply(
         "seat-on",
         "commander",
-        json!({"operation":"seat_loop","enabled":true,"skip":["muse"],"reason":"Turn it on and skip Muse","expected":0}),
+        json!({"operation":"seat_loop","enabled":true,"skip":["muse","codex@peer-1"],"reason":"Turn it on and skip Muse","expected":0}),
     );
+    assert_eq!(setting(&w, "seat_loop_skip_codex@peer-1"), 1);
+    assert_eq!(w.show()["seat"]["skip"], json!(["codex@peer-1", "muse"]));
     assert_eq!(setting(&w, "seat_loop_enabled"), 1);
     assert_eq!(setting(&w, "seat_loop_skip_muse"), 1);
     assert_eq!(setting(&w, "seat_loop_skip_opencode"), 0);

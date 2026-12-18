@@ -194,7 +194,9 @@ pub(in crate::workspace::worker) fn pull(
             let fit = offer.survey.agents.get(&offer.agent).is_some_and(|r| {
                 r.fit(
                     &offer.agent,
-                    settings.skip.contains(&offer.agent),
+                    settings
+                        .skipped_for(&offer.survey.host)
+                        .contains(&offer.agent),
                     current,
                     time,
                 )

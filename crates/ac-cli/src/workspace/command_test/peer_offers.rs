@@ -156,3 +156,34 @@ fn local_holds_survive_unmapped_offers_in_either_order_and_keep_shared_evidence(
         assert_eq!(ledger(&w).len(),1);
     }
 }
+
+/// How a host's latest request ended is kept for the reach reading, so a refused or stopped
+/// peer loop is seen on the controller.
+#[test]
+fn the_controller_keeps_how_each_hosts_latest_request_ended() {
+    let w = controller(&["peer-b"], &[]);
+    let kept = || -> Value {
+        let db = rusqlite::Connection::open(w.store.join("worker-resume.sqlite")).unwrap();
+        let text: String = db
+            .query_row("SELECT value FROM seat_state WHERE key='peer_request_peer-b'", [], |r| r.get(0))
+            .unwrap();
+        serde_json::from_str(&text).unwrap()
+    };
+    answer(&w, "peer-b", discover("peer-b"));
+    assert_eq!((kept()["ok"].clone(), kept()["problem"].clone()), (json!(true), Value::Null));
+    refused(&w, "peer-b", discover("peer-c"));
+    assert_eq!(kept()["ok"], false);
+    assert!(kept()["problem"].is_string() && kept()["at"].is_u64(), "{}", kept());
+}
+
+/// A CLI skipped on one host makes that host unfit for the task while another host reserves it.
+#[test]
+fn a_skip_naming_one_host_leaves_the_task_to_the_other() {
+    let w = controller(&["peer-b", "peer-c"], &[]);
+    switch(&w, "on", true, &["codex@peer-b"], 0);
+    let list = answer(&w, "peer-c", discover("peer-c"));
+    let claim = |host| nominate(discover(host), &list["offers"][0]);
+    let skipped = answer(&w, "peer-b", claim("peer-b"));
+    assert_eq!((&skipped["act"], &skipped["fit"]), (&json!("idle"), &json!(false)), "{skipped}");
+    assert_eq!(answer(&w, "peer-c", claim("peer-c"))["act"], "reserved");
+}

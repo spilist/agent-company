@@ -138,6 +138,7 @@ const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN [--exi
        ac workspace source-digest STORE SESSION EVENT SNAPSHOT
        ac workspace source-observation ENDPOINT CREDENTIAL_FILE ID
        ac workspace task-sources ENDPOINT CREDENTIAL_FILE TASK
+       ac workspace reach ENDPOINT CREDENTIAL_FILE [HOST]
 
 Serve under /agent-company behind a tailnet-only proxy. Use 127.0.0.1:PORT or [::1]:PORT for ADDRESS.
 With --exit-on-stdin-close, serve exits 0 when standard input reaches end of file and 2 when it cannot be read, dropping active connections and keeping the store.
@@ -155,6 +156,7 @@ Ordinary apply sends key and command over HTTP; the credential determines the ac
 Actor fields are rejected. Redirects and direct database fallback are disabled.
 A request made with the administration key names `acting` and adds that session's credential file.
 Retry identical keys and input after an uncertain response.
+reach reads every machine in the workspace's Overlord roster at once, for the commander's or the current main's key: whether each answers (or its error), each pane with the registered sessions it runs, whether ac's messages go there (input) and what delivery says of it now (receiver), what an unregistered agent session lacks, and each machine's CLI settings with their check time and its worker loop's last request. It types nothing and exits 2 when the roster is unread or HOST is not in it. Use it before reporting that a machine cannot be reached.
 show and inbox list standing conditions under `conditions`: current levels reported by checks.
 Level unknown with stale true means the reporter went quiet; a condition is not an instruction.
 The text look prints the human level-0 board as a short text: the header gives
@@ -417,6 +419,22 @@ pub fn run(args: &[String]) -> Result<()> {
                 &format!("source-observations/{id}"),
                 None,
             )?)?
+        }
+        ["reach", endpoint, credential, host @ ..] if host.len() <= 1 => {
+            let route = match host.first() {
+                Some(host) => {
+                    crate::journal::store::validate_key(host)?;
+                    format!("reach?host={host}")
+                }
+                None => "reach".to_owned(),
+            };
+            let reading = client::call(endpoint, Path::new(credential), &route, None)?;
+            print(&reading)?;
+            // A roster that was not read or a machine it does not name is a failure, not an
+            // empty list.
+            if let Some(problem) = reading["problem"].as_str() {
+                return Err(problem.into());
+            }
         }
         ["task-sources", endpoint, credential, task] => {
             crate::journal::store::validate_key(task)?;
