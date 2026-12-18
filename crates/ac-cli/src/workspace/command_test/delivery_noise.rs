@@ -232,9 +232,8 @@ fn a_reported_worker_is_not_woken_by_progress_and_still_gets_the_commander() {
 
 #[test]
 fn an_answer_to_the_current_main_question_types_but_a_non_main_question_does_not() {
-    let (w, stand, thread) = started(vec![pane("%1", "codex", "fixture-b", "idle", json!({}))]);
+    let (w, stand, thread) = started(vec![]);
     main_and_worker(&w, &thread);
-    consume_first(&w, &stand, "fixture-b");
     let asked = w.apply(
         "main-asks",
         "worker-c",
@@ -245,15 +244,6 @@ fn an_answer_to_the_current_main_question_types_but_a_non_main_question_does_not
         "worker-answers",
         "worker-b",
         json!({"operation":"answer","thread":thread,"question":"main-asks","basis":asked["response_basis"],"body":"Whole first use"}),
-    );
-    stand.set(vec![pane("%1", "codex", "fixture-c", "idle", json!({}))]);
-    let typed = stand.post(200, 1);
-    assert!(
-        typed["text"]
-            .as_str()
-            .unwrap()
-            .contains("> Whole first use"),
-        "the answer types to the current main"
     );
     let source = w.show()["comments"][0]["source"].clone();
     w.apply("worker-b-manage", "commander", json!({"operation":"grant","session":"worker-b","scope":{"kind":"target","key":format!("task:{thread}")},"capabilities":["manage"],"source":source,"reason":"Non-main asker fixture"}));
@@ -268,12 +258,41 @@ fn an_answer_to_the_current_main_question_types_but_a_non_main_question_does_not
         "worker-a",
         json!({"operation":"answer","thread":thread,"question":"other-asks","basis":asked2["response_basis"],"body":"Installation"}),
     );
-    stand.rounds();
-    assert_eq!(
-        stand.posts(200).len(),
-        2,
-        "an answer to a non-main asker is show-only"
+    // Leave both panes out until the two answers are in history. The assigned worker
+    // could otherwise receive the question before main receives the answer.
+    stand.set(vec![pane("%1", "codex", "fixture-c", "idle", json!({}))]);
+    let typed = consume_first(&w, &stand, "fixture-c");
+    assert_eq!(stand.posts(200).len(), 1, "one answer POST");
+    assert_eq!(typed["expect_session_id"], "fixture-c");
+    let text = typed["text"].as_str().unwrap();
+    assert!(!text.contains("Installation"), "{text}");
+    let quoted = text.lines().filter(|line| line.starts_with("> "));
+    assert!(quoted.eq(["> Whole first use"]), "{text}");
+    let view = w.show();
+    let comments = view["comments"].as_array().unwrap();
+    assert!(
+        comments
+            .iter()
+            .any(|c| c["id"] == "main-answers-other" && c["body"] == "Installation")
     );
+    // A claim removes messages from pending before the POST. Check both in one snapshot.
+    let delivery = &view["delivery"];
+    let backlog = |count| {
+        json!([{
+            "session": "worker-b", "thread": thread, "count": count, "commander": ["request"]
+        }])
+    };
+    assert_eq!(delivery["pending"], backlog(2));
+    assert_eq!(delivery["attempts"].as_array().unwrap().len(), 1);
+    let attempt = &delivery["attempts"][0];
+    assert_eq!(attempt["id"], typed["id"]);
+    assert_eq!(attempt["messages"].as_array().unwrap().len(), 1);
+    assert_eq!(attempt["messages"][0]["id"], "worker-answers");
+
+    // Pending names only commander messages. Acknowledge the question to catch
+    // a stray answer taking its place without changing the count.
+    w.read_message("worker-b", "main-asks", "Which boundary?");
+    assert_eq!(w.show()["delivery"]["pending"], backlog(1));
 }
 #[test]
 fn a_wait_record_stays_visible_in_the_journal() {

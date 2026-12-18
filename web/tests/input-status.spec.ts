@@ -1,11 +1,8 @@
-import { test, expect, type Locator, type Page } from '@playwright/test';
-import { Fixture } from './workspace-fixture.ts';
+import { test, expect, type Locator } from '@playwright/test';
+import { Fixture, wake } from './workspace-fixture.ts';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { DeliveryAttempt } from '../src/workspace.ts';
-
-// Synthetic board changes use the same refresh as the three-second poll.
-const wake = (page: Page) => page.evaluate(() => window.dispatchEvent(new Event('online')));
 
 async function expectUpdate(target: Locator, label: string) {
   await wake(target.page());
@@ -93,18 +90,19 @@ test('main relief retains the actual receipt and shows who still owes a reply', 
     const message = f.show().comments.find(c => c.thread === thread)!;
     await f.read('fixture-codex', message);
     const status = page.getByRole('complementary', { name: 'Selected conversation' }).getByLabel('Latest input delivery');
-    await expect(status).toContainText('Seen by fixture-codex');
+    await expectUpdate(status, 'Seen by fixture-codex');
     await f.apply('fixture-claude', { operation: 'bind', commission: f.show().commissions[0].id, generation: 1, session: 'fixture-claude', reason: 'Relief', evidence: [{ reference: 'fixture', observation: 'Enrolled successor' }] });
-    await expect(status).toContainText('Previous main receipt · reply due');
+    await expectUpdate(status, 'Previous main receipt · reply due');
     const original = page.getByRole('complementary', { name: 'Selected conversation' }).getByRole('article').first();
     await original.getByLabel('Message options').click();
     await expect(original.getByText('Recorded for fixture-codex')).toBeVisible();
     await original.getByLabel('Message options').click();
     await f.apply('fixture-claude', { operation: 'comment', thread, body: 'The successor has replied.' });
+    await wake(page);
     await expect(status).not.toContainText('reply due');
     await expect(status).toContainText('Previous main receipt');
     await f.apply('commander', { operation: 'amend', thread, comment: message.id, body: 'A changed instruction' });
-    await expect(status).toContainText('Not delivered: AC_OVERLORD is not set');
+    await expectUpdate(status, 'Not delivered: AC_OVERLORD is not set');
   } finally { await f.close(); }
 });
 

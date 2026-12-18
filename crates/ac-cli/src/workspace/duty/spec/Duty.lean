@@ -124,8 +124,8 @@ theorem only_settled_fine_or_absence_ends_an_occurrence (active : Bool) (seen : 
 theorem a_fine_condition_without_an_occurrence_changes_nothing (lasted settled : Bool) :
     change false .ok lasted settled = .none := by cases lasted <;> cases settled <;> rfl
 
-/-- A reporter's outage is an occurrence of the reporter itself: it begins when the reporter has
-been silent longer than the stated time and ends when it reports again. -/
+/-- An outage belongs to the reporter. It begins after lasting silence and ends once the
+reporter has been back for the settle time. -/
 def outage (active silent lasted settled : Bool) : Change :=
   change active (if silent then .unknown else .ok) lasted settled
 
@@ -189,6 +189,10 @@ def tellOutage (active told : Bool) : Telling :=
   if !active || told then .nothing else .main
 
 theorem an_open_untold_outage_reaches_main : tellOutage true false = .main := by rfl
+
+/-- Outage.tla can use the generated Tell table, including the rule against telling twice. -/
+theorem outage_telling_uses_the_ownerless_fallback (active told : Bool) :
+    tellOutage active told = tell active told false true := by rfl
 
 /-- Where an open occurrence stands, from whether its post exists and whether that post went to
 a conversation whose target is main. A post anywhere else went to an owner. -/

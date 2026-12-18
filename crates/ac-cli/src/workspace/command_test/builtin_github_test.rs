@@ -129,8 +129,8 @@ fn github_fixture(root: &Path, repo: &Path, base: &str, head: &str, scenario: se
     for name in ["git", "gh", "reviewer"] {
         crate::process_support::fixture(&bin.join(name), &format!("github-{name}"));
     }
-    crate::process_support::fixture(&root.join("fake-systemd-run"), "case-systemd-run");
-    crate::process_support::fixture(&root.join("fake-systemctl"), "case-systemctl");
+    super::upgrade_test::fixture_link(&root.join("fake-systemd-run"));
+    super::upgrade_test::fixture_link(&root.join("unit-status"));
     super::upgrade_test::fixture_link(&bin.join("cargo"));
     set_scenario(&bin, base, scenario);
     fs::write(
@@ -149,17 +149,6 @@ fn set_scenario(bin: &Path, base: &str, scenario: serde_json::Value) {
 
 fn builtin_provider_flow(mode: u8) {
     let mut w = workspace();
-    if mode == 0 {
-        w.apply("foreign-repo", "commander", json!({"operation":"repository","slug":"foreign","remote":"https://github.com/other/repo.git","reason":"Fixture"}));
-        w.apply("foreign", "commander", json!({"operation":"open","title":"Foreign","body":"Other repository","requirements":"Other work","session":"worker-a","consumer":"commander","repository":"foreign"}));
-        let expected = || w.basis_for("ws-foreign-task");
-        w.apply(
-            "foreign-pickup",
-            "worker-a",
-            json!({"operation":"take","task":"ws-foreign-task","expected":expected()}),
-        );
-        w.apply("foreign-report", "worker-a", json!({"operation":"report","task":"ws-foreign-task","expected":expected(),"sortie":"ws-foreign-pickup","summary":"Foreign","commit":"f".repeat(40),"evidence":[{"reference":"fixture","observation":"Done"}]}));
-    }
     let root = w.directory.path().canonicalize().unwrap();
     let (repo, [base, head, changed, merged]) =
         checkout(&root, ["base", "head", "changed", "merged"]);
@@ -175,30 +164,6 @@ fn builtin_provider_flow(mode: u8) {
     fs::write(root.join("builtin-landing"), "").unwrap();
     w.stop();
     w.start();
-    if mode == 0 {
-        use std::io::Write;
-        let mut child = Command::new(env!("CARGO_BIN_EXE_ac"))
-            .args(["workspace", "landing-github-provider"])
-            .env("AC_STORE", &w.store)
-            .env("AC_REPOSITORIES", root.join("repositories.json"))
-            .env("AC_LANDING_GITHUB_SLUG", "ac")
-            .env("AC_LANDING_GITHUB_REPO", "owner/repo")
-            .env("AC_LANDING_GITHUB_CHECKOUT", &repo)
-            .env("AC_LANDING_GITHUB_GH", bin.join("gh"))
-            .env("AC_LANDING_GITHUB_GIT", bin.join("git"))
-            .stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped())
-            .spawn()
-            .unwrap();
-        child.stdin.take().unwrap().write_all(serde_json::to_string(&json!({"operation":"open","work":{"task":"ws-foreign-task","report":"ws-foreign-report","commit":"f".repeat(40)}})).unwrap().as_bytes()).unwrap();
-        let output = child.wait_with_output().unwrap();
-        assert!(
-            !output.status.success(),
-            "foreign report was accepted at the provider boundary"
-        );
-        assert!(!state.exists(), "foreign report touched the GitHub fixture");
-    }
     w.apply(
         "builtin-pickup",
         "worker-a",
@@ -218,7 +183,7 @@ fn builtin_provider_flow(mode: u8) {
         assert_request_phase(&w);
         set_scenario(&bin, &base, scenario(11));
     }
-    if matches!(mode, 0 | 1 | 2 | 3 | 4 | 6 | 9 | 10 | 11) {
+    if matches!(mode, 1 | 2 | 4 | 6 | 9 | 10 | 11) {
         decide(
             &w,
             "ws-request-task",
@@ -271,9 +236,7 @@ fn builtin_provider_flow(mode: u8) {
         }
         assert_no_merge();
         assert_request_phase(&w);
-        return;
-    }
-    if matches!(mode, 1 | 5 | 6 | 8 | 11) {
+    } else {
         // A retry asks the reported work for repair through main's comment. The restart that
         // comment triggers names no cause; worker_resume_test runs it at the reported commit.
         let repair: String = poll("repair request", || {
@@ -324,69 +287,6 @@ fn builtin_provider_flow(mode: u8) {
                 "review result must be recorded on the task conversation"
             );
         }
-        return;
-    }
-    if mode == 3 {
-        // Installing the merged commit is mode 0's check; here one rerun must lead to one merge of the reported head.
-        // The fake counts before it saves; read the state once that save is complete.
-        let observed: serde_json::Value = poll("merge after one rerun", || {
-            let state: serde_json::Value = serde_json::from_slice(&fs::read(&state).ok()?).ok()?;
-            (count.exists() && state["prs"]["1"]["merged"] == true).then_some(state)
-        });
-        assert_eq!(observed["reruns"], 1, "infra failure reruns once");
-        assert_eq!(observed["prs"]["1"]["head"], head);
-        assert!(
-            !fs::read_to_string(&trace)
-                .unwrap()
-                .contains("update-branch"),
-            "exact head must merge without update-branch"
-        );
-        return;
-    }
-    let deadline = Instant::now() + Duration::from_secs(180);
-    while fs::read_to_string(w.store.join("runtime/current/revision"))
-        .ok()
-        .as_deref()
-        != Some(&merged)
-    {
-        assert!(
-            Instant::now() < deadline,
-            "builtin did not install; state {:?}; trace {:?}",
-            fs::read_to_string(&state),
-            fs::read_to_string(&trace)
-        );
-        std::thread::sleep(Duration::from_millis(100));
-    }
-    assert_eq!(fs::read_to_string(count).unwrap(), "1");
-    let observed: serde_json::Value = serde_json::from_slice(&fs::read(&state).unwrap()).unwrap();
-    assert!(
-        !fs::read_to_string(&trace)
-            .unwrap()
-            .contains("update-branch"),
-        "exact head must merge without update-branch"
-    );
-    assert_eq!(observed["prs"]["1"]["head"], head);
-    let view = assert_request_phase(&w);
-    if mode == 0 {
-        assert_eq!(
-            view["journal"]["tasks"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .find(|t| t["id"] == "ws-foreign-task")
-                .unwrap()["state"]["phase"],
-            "reported"
-        );
-        let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
-        assert_eq!(
-            db.query_row(
-                "SELECT count(*) FROM landing_progress WHERE task='ws-foreign-task'",
-                [],
-                |r| r.get::<_, i64>(0)
-            )
-            .unwrap(),
-            0
-        );
     }
 }
 
@@ -395,24 +295,69 @@ mod cases;
 
 #[test]
 fn two_builtin_prs_merge_concurrently_and_install_serially() {
+    use std::io::Write;
     let mut w = workspace();
-    let root = w.directory.path().to_path_buf();
-    let (repo, [base, head1, merged1, head2, merged2]) =
-        checkout(&root, ["base", "head1", "merged1", "head2", "merged2"]);
+    w.apply("foreign-repo", "commander", json!({"operation":"repository","slug":"foreign","remote":"https://github.com/other/repo.git","reason":"Fixture"}));
+    w.apply("foreign", "commander", json!({"operation":"open","title":"Foreign","body":"Other repository","requirements":"Other work","session":"worker-a","consumer":"commander","repository":"foreign"}));
+    let expected = || w.basis_for("ws-foreign-task");
+    w.apply(
+        "foreign-pickup",
+        "worker-a",
+        json!({"operation":"take","task":"ws-foreign-task","expected":expected()}),
+    );
+    w.apply("foreign-report", "worker-a", json!({"operation":"report","task":"ws-foreign-task","expected":expected(),"sortie":"ws-foreign-pickup","summary":"Foreign","commit":"f".repeat(40),"evidence":[{"reference":"fixture","observation":"Done"}]}));
+    let root = w.directory.path().canonicalize().unwrap();
+    let (repo, [base, head1, merged1, ahead, head2, merged2]) = checkout(
+        &root,
+        ["base", "head1", "merged1", "ahead", "head2", "merged2"],
+    );
     github_fixture(
         &root,
         &repo,
         &base,
         &head1,
-        json!({"merges":{(head1.clone()):merged1,(head2.clone()):merged2}}),
+        // sha_rerun_irrelevant_when_settled leaves two real boundaries to observe:
+        // install a green ancestor, then retry only the cancelled head and install the tip.
+        json!({"cancel":head2,"advance":{(merged1.clone()):ahead},
+          "merges":{(head1.clone()):merged1,(head2.clone()):merged2}}),
     );
     let state = root.join("builtin-state.json");
     let trace = root.join("builtin-gh-trace");
-    let gate = root.join("builtin2-install-gate");
-    // Serial-install gate: upgrade waits for the gate file, so merges can both land first.
-    fs::write(w.store.join("serial"), "").unwrap();
+    // Hold the first real upgrade until the other report has merged.
+    let mut gate = fs::File::create(w.store.join("serial")).unwrap();
+    gate.write_all(b"ws-builtin2-report").unwrap();
+    gate.lock().unwrap();
+    let launches = root.join("launches");
+    let runtime = w.store.join("runtime/current/revision");
+    let pending = w.store.join("runtime/upgrade-pending");
     fs::write(root.join("builtin-landing"), "").unwrap();
     w.stop();
+    // Isolate the foreign request from the server's routine main checks.
+    let bin = root.join("builtin-bin");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .args(["workspace", "landing-github-provider"])
+        .env("AC_STORE", &w.store)
+        .env("AC_REPOSITORIES", root.join("repositories.json"))
+        .env("AC_LANDING_GITHUB_SLUG", "ac")
+        .env("AC_LANDING_GITHUB_REPO", "owner/repo")
+        .env("AC_LANDING_GITHUB_CHECKOUT", &repo)
+        .env("AC_LANDING_GITHUB_GH", bin.join("gh"))
+        .env("AC_LANDING_GITHUB_GIT", bin.join("git"))
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(serde_json::to_string(&json!({"operation":"open","work":{"task":"ws-foreign-task","report":"ws-foreign-report","commit":"f".repeat(40)}})).unwrap().as_bytes()).unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(
+        !output.status.success(),
+        "foreign report was accepted at the provider boundary"
+    );
+    assert!(
+        !trace.try_exists().unwrap(),
+        "foreign report reached GitHub"
+    );
     w.start();
     w.apply(
         "builtin2-pickup",
@@ -429,6 +374,13 @@ fn two_builtin_prs_merge_concurrently_and_install_serially() {
         "worker-b",
         "pass",
     );
+    poll("first upgrade", || {
+        fs::read_to_string(&pending)
+            .ok()?
+            .trim_end()
+            .ends_with(&merged1)
+            .then_some(())
+    });
     decide(
         &w,
         "ws-next-task",
@@ -436,59 +388,72 @@ fn two_builtin_prs_merge_concurrently_and_install_serially() {
         "worker-b",
         "pass",
     );
-    // Wait for both merges (two merge calls in the trace) while installs are gated.
-    let until = Instant::now() + Duration::from_secs(60);
-    loop {
-        let lines = fs::read_to_string(&trace).unwrap_or_default();
-        let merges = lines.matches("/merge").count();
-        if merges == 2 {
-            break;
-        }
+    let state = poll("both merges before the first installation", || {
+        let state: serde_json::Value = serde_json::from_slice(&fs::read(&state).ok()?).ok()?;
+        let prs = state["prs"].as_object()?;
+        (prs.len() == 2 && prs.values().all(|pr| pr["merged"] == true)).then_some(state)
+    });
+    for head in [&head1, &head2] {
         assert!(
-            Instant::now() < until,
-            "both builtin PRs must merge while installs wait; trace: {lines}"
+            state["prs"]
+                .as_object()
+                .unwrap()
+                .values()
+                .any(|pr| pr["head"] == *head)
         );
-        std::thread::sleep(Duration::from_millis(100));
     }
-    // No install yet: runtime revision must not be the final merged commit.
-    let rev = fs::read_to_string(w.store.join("runtime/current/revision")).ok();
-    assert_ne!(
-        rev.as_deref(),
-        Some(merged2.as_str()),
-        "installs must still be gated"
-    );
-    // Open the gate; both installs run serially and finish.
-    fs::write(&gate, "").unwrap();
-    let done = Instant::now() + Duration::from_secs(60);
-    loop {
-        let installed = fs::read_to_string(w.store.join("runtime/current/revision")).ok();
-        let observed: serde_json::Value = fs::read(&state)
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or(json!({}));
-        let merged_count = observed["prs"]
-            .as_object()
-            .map(|m| m.values().filter(|pr| pr["merged"] == true).count())
-            .unwrap_or(0);
-        if installed.as_deref() == Some(&merged2) && merged_count == 2 {
-            break;
-        }
-        assert!(
-            Instant::now() < done,
-            "both builtin PRs must install: rev={installed:?} state={observed}"
-        );
-        std::thread::sleep(Duration::from_millis(200));
-    }
-    let observed: serde_json::Value = serde_json::from_slice(&fs::read(&state).unwrap()).unwrap();
+    assert_eq!(state["reruns"], 1);
     assert_eq!(
-        observed["prs"].as_object().unwrap().len(),
-        2,
-        "two PRs must exist: {observed}"
+        fs::read_to_string(&launches).unwrap(),
+        format!("{merged1}\n")
     );
-    assert!(
-        !fs::read_to_string(&trace)
+    assert!(!runtime.exists());
+    gate.unlock().unwrap();
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    poll("two confirmed installations", || {
+        let done: i64 = db
+            .query_row(
+                "SELECT count(*) FROM landing_progress WHERE status='done'
+             AND report IN ('ws-builtin2-report','ws-builtin2-report2')",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        (done == 2).then_some(())
+    });
+    assert!(!w.store.join("landing-install.json").exists() && !pending.exists());
+    assert_eq!(fs::read_to_string(&runtime).unwrap(), merged2);
+    assert_eq!(
+        fs::read_to_string(&launches).unwrap(),
+        format!("{merged1}\n{merged2}\n")
+    );
+    let trace = fs::read_to_string(trace).unwrap();
+    let mut writes = trace
+        .lines()
+        .filter(|line| line.contains("/merge") || line.contains("\"rerun\""));
+    assert!(writes.next().unwrap().contains("/merge"));
+    let retry: Vec<String> = serde_json::from_str(writes.next().unwrap()).unwrap();
+    assert_eq!(&retry[..3], ["run", "rerun", "20"]);
+    assert!(writes.next().unwrap().contains("/merge"));
+    assert_eq!(writes.next(), None);
+    assert!(!trace.contains("update-branch"));
+    let view = assert_request_phase(&w);
+    assert_eq!(
+        view["journal"]["tasks"]
+            .as_array()
             .unwrap()
-            .contains("update-branch"),
-        "exact head must merge without update-branch"
+            .iter()
+            .find(|t| t["id"] == "ws-foreign-task")
+            .unwrap()["state"]["phase"],
+        "reported"
+    );
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM landing_progress WHERE task='ws-foreign-task'",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        0
     );
 }

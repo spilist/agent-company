@@ -10,7 +10,16 @@ const REPORT: &str = "ws-report-own";
 /// Main `worker-a` judges its own queue report, which is four hours old.
 fn queued(w: &Workspace) -> String {
     let main = start(w);
-    let goal = w.apply("goal", "worker-a", interpret(w, &main));
+    let plan = interpret(w, &main);
+    let digest = plan["source"]["snapshot"].clone();
+    let goal = w.apply("goal", "worker-a", plan);
+    // Clear the opening request before the pane can receive it or a reminder in place of the notice.
+    w.apply(
+        "read-intent",
+        "worker-a",
+        json!({"operation":"acknowledge","thread":main,"comment":"intent","digest":digest}),
+    );
+    w.apply("resolve-intent", "worker-a", json!({"operation":"resolve_reply","thread":main,"source":"intent","digest":digest,"reason":"Opened the requested goal."}));
     let mission = goal["result"]["object"].as_str().unwrap();
     let mut own = work(w, &main, mission);
     own["consumer"] = json!("worker-a");
@@ -90,6 +99,7 @@ fn a_premortem_not_yet_typed_gives_way_to_the_installed_report_notice() {
     let task = queued(&w);
     let stand = Overlord::start(&w, main_pane("working", json!({})));
     assert!(sample(&mut w, 1)["reports"][REPORT]["notice"].is_string());
+    assert_eq!(main_pending(&w), 1);
     install(&mut w, &task, REPORT, Some("queue-handoff"));
     until("the installed report noticed", || {
         let show = w.show();

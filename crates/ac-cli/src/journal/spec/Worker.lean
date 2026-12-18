@@ -288,6 +288,30 @@ def Standing.act : Standing → Act
   | .working => .wait
   | _ => .look
 
+/-- The counter and board effects of one refused exit. -/
+structure ExitRefusal where
+  count : Nat
+  reset : Bool
+  blocked : Bool
+  deriving Repr, DecidableEq
+
+/-- Only consecutive refusals for the same reason carry over. -/
+def exitRefusal (old : Option String) (prior : Option Nat) (reason : String) : ExitRefusal :=
+  match old == some reason, prior with
+  | true, some n =>
+    ⟨match AcJournal.bump n true with | some next => next | none => AcJournal.limit,
+      false, decide (2 ≤ n)⟩
+  | _, _ => ⟨1, true, false⟩
+
+theorem exit_refusal_exact (old : Option String) (prior : Option Nat) (reason : String) :
+    let step := exitRefusal old prior reason
+    (step.reset = true ↔ old ≠ some reason ∨ prior = none) ∧
+    (step.blocked = true ↔ 3 ≤ step.count) ∧
+    step.count = min AcJournal.limit (if old = some reason then prior.getD 0 + 1 else 1) := by
+  have enough : 3 ≤ AcJournal.limit := by decide
+  cases prior <;> by_cases h : old = some reason <;>
+    simp [exitRefusal, h, AcJournal.bump] <;> grind
+
 /-- Cancellation never authorizes input. Only a recorded exit and a missing
 pane together can release the recalled peer, subject to the clean tree check.
 The same exit evidence permits finish after a lost registration reply. -/
@@ -425,6 +449,8 @@ rust_module rules where
   emit_fn trustAlert
   emit_type Standing "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn stand
+  emit_type ExitRefusal
+  emit_fn exitRefusal
   emit_fn peerStand
   emit_fn restartStanding
   emit_fn limitAlert
@@ -434,6 +460,6 @@ rust_module rules where
   emit_fn Standing.act
   emit_fn Standing.says
 
-def rustSource : String := "// Generated from journal/spec/Worker.lean.\n" ++ "use crate::journal::generated::Phase;\n" ++ rules.rust
+def rustSource : String := "// Generated from journal/spec/Worker.lean.\n" ++ "use crate::journal::generated::{Phase, bump, limit};\n" ++ rules.rust
 
 end AcWorker

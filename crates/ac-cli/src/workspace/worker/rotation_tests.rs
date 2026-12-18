@@ -165,7 +165,17 @@ fn a_free_route_starts_while_go_is_exhausted_or_unknown_and_opens_go_only_when_p
     for quotas in [&exhausted, &stale, &json!({"accounts":[]})] {
         assert!(!pick(quotas).unwrap().1);
     }
-    assert!(pick(&positive).unwrap().1);
+    // After a successful listing, a fresh response can still have an empty window.
+    let (_, selected) = pick(&positive).unwrap();
+    let listed = rotation_generated::go_fallback(true, selected);
+    let pair = launch::Pair::parse("opencode/custom-free", "opencode-go/custom").unwrap();
+    let binding = serde_json::from_value(json!({
+        "agent":"opencode","account":"go:a","home":dir.path()
+    }))
+    .unwrap();
+    let entry = |snapshot| pair.entry_config(&binding, listed, Some(snapshot));
+    assert_eq!(entry(&positive), pair.config(true));
+    assert_eq!(entry(&exhausted), pair.config(false));
     // A skipped or disabled entry stays out whatever its route.
     fs::write(
         &config,

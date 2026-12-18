@@ -1,0 +1,64 @@
+The old worker exit tests could pass even with an early warning after recovery, a duplicate initial publication or an unsafe release.
+These are gaps reproduced by injecting faults into the [local worker](<../../../crates/ac-cli/src/workspace/worker/Worker Contract.md#exit-warnings>).
+
+## What escaped
+
+Run `cargo xtask rust-test --test workspace-command worker_exit_test` on the unmodified code, then with each fault separately.
+The launcher supplies a temporary home and PATH `/guard:/usr/bin:/bin`.
+The fixture supplies a simulated pane service and a real workspace with its own SQLite database.
+At `3f59ed78` the original six tests passed with each of the four changes below.
+
+| Fault | Why the original check missed it | Observation that distinguishes it |
+|---|---|---|
+| Keep the counter on success (`reclaim.rs:444`) | A successful exit cleared the visible row. The recurrence test at `worker_exit_test.rs:380–385` ignored both early results and saw a warning on its third attempt either way. | The counter must disappear with the row. Two fresh attempts must be silent even for the same reason. |
+| Publish the initial exit warning twice under different request keys (`reclaim.rs:45–60,185`) | A later reading replaces the same subject. Checking for a positive request count at `worker_exit_test.rs:321–349` and then no growth on repeat allowed two initial commits. | Each third refusal adds exactly one request. A fresh repeat adds zero and an aged reading gets one refresh. |
+| Publish the initial live warning twice | The same projection hid a second observe at `worker_exit_test.rs:479–498`. | The request count must grow by exactly one across the first hold and stay there on the second. |
+| Use the original pane list for release (`pass.rs:23,291–321`) | A foreign agent was visible from the start in both tests at `worker_exit_test.rs:266–275,479–480`. A stale read and a fresh read agreed. | An empty initial list changes before the release check. Both the first and repeated hold must preserve the record, credential and grant. Only removing the foreign pane permits release. |
+
+## Why the remaining checks run
+
+The first three gaps were missing assertions on a durable effect.
+The last was a missing order of observations.
+The [publisher](../../../crates/ac-cli/src/workspace/worker/reclaim.rs) builds a new request key for each call.
+Two calls using one stale view can both write even though later readers see a single row.
+The [freshness check](../../../crates/ac-cli/src/workspace/worker/fresh.rs) covers the age and content of that view.
+The command tests count committed observe and retract requests by the starter to catch a second publication.
+
+The [Lean step](../../../crates/ac-cli/src/journal/spec/Worker.lean) decides whether to restart, advance or warn from the decoded reason and count.
+The [workspace comparison](../../../crates/ac-cli/src/workspace/mod.rs) checks the emitted Rust on samples including absent data and both ends of the stored range.
+Its proof cannot tell whether the next process reads a file left over from an earlier attempt, whether an authenticated observe committed twice, or which listing was used.
+The [command tests](../../../crates/ac-cli/src/workspace/command_test/worker_exit_test.rs) therefore keep the following independent observations.
+
+- A reported worker refuses an exit, recovers, encounters the same problem, changes reasons twice and resumes work.
+  Success after one refusal checks cleanup even without a visible warning.
+  The fixture removes only the successful exit mark to let the simulated session try again.
+- A reported worker reaches release while a different agent enters the slot.
+  A separate listener prevents the workspace poller from consuming the change intended for the releasing pass.
+- A registered worker that never took the task closes with no report.
+  This checks how the task and pane observations reach the initial standing decision.
+
+The fixture starts the simulated agent as soon as the pane service receives the launch request.
+Waiting for the starter to return before simulating entry used up its entire observation interval on every fixture.
+The [shared worker test](../../../crates/ac-cli/src/workspace/command_test/worker.rs) still exercises the startup and guarded exit commands.
+
+## Cost and detection
+
+The third refusal, recurrence, throttling and return to work now share one reported worker.
+The two live-slot checks now use one worker through both holds and release.
+The fixture ages the observation directly in its temporary database.
+Each pass runs the real CLI against its files and workspace.
+
+With the same 15 faults injected separately, the original suite caught 11 and the revised suite caught all 15.
+Both caught early, late and third-only warnings, a reason carried across a change, a fresh rewrite, a missing refresh, a stale warning after a return to work, a missing exit mark, a failed retry before the warning, a failed exit without a report and an unconditional release.
+The four additional detections are listed above.
+With counter deletion disabled and the new file assertion temporarily omitted, even the first refusal after recovery returned `look` instead of `exit`.
+
+A separate decoder probe supplied the exact refusal reason stored by the CLI and a counter at `u64::MAX`.
+The old debug build failed with `attempt to add with overflow`.
+The new pass kept that count and showed the warning.
+Both adapters restarted at one for truncated JSON, invalid UTF-8, a negative count, a missing reason or a string count.
+
+Across three serial runs of the compiled command tests on the same Linux host, the median fell from 70.8 to 13.8 seconds.
+An additional run counting CLI executions in the isolation launcher recorded 156 before and 92 after, including 44 and 30 passes respectively.
+The cost includes worker entry and shutdown and excludes compilation.
+The elapsed times describe this fixture and machine.

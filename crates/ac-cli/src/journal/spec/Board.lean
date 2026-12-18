@@ -411,6 +411,8 @@ rust_module rules where
   emit_foreign Raised as Attention
   emit_foreign Level as Level
   emit_fn finished
+  emit_fn phases
+  emit_fn finishedPhases
   emit_fn decisionEnabled
   emit_fn decisionPush
   emit_fn goalClosed

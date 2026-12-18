@@ -23,6 +23,19 @@ For up to eight seconds after launch, `start` checks the recorded live agent pan
 A pane is the recorded one while overlord lists its id with the recorded shell's pid and start time or, until the exit status is written, with the pid in the `agent` mark; overlord lists the agent's own pid and start time while one runs.
 The exit mark is written only when overlord accepted the typed exit or the agent had already exited, and a pane is closed only after a second reading still shows it as recorded.
 
+## Exit warnings
+
+For a local `pass`, the [refusal rule](../../journal/spec/Worker.lean) counts consecutive refusals with the same reason in the slot's `exit-refusals` file.
+A different reason or an unreadable counter starts at one and requests removal of the old warning.
+From the third refusal onward the pass returns `look` and asks for an actionable board warning.
+A successful exit or a return to work clears the counter and warning.
+Before releasing a slot, the pass reads the pane list again and keeps the slot and credential while another live agent occupies it.
+
+The [publisher](reclaim.rs) skips an unchanged [fresh reading](fresh.rs) for the same starter and renews it at half its validity.
+The theorem `exit_refusal_exact` covers the counter, reset and warning decision for decoded values, with the count capped at the largest stored integer.
+The [process checks](<../../../../../docs/design/reviews/Worker Exit Warnings.md>) cover sequential passes with working storage and transport.
+Counter writes and warning updates remain best effort across failures.
+
 ## Coordinating active work
 
 Use the receiver's [workspace delivery](<../delivery/Delivery Contract.md>) first.
@@ -139,10 +152,13 @@ Without both, rotation excludes OpenCode.
 A named start such as `opencode:MODEL`, or `opencode` alone, which reads `AC_WORKER_MODEL_OPENCODE`, binds no account and bypasses the pair, the check and the Go reading.
 
 Every automatic start runs with `OPENCODE_CONFIG_CONTENT` that pins `model` and `small_model` to the free model and sets `enabled_providers`.
-The Go provider is enabled as the fallback only when the Go reading is fresh and positive in every window, as `goFallback` in [Rotation.lean](../../journal/spec/Rotation.lean) states.
+The [quota reader](rotation.rs) checks that the Go reading is fresh and every window has credit.
+Given those observations, `entry_fallback_iff` in [Rotation.lean](../../journal/spec/Rotation.lean) requires credit at both selection and entry to enable the Go provider.
 The saved `go_fallback` flag means the paid model passed selection and listing.
 Before entry on either host, ac reads the quota cache again from the selecting daemon recorded in `quota_base`, then verifies the bound login.
-A changed login refuses the start. A failed request, missing address, different quota account or expired reading at spawn leaves the free model alone.
+If the login has changed, even [during the request](<../../../../../docs/design/reviews/OpenCode Entry.md#login-replacement-during-the-request>), ac refuses the start.
+A failed request, missing address, different quota account or reading that has expired by configuration time leaves the free model alone.
+On a peer the [network check](machines/network.rs) follows configuration, so the login or credit can still change before the child starts.
 A later positive reading cannot enable a model that skipped the listing check.
 An exhausted, stale or missing Go reading leaves only the `opencode` provider, so no Go model, Kimi included, can run without a verified Go balance.
 OpenCode 2.5.1 ignores `provider.<id>.whitelist`: with only `opencode` enabled, main observed 11 models listed, and 42 with both providers. The other models of an enabled provider stay reachable, so the pinned models, the listing check below and the plugin's exact switch are the defence.

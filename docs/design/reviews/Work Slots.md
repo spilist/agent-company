@@ -31,3 +31,19 @@ The model reviewer ran TLC on a copy of the model and on a copy with an added ac
 
 The repairs after the review were not reviewed again.
 The deadline, renewal and takeover of a lapsed claim that several of these repairs served were later [removed](<../Slots Less.md>).
+
+## Configured capacity
+
+Can an idle worker take a candidate when the configured limit drops?
+With the first of five slots held and the limit lowered to one, `ac workspace look` still reported four openings.
+The list keeps the full history so owners can release slots above the limit.
+The [claim, seat and CLI](../../../crates/ac-cli/src/slots/mod.rs) now count the same configured positions, including any positions the inventory has yet to create.
+The number describes the caller's configuration at the time of the read.
+Another process can have a different limit.
+
+The [existing process check](../../../crates/ac-cli/src/workspace/command_test/idle_offer_test.rs) follows one independent task through the reduction to zero openings, restoration to four and a damaged local inventory.
+It detects counting the historical tail, withholding every candidate and losing the unknown state.
+A separate replay released slot one while two was held, lowered the limit to one and confirmed the second owner stayed visible and could release.
+[The proof](../../../crates/ac-cli/src/slots/spec/Slots.lean) relates the vacancy count and the note to the initial choice for any mask.
+Changing the cutoff from zero to one fails the proof.
+The process check covers the configuration and file reads that supply the mask.

@@ -359,8 +359,8 @@ pub fn change(active: bool, seen: Seen, lasted: bool, settled: bool) -> Change {
     }
 }
 
-/// A reporter's outage is an occurrence of the reporter itself: it begins when the reporter has
-/// been silent longer than the stated time and ends when it reports again.
+/// An outage belongs to the reporter. It begins after lasting silence and ends once the
+/// reporter has been back for the settle time.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn outage(active: bool, silent: bool, lasted: bool, settled: bool) -> Change {

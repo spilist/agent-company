@@ -87,6 +87,26 @@ pub fn choose(held: &[bool]) -> Option<u64> {
     held.iter().position(|&x| !x).map(|index| index as u64)
 }
 
+/// The board and a claim use the same mask before any preparation attempt.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn vacancies(held: &[bool]) -> u64 {
+    held.iter().filter(|&&x| !x).cloned().collect::<Vec<_>>().len() as u64
+}
+
+/// Annotate a candidate when this CLI has no opening or cannot read the inventory.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn vacancy_note(free: Option<u64>) -> String {
+    if free.is_none() {
+        " (local capacity unknown)".to_owned()
+    } else if free == Some(0) {
+        " withheld: no empty slot for this CLI".to_owned()
+    } else {
+        "".to_owned()
+    }
+}
+
 #[cfg(test)]
 #[rustfmt::skip]
 impl crate::test_lean::Case for Action {
@@ -119,6 +139,8 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "step" => step(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "releasable" => releasable(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "choose" => choose(&<Vec<bool>>::read(&args[0])).show(),
+        "vacancies" => vacancies(&<Vec<bool>>::read(&args[0])).show(),
+        "vacancy_note" => vacancy_note(Case::read(&args[0])).show(),
         _ => return None,
     })
 }

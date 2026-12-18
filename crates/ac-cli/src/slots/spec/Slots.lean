@@ -67,6 +67,23 @@ theorem a_release_drops_work_exactly_with_a_discard (uncommitted unreferenced di
 /-- The position of the slot to claim: the first that is not held. -/
 def choose (held : List Bool) : Option Nat := held.findIdx? (!·)
 
+/-- The board and a claim use the same mask before any preparation attempt. -/
+def vacancies (held : List Bool) : Nat := (held.filter (!·)).length
+
+theorem no_choice_iff_no_vacancy (held : List Bool) :
+    choose held = none ↔ vacancies held = 0 := by
+  simp [choose, vacancies, List.findIdx?_eq_none_iff, List.filter_eq_nil_iff]
+
+/-- Annotate a candidate when this CLI has no opening or cannot read the inventory. -/
+def vacancyNote (free : Option Nat) : String :=
+  if free.isNone then " (local capacity unknown)"
+  else if free == some 0 then " withheld: no empty slot for this CLI"
+  else ""
+
+theorem an_unqualified_candidate_has_a_slot (held : List Bool) :
+    vacancyNote (some (vacancies held)) = "" ↔ choose held ≠ none := by
+  simp [vacancyNote, no_choice_iff_no_vacancy]
+
 theorem the_chosen_slot_is_exactly_the_first_free_one (held : List Bool) (index : Nat) :
     choose held = some index ↔
       ∃ bound : index < held.length, step held[index] false .claim = some true ∧
