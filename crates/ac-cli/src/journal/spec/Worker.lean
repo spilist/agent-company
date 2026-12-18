@@ -174,6 +174,28 @@ def overtaken (phase : Phase) (repair paused shipped : Bool) (before current : N
         | .ready => decide (before < current)
         | _ => false))
 
+/-- Compare the journal outcome before applying the revision and generation checks.
+An absent or unrecognized outcome never authorizes cleanup. -/
+def reportOvertaken (phase : Phase) (repair : Bool) (outcome : String) (committed : Bool)
+    (before current : Nat) (same : Bool) : Bool :=
+  overtaken phase repair (outcome == "waiting" || outcome == "uncertain")
+    (committedDelivery (outcome == "delivered") committed) before current same
+
+theorem report_overtaken_iff (phase : Phase) (repair : Bool) (outcome : String)
+    (committed : Bool) (b n : Nat) (same : Bool) :
+    reportOvertaken phase repair outcome committed b n same = true ↔
+      same = true ∧ idle phase = true ∧ b ≤ n ∧
+      ((repair = true ∧ outcome = "delivered" ∧ committed = true) ∨
+       (repair = false ∧ (outcome = "waiting" ∨ outcome = "uncertain") ∧
+         (phase = .cancelled ∨ (phase = .ready ∧ b < n)))) := by
+  cases repair <;> cases phase <;>
+    simp [reportOvertaken, overtaken, committedDelivery, idle, and_assoc]
+
+theorem both_waits_are_overtaken_together (phase : Phase) (repair committed : Bool)
+    (b n : Nat) (same : Bool) :
+    reportOvertaken phase repair "waiting" committed b n same =
+      reportOvertaken phase repair "uncertain" committed b n same := by
+  rfl
 theorem a_rejected_repair_is_overtaken (n : Nat) :
     overtaken .ready true false true n n true = true := by simp [overtaken, idle]
 
@@ -439,6 +461,7 @@ rust_module rules where
   emit_fn idle
   emit_fn committedDelivery
   emit_fn overtaken
+  emit_fn reportOvertaken
   emit_fn restartEvidence
   emit_fn displaced
   emit_fn trustAlert

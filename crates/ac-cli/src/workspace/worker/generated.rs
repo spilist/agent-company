@@ -186,6 +186,14 @@ pub fn overtaken(phase: Phase, repair: bool, paused: bool, shipped: bool, before
     })
 }
 
+/// Compare the journal outcome before applying the revision and generation checks.
+/// An absent or unrecognized outcome never authorizes cleanup.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn report_overtaken(phase: Phase, repair: bool, outcome: &str, committed: bool, before: u64, current: u64, same: bool) -> bool {
+    overtaken(phase, repair, (*outcome == *(&"waiting".to_owned())) || (*outcome == *(&"uncertain".to_owned())), committed_delivery(*outcome == *(&"delivered".to_owned()), committed), before, current, same)
+}
+
 /// `referenced`: a Git ref reaches the slot's HEAD, so releasing the slot cannot strand the
 /// checked-out commit after the pane was closed and the grant revoked.
 #[rustfmt::skip]
@@ -582,6 +590,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "idle" => idle(Case::read(&args[0])).show(),
         "committed_delivery" => committed_delivery(Case::read(&args[0]), Case::read(&args[1])).show(),
         "overtaken" => overtaken(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5]), Case::read(&args[6])).show(),
+        "report_overtaken" => report_overtaken(Case::read(&args[0]), Case::read(&args[1]), &<String>::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5]), Case::read(&args[6])).show(),
         "restart_evidence" => restart_evidence(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "displaced" => displaced(&<Facts>::read(&args[0]), Case::read(&args[1])).show(),
         "trust_alert" => trust_alert(&<Facts>::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),

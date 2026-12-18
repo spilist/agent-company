@@ -32,8 +32,14 @@ fn revised_wait(case: Recovery) {
     use std::fs;
     let (mut w, stand, root) = fixture();
     let picked = prepare(&w, &root, &project(&root, "First"), "Resume");
-    w.apply("old-wait", "old-worker", json!({"operation":"wait","task":TASK,"expected":w.basis(),"sortie":picked["result"]["key"],"reason":"Need answer","resume_when":"Main replies","uncertain":matches!(case, Recovery::Uncertain)}));
-    w.apply("back", STARTER, json!({"operation":"return_thread","thread":TASK,"generation":w.show()["threads"][0]["generation"],"session":"old-worker"}));
+    let uncertain = matches!(case, Recovery::Uncertain);
+    w.apply("old-wait", "old-worker", json!({"operation":"wait","task":TASK,"expected":w.basis(),"sortie":picked["result"]["key"],"reason":"Need answer","resume_when":"Main replies","uncertain":uncertain}));
+    let waited = w.show();
+    assert_eq!(
+        waited["journal"]["tasks"][0]["reports"][0]["outcome"],
+        if uncertain { "uncertain" } else { "waiting" }
+    );
+    w.apply("back", STARTER, json!({"operation":"return_thread","thread":TASK,"generation":waited["threads"][0]["generation"],"session":"old-worker"}));
     w.apply(
         "answer",
         STARTER,
@@ -114,13 +120,7 @@ fn revised_wait(case: Recovery) {
     let first = run();
     assert!(!first.status.success());
     assert!(!w.credential(name).exists());
-    assert!(
-        w.show()["grants"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|g| g["id"] == grant && g["revoked_at"].is_null())
-    );
+    assert!(grant_live(&w, &grant));
     if matches!(case, Recovery::Revoked) {
         fs::write(tree.join("draft"), "keep").unwrap();
         assert!(!run().status.success());
@@ -167,13 +167,7 @@ fn revised_wait(case: Recovery) {
         assert!(!run().status.success());
         stand.set(vec![]);
         assert!(!run().status.success());
-        assert!(
-            w.show()["grants"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|g| g["id"] == grant && g["revoked_at"].is_null())
-        );
+        assert!(grant_live(&w, &grant));
         assert!(stand.posts(200).iter().all(|p| p["text"] != "x"));
         return;
     }
@@ -217,7 +211,7 @@ pub(super) fn released(
     revised: &Value,
     intent: &str,
 ) {
-    use std::fs;
+    use std::{collections::BTreeSet, fs};
     let grant = format!("{name}-grant");
     let run = || super::worker_ended_test::pass_raw(w, name);
     let cwd = root.join("slots/1");
@@ -240,25 +234,25 @@ pub(super) fn released(
             .any(|t| t["id"] == TASK && t["session"] == STARTER)
     );
     assert!(!w.credential(name).exists());
+    // Start the next controller with the switch already on. The live switch has its own pickup test.
+    crate::seat_loop::enable(w);
     w.stop();
     stand.set(vec![shell]);
     fs::write(root.join("resume-enabled"), "").unwrap();
     fs::write(root.join("seat-enabled"), "").unwrap();
     w.start();
-    w.apply(
-        "on",
-        "commander",
-        json!({"operation":"seat_loop","enabled":true,"skip":[],"reason":"Next","expected":0}),
-    );
     let next = until("next automatic seat", || stand.posts(201).get(1).cloned());
     assert_eq!(next["sent"]["cwd"], json!(cwd));
-    let replacement = until("replacement worker entry", || {
-        stand.posts(200).into_iter().find_map(|p| {
-            let text = p["text"].as_str()?;
-            (text.contains(" worker enter ar-") && !text.ends_with(name))
-                .then(|| text.split_whitespace().last().unwrap().to_owned())
-        })
-    });
+    let replacements = || {
+        stand.posts(200).into_iter()
+            .filter_map(|p| {
+                let text = p["text"].as_str()?;
+                (text.contains(" worker enter ar-") && !text.ends_with(name))
+                    .then(|| text.split_whitespace().last().unwrap().to_owned())
+            })
+            .collect::<BTreeSet<_>>()
+    };
+    let replacement = until("replacement worker entry", || replacements().pop_first());
     fs::write(tree.join(".worker/.ac/agent"), "123").unwrap();
     stand.set(vec![agent("replacement")]);
     until("automatic assignment", || {
@@ -279,12 +273,5 @@ pub(super) fn released(
     );
     // Exactly one other worker started: one window besides the displaced one, one new entry.
     assert_eq!(stand.posts(201).len(), 2);
-    let entered: std::collections::BTreeSet<String> = stand
-        .posts(200)
-        .iter()
-        .filter_map(|p| p["text"].as_str())
-        .filter(|t| t.contains(" worker enter ar-") && !t.ends_with(name))
-        .map(|t| t.split_whitespace().last().unwrap().to_owned())
-        .collect();
-    assert_eq!(entered.len(), 1, "{entered:?}");
+    assert_eq!(replacements(), BTreeSet::from([replacement]));
 }
