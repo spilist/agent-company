@@ -1,7 +1,6 @@
 use super::{Overlord, until};
 use serde_json::Value;
 
-/// A v2 database login for a fixture account (the production automatic OpenCode mode).
 pub(crate) fn opencode_login(root: &std::path::Path) {
     let dir = root.join(".local/share/opencode");
     std::fs::create_dir_all(&dir).unwrap();

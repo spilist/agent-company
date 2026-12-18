@@ -1,10 +1,6 @@
-//! Which old holder of a waiting or reported task is unreachable by ac messages and so must
-//! not block a repair successor in `resume` or its launch lock.
-
 use crate::workspace::delivery::overlord;
 use serde_json::Value;
 
-/// The owner whose sortie or report is being waited on or repaired.
 pub(super) fn old_owner(task: &Value) -> Option<String> {
     let phase = task["state"]["phase"].as_str()?;
     let current = || {
@@ -32,9 +28,6 @@ pub(super) fn old_owner(task: &Value) -> Option<String> {
     }
 }
 
-/// A holder is unreachable when its registered workspace session says so through Overlord's
-/// advertised CLI list, or its concrete pane reports no delivery channel. Missing evidence is
-/// not an excuse to replace it.
 pub(super) fn undeliverable(
     view: &Value,
     owner: &str,
@@ -57,4 +50,39 @@ pub(super) fn undeliverable(
             pane.session_id.as_deref() == Some(provider) && pane.delivery.as_deref() == Some("none")
         })
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::undeliverable;
+    use serde_json::json;
+
+    fn pane(delivery: serde_json::Value) -> crate::workspace::delivery::overlord::Pane {
+        serde_json::from_value(json!({
+            "pane":"%1","state":"idle","state_approx":false,"pending_questions":0,
+            "session_id":"p","delivery":delivery
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn only_confirmed_undeliverable_evidence_replaces_a_holder() {
+        let view = json!({"sessions":[{"id":"old","engine":"opencode","provider_session":"p"}]});
+        let caps = json!({"delivery":["opencode"]});
+        assert!(!undeliverable(&view, "old", Some(&caps), Some(&[])));
+        assert!(!undeliverable(
+            &view,
+            "old",
+            Some(&caps),
+            Some(&[pane(json!("unknown"))])
+        ));
+        assert!(undeliverable(
+            &view,
+            "old",
+            Some(&caps),
+            Some(&[pane(json!("none"))])
+        ));
+        let missing = json!({"delivery":[]});
+        assert!(undeliverable(&view, "old", Some(&missing), None));
+    }
 }

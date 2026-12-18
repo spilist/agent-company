@@ -26,8 +26,6 @@ pub struct Pane {
     pub cwd: String,
     #[serde(default)]
     pub task: Value,
-    /// Overlord's delivery channel for this pane: "prompt" sends an idle OpenCode
-    /// session prompt without typing; "typed"/absent keeps the guarded keyboard path.
     #[serde(default)]
     pub delivery: Option<String>,
 }
@@ -94,8 +92,6 @@ pub fn observes(caps: &Value, worker: &ac_agents::worker::Worker) -> bool {
     builtin(caps, worker.name, "agent")
 }
 
-/// Whether the daemon advertises a delivery path for this CLI; `None` means an older
-/// daemon did not report the capability.
 pub fn delivers(caps: &Value, agent: &str) -> Option<bool> {
     caps["delivery"]
         .as_array()

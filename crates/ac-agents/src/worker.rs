@@ -74,9 +74,6 @@ pub fn worker(name: &str) -> Option<&'static Worker> {
 }
 
 impl Worker {
-    /// Whether a start with this model and login mode ends in a delivery-capable mode
-    /// for the CLI's runtime channel: OpenCode prompt delivery requires standalone mode,
-    /// which its automatic database login and model-less named starts use.
     pub fn delivery_supported(&self, database_login: Option<bool>, model: Option<&str>) -> bool {
         self.name != "opencode"
             || match database_login {

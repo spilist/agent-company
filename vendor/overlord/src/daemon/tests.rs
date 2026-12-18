@@ -266,6 +266,19 @@ fn only_an_idle_agent_without_a_pending_question_takes_a_new_message() {
 }
 
 #[test]
+fn an_opencode_pane_without_discovery_stays_unknown() {
+    let opencode = test_session("%1", Some(procs::Agent::OpenCode), Some("idle"), 10);
+    let row = session_json(&opencode, &HashMap::new(), &HashSet::new());
+    assert_eq!(row["delivery"], "unknown");
+    let typed = test_session("%2", Some(procs::Agent::Codex), Some("idle"), 10);
+    let row = session_json(&typed, &HashMap::new(), &HashSet::new());
+    assert_eq!(row["delivery"], "typed");
+    let shell = test_session("%3", None, Some("running"), 0);
+    let row = session_json(&shell, &HashMap::new(), &HashSet::new());
+    assert_eq!(row["delivery"], "none");
+}
+
+#[test]
 fn input_is_taken_only_when_the_adapter_reports_it_clear() {
     assert_eq!(input_refusal(Some(true)), None);
     assert_eq!(input_refusal(Some(false)), Some("agent input is not clear"));

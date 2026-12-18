@@ -397,6 +397,73 @@ fn resumed_trigger(w: &Workspace, task: &str) -> String {
         .to_owned()
 }
 
+#[test]
+fn missing_delivery_discovery_does_not_replace_the_old_slot_holder() {
+    let (mut w, stand, root) = fixture();
+    let project = project(&root, "Reported work");
+    let oid = Command::new("git")
+        .arg("-C")
+        .arg(&project)
+        .args(["rev-parse", "HEAD"])
+        .output()
+        .unwrap();
+    let commit = String::from_utf8(oid.stdout).unwrap().trim().to_owned();
+    git(&project, &["commit", "--quiet", "--allow-empty", "--message", "Newer main"]);
+    let picked = prepare(&w, &root, &project, "Repair unknown");
+    let claim = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .args(["slot", "claim"])
+        .arg(&project)
+        .arg("old-worker")
+        .env("AC_SLOTS", root.join("slots"))
+        .env("AC_SLOT_COUNT", "5")
+        .output()
+        .unwrap();
+    assert!(claim.status.success());
+    let old_cwd = root.join("slots/1");
+    let files = old_cwd.join("tree/.worker/.ac");
+    std::fs::create_dir_all(&files).unwrap();
+    std::fs::write(
+        files.join("worker.json"),
+        json!({"task":TASK,"agent":"codex","pane":"%4","pid":77,"started":5,"cwd":old_cwd,"seat_start":false})
+            .to_string(),
+    )
+    .unwrap();
+    w.apply(
+        "old-report",
+        "old-worker",
+        json!({"operation":"report","task":TASK,"expected":w.basis(),"sortie":picked["result"]["key"],
+            "summary":"Reported","evidence":[{"reference":"fixture","observation":"Committed"}],"commit":commit}),
+    );
+    w.stop();
+    std::fs::write(root.join("resume-enabled"), "").unwrap();
+    let provider = root.join("repair-provider");
+    crate::process_support::fixture(&provider, "case-unit");
+    let base = "b".repeat(40);
+    let state = json!({"exists":true,"head":commit,"base":base,"conflict":true,
+        "tested_head":null,"tested_base":null,"tested_merge":null,"ci":null});
+    std::fs::write(root.join("landing-state"), state.to_string()).unwrap();
+    let new_cwd = root.join("slots/2");
+    stand.set(vec![
+        pane(
+            "%4",
+            "codex",
+            "old-worker",
+            "working",
+            json!({"session_id":"old-worker","pid":77,"started":5,"cwd":old_cwd}),
+        ),
+        pane(
+            "%5",
+            "shell",
+            "",
+            "running",
+            json!({"session_id":null,"pid":77,"started":5,"cwd":new_cwd}),
+        ),
+    ]);
+    w.start();
+    std::thread::sleep(std::time::Duration::from_secs(3));
+    assert!(stand.posts(201).is_empty(), "a holder without delivery discovery stays blocking");
+}
+
 fn grant_live(w: &Workspace, grant: &str) -> bool {
     w.show()["grants"]
         .as_array()
