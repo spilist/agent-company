@@ -135,6 +135,28 @@ fn remaining_after(elapsed: std::time::Duration) -> Option<u64> {
     Some(left.as_secs()).filter(|seconds| *seconds > 0)
 }
 
+fn clear_limit(endpoint: &str, store: &Path, name: &str, row: &Value, seconds: u64) {
+    let Ok(key) = credentials::path(store, Some(name)) else {
+        return;
+    };
+    let Some(sequence) = row["report_sequence"].as_u64() else {
+        return;
+    };
+    let Some(subject) = row["subject"].as_str() else {
+        return;
+    };
+    let key_id = format!(
+        "limit-clear-{}",
+        crate::storage::digest(format!("{name}:{sequence}").as_bytes())
+    );
+    let request = serde_json::json!({"key":key_id,"command":{
+        "operation":"retract","subjects":[subject],"report_sequence":sequence
+    }});
+    if client::json_call_timed(endpoint, &key, "commands", Some(&request), seconds).is_ok() {
+        let _ = fs::remove_file(&key);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -172,27 +194,5 @@ mod tests {
             None
         );
         assert_eq!(remaining_after(std::time::Duration::from_secs(8)), None);
-    }
-}
-
-fn clear_limit(endpoint: &str, store: &Path, name: &str, row: &Value, seconds: u64) {
-    let Ok(key) = credentials::path(store, Some(name)) else {
-        return;
-    };
-    let Some(sequence) = row["report_sequence"].as_u64() else {
-        return;
-    };
-    let Some(subject) = row["subject"].as_str() else {
-        return;
-    };
-    let key_id = format!(
-        "limit-clear-{}",
-        crate::storage::digest(format!("{name}:{sequence}").as_bytes())
-    );
-    let request = serde_json::json!({"key":key_id,"command":{
-        "operation":"retract","subjects":[subject],"report_sequence":sequence
-    }});
-    if client::json_call_timed(endpoint, &key, "commands", Some(&request), seconds).is_ok() {
-        let _ = fs::remove_file(&key);
     }
 }

@@ -381,6 +381,7 @@ pub(super) fn observed(account: &Value, now: u64) -> Option<Quota> {
     q.fresh(now).then_some(q)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn choose_with(
     store: &Path,
     path: &Path,

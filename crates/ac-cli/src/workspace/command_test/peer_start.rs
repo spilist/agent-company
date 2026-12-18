@@ -183,8 +183,8 @@ fn two_hosts_reserve_one_task_once_and_only_the_owner_finishes_it() {
     assert_eq!(thread(&view, TASK)["session"], name);
     assert!(w.credential(&name).exists());
     let fact = |field: &str| observed(&w, &name, TASK)[field].clone();
-    let phase = view["journal"]["tasks"].as_array().unwrap().iter().find(|t| t["id"] == TASK).unwrap()["state"]["phase"].clone();
-    assert_eq!(observed(&w, &name, TASK), json!({"grant":true,"taken":false,"reported":false,"assigned":true,"routed":true,"phase":phase,"provider_session":"native-peer"}), "registered and waiting");
+    let task_phase = view["journal"]["tasks"].as_array().unwrap().iter().find(|t| t["id"] == TASK).unwrap()["state"]["phase"].clone();
+    assert_eq!(observed(&w, &name, TASK), json!({"grant":true,"taken":false,"reported":false,"assigned":true,"routed":true,"phase":task_phase,"provider_session":"native-peer"}), "registered and waiting");
     let absent = json!({"grant":true,"taken":false,"reported":false,"assigned":false,"routed":false,"phase":null,"provider_session":"native-peer"});
     assert_eq!(observed(&w, &name, "ws-absent-task"), absent, "an absent task gives false facts");
     w.apply("old-take", &name, json!({"operation":"take","task":TASK,"expected":w.basis_for(TASK)}));
