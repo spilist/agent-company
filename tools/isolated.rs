@@ -2,7 +2,7 @@
 //! uses an indirect name the diagnostic below cannot recognize.
 use std::collections::HashSet;
 use std::env;
-use std::io::{self, BufRead, BufReader};
+use std::io::{self, BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::sync::mpsc;
@@ -355,7 +355,9 @@ fn audit(trace: impl BufRead, targets: Targets, exited: mpsc::Sender<()>) -> io:
             && let Some(target) = targets.violation(call)
             && refused.insert(target.clone())
         {
-            eprintln!("Test isolation refused {target}");
+            // One write: the traced test shares this stream and would split a line sent in parts.
+            let line = format!("Test isolation refused {target}\n");
+            let _ = io::stderr().write_all(line.as_bytes());
         }
     }
     if !completed {
@@ -412,7 +414,7 @@ fn main() -> ExitCode {
     match run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("Test isolation failed: {e}");
+            let _ = io::stderr().write_all(format!("Test isolation failed: {e}\n").as_bytes());
             ExitCode::FAILURE
         }
     }
