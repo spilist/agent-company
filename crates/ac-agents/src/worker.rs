@@ -74,6 +74,15 @@ pub fn worker(name: &str) -> Option<&'static Worker> {
 }
 
 impl Worker {
+    /// Whether a start with this model and login mode ends in a delivery-capable mode
+    /// for the CLI's runtime channel: OpenCode prompt delivery requires standalone mode,
+    /// which its automatic database login and model-less named starts use.
+    pub fn delivery_supported(&self, database_login: Option<bool>, model: Option<&str>) -> bool {
+        self.name != "opencode" || model.is_none() || database_login == Some(true)
+    }
+}
+
+impl Worker {
     pub fn start(&self, tree: &Path, prompt: &Path, model: Option<&str>) -> Start {
         let mut start = if let Some(native) = agent(self.name) {
             native.interactive(tree, prompt)
@@ -101,5 +110,24 @@ impl Worker {
             argv,
             env: &[],
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn opencode_delivery_requires_standalone_start_mode() {
+        let opencode = worker("opencode").unwrap();
+        assert!(opencode.delivery_supported(Some(true), Some("opencode/free")));
+        assert!(opencode.delivery_supported(None, None));
+        assert!(!opencode.delivery_supported(Some(false), Some("opencode/free")));
+        assert!(!opencode.delivery_supported(None, Some("opencode/free")));
+        assert!(
+            worker("codex")
+                .unwrap()
+                .delivery_supported(None, Some("gpt"))
+        );
     }
 }

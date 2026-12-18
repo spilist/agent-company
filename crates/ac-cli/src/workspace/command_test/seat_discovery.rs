@@ -256,7 +256,10 @@ fn inventory_uses_the_callers_login_and_path_without_starting_a_worker() {
     let row = list(&bin);
     assert_eq!(row["recognized"], true);
     assert_eq!(row["observer"], true);
-    assert_eq!(row["delivery"], true);
+    assert_eq!(
+        row["delivery"], false,
+        "legacy auth starts without standalone prompt delivery"
+    );
     assert!(row["model_error"].is_string());
     assert_eq!(list(root)["recognized"], false);
     stand.extensions(vec![json!({"id":"opencode","kind":"agent","builtin":false,"enabled":true,"missing_requires":[]})]);

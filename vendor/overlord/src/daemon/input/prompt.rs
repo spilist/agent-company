@@ -9,7 +9,7 @@ use sha2::{Digest, Sha256};
 use std::{
     io::{Read, Write},
     net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 pub(super) enum Outcome {
@@ -20,7 +20,8 @@ pub(super) enum Outcome {
 
 const TEXT_LIMIT: usize = 16 * 1024;
 const RESPONSE_LIMIT: usize = 64 * 1024;
-const LIMIT: Duration = Duration::from_secs(8);
+/// Total request budget, under ac's 10-second answer limit.
+const LIMIT: Duration = Duration::from_secs(6);
 
 pub(super) fn deliver(tui_pid: i32, session: &str, request_id: &str, text: &str) -> Outcome {
     if !valid_session(session) {
@@ -64,12 +65,14 @@ fn concise(text: &str) -> String {
 
 fn post(port: u16, password: &str, session: &str, request_id: &str, text: &str) -> Outcome {
     let addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), port);
+    let started = Instant::now();
     let mut stream = match TcpStream::connect_timeout(&addr, Duration::from_secs(2)) {
         Ok(stream) => stream,
         Err(_) => return Outcome::Refused("OpenCode prompt server is unavailable".into()),
     };
-    let _ = stream.set_read_timeout(Some(LIMIT));
-    let _ = stream.set_write_timeout(Some(LIMIT));
+    let remaining = LIMIT.checked_sub(started.elapsed()).filter(|left| !left.is_zero());
+    let _ = stream.set_read_timeout(remaining);
+    let _ = stream.set_write_timeout(remaining);
     let body = json!({
         "id": message_id(request_id),
         "text": text,
@@ -89,7 +92,7 @@ fn post(port: u16, password: &str, session: &str, request_id: &str, text: &str) 
     if wrote.is_err() {
         return Outcome::Uncertain("OpenCode prompt request outcome is unknown".into());
     }
-    read_response(&mut stream)
+    read_response(&mut stream, started)
 }
 
 fn complete_response(bytes: &[u8], head: &mut Option<(usize, Option<usize>)>) -> bool {
@@ -109,11 +112,13 @@ fn complete_response(bytes: &[u8], head: &mut Option<(usize, Option<usize>)>) ->
     head.is_some_and(|(end, length)| length.is_none_or(|length| bytes.len() >= end.saturating_add(length)))
 }
 
-fn read_answer(stream: &mut TcpStream) -> Option<Vec<u8>> {
+fn read_answer(stream: &mut TcpStream, started: Instant) -> Option<Vec<u8>> {
     let mut bytes = Vec::new();
     let mut chunk = [0u8; 4096];
     let mut head = None;
     loop {
+        let left = LIMIT.checked_sub(started.elapsed()).filter(|left| !left.is_zero())?;
+        stream.set_read_timeout(Some(left)).ok()?;
         let read = stream.read(&mut chunk);
         match read {
             Ok(0) => break,
@@ -157,8 +162,8 @@ fn response_outcome(status: u16, body: &str) -> Outcome {
     }
 }
 
-fn read_response(stream: &mut TcpStream) -> Outcome {
-    let bytes = match read_answer(stream) {
+fn read_response(stream: &mut TcpStream, started: Instant) -> Outcome {
+    let bytes = match read_answer(stream, started) {
         Some(bytes) => bytes,
         None => return Outcome::Uncertain("OpenCode prompt answer was not received".into()),
     };

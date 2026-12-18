@@ -181,13 +181,18 @@ fn start(
         (None, model)
     };
     let agent = selected.as_ref().map_or(requested, |s| s.agent.as_str());
-    if overlord::capabilities(&base)
+    let delivery = overlord::capabilities(&base)
         .ok()
-        .and_then(|caps| overlord::delivers(&caps, agent))
-        == Some(false)
-    {
+        .and_then(|caps| overlord::delivers(&caps, agent));
+    let supported = ac_agents::worker::worker(agent).is_none_or(|worker| {
+        worker.delivery_supported(
+            selected.as_ref().map(|s| s.binding.opencode_db()),
+            model.as_deref(),
+        )
+    });
+    if delivery == Some(false) || (delivery == Some(true) && !supported) {
         eprintln!(
-            "Warning: {agent} cannot receive ac messages; main sees delivery:false and automatic repair may replace it"
+            "Warning: {agent} cannot receive ac messages in this start mode; main sees delivery:false and automatic repair may replace it"
         );
     }
     let slug = repository(&view, &json!(task))?;

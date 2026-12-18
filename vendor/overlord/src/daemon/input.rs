@@ -1,5 +1,6 @@
 //! Keyboard and tmux prefix-command input handling (`/api/keys`).
 
+use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
@@ -103,6 +104,13 @@ pub(super) fn reported_input(sessions: &[Session], pane: &str, screen: &tmux::Sc
         Some(agent) => crate::file_state::input_clear(agent, screen),
         None => session.input_clear,
     }
+}
+
+fn remember(recent: &mut VecDeque<String>, id: &str) {
+    if recent.len() == 256 {
+        recent.pop_front();
+    }
+    recent.push_back(id.to_string());
 }
 
 /// An ac message delivery for an exact idle OpenCode session: no composer input is
@@ -229,27 +237,43 @@ impl Http {
     }
 
     fn dispatch_keys(&self, k: &KeysReq) -> Result<(), (u16, String)> {
-        let mut recent = lock(&self.input);
         let id = k.id.as_deref().filter(|id| !id.is_empty() && id.len() <= 80);
-        if id.is_some_and(|id| recent.iter().any(|seen| seen == id)) {
-            return Ok(());
-        }
-        let target = self.check_expectations(k)?;
-        let (mutated, res) = match target {
-            Some(target) => self.send_prompt(k, &target),
-            None => {
-                let (mutated, res) = self.send(k);
-                (mutated, res.map_err(|e| (400, e)))
+        let target = {
+            let mut recent = lock(&self.input);
+            if id.is_some_and(|id| recent.iter().any(|seen| seen == id)) {
+                return Ok(());
             }
+            let target = self.check_expectations(k)?;
+            if target.is_none() {
+                let (mutated, res) = self.send(k);
+                if mutated {
+                    crate::live::invalidate(&k.pane);
+                }
+                if let Some(id) = id.filter(|_| mutated || res.is_ok()) {
+                    remember(&mut recent, id);
+                }
+                return res.map_err(|e| (400, e));
+            }
+            target
         };
+        let Some(target) = target else {
+            return Ok(());
+        };
+        self.finish_prompt(k, id, &target)
+    }
+
+    /// The HTTP prompt runs outside the global input lock; its own idempotency key
+    /// covers a duplicate request that arrives before the first finishes.
+    fn finish_prompt(&self, k: &KeysReq, id: Option<&str>, target: &PromptTarget) -> Result<(), (u16, String)> {
+        let (mutated, res) = self.send_prompt(k, target);
         if mutated {
             crate::live::invalidate(&k.pane);
         }
-        if let Some(id) = id.filter(|_| mutated || res.is_ok()) {
-            if recent.len() == 256 {
-                recent.pop_front();
-            }
-            recent.push_back(id.to_string());
+        if res.is_ok()
+            && let Some(id) = id
+        {
+            let mut recent = lock(&self.input);
+            remember(&mut recent, id);
         }
         res
     }

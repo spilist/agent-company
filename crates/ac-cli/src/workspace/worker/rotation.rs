@@ -77,6 +77,11 @@ pub(super) fn inventory() -> Value {
                 let profile = Binding::discover(worker.name);
                 let model = launch::automatic(worker);
                 let delivery = caps.as_ref().and_then(|c| overlord::delivers(c, worker.name));
+                let supported = worker.delivery_supported(
+                    profile.as_ref().ok().map(|binding| binding.opencode_db()),
+                    model.as_ref().ok().and_then(|(model, _)| model.as_deref()),
+                );
+                let delivery = delivery.map(|advertised| advertised && supported);
                 serde_json::json!({
                     "agent": worker.name,
                     "working_shortcuts": ac_agents::worker::bindings::shortcuts(worker.name),
