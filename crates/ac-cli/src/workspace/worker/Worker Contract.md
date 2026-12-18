@@ -213,7 +213,7 @@ Under discovery, with a disabled entry, which is how Skip leaves one, or with a 
 `usageAdmits` in [Admission.lean](../../journal/spec/Rotation/Admission.lean) is that rule for the selector and the board, and `namedAdmits`, defined through it, for a named start; both leave `quotaAdmits` and the Go fallback as they were.
 The selector, the survey and a named start take the listing from one function, and a named start reads the file only for such a profile, before it looks up a checkout, claims a slot or asks for a window.
 Listing the account is the operator's statement that this profile may run without a reading; ac cannot tell when its provider's allowance runs out.
-The board says why: the provider bills the profile, so ac cannot read its usage.
+The board's profile line says why in every state that shows the profile: the provider bills it, so ac cannot read its usage.
 A changed key or address is another account, so the entry stops matching and the board shows **Not allowed**.
 The listing is read when a start is chosen; the pane's entry reads the account, the profile and the key again, and a later change to the file applies to the next start.
 
@@ -221,7 +221,7 @@ To move a machine to a profile, set the variable, import the provider key into t
 
 The provider key lives in that machine's [ac vault](../vault/mod.rs), in the scope `ac worker-codex`: SLUG is the home repository and DESTINATION is `worker-` and the CLI's name.
 Import a `.env` that sets the profile's `env_key` variable, for example `grep '^export NAME=' FILE | ac vault import ac worker-codex`; an import replaces the whole scope, so one file holds every variable that CLI's profiles name.
-ac reads the value from one line, bare without spaces or in single or double quotes without a backslash; `export` is accepted.
+ac reads the value from one line, bare without spaces, quotes, backslashes or `$`, or in single or double quotes without a backslash; `export` is accepted.
 A missing vault, scope or variable, an empty value, another form of value, or vault files that are not private to the account all show **Key?** for that CLI alone, and nothing starts.
 Destinations of `ac` that begin with `worker-` are not release targets, and `ac vault project` refuses them.
 A shell file and a process's environment are not read for the key, so the person's own shell export and the vault are two copies: after a key change, import it again and replace the allowlist entry with the new `account`.

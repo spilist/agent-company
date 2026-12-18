@@ -125,12 +125,11 @@
     if (a.profile === 'go_login') return ['Go login', 'Signed in to Go. Usage unavailable.'];
     if (a.profile === 'unverified') return ['Login?', 'Could not verify the CLI login.'];
     if (a.name === 'opencode' && a.availability === 'Fit') return ['Ready', 'Eligible for a free start. The worker checks the model list at launch and enables Go only with verified credit.'];
-    if (a.route && !a.route.readable && a.availability === 'Fit') return ['Ready', usageUnreadable(a.route) + ' It starts without a reading because that machine\'s allowlist names the profile\'s account.'];
-    if (a.route && a.availability === 'Profile not allowed') return ['Not allowed', usageUnreadable(a.route) + ' To allow starts, add the account that ac worker list shows on that machine to its worker-agents.json as an enabled entry.'];
+    if (a.route && !a.route.readable && a.availability === 'Fit') return ['Ready', 'It starts without a usage reading because that machine\'s allowlist names the profile\'s account.'];
+    if (a.route && a.availability === 'Profile not allowed') return ['Not allowed', 'This profile has no usage reading. To allow starts without one, add the account that ac worker list shows on that machine to its worker-agents.json as an enabled entry.'];
     return reason[a.availability] ?? ['Unknown', a.availability];
   }
-  const usageUnreadable = (route: { provider: string }) => 'Provider ' + route.provider + ' bills this profile, so ac cannot read its usage.';
-  const route = (a: Agent) => a.route ? 'Profile ' + a.route.profile + ' · provider ' + a.route.provider : '';
+  const route = (a: Agent) => a.route ? 'Profile ' + a.route.profile + ' · provider ' + a.route.provider + (a.route.readable ? '' : ' bills it, so ac cannot read its usage') : '';
 </script>
 
 {#snippet report(work: MachineWork, label: string)}

@@ -46,7 +46,7 @@ values as arguments. Errors exit 2.
 Destinations of ac that begin with worker- hold the provider key of a
 worker CLI profile, named worker- and that CLI. A worker start on this
 machine reads the one variable its profile names, from a single line holding
-a bare value or a plainly quoted one without a backslash. project refuses
+a bare value of plain characters or a plainly quoted one without a backslash. project refuses
 these destinations. They are not release targets.
 
 Key files live under ~/.config/agent-company/vault and ciphertext under
@@ -257,7 +257,8 @@ fn settings(input: &[u8]) -> Result<BTreeMap<&str, Setting<'_>>> {
         } else {
             let bare = value.trim_end();
             let ready = !bare.starts_with('#') && !bare.is_empty();
-            if ready && !bare.contains(char::is_whitespace) {
+            let plain = |c: char| !c.is_whitespace() && !"'\"`\\$".contains(c);
+            if ready && bare.chars().all(plain) {
                 one_line = Some(bare);
             }
             ready
@@ -274,13 +275,13 @@ fn settings(input: &[u8]) -> Result<BTreeMap<&str, Setting<'_>>> {
 
 #[test]
 fn a_worker_key_is_read_only_from_one_plain_line() {
-    let document = b"export BARE=sk-1 \nSINGLE='a b'\nDOUBLE=\"c d\" # note\nCOMMENTED=v # c\nTICK=`x`\nESCAPED=\"a\\\"b\"\nMULTI='first\nINSIDE=never'\nEMPTY=\n";
+    let document = b"export BARE=sk-1 \nSINGLE='a b'\nDOUBLE=\"c d\" # note\nCOMMENTED=v # c\nHALF=sk-\"x\"\nREFERENCE=$OTHER\nTICK=`x`\nESCAPED=\"a\\\"b\"\nMULTI='first\nINSIDE=never'\nEMPTY=\n";
     let read = settings(document).unwrap();
     let one_line = |name: &str| read[name].one_line;
     assert_eq!(one_line("BARE"), Some("sk-1"));
     assert_eq!(one_line("SINGLE"), Some("a b"));
     assert_eq!(one_line("DOUBLE"), Some("c d"));
-    for unread in ["COMMENTED", "TICK", "ESCAPED", "MULTI"] {
+    for unread in ["COMMENTED", "HALF", "REFERENCE", "TICK", "ESCAPED", "MULTI"] {
         assert!(read[unread].ready, "{unread} is set");
         assert_eq!(one_line(unread), None, "{unread}");
     }
