@@ -33,6 +33,9 @@ pub struct Binding {
     /// The CLI profile this start runs, when the installation names one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     route: Option<Route>,
+    /// The installation chose the CLI's own sign-in on a machine that also has profiles.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    own: bool,
 }
 
 /// One reading of a CLI's login: its account, and what a configured profile adds.
@@ -76,32 +79,38 @@ fn profiles(spec: &super::worker::Worker, home: &Path, config: Option<&Path>) ->
     }
 }
 
-/// The profile a new start of AGENT runs. A machine that has profiles and names none is refused
-/// instead of guessed, because the person may run that CLI only through a profile.
-fn chosen(agent: &str, home: &Path, config: Option<&Path>) -> Result<Option<String>> {
+/// Whether a sign-in with no profile may run AGENT here: not while the machine has profiles,
+/// unless the installation said so with OWN. ac cannot tell whether the person runs that CLI
+/// only through a profile, so it never guesses the default sign-in.
+fn unprofiled(agent: &str, home: &Path, config: Option<&Path>, own: bool) -> Result<()> {
     let spec = worker(agent).ok_or("Unknown worker CLI")?;
-    match profile_setting(agent)? {
-        Some(own) if own == route::OWN_SIGN_IN => Ok(None),
-        Some(name) => Ok(Some(name)),
-        None if spec.profile_arg.is_some() && route::any(&profiles(spec, home, config)) => {
-            Err(RouteProblem::Unchosen.into())
-        }
-        None => Ok(None),
+    if !own && spec.profile_arg.is_some() && route::any(&profiles(spec, home, config)) {
+        return Err(RouteProblem::Unchosen.into());
+    }
+    Ok(())
+}
+
+/// The profile a new start of AGENT runs, and whether its own sign-in was chosen explicitly.
+fn chosen(agent: &str, home: &Path, config: Option<&Path>) -> Result<(Option<String>, bool)> {
+    let setting = profile_setting(agent)?;
+    let own = setting.as_deref() == Some(route::OWN_SIGN_IN);
+    match setting {
+        Some(name) if !own => Ok((Some(name), false)),
+        _ => unprofiled(agent, home, config, own).map(|()| (None, own)),
     }
 }
 
-/// `chosen` for the caller's environment: whether a start from here binds a profile.
-pub fn profile_choice(agent: &str) -> Result<Option<String>> {
+/// `chosen` for the caller's environment: whether a start from here binds its login.
+pub fn profile_choice(agent: &str) -> Result<bool> {
     let (home, config) = profile_paths(agent)?;
-    chosen(agent, &home, config.as_deref())
+    let (profile, own) = chosen(agent, &home, config.as_deref())?;
+    Ok(profile.is_some() || own)
 }
 
-/// A variable of the worker's environment, else of the person's login shell.
+/// A provider key as the person's login shell exports it, and from nowhere else: a service and a
+/// pane have different environments, and a key read from one could be missing in the other.
 fn environment(home: &Path, name: &str) -> Option<String> {
-    std::env::var(name)
-        .ok()
-        .filter(|v| !v.is_empty())
-        .or_else(|| shell::value(home, name))
+    shell::value(home, name)
 }
 
 fn executable(path: &str, agent: &str) -> Option<PathBuf> {
@@ -258,7 +267,7 @@ fn profile_paths(agent: &str) -> Result<(PathBuf, Option<PathBuf>)> {
 /// A survey can identify the daemon's account even if the starter cannot launch it.
 pub fn profile_account(agent: &str) -> Result<String> {
     let (home, config) = profile_paths(agent)?;
-    let profile = chosen(agent, &home, config.as_deref())?;
+    let (profile, _) = chosen(agent, &home, config.as_deref())?;
     Ok(read_identity(agent, &home, config.as_deref(), profile.as_deref())?.account)
 }
 
@@ -267,8 +276,11 @@ impl Binding {
     pub fn discover(agent: &str) -> Result<Self> {
         let (home, config) = profile_paths(agent)?;
         let path = std::env::var("PATH").map_err(|_| "Missing or non-UTF8 worker PATH")?;
-        let identity = chosen(agent, &home, config.as_deref())
-            .and_then(|profile| read_identity(agent, &home, config.as_deref(), profile.as_deref()));
+        let choice = chosen(agent, &home, config.as_deref());
+        let own = choice.as_ref().is_ok_and(|(_, own)| *own);
+        let identity = choice.and_then(|(profile, _)| {
+            read_identity(agent, &home, config.as_deref(), profile.as_deref())
+        });
         // A signed-in CLI the service PATH lost, for example after a Node version switch, is
         // looked up where the person runs it, and then starts with that shell's whole PATH.
         let signed_in = identity
@@ -286,6 +298,7 @@ impl Binding {
             account: identity.account,
             opencode_db: identity.opencode_db,
             route: identity.route,
+            own,
             agent: agent.into(),
             home,
             config,
@@ -327,6 +340,10 @@ impl Binding {
     /// that one reading is both checked and passed to the child. The value is never recorded.
     pub fn checked(&self) -> Result<Option<(String, String)>> {
         let profile = self.route.as_ref().map(|r| r.profile.as_str());
+        if profile.is_none() {
+            // A profile that appeared since selection is not passed over for the default sign-in.
+            unprofiled(&self.agent, &self.home, self.config.as_deref(), self.own)?;
+        }
         let read = read_identity(&self.agent, &self.home, self.config.as_deref(), profile)?;
         if read.account != self.account
             || read.opencode_db != self.opencode_db
@@ -393,6 +410,7 @@ mod tests {
             path: None,
             opencode_db: false,
             route: None,
+            own: false,
         };
         assert_eq!(id, "codex:1a40d318853e04e906f7");
         binding.verify().unwrap();
@@ -437,6 +455,7 @@ mod tests {
             path: None,
             opencode_db: false,
             route: None,
+            own: false,
         };
         let serialized = serde_json::to_vec(&binding).unwrap();
         assert!(

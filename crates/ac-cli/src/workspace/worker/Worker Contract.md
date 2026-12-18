@@ -117,9 +117,10 @@ Remove the optional file and override to return to discovery.
 Each choice checks local executables and login files and reads the local Overlord capabilities and quota cache before taking the cursor lock.
 The worker uses the starter's executable, PATH, HOME and relevant provider directory.
 When the starter's PATH lacks a CLI whose login it can read, for example after a Node version switch moved it, ac asks the person's login shell for its PATH and looks there.
-It runs `$SHELL -ilc` with HOME, SHELL, USER and LOGNAME only, a null input and a ten-second limit, for sh, bash, zsh, dash and ksh, and remembers the answer for five minutes in that process, so a corrected shell file can take that long to show in a running service.
+It runs `$SHELL -ilc` with HOME, SHELL, USER and LOGNAME only, a null input and a ten-second limit, for sh, bash, zsh, dash and ksh, and remembers that PATH for five minutes in the process, so a corrected shell file can take that long to show in a running service.
 An interactive shell takes the terminal's foreground and returns it only on a clean exit, so a process with a controlling terminal, such as a worker's pane or a person's own start, asks with `-lc` instead and reads only what a login shell reads.
-One question asks for PATH and a profile's key together; a peer tick is a new process and asks again on each tick while its service PATH lacks the CLI.
+A peer tick is a new process and asks again on each tick while its service PATH lacks the CLI.
+After the answer or the limit ac ends the shell alone; a job its files left in the background is not followed.
 A CLI found this way starts with the login shell's whole PATH, so its own runtime is the one the person uses.
 Without SHELL, with another shell or when the shell does not have it either, the CLI stays missing.
 It rechecks the login before spawning and records a refusal in `status` if it changed.
@@ -200,10 +201,10 @@ Any `NAME.config.toml` beside `config.toml`, a `[profiles]` table or a root `pro
 ac cannot tell whether the person runs Codex there only through a profile, so it never guesses the default sign-in; `AC_WORKER_PROFILE_CODEX=-` chooses the default sign-in explicitly.
 This also holds when a newer ac finds a Codex that an older one could not: nothing starts under an allowlisted default login until the machine says which sign-in to run.
 
-ac reads the profile as Codex layers it, without running Codex: `$CODEX_HOME/NAME.config.toml` over `config.toml`, each provider field through both.
+ac reads the profile as Codex layers it, without running Codex: `$CODEX_HOME/NAME.config.toml`, then the legacy `[profiles.NAME]` table, over `config.toml`, each provider field through the file and `config.toml`.
 A profile that is absent or unreadable binds no account and nothing starts on the default sign-in instead.
-A worker observed Codex 0.177.4 read only that file and refuse `--profile NAME` while `config.toml` still holds `[profiles.NAME]` or `profile = "NAME"`, so ac treats that legacy form as unresolved too.
-Whether a later Codex accepts the legacy form is not observed.
+A worker observed Codex 0.177.4 read only the file and refuse `--profile NAME` while `config.toml` still holds `[profiles.NAME]`; the Codex of the machine this was built for is newer and unobserved.
+ac resolves either form because the setting names the profile the person already runs, and leaves a refusal to Codex, whose exit the worker's `status` shows.
 
 A profile keeps the ChatGPT account and its usage reading only when it names no provider or `openai`, and neither `openai_base_url` nor a `[model_providers.openai]` table overrides the address.
 Any other profile is its own account, a digest of the provider ID, its `base_url` and the value of its `env_key` variable, and Overlord has no usage reading for it.
@@ -214,11 +215,13 @@ A changed key or address is another account, so the entry stops matching and the
 
 To move a machine to a profile, set the variable, run `ac worker list` in that environment, replace the Codex entry of its `worker-agents.json` with the printed `account`, and only then rely on automatic starts.
 
-The record keeps the variable's name, never its value.
-At entry ac reads the value once, from the pane's environment or else from the login shell as above, checks the account digest with it and passes that same value to Codex.
-In a pane that means the tmux server's environment or a file a login shell reads, such as `.zprofile`, `.zshenv` or `.profile`; a key exported only in an interactive file such as `.zshrc` reaches selection in a service and not the pane.
+The record keeps the variable's name, never its value, and ac keeps the value in no cache.
+Every reader, the survey, a selection and the entry in the pane, asks a plain login shell (`$SHELL -lc`) and nothing else, so they read the same files although their environments differ.
+Export the key where a login shell reads it, such as `.zprofile`, `.zshenv` or `.profile`; an interactive file such as `.zshrc` is not read, and the board then shows **Key?** before anything starts.
+A key set only in a process's environment is not used, since the pane would lack it, and a service without SHELL reads none.
+At entry ac reads the value once, checks the account digest with it and passes that same value to Codex.
 A value that differs from the one selection read, or none, refuses the start with the reason in `status`.
-A variable set nowhere shows **Key?** on the board.
+A sign-in bound without a profile is also refused at entry when a profile has appeared on the machine since, unless `-` chose it.
 
 ## Whose authority
 
@@ -492,7 +495,7 @@ It returns a host name, source time in epoch milliseconds, CLI facts without pat
 A configured [CLI profile](#cli-profile) adds `route`: its name and provider ID, both limited to 64 letters, digits, `_`, `.` and `-`, whether the CLI's own usage reading applies and whether that host's allowlist names the account.
 No address, key, variable name or account ID is included.
 The controller honours `route` only for a CLI whose registry row declares a profile argument, so the same claim for another CLI still needs that CLI's quota.
-An older controller refuses a survey that carries `route`, so upgrade the controller before a peer that sets a profile.
+An older controller refuses a survey that carries `route` or one of the profile states `unresolved`, `keyless` and `unchosen`, so upgrade the controller before its peers.
 Keep these readings private.
 The controller reads `STORE/worker-peers.json`, an object keyed by the exact peer names in the controller's Overlord roster.
 Both the key and each survey's host must match.

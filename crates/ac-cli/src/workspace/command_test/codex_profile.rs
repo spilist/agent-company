@@ -111,6 +111,23 @@ fn a_profile_only_codex_is_found_bound_to_its_provider_and_entered_with_its_key(
     assert!(unnamed["account"].is_null(), "{unnamed}");
     assert!(unnamed["problem"].as_str().unwrap().contains("profile"));
 
+    // A key that only one process's environment holds is not read: the pane would lack it, so
+    // the reading says so before anything starts instead of a start the pane then refuses.
+    let exported = fs::read_to_string(root.join(".profile")).unwrap();
+    let line = format!("export GATE_KEY={KEY}\n");
+    fs::write(root.join(".profile"), exported.replace(&line, "")).unwrap();
+    let keyless = row(&root, |c| {
+        c.env("GATE_KEY", KEY);
+    });
+    assert_eq!(keyless["recognized"], false, "{keyless}");
+    assert!(
+        keyless["problem"]
+            .as_str()
+            .unwrap()
+            .contains("provider key")
+    );
+    fs::write(root.join(".profile"), exported).unwrap();
+
     // Profiles exist here: with none named nothing guesses the default sign-in, which the
     // allowlist of this fixture still enables. Only an explicit `-` chooses it.
     let unchosen = row(&root, |c| {

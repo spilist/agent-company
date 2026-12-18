@@ -105,14 +105,13 @@ fn a_profile_with_another_provider_is_its_own_account() {
     write(home, "config.toml", gate);
     assert_eq!(read(home, "og").unwrap().account, layered.account);
 
-    // Codex refuses --profile while the legacy form remains, with or without the profile file.
+    // The legacy table names the same provider when no profile file exists, and the file wins.
     let legacy = format!("{gate}\n[profiles.og]\nmodel_provider = \"gate\"\n");
     write(home, "config.toml", &legacy);
-    assert_eq!(problem(read(home, "og")), Some(RouteProblem::Profile));
+    assert_eq!(read(home, "og").unwrap().account, layered.account);
     std::fs::remove_file(home.join(".codex/og.config.toml")).unwrap();
-    assert_eq!(problem(read(home, "og")), Some(RouteProblem::Profile));
-    write(home, "config.toml", "profile = \"og\"\n");
-    write(home, "og.config.toml", "model_provider = \"gate\"\n");
+    assert_eq!(read(home, "og").unwrap().account, layered.account);
+    write(home, "config.toml", gate);
     assert_eq!(problem(read(home, "og")), Some(RouteProblem::Profile));
 
     // An address override alone leaves the sign-in's own endpoint, so its reading no longer applies.
@@ -138,6 +137,7 @@ fn a_profile_with_another_provider_is_its_own_account() {
         path: None,
         opencode_db: false,
         route: layered.route,
+        own: false,
     };
     binding.verify().unwrap();
     assert!(serde_json::to_string(&binding).unwrap().contains("\"og\""));
@@ -199,20 +199,17 @@ fn a_login_shell_supplies_what_the_service_lacks() {
     )
     .unwrap();
     let sh = Path::new("/bin/sh");
-    // One question answers the key and PATH; an unset variable answers nothing.
-    for terminal in [false, true] {
-        let answers = shell::ask(
-            sh,
-            home,
-            &["AC_ROUTE_TEST_VALUE", "AC_ROUTE_TEST_UNSET", "PATH"],
-            terminal,
+    // A login shell answers alike whether or not it is also asked to be interactive.
+    for interactive in [false, true] {
+        let ask = |name| shell::ask(sh, home, name, interactive);
+        assert_eq!(
+            ask("AC_ROUTE_TEST_VALUE").as_deref(),
+            Some("from the profile")
         );
-        assert_eq!(answers[0].as_deref(), Some("from the profile"));
-        assert_eq!(answers[1], None);
-        let path = answers[2].clone().unwrap();
-        assert!(path.starts_with(&format!("{}/node/v24/bin:", home.display())));
+        assert_eq!(ask("AC_ROUTE_TEST_UNSET"), None);
     }
-    let path = shell::ask(sh, home, &["PATH"], false).remove(0).unwrap();
+    let path = shell::ask(sh, home, "PATH", false).unwrap();
+    assert!(path.starts_with(&format!("{}/node/v24/bin:", home.display())));
     // A CLI is found in that PATH exactly as in the service's.
     let bin = home.join("node/v24/bin");
     std::fs::create_dir_all(&bin).unwrap();
@@ -223,19 +220,28 @@ fn a_login_shell_supplies_what_the_service_lacks() {
     std::fs::set_permissions(bin.join("codex"), PermissionsExt::from_mode(0o755)).unwrap();
     assert_eq!(executable(&path, "codex"), Some(bin.join("codex")));
     // Nothing is asked of a shell that is unknown, relative, or of a name that is not a variable.
-    assert_eq!(
-        shell::ask(Path::new("/bin/cat"), home, &["PATH"], false),
-        [None]
-    );
-    assert_eq!(shell::ask(Path::new("sh"), home, &["PATH"], false), [None]);
-    assert_eq!(shell::ask(sh, home, &["PATH; echo x"], false), [None]);
+    assert_eq!(shell::ask(Path::new("/bin/cat"), home, "PATH", false), None);
+    assert_eq!(shell::ask(Path::new("sh"), home, "PATH", false), None);
+    assert_eq!(shell::ask(sh, home, "PATH; echo x", false), None);
 }
 
 #[test]
 fn a_machine_with_profiles_must_name_the_sign_in_it_runs() {
     let dir = home();
-    let codex = dir.path().join(".codex");
+    let (home, codex) = (dir.path(), dir.path().join(".codex"));
+    let binding = |own| Binding {
+        agent: "codex".into(),
+        account: OWN.into(),
+        home: home.into(),
+        config: None,
+        executable: None,
+        path: None,
+        opencode_db: false,
+        route: None,
+        own,
+    };
     assert!(!route::any(&codex));
+    binding(false).verify().unwrap();
     // Backups and other files beside config.toml are not profiles.
     for other in [
         "config.toml",
@@ -243,14 +249,37 @@ fn a_machine_with_profiles_must_name_the_sign_in_it_runs() {
         "notes.toml",
         ".config.toml",
     ] {
-        write(dir.path(), other, "model = \"m\"\n");
+        write(home, other, "model = \"m\"\n");
         assert!(!route::any(&codex), "{other}");
     }
-    write(dir.path(), "og.config.toml", "model = \"m\"\n");
-    assert!(route::any(&codex));
-    std::fs::remove_file(codex.join("og.config.toml")).unwrap();
-    for legacy in ["[profiles.og]\nmodel = \"m\"\n", "profile = \"og\"\n"] {
-        write(dir.path(), "config.toml", legacy);
+    // Any profile file counts, whatever its name, and so does a config.toml that cannot be read.
+    for profile in ["og.config.toml", "o g.config.toml"] {
+        write(home, profile, "model = \"m\"\n");
+        assert!(route::any(&codex), "{profile}");
+        std::fs::remove_file(codex.join(profile)).unwrap();
+    }
+    for legacy in [
+        "[profiles.og]\nmodel = \"m\"\n",
+        "profile = \"og\"\n",
+        "model = [",
+    ] {
+        write(home, "config.toml", legacy);
         assert!(route::any(&codex), "{legacy}");
     }
+    // A sign-in bound before a profile appeared is not entered past it; an explicit choice is.
+    let refused = binding(false).verify().unwrap_err();
+    assert_eq!(
+        refused.downcast_ref::<RouteProblem>(),
+        Some(&RouteProblem::Unchosen)
+    );
+    write(home, "config.toml", "[profiles.og]\nmodel = \"m\"\n");
+    binding(true).verify().unwrap();
+    let recorded = serde_json::to_value(binding(true)).unwrap();
+    assert_eq!(recorded["own"], true);
+    assert!(
+        serde_json::to_value(binding(false))
+            .unwrap()
+            .get("own")
+            .is_none()
+    );
 }

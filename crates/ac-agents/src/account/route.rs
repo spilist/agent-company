@@ -1,6 +1,5 @@
 //! A CLI profile names what bills a start. It is read the way Codex layers it, without running
-//! the CLI: `NAME.config.toml` over `config.toml`. The legacy `[profiles.NAME]` is no profile,
-//! because Codex refuses `--profile NAME` while it remains.
+//! the CLI: `NAME.config.toml`, then the legacy `[profiles.NAME]`, over `config.toml`.
 use super::{Result, shell};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -35,9 +34,11 @@ impl std::fmt::Display for RouteProblem {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
             Self::Profile => "The configured CLI profile was not found or cannot be read",
-            Self::Key => "The profile's provider key variable is not set",
+            Self::Key => {
+                "The profile's provider key variable is not exported in a file the login shell reads (.zprofile, .zshenv or .profile; an interactive file such as .zshrc is not read), or SHELL is not set"
+            }
             Self::Unchosen => {
-                "This CLI has profiles on this machine and its AC_WORKER_PROFILE setting names none; set it to the profile to run, or to - for the CLI's own sign-in"
+                "This CLI has profiles on this machine and AC_WORKER_PROFILE_<CLI> names none; set it in the service or tick environment to the profile to run, or to - for the CLI's own sign-in"
             }
         })
     }
@@ -57,7 +58,8 @@ pub(super) struct Resolved {
 pub(super) const OWN_SIGN_IN: &str = "-";
 
 /// Whether DIR holds a profile: a `NAME.config.toml`, a legacy table or a legacy default.
-/// A machine that uses one must say which sign-in ac runs before anything starts there.
+/// A machine that uses one must say which sign-in ac runs before anything starts there, and a
+/// `config.toml` that cannot be read counts, since it may hold one.
 pub(super) fn any(dir: &Path) -> bool {
     let layered = std::fs::read_dir(dir).is_ok_and(|entries| {
         entries.flatten().any(|entry| {
@@ -65,14 +67,13 @@ pub(super) fn any(dir: &Path) -> bool {
                 .file_name()
                 .to_str()
                 .and_then(|name| name.strip_suffix(".config.toml"))
-                .is_some_and(label)
+                .is_some_and(|stem| !stem.is_empty())
         })
     });
     layered
-        || document(&dir.join("config.toml"))
-            .ok()
-            .flatten()
-            .is_some_and(|base| base.get("profile").is_some() || base.get("profiles").is_some())
+        || document(&dir.join("config.toml")).map_or(true, |base| {
+            base.is_some_and(|base| base.get("profile").is_some() || base.get("profiles").is_some())
+        })
 }
 
 /// A name that is safe as a file stem, an argument and a label on another machine.
@@ -114,22 +115,25 @@ pub(super) fn resolve(
         return Err(RouteProblem::Profile.into());
     }
     let base = document(&dir.join("config.toml"))?;
-    let layer = document(&dir.join(format!("{name}.config.toml")))?.ok_or(RouteProblem::Profile)?;
+    let layer = document(&dir.join(format!("{name}.config.toml")))?;
     let base = base.as_ref().map(DocumentMut::as_item);
-    // Codex refuses `--profile NAME` while the legacy form of that profile remains.
-    let legacy = base.is_some_and(|b| {
-        b.get("profiles").and_then(|p| p.get(name)).is_some()
-            || b.get("profile").and_then(Item::as_str) == Some(name)
-    });
-    if legacy {
+    let layer = layer.as_ref().map(DocumentMut::as_item);
+    // The legacy table is read too: the setting names the profile the person runs, whichever
+    // form their Codex takes it in.
+    let legacy = base.and_then(|b| b.get("profiles")?.get(name));
+    if layer.is_none() && legacy.is_none() {
         return Err(RouteProblem::Profile.into());
     }
-    let layers = [Some(layer.as_item()), base];
+    let layers = [layer, legacy, base];
     let setting = |key: &str| layers.iter().flatten().find_map(|item| item.get(key));
     let provider = text(setting("model_provider"))?.unwrap_or(OWN);
     // Codex merges a provider's table key by key, so each field is read through both layers.
-    let table = |item: &&Item| item.get("model_providers")?.get(provider).cloned();
-    let tables: Vec<Item> = layers.iter().flatten().filter_map(table).collect();
+    let table = |item: &Item| item.get("model_providers")?.get(provider).cloned();
+    let tables: Vec<Item> = [layer, base]
+        .into_iter()
+        .flatten()
+        .filter_map(table)
+        .collect();
     let field = |key: &str| tables.iter().find_map(|table| table.get(key));
     let address = text(setting("openai_base_url"))?;
     let mut route = Route {
