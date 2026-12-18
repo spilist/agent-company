@@ -192,17 +192,17 @@ fn message(record: &Value) -> Result<Option<Message>> {
         // Only a row the CLI marks as a submitted prompt is received. Rows it wrote itself (meta,
         // command, interrupt, compaction-summary, teammate and notification rows) carry no such
         // mark in some versions, so absence of the mark cannot be read as a person's prompt.
-        if record["isMeta"] == true
-            || record["isCompactSummary"] == true
-            || matches!(record["promptSource"].as_str(), None | Some("system"))
-        {
+        // A skill invoked by a slash command has no prompt source; its own human origin is its
+        // mark. The turn's origin is not one: summaries and command output carry it too.
+        let human = record["origin"]["kind"] == "human";
+        let submitted = match record["promptSource"].as_str() {
+            None => human,
+            Some(source) => source != "system",
+        };
+        if record["isMeta"] == true || record["isCompactSummary"] == true || !submitted {
             return Ok(None);
         }
-        let origin = if record["origin"]["kind"] == "human" {
-            "user"
-        } else {
-            "unknown"
-        };
+        let origin = if human { "user" } else { "unknown" };
         Ok(Some(("message", false, origin, blocks)))
     } else if has("text") {
         let visible = blocks
