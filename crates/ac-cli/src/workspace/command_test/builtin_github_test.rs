@@ -132,11 +132,7 @@ fn github_fixture(root: &Path, repo: &Path, base: &str, head: &str, scenario: se
     super::upgrade_test::fixture_link(&root.join("fake-systemd-run"));
     super::upgrade_test::fixture_link(&root.join("unit-status"));
     super::upgrade_test::fixture_link(&bin.join("cargo"));
-    fs::write(
-        bin.join("scenario.json"),
-        json!({"base":base,"scenario":scenario}).to_string(),
-    )
-    .unwrap();
+    set_scenario(&bin, base, scenario);
     fs::write(
         root.join("repositories.json"),
         json!({"ac":repo}).to_string(),
@@ -144,18 +140,23 @@ fn github_fixture(root: &Path, repo: &Path, base: &str, head: &str, scenario: se
     .unwrap();
 }
 
+fn set_scenario(bin: &Path, base: &str, scenario: serde_json::Value) {
+    // The reviewer and GitHub double can read the file during a change.
+    let next = bin.join("next.json");
+    fs::write(&next, json!({"base":base,"scenario":scenario}).to_string()).unwrap();
+    fs::rename(next, bin.join("scenario.json")).unwrap();
+}
+
 fn builtin_provider_flow(mode: u8) {
     let mut w = workspace();
     let root = w.directory.path().canonicalize().unwrap();
     let (repo, [base, head, changed, merged]) =
         checkout(&root, ["base", "head", "changed", "merged"]);
-    github_fixture(
-        &root,
-        &repo,
-        &base,
-        &head,
-        json!({"mode":mode,"changed":changed,"merges":{(head.clone()):merged}}),
-    );
+    let scenario = |mode| json!({"mode":mode,"changed":changed,"merges":{(head.clone()):merged}});
+    // Observe the missing external review (12) before it arrives with a blocker (11).
+    let initial = if mode == 11 { 12 } else { mode };
+    github_fixture(&root, &repo, &base, &head, scenario(initial));
+    let bin = root.join("builtin-bin");
     let state = root.join("builtin-state.json");
     let count = root.join("builtin-merge-count");
     let trace = root.join("builtin-gh-trace");
@@ -169,6 +170,19 @@ fn builtin_provider_flow(mode: u8) {
         json!({"operation":"take","task":"ws-request-task","expected":w.basis_for("ws-request-task")}),
     );
     w.apply("builtin-report","worker-a",json!({"operation":"report","task":"ws-request-task","expected":w.basis_for("ws-request-task"),"sortie":"ws-builtin-pickup","summary":"Done","commit":head,"evidence":[{"reference":"fixture","observation":"Done"}]}));
+    let assert_no_merge = || {
+        assert!(!count.exists(), "report must not merge");
+        assert!(
+            !attempts.exists() && !fs::read_to_string(&trace).unwrap().contains("/merge"),
+            "report must not request a merge"
+        );
+    };
+    if mode == 11 {
+        cases::review_holds(&w, &attempts, "외부 검토 없음", "fake reviewer pass");
+        assert_no_merge();
+        assert_request_phase(&w);
+        set_scenario(&bin, &base, scenario(11));
+    }
     if matches!(mode, 1 | 2 | 4 | 6 | 9 | 10 | 11) {
         decide(
             &w,
@@ -178,9 +192,8 @@ fn builtin_provider_flow(mode: u8) {
             if mode == 11 { "blocker" } else { "pass" },
         );
     }
-    if matches!(mode, 2 | 4 | 9 | 10 | 12) {
+    if matches!(mode, 2 | 4 | 9 | 10) {
         // Main passes every other gate, so the named reading alone must hold the merge.
-        let comments = || w.show()["comments"].as_array().cloned();
         let lookups = || {
             fs::read_to_string(&trace)
                 .unwrap_or_default()
@@ -198,7 +211,8 @@ fn builtin_provider_flow(mode: u8) {
                     .then_some(())
             });
             poll("passed review", || {
-                comments()?
+                w.show()["comments"]
+                    .as_array()?
                     .iter()
                     .any(|c| {
                         c["thread"] == "ws-request-task"
@@ -213,38 +227,20 @@ fn builtin_provider_flow(mode: u8) {
             let seen = lookups();
             poll("later passes", || (lookups() >= seen + 3).then_some(()));
         } else {
-            // The verdict the supervisor acted on, with only this boundary unread. That an
-            // unknown verdict waits is landing/tests.rs's and Lean shaAction's to show.
-            let (cause, other) = match mode {
-                9 => ("검토자 실행 실패", "Main passed"),
-                10 => ("구조화된 JSON이 아님", "Main passed"),
-                _ => ("외부 검토 없음", "fake reviewer pass"),
-            };
-            poll(cause, || {
-                comments()?
-                    .iter()
-                    .any(|c| {
-                        let body = c["body"].as_str().unwrap_or("");
-                        c["thread"] == "ws-request-task"
-                            && body.contains("독립 검토 (unknown)")
-                            && body.contains(cause)
-                            && body.contains(other)
-                            && !body.contains("PR이 아직 없음")
-                    })
-                    .then_some(())
-            });
+            if mode == 9 {
+                cases::review_holds(&w, &attempts, "검토자 실행 실패", "Main passed");
+                // Only a fresh reviewer run can observe the changed failure on this approved PR.
+                set_scenario(&bin, &base, scenario(10));
+            }
+            cases::review_holds(&w, &attempts, "구조화된 JSON이 아님", "Main passed");
         }
-        assert!(!count.exists(), "held report must not merge");
-        assert!(
-            !attempts.exists() && !fs::read_to_string(&trace).unwrap().contains("/merge"),
-            "held report must not request a merge"
-        );
+        assert_no_merge();
         assert_request_phase(&w);
     } else {
         // A retry asks the reported work for repair through main's comment. The restart that
         // comment triggers names no cause; worker_resume_test runs it at the reported commit.
         let repair: String = poll("repair request", || {
-            if count.exists() {
+            if count.exists() || (matches!(mode, 8 | 11) && attempts.try_exists().unwrap()) {
                 return Some(String::new());
             }
             w.show()["comments"].as_array()?.iter().find_map(|c| {
@@ -267,6 +263,7 @@ fn builtin_provider_flow(mode: u8) {
                 "conflict must name owner copy: {repair}"
             );
         } else {
+            assert_no_merge();
             assert!(
                 repair.contains("독립 검토가 막았습니다")
                     && repair.contains("관찰된 주장")

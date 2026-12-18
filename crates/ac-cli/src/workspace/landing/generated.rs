@@ -453,6 +453,38 @@ pub fn sha_action(f: &ShaFacts) -> Action {
     }
 }
 
+/// One run of the internal reviewer. `none` is no structured answer: the run failed, its
+/// output was not JSON or it named no verdict. A verdict outside pass, blocker and unknown is no
+/// answer either. For a recognized verdict, any blocked condition blocks the review.
+/// Only a top-level pass with no blocked condition passes.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn reviewer_verdict(verdict: &Option<String>, condition_blocked: bool) -> Option<String> {
+    if !(review_answered(verdict) || (*verdict == *(&Some("unknown".to_owned())))) {
+        Some("unknown".to_owned())
+    } else if review_blocked(verdict) || condition_blocked {
+        Some("blocker".to_owned())
+    } else if review_passed(verdict) {
+        Some("pass".to_owned())
+    } else {
+        Some("unknown".to_owned())
+    }
+}
+
+/// Internal and external review fill the one review slot shaAction reads: either blocker
+/// blocks and only two passes pass.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn combine_review(internal: &Option<String>, external: &Option<String>) -> Option<String> {
+    if review_blocked(internal) || review_blocked(external) {
+        Some("blocker".to_owned())
+    } else if review_passed(internal) && review_passed(external) {
+        Some("pass".to_owned())
+    } else {
+        Some("unknown".to_owned())
+    }
+}
+
 /// Queue policy qualification is an observation of the protected remote configuration.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QueueFacts {
@@ -667,6 +699,8 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "alternative_review" => alternative_review(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "serial_action" => serial_action(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5]), &<Option<String>>::read(&args[6])).show(),
         "sha_action" => sha_action(&<ShaFacts>::read(&args[0])).show(),
+        "reviewer_verdict" => reviewer_verdict(&<Option<String>>::read(&args[0]), Case::read(&args[1])).show(),
+        "combine_review" => combine_review(&<Option<String>>::read(&args[0]), &<Option<String>>::read(&args[1])).show(),
         "action" => action(&<Facts>::read(&args[0])).show(),
         "queue_action" => queue_action(&<QueueFacts>::read(&args[0]), &<Option<String>>::read(&args[1])).show(),
         "queue_unprotected" => queue_unprotected(&<Option<String>>::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
