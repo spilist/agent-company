@@ -27,6 +27,31 @@ pub(crate) fn assert_worker_taken(task: &Value, name: &str) {
     );
 }
 
+pub(crate) fn main_pending(w: &super::Workspace, task: &str) -> u64 {
+    w.show()["delivery"]["pending"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["thread"] == task && p["session"] == "z-main")
+        .map_or(0, |p| {
+            p["count"].as_u64().unwrap() - p["commander"].as_array().map_or(0, |a| a.len() as u64)
+        })
+}
+
+pub(crate) fn age_take(w: &super::Workspace, task: &str) -> u64 {
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    assert_eq!(
+        db.execute(
+            "UPDATE tasks SET document=json_set(document, '$.sorties[#-1].recorded_at',
+        strftime('%Y-%m-%dT%H:%M:%fZ','now','-30 minutes')) WHERE id=?1",
+            [task]
+        )
+        .unwrap(),
+        1
+    );
+    std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as u64 - 1_400_000
+}
+
 pub(crate) fn check_limits(
     w: &mut super::Workspace,
     stand: &Overlord,
@@ -120,6 +145,61 @@ pub(crate) fn check_limits(
             ours(current).then_some((t, current))
         })
         .unwrap();
+    let id = task["id"].as_str().unwrap();
+    let finish = age_take(w, id);
+    let idle = |at| {
+        let mut sample = pane.clone();
+        sample["task"] = json!({"finished_at":at});
+        sample
+    };
+    let mut other = idle(finish);
+    other["session_id"] = json!("other");
+    step(w, other);
+    assert_eq!(main_pending(w, id), 0);
+    step(w, idle(finish));
+    step(w, idle(finish));
+    assert_eq!(main_pending(w, id), 1);
+    let mut busy = idle(finish);
+    busy["state"] = json!("working");
+    step(w, busy);
+    step(w, idle(finish));
+    assert_eq!(
+        main_pending(w, id),
+        0,
+        "same completion cannot reopen after work"
+    );
+    step(w, idle(finish + 1));
+    step(w, idle(finish));
+    assert_eq!(
+        main_pending(w, id),
+        1,
+        "late samples cannot retire newer observations"
+    );
+    let main = super::pane("%90", "claude", "main", "idle", json!({}));
+    let matching = |posts: Vec<Value>, needle: &str| {
+        posts
+            .into_iter()
+            .filter(|p| p["text"].as_str().is_some_and(|body| body.contains(needle)))
+            .collect::<Vec<_>>()
+    };
+    let delivered = |needle: &str, index: usize| {
+        until(needle, || {
+            let posts = stand.posts(200);
+            if let Some(previous) = posts.iter().rev().find(|p| p["pane"] == "%90") {
+                let mut seen = main.clone();
+                seen["latest_request"] = previous["text"].clone();
+                stand.set(vec![seen]);
+            }
+            matching(posts, needle).get(index).cloned()
+        })
+    };
+    let stalled = "was observed idle";
+    stand.set(vec![main.clone()]);
+    if peer.is_some() {
+        restart(w);
+    }
+    assert_eq!(delivered(stalled, 0)["pane"], "%90");
+    assert_eq!(w.basis_for(id), sortie["basis"]);
     let episode = format!("{}:go_limit:0", sortie["id"].as_str().unwrap());
     let key: String = <sha2::Sha256 as sha2::Digest>::digest(episode)
         .iter()
@@ -163,27 +243,9 @@ pub(crate) fn check_limits(
     recovered["task"]["terminal"] = json!({"kind":"resolved"});
     step(w, recovered);
     assert_eq!(receipts(), 1);
-    let main = super::pane("%90", "claude", "main", "idle", json!({}));
     stand.set(vec![main.clone()]);
-    let limits = |posts: Vec<Value>| {
-        posts.into_iter().filter(|p| {
-            p["text"]
-                .as_str()
-                .is_some_and(|text| text.contains("OpenCode Go limit (429)"))
-        })
-    };
-    let delivered = |index| {
-        until("a typed limit", || {
-            let posts = stand.posts(200);
-            if let Some(previous) = posts.iter().rev().find(|p| p["pane"] == "%90") {
-                let mut seen = main.clone();
-                seen["latest_request"] = previous["text"].clone();
-                stand.set(vec![seen]);
-            }
-            limits(posts).nth(index)
-        })
-    };
-    let post = delivered(0);
+    let limit = "OpenCode Go limit (429)";
+    let post = delivered(limit, 0);
     assert_eq!(post["pane"], "%90");
     let text = post["text"].as_str().unwrap();
     assert!(
@@ -200,18 +262,19 @@ pub(crate) fn check_limits(
             |_| Ok(()),
         ).optional().unwrap()
     });
-    assert_eq!(limits(stand.posts(200)).count(), 1);
+    assert_eq!(matching(stand.posts(200), limit).len(), 1);
     pane["task"]["terminal"]["after_seq"] = json!(1145);
     pane["task"]["terminal"]["retry_after_ms"] = json!(90000);
     step(w, pane.clone());
     step(w, pane);
     assert_eq!(receipts(), 2);
     stand.set(vec![main.clone()]);
-    let second = delivered(1);
+    let second = delivered(limit, 1);
     assert_eq!(second["pane"], "%90");
     assert!(second["text"].as_str().unwrap().contains("90000 ms"));
     stand.rounds();
-    assert_eq!(limits(stand.posts(200)).count(), 2);
+    assert_eq!(matching(stand.posts(200), limit).len(), 2);
+    assert_eq!(matching(stand.posts(200), stalled).len(), 1);
 }
 
 impl super::Stand {

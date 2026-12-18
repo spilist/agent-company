@@ -361,6 +361,20 @@ pub fn restart_standing(gone: bool, exited: bool, rested: bool, pending: bool) -
     }
 }
 
+/// Only a later, dated completion can supersede an idle episode.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn later_turn(prior: u64, latest: u64, now: u64) -> bool {
+    (prior < latest) && (latest <= now)
+}
+
+/// An exact new completion after take. Times are in milliseconds.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn idle_alert(standing: Standing, assigned: bool, same: bool, taken: u64, prior: u64, finished: u64, now: u64) -> bool {
+    (((((standing == Standing::Stalled) && assigned) && same) && later_turn(prior, finished, now)) && (taken <= finished)) && (1200000 <= now.saturating_sub(finished))
+}
+
 /// Only the exact running assignment can attribute a terminal limit to this worker.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
@@ -598,6 +612,8 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "exit_refusal" => exit_refusal(&<Option<String>>::read(&args[0]), Case::read(&args[1]), &<String>::read(&args[2])).show(),
         "peer_stand" => peer_stand(&<Facts>::read(&args[0]), Case::read(&args[1])).show(),
         "restart_standing" => restart_standing(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "later_turn" => later_turn(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "idle_alert" => idle_alert(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5]), Case::read(&args[6])).show(),
         "limit_alert" => limit_alert(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), &<String>::read(&args[3]), Case::read(&args[4]), Case::read(&args[5]), Case::read(&args[6])).show(),
         "limit_notice" => limit_notice(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "limit_episode" => limit_episode(&<String>::read(&args[0]), &<String>::read(&args[1]), Case::read(&args[2])).show(),

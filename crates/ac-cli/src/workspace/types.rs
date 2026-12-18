@@ -449,3 +449,11 @@ pub struct WorkerLimit {
     pub retry_after_ms: Option<u64>,
     pub provider_session: String,
 }
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorkerIdle {
+    pub provider_session: String,
+    pub finished_at: u64,
+    pub resumed: bool,
+}

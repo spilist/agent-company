@@ -403,8 +403,19 @@ fn a_peer_starts_codex_and_then_opencode_through_report_and_release() {
     assert_eq!(assigned["session"], name);
     w.apply("peer-take", &name, json!({"operation":"take","task":TASK,"expected":assigned["basis"]["task"]["expected"]}));
     let sortie = w.show()["journal"]["tasks"].as_array().unwrap().iter().find(|t| t["id"] == TASK).unwrap()["current_sortie"].clone();
+    use super::super::delivery::worker_helpers::{age_take, main_pending};
+    let finish = age_take(&w, TASK);
+    peer.stand.set(vec![running("idle", json!(finish))]);
+    let observed_idle:Value=serde_json::from_slice(&peer.tick(&w).stdout).unwrap();
+    assert_eq!(observed_idle["workers"][0]["standing"],"stalled");
+    assert_eq!(main_pending(&w, TASK), 0, "the trust question still needs an answer");
+    let held = w.show()["questions"].as_array().unwrap().iter().find(|q| q["id"] == trust[0]["id"]).unwrap().clone();
+    w.apply("trusted","commander",json!({"operation":"answer","thread":TASK,"question":held["id"],"basis":held["response_basis"],"body":"Resolved"}));
+    assert_eq!(main_pending(&w, TASK), 1, "main can now check the idle worker");
+    w.read_message(&name,"trusted","Resolved");
     w.apply("peer-report", &name, json!({"operation":"report","task":TASK,"expected":w.basis_for(TASK),"sortie":sortie,"summary":"A peer started me.","evidence":[{"reference":"fixture","observation":"Reported from the peer"}]}));
     assert_eq!(observed(&w, &name, TASK)["reported"], true);
+    assert_eq!(main_pending(&w, TASK), 1, "only the report remains");
     routes::check_delivery(&w, TASK);
     // A network hold still permits exit, close and release.
     fs::write(peer.store.join("network-hold"), "").unwrap();
@@ -419,6 +430,8 @@ fn a_peer_starts_codex_and_then_opencode_through_report_and_release() {
     fs::remove_file(peer.store.join("network-hold")).unwrap();
     let view = w.show();
     assert_eq!(thread(&view, TASK)["session"], MAIN);
+    // Settle the returned answer before testing an unrelated delivery on the next take.
+    w.apply("trust-complete",MAIN,json!({"operation":"comment","thread":TASK,"body":"The worker read the trust answer and reported."}));
     let task = view["journal"]["tasks"].as_array().unwrap().iter().find(|t| t["id"] == TASK).unwrap().clone();
     assert_eq!(task["state"]["phase"], "reported");
     assert_eq!(task["sorties"].as_array().unwrap().len(), 1);

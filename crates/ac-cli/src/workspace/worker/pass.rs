@@ -20,11 +20,6 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
         json!(p.pane) == record["pane"] && (shell || Some(p.pid.to_string()) == child)
     };
     let here = |p: &&overlord::Pane| ours(p) && json!(p.cwd) == record["cwd"];
-    let panes = overlord::sessions(&base)?;
-    let pane = panes.iter().find(ours);
-    let agent = pane.filter(|p| p.agent != "shell" && !p.state_approx);
-    let certain = agent.and_then(|p| p.session_id.as_deref());
-    let asked = |p: &overlord::Pane| p.pending_questions > 0 || !p.task["finished_at"].is_u64();
     let view = client::json_call(endpoint, starter, "state", None)?;
     let grant = named(&view["grants"], "id", &json!(format!("{name}-grant")));
     let task = named(&view["journal"]["tasks"], "id", &record["task"]);
@@ -36,6 +31,31 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
                 && thread["target"] == json!({"kind":"task","id":record["task"]})
         })
     });
+    let active = task.and_then(|t| super::outcome::active(t, name));
+    let mut last = super::outcome::Episode::default();
+    if let Some(sortie) = active.and_then(|t| t["id"].as_str())
+        && view["comments"].as_array().is_some_and(|cs| {
+            cs.iter().any(|c| {
+                c["thread"] == record["task"]
+                    && c["id"].as_str().is_some_and(|id| {
+                        id.starts_with("worker-idle-") || id.starts_with("worker-limit-")
+                    })
+            })
+        })
+    {
+        let db = crate::storage::read_database(&store.join("journal.sqlite3"))?;
+        last = super::outcome::Episode::last(
+            &db,
+            record["task"].as_str().unwrap_or_default(),
+            sortie,
+        )?;
+    }
+    // Read the last receipt before sampling a pane that might retire it.
+    let panes = overlord::sessions(&base)?;
+    let pane = panes.iter().find(ours);
+    let agent = pane.filter(|p| p.agent != "shell" && !p.state_approx);
+    let certain = agent.and_then(|p| p.session_id.as_deref());
+    let asked = |p: &overlord::Pane| p.pending_questions > 0 || !p.task["finished_at"].is_u64();
     let alive = agent.is_some();
     let dirty = !slots::uncommitted(&tree)?.is_empty();
     let facts = Facts {
@@ -52,22 +72,6 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
         assigned,
         alive,
     };
-    if record["agent"] == "opencode" {
-        let registered = named(&view["sessions"], "id", &json!(name))
-            .filter(|s| s["engine"] == record["agent"])
-            .and_then(|s| s["provider_session"].as_str());
-        super::outcome::Check {
-            record: &record,
-            agent,
-            facts: &facts,
-            registered,
-            sortie: task
-                .and_then(|t| super::outcome::active(t, name))
-                .unwrap_or(&Value::Null),
-            comments: &view["comments"],
-        }
-        .sync(endpoint, &credentials::path(store, Some(name))?)?;
-    }
     let acting = fs::read_to_string(starter)?;
     let acting = acting.split_once(':').map(|(session, _)| session);
     let restart = super::lost_restart::Restart {
@@ -100,6 +104,22 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
     } else {
         super::generated::stand(&facts)
     };
+    if let Some(sortie) = active {
+        let registered = named(&view["sessions"], "id", &json!(name))
+            .filter(|s| s["engine"] == record["agent"])
+            .and_then(|s| s["provider_session"].as_str());
+        super::outcome::Check {
+            record: &record,
+            agent,
+            standing,
+            assigned,
+            last,
+            registered,
+            sortie,
+            comments: &view["comments"],
+        }
+        .sync(endpoint, &credentials::path(store, Some(name))?)?;
+    }
     let mut act = super::generated::standing_act(standing);
     let mut says = super::generated::standing_says(standing);
     let send = |by: &Path, key: &str, acting: Option<&str>, command: Value| {

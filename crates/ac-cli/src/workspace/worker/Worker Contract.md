@@ -298,6 +298,25 @@ What is not automated: an OpenCode worker's exit. After its report it keeps its 
 After a report with no exit mark, a missing pane without that status releases nothing regardless of who holds the conversation, because a tmux error gives Overlord an empty listing while the agent still runs. So closing the window, which kills `enter` first, leaves the slot held as `vanished`.
 Confirm a real provider turn, the session ID and exit behavior on the target host before enabling unattended use.
 
+### Idle after taking work
+
+A [supervisor pass](outcome.rs) can see an idle worker with a running take and no report before the next goal check.
+It leaves the worker, grant, window, slot and checkout alone.
+Main receives a dated observation in the task conversation and checks the current state before intervening.
+
+[Worker.lean](../../journal/spec/Worker.lean) requires a stalled standing, matching assignment and provider, and a later completed turn at or after take.
+The completion must be at least twenty minutes old on synchronized clocks.
+An exact idle pane with no pending questions supplies that evidence.
+It says nothing about continuous inactivity, work in another process or a draft.
+An unknown host, an approximate observation or a missing completion cannot start an episode.
+The supervisor needs a live pass, a supported provider and the registered session.
+The time bound governs eligibility, and delivery still needs an available main.
+
+The take and completion time identify one observation across retries and restarts.
+A later dated completion or an exact working pane observed after reading that receipt retires the old observation.
+A matching OpenCode quota observation takes priority.
+The [delivery selection](<../delivery/Delivery Contract.md>) rechecks current ownership before a delayed send.
+
 ### OpenCode worker limits
 
 The [native observer](../../../../../vendor/overlord/src/file_state/opencode/terminal.rs) projects `task.terminal` for completed OpenCode turns.
@@ -539,7 +558,8 @@ A tick follows every worker the peer started, then reserves:
   For a draft Overlord sees, the next tick tries again. For input it cannot vouch for, which is every OpenCode prompt, the entry asks the pane owner to copy out any unsent text and quit the agent, not its window. Its pane then ends with an exit status and the next tick releases a clean slot, also after main took the conversation back.
   A failure every worker shares, Overlord's session list, stops the tick before anything is reserved.
   The tick prints `{"act","reserve","workers"}` and fails after the reserve step when any worker or the reservation needs a person, so a held worker stays visible on every tick.
-  OpenCode also includes the current owned sortie and up to two recent limit notice IDs.
+  For the current owned sortie the peer receives its engine, sortie and latest observation time and status.
+  OpenCode also receives up to two recent limit notice IDs.
   The response size stays bounded independently of task and comment counts; the [process tests](../command_test/peer_start.rs) check that another task’s comments leave the response unchanged.
 - With a free slot, the peer checks `peerNetwork` before discovery, again before nominating a task, before launching any fresh or replayed reply, before claiming a slot, creating a window, sending the entry command and spawning the CLI and around registration before delivering the key. Any entry at `$STORE/network-hold` or failure to check it blocks starts on that peer. On macOS each check also waits up to three seconds for a new Network.framework default path. A missing, unsatisfied, expensive or constrained path blocks work. The peer reads a single Network.framework snapshot via macstate-sys.
   A blocked step returns `network_hold` with `reason` and `resume`. Remove the marker when safe. Before window creation the peer releases the clean slot and can replay the reservation. A shell held before entry or spawn records an exit for normal checked retirement. The next eligible tick can start again. Exit and release continue. The default path cannot identify every hotspot or limit traffic from running CLIs.

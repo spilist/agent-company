@@ -142,9 +142,17 @@ fn own_facts(root: &Path, session: &str, task: &str) -> Result<Value> {
     {
         facts["retiring"] = json!(true);
     }
-    if registered.is_some_and(|s| s.engine == "opencode") {
-        facts["sortie"] = json!(outcome::active(&serde_json::to_value(&task)?, session));
-        if let Some(task) = task {
+    if let (Some(reg), Some(task)) = (registered, task)
+        && let Some(take) = task.sorties.iter().find(|s| {
+            Some(&s.id) == task.current_sortie.as_ref()
+                && s.owner == session
+                && task.state.phase == crate::journal::generated::Phase::Running
+        })
+    {
+        facts["sortie"] = json!(take);
+        facts["engine"] = json!(reg.engine);
+        facts["idle"] = json!(outcome::Episode::last(&tx, &task.id, &take.id)?);
+        if reg.engine == "opencode" {
             let mut notices = tx.prepare("SELECT id FROM workspace_comments WHERE thread=?1 AND actor=?2 AND id LIKE 'worker-limit-%' ORDER BY sequence DESC LIMIT 2")?;
             facts["comments"] = json!(
                 notices
@@ -193,11 +201,6 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
         json!(p.pane) == record["pane"] && (shell || Some(p.pid.to_string()) == child)
     };
     let here = |p: &&overlord::Pane| ours(p) && json!(p.cwd) == record["cwd"];
-    let panes = overlord::sessions(base)?;
-    let pane = panes.iter().find(ours);
-    let agent = pane.filter(|p| p.agent != "shell" && !p.state_approx);
-    let certain = agent.and_then(|p| p.session_id.as_deref());
-    let asked = |p: &overlord::Pane| p.pending_questions > 0 || !p.task["finished_at"].is_u64();
     // Without its key the worker can have taken nothing, so the journal facts are all false.
     let key = key_path(store, name)?;
     let seen = match key.exists() {
@@ -209,6 +212,11 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
         }
         false => Value::Null,
     };
+    let panes = overlord::sessions(base)?;
+    let pane = panes.iter().find(ours);
+    let agent = pane.filter(|p| p.agent != "shell" && !p.state_approx);
+    let certain = agent.and_then(|p| p.session_id.as_deref());
+    let asked = |p: &overlord::Pane| p.pending_questions > 0 || !p.task["finished_at"].is_u64();
     let dirty = !slots::uncommitted(&tree)?.is_empty();
     let facts = generated::Facts {
         gone: pane.is_none(),
@@ -228,8 +236,12 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
     outcome::Check {
         record: &record,
         agent,
-        facts: &facts,
-        registered: seen["provider_session"].as_str(),
+        standing,
+        assigned: facts.assigned,
+        registered: seen["provider_session"]
+            .as_str()
+            .filter(|_| seen["engine"] == record["agent"] || seen["engine"].is_null()),
+        last: serde_json::from_value::<Option<_>>(seen["idle"].clone())?.unwrap_or_default(),
         sortie: &seen["sortie"],
         comments: &seen["comments"],
     }

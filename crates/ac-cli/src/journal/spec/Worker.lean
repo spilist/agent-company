@@ -418,6 +418,21 @@ theorem a_pass_waits_exactly_for_an_unseen_or_unrested_agent_and_otherwise_acts_
       f.exited = false ∧ (f.registered = false ∧ f.certain = false ∨
         f.registered = true ∧ f.rested = false) := by facts
 
+/-- Only a later, dated completion can supersede an idle episode. -/
+def laterTurn (prior latest now : Nat) : Bool := decide (prior < latest) && decide (latest ≤ now)
+theorem stale_cannot_resume {p n : Nat} (h : n ≤ p) (now : Nat) : laterTurn p n now = false := by
+  simp [laterTurn, Nat.not_lt.mpr h]
+
+/-- An exact new completion after take. Times are in milliseconds. -/
+def idleAlert (standing : Standing) (assigned same : Bool) (taken prior finished now : Nat) : Bool :=
+  standing == .stalled && assigned && same && laterTurn prior finished now &&
+  decide (taken ≤ finished) && decide (1200000 ≤ now - finished)
+
+theorem idle_alert_iff (s : Standing) (a b : Bool) (t p f n : Nat) :
+    idleAlert s a b t p f n = true ↔
+      s = .stalled ∧ a ∧ b ∧ p < f ∧ t ≤ f ∧ f + 1200000 ≤ n := by
+  simp [idleAlert, laterTurn, and_assoc]; omega
+
 /-- Only the exact running assignment can attribute a terminal limit to this worker. -/
 def limitAlert (standing : Standing) (assigned same : Bool) (kind : String)
     (taken failure finished : Nat) : Bool :=
@@ -471,6 +486,8 @@ rust_module rules where
   emit_fn exitRefusal
   emit_fn peerStand
   emit_fn restartStanding
+  emit_fn laterTurn
+  emit_fn idleAlert
   emit_fn limitAlert
   emit_fn limitNotice
   emit_fn limitEpisode
