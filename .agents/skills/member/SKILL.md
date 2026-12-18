@@ -11,14 +11,14 @@ Read the [standing decisions](<../../../docs/Standing Decisions.md>) before plan
 ## Orient
 
 ```sh
-AC workspace show ENDPOINT KEY > .worker/show.json
+AC workspace task ENDPOINT KEY TASK > .worker/task.json
 AC workspace look ENDPOINT KEY # the human level-0 board (text); read before work and again before reporting; screen work: view installed captures (ac workspace look STORE DIR, photographs, phone 390 and desktop widths) before reporting
-jq --arg t TASK '.journal.tasks[] | select(.id == $t) | .state, (.revisions[-1] | {title, requirements, consumer}), (.assessments[-1] | {verdict, summary}), (.reports[-1] | {gate})' .worker/show.json
-jq --arg t TASK '.goals[] | select(any(.work[]; .task == $t))' .worker/show.json
-jq --arg t TASK '.threads[] | select(.target == {kind: "task", id: $t}) | {id, session, expected: .basis.task.expected}' .worker/show.json
+jq --arg t TASK '.journal.tasks[] | select(.id == $t) | .state, (.revisions[-1] | {title, requirements, consumer}), (.assessments[-1] | {verdict, summary}), (.reports[-1] | {gate})' .worker/task.json
+jq --arg t TASK '.goals[] | select(any(.work[]; .task == $t))' .worker/task.json
+jq --arg t TASK '.threads[] | select(.target == {kind: "task", id: $t}) | {id, session, expected: .basis.task.expected}' .worker/task.json
 AC workspace task-sources ENDPOINT KEY TASK | jq '{origin, work_source, nearest_captured_input}'
 AC workspace task-sources ENDPOINT KEY TASK | jq -j '.origin.later.terminal.read // empty | select(length == 2 and all(.[]; explode | all(. != 0))) | .[] + "\u0000"' | xargs -0 -r -n 2 -x AC conversations inputs # pages the opener's terminal input since the task opened; runs nothing without a reader
-jq --arg t TASK '([.journal.tasks[] | select(.id == $t) | .reference | select(type == "string" and startswith("ac:thread:")) | ltrimstr("ac:thread:")] + [.interpretations[] | select(.kind == "work" and .object == $t) | .thread] + [.threads[] | select(.target == {kind: "task", id: $t}) | .id] | unique) as $origins | .comments[] | select(.actor == "commander" and (.thread as $thread | $origins | index($thread))) | {thread, id, body, source, amended}' .worker/show.json
+jq --arg t TASK '([.journal.tasks[] | select(.id == $t) | .reference | select(type == "string" and startswith("ac:thread:")) | ltrimstr("ac:thread:")] + [.interpretations[] | select(.kind == "work" and .object == $t) | .thread] + [.threads[] | select(.target == {kind: "task", id: $t}) | .id] | unique) as $origins | .comments[] | select(.actor == "commander" and (.thread as $thread | $origins | index($thread))) | {thread, id, body, source, amended}' .worker/task.json
 ```
 
 - The numbered lines of `requirements` are the [completion conditions](<../../../docs/design/Goal Conditions.md>) and `consumer` judges them.
@@ -28,7 +28,7 @@ jq --arg t TASK '([.journal.tasks[] | select(.id == $t) | .reference | select(ty
 - `later` names by ID what arrived after creation: commander messages on the task's own conversations (`task_threads`) and amendments made after creation are corrections; later commander messages in a shared source conversation have unknown relevance; a referenced conversation's commander messages are current, not a creation scope; `terminal` counts the opener's captured terminal input since the task opened, of unknown authorship, and `read` gives the provider session and cursor of `AC conversations inputs`, which the second `task-sources` line above passes whole as exactly those two arguments, once; `read_unavailable` replaces it when the ID cannot pass as one argument. To page on, run `AC workspace task-sources ENDPOINT KEY TASK | jq -j --arg n NEXT '.origin.later.terminal.read // empty | select(length == 2 and all(.[]; explode | all(. != 0))) | .[1] = $n | .[] + "\u0000"' | xargs -0 -r -n 2 -x AC conversations inputs` with the page's `next_after` as NEXT. The final command prints the current commander messages of those conversations, including the original of an amendment where present. Read every source `origin` points to before planning, and when `words` is not `verified`, name in the plan and the report which source you worked from and what stays unknown. Image entries identify attachments; open the referenced attachments to inspect their contents. Sources not linked to the task are not found.
 - What blocks: `.questions[]` with `current` true and `answer` null whose `thread` or `affects` names the task, `undecided` in the goal entry, and `.conditions[]` whose `level` is not `ok`.
 - `.comments[]` with the thread's `id` is the conversation so far.
-- When the line names a goal and a condition, the task is the entry of that goal's `work` whose `requirements` hold the condition. The file goes stale: read `show` again before a request that carries `expected`.
+- When the line names a goal and a condition, the task is the entry of that goal's `work` whose `requirements` hold the condition. The file goes stale: read `task` again before a request that carries `expected`. `workspace task` is the same consistent snapshot narrowed to this task, its source conversations and the main's instructions for the reader; `workspace show` keeps returning the whole workspace.
 
 ## Take, then say why
 
@@ -44,7 +44,7 @@ Leave `.worker/.ac/` to the controller. Write each request as a file in `.worker
    Identify the existing implementation you will reuse and what it replaces, or show why it cannot serve.
    If the task's counterexample misses the intent, resolve that conflict on the thread before building.
 3. Before building, put three real designs on the thread in the [design template](../../../.github/ISSUE_TEMPLATE/Design.md)'s shape, one of them the smallest that could work, and say which you chose and why.
-   Give two fresh read-only reviewers the originals from `show`, the plan and the design for [critique](../critique/SKILL.md).
+   Give two fresh read-only reviewers the originals from `task`, the plan and the design for [critique](../critique/SKILL.md).
    Record each verdict on the thread and resolve any contradiction or unjustified duplication before building.
    Keep the reviews as [review records](<../../../crates/ac-cli/src/workspace/wiki/Wiki Contract.md#delivered-review-and-parent-disposition>): `propose` the plan and design on the task's thread with `critique` `required` 2, post each reviewer's delivered result verbatim as a `comment`, and send `review` with that comment's ID as `receipt`, one receipt per review; then `dispose` every finding.
    Run executable claims.
@@ -55,11 +55,11 @@ When the task cannot be taken, comment why (show-only) and stop.
 
 ## Task corrections
 
-Every worker reads incoming messages after taking the task, after design, immediately after long checks or a restart, and again just before reporting. Refresh `show` once per checkpoint and read the full text on every assigned task conversation from that snapshot. Include older posts that may have been edited. A recent-message window can miss a correction. Use your registered session name from the prompt as SESSION.
+Every worker reads incoming messages after taking the task, after design, immediately after long checks or a restart, and again just before reporting. Refresh `task` once per checkpoint and read the full text on every assigned task conversation from that snapshot. Include older posts that may have been edited. A recent-message window can miss a correction. Use your registered session name from the prompt as SESSION.
 
 ```sh
-AC workspace show ENDPOINT KEY > .worker/show.json
-jq --arg t TASK --arg s SESSION '[.threads[] | select(.session==$s and .target=={kind:"task",id:$t}) | .id] as $threads | .comments[] | select(.actor!=$s and (.thread as $id | $threads | index($id))) | {thread,id,actor,body,images,digest:(.amended.digest // .source.snapshot)}' .worker/show.json
+AC workspace task ENDPOINT KEY TASK > .worker/task.json
+jq --arg t TASK --arg s SESSION '[.threads[] | select(.session==$s and .target=={kind:"task",id:$t}) | .id] as $threads | .comments[] | select(.actor!=$s and (.thread as $id | $threads | index($id))) | {thread,id,actor,body,images,digest:(.amended.digest // .source.snapshot)}' .worker/task.json
 ```
 
 Open attachments and apply corrections before continuing. For each new instruction or changed version you read, send a separate request through `AC workspace apply ENDPOINT KEY FILE` using the thread, ID and digest from that same reading. Save the request in `.worker/` with a fresh key for each version.

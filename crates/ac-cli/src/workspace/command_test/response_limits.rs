@@ -121,3 +121,43 @@ pub(super) fn check(w: &Workspace, thread: &str) {
         ]
     );
 }
+
+#[test]
+fn a_task_read_retries_a_bad_body_and_reports_the_recovered_failure() {
+    use std::io::{BufRead, BufReader, Write};
+
+    let w = Workspace::new();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = format!("http://{}/agent-company", listener.local_addr().unwrap());
+    let server = std::thread::spawn(move || {
+        for body in ["{", r#"{"schema":"ac.workspace.v3"}"#] {
+            let (stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream);
+            loop {
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                if line == "\r\n" {
+                    break;
+                }
+            }
+            let mut stream = reader.into_inner();
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                body.len()
+            )
+            .unwrap();
+        }
+    });
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_ac"))
+        .args(["workspace", "task", &endpoint])
+        .arg(w.credential("commander"))
+        .arg("some-task")
+        .output()
+        .unwrap();
+    server.join().unwrap();
+    let recovered = success(output);
+    assert_eq!(recovered["schema"], "ac.workspace.v3");
+    assert_eq!(recovered["read"]["attempts"], 2);
+    assert_eq!(recovered["read"]["failures"].as_array().unwrap().len(), 1);
+}
