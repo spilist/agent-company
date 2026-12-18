@@ -7,6 +7,8 @@ use std::{fs, path::Path};
 mod history;
 mod replay;
 mod seat_view;
+#[path = "store_task.rs"]
+mod task_view;
 pub(super) use history::journal as read_journal;
 use replay::replay;
 pub(super) use seat_view::seat_view;
@@ -139,13 +141,14 @@ pub(super) fn schema(tx: &Connection) -> Result<()> {
 
 /// The workspace as `viewer` sees it; `session` narrows it to that session's conversations.
 pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<View> {
-    snapshot(root, session, viewer, false, &mut |_| {})
+    snapshot(root, session, viewer, None, false, &mut |_| {})
 }
 
 pub(super) fn snapshot(
     root: &Path,
     session: Option<&str>,
     viewer: Option<&str>,
+    task: Option<&str>,
     first: bool,
     measured: &mut dyn FnMut(Phase),
 ) -> Result<View> {
@@ -153,18 +156,30 @@ pub(super) fn snapshot(
     let tx = db.transaction()?;
     schema(&tx)?;
     measured(Phase::Open);
-    if let Some(id) = session {
+    if let Some(id) = session
+        && (task.is_none() || task_view::session_exists(&tx, id)?)
+    {
         load_session(&tx, id)?;
     }
+    let interpretations: Vec<Value> = journal::store::query(
+        &tx,
+        "SELECT document FROM workspace_interpretations ORDER BY sequence",
+        [],
+    )?;
     let mut journal = history::journal(&tx, root)?;
     measured(Phase::Journal);
     let sessions = sessions(&tx)?;
     let every = super::threads::all(&tx)?;
-    let threads: Vec<_> = every
-        .iter()
-        .filter(|t| session.is_none_or(|s| t.session.as_deref() == Some(s)))
-        .cloned()
-        .collect();
+    if let Some(task) = task
+        && !every
+            .iter()
+            .any(|thread| matches!(&thread.target, Target::Task { id } if id == task))
+    {
+        return Err(format!("No task {task} is visible in this workspace").into());
+    }
+    let task_threads =
+        task.map(|task| task_view::thread_ids(&every, &interpretations, &journal, task));
+    let threads = task_view::visible_threads(&every, session, task_threads.as_deref());
     let mut comments = read_comments(&tx, &threads)?;
     measured(Phase::Conversations);
     let wiki = wiki::project(&tx, root, &threads)?;
@@ -174,30 +189,29 @@ pub(super) fn snapshot(
         "SELECT document FROM workspace_frames ORDER BY sequence",
         [],
     )?;
-    let interpretations: Vec<Value> = journal::store::query(
-        &tx,
-        "SELECT document FROM workspace_interpretations ORDER BY sequence",
-        [],
-    )?;
-    let questions = super::conversation::questions(&tx, &threads, viewer)?;
+    let questions =
+        task_view::questions(&tx, &every, &threads, viewer, task_threads.as_deref(), task)?;
     let all_questions = session
         .map(|_| super::conversation::questions(&tx, &every, viewer))
         .transpose()?;
-    let asked = all_questions.as_ref().unwrap_or(&questions);
-    let possible_answers = super::brief::possible_answers(&tx, viewer, &journal, &every, asked)?;
+    let all_asked = all_questions.as_ref().unwrap_or(&questions);
+    let possible_answers =
+        super::brief::possible_answers(&tx, viewer, &journal, &every, all_asked)?;
     let mains = super::lifecycle::Mains::read(&tx)?;
     let mut goals = super::board::goals(
         &journal,
         &every,
-        asked,
+        all_asked,
         super::repositories::placement::current(&tx)?,
         super::worker::holdings::starts(root, &journal),
         &mains,
     );
     let (perf, installed) = super::perf::projection(root);
     let rev = installed.as_ref().map(|i| i.rev.as_str());
-    super::board::pulse(rev, &questions, asked, &mut goals, &every, &journal, &tx)?;
-    let decisions = super::board::decisions(&journal, &every, asked);
+    super::board::pulse(
+        rev, &questions, all_asked, &mut goals, &every, &journal, &tx,
+    )?;
+    let decisions = super::board::decisions(&journal, &every, all_asked);
     let mut conditions = standing(&tx, root)?;
     let own_report_sequence = viewer
         .map(|actor| super::readings::report_sequence(&tx, actor))
@@ -223,16 +237,30 @@ pub(super) fn snapshot(
     let history = if first {
         None
     } else {
-        Some(history::read(
-            &tx,
-            session,
-            &threads,
-            &interpretations,
-            &mut comments,
-        )?)
+        let mut history = history::read(&tx, session, &threads, &interpretations, &mut comments)?;
+        if task.is_some() {
+            task_view::owed_replies(&mut history, task_threads.as_deref().unwrap());
+        }
+        Some(history)
     };
     measured(Phase::History);
-    let delivery = super::delivery::project(&tx, session, &every)?;
+    let mut delivery = super::delivery::project(&tx, session, &every)?;
+    let task_brief = if task.is_some() {
+        let complete = super::delivery::project(&tx, None, &every)?;
+        Some(super::brief::project(
+            &tx,
+            &journal,
+            possible_answers.clone(),
+            session,
+            &complete,
+            &every,
+        )?)
+    } else {
+        None
+    };
+    if task.is_some() {
+        task_view::delivery(&mut delivery, task_threads.as_deref().unwrap());
+    }
     measured(Phase::Delivery);
     super::board::mark(&mut comments, &frames, &wiki);
     let threads = super::board::threads(
@@ -270,6 +298,10 @@ pub(super) fn snapshot(
                     .any(|m| m.id == entry.receipt.object)
         });
     }
+    let main_brief = match task_brief {
+        Some(brief) => brief,
+        None => super::brief::project(&tx, &journal, possible_answers, session, &delivery, &every)?,
+    };
     goals.retain(|goal| journal.missions.iter().any(|m| m.id == goal.mission));
     let repositories = super::repositories::shown(&tx)?;
     let retro_threads = super::retro::thread_ids(&tx)?;
@@ -284,7 +316,7 @@ pub(super) fn snapshot(
     let stats = super::stats::project(
         &journal,
         &super::worker::seat::never_took(root),
-        &super::stats::asked(&tx, &every, asked)?,
+        &super::stats::asked(&tx, &every, all_asked)?,
     );
     let seat = {
         let status = super::worker::seat::status(root, &tx);
@@ -300,10 +332,9 @@ pub(super) fn snapshot(
     let idle_offer =
         super::idle_offer::project(&tx, &journal, threads.iter().map(|t| &t.thread), &goals)?;
     let links = super::links::all(&boards, &wiki, &repositories);
-    let main_brief =
-        super::brief::project(&tx, &journal, possible_answers, session, &delivery, &every)?;
     let counts = super::push::devices::counts_readonly(root);
     Ok(View {
+        task: task.map(str::to_owned),
         history,
         schema: "ac.workspace.v3",
         actor: viewer.map(Into::into),
