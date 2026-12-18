@@ -48,7 +48,8 @@ for (const [name, width, height, touch] of sizes) test.describe(name, () => {
     if (touch) {
       await reply.tap();
       await expect(reply).toBeFocused();
-      await expect(ready.locator('.vkb')).toHaveCount(0);
+      await expect(page.locator('.vkb-bottom')).toHaveCount(1);
+      expect(await page.locator('.vkb-bottom').evaluate(el => Math.round(innerHeight - el.getBoundingClientRect().bottom))).toBe(8);
       await expect(page.locator('.vkb-bottom')).toBeInViewport({ ratio: 1 });
     }
     await reply.fill('Looks right at this commit.');
