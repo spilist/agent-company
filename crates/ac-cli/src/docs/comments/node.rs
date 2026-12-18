@@ -213,7 +213,7 @@ fn ts_suppress_directive(raw: &str, opener: &str, word: &str) -> bool {
     let rest = if matches!(opener, "//" | "///") {
         raw.strip_prefix(opener).unwrap_or(raw).trim_start()
     } else if matches!(opener, "/*" | "/**") {
-        let last = raw.split('\n').last().unwrap_or("");
+        let last = raw.split('\n').next_back().unwrap_or("");
         last.trim_start()
             .trim_start_matches(['/', '*'])
             .trim_start()
