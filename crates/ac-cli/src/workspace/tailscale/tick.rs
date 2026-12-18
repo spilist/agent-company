@@ -8,6 +8,7 @@ use std::{env, path::Path, time::Duration};
 
 const MAX_ATTEMPTS: u32 = 3;
 const RETRY_DELAY: Duration = Duration::from_secs(2);
+const IDLE_DELAY: Duration = Duration::from_secs(60);
 
 pub(super) struct Candidate {
     pub(super) question: String,
@@ -474,7 +475,7 @@ pub fn tick(root: &Path) -> Result<Option<Duration>> {
     }
     let pending = candidates(root)?;
     if pending.is_empty() {
-        return Ok(None);
+        return Ok(Some(IDLE_DELAY));
     }
     let mut retry = false;
     for candidate in &pending {
@@ -484,5 +485,5 @@ pub fn tick(root: &Path) -> Result<Option<Duration>> {
             retry = true;
         }
     }
-    Ok(retry.then_some(RETRY_DELAY))
+    Ok(Some(if retry { RETRY_DELAY } else { IDLE_DELAY }))
 }
