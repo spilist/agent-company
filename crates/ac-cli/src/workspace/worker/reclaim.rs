@@ -68,10 +68,9 @@ pub(super) fn clear(
     if rows.is_empty() || token.is_empty() || acting.is_none() {
         return;
     }
-    let Ok(inventory) = slots::inventory() else {
+    let Ok(stamp) = slots::with_claim(token, |id| stamp(id, token)) else {
         return;
     };
-    let stamp = stamp(&inventory, token);
     rows.retain(|row| row["summary"].as_str().is_some_and(|s| s.ends_with(&stamp)));
     retract(endpoint, starter, &rows, 8);
 }
@@ -161,7 +160,7 @@ fn show(
     summary: String,
     token: &str,
 ) -> Result<()> {
-    let summary = fit(&summary, &stamp(&slots::inventory()?, token));
+    let summary = fit(&summary, &slots::with_claim(token, |id| stamp(id, token))?);
     if fresh::fresh_row(view, acting, &subject, &summary) {
         return Ok(());
     }
@@ -340,20 +339,25 @@ pub(super) fn record_exit_refusal(
     reason: &str,
     token: &str,
 ) -> bool {
-    let counter_file = files.join("exit-refusals");
-    let previous: Value = fs::read(&counter_file)
-        .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .unwrap_or_default();
-    let step = super::generated::exit_refusal(
-        &previous["reason"].as_str().map(str::to_owned),
-        previous["count"].as_u64(),
-        reason,
-    );
-    let _ = fs::write(
-        counter_file,
-        json!({"reason": reason, "count": step.count}).to_string(),
-    );
+    let Ok(step) = slots::with_claim(token, |_| {
+        let counter_file = files.join("exit-refusals");
+        let previous: Value = fs::read(&counter_file)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default();
+        let step = super::generated::exit_refusal(
+            &previous["reason"].as_str().map(str::to_owned),
+            previous["count"].as_u64(),
+            reason,
+        );
+        let _ = fs::write(
+            counter_file,
+            json!({"reason": reason, "count": step.count}).to_string(),
+        );
+        step
+    }) else {
+        return false;
+    };
     if step.blocked {
         let _ = show_exit_blocked(endpoint, starter, name, acting, view, pane, reason, token);
     } else {
@@ -380,7 +384,7 @@ pub(super) fn clear_exit_refusals(
 ) {
     let counter = files.join("exit-refusals");
     if counter.exists() {
-        let _ = fs::remove_file(counter);
+        let _ = slots::with_claim(token, |_| fs::remove_file(counter));
     }
     // A previous clear may have raced a newer report, even with no counter left.
     clear(

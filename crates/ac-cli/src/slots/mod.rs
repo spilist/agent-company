@@ -294,21 +294,25 @@ pub(crate) fn parse_token(token: &str) -> Option<(usize, u64)> {
     (slot > 0).then_some((slot, generation.parse().ok()?))
 }
 
+fn current(state: &mut State, (number, generation): (usize, u64)) -> Result<&mut Slot> {
+    let slot = state
+        .slots
+        .get_mut(number - 1)
+        .ok_or("TOKEN names no slot")?;
+    let same = slot.generation == generation;
+    if generated::step(slot.holder.is_some(), same, Action::Release).is_none() {
+        return Err(
+            format!("Slot {number} is no longer this token's claim; nothing changed.").into(),
+        );
+    }
+    Ok(slot)
+}
+
 pub(crate) fn release(token: &str, discard: bool) -> Result<Value> {
-    let (number, generation) =
-        parse_token(token).ok_or("TOKEN is the token that claim returned")?;
+    let claim @ (number, _) = parse_token(token).ok_or("TOKEN is the token that claim returned")?;
     let root = root()?;
     locked(&root, |state| {
-        let slot = state
-            .slots
-            .get_mut(number - 1)
-            .ok_or("TOKEN names no slot")?;
-        let current = slot.generation == generation;
-        if generated::step(slot.holder.is_some(), current, Action::Release).is_none() {
-            return Err(
-                format!("Slot {number} is no longer this token's claim; nothing changed.").into(),
-            );
-        }
+        let slot = current(state, claim)?;
         let directory = root.join(number.to_string());
         let tree = directory.join("tree");
         if !discard {
@@ -356,22 +360,19 @@ pub(crate) fn held_owners() -> Result<Vec<String>> {
         .collect())
 }
 
-/// Give a live pre-upgrade claim an identity before publishing its first warning.
-/// Re-read under the writer lock. A missing file must never become an empty inventory.
-pub(crate) fn inventory() -> Result<String> {
+/// Protect local files against reuse. No network or child commands under this lock.
+pub(crate) fn with_claim<T>(token: &str, act: impl FnOnce(&str) -> T) -> Result<T> {
     let root = root()?;
-    if let Some(id) = read_state(&root)?.inventory {
-        return Ok(id);
-    }
     let _lock = lock(&root)?;
     let mut state = read_state(&root)?;
+    current(&mut state, parse_token(token).ok_or("Invalid slot token")?)?;
     if let Some(id) = state.inventory {
-        return Ok(id);
+        return Ok(act(&id));
     }
     let id = new_inventory()?;
     state.inventory = Some(id.clone());
     save(&root, &state)?;
-    Ok(id)
+    Ok(act(&id))
 }
 
 /// One slot as a sweep sees it: number, generation and holder.

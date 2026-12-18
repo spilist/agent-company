@@ -249,12 +249,18 @@ fn exit_warnings_restart_after_success_or_a_reason_change_and_clear_on_work() {
     worker.step("wait");
     assert!(worker.warning(BLOCKED).is_none());
     assert!(!worker.files.join("exit-refusals").exists());
-    // A concurrent observe retained the warning, but the counter is already gone.
-    worker.w.apply("renew", STARTER, json!({"operation":"observe","valid_seconds":3600,"readings":[
-        {"subject":BLOCKED,"level":"attention","summary":warning["summary"]}
-    ]}));
-    worker.step("wait");
-    assert!(worker.warning(BLOCKED).is_none());
+    // Recovery with no counter can only clear this inventory's exact marker.
+    let summary = warning["summary"].as_str().unwrap();
+    let (plain, marker) = summary.rsplit_once(" claim:").unwrap();
+    let foreign = format!("{plain} claim:other:{}", marker.split_once(':').unwrap().1);
+    for (key, text) in [("peer", foreign.as_str()), ("legacy", plain), ("renew", summary)] {
+        worker.w.apply(key, STARTER, json!({"operation":"observe","valid_seconds":3600,"readings":[
+            {"subject":BLOCKED,"level":"attention","summary":text}
+        ]}));
+        let prior = worker.warning(BLOCKED).unwrap();
+        worker.step("wait");
+        assert_eq!(worker.warning(BLOCKED), (text != summary).then_some(prior));
+    }
     worker.agent_state("idle");
     worker.exit();
     fs::remove_file(&mark).unwrap();

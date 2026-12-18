@@ -69,6 +69,14 @@ On `82627e2a` pausing a sweep immediately before its POST let another holder rep
 Resuming removed the new warning while an unrelated reading survived.
 Rechecking the inventory before sending still left the entire transport interval exposed.
 Guarding the write kept the complete new condition and refused the old sequence in the same experiment.
+
+A second overlap on `476e173e` delayed a working pass after it read slot 1 generation 1.
+Releasing and claiming that slot again let generation 2 reach three refusals before resuming the old pass.
+The warning survived the old pass, but its counter disappeared and a fourth identical refusal cleared the warning.
+Checking the token under the slot lock during counter changes preserved the warning and the fourth pass returned `look`.
+The working pass checks the full marker even with no counter. Dropping this check passed all sixteen earlier tests and failed the revised recovery case on another inventory.
+A live slot record from before inventory IDs receives an ID on first use under that lock. A missing file remains a read failure.
+
 Running cleanup only at the end of resume lost the first new warning beside 49 ordinary readings and one ended warning.
 Using resume's first snapshot before the pass retained the new warning and all 49 others, with four state requests in that one-worker tick, down from five.
 

@@ -63,10 +63,10 @@ pub(super) fn from_view(endpoint: &str, starter: &Path, view: &Value, started: I
             generated::claim_ended(stamp, local.generation, local.holder.is_some()).then_some(row)
         })
         .collect();
-    if let Some(seconds) = TIMEOUT
-        .checked_sub(started.elapsed().as_secs())
-        .filter(|n| *n > 0)
-    {
+    let seconds = std::time::Duration::from_secs(TIMEOUT)
+        .saturating_sub(started.elapsed())
+        .as_secs();
+    if seconds > 0 {
         reclaim::retract(endpoint, starter, &rows, seconds);
     }
 }
