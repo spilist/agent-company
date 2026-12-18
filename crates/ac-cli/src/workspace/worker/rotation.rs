@@ -61,6 +61,30 @@ pub(super) fn configured(path: &Path) -> Result<Option<Vec<Entry>>> {
     Ok(Some(entries))
 }
 
+pub(super) fn enabled_entry_names(entries: &[Entry], agent: &str, account: &str) -> bool {
+    entries
+        .iter()
+        .any(|e| e.agent == agent && e.enabled && e.account == account)
+}
+
+pub(super) const PROVIDER_KEYS: ac_agents::account::ProviderKeys =
+    &crate::workspace::vault::worker_provider_key;
+
+pub(super) fn named_binding(agent: &str) -> Result<Binding> {
+    let binding = Binding::discover(agent, PROVIDER_KEYS)?;
+    let unreadable = usage_unreadable(&binding);
+    let listed = unreadable
+        && configured(&seat::agents_path()?)?
+            .is_some_and(|entries| enabled_entry_names(&entries, agent, binding.account()));
+    if !rotation_generated::named_admits(unreadable, listed) {
+        return Err(format!(
+            "Refused: another provider bills the {agent} profile, so ac cannot read its usage, and no enabled {agent} entry of this machine's worker-agents.json names the account `ac worker list` prints here; nothing was started"
+        )
+        .into());
+    }
+    Ok(binding)
+}
+
 pub(super) fn observable(caps: &Value, spec: &ac_agents::worker::Worker) -> bool {
     overlord::observes(caps, spec)
         && (spec.provider != "muse" || overlord::builtin(caps, "muse-quota", "quota"))
@@ -74,7 +98,7 @@ pub(super) fn inventory() -> Value {
         WORKERS
             .iter()
             .map(|worker| {
-                let profile = Binding::discover(worker.name);
+                let profile = Binding::discover(worker.name, PROVIDER_KEYS);
                 let model = launch::automatic(worker);
                 let delivery = caps.as_ref().and_then(|c| overlord::delivers(c, worker.name));
                 let model_name = match &model {
@@ -89,6 +113,8 @@ pub(super) fn inventory() -> Value {
                 let delivery = delivery.map(|advertised| advertised && supported);
                 serde_json::json!({
                     "agent": worker.name,
+                    "account": profile.as_ref().ok().map(|b| b.account()),
+                    "route": profile.as_ref().ok().and_then(|b| b.route()),
                     "working_shortcuts": ac_agents::worker::bindings::shortcuts(worker.name),
                     "delivery": delivery,
                     "recognized": profile.is_ok() || profile.as_ref().is_err_and(|e| e.is::<ac_agents::account::GoLogin>()),
@@ -101,6 +127,17 @@ pub(super) fn inventory() -> Value {
             })
             .collect(),
     )
+}
+
+pub(super) fn usage_unreadable(binding: &Binding) -> bool {
+    binding.route().is_some_and(|route| !route.readable)
+}
+
+#[derive(Default, Clone, Copy)]
+struct UsageAdmitsInputs {
+    free: bool,
+    unreadable: bool,
+    listed: bool,
 }
 
 /// One automatic choice: the CLI, its bound login and what it may run.
@@ -148,14 +185,13 @@ pub(super) fn select_with(
         if !observable(&caps, spec) || skip.iter().any(|s| s == spec.name) {
             continue;
         }
-        let Ok(binding) = Binding::discover(spec.name) else {
+        let Ok(binding) = Binding::discover(spec.name, PROVIDER_KEYS) else {
             continue;
         };
-        if config.as_ref().is_some_and(|entries| {
-            !entries
-                .iter()
-                .any(|e| e.agent == spec.name && e.enabled && e.account == binding.account())
-        }) {
+        if config
+            .as_ref()
+            .is_some_and(|entries| !enabled_entry_names(entries, spec.name, binding.account()))
+        {
             continue;
         }
         if let Ok(automatic) = launch::automatic(spec) {
@@ -188,13 +224,20 @@ pub(super) fn select_with(
                     excluded != Some(entry.agent.as_str())
                         && (!prefer || deliverable(&entry.agent))
                         && bindings.get(entry.agent.as_str()).is_some_and(|(b, _)| {
-                            b.account() == entry.account && b.verify().is_ok()
+                            b.account() == entry.account && b.verify(PROVIDER_KEYS).is_ok()
                         })
                 },
                 |agent| {
-                    bindings
-                        .get(agent)
-                        .is_some_and(|(_, (_, pair))| pair.is_some())
+                    let bound = bindings.get(agent);
+                    UsageAdmitsInputs {
+                        free: bound.is_some_and(|(_, (_, pair))| pair.is_some()),
+                        unreadable: bound.is_some_and(|(b, _)| usage_unreadable(b)),
+                        listed: config.as_ref().is_some_and(|entries| {
+                            bound.is_some_and(|(b, _)| {
+                                enabled_entry_names(entries, agent, b.account())
+                            })
+                        }),
+                    }
                 },
                 |agent| bindings.get(agent).map(|(b, _)| b.account().to_string()),
             )
@@ -238,7 +281,7 @@ fn choose(store: &Path, path: &Path, quotas: &Value) -> Result<String> {
         quotas,
         || Ok(vec![]),
         |_| true,
-        |_| false,
+        |_| UsageAdmitsInputs::default(),
         |_| None,
     )
     .map(|(c, _)| c)
@@ -328,7 +371,7 @@ fn choose_with(
     quotas: &Value,
     skip: impl FnOnce() -> Result<Vec<String>>,
     mut available: impl FnMut(&Entry) -> bool,
-    free: impl Fn(&str) -> bool,
+    route: impl Fn(&str) -> UsageAdmitsInputs,
     account: impl Fn(&str) -> Option<String>,
 ) -> Result<(String, bool)> {
     let mut db = Connection::open(store.join("worker-rotation.sqlite"))?;
@@ -369,7 +412,13 @@ fn choose_with(
             if quota == Some(true) {
                 positive.insert(entry.agent.clone());
             }
-            let admits = rotation_generated::quota_admits(free(&entry.agent), quota == Some(true));
+            let UsageAdmitsInputs {
+                free,
+                unreadable,
+                listed,
+            } = route(&entry.agent);
+            let admits =
+                rotation_generated::usage_admits(free, unreadable, listed, quota == Some(true));
             if entry.enabled && !admits {
                 match quota {
                     None => unknown += 1,

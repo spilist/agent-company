@@ -70,7 +70,7 @@ function sampleMachine(host: string, local: boolean, states: string[]): Machine 
   const agents = states.map((availability, index): Machine['agents'][number] => {
     const name = ATLAS_ROWS[index].s.agent;
     const label = name[0].toUpperCase() + name.slice(1);
-    return { name, label, availability, profile: availability === 'Unavailable' ? 'missing' : 'recognized', pickup: 'off', last: null, test: null };
+    return { name, label, availability, profile: availability === 'CLI not found' ? 'missing' : 'recognized', pickup: 'off', last: null, test: null };
   });
   return { host, local, fresh: true, checked_at: ATLAS_NOW, agents };
 }
@@ -78,7 +78,7 @@ export const ATLAS_MACHINES: Workspace = {
   ...ATLAS,
   seat: { enabled: false, reason: null, skip: [], version: 0, machines: [
     sampleMachine('local', true, ['Quota exhausted', 'Fit']),
-    sampleMachine('laptop', false, ['Unavailable', 'CLI not found by the service']),
+    sampleMachine('laptop', false, ['CLI not found', 'CLI not found by the service']),
     { host: 'office-macbook', local: false, fresh: false, checked_at: null, agents: [] },
   ] },
 };

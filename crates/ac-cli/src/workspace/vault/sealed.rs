@@ -25,6 +25,20 @@ pub(super) struct Vault {
 impl Vault {
     pub fn open(slug: &str, destination: &str, create: bool) -> Result<Self> {
         let home = PathBuf::from(env::var_os("HOME").ok_or("Missing HOME")?);
+        Self::under(&home, slug, destination, create, false)
+    }
+
+    pub fn open_for_reading(home: &Path, slug: &str, destination: &str) -> Result<Self> {
+        Self::under(home, slug, destination, false, true)
+    }
+
+    fn under(
+        home: &Path,
+        slug: &str,
+        destination: &str,
+        create: bool,
+        shared: bool,
+    ) -> Result<Self> {
         if !home.is_absolute() {
             return Err("Expected absolute HOME".into());
         }
@@ -40,7 +54,11 @@ impl Vault {
             return Err("Separate key storage required".into());
         }
         let lock = File::open(&keys)?;
-        lock.lock()?;
+        if shared {
+            lock.lock_shared()?;
+        } else {
+            lock.lock()?;
+        }
         let scope = format!("ac-vault-v1/{slug}/{destination}");
         let id = storage::digest(scope.as_bytes());
         Ok(Self {
