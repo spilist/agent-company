@@ -4,10 +4,10 @@ use super::{
     types::*,
 };
 use crate::{
-    journal,
+    journal::{self, generated::Phase, types::Task},
     workspace::{
         server::{ApiResult, App, blocking},
-        types::Thread,
+        types::{Target, Thread},
     },
 };
 use axum::extract::State;
@@ -124,20 +124,23 @@ fn render(content: &str, published: bool) -> Result<String> {
 }
 
 // Proposals must follow the observed head. An adopted page must itself be that head.
+fn task_id(thread: &Thread) -> Option<&String> {
+    match &thread.target {
+        Target::Task { id } => Some(id),
+        _ => None,
+    }
+}
+
 fn current_and_covered(
-    db: &Connection,
+    task: Option<&Task>,
     thread: &Thread,
     basis: Option<&Basis>,
     standing: generated::Standing,
-) -> Result<bool> {
-    let Some(basis) = basis else {
-        return Ok(false);
-    };
+) -> bool {
     let observed = &thread.context.basis;
-    Ok(
-        super::current_at(db, &thread.id, basis, standing, observed)?
-            && basis.coverage == observed.coverage,
-    )
+    basis.is_some_and(|b| {
+        super::current_at(task, b, standing, observed) && b.coverage == observed.coverage
+    })
 }
 
 pub fn project(db: &Connection, root: &Path, threads: &[Thread]) -> Result<Wiki> {
@@ -174,11 +177,21 @@ pub fn project(db: &Connection, root: &Path, threads: &[Thread]) -> Result<Wiki>
     // conversations with no proposal. Published files use their own historical cutoff.
     let mut decisions_made = Vec::new();
     let mut visible = HashMap::new();
+    // Keep first-visible order for the cards. The SQL target key also covers secondary discussions.
+    let mut order = vec![];
+    let mut tasks = HashMap::new();
     for thread in threads {
+        if let Some(id) = task_id(thread)
+            && let std::collections::hash_map::Entry::Vacant(entry) = tasks.entry(id)
+        {
+            entry.insert(super::task(db, id)?);
+            order.push(id);
+        }
         let start = decisions_made.len();
         decisions_made.extend(super::decisions_for(db, &thread.id)?);
         visible.insert(thread.id.as_str(), (thread, start..decisions_made.len()));
     }
+    let task_for = |thread: &Thread| task_id(thread).map(|id| &tasks[id]);
     let mut proposals = vec![];
     for proposal in journal::store::query::<Proposal>(
         db,
@@ -188,9 +201,10 @@ pub fn project(db: &Connection, root: &Path, threads: &[Thread]) -> Result<Wiki>
         if let Some((thread, decisions)) = visible.get(proposal.thread.as_str()) {
             let standing = super::standing(proposal.progress);
             let basis = proposal.basis.as_ref();
-            let current = current_and_covered(db, thread, basis, standing)?
+            let task = task_for(thread);
+            let current = current_and_covered(task, thread, basis, standing)
                 && basis.is_some_and(|b| b.previous == thread.context.basis.previous);
-            let (review_ready, reviews) = super::reviews::assessed(db, &proposal)?;
+            let (review_ready, reviews) = super::reviews::assessed(db, &proposal, task)?;
             let raised = raised_for(&proposal);
             proposals.push(ProposalView {
                 current,
@@ -246,11 +260,11 @@ pub fn project(db: &Connection, root: &Path, threads: &[Thread]) -> Result<Wiki>
             let is_current = is_head
                 && observation == "matching"
                 && current_and_covered(
-                    db,
+                    task_for(thread),
                     thread,
                     publication.basis.as_ref(),
                     super::standing(publication.progress),
-                )?
+                )
                 && proposal.review_ready;
             let mut decisions = vec![];
             let mut html = None;
@@ -291,7 +305,9 @@ pub fn project(db: &Connection, root: &Path, threads: &[Thread]) -> Result<Wiki>
     }
     let mut owed: Vec<Owed> = Vec::new();
     for thread in threads {
-        let completed = super::completed(db, &thread.id)?;
+        let task = task_for(thread);
+        let completed = task.is_some_and(|t| t.state.phase == Phase::Accepted)
+            || super::resolved(db, &thread.id)?;
         let published = thread.context.basis.previous.is_some();
         let dismiss = super::dismissed(db, &thread.id)?;
         let outstanding =
@@ -300,16 +316,15 @@ pub fn project(db: &Connection, root: &Path, threads: &[Thread]) -> Result<Wiki>
             let proposed = proposals
                 .iter()
                 .any(|p| p.current && p.proposal.thread == thread.id);
-            let owner = super::owner(db, &thread.id)?;
-            let task_id = match &thread.target {
-                crate::workspace::types::Target::Task { id } => Some(id.clone()),
-                _ => None,
-            };
+            let owner = task
+                .map(|t| &t.requirements().consumer)
+                .filter(|c| !c.trim().is_empty())
+                .map_or("main", String::as_str);
             owed.push(Owed {
                 thread: thread.id.clone(),
-                task: task_id,
-                owner: owner.clone(),
-                label: crate::workspace::board::generated::wiki_owed_label(&owner, proposed),
+                task: task_id(thread).cloned(),
+                owner: owner.to_owned(),
+                label: crate::workspace::board::generated::wiki_owed_label(owner, proposed),
                 needs_new_proposal: crate::workspace::board::generated::needs_new_proposal(
                     outstanding,
                     proposed,
@@ -318,30 +333,11 @@ pub fn project(db: &Connection, root: &Path, threads: &[Thread]) -> Result<Wiki>
         }
     }
     let mut report_reviews = vec![];
-    let mut tasks = vec![];
-    for thread in threads {
-        if let crate::workspace::types::Target::Task { id } = &thread.target
-            && !tasks.contains(id)
-        {
-            tasks.push(id.clone());
-        }
-    }
-    for id in tasks {
-        let Ok(task) = journal::store::load::<journal::types::Task>(
-            db,
-            "SELECT document FROM tasks WHERE id=?1",
-            &id,
-        ) else {
-            continue;
-        };
+    for id in order {
+        let task = &tasks[id];
         let conversations: Vec<(&Proposal, &[RecordedReview])> = proposals
             .iter()
-            .filter(|p| {
-                matches!(
-                    &visible[p.proposal.thread.as_str()].0.target,
-                    crate::workspace::types::Target::Task { id: task } if task == &id
-                )
-            })
+            .filter(|p| task_id(visible[p.proposal.thread.as_str()].0) == Some(id))
             .map(|p| (&p.proposal, p.reviews.as_slice()))
             .collect();
         for report in &task.reports {

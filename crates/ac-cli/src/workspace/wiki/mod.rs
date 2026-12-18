@@ -174,30 +174,14 @@ pub fn resolved(db: &Connection, thread: &str) -> Result<bool> {
     )?)
 }
 
-pub fn completed(db: &Connection, thread: &str) -> Result<bool> {
-    match threads::target(db, thread)? {
-        Target::Task { id } => {
-            let task: Task =
-                journal::store::load(db, "SELECT document FROM tasks WHERE id=?1", &id)?;
-            Ok(task.state.phase == Phase::Accepted || resolved(db, thread)?)
-        }
-        _ => resolved(db, thread),
-    }
+fn task(db: &Connection, id: &str) -> Result<Task> {
+    journal::store::load(db, "SELECT document FROM tasks WHERE id=?1", id)
 }
 
-pub fn owner(db: &Connection, thread: &str) -> Result<String> {
+fn target_task(db: &Connection, thread: &str) -> Result<Option<Task>> {
     match threads::target(db, thread)? {
-        Target::Task { id } => {
-            let task: Task =
-                journal::store::load(db, "SELECT document FROM tasks WHERE id=?1", &id)?;
-            let consumer = task.requirements().consumer.clone();
-            if consumer.trim().is_empty() {
-                Ok("main".into())
-            } else {
-                Ok(consumer)
-            }
-        }
-        _ => Ok("main".into()),
+        Target::Task { id } => task(db, &id).map(Some),
+        _ => Ok(None),
     }
 }
 
@@ -210,16 +194,12 @@ pub fn standing(progress: bool) -> Standing {
 }
 /// What a conclusion proposed on this thread now stands on: a task that is not yet accepted gives progress.
 fn proposed_standing(db: &Connection, thread: &str) -> Result<Standing> {
-    Ok(match threads::target(db, thread)? {
-        Target::Task { id } => {
-            let task: Task =
-                journal::store::load(db, "SELECT document FROM tasks WHERE id=?1", &id)?;
-            generated::standing_of(task.state.phase == Phase::Accepted)
-        }
-        _ => Standing::Settled,
+    Ok(match target_task(db, thread)? {
+        Some(task) => generated::standing_of(task.state.phase == Phase::Accepted),
+        None => Standing::Settled,
     })
 }
-/// Previous adoption and message coverage have independent guards.
+
 pub fn current(
     db: &Connection,
     thread: &str,
@@ -229,20 +209,18 @@ pub fn current(
     let Some(basis) = basis else {
         return Ok(false);
     };
-    current_at(db, thread, basis, standing, &threads::basis(db, thread)?)
+    let observed = threads::basis(db, thread)?;
+    Ok(current_at(
+        target_task(db, thread)?.as_ref(),
+        basis,
+        standing,
+        &observed,
+    ))
 }
 
-fn current_at(
-    db: &Connection,
-    thread: &str,
-    basis: &Basis,
-    standing: Standing,
-    observed: &Basis,
-) -> Result<bool> {
-    let accepted = match threads::target(db, thread)? {
-        Target::Task { id } => {
-            let task: Task =
-                journal::store::load(db, "SELECT document FROM tasks WHERE id=?1", &id)?;
+fn current_at(task: Option<&Task>, basis: &Basis, standing: Standing, observed: &Basis) -> bool {
+    let accepted = match task {
+        Some(task) => {
             generated::task_holds(
                 standing,
                 task.state.phase == Phase::Accepted,
@@ -252,12 +230,12 @@ fn current_at(
                 task.requirements().mission_revision == b.expected.mission_revision
             })
         }
-        _ => basis.task.is_none(),
+        None => basis.task.is_none(),
     };
-    Ok(accepted
+    accepted
         && observed.context_revision == basis.context_revision
         && observed.task == basis.task
-        && observed.mission_revision == basis.mission_revision)
+        && observed.mission_revision == basis.mission_revision
 }
 pub fn covered(db: &Connection, thread: &str, basis: Option<&Basis>) -> Result<bool> {
     Ok(match basis {
