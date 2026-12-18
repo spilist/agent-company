@@ -157,6 +157,18 @@ fn a_refused_or_uncertain_switch_has_the_defined_retry_outcome() {
         serde_json::from_slice(&fs::read(f.files.join("free-limit.json")).unwrap()).unwrap();
     assert_eq!(saved["state"], "uncertain");
     assert!(f.condition().is_some());
+    f.reset_quota(quota(ACCOUNT, "go", now_ms(), 0.0, None));
+    let blocked = f.pass();
+    assert!(
+        blocked["says"].as_str().unwrap_or_default().contains("Go fallback unavailable"),
+        "{blocked}"
+    );
+    assert_eq!(f.model_posts().len(), 1);
+    let saved: Value =
+        serde_json::from_slice(&fs::read(f.files.join("free-limit.json")).unwrap()).unwrap();
+    assert_eq!(saved["state"], "blocked");
+    assert_eq!(saved["had_uncertain"], true);
+    f.reset_quota(quota(ACCOUNT, "go", now_ms(), 70.0, None));
     f.stand.answers(Some((409, "agent is not idle")));
     let busy = f.pass();
     assert!(busy["says"].as_str().unwrap_or_default().contains("outcome is unknown"), "{busy}");

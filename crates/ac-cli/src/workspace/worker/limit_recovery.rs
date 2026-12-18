@@ -20,6 +20,10 @@ struct Saved {
     condition: bool,
     #[serde(default)]
     clean: bool,
+    /// An earlier attempt in this episode had an uncertain outcome, so a later busy refusal
+    /// still cannot prove the request was rejected.
+    #[serde(default)]
+    had_uncertain: bool,
 }
 
 pub(super) struct Context<'a> {
@@ -104,10 +108,16 @@ pub(super) fn release_cleanup(ctx: &Context<'_>) -> bool {
     let Some(_guard) = lock(ctx) else {
         return false;
     };
+    let mut state = load(ctx.files);
+    if !ctx.key.exists() {
+        state.condition = false;
+        state.clean = true;
+        let _ = save(ctx, &state);
+        return true;
+    }
     if !clear_board(ctx) {
         return false;
     }
-    let mut state = load(ctx.files);
     state.condition = false;
     state.clean = true;
     let _ = save(ctx, &state);
@@ -315,7 +325,7 @@ fn free_limit(
         show_condition(ctx, state, &state.reason.clone());
         return state.reason.clone();
     }
-    let retrying = state.state == "uncertain";
+    let retrying = state.had_uncertain;
     let (provider, model) = pair.go_ref();
     let session = limit.provider_session.as_str();
     match super::overlord::switch_and_resume(
@@ -329,6 +339,7 @@ fn free_limit(
         }
         Ok(Some(refusal)) if retrying && busy_refusal(&refusal) => {
             state.state = "uncertain".into();
+            state.had_uncertain = true;
             state.reason =
                 "Go fallback outcome is unknown; the agent is busy and the same request will be retried"
                     .to_owned();
@@ -343,6 +354,7 @@ fn free_limit(
         }
         Err(_) => {
             state.state = "uncertain".into();
+            state.had_uncertain = true;
             state.reason =
                 "Go fallback outcome is unknown; the same request will be retried".to_owned();
             show_condition(ctx, state, &state.reason.clone());

@@ -207,11 +207,51 @@ pub(super) fn select_with(
                         })
                 },
                 |agent| {
-                    bindings.get(agent).and_then(|(_, _, exhausted)| {
-                        exhausted.then_some(
-                            "today's recorded free-limit 429 removed OpenCode's free route and Go credit is unavailable",
-                        )
-                    })
+                    let (binding, (_, pair), exhausted) = bindings.get(agent)?;
+                    if agent == "opencode" {
+                        if skip.iter().any(|name| name == agent) {
+                            return Some("OpenCode is skipped on this host".to_owned());
+                        }
+                        if config.as_ref().is_some_and(|entries| {
+                            !entries.iter().any(|entry| {
+                                entry.agent == *agent
+                                    && entry.enabled
+                                    && entry.account == binding.account()
+                            })
+                        }) {
+                            return Some(
+                                "OpenCode is disabled or its login does not match the configured account"
+                                    .to_owned(),
+                            );
+                        }
+                        if let Err(error) = binding.verify() {
+                            return Some(format!("OpenCode login verification failed: {error}"));
+                        }
+                        if pair.is_none() {
+                            return Some(
+                                "an OpenCode free route needs its configured model pair".to_owned(),
+                            );
+                        }
+                        if *exhausted {
+                            let quota = worker(agent)
+                                .and_then(|spec| {
+                                    matching_account(
+                                        accounts(&snapshot),
+                                        binding.account(),
+                                        spec.provider,
+                                    )
+                                })
+                                .and_then(|account| observed(account, now))
+                                .map(|credit| credit.positive);
+                            if quota != Some(true) {
+                                return Some(
+                                    "today's recorded free-limit 429 removed OpenCode's free route and Go credit is unavailable"
+                                        .to_owned(),
+                                );
+                            }
+                        }
+                    }
+                    None
                 },
                 |agent| bindings.get(agent).map(|(b, _, _)| b.account().to_string()),
             )
@@ -348,7 +388,7 @@ fn choose_with(
     skip: impl FnOnce() -> Result<Vec<String>>,
     mut available: impl FnMut(&Entry) -> bool,
     free: impl Fn(&str) -> bool,
-    free_blocked: impl Fn(&str) -> Option<&'static str>,
+    free_blocked: impl Fn(&str) -> Option<String>,
     account: impl Fn(&str) -> Option<String>,
 ) -> Result<(String, bool)> {
     let mut db = Connection::open(store.join("worker-rotation.sqlite"))?;
@@ -409,9 +449,10 @@ fn choose_with(
         })
         .collect();
     let note = free_blocked("opencode")
-        .unwrap_or("an OpenCode free route needs its configured model pair");
+        .map(|note| format!("; {note}"))
+        .unwrap_or_default();
     let choice = super::rotation_generated::choose(&last, &candidates)
-        .ok_or_else(|| format!("No enabled worker CLI has both a usable quota and a matching login: {exhausted} exhausted, {unknown} unknown (missing, stale, mismatched or erroneous observation); {note}"))?;
+        .ok_or_else(|| format!("No enabled worker CLI has both a usable quota and a matching login: {exhausted} exhausted, {unknown} unknown (missing, stale, mismatched or erroneous observation){note}"))?;
     let entry = entries
         .iter()
         .find(|entry| entry.agent == choice)
