@@ -163,10 +163,10 @@ fn effective(dir: &Path, profile: Option<&str>) -> Result<Effective> {
         if table.iter().any(|(key, _)| !ROOT_KEYS.contains(&key)) {
             return Err(shape.into());
         }
-        if let Some(profiles) = base.as_item().get("profiles") {
-            if profiles.as_table_like().is_none() {
-                return Err(shape.into());
-            }
+        if let Some(profiles) = base.as_item().get("profiles")
+            && profiles.as_table_like().is_none()
+        {
+            return Err(shape.into());
         }
     }
     let layer = match profile {
@@ -186,16 +186,16 @@ fn effective(dir: &Path, profile: Option<&str>) -> Result<Effective> {
                 }
             }
             let mut legacy_present = false;
-            if let Some(base) = base.as_ref() {
-                if let Some(profiles) = base.as_item().get("profiles") {
-                    let table = profiles.as_table_like().ok_or(RouteProblem::Profile)?;
-                    if let Some(legacy) = table.get(name) {
-                        let legacy = legacy.as_table_like().ok_or(RouteProblem::Profile)?;
-                        if legacy.iter().any(|(key, _)| !PROFILE_KEYS.contains(&key)) {
-                            return Err(RouteProblem::Profile.into());
-                        }
-                        legacy_present = true;
+            if let Some(base) = base.as_ref()
+                && let Some(profiles) = base.as_item().get("profiles")
+            {
+                let table = profiles.as_table_like().ok_or(RouteProblem::Profile)?;
+                if let Some(legacy) = table.get(name) {
+                    let legacy = legacy.as_table_like().ok_or(RouteProblem::Profile)?;
+                    if legacy.iter().any(|(key, _)| !PROFILE_KEYS.contains(&key)) {
+                        return Err(RouteProblem::Profile.into());
                     }
+                    legacy_present = true;
                 }
             }
             if layer.is_none() && !legacy_present {
