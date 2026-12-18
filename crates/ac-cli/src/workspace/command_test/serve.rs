@@ -203,7 +203,6 @@ impl Workspace {
             server.env("PATH", format!("{}:/usr/bin:/bin", bin.display()));
         }
         if root.join("codex-profile").exists() {
-            // A service whose PATH lost Codex and whose installation names a profile.
             server.env("AC_WORKER_PROFILE_CODEX", "og");
             server.env("SHELL", "/bin/sh");
             server.env("PATH", "/usr/bin:/bin");

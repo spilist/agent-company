@@ -1,10 +1,7 @@
-//! The profile route of a reading and the words a reading is reported with.
 use super::{Profile, Reading, routed, rules};
 use ac_agents::account::{Binding, label};
 use serde::{Deserialize, Serialize};
 
-/// A profile's two labels and what its host read: whether the CLI's own usage reading applies,
-/// and whether that host's allowlist names the profile's account. No account, address or key.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Lane {
@@ -14,13 +11,11 @@ pub(super) struct Lane {
     pub(super) listed: bool,
 }
 
-/// Whether AGENT's registry row declares a profile argument; a route on any other CLI is ignored.
 pub(super) fn profiled(agent: &str) -> bool {
     ac_agents::worker::worker(agent).is_some_and(|w| w.profile_arg.is_some())
 }
 
 impl Lane {
-    /// What BINDING's profile lets leave the host; LISTED is this host's own allowlist reading.
     pub(super) fn read(binding: &Binding, listed: bool) -> Option<Self> {
         binding.route().map(|r| Self {
             profile: r.profile.clone(),
@@ -30,7 +25,6 @@ impl Lane {
         })
     }
 
-    /// Labels from another machine are shown and trusted only when they are plain.
     pub(super) fn plain(&self) -> bool {
         label(&self.profile) && label(&self.provider)
     }

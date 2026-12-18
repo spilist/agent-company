@@ -116,7 +116,7 @@ Remove the optional file and override to return to discovery.
 
 Each choice checks local executables and login files and reads the local Overlord capabilities and quota cache before taking the cursor lock.
 The worker uses the starter's executable, PATH, HOME and relevant provider directory.
-When the starter's PATH lacks a CLI whose login it can read, for example after a Node version switch moved it, ac asks the person's login shell for its PATH and looks there.
+When the starter's PATH lacks a CLI whose login it can read, for example after a Node version switch moved it, ac asks the person's login shell for its PATH and looks there; PATH is the only thing it asks a shell.
 It runs `$SHELL -ilc` with HOME, SHELL, USER and LOGNAME only, a null input and a ten-second limit, for sh, bash, zsh, dash and ksh, and remembers that PATH for five minutes in the process, so a corrected shell file can take that long to show in a running service.
 An interactive shell takes the terminal's foreground and returns it only on a clean exit, so a process with a controlling terminal, such as a worker's pane or a person's own start, asks with `-lc` instead and reads only what a login shell reads.
 A peer tick is a new process and asks again on each tick while its service PATH lacks the CLI.
@@ -193,7 +193,7 @@ Running out of the free allowance during a session is a separate observation tas
 Set `AC_WORKER_PROFILE_CODEX=NAME` when Codex is used on that machine through `codex --profile NAME`.
 Put it where the model pair goes: in `workspace.env` on the controller, and in the environment of the peer's tick unit or LaunchAgent on each peer.
 A named start reads the environment of the shell that runs `ac worker start`.
-Every Codex start from such an environment, automatic or named, passes `--profile NAME`; a named start binds and rechecks the login too, and reads no quota.
+Every Codex start from such an environment, automatic or named, including a resumed one, passes `--profile NAME`; a named start binds and rechecks the login too, and reads no quota.
 The [registry row](../../../../ac-agents/src/worker.rs) declares the profile argument, and setting the variable for a CLI without one excludes that CLI.
 
 A machine that has any Codex profile and names none starts no Codex, automatic or named, and shows **Profile?** with that reason.
@@ -208,19 +208,26 @@ ac resolves either form because the setting names the profile the person already
 
 A profile keeps the ChatGPT account and its usage reading only when it names no provider or `openai`, and neither `openai_base_url` nor a `[model_providers.openai]` table overrides the address.
 Any other profile is its own account, a digest of the provider ID, its `base_url` and the value of its `env_key` variable, and Overlord has no usage reading for it.
-Such a profile starts only when this machine's `worker-agents.json` names that account, which `ac worker list` prints in the same environment; under discovery it never starts.
-`usageAdmits` in [Admission.lean](../../journal/spec/Rotation/Admission.lean) is that rule for the selector and the board, and leaves `quotaAdmits` and the Go fallback as they were.
+Such a profile starts, automatically or by name, only when an enabled Codex entry of this machine's `worker-agents.json` names that account, which `ac worker list` prints in the same environment.
+Under discovery, with a disabled entry, which is how Skip leaves one, or with a file that cannot be read, it never starts.
+`usageAdmits` in [Admission.lean](../../journal/spec/Rotation/Admission.lean) is that rule for the selector and the board, and `namedAdmits`, defined through it, for a named start; both leave `quotaAdmits` and the Go fallback as they were.
+The selector, the survey and a named start take the listing from one function, and a named start reads the file only for such a profile, before it looks up a checkout, claims a slot or asks for a window.
 Listing the account is the operator's statement that this profile may run without a reading; ac cannot tell when its provider's allowance runs out.
+The board says why: the provider bills the profile, so ac cannot read its usage.
 A changed key or address is another account, so the entry stops matching and the board shows **Not allowed**.
+The listing is read when a start is chosen; the pane's entry reads the account, the profile and the key again, and a later change to the file applies to the next start.
 
-To move a machine to a profile, set the variable, run `ac worker list` in that environment, replace the Codex entry of its `worker-agents.json` with the printed `account`, and only then rely on automatic starts.
+To move a machine to a profile, set the variable, import the provider key into that machine's vault, run `ac worker list` in that environment, replace the Codex entry of its `worker-agents.json` with the printed `account`, and only then rely on automatic starts.
 
+The provider key lives in that machine's [ac vault](../vault/mod.rs), in the scope `ac worker-codex`: SLUG is the home repository and DESTINATION is `worker-` and the CLI's name.
+Import a `.env` that sets the profile's `env_key` variable, for example `grep '^export NAME=' FILE | ac vault import ac worker-codex`; an import replaces the whole scope, so one file holds every variable that CLI's profiles name.
+ac reads the value from one line, bare without spaces or in single or double quotes without a backslash; `export` is accepted.
+A missing vault, scope or variable, an empty value, another form of value, or vault files that are not private to the account all show **Key?** for that CLI alone, and nothing starts.
+Destinations of `ac` that begin with `worker-` are not release targets, and `ac vault project` refuses them.
+A shell file and a process's environment are not read for the key, so the person's own shell export and the vault are two copies: after a key change, import it again and replace the allowlist entry with the new `account`.
 The record keeps the variable's name, never its value, and ac keeps the value in no cache.
-Every reader, the survey, a selection and the entry in the pane, asks a plain login shell (`$SHELL -lc`) and nothing else, so they read the same files although their environments differ.
-The record keeps the starter's SHELL and the pane asks that shell, whatever its own is.
-Export the key where a login shell reads it, such as `.zprofile`, `.zshenv` or `.profile`; an interactive file such as `.zshrc` is not read, and the board then shows **Key?** before anything starts.
-A key set only in a process's environment is not used, since the pane would lack it, and a service without SHELL reads none.
-At entry ac reads the value once, checks the account digest with it and passes that same value to Codex.
+Every reader, the survey, a selection and the entry in the pane, reads the vault under the HOME the binding recorded, with a shared lock it releases before returning.
+At entry ac reads the value once, checks the account digest with it and passes that same value to Codex in that one variable.
 A value that differs from the one selection read, or none, refuses the start with the reason in `status`.
 A sign-in bound without a profile is also refused at entry when a profile has appeared on the machine since, unless `-` chose it.
 
@@ -430,10 +437,10 @@ When upgrading, update the controller before importing surveys with this optiona
 Blank cells have neither a current profile observation nor a delivery.
 A machine heading opens its check time and missing executables, including CLIs absent everywhere.
 **Missing** means the worker could not find the CLI on its PATH or in the login shell.
-**Profile?** means the [CLI profile](#cli-profile) set on that machine cannot be read, or that the machine has profiles and names none, and **Key?** that its provider key variable is not set.
-**Not allowed** means the profile's usage cannot be read and that machine's allowlist does not name its account.
+**Profile?** means the [CLI profile](#cli-profile) set on that machine cannot be read, or that the machine has profiles and names none, and **Key?** that its provider key is not readable in that machine's vault.
+**Not allowed** means another provider bills the profile, so ac cannot read its usage, and no enabled entry of that machine's allowlist names its account.
 The API's `availability` names each of these states instead of one `Unavailable`.
-A status with a profile also shows its name and provider ID, and that its usage is unreadable.
+A status with a profile also shows its name and provider ID, and the reason when its usage cannot be read.
 **At limit** means a current quota check found no allowance left.
 A date below the status identifies the last real report, marked ↻ when it came from an automatic start.
 Select a status to read the reason, full timestamp, automatic pickup, tests and task links.

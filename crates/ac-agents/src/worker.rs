@@ -11,7 +11,6 @@ pub struct Worker {
     pub provider: &'static str,
     pub profile: &'static str,
     pub identity: &'static str,
-    /// The argument that selects a configuration profile, for a CLI that has one.
     pub profile_arg: Option<&'static str>,
     args: &'static [&'static str],
     pub exit: &'static str,

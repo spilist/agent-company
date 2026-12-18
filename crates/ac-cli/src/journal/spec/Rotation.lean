@@ -478,6 +478,7 @@ rust_module rules where
   emit_fn eligible
   emit_fn quotaAdmits
   emit_fn usageAdmits
+  emit_fn namedAdmits
   emit_fn goFallback
   emit_fn routeReady
   emit_type Walk

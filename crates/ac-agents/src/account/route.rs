@@ -1,32 +1,24 @@
-//! A CLI profile names what bills a start. It is read the way Codex layers it, without running
-//! the CLI: `NAME.config.toml`, then the legacy `[profiles.NAME]`, over `config.toml`.
 use super::{Result, shell};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use toml_edit::{DocumentMut, Item};
 
-/// The provider Codex uses with its own sign-in when a profile names none.
 const OWN: &str = "openai";
 
-/// The profile a start runs and who bills it. Only these labels may leave the host.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Route {
     pub profile: String,
     pub provider: String,
-    /// The CLI's own sign-in pays, so its usual account and usage reading apply.
     pub readable: bool,
-    /// The variable that holds the provider's key. Its value is never recorded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     key: Option<String>,
 }
 
-/// Why a configured profile binds no account. Nothing falls back to the default sign-in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RouteProblem {
     Profile,
     Key,
-    /// Profiles exist here and the installation names none, so which sign-in to run is unknown.
     Unchosen,
 }
 
@@ -35,7 +27,7 @@ impl std::fmt::Display for RouteProblem {
         f.write_str(match self {
             Self::Profile => "The configured CLI profile was not found or cannot be read",
             Self::Key => {
-                "The profile's provider key variable is not exported in a file the login shell reads (.zprofile, .zshenv or .profile; an interactive file such as .zshrc is not read), or SHELL is not set"
+                "The profile's provider key is not readable in this machine's ac vault: import a .env that sets its variable with `ac vault import ac worker-<CLI>` here, on one line, bare or in plain quotes without a backslash"
             }
             Self::Unchosen => {
                 "This CLI has profiles on this machine and AC_WORKER_PROFILE_<CLI> names none; set it in the service or tick environment to the profile to run, or to - for the CLI's own sign-in"
@@ -48,18 +40,12 @@ impl std::error::Error for RouteProblem {}
 
 pub(super) struct Resolved {
     pub route: Route,
-    /// What identifies a route billed outside the CLI's own sign-in.
     pub billed: Option<Vec<u8>>,
-    /// The key variable and the value this reading used, for the child alone.
     pub secret: Option<(String, String)>,
 }
 
-/// The setting that chooses the CLI's own sign-in on a machine that also has profiles.
 pub(super) const OWN_SIGN_IN: &str = "-";
 
-/// Whether DIR holds a profile: a `NAME.config.toml`, a legacy table or a legacy default.
-/// A machine that uses one must say which sign-in ac runs before anything starts there, and a
-/// `config.toml` that cannot be read counts, since it may hold one.
 pub(super) fn any(dir: &Path) -> bool {
     let layered = std::fs::read_dir(dir).is_ok_and(|entries| {
         entries.flatten().any(|entry| {
@@ -76,7 +62,6 @@ pub(super) fn any(dir: &Path) -> bool {
         })
 }
 
-/// A name that is safe as a file stem, an argument and a label on another machine.
 pub fn label(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 64
@@ -105,7 +90,6 @@ fn text(item: Option<&Item>) -> Result<Option<&str>> {
     }
 }
 
-/// Resolves profile NAME in the Codex directory DIR; LOOKUP reads the provider key by variable.
 pub(super) fn resolve(
     dir: &Path,
     name: &str,
@@ -118,8 +102,6 @@ pub(super) fn resolve(
     let layer = document(&dir.join(format!("{name}.config.toml")))?;
     let base = base.as_ref().map(DocumentMut::as_item);
     let layer = layer.as_ref().map(DocumentMut::as_item);
-    // The legacy table is read too: the setting names the profile the person runs, whichever
-    // form their Codex takes it in.
     let legacy = base.and_then(|b| b.get("profiles")?.get(name));
     if layer.is_none() && legacy.is_none() {
         return Err(RouteProblem::Profile.into());
@@ -127,7 +109,6 @@ pub(super) fn resolve(
     let layers = [layer, legacy, base];
     let setting = |key: &str| layers.iter().flatten().find_map(|item| item.get(key));
     let provider = text(setting("model_provider"))?.unwrap_or(OWN);
-    // Codex merges a provider's table key by key, so each field is read through both layers.
     let table = |item: &Item| item.get("model_providers")?.get(provider).cloned();
     let tables: Vec<Item> = [layer, base]
         .into_iter()

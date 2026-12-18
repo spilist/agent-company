@@ -29,4 +29,15 @@ theorem an_unlisted_unreadable_route_is_unchanged (freeRoute positive : Bool) :
 theorem a_listed_unreadable_route_starts_without_a_reading :
     usageAdmits false true true false = true := rfl
 
+/-- A named start reads no quota. It takes the same listing input as `usageAdmits`, so a route
+whose usage ac cannot read starts by name only when this host's allowlist names its account. -/
+def namedAdmits (unreadable listed : Bool) : Bool :=
+  usageAdmits false unreadable listed (!unreadable)
+
+theorem a_readable_named_start_is_unchanged (listed : Bool) :
+    namedAdmits false listed = true := by cases listed <;> rfl
+
+theorem an_unreadable_named_start_needs_the_listing (listed : Bool) :
+    namedAdmits true listed = listed := by cases listed <;> rfl
+
 end AcRotation

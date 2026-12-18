@@ -20,7 +20,7 @@ fn write(home: &Path, file: &str, text: &str) {
 }
 
 fn read(home: &Path, profile: &str) -> Result<Identity> {
-    read_identity("codex", home, None, Some(profile))
+    read_identity("codex", home, None, Some(profile), &no_keys)
 }
 
 fn problem(result: Result<Identity>) -> Option<RouteProblem> {
@@ -31,8 +31,7 @@ fn problem(result: Result<Identity>) -> Option<RouteProblem> {
 fn a_profile_that_does_not_resolve_binds_no_account() {
     let dir = home();
     let home = dir.path();
-    // The sign-in alone identifies the default account, which a named profile must never borrow.
-    let plain = read_identity("codex", home, None, None).unwrap();
+    let plain = read_identity("codex", home, None, None, &no_keys).unwrap();
     assert_eq!(plain.account, OWN);
     assert_eq!(problem(read(home, "og")), Some(RouteProblem::Profile));
     write(home, "config.toml", "model = \"m\"\n");
@@ -48,20 +47,18 @@ fn a_profile_that_does_not_resolve_binds_no_account() {
             "{name}"
         );
     }
-    // Only a CLI whose registry row declares a profile argument takes one.
     std::fs::write(
         home.join(".claude.json"),
         json!({"oauthAccount":{"accountUuid":"claude-user"}}).to_string(),
     )
     .unwrap();
-    assert!(read_identity("claude", home, None, Some("og")).is_err());
+    assert!(read_identity("claude", home, None, Some("og"), &no_keys).is_err());
 }
 
 #[test]
 fn a_profile_with_another_provider_is_its_own_account() {
     let dir = home();
     let home = dir.path();
-    // A profile that changes only the model keeps the CLI's own sign-in and its usage reading.
     write(home, "og.config.toml", "model = \"other\"\n");
     let own = read(home, "og").unwrap();
     assert_eq!(own.account, OWN);
@@ -82,7 +79,6 @@ fn a_profile_with_another_provider_is_its_own_account() {
         ),
         ("og", "gate", false)
     );
-    // Codex appends trust entries to config.toml; the account follows only what bills the run.
     write(
         home,
         "config.toml",
@@ -96,7 +92,6 @@ fn a_profile_with_another_provider_is_its_own_account() {
     );
     assert_ne!(read(home, "og").unwrap().account, layered.account);
 
-    // A provider's table is merged key by key: the profile may change one field of it.
     write(
         home,
         "og.config.toml",
@@ -105,7 +100,6 @@ fn a_profile_with_another_provider_is_its_own_account() {
     write(home, "config.toml", gate);
     assert_eq!(read(home, "og").unwrap().account, layered.account);
 
-    // The legacy table names the same provider when no profile file exists, and the file wins.
     let legacy = format!("{gate}\n[profiles.og]\nmodel_provider = \"gate\"\n");
     write(home, "config.toml", &legacy);
     assert_eq!(read(home, "og").unwrap().account, layered.account);
@@ -114,7 +108,6 @@ fn a_profile_with_another_provider_is_its_own_account() {
     write(home, "config.toml", gate);
     assert_eq!(problem(read(home, "og")), Some(RouteProblem::Profile));
 
-    // An address override alone leaves the sign-in's own endpoint, so its reading no longer applies.
     write(home, "config.toml", "");
     write(
         home,
@@ -125,7 +118,6 @@ fn a_profile_with_another_provider_is_its_own_account() {
     assert_ne!(proxied.account, OWN);
     assert!(!proxied.route.unwrap().readable);
 
-    // A binding follows its profile: a changed or removed profile no longer verifies.
     write(home, "config.toml", gate);
     write(home, "og.config.toml", "model_provider = \"gate\"\n");
     let binding = Binding {
@@ -137,18 +129,17 @@ fn a_profile_with_another_provider_is_its_own_account() {
         path: None,
         opencode_db: false,
         route: layered.route,
-        own: false,
-        shell: None,
+        own_sign_in_chosen: false,
     };
-    binding.verify().unwrap();
+    binding.verify(&no_keys).unwrap();
     assert!(serde_json::to_string(&binding).unwrap().contains("\"og\""));
     write(home, "og.config.toml", "model = \"other\"\n");
     assert!(
-        binding.verify().is_err(),
+        binding.verify(&no_keys).is_err(),
         "the default sign-in is another account"
     );
     std::fs::remove_file(home.join(".codex/og.config.toml")).unwrap();
-    assert!(binding.verify().is_err());
+    assert!(binding.verify(&no_keys).is_err());
 }
 
 #[test]
@@ -187,31 +178,27 @@ fn the_provider_key_identifies_the_account_and_is_only_named() {
         "og.config.toml",
         "model_provider = \"gate\"\n[model_providers.gate]\nenv_key = \"GATE KEY; id\"\n",
     );
-    assert!(with(Some("x")).is_err(), "the variable is asked of a shell");
+    assert!(
+        with(Some("x")).is_err(),
+        "a key variable has a variable's name"
+    );
 }
 
 #[test]
-fn a_login_shell_supplies_what_the_service_lacks() {
+fn a_login_shell_supplies_the_path_the_service_lacks() {
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path();
     std::fs::write(
         home.join(".profile"),
-        "echo rc noise\nexport AC_ROUTE_TEST_VALUE='from the profile'\nPATH=\"$HOME/node/v24/bin:$PATH\"\necho more noise\n",
+        "echo rc noise\nPATH=\"$HOME/node/v24/bin:$PATH\"\necho more noise\n",
     )
     .unwrap();
     let sh = Path::new("/bin/sh");
-    // A login shell answers alike whether or not it is also asked to be interactive.
     for interactive in [false, true] {
-        let ask = |name| shell::ask(sh, home, name, interactive);
-        assert_eq!(
-            ask("AC_ROUTE_TEST_VALUE").as_deref(),
-            Some("from the profile")
-        );
-        assert_eq!(ask("AC_ROUTE_TEST_UNSET"), None);
+        let path = shell::ask_path(sh, home, interactive).unwrap();
+        assert!(path.starts_with(&format!("{}/node/v24/bin:", home.display())));
     }
-    let path = shell::ask(sh, home, "PATH", false).unwrap();
-    assert!(path.starts_with(&format!("{}/node/v24/bin:", home.display())));
-    // A CLI is found in that PATH exactly as in the service's.
+    let path = shell::ask_path(sh, home, false).unwrap();
     let bin = home.join("node/v24/bin");
     std::fs::create_dir_all(&bin).unwrap();
     assert_eq!(shell::executable(&path, "codex"), None);
@@ -220,10 +207,65 @@ fn a_login_shell_supplies_what_the_service_lacks() {
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(bin.join("codex"), PermissionsExt::from_mode(0o755)).unwrap();
     assert_eq!(shell::executable(&path, "codex"), Some(bin.join("codex")));
-    // Nothing is asked of a shell that is unknown, relative, or of a name that is not a variable.
-    assert_eq!(shell::ask(Path::new("/bin/cat"), home, "PATH", false), None);
-    assert_eq!(shell::ask(Path::new("sh"), home, "PATH", false), None);
-    assert_eq!(shell::ask(sh, home, "PATH; echo x", false), None);
+    assert_eq!(
+        shell::ask_path(Path::new("/bin/cat"), home, false),
+        None,
+        "an unknown shell is asked nothing"
+    );
+    assert_eq!(shell::ask_path(Path::new("sh"), home, false), None);
+}
+
+#[test]
+fn a_binding_reads_its_key_under_its_own_home_and_agent() {
+    let dir = home();
+    write(
+        dir.path(),
+        "og.config.toml",
+        "model_provider = \"gate\"\n[model_providers.gate]\nbase_url = \"https://gate.test/v1\"\nenv_key = \"GATE_KEY\"\n",
+    );
+    let asked = std::cell::RefCell::new(Vec::new());
+    let value = std::cell::Cell::new("first");
+    let keys = |home: &Path, agent: &str, variable: &str| {
+        asked
+            .borrow_mut()
+            .push((home.to_owned(), agent.to_owned(), variable.to_owned()));
+        Some(value.get().to_owned())
+    };
+    let read = read_identity("codex", dir.path(), None, Some("og"), &keys).unwrap();
+    assert_eq!(
+        asked.borrow().as_slice(),
+        [(dir.path().to_owned(), "codex".into(), "GATE_KEY".into())]
+    );
+    let binding = Binding {
+        agent: "codex".into(),
+        account: read.account,
+        home: dir.path().into(),
+        config: None,
+        executable: None,
+        path: None,
+        opencode_db: false,
+        route: read.route,
+        own_sign_in_chosen: false,
+    };
+    assert_eq!(
+        binding.verified_provider_key(&keys).unwrap(),
+        Some(("GATE_KEY".into(), "first".into()))
+    );
+    value.set("second");
+    assert!(
+        binding.verified_provider_key(&keys).is_err(),
+        "another key is another account"
+    );
+    assert_eq!(
+        problem(read_identity(
+            "codex",
+            dir.path(),
+            None,
+            Some("og"),
+            &no_keys
+        )),
+        Some(RouteProblem::Key)
+    );
 }
 
 #[test]
@@ -239,12 +281,10 @@ fn a_machine_with_profiles_must_name_the_sign_in_it_runs() {
         path: None,
         opencode_db: false,
         route: None,
-        own,
-        shell: None,
+        own_sign_in_chosen: own,
     };
     assert!(!route::any(&codex));
-    binding(false).verify().unwrap();
-    // Backups and other files beside config.toml are not profiles.
+    binding(false).verify(&no_keys).unwrap();
     for other in [
         "config.toml",
         "config.toml.bak",
@@ -254,7 +294,6 @@ fn a_machine_with_profiles_must_name_the_sign_in_it_runs() {
         write(home, other, "model = \"m\"\n");
         assert!(!route::any(&codex), "{other}");
     }
-    // Any profile file counts, whatever its name, and so does a config.toml that cannot be read.
     for profile in ["og.config.toml", "o g.config.toml"] {
         write(home, profile, "model = \"m\"\n");
         assert!(route::any(&codex), "{profile}");
@@ -268,20 +307,19 @@ fn a_machine_with_profiles_must_name_the_sign_in_it_runs() {
         write(home, "config.toml", legacy);
         assert!(route::any(&codex), "{legacy}");
     }
-    // A sign-in bound before a profile appeared is not entered past it; an explicit choice is.
-    let refused = binding(false).verify().unwrap_err();
+    let refused = binding(false).verify(&no_keys).unwrap_err();
     assert_eq!(
         refused.downcast_ref::<RouteProblem>(),
         Some(&RouteProblem::Unchosen)
     );
     write(home, "config.toml", "[profiles.og]\nmodel = \"m\"\n");
-    binding(true).verify().unwrap();
+    binding(true).verify(&no_keys).unwrap();
     let recorded = serde_json::to_value(binding(true)).unwrap();
-    assert_eq!(recorded["own"], true);
+    assert_eq!(recorded["own_sign_in_chosen"], true);
     assert!(
         serde_json::to_value(binding(false))
             .unwrap()
-            .get("own")
+            .get("own_sign_in_chosen")
             .is_none()
     );
 }

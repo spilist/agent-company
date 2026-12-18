@@ -1,6 +1,3 @@
-//! A machine where Codex is used only through a profile billed by another provider, and whose
-//! service PATH no longer holds Codex: the login shell finds the CLI and the provider key, the
-//! profile is its own account, and only this host's allowlist opens a start without a reading.
 use super::*;
 use std::fs;
 
@@ -9,21 +6,44 @@ const KEY: &str = "gate-secret-value";
 fn fixture(root: &Path) {
     let bin = root.join("node/v24/bin");
     fs::create_dir_all(&bin).unwrap();
-    // The shared stand-in records its directory, its arguments and the names of its variables.
     fs::write(bin.join("codex"), AGENT).unwrap();
     fs::set_permissions(bin.join("codex"), PermissionsExt::from_mode(0o755)).unwrap();
-    // The fixture's own stand-in sits on a PATH this service does not have.
     fs::write(
         root.join(".profile"),
-        format!("echo rc noise\nexport GATE_KEY={KEY}\nPATH=\"$HOME/node/v24/bin:$PATH\"\n"),
+        "echo rc noise\nPATH=\"$HOME/node/v24/bin:$PATH\"\n",
     )
     .unwrap();
+    import_key(root, KEY);
     fs::write(
         root.join("codex-home/og.config.toml"),
         "model_provider = \"gate\"\n[model_providers.gate]\nbase_url = \"https://gate.test/v1\"\nenv_key = \"GATE_KEY\"\n",
     )
     .unwrap();
     fs::write(root.join("codex-profile"), "").unwrap();
+}
+
+fn vault(root: &Path, args: &[&str], document: &str) {
+    use std::io::Write;
+    let mut child = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .env("HOME", root)
+        .arg("vault")
+        .args(args)
+        .args(["ac", "worker-codex"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(document.as_bytes())
+        .unwrap();
+    assert!(child.wait().unwrap().success(), "vault {args:?}");
+}
+
+fn import_key(root: &Path, value: &str) {
+    vault(root, &["import"], &format!("export GATE_KEY='{value}'\n"));
 }
 
 fn ac(root: &Path, args: &[&str]) -> Command {
@@ -59,7 +79,6 @@ fn reading(root: &Path) -> Value {
     let output = ac(root, &["worker", "survey"]).output().unwrap();
     assert!(output.status.success(), "{output:?}");
     let text = String::from_utf8_lossy(&output.stdout);
-    // Only the two labels leave the host: no key, address, account or path.
     for private in [KEY, "gate.test", "node/v24", "GATE_KEY"] {
         assert!(!text.contains(private), "{private} in {text}");
     }
@@ -73,8 +92,8 @@ fn enter(root: &Path, name: &str) -> std::process::Output {
         .env("AC_SLOTS", root.join("slots"))
         .env("HOME", root.join("wrong"))
         .env("PATH", "/usr/bin:/bin")
-        // The pane's own shell differs from the starter's; entry asks the one the binding recorded.
         .env("SHELL", "/bin/cat")
+        .env("GATE_KEY", "a-key-of-the-pane-environment")
         .env("TMUX_PANE", "%5")
         .output()
         .unwrap()
@@ -88,7 +107,6 @@ fn a_profile_only_codex_is_found_bound_to_its_provider_and_entered_with_its_key(
     fixture(&root);
     let stand = Overlord::start(&w, vec![]);
 
-    // Recognition: the service PATH lacks Codex, the login shell has it.
     let found = row(&root, |_| {});
     assert_eq!(found["recognized"], true, "{found}");
     assert_eq!(
@@ -104,7 +122,6 @@ fn a_profile_only_codex_is_found_bound_to_its_provider_and_entered_with_its_key(
         c.env_remove("SHELL");
     });
     assert_eq!(no_shell["problem"], "Worker CLI is not installed");
-    // A profile that cannot be read is a refusal, never the default sign-in.
     let unnamed = row(&root, |c| {
         c.env("AC_WORKER_PROFILE_CODEX", "absent");
     });
@@ -112,25 +129,41 @@ fn a_profile_only_codex_is_found_bound_to_its_provider_and_entered_with_its_key(
     assert!(unnamed["account"].is_null(), "{unnamed}");
     assert!(unnamed["problem"].as_str().unwrap().contains("profile"));
 
-    // A key that only one process's environment holds is not read: the pane would lack it, so
-    // the reading says so before anything starts instead of a start the pane then refuses.
-    let exported = fs::read_to_string(root.join(".profile")).unwrap();
-    let line = format!("export GATE_KEY={KEY}\n");
-    fs::write(root.join(".profile"), exported.replace(&line, "")).unwrap();
-    let keyless = row(&root, |c| {
-        c.env("GATE_KEY", KEY);
-    });
-    assert_eq!(keyless["recognized"], false, "{keyless}");
-    assert!(
-        keyless["problem"]
-            .as_str()
-            .unwrap()
-            .contains("provider key")
-    );
-    fs::write(root.join(".profile"), exported).unwrap();
+    let claude = |root: &Path| {
+        let output = ac(root, &["worker", "list"]).output().unwrap();
+        let rows: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
+        rows.into_iter().find(|r| r["agent"] == "claude").unwrap()
+    };
+    let other_cli = claude(&root);
+    let keys = root.join(".config/agent-company/vault");
+    let keyless = |why: &str| {
+        let shell_file = format!("export GATE_KEY={KEY}\n");
+        fs::write(root.join(".zshenv"), &shell_file).unwrap();
+        let read = row(&root, |c| {
+            c.env("GATE_KEY", KEY);
+        });
+        assert_eq!(read["recognized"], false, "{why}: {read}");
+        assert!(
+            read["problem"]
+                .as_str()
+                .unwrap()
+                .contains("ac vault import ac worker-<CLI>"),
+            "{why}: {read}"
+        );
+        assert_eq!(claude(&root), other_cli, "{why}: another CLI is unchanged");
+        assert_eq!(reading(&root)["profile"], "keyless", "{why}");
+    };
+    fs::set_permissions(&keys, PermissionsExt::from_mode(0o755)).unwrap();
+    keyless("a vault others can read is not opened");
+    fs::set_permissions(&keys, PermissionsExt::from_mode(0o700)).unwrap();
+    vault(&root, &["import"], "OTHER=value\n");
+    keyless("the vault lacks the variable, whatever a shell file or the environment holds");
+    vault(&root, &["import"], &format!("GATE_KEY={KEY} # note\n"));
+    keyless("a value with a comment is not one plain line");
+    vault(&root, &["delete"], "");
+    keyless("no vault entry");
+    import_key(&root, KEY);
 
-    // Profiles exist here: with none named nothing guesses the default sign-in, which the
-    // allowlist of this fixture still enables. Only an explicit `-` chooses it.
     let unchosen = row(&root, |c| {
         c.env_remove("AC_WORKER_PROFILE_CODEX");
     });
@@ -143,7 +176,6 @@ fn a_profile_only_codex_is_found_bound_to_its_provider_and_entered_with_its_key(
     assert_eq!(own["account"], "codex:1a40d318853e04e906f7");
     assert!(own["route"].is_null(), "{own}");
 
-    // The allowlist still names the default sign-in: the profile is seen and not allowed.
     let unlisted = reading(&root);
     assert_eq!(unlisted["profile"], "recognized");
     assert_eq!(unlisted["configured"], false);
@@ -170,8 +202,6 @@ fn a_profile_only_codex_is_found_bound_to_its_provider_and_entered_with_its_key(
     let shown = until("the first survey", || board(&w));
     assert_eq!(shown["availability"], "Profile not allowed", "{shown}");
     assert_eq!(shown["route"]["profile"], "og");
-    // A named start binds the same way: it is refused where no sign-in is chosen, and with the
-    // profile it passes the binding and stops only at this probe's missing checkout.
     let named = |change: &dyn Fn(&mut Command)| {
         let mut start = ac(&root, &["worker", "start"]);
         start
@@ -186,10 +216,7 @@ fn a_profile_only_codex_is_found_bound_to_its_provider_and_entered_with_its_key(
         c.env_remove("AC_WORKER_PROFILE_CODEX");
     });
     assert!(unchosen.contains("names none"), "{unchosen}");
-    let bound = named(&|_| {});
-    assert!(bound.contains("no checkout"), "{bound}");
 
-    // Without an allowlist nothing names the account, so discovery never opens it either.
     let mut discovering = ac(&root, &["worker", "start"]);
     discovering
         .arg(&w.store)
@@ -210,7 +237,6 @@ fn a_profile_only_codex_is_found_bound_to_its_provider_and_entered_with_its_key(
     );
     w.stop();
 
-    // Listed by this host: it starts without a usage reading, and the board says which profile.
     fs::write(
         root.join("agents.json"),
         json!([{"agent":"codex","account":account,"enabled":true}]).to_string(),
@@ -218,8 +244,6 @@ fn a_profile_only_codex_is_found_bound_to_its_provider_and_entered_with_its_key(
     .unwrap();
     assert_eq!(reading(&root)["route"]["listed"], true);
     w.start();
-    // The restarted server first shows the survey it kept, taken while the profile was unlisted;
-    // wait for the one it takes now, then judge that reading.
     let shown = until("the listed survey", || {
         board(&w).filter(|a| a["route"]["listed"] == true)
     });
@@ -244,9 +268,7 @@ fn a_profile_only_codex_is_found_bound_to_its_provider_and_entered_with_its_key(
         .unwrap()
         .to_owned();
 
-    // A key that changed since selection is another account: nothing is spawned.
-    let profile = fs::read_to_string(root.join(".profile")).unwrap();
-    fs::write(root.join(".profile"), profile.replace(KEY, "another-key")).unwrap();
+    import_key(&root, "another-key");
     let refused = enter(&root, &name);
     assert!(
         String::from_utf8_lossy(&refused.stderr).contains("login does not match"),
@@ -254,9 +276,8 @@ fn a_profile_only_codex_is_found_bound_to_its_provider_and_entered_with_its_key(
     );
     let seen = root.join("slots/1/seen");
     assert!(!seen.exists());
-    fs::write(root.join(".profile"), profile).unwrap();
+    import_key(&root, KEY);
 
-    // The record carries the login shell's PATH, which entry gives the child.
     let path = record["account_binding"]["path"].as_str().unwrap();
     assert!(
         path.starts_with(&format!("{}/node/v24/bin:", root.display())),
@@ -273,5 +294,97 @@ fn a_profile_only_codex_is_found_bound_to_its_provider_and_entered_with_its_key(
         variables.lines().any(|name| name == "GATE_KEY"),
         "the key this reading matched reaches the child: {variables}"
     );
+    w.stop();
+}
+
+#[test]
+fn a_named_start_of_an_unreadable_profile_needs_this_hosts_enabled_entry() {
+    let mut w = Workspace::empty();
+    let root = w.directory.path().to_path_buf();
+    seat_loop::project(&root);
+    fixture(&root);
+    let stand = Overlord::start(&w, vec![]);
+    w.start();
+    seat_loop::ready_task(&w);
+    let account = row(&root, |_| {})["account"].as_str().unwrap().to_owned();
+    let named = |change: &dyn Fn(&mut Command)| {
+        let mut start = ac(&root, &["worker", "start"]);
+        start
+            .arg(&w.store)
+            .arg(&w.endpoint)
+            .arg(w.credential(STARTER))
+            .args(["probe", TASK, "codex", "%1"])
+            .env("AC_REPOSITORIES", root.join("repositories.json"));
+        change(&mut start);
+        let output = start.output().unwrap();
+        (
+            output.status.success(),
+            String::from_utf8_lossy(&output.stderr).into_owned(),
+        )
+    };
+    let nothing_started = |why: &str| {
+        assert!(!stand.requested_window(), "{why}: a window was requested");
+        let slots = ac(&root, &["slot", "list"]).output().unwrap();
+        assert!(
+            !String::from_utf8_lossy(&slots.stdout).contains("probe"),
+            "{why}: a slot is held"
+        );
+    };
+    let allowlist = |entries: Value| {
+        fs::write(root.join("agents.json"), entries.to_string()).unwrap();
+    };
+    let refusal = "ac cannot read its usage";
+
+    let (started, said) = named(&|_| {});
+    assert!(
+        !started && said.contains(refusal),
+        "another account: {said}"
+    );
+    nothing_started("the allowlist names the default sign-in");
+    let (_, unmapped) = named(&|c| {
+        c.env_remove("AC_REPOSITORIES");
+    });
+    assert_eq!(unmapped, said, "the refusal precedes the checkout lookup");
+
+    allowlist(json!([{"agent":"codex","account":account,"enabled":false}]));
+    let (started, said) = named(&|_| {});
+    assert!(!started && said.contains(refusal), "disabled: {said}");
+    nothing_started("the entry is disabled, as Skip leaves it");
+
+    let (started, said) = named(&|c| {
+        c.env_remove("AC_WORKER_AGENTS");
+    });
+    assert!(!started && said.contains(refusal), "discovery: {said}");
+    nothing_started("discovery names no account");
+
+    fs::write(root.join("agents.json"), "[").unwrap();
+    let (started, said) = named(&|_| {});
+    assert!(!started, "an allowlist that cannot be read: {said}");
+    nothing_started("the allowlist cannot be read");
+    let (_, own) = named(&|c| {
+        c.env("AC_WORKER_PROFILE_CODEX", "-")
+            .env_remove("AC_REPOSITORIES");
+    });
+    assert!(
+        own.contains("no checkout"),
+        "a readable sign-in reads no allowlist: {own}"
+    );
+    nothing_started("the probe has no checkout");
+
+    allowlist(json!([{"agent":"codex","account":account,"enabled":true}]));
+    stand.set(vec![pane(
+        "%5",
+        "shell",
+        "",
+        "running",
+        json!({"pid":77,"started":5,"cwd":root.join("slots/1")}),
+    )]);
+    let (started, said) = named(&|_| {});
+    assert!(started, "{said}");
+    let (_, record) = super::super::delivery::worker_helpers::worker_record(&stand, TASK);
+    assert_eq!(record["agent"], "codex");
+    assert_eq!(record["account_binding"]["account"], account);
+    assert_eq!(record["account_binding"]["route"]["profile"], "og");
+    assert!(!record.to_string().contains(KEY));
     w.stop();
 }

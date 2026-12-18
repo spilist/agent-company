@@ -133,10 +133,7 @@ for (const width of [390, 1280]) {
       // An older peer: its OpenCode reports no free route, so it is never offered whatever its quota.
       const opencode = { ...codex, quota: null };
       write('worker-local.json', [{ host: 'local', checked_at, agents: { codex, claude, muse: codex, agy: missing } }, ['laptop', 'server']]);
-      // A reading names why a profile binds no account; nothing falls back to the default sign-in.
       const laptop = { host: 'laptop', checked_at, agents: { codex, opencode, muse: { ...missing, profile: 'unchosen' }, claude: { ...missing, profile: 'keyless' } } };
-      // A peer's profile billed by another provider has no usage reading; its own allowlist admits it.
-      // The same claim on a CLI without profiles is ignored and still needs that CLI's reading.
       const route = { profile: 'og', provider: 'gate', readable: false, listed: true };
       const server = { host: 'server', checked_at, agents: { codex: { ...codex, quota: null, route }, claude: { ...codex, quota: null, route }, opencode: missing } };
       write('worker-peers.json', { laptop, server });
@@ -200,14 +197,14 @@ for (const width of [390, 1280]) {
       await expect(detail).toContainText('on its PATH, nor through the login shell');
       await shot(page, info, `missing-${width}`);
       await cell('server Codex').click();
-      await expect(detail).toContainText("that machine's allowlist names the profile's account");
-      await expect(detail).toContainText('Profile og · provider gate · usage unreadable');
+      await expect(detail).toContainText("Provider gate bills this profile, so ac cannot read its usage. It starts without a reading because that machine's allowlist names the profile's account.");
+      await expect(detail).toContainText('Profile og · provider gate');
       await shot(page, info, `profile-${width}`);
       await expect(cell('server Claude')).toHaveText('No data');
       await expect(cell('laptop Muse')).toHaveAttribute('title', /^That machine has muse profiles, or a config\.toml that cannot be read, and ac is told none\. Set AC_WORKER_PROFILE_MUSE /);
       await expect(cell('laptop Muse')).toHaveText('Profile?');
       await expect(cell('laptop Claude')).toHaveText('Key?');
-      await expect(cell('laptop Claude')).toHaveAttribute('title', /\.zshrc is not read\)/);
+      await expect(cell('laptop Claude')).toHaveAttribute('title', /ac vault of that machine\. There, import a \.env that sets its variable with: ac vault import ac worker-claude\./);
       // The machine's live reading names the agent sessions ac does not know, never the registered one.
       // Each reading is answered from here, so the test decides what the machine says and counts the readings.
       const panes = [

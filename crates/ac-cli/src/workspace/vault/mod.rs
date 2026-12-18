@@ -1,14 +1,27 @@
-//! Local operator CLI only. No workspace route ever receives a value or a key.
+//! The local operator CLI, and one in-process reader: a worker start reads one named provider key.
+//! No workspace route ever receives a value or a key.
 mod sealed;
 use super::Result;
 use serde_json::json;
 use std::{
     collections::BTreeMap,
     io::{self, IsTerminal, Read, Write},
+    path::Path,
     process::{Command, Stdio},
 };
 
 const LIMIT: usize = 1024 * 1024;
+const WORKER_KEY_SLUG: &str = "ac";
+const WORKER_KEY_DESTINATION_PREFIX: &str = "worker-";
+
+pub fn worker_provider_key(home: &Path, agent: &str, variable: &str) -> Option<String> {
+    let destination = format!("{WORKER_KEY_DESTINATION_PREFIX}{agent}");
+    let document = sealed::Vault::open_for_reading(home, WORKER_KEY_SLUG, &destination)
+        .and_then(|vault| vault.read())
+        .ok()?;
+    let value = settings(&document).ok()?.get(variable)?.one_line?;
+    Some(value.to_owned())
+}
 const HELP: &str = "usage: ac vault import|verify|list|rotate|delete SLUG DESTINATION
        ac vault project SLUG DESTINATION REQUEST_KEY HOST EXECUTOR
        ac vault project SLUG DESTINATION REQUEST_KEY --from-show < SHOW.json
@@ -30,6 +43,12 @@ deliver sends exact bytes to a trusted deployment receiver on stdin. Its
 output is discarded. The caller authorizes that program to read all values
 in this scope. Run only under a dedicated trusted account. Never supply
 values as arguments. Errors exit 2.
+
+Destinations of ac that begin with worker- hold the provider key of a
+worker CLI profile, for example ac worker-codex. A worker start on this
+machine reads the one variable its profile names, from a single line holding
+a bare value or a plainly quoted one without a backslash. project refuses
+these destinations. They are not release targets.
 
 Key files live under ~/.config/agent-company/vault and ciphertext under
 ~/.local/share/ac-vault. Keep both private and back them up
@@ -63,6 +82,15 @@ pub fn run(args: &[String]) -> Result<bool> {
             let candidate = input()?;
             let bytes = sealed::Vault::open(slug, destination, false)?.read()?;
             return Ok(crate::storage::digest(&candidate) == crate::storage::digest(&bytes));
+        }
+        ("project", _)
+            if slug == WORKER_KEY_SLUG
+                && destination.starts_with(WORKER_KEY_DESTINATION_PREFIX) =>
+        {
+            return Err(
+                "Destinations of ac that begin with worker- hold worker CLI provider keys and are not release targets"
+                    .into(),
+            );
         }
         ("project", [key, args @ ..]) => {
             let command = project(slug, destination, key, args)?;
@@ -164,9 +192,21 @@ fn input() -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
+fn names(input: &[u8]) -> Result<BTreeMap<&str, bool>> {
+    Ok(settings(input)?
+        .into_iter()
+        .map(|(name, setting)| (name, setting.ready))
+        .collect())
+}
+
+struct Setting<'a> {
+    ready: bool,
+    one_line: Option<&'a str>,
+}
+
 // Preserve the document verbatim. Skip quoted continuations so a line inside
 // a multiline secret can never appear in the public setting names.
-fn names(input: &[u8]) -> Result<BTreeMap<&str, bool>> {
+fn settings(input: &[u8]) -> Result<BTreeMap<&str, Setting<'_>>> {
     let text = std::str::from_utf8(input).map_err(|_| "Expected UTF-8 .env")?;
     if text.contains('\0') {
         return Err("Unexpected NUL in .env".into());
@@ -192,6 +232,7 @@ fn names(input: &[u8]) -> Result<BTreeMap<&str, bool>> {
             return Err("Invalid .env name".into());
         }
         let value = raw.trim_start();
+        let mut one_line = None;
         let ready = if let Some(quote @ ('\'' | '"' | '`')) = value.chars().next() {
             let mut first = true;
             let mut part = &value[1..];
@@ -206,15 +247,23 @@ fn names(input: &[u8]) -> Result<BTreeMap<&str, bool>> {
                     if !tail.is_empty() && !tail.starts_with('#') {
                         return Err("Unexpected text after quoted value".into());
                     }
+                    if first && end > 0 && quote != '`' && !part[..end].contains('\\') {
+                        one_line = Some(&part[..end]);
+                    }
                     break !first || end > 0;
                 }
                 first = false;
                 part = lines.next().ok_or("Unterminated quoted value")?;
             }
         } else {
-            !value.starts_with('#') && !value.is_empty()
+            let bare = value.trim_end();
+            let ready = !bare.starts_with('#') && !bare.is_empty();
+            if ready && !bare.contains(char::is_whitespace) {
+                one_line = Some(bare);
+            }
+            ready
         };
-        if settings.insert(name, ready).is_some() || settings.len() > 128 {
+        if settings.insert(name, Setting { ready, one_line }).is_some() || settings.len() > 128 {
             return Err("Expected at most 128 unique .env names".into());
         }
     }
@@ -222,4 +271,21 @@ fn names(input: &[u8]) -> Result<BTreeMap<&str, bool>> {
         return Err("No settings found".into());
     }
     Ok(settings)
+}
+
+#[test]
+fn a_worker_key_is_read_only_from_one_plain_line() {
+    let document = b"export BARE=sk-1 \nSINGLE='a b'\nDOUBLE=\"c d\" # note\nCOMMENTED=v # c\nTICK=`x`\nESCAPED=\"a\\\"b\"\nMULTI='first\nINSIDE=never'\nEMPTY=\n";
+    let read = settings(document).unwrap();
+    let one_line = |name: &str| read[name].one_line;
+    assert_eq!(one_line("BARE"), Some("sk-1"));
+    assert_eq!(one_line("SINGLE"), Some("a b"));
+    assert_eq!(one_line("DOUBLE"), Some("c d"));
+    for unread in ["COMMENTED", "TICK", "ESCAPED", "MULTI"] {
+        assert!(read[unread].ready, "{unread} is set");
+        assert_eq!(one_line(unread), None, "{unread}");
+    }
+    assert!(!read["EMPTY"].ready && one_line("EMPTY").is_none());
+    assert!(!read.contains_key("INSIDE"));
+    assert!(names(document).unwrap()["MULTI"]);
 }

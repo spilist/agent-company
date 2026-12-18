@@ -441,6 +441,14 @@ pub fn usage_admits(free_route: bool, unreadable: bool, listed: bool, positive: 
     quota_admits(free_route, positive) || (unreadable && listed)
 }
 
+/// A named start reads no quota. It takes the same listing input as `usageAdmits`, so a route
+/// whose usage ac cannot read starts by name only when this host's allowlist names its account.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn named_admits(unreadable: bool, listed: bool) -> bool {
+    usage_admits(false, unreadable, listed, !unreadable)
+}
+
 /// The paid Go model of the pair opens as the free model's fallback only with a known
 /// positive Go balance; exhausted or unknown keeps the worker on the free model alone.
 #[rustfmt::skip]
@@ -765,6 +773,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "eligible" => eligible(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "quota_admits" => quota_admits(Case::read(&args[0]), Case::read(&args[1])).show(),
         "usage_admits" => usage_admits(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "named_admits" => named_admits(Case::read(&args[0]), Case::read(&args[1])).show(),
         "go_fallback" => go_fallback(Case::read(&args[0]), Case::read(&args[1])).show(),
         "route_ready" => route_ready(Case::read(&args[0]), Case::read(&args[1])).show(),
         "finish" => finish(&<Walk>::read(&args[0])).show(),

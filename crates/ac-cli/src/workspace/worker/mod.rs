@@ -174,11 +174,9 @@ fn start(
         }
         (None, model)
     };
-    // A named start runs the installation's profile too, bound and rechecked like an automatic
-    // one, so it cannot fall back to the CLI's default sign-in. It reads no quota.
     let named = match &selected {
-        None if ac_agents::account::profile_choice(requested)? => {
-            Some(ac_agents::account::Binding::discover(requested)?)
+        None if ac_agents::account::start_binds_its_login(requested)? => {
+            Some(rotation::named_binding(requested)?)
         }
         _ => None,
     };
@@ -308,15 +306,14 @@ fn enter(name: &str) -> Result<()> {
     };
     // Keep the parent's slot root stable even when AC_SLOTS is relative.
     let snapshot = launch::entry_quotas(&record);
-    // One reading both verifies the bound login and yields the profile's provider key.
-    let mut secret = None;
+    let mut provider_key = None;
     let binding: Option<ac_agents::account::Binding> = if record["account_binding"].is_null() {
         None
     } else {
         let binding: ac_agents::account::Binding =
             serde_json::from_value(record["account_binding"].clone())?;
-        match binding.checked() {
-            Ok(read) => secret = read,
+        match binding.verified_provider_key(rotation::PROVIDER_KEYS) {
+            Ok(read) => provider_key = read,
             Err(error) => {
                 write("status", format!("not started: {error}"))?;
                 return Err(error);
@@ -336,7 +333,7 @@ fn enter(name: &str) -> Result<()> {
     command.current_dir(&start.cwd);
     command.args(&start.argv[1..]).env_clear();
     command.envs(std::env::vars_os().filter(|(name, _)| name.to_str().is_some_and(kept)));
-    if let Some((variable, value)) = secret {
+    if let Some((variable, value)) = provider_key {
         command.env(variable, value);
     }
     if let Some(binding) = binding {

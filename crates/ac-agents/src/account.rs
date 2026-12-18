@@ -30,18 +30,14 @@ pub struct Binding {
     path: Option<String>,
     #[serde(default)]
     opencode_db: bool,
-    /// The CLI profile this start runs, when the installation names one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     route: Option<Route>,
-    /// The installation chose the CLI's own sign-in on a machine that also has profiles.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    own: bool,
-    /// The starter's login shell, which the pane asks too so that both read the same key.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    shell: Option<PathBuf>,
+    own_sign_in_chosen: bool,
 }
 
-/// One reading of a CLI's login: its account, and what a configured profile adds.
+pub type ProviderKeys<'a> = &'a dyn Fn(&Path, &str, &str) -> Option<String>;
+
 struct Identity {
     account: String,
     opencode_db: bool,
@@ -60,8 +56,6 @@ impl Identity {
     }
 }
 
-/// The installation's profile for AGENT, `AC_WORKER_PROFILE_AGENT`, as `AC_WORKER_MODEL_AGENT`
-/// names its model. Every start of that CLI from this environment runs the profile.
 pub fn profile_setting(agent: &str) -> Result<Option<String>> {
     let key = format!("AC_WORKER_PROFILE_{}", agent.to_ascii_uppercase());
     match std::env::var_os(&key).filter(|v| !v.is_empty()) {
@@ -74,39 +68,42 @@ pub fn profile_setting(agent: &str) -> Result<Option<String>> {
     }
 }
 
-/// Where a CLI that declares profiles keeps them: its provider directory.
-fn profiles(spec: &super::worker::Worker, home: &Path, config: Option<&Path>) -> PathBuf {
+fn profile_directory(spec: &super::worker::Worker, home: &Path, config: Option<&Path>) -> PathBuf {
     match config {
         Some(dir) => dir.to_owned(),
         None => home.join(Path::new(spec.profile).parent().unwrap_or(Path::new(""))),
     }
 }
 
-/// Whether a sign-in with no profile may run AGENT here: not while the machine has profiles,
-/// unless the installation said so with OWN. ac cannot tell whether the person runs that CLI
-/// only through a profile, so it never guesses the default sign-in.
-fn unprofiled(agent: &str, home: &Path, config: Option<&Path>, own: bool) -> Result<()> {
+fn default_sign_in_allowed(
+    agent: &str,
+    home: &Path,
+    config: Option<&Path>,
+    own: bool,
+) -> Result<()> {
     let spec = worker(agent).ok_or("Unknown worker CLI")?;
-    if !own && spec.profile_arg.is_some() && route::any(&profiles(spec, home, config)) {
+    if !own && spec.profile_arg.is_some() && route::any(&profile_directory(spec, home, config)) {
         return Err(RouteProblem::Unchosen.into());
     }
     Ok(())
 }
 
-/// The profile a new start of AGENT runs, and whether its own sign-in was chosen explicitly.
-fn chosen(agent: &str, home: &Path, config: Option<&Path>) -> Result<(Option<String>, bool)> {
+fn profile_and_own_sign_in(
+    agent: &str,
+    home: &Path,
+    config: Option<&Path>,
+) -> Result<(Option<String>, bool)> {
     let setting = profile_setting(agent)?;
     let own = setting.as_deref() == Some(route::OWN_SIGN_IN);
     match setting {
         Some(name) if !own => Ok((Some(name), false)),
-        _ => unprofiled(agent, home, config, own).map(|()| (None, own)),
+        _ => default_sign_in_allowed(agent, home, config, own).map(|()| (None, own)),
     }
 }
 
-/// `chosen` for the caller's environment: whether a start from here binds its login.
-pub fn profile_choice(agent: &str) -> Result<bool> {
+pub fn start_binds_its_login(agent: &str) -> Result<bool> {
     let (home, config) = profile_paths(agent)?;
-    let (profile, own) = chosen(agent, &home, config.as_deref())?;
+    let (profile, own) = profile_and_own_sign_in(agent, &home, config.as_deref())?;
     Ok(profile.is_some() || own)
 }
 
@@ -139,18 +136,7 @@ fn read_identity(
     home: &Path,
     config: Option<&Path>,
     profile: Option<&str>,
-) -> Result<Identity> {
-    read_identity_in(agent, home, config, profile, shell::current().as_deref())
-}
-
-/// `read_identity` asking SHELL for a profile's provider key, and nothing else: a service and a
-/// pane have different environments, and a key read from one could be missing in the other.
-fn read_identity_in(
-    agent: &str,
-    home: &Path,
-    config: Option<&Path>,
-    profile: Option<&str>,
-    shell: Option<&Path>,
+    keys: ProviderKeys,
 ) -> Result<Identity> {
     let spec = worker(agent).ok_or("Unknown worker CLI")?;
     let resolved = match profile {
@@ -159,14 +145,12 @@ fn read_identity_in(
             return Err(format!("{agent} takes no profile; unset its AC_WORKER_PROFILE").into());
         }
         Some(name) => {
-            let dir = profiles(spec, home, config);
-            Some(route::resolve(&dir, name, &|key| {
-                shell::value(shell, home, key)
+            let dir = profile_directory(spec, home, config);
+            Some(route::resolve(&dir, name, &|variable| {
+                keys(home, agent, variable)
             })?)
         }
     };
-    // A profile billed by another provider is its own account. An unresolved one returned above:
-    // nothing falls back to the CLI's default sign-in.
     let (route, secret) = match resolved {
         Some(route::Resolved {
             route,
@@ -265,35 +249,29 @@ fn profile_paths(agent: &str) -> Result<(PathBuf, Option<PathBuf>)> {
 }
 
 /// A survey can identify the daemon's account even if the starter cannot launch it.
-pub fn profile_account(agent: &str) -> Result<String> {
+pub fn profile_account(agent: &str, keys: ProviderKeys) -> Result<String> {
     let (home, config) = profile_paths(agent)?;
-    let (profile, _) = chosen(agent, &home, config.as_deref())?;
-    Ok(read_identity(agent, &home, config.as_deref(), profile.as_deref())?.account)
+    let (profile, _) = profile_and_own_sign_in(agent, &home, config.as_deref())?;
+    Ok(read_identity(agent, &home, config.as_deref(), profile.as_deref(), keys)?.account)
 }
 
 impl Binding {
     /// Capture the environment of the starter, not the potentially different tmux server.
-    pub fn discover(agent: &str) -> Result<Self> {
+    pub fn discover(agent: &str, keys: ProviderKeys) -> Result<Self> {
         let (home, config) = profile_paths(agent)?;
         let path = std::env::var("PATH").map_err(|_| "Missing or non-UTF8 worker PATH")?;
-        let choice = chosen(agent, &home, config.as_deref());
-        let own = choice.as_ref().is_ok_and(|(_, own)| *own);
-        let shell = shell::current();
+        let choice = profile_and_own_sign_in(agent, &home, config.as_deref());
+        let own_sign_in_chosen = choice.as_ref().is_ok_and(|(_, own)| *own);
         let identity = choice.and_then(|(profile, _)| {
-            let (config, shell) = (config.as_deref(), shell.as_deref());
-            read_identity_in(agent, &home, config, profile.as_deref(), shell)
+            read_identity(agent, &home, config.as_deref(), profile.as_deref(), keys)
         });
-        // A signed-in CLI the service PATH lost, for example after a Node version switch, is
-        // looked up where the person runs it, and then starts with that shell's whole PATH.
         let signed_in = identity
             .as_ref()
             .map_or_else(|e| e.is::<RouteProblem>(), |_| true);
         let (executable, path) = shell::executable(&path, agent)
             .map(|found| (found, path))
             .or_else(|| {
-                let path = signed_in
-                    .then(|| shell::value(shell.as_deref(), &home, "PATH"))
-                    .flatten()?;
+                let path = signed_in.then(|| shell::login_path(&home)).flatten()?;
                 Some((shell::executable(&path, agent)?, path))
             })
             .ok_or("Worker CLI is not installed")?;
@@ -302,8 +280,7 @@ impl Binding {
             account: identity.account,
             opencode_db: identity.opencode_db,
             route: identity.route,
-            own,
-            shell,
+            own_sign_in_chosen,
             agent: agent.into(),
             home,
             config,
@@ -316,7 +293,6 @@ impl Binding {
         &self.account
     }
 
-    /// The configured profile this binding starts, if any.
     pub fn route(&self) -> Option<&Route> {
         self.route.as_ref()
     }
@@ -337,20 +313,17 @@ impl Binding {
     }
 
     /// Re-read immediately before spawning: a login may have changed since selection.
-    pub fn verify(&self) -> Result<()> {
-        self.checked().map(drop)
+    pub fn verify(&self, keys: ProviderKeys) -> Result<()> {
+        self.verified_provider_key(keys).map(drop)
     }
 
-    /// `verify`, returning the provider key variable and the value this same reading matched, so
-    /// that one reading is both checked and passed to the child. The value is never recorded.
-    pub fn checked(&self) -> Result<Option<(String, String)>> {
+    pub fn verified_provider_key(&self, keys: ProviderKeys) -> Result<Option<(String, String)>> {
         let profile = self.route.as_ref().map(|r| r.profile.as_str());
+        let config = self.config.as_deref();
         if profile.is_none() {
-            // A profile that appeared since selection is not passed over for the default sign-in.
-            unprofiled(&self.agent, &self.home, self.config.as_deref(), self.own)?;
+            default_sign_in_allowed(&self.agent, &self.home, config, self.own_sign_in_chosen)?;
         }
-        let (config, shell) = (self.config.as_deref(), self.shell.as_deref());
-        let read = read_identity_in(&self.agent, &self.home, config, profile, shell)?;
+        let read = read_identity(&self.agent, &self.home, config, profile, keys)?;
         if read.account != self.account
             || read.opencode_db != self.opencode_db
             || read.route != self.route
@@ -387,6 +360,11 @@ impl Binding {
 }
 
 #[cfg(test)]
+fn no_keys(_: &Path, _: &str, _: &str) -> Option<String> {
+    None
+}
+
+#[cfg(test)]
 mod route_tests;
 
 #[cfg(test)]
@@ -404,7 +382,7 @@ mod tests {
             json!({"tokens":{"account_id":"account-private"}}).to_string(),
         )
         .unwrap();
-        let id = read_identity("codex", dir.path(), None, None)
+        let id = read_identity("codex", dir.path(), None, None, &no_keys)
             .unwrap()
             .account;
         let binding = Binding {
@@ -416,28 +394,27 @@ mod tests {
             path: None,
             opencode_db: false,
             route: None,
-            own: false,
-            shell: None,
+            own_sign_in_chosen: false,
         };
         assert_eq!(id, "codex:1a40d318853e04e906f7");
-        binding.verify().unwrap();
+        binding.verify(&no_keys).unwrap();
         std::fs::write(auth, json!({"tokens":{"account_id":"another"}}).to_string()).unwrap();
-        assert!(binding.verify().is_err());
+        assert!(binding.verify(&no_keys).is_err());
         std::fs::write(
             dir.path().join(".claude.json"),
             json!({"oauthAccount":{"accountUuid":"claude-user"}}).to_string(),
         )
         .unwrap();
         assert_eq!(
-            read_identity("claude", dir.path(), None, None)
+            read_identity("claude", dir.path(), None, None, &no_keys)
                 .unwrap()
                 .account,
             "claude:1b746b8b0a0c647f3686"
         );
-        assert!(read_identity("muse", dir.path(), None, None).is_err());
+        assert!(read_identity("muse", dir.path(), None, None, &no_keys).is_err());
         std::fs::create_dir_all(dir.path().join(".config/muse")).unwrap();
         std::fs::write(dir.path().join(".config/muse/auth.json"), "null").unwrap();
-        assert!(read_identity("muse", dir.path(), None, None).is_err());
+        assert!(read_identity("muse", dir.path(), None, None, &no_keys).is_err());
     }
 
     #[test]
@@ -450,7 +427,7 @@ mod tests {
             json!({"oauthAccount":{"accountUuid":"private"}}).to_string(),
         )
         .unwrap();
-        let account = read_identity("claude", dir.path(), Some(&custom), None)
+        let account = read_identity("claude", dir.path(), Some(&custom), None, &no_keys)
             .unwrap()
             .account;
         let binding = Binding {
@@ -462,8 +439,7 @@ mod tests {
             path: None,
             opencode_db: false,
             route: None,
-            own: false,
-            shell: None,
+            own_sign_in_chosen: false,
         };
         let serialized = serde_json::to_vec(&binding).unwrap();
         assert!(
@@ -472,7 +448,7 @@ mod tests {
                 .contains("private")
         );
         let loaded: Binding = serde_json::from_slice(&serialized).unwrap();
-        loaded.verify().unwrap();
+        loaded.verify(&no_keys).unwrap();
         let mut command = Command::new("claude");
         command
             .env("HOME", "/wrong")
@@ -488,6 +464,6 @@ mod tests {
             Some(custom.as_os_str())
         );
         std::fs::write(custom.join(".claude.json"), "{}").unwrap();
-        assert!(loaded.verify().is_err());
+        assert!(loaded.verify(&no_keys).is_err());
     }
 }

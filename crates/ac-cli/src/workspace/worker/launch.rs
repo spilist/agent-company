@@ -143,7 +143,6 @@ pub(super) fn begin(
     let worker = ac_agents::worker::worker(record["agent"].as_str().unwrap_or_default())
         .ok_or("AGENT is not a known agent")?;
     let model = record["model"].as_str();
-    // The profile is part of the bound login, so a start cannot name one without its account.
     let profile = record["account_binding"]["route"]["profile"].as_str();
     let prompt = files.join("prompt.txt");
     if worker.name == "opencode" && !record["account_binding"].is_null() {
@@ -170,7 +169,6 @@ fn model_is_one_argument_even_when_the_cli_has_a_default() {
             let start = worker.start(tree, prompt, chosen.as_deref(), Some("named"));
             assert_eq!(start.argv.iter().filter(|a| *a == "--model").count(), 1);
             assert_eq!(start.argv[2], value);
-            // Only a CLI whose registry row declares a profile argument receives one.
             let profile: Vec<_> = start.argv[3..5].iter().collect();
             let declared = worker.profile_arg.is_some();
             assert_eq!(profile == ["--profile", "named"], declared);

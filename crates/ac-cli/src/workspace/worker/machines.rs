@@ -79,8 +79,6 @@ struct Reading {
     /// A configured OpenCode free route, which starts without a positive Go balance.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     free: bool,
-    /// The configured CLI profile this reading is for; absent on the CLI's default sign-in and
-    /// from older peers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     route: Option<Lane>,
 }
@@ -92,11 +90,8 @@ enum Profile {
     Missing,
     Unverified,
     GoLogin,
-    /// The configured profile was not found or cannot be read.
     Unresolved,
-    /// The profile's provider key variable is set nowhere the worker reads.
     Keyless,
-    /// The CLI has profiles on that host and its installation names none.
     Unchosen,
 }
 
@@ -115,10 +110,10 @@ pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
     let checked_at = now();
     let mut agents = BTreeMap::new();
     for spec in WORKERS {
-        let binding = Binding::discover(spec.name);
+        let binding = Binding::discover(spec.name, rotation::PROVIDER_KEYS);
         let observer = caps.as_ref().map(|caps| rotation::observable(caps, spec));
         let profile = match &binding {
-            Ok(b) if b.verify().is_ok() => Profile::Recognized,
+            Ok(b) if b.verify(rotation::PROVIDER_KEYS).is_ok() => Profile::Recognized,
             Err(e) if e.to_string() == "Worker CLI is not installed" => Profile::Missing,
             Err(e) if e.is::<ac_agents::account::GoLogin>() => Profile::GoLogin,
             Err(e) => match e.downcast_ref::<RouteProblem>() {
@@ -136,17 +131,11 @@ pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
             .map(|b| b.account());
         let automatic = super::launch::automatic(spec);
         let free = automatic.as_ref().is_ok_and(|(_, pair)| pair.is_some());
-        let configured = config.as_ref().map(|entries| {
-            automatic.is_ok()
-                && entries.as_ref().is_none_or(|entries| {
-                    entries
-                        .iter()
-                        .any(|e| e.agent == spec.name && e.enabled && account == Some(&e.account))
-                })
-        });
-        let listed = matches!(&config, Some(Some(entries)) if entries
-            .iter()
-            .any(|e| e.agent == spec.name && e.enabled && account == Some(&e.account)));
+        let listed = matches!((&config, account), (Some(Some(entries)), Some(account))
+            if rotation::enabled_entry_names(entries, spec.name, account));
+        let configured = config
+            .as_ref()
+            .map(|entries| automatic.is_ok() && (entries.is_none() || listed));
         let route = binding
             .as_ref()
             .ok()
@@ -155,7 +144,7 @@ pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
         // A profile alone can explain a failed probe, never authorize a start.
         let missing = format!("{} CLI not found by the service", spec.name);
         let profile_only = if account.is_none() && accounts.iter().any(|a| a["error"] == missing) {
-            ac_agents::account::profile_account(spec.name).ok()
+            ac_agents::account::profile_account(spec.name, rotation::PROVIDER_KEYS).ok()
         } else {
             None
         };
@@ -275,7 +264,6 @@ struct Agent {
     name: &'static str,
     label: &'static str,
     profile: Option<Profile>,
-    /// The profile this CLI starts with on that host, when its labels are well formed.
     route: Option<Lane>,
     /// Whether the machine's own worker configuration enables this CLI, as its current survey
     /// read it; absent without a current survey, never a default.
@@ -312,7 +300,6 @@ impl Reading {
         )
     }
 
-    /// The route this reading may claim: only a CLI that declares profiles, with plain labels.
     fn lane(&self, agent: &str) -> Option<&Lane> {
         self.route.as_ref().filter(|l| profiled(agent) && l.plain())
     }
