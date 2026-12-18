@@ -29,6 +29,45 @@ pub(super) fn one_refused_request_for_the_reported_head(attempts: &Path, trace: 
     assert!(calls[calls.find("/merge").unwrap()..].contains("pulls?state=all"));
 }
 
+/// Observe the supervisor's verdict with the other review already passed.
+pub(super) fn review_holds(w: &super::Workspace, attempts: &Path, cause: &str, other: &str) {
+    super::poll(cause, || {
+        assert!(
+            !attempts.try_exists().unwrap(),
+            "merge requested while waiting for {cause}: {:?}",
+            fs::read_to_string(attempts)
+        );
+        let view = w.show();
+        let mut held = false;
+        for c in view["comments"].as_array()? {
+            if c["thread"] != "ws-request-task" {
+                continue;
+            }
+            let body = c["body"].as_str().unwrap_or_default();
+            assert!(
+                !c["id"].as_str().unwrap().starts_with("repair-"),
+                "unexpected repair: {body}"
+            );
+            held |= body.contains("독립 검토 (unknown)")
+                && body.contains(cause)
+                && body.contains(other)
+                && !body.contains("PR이 아직 없음");
+        }
+        held.then_some(())
+    });
+    // The first merge step commits a fence alongside the comment before sending a request.
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    let (status, fenced): (String, bool) = db
+        .query_row(
+            "SELECT status, EXISTS(SELECT 1 FROM landing_install_fence WHERE task=?1)
+             FROM landing_progress WHERE task=?1 AND report=?2",
+            ["ws-request-task", "ws-builtin-report"],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!((status.as_str(), fenced), ("active", false), "{cause}");
+}
+
 #[test]
 fn builtin_ci_failure_names_failed_jobs_and_run() {
     builtin_provider_flow(1);
@@ -54,20 +93,17 @@ fn builtin_reviewer_blocker_asks_for_observed_claims() {
     builtin_provider_flow(8);
 }
 #[test]
-fn builtin_reviewer_unavailable_waits_without_merge() {
+fn builtin_reviewer_failure_and_invalid_output_hold_the_same_report() {
     builtin_provider_flow(9);
 }
 #[test]
 fn builtin_reviewer_invalid_output_waits_without_merge() {
+    // Invalid output before a PR exists or before main answers can poison the cache.
     builtin_provider_flow(10);
 }
 #[test]
-fn builtin_external_blocker_blocks_merge() {
+fn builtin_external_missing_waits_then_blocker_requests_repair() {
     builtin_provider_flow(11);
-}
-#[test]
-fn builtin_external_missing_waits_without_merge() {
-    builtin_provider_flow(12);
 }
 
 #[test]

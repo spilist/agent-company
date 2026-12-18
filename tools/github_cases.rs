@@ -48,16 +48,27 @@ pub fn run(kind: &str, dir: &Path, args: &[&str]) {
         for key in ["requirements", "evidence", "diff"] {
             assert!(request.get(key).is_some());
         }
-        let (verdict, basis) = match mode {
-            8 => ("blocker", "diff shows intent not observed claim"),
+        // Modes 13 and 14 block only one condition, under a pass or an unreadable verdict.
+        let (verdict, condition, basis) = match mode {
+            8 => ("blocker", "blocker", "diff shows intent not observed claim"),
             9 => exit(1),
             10 => return println!("not json"),
-            _ => ("pass", "fake reviewer observed diff and evidence"),
+            13 => (
+                "pass",
+                "blocker",
+                "one condition shows intent not observed claim",
+            ),
+            14 => (
+                "maybe",
+                "blocker",
+                "one condition shows intent not observed claim",
+            ),
+            _ => ("pass", "pass", "fake reviewer observed diff and evidence"),
         };
         return println!(
             "{}",
             json!({"verdict":verdict,"detail":format!("fake reviewer {verdict}"),
-            "conditions":[{"condition":"fake condition","verdict":verdict,"basis":basis}]})
+            "conditions":[{"condition":"fake condition","verdict":condition,"basis":basis}]})
         );
     }
     assert_eq!(kind, "github-gh");

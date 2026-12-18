@@ -181,37 +181,18 @@ pub(in crate::workspace) fn answered(
 }
 
 /// Combine internal (AC_LANDING_REVIEW_CMD) and external verdicts into the single
-/// review slot the Lean shaAction gates on. Either blocker wins; either unknown
-/// holds the lane; both pass passes.
+/// review slot the Lean shaAction gates on. The verdict is Lean `combineReview`: either
+/// blocker wins, either unknown holds the lane, both pass passes. A blocker's detail names only
+/// the blocking side, so a repair carries the reason that blocked it.
 pub fn combine(internal: (String, String), external: (String, String)) -> (String, String) {
-    let (iv, id) = internal;
-    let (ev, ed) = external;
-    if iv == "blocker" || ev == "blocker" {
-        let detail = match (iv == "blocker", ev == "blocker") {
-            (true, true) => format!("{id} / {ed}"),
-            (true, false) => id,
-            (false, true) => ed,
-            (false, false) => unreachable!(),
-        };
-        return ("blocker".into(), detail);
-    }
-    if iv == "unknown" || ev == "unknown" {
-        let detail = if id.is_empty() {
-            ed
-        } else if ed.is_empty() {
-            id
-        } else {
-            format!("{id} / {ed}")
-        };
-        return ("unknown".into(), detail);
-    }
-    // Both pass: keep both bases visible.
-    let detail = if id.is_empty() {
-        ed
-    } else if ed.is_empty() {
-        id
-    } else {
-        format!("{id} / {ed}")
-    };
-    ("pass".into(), detail)
+    let verdict = generated::combine_review(&Some(internal.0.clone()), &Some(external.0.clone()))
+        .unwrap_or_else(|| "unknown".into());
+    let sides = [internal, external];
+    let detail = sides
+        .iter()
+        .filter(|(v, d)| !d.is_empty() && (verdict != "blocker" || v == "blocker"))
+        .map(|(_, d)| d.as_str())
+        .collect::<Vec<_>>()
+        .join(" / ");
+    (verdict, detail)
 }

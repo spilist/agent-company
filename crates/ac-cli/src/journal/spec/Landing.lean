@@ -192,9 +192,6 @@ theorem infraFailure_iff (ci : Option String) : infraFailure ci = true ↔
   simp [infraFailure, or_assoc]
 
 def testFailure (ci : Option String) : Bool := ci == some "failure"
-def reviewBlocked (review : Option String) : Bool := review == some "blocker"
-def reviewPassed (review : Option String) : Bool := review == some "pass"
-def reviewAnswered (choice : Option String) : Bool := reviewPassed choice || reviewBlocked choice
 def rerunAllowed (attempts : Nat) : Bool := attempts < 1
 def conflictResumeAllowed (rounds : Nat) : Bool := rounds < 3
 def reviewAllowed (rounds : Nat) : Bool := rounds < 2
@@ -490,6 +487,8 @@ rust_module rules where
   emit_fn serialAction
   emit_type ShaFacts
   emit_fn shaAction
+  emit_fn reviewerVerdict
+  emit_fn combineReview
   emit_type QueueFacts
   emit_fn action
   emit_fn queueAction
