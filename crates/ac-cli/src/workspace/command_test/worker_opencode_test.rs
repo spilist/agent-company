@@ -151,6 +151,7 @@ fn an_opencode_worker_is_started_followed_and_closed() {
         "w5",
         json!({"operation":"take","task":TASK,"expected":w.basis()}),
     );
+    stands(vec![], "vanished");
     stands(vec![agent("idle", json!({}))], "stalled");
     assert!(!stand.posts(200).iter().any(|post| post["text"] == "exit"));
     w.apply("next", "w5", report("ws-again", &corrected));
@@ -188,6 +189,12 @@ fn an_opencode_worker_is_started_followed_and_closed() {
     stands(vec![], "released");
     let released = w.show();
     assert_eq!(released["threads"][0]["session"], STARTER);
-    assert!(released["grants"][0]["revoked_at"].is_string());
+    assert!(
+        released["grants"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|g| g["id"] == "w5-grant" && g["revoked_at"].is_string())
+    );
     assert!(!w.credential("w5").exists() && !Path::new(&files).exists());
 }

@@ -247,7 +247,7 @@ pub fn stand(f: &Facts) -> Standing {
         if f.marked || (if f.reported {
             f.exited
         } else {
-            f.assigned
+            f.assigned && (!f.taken || f.exited)
         }) {
             if f.dirty {
                 Standing::LeftWork

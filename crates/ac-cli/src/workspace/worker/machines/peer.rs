@@ -120,7 +120,7 @@ fn own_facts(root: &Path, session: &str, task: &str) -> Result<Value> {
             .flatten())
     };
     let target = format!("task:{task}");
-    let revoked = retire::revoked(&tx, session, task)? == Some(true);
+    let authority = retire::revoked(&tx, session, task)?;
     let cancelled = retire::cancelled(&tx, root, session, task)?;
     let route = text(
         "SELECT id FROM workspace_threads WHERE session=?1 AND target_key=?2 ORDER BY id=?3 DESC LIMIT 1",
@@ -140,7 +140,7 @@ fn own_facts(root: &Path, session: &str, task: &str) -> Result<Value> {
         "assigned": route.is_some(),
         "provider_session": registered.as_ref().map(|s| &s.provider_session),
     });
-    if rules::peer_silent(cancelled, revoked)
+    if rules::peer_silent(cancelled, authority == Some(true))
         || (facts["reported"] == true && retire::active(&tx, session)?)
     {
         facts["retiring"] = json!(true);
@@ -154,7 +154,7 @@ fn own_facts(root: &Path, session: &str, task: &str) -> Result<Value> {
     {
         facts["sortie"] = json!(take);
         facts["engine"] = json!(reg.engine);
-        facts["routed"] = json!(!revoked && route.as_ref() == Some(&task.id));
+        facts["routed"] = json!(authority == Some(false) && route.as_ref() == Some(&task.id));
         facts["idle"] = json!(outcome::Episode::last(&tx, &task.id, &take.id)?);
         if reg.engine == "opencode" {
             let mut notices = tx.prepare("SELECT id FROM workspace_comments WHERE thread=?1 AND actor=?2 AND id LIKE 'worker-limit-%' ORDER BY sequence DESC LIMIT 2")?;
@@ -205,6 +205,7 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
         json!(p.pane) == record["pane"] && (shell || Some(p.pid.to_string()) == child)
     };
     let here = |p: &&overlord::Pane| ours(p) && json!(p.cwd) == record["cwd"];
+    let panes = overlord::sessions(base)?;
     // Without its key the worker can have taken nothing, so the journal facts are all false.
     let key = key_path(store, name)?;
     let seen = match key.exists() {
@@ -216,7 +217,6 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
         }
         false => Value::Null,
     };
-    let panes = overlord::sessions(base)?;
     let pane = panes.iter().find(ours);
     let agent = pane.filter(|p| p.agent != "shell" && !p.state_approx);
     let certain = agent.and_then(|p| p.session_id.as_deref());
@@ -237,10 +237,11 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
         alive: agent.is_some(),
     };
     let standing = generated::peer_stand(&facts, seen["retiring"] == true);
+    // A historical cancellation can keep cleanup in retiring during a new take.
     outcome::Check {
         record: &record,
         agent,
-        standing,
+        standing: generated::stand(&facts),
         assigned: seen["routed"].as_bool().unwrap_or(facts.assigned),
         registered: seen["provider_session"]
             .as_str()
@@ -249,7 +250,7 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
         sortie: &seen["sortie"],
         comments: &seen["comments"],
     }
-    .sync(endpoint, &key)?;
+    .sync(base, endpoint, &key)?;
     let mut act = generated::standing_act(standing);
     let mut says = generated::standing_says(standing);
     let agent_name = record["agent"].as_str().unwrap_or_default();

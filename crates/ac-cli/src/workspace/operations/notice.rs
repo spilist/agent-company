@@ -213,7 +213,9 @@ pub(super) fn observation(
                 .format(&time::format_description::well_known::Rfc3339)?,
         )
     };
-    let assigned = assigned == Some(&request.actor);
+    let assigned = assigned == Some(&request.actor)
+        && crate::workspace::worker::machines::retire::revoked(db, &request.actor, task)?
+            == Some(false);
     let body = if let Some(idle) = worker_idle {
         use crate::workspace::worker::{
             generated::Idle,

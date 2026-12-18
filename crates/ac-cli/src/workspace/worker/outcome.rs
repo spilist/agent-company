@@ -208,8 +208,24 @@ impl Check<'_> {
         request(idle.key(sortie), command)
     }
 
-    pub fn sync(&self, endpoint: &str, key: &Path) -> Result<()> {
+    pub fn sync(&self, base: &str, endpoint: &str, key: &Path) -> Result<()> {
         if let Some(request) = self.request() {
+            // A working sample has no completion timestamp. Only let it clear a
+            // receipt if the same native session is still working after that read.
+            if let Some(p) = self.agent.filter(|p| p.state == "working")
+                && !overlord::sessions(base)?.iter().any(|q| {
+                    !q.state_approx
+                        && q.state == "working"
+                        && q.agent == p.agent
+                        && q.pane == p.pane
+                        && q.pid == p.pid
+                        && q.started == p.started
+                        && q.cwd == p.cwd
+                        && q.session_id == p.session_id
+                })
+            {
+                return Ok(());
+            }
             client::json_call_timed(endpoint, key, "commands", Some(&request), 8)?;
         }
         Ok(())

@@ -295,7 +295,7 @@ Overlord's input lock also excludes only its own requests, not a person typing i
 A reader of the visible box was therefore withdrawn (main's review of PR #567).
 What is guaranteed: no exit, delivery or nudge is typed into OpenCode, and its pane is closed only after its own exit or a refused registration.
 What is not automated: an OpenCode worker's exit. After its report it keeps its slot until a person copies out any unsent text and quits the agent in its pane. `enter` then writes the exit status and the pane ends, and the next `pass` or peer tick releases the slot (`stand` in [Worker.lean](../../journal/spec/Worker.lean)), unless the slot holds uncommitted work.
-After a report with no exit mark, a missing pane without that status releases nothing regardless of who holds the conversation, because a tmux error gives Overlord an empty listing while the agent still runs. So closing the window, which kills `enter` first, leaves the slot held as `vanished`.
+After a take or report with no exit mark, a missing pane without that status releases nothing regardless of who holds the conversation, because a tmux error gives Overlord an empty listing while the agent still runs. So closing the window, which kills `enter` first, leaves the slot held as `vanished`.
 Confirm a real provider turn, the session ID and exit behavior on the target host before enabling unattended use.
 
 ### Idle after taking work
@@ -306,7 +306,9 @@ Main receives a dated observation in the task conversation and checks the curren
 
 [Observation.lean](../../journal/spec/Worker/Observation.lean) requires a stalled standing, the original task conversation, matching provider and a completed turn at or after take.
 An older report cannot end the local worker's current take on a revised task.
-A discussion of the same task cannot replace its original route. A revoked worker cannot submit an observation.
+Only the original task route and its live registration grant can authorize the observation.
+An unrelated grant cannot replace a revoked one.
+After a peer retakes a revised task, a historical cancellation still guards cleanup while the new take owns the observation.
 The completion must be at least twenty minutes old on synchronized clocks.
 An exact idle pane with no pending questions supplies that evidence.
 It says nothing about continuous inactivity, work in another process or a draft.
@@ -318,7 +320,9 @@ A receipt records each advance for the current take and native completion time.
 The first sample can record the completion without an alert, including while a question is pending.
 The same completion can trigger one alert once eligible and cannot reopen after closing.
 An older completion cannot displace a newer one. Observing the same stage again writes nothing.
-A later dated completion or an exact working pane observed after reading that receipt retires the old observation.
+The pass reads the pane before checking the current take so a previous report cannot authorize exit during a slow pane read.
+A later dated completion retires the old observation.
+A working sample can lack a timestamp, so the pass confirms the same exact working session after the receipt read before clearing it.
 A matching OpenCode quota observation takes priority, even on a repeat of a previously notified limit.
 The latest timestamp comes from the provider. Two completions with the same timestamp share an episode.
 The [delivery selection](<../delivery/Delivery Contract.md>) rechecks current ownership before a delayed send.

@@ -20,6 +20,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
         json!(p.pane) == record["pane"] && (shell || Some(p.pid.to_string()) == child)
     };
     let here = |p: &&overlord::Pane| ours(p) && json!(p.cwd) == record["cwd"];
+    let panes = overlord::sessions(&base)?;
     let view = client::json_call(endpoint, starter, "state", None)?;
     let grant = named(&view["grants"], "id", &json!(format!("{name}-grant")));
     let task = named(&view["journal"]["tasks"], "id", &record["task"]);
@@ -42,8 +43,6 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
         }
         None => super::outcome::Episode::default(),
     };
-    // Read the last receipt before sampling a pane that might retire it.
-    let panes = overlord::sessions(&base)?;
     let pane = panes.iter().find(ours);
     let agent = pane.filter(|p| p.agent != "shell" && !p.state_approx);
     let certain = agent.and_then(|p| p.session_id.as_deref());
@@ -110,7 +109,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
             sortie,
             comments: &view["comments"],
         }
-        .sync(endpoint, &credentials::path(store, Some(name))?)?;
+        .sync(&base, endpoint, &credentials::path(store, Some(name))?)?;
     }
     let mut act = super::generated::standing_act(standing);
     let mut says = super::generated::standing_says(standing);

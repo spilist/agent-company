@@ -77,7 +77,7 @@ fn cancelled_since(db: &Connection, row: &Reservation) -> Result<bool> {
 
 // Registration creates exactly this scoped work grant. Missing or inconsistent
 // provenance never authorizes revocation or proves that it took effect.
-pub(in crate::workspace::worker::machines) fn revoked(
+pub(in crate::workspace) fn revoked(
     db: &Connection,
     name: &str,
     task: &str,
