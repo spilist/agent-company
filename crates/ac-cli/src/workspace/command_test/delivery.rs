@@ -236,12 +236,7 @@ pub(super) fn until<T>(what: &str, mut ready: impl FnMut() -> Option<T>) -> T {
 pub(super) mod worker_helpers;
 
 fn receiver(w: &Workspace, word: &str) -> Value {
-    until(word, || {
-        let receivers = w.show()["delivery"]["receivers"].clone();
-        let mut all = receivers.as_array().unwrap().iter();
-        all.find(|r| r["session"] == "worker-a" && r["receiver"] == word)
-            .cloned()
-    })
+    idle::wait_receiver(w, word, None)
 }
 
 fn seen(w: &Workspace, index: usize) -> bool {

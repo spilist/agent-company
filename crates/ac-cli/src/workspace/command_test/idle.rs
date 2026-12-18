@@ -89,8 +89,31 @@ fn upgrade_attention_refreshes_the_board_without_a_database_write() {
     assert_eq!(state(&w, &pending).0, 200);
 }
 
+pub(super) fn wait_receiver(w: &Workspace, word: &str, detail: Option<&str>) -> Value {
+    let version = counter(w);
+    let mut last = None;
+    until(detail.unwrap_or(word), || {
+        // Only a commit can change the saved observation. Sample before show to keep racing writes visible.
+        let now = version();
+        if last.replace(now) == Some(now) {
+            return None;
+        }
+        w.show()["delivery"]["receivers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| {
+                r["session"] == "worker-a"
+                    && r["receiver"] == word
+                    && detail.is_none_or(|d| r["detail"] == d)
+            })
+            .cloned()
+    })
+}
+
 fn counter(w: &Workspace) -> impl Fn() -> i64 {
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.busy_timeout(Duration::from_secs(5)).unwrap();
     move || {
         db.query_row("PRAGMA data_version", [], |r| r.get(0))
             .unwrap()
