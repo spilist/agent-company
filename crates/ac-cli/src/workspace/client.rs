@@ -77,7 +77,7 @@ pub fn json_call_timed(
 pub fn task_call(endpoint: &str, credential: &Path, task: &str) -> Result<Value> {
     crate::journal::store::validate_key(task)?;
     let route = format!("state?task={task}");
-    let view = bounded_state_call(endpoint, credential, &route, None, "Task read")?;
+    let view = bounded_state_call(endpoint, credential, &route, None, "Task read", 20)?;
     if view.get("task").and_then(Value::as_str) != Some(task) {
         return Err(
             "Workspace server did not narrow this task read; update the server before retrying"
@@ -93,10 +93,11 @@ fn bounded_state_call(
     route: &str,
     view: Option<&str>,
     name: &str,
+    seconds: u64,
 ) -> Result<Value> {
     let mut failures = Vec::new();
     for attempt in 1..=2 {
-        let result = connection(endpoint, credential, route, 20)
+        let result = connection(endpoint, credential, route, seconds)
             .and_then(|(agent, url, auth)| send(agent, url, auth, None, None, route, view));
         match result {
             Ok(mut view) => {
@@ -178,7 +179,14 @@ pub(super) fn session_call(
 }
 
 pub fn board_call(endpoint: &str, credential: &Path) -> Result<Value> {
-    bounded_state_call(endpoint, credential, "state", Some("look"), "Board read")
+    bounded_state_call(
+        endpoint,
+        credential,
+        "state",
+        Some("look"),
+        "Board read",
+        30,
+    )
 }
 
 fn send(
