@@ -168,7 +168,7 @@ for (const width of [390, 1280]) {
       await expect(cell('server Codex')).toHaveText('Ready');
       await expect(cell('server OpenCode')).toHaveText('Missing');
       await expect(cell('local Claude')).toHaveText('At limit');
-      await expect(cell('local agy')).toHaveText('Missing');
+      await expect(table.getByRole('row', { name: /agy/i })).toHaveCount(0);
       await expect(table.getByRole('row', { name: /^OpenCode/ }).locator('td').first()).toBeEmpty();
       const mark = table.locator('th .agent-chip.go .mark');
       await expect(mark).toBeVisible();

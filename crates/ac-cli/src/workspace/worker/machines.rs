@@ -83,6 +83,8 @@ struct Reading {
     profile: Profile,
     observer: Option<bool>,
     configured: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    off: Option<bool>,
     quota: Option<rotation::Quota>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     missing_cli_at: Option<u64>,
@@ -173,6 +175,7 @@ fn reading_for(
         profile,
         observer,
         configured,
+        off: configured.map(|value| !value),
         quota,
         missing_cli_at,
         free,

@@ -194,7 +194,9 @@ fn named_entries_require_explicit_profiles_and_keep_models_and_consent_separate(
     assert_eq!(agent("codex-og")["agent"], "codex");
     assert_eq!(agent("codex-og")["availability"], "Fit");
     assert_eq!(agent("codex-alt")["availability"], "Profile not allowed");
+    assert_eq!(agent("codex-alt")["off"], true);
     assert_eq!(agent("muse")["configured"], false);
+    assert_eq!(agent("muse")["off"], true);
 
     let refused = start(&root, &w, "codex-alt");
     assert!(!refused.status.success(), "{refused:?}");

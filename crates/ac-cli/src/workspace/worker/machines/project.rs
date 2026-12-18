@@ -32,6 +32,7 @@ struct Agent {
     /// Whether the machine's own worker configuration enables this worker, as its current
     /// survey read it; absent without a current survey, never a default.
     configured: Option<bool>,
+    off: bool,
     /// Whether the central seat switch skips this CLI or named worker on this machine.
     skipped: bool,
     availability: &'static str,
@@ -126,10 +127,26 @@ pub(crate) fn project(
                         .map(|r| r.profile.clone())
                         .unwrap_or_default();
                     let records = history
-                        .get(&(host.clone(), name.clone(), agent.clone(), profile_key))
+                        .get(&(
+                            host.clone(),
+                            name.clone(),
+                            agent.clone(),
+                            profile_key.clone(),
+                        ))
+                        .or_else(|| {
+                            (!profile_key.is_empty()).then(|| {
+                                history.get(&(
+                                    host.clone(),
+                                    name.clone(),
+                                    agent.clone(),
+                                    String::new(),
+                                ))
+                            })?
+                        })
                         .cloned()
                         .unwrap_or_default();
                     let configured = is_local && read.is_some_and(|r| r.configured == Some(false));
+                    let off = read.is_some_and(|r| r.off == Some(true));
                     let enabled =
                         rules::enabled_for_rotation(status.enabled && !configured, skipped);
                     let fit = read.is_some_and(|r| r.fit(&agent, skipped, fresh, time));
@@ -152,6 +169,7 @@ pub(crate) fn project(
                         profile: read.filter(|_| fresh).map(|r| r.profile),
                         route: read.filter(|_| fresh).and_then(|r| r.lane(&agent)).cloned(),
                         configured: read.filter(|_| fresh).and_then(|r| r.configured),
+                        off: fresh && off,
                         skipped,
                         availability: super::lane::availability(
                             &agent, read, skipped, fresh, time, fit,

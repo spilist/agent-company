@@ -179,7 +179,11 @@ fn start(
     } else {
         let (cli, _, _, entry_model) = chosen.as_ref().ok_or("AGENT is not a known agent")?;
         let worker = ac_agents::worker::worker(cli).ok_or("AGENT is not a known agent")?;
-        let model = launch::named_model(worker, explicit, entry_model.as_deref())?;
+        let model = if cli == "opencode" && explicit.is_none() {
+            None
+        } else {
+            launch::named_model(worker, explicit, entry_model.as_deref())?
+        };
         if ac_agents::agent(cli).is_none()
             && !overlord::capabilities(&base).is_ok_and(|caps| overlord::observes(&caps, worker))
         {
