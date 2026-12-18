@@ -1,3 +1,4 @@
+use super::generated::Idle;
 use super::{Result, client, generated, overlord, reclaim::named};
 use crate::workspace::{
     task_time::timestamp,
@@ -43,7 +44,7 @@ impl WorkerLimit {
     }
 }
 
-fn millis(text: &str) -> Option<u64> {
+pub(in crate::workspace) fn millis(text: &str) -> Option<u64> {
     (timestamp(text)?.unix_timestamp_nanos() / 1_000_000)
         .try_into()
         .ok()
@@ -52,42 +53,47 @@ fn millis(text: &str) -> Option<u64> {
 #[derive(Default, serde::Deserialize, serde::Serialize)]
 pub(in crate::workspace) struct Episode {
     finished: u64,
-    open: bool,
+    stage: Option<Idle>,
+}
+
+fn prefix(sortie: &str) -> String {
+    format!("worker-idle-{}-", crate::storage::digest(sortie.as_bytes()))
 }
 
 impl Episode {
-    // An equal or later quota observation wins even if a later poll drops
-    // the terminal details. Recovery uses a receipt without a new message.
+    // The latest native completion wins, even if an older read arrived later.
+    // On a tie the controller only admits forward transitions. A quota closes it.
     pub(in crate::workspace) fn last(db: &Connection, task: &str, sortie: &str) -> Result<Self> {
-        Ok(db
-            .query_row(
-                "SELECT COALESCE(json_extract(r.request,'$.command.worker_idle.finished_at'),
-                                json_extract(r.request,'$.command.worker_limit.finished_at')) AS finished,
-                   c.id GLOB 'worker-idle-*' AND EXISTS(
-                     SELECT 1 FROM workspace_threads t JOIN workspace_grants g ON g.session=t.session
-                     WHERE t.id=c.thread AND t.session=c.actor AND g.revoked_at IS NULL
-                       AND g.id=c.actor||'-grant') AND NOT EXISTS(
-                     SELECT 1 FROM workspace_requests b
-                     WHERE b.key='worker-back-'||substr(c.id,1+length('worker-idle-'))
-                     AND json_extract(b.request,'$.actor')=c.actor
-                     AND json_extract(b.request,'$.command.worker_idle.resumed')=1) AS active
-                 FROM workspace_comments c JOIN workspace_requests r ON r.key=c.id
-                 WHERE c.thread=?1 AND (c.id GLOB 'worker-idle-*' OR c.id GLOB 'worker-limit-*')
-                   AND json_extract(c.source,'$.kind')='wait_notice'
-                   AND json_extract(r.request,'$.actor')=c.actor
-                   AND json_extract(r.request,'$.command.sortie')=?2
-                   AND typeof(finished)='integer' AND finished>0
-                 ORDER BY finished DESC,active LIMIT 1",
-                [task, sortie],
-                |r| {
-                    Ok(Self {
-                        finished: r.get::<_, i64>(0)?.unsigned_abs(),
-                        open: r.get(1)?,
-                    })
-                },
-            )
-            .optional()?
-            .unwrap_or_default())
+        let row = db.query_row(
+            "SELECT COALESCE(json_extract(request,'$.command.worker_idle.finished_at'),
+                             json_extract(request,'$.command.worker_limit.finished_at')) AS finished,
+                    json_extract(request,'$.command.worker_idle.stage')
+             FROM workspace_requests
+             WHERE key IN (
+               SELECT key FROM workspace_requests WHERE key GLOB ?1
+               UNION ALL
+               SELECT id FROM workspace_comments WHERE thread=?2 AND id GLOB 'worker-limit-*'
+                 AND json_extract(source,'$.kind')='wait_notice'
+             ) AND json_extract(request,'$.command.sortie')=?3
+               AND json_extract(request,'$.command.task')=?2 AND typeof(finished)='integer' AND finished>0
+               AND EXISTS (SELECT 1 FROM workspace_threads t JOIN workspace_grants g ON g.session=t.session
+                 WHERE t.id=?2 AND t.session=json_extract(request,'$.actor')
+                   AND g.revoked_at IS NULL AND g.id=t.session||'-grant')
+             ORDER BY finished DESC, sequence DESC LIMIT 1",
+            [&format!("{}*", prefix(sortie)), task, sortie],
+            |r| Ok((r.get::<_, i64>(0)?.unsigned_abs(), r.get::<_, Option<String>>(1)?))
+        ).optional()?;
+        let Some((finished, mark)) = row else {
+            return Ok(Self::default());
+        };
+        let stage = match mark {
+            Some(s) => serde_json::from_value(Value::String(s))?,
+            None => Idle::Closed,
+        };
+        Ok(Self {
+            finished,
+            stage: Some(stage),
+        })
     }
 
     pub(in crate::workspace) fn current(
@@ -96,40 +102,33 @@ impl Episode {
         sortie: &str,
     ) -> Result<Option<String>> {
         let last = Self::last(db, task, sortie)?;
-        Ok(last.open.then(|| idle_key(sortie, last.finished, false)))
+        Ok((last.stage == Some(Idle::Alert)).then(|| idle_key(sortie, last.finished, Idle::Alert)))
     }
 }
 
-fn idle_key(sortie: &str, finished: u64, resumed: bool) -> String {
-    let episode = generated::limit_episode(sortie, "idle", finished);
-    let prefix = if resumed {
-        "worker-back"
-    } else {
-        "worker-idle"
+fn idle_key(sortie: &str, finished: u64, stage: Idle) -> String {
+    // 12 + 64 + 1 + at most 16 hex digits + 2 fits the 96-byte request key.
+    let tag = match stage {
+        Idle::Observed => "o",
+        Idle::Alert => "a",
+        Idle::Closed => "c",
     };
-    format!("{prefix}-{}", crate::storage::digest(episode.as_bytes()))
+    format!("{}{finished:x}-{tag}", prefix(sortie))
 }
 
 impl WorkerIdle {
     pub(in crate::workspace) fn key(&self, sortie: &str) -> String {
-        idle_key(sortie, self.finished_at, self.resumed)
+        idle_key(sortie, self.finished_at, self.stage)
     }
 
-    pub(in crate::workspace) fn valid(&self, taken: &str, at: &str, last: &Episode) -> bool {
-        if self.resumed {
-            return last.open && last.finished == self.finished_at;
-        }
-        millis(taken).zip(millis(at)).is_some_and(|(t, n)| {
-            generated::idle_alert(
-                generated::Standing::Stalled,
-                true,
-                true,
-                t,
-                last.finished,
-                self.finished_at,
-                n,
-            )
-        })
+    pub(in crate::workspace) fn valid(&self, taken: &str, now: u64, last: &Episode) -> bool {
+        generated::advance(
+            last.finished,
+            self.finished_at,
+            last.stage.unwrap_or(Idle::Closed),
+            self.stage,
+        ) && millis(taken)
+            .is_some_and(|t| generated::idle_time(t, self.finished_at, now, self.stage))
     }
 }
 
@@ -141,7 +140,7 @@ pub(super) struct Check<'a> {
     pub registered: Option<&'a str>,
     pub sortie: &'a Value,
     pub comments: &'a Value,
-    pub last: Episode,
+    pub last: Option<Episode>,
 }
 
 impl Check<'_> {
@@ -158,11 +157,10 @@ impl Check<'_> {
     }
 
     fn request(&self) -> Option<Value> {
-        use generated::Standing::{Stalled, Working};
         let pane = self.agent?;
         let provider = pane.session_id.as_deref()?;
         let same = self.record["agent"] == pane.agent && self.registered == Some(provider);
-        if !same || !self.assigned || (self.standing != Stalled && !self.last.open) {
+        if !generated::observable(self.standing, self.assigned, same) {
             return None;
         }
         let sortie = self.sortie["id"].as_str()?;
@@ -172,48 +170,42 @@ impl Check<'_> {
             "expected":self.sortie["basis"],"sortie":sortie,
             "uncertain":true,"reason":"","resume_when":""
         });
-        // A known terminal quota episode takes priority even on a repeated poll.
-        let key = if let Some(limit) = Self::limit(pane).filter(|l| {
+        let request = |key: String, command: Value| Some(json!({"key":key,"command":command}));
+        let limit = Self::limit(pane).filter(|l| {
             pane.agent == "opencode" && l.qualifies(taken, self.standing, self.assigned, same)
-        }) {
-            let id = limit.notice_key(sortie);
-            if named(self.comments, "id", &json!(id)).is_some() {
-                return None;
+        });
+        if let Some(ref notice) = limit {
+            let id = notice.notice_key(sortie);
+            if named(self.comments, "id", &json!(id)).is_none() {
+                command["worker_limit"] = json!(notice);
+                return request(id, command);
             }
-            command["worker_limit"] = json!(limit);
-            id
-        } else {
-            let now =
-                u64::try_from(time::OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000)
-                    .ok()?;
-            let finished = pane.task["finished_at"].as_u64().unwrap_or_default();
-            let prior = self.last.finished;
-            let begin = generated::idle_alert(
-                self.standing,
-                self.assigned,
-                same,
-                millis(taken)?,
-                prior,
-                finished,
-                now,
-            );
-            let resumed = match self.standing {
-                Working => pane.state == "working",
-                Stalled => generated::later_turn(prior, finished, now),
-                _ => false,
-            };
-            if !begin && !(self.last.open && resumed) {
-                return None;
-            }
-            let idle = WorkerIdle {
-                provider_session: provider.to_owned(),
-                finished_at: if begin { finished } else { prior },
-                resumed: !begin,
-            };
-            command["worker_idle"] = json!(idle);
-            idle.key(sortie)
+        }
+        // Peers connected to an older controller keep the existing limit protocol.
+        let last = self.last.as_ref()?;
+        // A repeated limit covers this completion even when it has no new notice.
+        let now = u64::try_from(time::OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000)
+            .ok()?;
+        let finished_at = match &pane.task["finished_at"] {
+            Value::Null if pane.state == "working" => last.finished,
+            at => at.as_u64()?,
         };
-        Some(json!({"key":key,"command":command}))
+        let stage = generated::observation(
+            self.standing,
+            pane.state == "working",
+            limit.is_some(),
+            generated::idle_time(millis(taken)?, finished_at, now, Idle::Alert),
+        );
+        let idle = WorkerIdle {
+            provider_session: provider.to_owned(),
+            finished_at,
+            stage,
+        };
+        if !idle.valid(taken, now, last) {
+            return None;
+        }
+        command["worker_idle"] = json!(idle);
+        request(idle.key(sortie), command)
     }
 
     pub fn sync(&self, endpoint: &str, key: &Path) -> Result<()> {

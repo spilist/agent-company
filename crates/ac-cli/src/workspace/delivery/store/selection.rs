@@ -74,7 +74,7 @@ AND (c.actor<>'controller' OR c.id NOT GLOB 'promise-due-*' OR EXISTS(
     AND EXISTS(SELECT 1 FROM workspace_commissions m WHERE m.role='main' AND m.revoked_at IS NULL AND m.session=?2)))
 AND (c.id NOT GLOB 'worker-idle-*' OR c.latest<>0 OR json_extract(c.source,'$.kind') IS NOT 'wait_notice'
     OR NOT EXISTS(SELECT 1 FROM workspace_requests r WHERE r.key=c.id
-        AND json_extract(r.request,'$.command.worker_idle.resumed')=0)
+        AND json_extract(r.request,'$.command.worker_idle.stage')='alert')
     OR EXISTS(SELECT 1 FROM live_premortems p WHERE p.id=c.id))
 AND (c.actor<>'controller' OR c.id NOT GLOB 'premortem-*' OR EXISTS(SELECT 1 FROM live_premortems p WHERE p.id=c.id))
 AND (c.actor<>'controller' OR c.id NOT GLOB 'assess-due-*' OR EXISTS(SELECT 1 FROM live_assessments a WHERE a.id=c.id))

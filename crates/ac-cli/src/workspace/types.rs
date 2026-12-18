@@ -455,5 +455,5 @@ pub struct WorkerLimit {
 pub struct WorkerIdle {
     pub provider_session: String,
     pub finished_at: u64,
-    pub resumed: bool,
+    pub stage: super::worker::generated::Idle,
 }

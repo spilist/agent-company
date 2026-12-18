@@ -1,6 +1,7 @@
 import Lean
 import Translate
 import Emit
+import Worker.Observation
 
 namespace AcWorker
 
@@ -269,12 +270,6 @@ def trustAlert (f : Facts) (child detected : Bool) : Bool :=
 theorem no_trust_alert_without_a_detected_dialog (f : Facts) (child : Bool) :
     trustAlert f child false = false := by simp [trustAlert]
 
-/-- Where a session stands. -/
-inductive Standing where
-  | released | leftWork | vanished | foreign | owing | ended | died | seen | unseen | finished
-  | finishing | retiring | quit | stalled | working | exitPending
-  deriving Repr, DecidableEq
-
 /-- An unmarked reported worker needs a recorded exit even while assigned.
 A failed pane listing can look empty while the agent still runs. -/
 def stand (f : Facts) : Standing :=
@@ -418,44 +413,6 @@ theorem a_pass_waits_exactly_for_an_unseen_or_unrested_agent_and_otherwise_acts_
       f.exited = false ∧ (f.registered = false ∧ f.certain = false ∨
         f.registered = true ∧ f.rested = false) := by facts
 
-/-- Only a later, dated completion can supersede an idle episode. -/
-def laterTurn (prior latest now : Nat) : Bool := decide (prior < latest) && decide (latest ≤ now)
-theorem stale_cannot_resume {p n : Nat} (h : n ≤ p) (now : Nat) : laterTurn p n now = false := by
-  simp [laterTurn, Nat.not_lt.mpr h]
-
-/-- An exact new completion after take. Times are in milliseconds. -/
-def idleAlert (standing : Standing) (assigned same : Bool) (taken prior finished now : Nat) : Bool :=
-  standing == .stalled && assigned && same && laterTurn prior finished now &&
-  decide (taken ≤ finished) && decide (1200000 ≤ now - finished)
-
-theorem idle_alert_iff (s : Standing) (a b : Bool) (t p f n : Nat) :
-    idleAlert s a b t p f n = true ↔
-      s = .stalled ∧ a ∧ b ∧ p < f ∧ t ≤ f ∧ f + 1200000 ≤ n := by
-  simp [idleAlert, laterTurn, and_assoc]; omega
-
-/-- Only the exact running assignment can attribute a terminal limit to this worker. -/
-def limitAlert (standing : Standing) (assigned same : Bool) (kind : String)
-    (taken failure finished : Nat) : Bool :=
-  standing == .stalled && assigned && same &&
-    (kind == "go_limit" || kind == "free_limit") &&
-    decide (taken ≤ failure) && decide (failure ≤ finished)
-
-theorem limit_alert_iff (s : Standing) (a b : Bool) (k : String) (t f i : Nat) :
-    limitAlert s a b k t f i = true ↔
-      s = .stalled ∧ a ∧ b ∧ (k = "go_limit" ∨ k = "free_limit") ∧ t ≤ f ∧ f ≤ i := by
-  simp [limitAlert, and_assoc]
-
-/-- An observation is a notice only for the current assigned OpenCode worker.
-The existing wait authority must already have been checked. -/
-def limitNotice (current assigned registered matchingKey : Bool) : Bool :=
-  current && assigned && registered && matchingKey
-
-theorem no_stale_notice (a r k : Bool) : limitNotice false a r k = false := by simp [limitNotice]
-
-/-- A new resolution starts a distinct episode within a sortie. -/
-def limitEpisode (sortie kind : String) (resolved : Nat) : String :=
-  sortie ++ ":" ++ kind ++ ":" ++ toString resolved
-
 rust_module rules where
   emit_fn trustAdd
   emit_fn trustRemove
@@ -486,8 +443,11 @@ rust_module rules where
   emit_fn exitRefusal
   emit_fn peerStand
   emit_fn restartStanding
-  emit_fn laterTurn
-  emit_fn idleAlert
+  emit_type Idle "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_fn advance
+  emit_fn idleTime
+  emit_fn observable
+  emit_fn observation
   emit_fn limitAlert
   emit_fn limitNotice
   emit_fn limitEpisode

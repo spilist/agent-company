@@ -304,7 +304,9 @@ A [supervisor pass](outcome.rs) can see an idle worker with a running take and n
 It leaves the worker, grant, window, slot and checkout alone.
 Main receives a dated observation in the task conversation and checks the current state before intervening.
 
-[Worker.lean](../../journal/spec/Worker.lean) requires a stalled standing, matching assignment and provider, and a later completed turn at or after take.
+[Observation.lean](../../journal/spec/Worker/Observation.lean) requires a stalled standing, the original task conversation, matching provider and a completed turn at or after take.
+An older report cannot end the local worker's current take on a revised task.
+A discussion of the same task cannot replace its original route. A revoked worker cannot submit an observation.
 The completion must be at least twenty minutes old on synchronized clocks.
 An exact idle pane with no pending questions supplies that evidence.
 It says nothing about continuous inactivity, work in another process or a draft.
@@ -312,9 +314,13 @@ An unknown host, an approximate observation or a missing completion cannot start
 The supervisor needs a live pass, a supported provider and the registered session.
 The time bound governs eligibility, and delivery still needs an available main.
 
-The take and completion time identify one observation across retries and restarts.
+A receipt records each advance for the current take and native completion time.
+The first sample can record the completion without an alert, including while a question is pending.
+The same completion can trigger one alert once eligible and cannot reopen after closing.
+An older completion cannot displace a newer one. Observing the same stage again writes nothing.
 A later dated completion or an exact working pane observed after reading that receipt retires the old observation.
-A matching OpenCode quota observation takes priority.
+A matching OpenCode quota observation takes priority, even on a repeat of a previously notified limit.
+The latest timestamp comes from the provider. Two completions with the same timestamp share an episode.
 The [delivery selection](<../delivery/Delivery Contract.md>) rechecks current ownership before a delayed send.
 
 ### OpenCode worker limits
@@ -558,7 +564,7 @@ A tick follows every worker the peer started, then reserves:
   For a draft Overlord sees, the next tick tries again. For input it cannot vouch for, which is every OpenCode prompt, the entry asks the pane owner to copy out any unsent text and quit the agent, not its window. Its pane then ends with an exit status and the next tick releases a clean slot, also after main took the conversation back.
   A failure every worker shares, Overlord's session list, stops the tick before anything is reserved.
   The tick prints `{"act","reserve","workers"}` and fails after the reserve step when any worker or the reservation needs a person, so a held worker stays visible on every tick.
-  For the current owned sortie the peer receives its engine, sortie and latest observation time and status.
+  For the current owned sortie the peer receives its engine, sortie, original route match and latest observation time and status.
   OpenCode also receives up to two recent limit notice IDs.
   The response size stays bounded independently of task and comment counts; the [process tests](../command_test/peer_start.rs) check that another task’s comments leave the response unchanged.
 - With a free slot, the peer checks `peerNetwork` before discovery, again before nominating a task, before launching any fresh or replayed reply, before claiming a slot, creating a window, sending the entry command and spawning the CLI and around registration before delivering the key. Any entry at `$STORE/network-hold` or failure to check it blocks starts on that peer. On macOS each check also waits up to three seconds for a new Network.framework default path. A missing, unsatisfied, expensive or constrained path blocks work. The peer reads a single Network.framework snapshot via macstate-sys.

@@ -215,11 +215,14 @@ pub(super) fn observation(
     };
     let assigned = assigned == Some(&request.actor);
     let body = if let Some(idle) = worker_idle {
-        use crate::workspace::worker::outcome::Episode;
+        use crate::workspace::worker::{
+            generated::Idle,
+            outcome::{Episode, millis},
+        };
         let last = Episode::last(db, task, sortie)?;
         if worker_limit.is_some()
             || !limit_notice(
-                idle.valid(&current.recorded_at, at, &last),
+                millis(at).is_some_and(|time| idle.valid(&current.recorded_at, time, &last)),
                 assigned,
                 session.provider_session == idle.provider_session,
                 request.key == idle.key(sortie),
@@ -227,8 +230,8 @@ pub(super) fn observation(
         {
             return Err("Invalid or superseded idle observation".into());
         }
-        if idle.resumed {
-            return Ok(serde_json::json!({"resumed":sortie,"task":task}));
+        if idle.stage != Idle::Alert {
+            return Ok(serde_json::json!({"observation":idle.stage,"sortie":sortie,"task":task}));
         }
         let finished = dated(idle.finished_at)?;
         format!(

@@ -373,7 +373,7 @@ pub(in crate::workspace) fn refresh<C>(db: &Connection, threads: &[Thread<C>]) -
         let observation;
         let event = if idle {
             observation = db.query_row("SELECT json_extract(request,'$.command.sortie')
-               FROM workspace_requests WHERE key=?1 AND json_extract(request,'$.command.worker_idle.resumed')=0",
+               FROM workspace_requests WHERE key=?1 AND json_extract(request,'$.command.worker_idle.stage')='alert'",
                [key], |r|r.get::<_,String>(0)).optional()?;
             let Some(event) = observation.as_deref() else {
                 continue;

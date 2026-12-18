@@ -268,9 +268,9 @@ A supervisor can use one typed field on `wait`, either `worker_limit` for an [Op
 Each observation requires the same work grant and the assigned session, its provider identity, running sortie, current basis and episode key.
 It requires `uncertain: true`, empty reason and resume text and no commit.
 The controller constructs the notice from typed fields and commits it with the receipt without changing the journal.
-Resumption records only a receipt for the last open idle episode.
+The first observation of a recent turn and confirmation of resumption leave only a receipt.
 The supervisor observes the provider locally, so the controller relies on the worker for that evidence.
-Older controllers reject the unknown field.
+A peer omits idle observations when its controller lacks the feature. Older controllers reject the unknown field.
 Without either field the ordinary journal wait still applies.
 
 A `report` may carry `gate` with `status` `pass`, `fail` or `not_run` and a nonblank `observation`, stored in `workspace_report_gates` and enriched into `show`, `look` and the web report cards; an omitted gate is stored as `not_run`, a blank observation or any other malformed shape is refused with the shape, `wait` rows carry no gate row, and a gate `fail` does not block `assess`.

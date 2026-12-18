@@ -104,28 +104,6 @@ pub(crate) fn check_limits(
             assert_eq!(result["standing"], "stalled", "{result}");
         }
     };
-    pane["task"] = json!({"finished_at":now,"terminal":{"kind":"go_limit","after_seq":1123,"failed_at":now,"retry_after_ms":16628000,"message":"private"}});
-    for (key, value) in [
-        ("session_id", json!("foreign")),
-        ("state", json!("working")),
-        ("state_approx", json!(true)),
-    ] {
-        let mut wrong = pane.clone();
-        wrong[key] = value;
-        step(w, wrong);
-    }
-    for terminal in [
-        json!({"kind":"go_limit","failed_at":1,"after_seq":0}),
-        json!({"kind":"rate_limit","failed_at":now,"after_seq":0}),
-        json!({"kind":"go_limit","failed_at":now+1,"after_seq":0}),
-        json!({"kind":"unknown","failed_at":now,"after_seq":0}),
-        Value::Null,
-    ] {
-        let mut wrong = pane.clone();
-        wrong["task"]["terminal"] = terminal;
-        step(w, wrong);
-    }
-    // The server repeats the rule: a worker's own wait failing before its start or after its finish is refused.
     let view = w.show();
     let ours = |s: &Value| {
         view["sessions"]
@@ -175,6 +153,17 @@ pub(crate) fn check_limits(
         1,
         "late samples cannot retire newer observations"
     );
+    let mut asked = idle(finish + 3);
+    asked["state"] = json!("needs_you");
+    asked["pending_questions"] = json!(1);
+    step(w, asked);
+    step(w, idle(finish + 2));
+    assert_eq!(
+        main_pending(w, id),
+        0,
+        "a superseded completion cannot reopen"
+    );
+    step(w, idle(finish + 3));
     let main = super::pane("%90", "claude", "main", "idle", json!({}));
     let matching = |posts: Vec<Value>, needle: &str| {
         posts
@@ -193,13 +182,56 @@ pub(crate) fn check_limits(
             matching(posts, needle).get(index).cloned()
         })
     };
+    // Once all receipts are seen, a healthy dispatcher can stop polling.
+    let seen = |post: &Value| {
+        let id = post["id"].as_str().unwrap();
+        until("main observed this delivery", || {
+            db.query_row(
+                "SELECT 1 FROM workspace_deliveries WHERE id=?1 AND session='z-main' AND seen_at IS NOT NULL AND problem IS NULL",
+                [id], |_| Ok(()),
+            ).optional().unwrap()
+        });
+    };
     let stalled = "was observed idle";
     stand.set(vec![main.clone()]);
     if peer.is_some() {
         restart(w);
     }
-    assert_eq!(delivered(stalled, 0)["pane"], "%90");
+    let wake = delivered(stalled, 0);
+    assert_eq!(wake["pane"], "%90");
+    seen(&wake);
+    let latest: String = db.query_row(
+        "SELECT id FROM workspace_comments WHERE thread=?1 AND id GLOB 'worker-idle-*' ORDER BY sequence DESC LIMIT 1",
+        [id], |row| row.get(0)
+    ).unwrap();
+    let body = wake["text"].as_str().unwrap();
+    assert!(
+        body.contains(&latest) && body.matches(stalled).count() == 1,
+        "{body}"
+    );
     assert_eq!(w.basis_for(id), sortie["basis"]);
+    pane["task"] = json!({"finished_at":now,"terminal":{"kind":"go_limit","after_seq":1123,"failed_at":now,"retry_after_ms":16628000,"message":"private"}});
+    for (key, value) in [
+        ("session_id", json!("foreign")),
+        ("state", json!("working")),
+        ("state_approx", json!(true)),
+    ] {
+        let mut wrong = pane.clone();
+        wrong[key] = value;
+        step(w, wrong);
+    }
+    for terminal in [
+        json!({"kind":"go_limit","failed_at":1,"after_seq":0}),
+        json!({"kind":"rate_limit","failed_at":now,"after_seq":0}),
+        json!({"kind":"go_limit","failed_at":now+1,"after_seq":0}),
+        json!({"kind":"unknown","failed_at":now,"after_seq":0}),
+        Value::Null,
+    ] {
+        let mut wrong = pane.clone();
+        wrong["task"]["terminal"] = terminal;
+        step(w, wrong);
+    }
+    // The server repeats the rule: a worker's own wait failing before its start or after its finish is refused.
     let episode = format!("{}:go_limit:0", sortie["id"].as_str().unwrap());
     let key: String = <sha2::Sha256 as sha2::Digest>::digest(episode)
         .iter()
@@ -253,15 +285,7 @@ pub(crate) fn check_limits(
         "{text}"
     );
     restart(w);
-    stand.rounds();
-    let id = post["id"].as_str().unwrap();
-    until("main saw the first limit", || {
-        db.query_row(
-            "SELECT 1 FROM workspace_deliveries WHERE id=?1 AND session='z-main' AND seen_at IS NOT NULL AND problem IS NULL",
-            [id],
-            |_| Ok(()),
-        ).optional().unwrap()
-    });
+    seen(&post);
     assert_eq!(matching(stand.posts(200), limit).len(), 1);
     pane["task"]["terminal"]["after_seq"] = json!(1145);
     pane["task"]["terminal"]["retry_after_ms"] = json!(90000);
@@ -272,7 +296,7 @@ pub(crate) fn check_limits(
     let second = delivered(limit, 1);
     assert_eq!(second["pane"], "%90");
     assert!(second["text"].as_str().unwrap().contains("90000 ms"));
-    stand.rounds();
+    seen(&second);
     assert_eq!(matching(stand.posts(200), limit).len(), 2);
     assert_eq!(matching(stand.posts(200), stalled).len(), 1);
 }

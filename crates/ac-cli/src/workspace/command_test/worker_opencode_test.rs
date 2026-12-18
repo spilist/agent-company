@@ -111,7 +111,7 @@ fn an_opencode_worker_is_started_followed_and_closed() {
         stand.set(panes);
         assert_eq!(pass(&w), standing);
     };
-    let report = |body: &Value| json!({"operation":"report","task":TASK,"expected":w.basis(),"sortie":"ws-take","summary":"Done.","evidence":[{"reference":"note","observation":body}]});
+    let report = |sortie: &str, body: &Value| json!({"operation":"report","task":TASK,"expected":w.basis(),"sortie":sortie,"summary":"Done.","evidence":[{"reference":"note","observation":body}]});
     let read = |key: &str, body: &str| {
         let message = &w.show_as("w5")["comments"][0];
         assert_eq!(message["body"], body);
@@ -123,7 +123,10 @@ fn an_opencode_worker_is_started_followed_and_closed() {
     };
     // The refusal must name the unread comment, its thread and the acknowledge step.
     let unread = |body: &Value| {
-        let output = w.command("report", "w5", report(body)).output().unwrap();
+        let output = w
+            .command("report", "w5", report("ws-take", body))
+            .output()
+            .unwrap();
         let said = String::from_utf8_lossy(&output.stderr);
         let names = [&format!("read request on {TASK} "), "acknowledge request"];
         assert!(
@@ -140,7 +143,17 @@ fn an_opencode_worker_is_started_followed_and_closed() {
     );
     unread(&original);
     let corrected = read("reread", "Write a dated note");
-    w.apply("report", "w5", report(&corrected));
+    w.apply("report", "w5", report("ws-take", &corrected));
+    // A manual worker can take a revision before the supervisor sees the first report.
+    w.apply("revise", "commander", json!({"operation":"revise","task":TASK,"expected":w.basis(),"title":"Write next","requirements":"Reports again.","consumer":"commander","reason":"Check another draft"}));
+    w.apply(
+        "again",
+        "w5",
+        json!({"operation":"take","task":TASK,"expected":w.basis()}),
+    );
+    stands(vec![agent("idle", json!({}))], "stalled");
+    assert!(!stand.posts(200).iter().any(|post| post["text"] == "exit"));
+    w.apply("next", "w5", report("ws-again", &corrected));
     stands(vec![agent("working", json!({}))], "finishing");
     stands(vec![agent("idle", json!({}))], "finished");
     let exit = stand

@@ -32,24 +32,16 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
         })
     });
     let active = task.and_then(|t| super::outcome::active(t, name));
-    let mut last = super::outcome::Episode::default();
-    if let Some(sortie) = active.and_then(|t| t["id"].as_str())
-        && view["comments"].as_array().is_some_and(|cs| {
-            cs.iter().any(|c| {
-                c["thread"] == record["task"]
-                    && c["id"].as_str().is_some_and(|id| {
-                        id.starts_with("worker-idle-") || id.starts_with("worker-limit-")
-                    })
-            })
-        })
-    {
-        let db = crate::storage::read_database(&store.join("journal.sqlite3"))?;
-        last = super::outcome::Episode::last(
-            &db,
-            record["task"].as_str().unwrap_or_default(),
-            sortie,
-        )?;
-    }
+    // Cleanup includes sibling discussions and revoked grants. Observations need the live primary route.
+    let routed = grant.is_some_and(|g| g["revoked_at"].is_null())
+        && named(&view["threads"], "id", &record["task"]).is_some_and(|t| t["session"] == name);
+    let last = match active.filter(|_| routed).and_then(|t| t["id"].as_str()) {
+        Some(sortie) => {
+            let db = crate::storage::read_database(&store.join("journal.sqlite3"))?;
+            super::outcome::Episode::last(&db, record["task"].as_str().unwrap_or_default(), sortie)?
+        }
+        None => super::outcome::Episode::default(),
+    };
     // Read the last receipt before sampling a pane that might retire it.
     let panes = overlord::sessions(&base)?;
     let pane = panes.iter().find(ours);
@@ -66,7 +58,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
         certain: certain.is_some(),
         exited: status.is_some(),
         taken: did("sorties", "owner"),
-        reported: did("reports", "actor"),
+        reported: active.is_none() && did("reports", "actor"),
         rested: agent.is_some_and(|p| p.state == "idle" && !asked(p)),
         dirty,
         assigned,
@@ -112,8 +104,8 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
             record: &record,
             agent,
             standing,
-            assigned,
-            last,
+            assigned: routed,
+            last: Some(last),
             registered,
             sortie,
             comments: &view["comments"],
