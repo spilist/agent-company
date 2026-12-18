@@ -2,7 +2,8 @@ use super::{Connection, Result, generated};
 use rusqlite::functions::FunctionFlags;
 
 // Read attempts on every pending scan: a refusal can delete an attempt without
-// appending a workspace request.
+// appending a workspace request. The collection orders by `received`, which the
+// selection rules register before every call.
 pub(super) fn refresh(db: &Connection) -> Result<()> {
     db.create_scalar_function("same_route", 4, FunctionFlags::SQLITE_DETERMINISTIC, |c| {
         let mut args = [0_u64; 4];

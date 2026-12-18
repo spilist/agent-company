@@ -38,7 +38,8 @@ An attempt recorded before claims carried the position proves it by its route.
 Each bind or revocation increments the generation on a continuous main route.
 Returning a conversation from a worker starts a new route.
 Such an attempt before that return or across a migrated return with unknown generation cannot suppress input on the new route.
-Off a main route it counts only while the conversation still has the attempt's generation and is assigned to another session, since only main's routes select a text for a session that is not the assignee.
+Off a main route it counts only while the conversation still has the attempt's generation and is not assigned to that session, since only main's routes select a text for a session that is not the assignee.
+An attempt that carries its position stays a receipt across a later assignment and return, on a conversation following main also when it was not observed.
 A claim committed just before a relief can be typed just after it; it stays that tenure's receipt.
 
 An uncertain retained attempt blocks automatic retry on the same route even across relief.
