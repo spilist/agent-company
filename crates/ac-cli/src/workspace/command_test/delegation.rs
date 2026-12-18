@@ -310,7 +310,14 @@ fn authenticated_identity_scope_and_single_writer_are_observed_at_the_real_bound
     let output = apply(&w);
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("active controller"));
-    w.stop();
+    // Losing the owner must release the same store lock as normal teardown.
+    let server = w.server.as_mut().unwrap();
+    drop(server.stdin.take().unwrap());
+    assert!(
+        super::delivery::until("the server to exit on EOF", || server.try_wait().unwrap())
+            .success()
+    );
+    w.server = None;
     response_limits::check(&w, &thread);
     let lock = fs::OpenOptions::new()
         .write(true)
