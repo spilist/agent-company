@@ -323,6 +323,17 @@ fn succeeded_id_replay_refuses_when_the_receipt_comment_is_gone() {
     let row = view["reviewers"].as_array().unwrap().iter().find(|r| r["id"] == "reviewer-replay-guard").unwrap();
     assert_eq!(row["status"], "failed");
     assert_eq!(row["verified"], false);
+    // A second replay must not convert the integrity failure back into a resumed success.
+    let third = reviewer(&f, &["codex", "--subject", &commit, "--tree", f.repo.to_str().unwrap(), "--id", "reviewer-replay-guard"]);
+    assert!(!third.status.success());
+    let out = success_json(&third);
+    assert_eq!(out["status"], "failed");
+    assert_eq!(out["receipt"], Value::Null);
+    assert_eq!(std::fs::read_to_string(f.root.join("run-count")).unwrap().lines().count(), 1);
+    let view = f.w.show();
+    let row = view["reviewers"].as_array().unwrap().iter().find(|r| r["id"] == "reviewer-replay-guard").unwrap();
+    assert_eq!(row["status"], "failed");
+    assert_eq!(row["verified"], false);
 }
 
 #[test]
@@ -351,4 +362,9 @@ fn a_tampered_receipt_body_is_unverified_on_the_board_and_refused_on_replay() {
     let row = view["reviewers"].as_array().unwrap().iter().find(|r| r["id"] == "reviewer-body-tamper").unwrap();
     assert_eq!(row["status"], "failed");
     assert_eq!(row["verified"], false);
+    let third = reviewer(&f, &["codex", "--subject", &commit, "--tree", f.repo.to_str().unwrap(), "--id", "reviewer-body-tamper"]);
+    assert!(!third.status.success());
+    let out = success_json(&third);
+    assert_eq!(out["status"], "failed");
+    assert_eq!(out["receipt"], Value::Null);
 }

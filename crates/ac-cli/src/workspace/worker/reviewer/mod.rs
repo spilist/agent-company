@@ -149,6 +149,29 @@ fn resume_publish(
     let (mut ready, bodies) = record::render_success(&base, result)
         .map_err(|e| -> Box<dyn std::error::Error> { e.into() })?;
     let parts = bodies.len() as u64;
+    // Validate any existing part before publishing anything else; tampering is not resumable.
+    for (index, body) in bodies.iter().enumerate() {
+        let part = index as u64 + 1;
+        let key = if part == 1 {
+            saved.id.clone()
+        } else {
+            format!("{}-p{part}", saved.id)
+        };
+        if let Some(existing) = local_comment_body(args, &key)
+            && existing != *body
+        {
+            return publish_failed(
+                args,
+                ready.clone(),
+                result,
+                parts,
+                stored.posted,
+                stored.deadline,
+                proposal_info,
+                record::INTEGRITY_REASON.into(),
+            );
+        }
+    }
     let (mut posted, mut first) = (
         stored.posted.min(parts),
         if stored.posted > 0 {
@@ -319,6 +342,7 @@ fn existing_id(
         return Err("같은 --id 실행이 아직 진행 중이거나 기한 안에 결과를 남기지 못함".into());
     }
     if saved.status == "failed"
+        && saved.reason.as_deref() != Some(record::INTEGRITY_REASON)
         && stored.result.is_some()
         && stored.parts > 0
         && stored.posted <= stored.parts
