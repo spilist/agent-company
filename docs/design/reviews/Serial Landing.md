@@ -35,6 +35,17 @@ Keep the review trail and source branch. Never infer approval from an earlier he
 After resuming, compare distinct reports integrated and installed with PRs and CI runs per report, and check the oldest waiting report.
 A quiet queue that installs nothing still needs attention.
 
+On 2026-12-18 main closed 79 of 80 open integration PRs by hand.
+Each had a second parent that was already an ancestor of main, and its task was accepted or cancelled.
+The remaining PR carried a commit that never reached main for a task still waiting.
+The queue now [retires](../../../crates/ac-cli/src/workspace/landing/retire.rs) such a PR itself, as the [landing guide](../../Landing.md#superseded-integrations) describes.
+Closing only what the queue had just merged would have missed a commit that landed through a later repair of the same task, as PR 877 did, and anything a restart skipped.
+So every sweep judges each open PR again from Git and the journal and keeps no list of its own.
+The publication identity is the receipt: the branch name is a digest of report and base, and the same two parents rebuild the same commit.
+The latest report of an unfinished task is never closed before its installation whatever its ancestry, because a closed integration is a terminal hold the queue does not reopen.
+A sweep takes at most ten closures while it holds the store lock, and the next pass continues.
+The standing-condition form stays quiet for a PR that only waits, since a line for every repair round would repeat the attention this change removes.
+
 ## One publication lane
 
 A merge moves main and invalidates every integration verified against the old base.
@@ -89,8 +100,9 @@ The delivered candidate ran `cargo test --lib` (252 passed), `cargo xtask formal
 | Rotation | A damaged or stuck report could hold every later report | Each claim goes behind current waiters. A damaged parked check leaves other reports eligible. |
 
 The first deployment drains the existing open integration PRs once: their saved checks belong to the old rule, and the merge that follows the upgrade deletes them as before.
-The lane does not close those branches; that remains an operator action.
-A report that loses eligibility while publishing (`serial::eligible` stops matching) releases the lane and may leave its integration PR open; the next merge also discards its saved check. Reconciliation of that orphan stays with the operator.
+The lane does not close those PRs. The retirement sweep closes each one once its report's commit is on main.
+A report that loses eligibility while publishing (`serial::eligible` stops matching) releases the lane and may leave its integration PR open; the next merge also discards its saved check.
+That orphan stays open with its reason in the hold log until its commit lands or the operator closes it.
 
 ## Resuming after progress
 
@@ -164,6 +176,7 @@ In the clean case the block requested a restart and the second shell read both e
 | Immediate follow-up | [Review.lean](../../../crates/ac-cli/src/journal/spec/Landing/Review.lean) `serialRescan` and `serial_rest_iff_unchanged` | Rust observes committed changes and bounds the extra call. The theorem covers the four inputs. |
 | One in-flight publication and a parked report not holding the lane | [SerialPublication.tla](../../../crates/ac-cli/src/journal/spec/SerialPublication.tla) | The concurrent, stale-ready and parked-lane variants violate OnePublication and ParkedNotHolding |
 | A parked decision waits only on its own base, re-enters for main's missing choice once main moves past it without reusing an approval, and at most one such re-entry awaits a choice per base | [Landing.lean](../../../crates/ac-cli/src/journal/spec/Landing.lean) `serialParked`, [SerialPublication.tla](../../../crates/ac-cli/src/journal/spec/SerialPublication.tla) with four reports, [stale](../../../crates/ac-cli/src/workspace/landing/stale.rs) and [checks](../../../crates/ac-cli/src/workspace/landing/checks.rs) | The reused-approval and unbounded variants violate NoStaleApproval and OneRequeuedAwaiting; StaleHasExit pins the re-entry guard and the server fixture shows the wait end; holds are fixed per behavior; the base relation is local Git ancestry; #587's pre-upgrade check without a receipt still preflights once on the current base before the rule applies |
+| Closing a superseded integration PR, and when the sweep may read the provider | [Retire.lean](../../../crates/ac-cli/src/journal/spec/Landing/Retire.lean) `retirement` with `retirement_closes_exactly`, `held_is_never_closed` and `unmerged_is_never_closed`, and `retirementDue` | Identity, ancestry, the queue's hold on the report and the task phase come from Git, the provider listing and the journal in [retire](../../../crates/ac-cli/src/workspace/landing/retire.rs); its test runs one sweep on a real repository against a provider double |
 | CI outcome pending, failure or infra | [verify](../../../crates/ac-cli/src/workspace/landing/verify.rs) and Landing.lean `serialAction` | The workflow run, conclusion, run identity and failed job names come from the API, never from message text |
 | Only one reservation through installation | [SerialLanding.tla](../../../crates/ac-cli/src/journal/spec/SerialLanding.tla) | The early-reservation variant violates OneTurn |
 | Integration identity and conflict | [Git adapter](../../../crates/ac-cli/src/workspace/landing/serial.rs) | Git supplies the merge result and exit status, object IDs and clean checkout |
