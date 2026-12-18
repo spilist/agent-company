@@ -65,12 +65,12 @@ pub(crate) fn check_limits(
     let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as u64;
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
     let receipts = || {
-        db.query_row(
-            "SELECT COUNT(*) FROM workspace_requests WHERE key LIKE 'worker-limit-%'",
-            [],
-            |r| r.get::<_, i64>(0),
-        )
-        .unwrap()
+        db.prepare("SELECT key FROM workspace_requests WHERE key LIKE 'worker-limit-%'")
+            .unwrap()
+            .query_map([], |r| r.get::<_, String>(0))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap()
     };
     let observe = |w: &super::Workspace| {
         let out = pass(w);
@@ -124,6 +124,20 @@ pub(crate) fn check_limits(
         })
         .unwrap();
     let id = task["id"].as_str().unwrap();
+    // Exercise the same key and budget as the valid limit before the first idle
+    // observation lets delivery acknowledge a message between reject's two reads.
+    let episode = format!("{}:go_limit:1123", sortie["id"].as_str().unwrap());
+    let key: String = <sha2::Sha256 as sha2::Digest>::digest(episode)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let key = format!("worker-limit-{key}");
+    for failed_at in [1, now + 1] {
+        let limit = json!({"kind":"go_limit","after_seq":1123,"retry_after_ms":16628000,"failed_at":failed_at,"finished_at":now,"provider_session":session});
+        w.reject(&key, sortie["owner"].as_str().unwrap(), json!({"operation":"wait","task":task["id"],"expected":sortie["basis"],"sortie":sortie["id"],"uncertain":true,"reason":"","resume_when":"","worker_limit":limit}));
+    }
+    assert!(receipts().is_empty());
+    step(w, pane.clone());
     let finish = age_take(w, id);
     let idle = |at| {
         let mut sample = pane.clone();
@@ -232,17 +246,6 @@ pub(crate) fn check_limits(
         wrong["task"]["terminal"] = terminal;
         step(w, wrong);
     }
-    // The server repeats the rule: a worker's own wait failing before its start or after its finish is refused.
-    let episode = format!("{}:go_limit:0", sortie["id"].as_str().unwrap());
-    let key: String = <sha2::Sha256 as sha2::Digest>::digest(episode)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
-    for failed_at in [1, now + 1] {
-        let limit = json!({"kind":"go_limit","after_seq":0,"failed_at":failed_at,"finished_at":now,"provider_session":session});
-        w.reject(&format!("worker-limit-{key}"), sortie["owner"].as_str().unwrap(), json!({"operation":"wait","task":task["id"],"expected":sortie["basis"],"sortie":sortie["id"],"uncertain":true,"reason":"","resume_when":"","worker_limit":limit}));
-    }
-    assert_eq!(receipts(), 0);
     db.execute_batch("CREATE TRIGGER refuse_limit BEFORE INSERT ON workspace_comments WHEN NEW.id LIKE 'worker-limit-%' BEGIN SELECT RAISE(IGNORE); END;").unwrap();
     stand.set(vec![pane.clone()]);
     let (refused, worker) = observe(w);
@@ -259,10 +262,10 @@ pub(crate) fn check_limits(
     }
     let error = String::from_utf8_lossy(&refused.stderr);
     assert!(error.contains("notice was not recorded"), "{error}");
-    assert_eq!(receipts(), 0);
+    assert!(receipts().is_empty());
     db.execute_batch("DROP TRIGGER refuse_limit").unwrap();
     step(w, pane.clone());
-    assert_eq!(receipts(), 1);
+    assert_eq!(receipts(), [key.as_str()]);
     restart(w);
     step(w, pane.clone());
     let mut repeated = pane.clone();
@@ -271,11 +274,11 @@ pub(crate) fn check_limits(
     repeated["task"]["finished_at"] = json!(later);
     repeated["task"]["terminal"]["retry_after_ms"] = json!(16000000);
     step(w, repeated);
-    assert_eq!(receipts(), 1);
+    assert_eq!(receipts(), [key.as_str()]);
     let mut recovered = pane.clone();
     recovered["task"]["terminal"] = json!({"kind":"resolved"});
     step(w, recovered);
-    assert_eq!(receipts(), 1);
+    assert_eq!(receipts(), [key.as_str()]);
     stand.set(vec![main.clone()]);
     let limit = "OpenCode Go limit (429)";
     let post = delivered(limit, 0);
@@ -292,7 +295,7 @@ pub(crate) fn check_limits(
     pane["task"]["terminal"]["retry_after_ms"] = json!(90000);
     step(w, pane.clone());
     step(w, pane);
-    assert_eq!(receipts(), 2);
+    assert_eq!(receipts().len(), 2);
     stand.set(vec![main.clone()]);
     let second = delivered(limit, 1);
     assert_eq!(second["pane"], "%90");
