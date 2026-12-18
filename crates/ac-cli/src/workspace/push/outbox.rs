@@ -182,6 +182,35 @@ fn after(db: &Connection, root: &Path, prior: Before, at: &str) -> Result<()> {
     Ok(())
 }
 
+/// Records one controller-created decision without a workspace request.
+pub fn announce_decision(
+    db: &Connection,
+    root: &Path,
+    question: &str,
+    thread: &str,
+    body: &str,
+    at: &str,
+) {
+    match enabled(root) {
+        Ok(true) => (),
+        Ok(false) => return,
+        Err(error) => {
+            failure(db, &error);
+            return;
+        }
+    }
+    if let Err(error) = insert(
+        db,
+        &format!("decision:{question}"),
+        "decision",
+        thread,
+        body,
+        at,
+    ) {
+        failure(db, &error);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

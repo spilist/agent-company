@@ -11,6 +11,8 @@ use std::{
     process::Command,
 };
 
+mod agy;
+pub use agy::LoginRequired;
 #[path = "../../../vendor/overlord/src/quota_collect/go_store.rs"]
 mod go_store;
 pub use go_store::GO_METERS;
@@ -109,7 +111,7 @@ pub fn start_binds_its_login(agent: &str) -> Result<bool> {
     let (home, config) = profile_paths(agent)?;
     let (profile, own) = profile_and_own_sign_in(agent, &home, config.as_deref())?;
     let profile_arg = worker(agent).is_some_and(|spec| spec.profile_arg.is_some());
-    Ok(profile.is_some() || own || profile_arg)
+    Ok(profile.is_some() || own || profile_arg || agent == "agy")
 }
 
 fn nonempty_absolute(value: Option<std::ffi::OsString>, name: &str) -> Result<Option<PathBuf>> {
@@ -143,7 +145,22 @@ fn read_identity(
     profile: Option<&str>,
     keys: ProviderKeys,
 ) -> Result<Identity> {
+    read_identity_at(agent, home, config, profile, keys, None, None)
+}
+
+fn read_identity_at(
+    agent: &str,
+    home: &Path,
+    config: Option<&Path>,
+    profile: Option<&str>,
+    keys: ProviderKeys,
+    executable: Option<&Path>,
+    path: Option<&str>,
+) -> Result<Identity> {
     let spec = worker(agent).ok_or("Unknown worker CLI")?;
+    if spec.name == "agy" {
+        return agy::identity(home, executable, path);
+    }
     let profile = match profile {
         None => {
             if spec.profile_arg.is_some() {
@@ -263,7 +280,39 @@ impl Binding {
     /// Capture the environment of the starter, not the potentially different tmux server.
     pub fn discover(agent: &str, keys: ProviderKeys) -> Result<Self> {
         let (home, config) = profile_paths(agent)?;
-        let path = std::env::var("PATH").map_err(|_| "Missing or non-UTF8 worker PATH")?;
+        let mut path = std::env::var("PATH").map_err(|_| "Missing or non-UTF8 worker PATH")?;
+        if agent == "agy" {
+            let (profile, own) = profile_and_own_sign_in(agent, &home, config.as_deref())?;
+            let mut executable = shell::executable(&path, agent);
+            if executable.is_none()
+                && let Some(login) = shell::login_path(&home)
+                && let Some(found) = shell::executable(&login, agent)
+            {
+                path = login;
+                executable = Some(found);
+            }
+            let executable = executable.ok_or("Worker CLI is not installed")?;
+            let identity = read_identity_at(
+                agent,
+                &home,
+                config.as_deref(),
+                profile.as_deref(),
+                keys,
+                Some(&executable),
+                Some(&path),
+            )?;
+            return Ok(Self {
+                account: identity.account,
+                opencode_db: false,
+                route: identity.route,
+                own_sign_in_chosen: own,
+                agent: agent.into(),
+                home,
+                config,
+                executable: Some(executable),
+                path: Some(path),
+            });
+        }
         let choice = profile_and_own_sign_in(agent, &home, config.as_deref());
         let own_sign_in_chosen = choice.as_ref().is_ok_and(|(_, own)| *own);
         let identity = choice.and_then(|(profile, _)| {
@@ -327,7 +376,15 @@ impl Binding {
         if profile.is_none() {
             default_sign_in_allowed(&self.agent, &self.home, config, self.own_sign_in_chosen)?;
         }
-        let read = read_identity(&self.agent, &self.home, config, profile, keys)?;
+        let read = read_identity_at(
+            &self.agent,
+            &self.home,
+            config,
+            profile,
+            keys,
+            self.executable.as_deref(),
+            self.path.as_deref(),
+        )?;
         if read.account != self.account
             || read.opencode_db != self.opencode_db
             || read.route != self.route
@@ -346,6 +403,10 @@ impl Binding {
         command.env("HOME", &self.home);
         if let Some(path) = &self.path {
             command.env("PATH", path);
+        }
+        if self.agent == "agy" {
+            command.env(agy::FORCE_FILE, "1");
+            return;
         }
         let variable = match self.agent.as_str() {
             "codex" => "CODEX_HOME",
@@ -378,102 +439,4 @@ mod own_tests;
 mod schema_tests;
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn ids_match_overlord_and_a_login_change_is_detected() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::create_dir(dir.path().join(".codex")).unwrap();
-        let auth = dir.path().join(".codex/auth.json");
-        std::fs::write(
-            &auth,
-            json!({"tokens":{"account_id":"account-private"}}).to_string(),
-        )
-        .unwrap();
-        let id = read_identity("codex", dir.path(), None, None, &no_keys)
-            .unwrap()
-            .account;
-        let binding = Binding {
-            agent: "codex".into(),
-            account: id.clone(),
-            home: dir.path().into(),
-            config: None,
-            executable: None,
-            path: None,
-            opencode_db: false,
-            route: None,
-            own_sign_in_chosen: false,
-        };
-        assert_eq!(id, "codex:1a40d318853e04e906f7");
-        binding.verify(&no_keys).unwrap();
-        std::fs::write(auth, json!({"tokens":{"account_id":"another"}}).to_string()).unwrap();
-        assert!(binding.verify(&no_keys).is_err());
-        std::fs::write(
-            dir.path().join(".claude.json"),
-            json!({"oauthAccount":{"accountUuid":"claude-user"}}).to_string(),
-        )
-        .unwrap();
-        assert_eq!(
-            read_identity("claude", dir.path(), None, None, &no_keys)
-                .unwrap()
-                .account,
-            "claude:1b746b8b0a0c647f3686"
-        );
-        assert!(read_identity("muse", dir.path(), None, None, &no_keys).is_err());
-        std::fs::create_dir_all(dir.path().join(".config/muse")).unwrap();
-        std::fs::write(dir.path().join(".config/muse/auth.json"), "null").unwrap();
-        assert!(read_identity("muse", dir.path(), None, None, &no_keys).is_err());
-    }
-
-    #[test]
-    fn custom_config_and_command_environment_are_bound_to_the_selected_login() {
-        let dir = tempfile::tempdir().unwrap();
-        let custom = dir.path().join("custom");
-        std::fs::create_dir(&custom).unwrap();
-        std::fs::write(
-            custom.join(".claude.json"),
-            json!({"oauthAccount":{"accountUuid":"private"}}).to_string(),
-        )
-        .unwrap();
-        let account = read_identity("claude", dir.path(), Some(&custom), None, &no_keys)
-            .unwrap()
-            .account;
-        let binding = Binding {
-            agent: "claude".into(),
-            account,
-            home: dir.path().into(),
-            config: Some(custom.clone()),
-            executable: None,
-            path: None,
-            opencode_db: false,
-            route: None,
-            own_sign_in_chosen: false,
-        };
-        let serialized = serde_json::to_vec(&binding).unwrap();
-        assert!(
-            !String::from_utf8(serialized.clone())
-                .unwrap()
-                .contains("private")
-        );
-        let loaded: Binding = serde_json::from_slice(&serialized).unwrap();
-        loaded.verify(&no_keys).unwrap();
-        let mut command = Command::new("claude");
-        command
-            .env("HOME", "/wrong")
-            .env("CLAUDE_CONFIG_DIR", "/wrong");
-        loaded.apply(&mut command);
-        let env: std::collections::HashMap<_, _> = command.get_envs().collect();
-        assert_eq!(
-            env[std::ffi::OsStr::new("HOME")],
-            Some(dir.path().as_os_str())
-        );
-        assert_eq!(
-            env[std::ffi::OsStr::new("CLAUDE_CONFIG_DIR")],
-            Some(custom.as_os_str())
-        );
-        std::fs::write(custom.join(".claude.json"), "{}").unwrap();
-        assert!(loaded.verify(&no_keys).is_err());
-    }
-}
+mod tests;
