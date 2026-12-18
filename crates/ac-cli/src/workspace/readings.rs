@@ -74,12 +74,24 @@ pub fn retract(db: &Connection, request: &Request, at: &str) -> Result<Value> {
 /// Each committed observe replaces the entire set. Retraction leaves the remaining
 /// subjects on that same report, and replay inserts no new request.
 pub fn report_sequence(db: &Connection, reporter: &str) -> Result<Option<u64>> {
-    Ok(db
+    // The operation index walks every observe for a viewer who has never reported.
+    // Local administration can read a store before the server installs the actor index.
+    let index = if db
         .prepare_cached(
-            "SELECT MAX(sequence) FROM workspace_requests
+            "SELECT 1 FROM sqlite_schema WHERE type='index' AND name='workspace_observe_by_actor'",
+        )?
+        .exists([])?
+    {
+        "INDEXED BY workspace_observe_by_actor"
+    } else {
+        ""
+    };
+    Ok(db
+        .prepare_cached(&format!(
+            "SELECT MAX(sequence) FROM workspace_requests {index}
              WHERE json_extract(request,'$.command.operation')='observe'
              AND json_extract(request,'$.actor')=?1",
-        )?
+        ))?
         .query_row([reporter], |row| row.get::<_, Option<i64>>(0))?
         .map(u64::try_from)
         .transpose()?)

@@ -103,6 +103,23 @@ With a single subject and the version from the pass's first read, both runs kept
 The controller takes other subjects from the transaction. This lets a pass retract an obsolete warning and publish another without restoring the first.
 The first writer can still win while a replacement has yet to publish. A conflicting edit waits for a later pass. Slot changes and controller commits have no shared transaction.
 
+### Reading the viewer's last report
+
+On `68d2ab06` the [snapshot](../../../crates/ac-cli/src/workspace/store.rs) began looking up the viewer's last report even when no readings remained.
+SQLite chose the operation index for the [sequence query](../../../crates/ac-cli/src/workspace/readings.rs).
+For a viewer who had never reported, finding no match meant reading every other reporter's observations.
+The existing checks had short histories, and the [installation timer](../../../crates/ac-cli/src/workspace/perf/timing.rs) reads without a viewer.
+
+In an isolated store, one reporter had a single current reading and 60,000 observation requests with distinct keys.
+Across seven CLI reads per build, a second session with no reports saw median times of 89 ms before the viewer lookup, 224 ms with it and 102 ms using the existing index on reporter and sequence.
+The latest reporter's medians were 104, 99 and 103 ms respectively.
+These are local debug measurements under the isolation launcher.
+
+The lookup uses the same maximum committed observation sequence for snapshots, edits, retractions and ending a reporter.
+After the last retraction the reporter still saw sequence 60002 and the second session saw an explicit null.
+With the index removed from a stopped fixture, local administration could still read and edit the surviving subject and reject a stale edit.
+Restarting the server restored the index and preserved the sequence.
+
 ### Rule placement
 
 - [Worker.lean](../../../crates/ac-cli/src/journal/spec/Worker.lean) emits `claimEnded` and `exitRefusal`. A legal release or next claim preserves an ended stamp. Actual inventory identity, generation updates and report ownership cross the filesystem and HTTP boundaries.
