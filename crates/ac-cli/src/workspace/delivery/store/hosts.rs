@@ -1,6 +1,8 @@
 use super::{Delivery, NOW, Result, generated, overlord};
 use rusqlite::Connection;
 
+pub(in crate::workspace) mod reach;
+
 pub(super) fn runs(provider: &str, pane: &overlord::Pane) -> bool {
     pane.session_id
         .as_deref()
@@ -41,7 +43,7 @@ impl HostRead {
     }
 }
 
-fn read_host(base: String, name: String) -> HostRead {
+pub(super) fn read_host(base: String, name: String) -> HostRead {
     match overlord::sessions(&base) {
         Ok(panes) => HostRead {
             name,

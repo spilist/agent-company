@@ -141,9 +141,20 @@ fn cancellation_returns_authority_but_keeps_the_live_slot() {
     w.apply("cancel","commander",json!({"operation":"cancel","task":TASK,"expected":w.basis_for(TASK),"reason":"Stop this task"}));
     let source = w.show()["comments"][0]["source"].clone();
     w.apply("extra","commander",json!({"operation":"grant","session":name,"scope":{"kind":"target","key":format!("task:{THIRD}")},"capabilities":["work"],"source":source,"reason":"Independent work grant"}));
+    // An older peer's read of this cancelled worker is refused, and the refusal outlives the
+    // host's next successful request, so the reach reading still shows it.
+    let key = fs::read_to_string(w.credential(name)).unwrap();
+    assert_ne!(get(&w, &key, &format!("worker-facts?task={TASK}"), "").0, 200);
     peer.stand.set(vec![pane("idle")]);
     let held = peer.step(&w);
     assert_eq!(held["reserve"]["act"], "busy", "{held}");
+    let kept = |kind: &str| -> Value {
+        let db = rusqlite::Connection::open(w.store.join("worker-resume.sqlite")).unwrap();
+        let row = db.query_row("SELECT value FROM seat_state WHERE key=?1", [format!("peer_{kind}_fixture")], |r| r.get::<_, String>(0));
+        serde_json::from_str(&row.unwrap()).unwrap()
+    };
+    assert_eq!(kept("request")["ok"], true);
+    assert!(kept("refusal")["problem"].as_str().unwrap().contains("Update the peer"));
     assert_eq!(thread(&w.show(),TASK)["session"], MAIN);
     w.apply("remove","commander",json!({"operation":"revoke","grant":"extra","reason":"No remaining authority"}));
     restart(&mut w);

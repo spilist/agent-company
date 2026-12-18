@@ -160,7 +160,7 @@ pub(super) fn fail(
 
 pub(crate) struct Status {
     pub enabled: bool,
-    pub skip: Vec<String>,
+    pub seat: seat_settings::Settings,
     pub version: u64,
     pub reason: Option<String>,
 }
@@ -183,8 +183,8 @@ pub(crate) fn status(store: &Path, db: &Connection) -> Status {
     let reason = reason.reduce(|a, b| format!("{a}. {b}"));
     Status {
         enabled: seat.enabled,
-        skip: seat.skip,
         version: seat.version,
+        seat,
         reason,
     }
 }
@@ -335,7 +335,16 @@ fn tick(
         set_reason(store, &reason);
         return Ok(Some(Duration::from_secs(2)));
     }
-    if let Err(error) = apply_skip(store, &seat_settings.skip) {
+    // A skip that names a machine needs this machine's own name; an unread name stops the tick
+    // here, before the configuration is mirrored or a CLI is chosen.
+    let skipped = match seat_settings.skipped_here(|| seat_settings::here(&super::base()?)) {
+        Ok(skipped) => skipped,
+        Err(error) => {
+            set_reason(store, &format!("skip_host: {error}"));
+            return Ok(Some(Duration::from_secs(2)));
+        }
+    };
+    if let Err(error) = apply_skip(store, &skipped) {
         set_reason(
             store,
             &format!(

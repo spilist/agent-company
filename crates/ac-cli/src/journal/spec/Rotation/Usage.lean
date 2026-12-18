@@ -2,6 +2,17 @@ import Lean
 
 namespace AcRotation
 
+/-- Whether a skip entry reaches HOST: an entry without a host scope reaches every machine and a
+scoped one only the machine it names. -/
+def skipCovers (scope : Option String) (host : String) : Bool := scope == none || scope == some host
+
+theorem an_unscoped_skip_covers_every_host (host : String) : skipCovers none host = true := by
+  simp [skipCovers]
+
+theorem a_scoped_skip_covers_only_its_host (named host : String) :
+    skipCovers (some named) host = true ↔ named = host := by
+  simp [skipCovers]
+
 inductive UsageRole where
   | main | worker | subagent | unknown
   deriving DecidableEq, Repr
