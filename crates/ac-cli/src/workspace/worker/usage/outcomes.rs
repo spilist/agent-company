@@ -6,10 +6,16 @@ use std::collections::HashSet;
 
 pub(super) fn read(root: &Path, since: u64, now: u64) -> Result<Vec<Value>> {
     let db = storage::read_database(&root.join("journal.sqlite3"))?;
-    outcomes(&db, since, now)
+    let mains = crate::workspace::lifecycle::Mains::read(&db)?;
+    outcomes(&db, &mains, since, now)
 }
 
-fn outcomes(db: &Connection, since: u64, now: u64) -> Result<Vec<Value>> {
+fn outcomes(
+    db: &Connection,
+    mains: &crate::workspace::lifecycle::Mains,
+    since: u64,
+    now: u64,
+) -> Result<Vec<Value>> {
     let has_queue: bool = db.query_row(
         "SELECT count(*)=2 FROM pragma_table_info('landing_progress')
         WHERE name IN ('review_commit','review_receipt')",
@@ -72,7 +78,10 @@ fn outcomes(db: &Connection, since: u64, now: u64) -> Result<Vec<Value>> {
             .as_array()
             .and_then(|revs| revs.last())
             .unwrap_or(&Value::Null);
-        let accepted = a["consumer"].is_string() && a["consumer"] == revision["consumer"];
+        // The judge held the task's seat, which follows the main role (Lean `seated`).
+        let accepted = a["consumer"].as_str().is_some_and(|judge| {
+            mains.seated(judge, revision["consumer"].as_str().unwrap_or_default())
+        });
         let commit = r["commit"].as_str().unwrap_or_default();
         let linked = task["latest_report"] == report && oid(commit);
         let landing = installs.get(&(id.to_owned(), report.to_owned()));
@@ -170,14 +179,25 @@ fn only_first_verified_product_change_counts_across_periods() -> Result<()> {
             ],
         )?;
     }
-    let first = outcomes(&db, 0, 1999)?;
+    let mut mains = crate::workspace::lifecycle::Mains::default();
+    let first = outcomes(&db, &mains, 0, 1999)?;
     assert_eq!(first.len(), 2);
     assert_eq!(first[0]["counted"], true);
     assert_eq!(first[1]["installed"], false);
-    let later = outcomes(&db, 2000, 9000)?;
+    let later = outcomes(&db, &mains, 2000, 9000)?;
     assert_eq!(later.len(), 6);
     assert_eq!(later.iter().filter(|t| t["counted"] == true).count(), 1);
     assert_eq!(later[0]["task"], "another");
     assert_eq!(later[0]["counted"], true);
+    // An accept by a successor counts only from the seat of a consumer that held main.
+    db.execute(
+        "UPDATE tasks SET document=json_set(document,'$.assessments[0].consumer','successor') WHERE id='another'",
+        [],
+    )?;
+    assert_eq!(outcomes(&db, &mains, 2000, 9000)?[0]["counted"], false);
+    mains
+        .held
+        .extend(["buyer".to_owned(), "successor".to_owned()]);
+    assert_eq!(outcomes(&db, &mains, 2000, 9000)?[0]["counted"], true);
     Ok(())
 }

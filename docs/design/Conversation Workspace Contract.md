@@ -89,7 +89,7 @@ Frames can identify owner, main or commander attention and explain the next cond
 One shared question can reference multiple affected responsibilities without copying its answer into independent decisions.
 The overview exposes its affected count and opens an inspectable list of each identity, observed context and board; interpretation links use the same navigation.
 Independent choices remain separate, and filters report omitted work.
-Attention membership comes from the current respondent and named consumer, independently of display wording, so a reported result awaiting the human remains in the human's attention view.
+Attention membership comes from the current respondent and the holder of the [judging seat](<../../crates/ac-cli/src/workspace/Workspace Contract.md#the-judging-seat>), independently of display wording, so a reported result awaiting the human remains in the human's attention view.
 The main operating instructions enforce attention-aware admission: resolve routine matters locally, escalate cross-owner conflicts, and preserve visible waiting when reserved choices exceed the available attention.
 This implementation does not claim a proven autonomous priority optimizer or a measured 100x gain.
 

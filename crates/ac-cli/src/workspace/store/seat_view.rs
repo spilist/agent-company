@@ -36,6 +36,7 @@ pub(in crate::workspace) fn seat_view(root: &Path, viewer: &str) -> Result<Value
         &questions,
         Default::default(),
         worker::holdings::starts(root, &journal),
+        &crate::workspace::lifecycle::Mains::read(&tx)?,
     );
     let offers = crate::workspace::idle_offer::project(&tx, &journal, threads.iter(), &goals)?;
     let status = worker::seat::status(root, &tx);

@@ -20,6 +20,7 @@ pub(super) fn summary(db: &Connection, tasks: &[Task]) -> Result<String> {
         db.query_row("SELECT max(created_at) FROM workspace_retros", [], |r| {
             r.get(0)
         })?;
+    let mains = crate::workspace::lifecycle::Mains::read(db)?;
     let mut body = String::from("이전 회고 후속 과제 · 개선 효과 미확인");
     let mut linked: Vec<_> = tasks
         .iter()
@@ -53,7 +54,7 @@ pub(super) fn summary(db: &Connection, tasks: &[Task]) -> Result<String> {
         let mut line = format!(
             "\n- {} · {title:.48} · {phase} · 담당 {owner} · 비교 요청 {}",
             task.id,
-            task.requirements().consumer
+            mains.judge(task)
         );
         if let Some(r) = report {
             line.push_str(&format!(" · 마지막 보고 {} ({})", r.id, r.actor));

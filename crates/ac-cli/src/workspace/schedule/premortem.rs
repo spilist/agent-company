@@ -100,12 +100,14 @@ pub(super) fn sample(db: &Connection, root: &Path, now: u64) -> Result<(String, 
     let journal = crate::workspace::store::read_journal(db, root)?;
     let threads = threads::all(db)?;
     let questions = conversation::questions(db, &threads, None)?;
+    let mains = crate::workspace::lifecycle::Mains::read(db)?;
     let mut goals = board::goals(
         &journal,
         &threads,
         &questions,
         repositories::placement::current(db)?,
         crate::workspace::worker::holdings::starts(root, &journal),
+        &mains,
     );
     let mut hints = json!({});
     let records = journal.tasks.iter().map(|t| (t.id.as_str(), t)).collect();
@@ -249,7 +251,7 @@ pub(super) fn sample(db: &Connection, root: &Path, now: u64) -> Result<(String, 
                 told,
                 main.is_some() && author.is_none(),
             );
-            let judge = &task.requirements().consumer;
+            let judge = &work.judge;
             let queue = &hints[report];
             let step = work.step().unwrap_or_default();
             let mut action = generated::follow_up(

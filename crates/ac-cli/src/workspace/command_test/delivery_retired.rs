@@ -98,15 +98,18 @@ fn check_assessment_order(in_office: bool) {
     assess(&w, &thread, "commander", "commander-judged", "reject");
     main_consumes(&w, &thread);
     submit(&w, &thread, "second", "main-judged");
-    let judge = || assess(&w, &thread, "worker-c", "main-judged", "reject");
-    if in_office {
-        judge();
+    assess(&w, &thread, "worker-c", "main-judged", "reject");
+    rotate_main(&w, || {});
+    if !in_office {
+        // The seat now leaves with the role, so nobody judges in a vacancy. A judgement recorded
+        // before that rule stands after the end of its judge's tenure: place this one there.
+        sql(&w, "CREATE TEMP TABLE swap AS SELECT
+            (SELECT sequence FROM workspace_requests WHERE key='judge-main-judged') AS judged,
+            (SELECT sequence FROM workspace_requests WHERE key='revoke-main-duty') AS revoked;
+            UPDATE workspace_requests SET sequence=-1 WHERE key='judge-main-judged';
+            UPDATE workspace_requests SET sequence=(SELECT judged FROM swap) WHERE key='revoke-main-duty';
+            UPDATE workspace_requests SET sequence=(SELECT revoked FROM swap) WHERE key='judge-main-judged';");
     }
-    rotate_main(&w, || {
-        if !in_office {
-            judge();
-        }
-    });
     wait_and_resume(&w, &thread, "third");
     submit(&w, &thread, "fourth", "replacement");
     w.apply("return-main","worker-e",json!({"operation":"return_thread","thread":thread,"generation":w.show()["threads"][0]["generation"],"session":"worker-b"}));

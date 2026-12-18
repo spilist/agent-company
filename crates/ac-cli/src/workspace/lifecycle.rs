@@ -41,6 +41,92 @@ pub fn main_session(db: &Connection) -> Result<Option<String>> {
         .flatten())
 }
 
+/// Who held the main role and who holds it now, as the bind history records it. Only an actual
+/// binding establishes a tenure.
+#[derive(Default)]
+pub struct Mains {
+    pub(crate) held: std::collections::HashSet<String>,
+    pub live: Option<String>,
+}
+
+impl Mains {
+    pub fn read(db: &Connection) -> Result<Self> {
+        super::delivery::main_history::ensure(db)?;
+        let mut mains = Self::default();
+        let mut stmt = db.prepare("SELECT session, moves FROM main_binds")?;
+        let mut rows = stmt.query([])?;
+        while let Some(row) = rows.next()? {
+            let session: String = row.get(0)?;
+            if row.get::<_, i64>(1)? == 0 {
+                mains.live = Some(session.clone());
+            }
+            mains.held.insert(session);
+        }
+        Ok(mains)
+    }
+
+    pub fn held(&self, session: &str) -> bool {
+        self.held.contains(session)
+    }
+
+    /// The session a task's latest report waits on (Lean `shownJudge`).
+    pub fn judge(&self, task: &journal::types::Task) -> String {
+        let latest = |r: &&journal::types::Report| Some(&r.id) == task.latest_report.as_ref();
+        let reporter = task.reports.iter().rev().find(latest);
+        self.shown(
+            &task.requirements().consumer,
+            reporter.map(|r| r.actor.as_str()),
+        )
+    }
+
+    /// As `judge`, from the named consumer and the session that delivered the latest report.
+    pub fn shown(&self, named: &str, reporter: Option<&str>) -> String {
+        let own = reporter.is_some() && reporter == self.live.as_deref();
+        generated::shown_judge(named, self.held(named), own, &self.live)
+    }
+
+    /// Whether a recorded assessment by `judge` came from the seat of `named` (Lean `seated`).
+    pub fn seated(&self, judge: &str, named: &str) -> bool {
+        generated::seated(judge == named, self.held(named), self.held(judge))
+    }
+
+    /// Whether `actor` may assess `report` of a task that names `named` (Lean `judges`).
+    pub fn judges(&self, actor: &str, named: &str, reporter: Option<&str>) -> bool {
+        generated::judges(
+            actor == named,
+            self.held(named),
+            self.live.as_deref() == Some(actor),
+            reporter == Some(actor),
+        )
+    }
+}
+
+/// Records a journal command. For an assessment the judging seat follows the main role (Lean
+/// `judges`) and the journal records the actor that assessed; a task that cannot be read is left
+/// to the journal's own refusal.
+pub fn record(
+    db: &Connection,
+    root: &Path,
+    request: &journal::Request,
+) -> Result<journal::Receipt> {
+    let mut judges = None;
+    if let journal::Command::Assess { task, report, .. } = &request.command
+        && let Ok(task) = journal::store::load::<journal::types::Task>(
+            db,
+            "SELECT document FROM tasks WHERE id=?1",
+            task,
+        )
+    {
+        let reporter = task.reports.iter().find(|r| &r.id == report);
+        judges = Some(Mains::read(db)?.judges(
+            &request.actor,
+            &task.requirements().consumer,
+            reporter.map(|r| r.actor.as_str()),
+        ));
+    }
+    journal::store::apply_seated(db, root, request, judges)
+}
+
 pub fn authority(db: &Connection, request: &Request, facts: &mut generated::Facts) -> Result<()> {
     if let Command::Bind {
         commission,
