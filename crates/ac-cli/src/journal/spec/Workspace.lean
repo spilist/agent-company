@@ -300,7 +300,7 @@ def Action.fields : Action → List (String × String)
   | .placeGoal => [("mission", "String"), ("area", "String"), ("previous", "Option<String>"), ("reason", "String"), ("mission_revision", "Option<u64>"), ("display_title", "Option<String>")]
   | .repository => [("slug", "String"), ("remote", "Option<String>"), ("reason", "String")]
   | .amend => [("thread", "String"), ("comment", "String"), ("body", "String")]
-  | .observe => [("valid_seconds", "u64"), ("unknown_seconds", "Option<u64>"), ("settle_seconds", "Option<u64>"), ("readings", "Vec<super::types::Reading>")]
+  | .observe => [("valid_seconds", "u64"), ("unknown_seconds", "Option<u64>"), ("settle_seconds", "Option<u64>"), ("readings", "Vec<super::types::Reading>"), ("edit_reading", "Option<super::types::ReadingEdit>")]
   | .retract => [("subjects", "Vec<String>"), ("report_sequence", "Option<u64>")] | .endReporter => [("reporter", "String"), ("report_sequence", "u64"), ("observed_at", "String"), ("reason", "String")]
   | .releaseTarget => [("slug", "String"), ("destination", "String"), ("host", "String"), ("executor", "String"), ("settings", "std::collections::BTreeMap<String, bool>"), ("expected", "Option<String>")]
   | .release => [("slug", "String"), ("destination", "String"), ("expected", "String"), ("revision", "String")]
@@ -320,7 +320,7 @@ def rustCommands : String :=
   "#[serde(tag = \"operation\", rename_all = \"snake_case\", deny_unknown_fields)]\n" ++
   "pub enum Command {\n" ++ String.join (actions.map fun a =>
     "    " ++ a.name ++ " {\n" ++ String.join (a.fields.map fun (name, type) =>
-      (if a == .retract && name == "report_sequence" || name == "peer_recall" || name == "cancelled_peer" || name == "worker_limit" || name == "worker_idle" || (a == .placeGoal && (name == "mission_revision" || name == "display_title")) || name == "rationale" || name == "seat_ready" || name == "opinion_only" || name == "landing_review" || name == "request_reply" || name == "reply_digest" || name == "images" || name == "image_releases" || name == "about" || name == "grounds" || name == "evidence_html" || name == "unknown_seconds" || name == "settle_seconds" || name == "repository" || name == "remote" || name == "in_reply_to" || name == "outcome" || name == "outcome_kind" || name == "outcome_reference" || name == "outcome_phase" || name == "gate" || (name == "report" && a == .comment) || (name == "reason" && (a == .comment || a == .messageOutcome)) then "        #[serde(default, skip_serializing_if = \"Option::is_none\")]\n" else "") ++
+      (if name == "edit_reading" || a == .retract && name == "report_sequence" || name == "peer_recall" || name == "cancelled_peer" || name == "worker_limit" || name == "worker_idle" || (a == .placeGoal && (name == "mission_revision" || name == "display_title")) || name == "rationale" || name == "seat_ready" || name == "opinion_only" || name == "landing_review" || name == "request_reply" || name == "reply_digest" || name == "images" || name == "image_releases" || name == "about" || name == "grounds" || name == "evidence_html" || name == "unknown_seconds" || name == "settle_seconds" || name == "repository" || name == "remote" || name == "in_reply_to" || name == "outcome" || name == "outcome_kind" || name == "outcome_reference" || name == "outcome_phase" || name == "gate" || (name == "report" && a == .comment) || (name == "reason" && (a == .comment || a == .messageOutcome)) then "        #[serde(default, skip_serializing_if = \"Option::is_none\")]\n" else "") ++
       "        " ++ name ++ ": " ++ type ++ ",\n") ++ "    },\n") ++ "}\n\n" ++
   "impl Command {\n    pub fn action(&self) -> Action {\n        match self {\n" ++
   String.join (actions.map fun a => "            Self::" ++ a.name ++ " { .. } => Action::" ++ a.name ++ ",\n") ++
@@ -448,6 +448,7 @@ theorem later_report_kept (seen later : Nat) (changed : seen < later) :
     reportCurrent seen (some later) = false := by simp [reportCurrent, Nat.ne_of_gt changed]
 
 rust_module rules where
+  emit_fn editReading
   emit_fn reportCurrent
   emit_type Action
   emit_type Guard "#[allow(dead_code)]"

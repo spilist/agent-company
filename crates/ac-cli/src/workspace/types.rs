@@ -255,12 +255,22 @@ impl Level {
     }
 }
 
-#[derive(Debug, Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Reading {
     pub subject: String,
     pub level: Level,
     pub summary: String,
+}
+
+#[derive(Debug, Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReadingEdit {
+    pub reporter: String,
+    // Null identifies the first report. A missing version is a malformed edit.
+    #[serde(deserialize_with = "serde::Deserialize::deserialize")]
+    pub report_sequence: Option<u64>,
+    pub present: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -415,6 +425,8 @@ pub struct View {
     /// What the viewer wrote and has not sent; nobody else is shown it.
     pub drafts: Vec<super::drafts::Draft>,
     pub conditions: Vec<Condition>,
+    /// Latest committed observe by this viewer, even if every subject was retracted.
+    pub own_report_sequence: Option<u64>,
     pub occurrences: super::duty::Count,
     /// Where an occurrence without an owner, and a reporter's outage, are raised.
     pub main_conversation: Option<String>,

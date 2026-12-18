@@ -136,6 +136,7 @@ pub fn observe(db: &Connection, request: &Request, at: &str) -> Result<Value> {
         unknown_seconds,
         settle_seconds,
         readings,
+        edit_reading,
     } = &request.command
     else {
         return Err("Not an observe request".into());
@@ -152,6 +153,42 @@ pub fn observe(db: &Connection, request: &Request, at: &str) -> Result<Value> {
         return Err("Fine ends an occurrence after 0 to 86400 seconds".into());
     }
     super::duty::settle(db, at, Some(&request.actor))?;
+    let prior = all(db)?;
+    let silent = prior.iter().any(|c| c.session == request.actor && c.stale);
+    let merged;
+    let readings = if let Some(edit) = edit_reading {
+        let [one] = readings.as_slice() else {
+            return Err("A reading edit needs exactly one subject".into());
+        };
+        let own = prior.into_iter().filter(|c| c.session == request.actor);
+        let mut siblings = Vec::new();
+        let mut present = false;
+        for row in own {
+            if row.subject == one.subject {
+                present = true;
+            } else {
+                siblings.push(Reading {
+                    subject: row.subject,
+                    level: row.reported,
+                    summary: row.summary,
+                });
+            }
+        }
+        if !generated::edit_reading(
+            edit.reporter == request.actor,
+            edit.report_sequence,
+            report_sequence(db, &request.actor)?,
+            edit.present,
+            present,
+        ) {
+            return Err("The report changed before the reading edit".into());
+        }
+        siblings.push(one.clone());
+        merged = siblings;
+        &merged
+    } else {
+        readings
+    };
     let named: Vec<&str> = readings.iter().map(|r| r.subject.as_str()).collect();
     subjects(&named)?;
     let summaries: Vec<String> = readings
@@ -170,9 +207,6 @@ pub fn observe(db: &Connection, request: &Request, at: &str) -> Result<Value> {
             line(summary, "Reading summary", 300)?;
         }
     }
-    let silent = all(db)?
-        .iter()
-        .any(|c| c.session == request.actor && c.stale);
     let mut changed = Vec::new();
     for (reading, summary) in readings.iter().zip(&summaries) {
         let level = reading.level.name();

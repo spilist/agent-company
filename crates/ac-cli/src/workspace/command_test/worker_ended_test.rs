@@ -104,6 +104,9 @@ fn retract_removes_only_named_rows_and_retry_is_harmless() {
         ]}),
     );
     let before = reading(&w, STARTER, "B").unwrap();
+    let edit = json!({"operation":"observe","valid_seconds":3600,
+        "edit_reading":{"reporter":STARTER,"report_sequence":w.show_as(STARTER)["own_report_sequence"],"present":true},
+        "readings":[{"subject":"B","level":"attention","summary":"changed"}]});
     let one = w.apply(
         "one",
         STARTER,
@@ -119,7 +122,15 @@ fn retract_removes_only_named_rows_and_retry_is_harmless() {
         json!({"operation":"retract","subjects":["A"]}),
     );
     assert_eq!(two["result"]["removed"], json!([]), "{two}");
-    assert!(has(&w, STARTER, "B"));
+    // A and B were on the same report. Only B remains editable.
+    let mut removed = edit.clone();
+    removed["readings"][0]["subject"] = json!("A");
+    refused(w.command("removed", STARTER, removed), "report changed");
+    let receipt = w.apply("edit", STARTER, edit.clone());
+    assert_eq!(w.apply("edit", STARTER, edit), receipt);
+    assert!(!has(&w, STARTER, "A"));
+    assert_eq!(shown(&w, STARTER, "B")["summary"], "changed");
+    assert_eq!(shown(&w, STARTER, "C")["summary"], "third");
 }
 
 #[test]

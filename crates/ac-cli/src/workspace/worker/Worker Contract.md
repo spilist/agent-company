@@ -31,7 +31,7 @@ From the third refusal onward the pass returns `look` and asks for an actionable
 A successful exit or a return to work clears the counter and asks to remove the warning. Later working passes check for a surviving warning even when the counter has gone.
 Before releasing a slot, the pass reads the pane list again and keeps the slot and credential while another live agent occupies it.
 
-The [publisher](reclaim.rs) skips an unchanged [fresh reading](fresh.rs) for the same starter and renews it at half its validity.
+The [publisher](reclaim.rs) skips an unchanged [fresh reading](fresh.rs) for the same starter and renews it at half its validity. It sends one subject and the report identity from the pass snapshot. A competing report or removal of that subject makes the edit stale. A later pass can try from its own snapshot. Upgrade the controller before the workers and drain old passes, which can still replace the entire set.
 The theorem `exit_refusal_exact` covers the count after a change of reason and the warning threshold for decoded values, with the count capped at the largest stored integer.
 The [process checks](<../../../../../docs/design/reviews/Worker Exit Warnings.md>) cover sequential passes with working storage and transport.
 Counter writes and warning updates remain best effort across failures.
