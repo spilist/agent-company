@@ -131,23 +131,48 @@ fn ask(
         .env("AC_WORKSPACE_ENDPOINT", &w.endpoint)
         .env("AC_SESSION_CREDENTIAL", w.credential(who));
     match key {
-        Some(k) => {
-            c.env("AC_REPLY_KEY", k);
-        }
-        None => {
-            c.env_remove("AC_REPLY_KEY");
-        }
-    }
+        Some(k) => c.env("AC_REPLY_KEY", k),
+        None => c.env_remove("AC_REPLY_KEY"),
+    };
     c.output().unwrap()
 }
 
-fn answer(w: &Workspace, qid: &str) {
+#[track_caller]
+fn conflict(out: std::process::Output) {
+    let error = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !out.status.success() && error.contains("already identifies different input"),
+        "{out:?}"
+    );
+}
+
+fn answer(w: &Workspace, question: &Value) {
     w.apply(
         "answer1",
         "commander",
         json!({"operation":"answer", "thread":THREAD,
-        "question":qid, "basis":delegation::basis(w, THREAD), "body":"Answer yes","images":null}),
+        "question":question["id"], "basis":question["response_basis"], "body":"Answer yes"}),
     );
+}
+
+fn correct(w: &Workspace, question: &Value, index: usize) -> Value {
+    w.apply(
+        "correction",
+        "worker-a",
+        json!({
+            "operation":"question", "thread":THREAD, "basis":question["response_basis"],
+            "body":question["body"], "options":[], "respondent":"commander",
+            "affects":[], "supersedes":question["id"]
+        }),
+    );
+    let board = w.show();
+    let rows = board["questions"].as_array().unwrap();
+    assert_eq!(rows.len(), index + 2);
+    assert_eq!(rows[index]["id"], question["id"]);
+    assert_eq!(rows[index]["superseded_by"], "correction");
+    assert_eq!(rows[index + 1]["supersedes"], question["id"]);
+    decision(&board, "correction");
+    board
 }
 
 /// Each key prints its own original receipt after an answer or a revision. The server checks
@@ -156,7 +181,7 @@ fn answer(w: &Workspace, qid: &str) {
 #[test]
 fn a_keyed_ask_retry_replays_only_the_same_decision_from_the_same_session() {
     let w = commissioned();
-    let asked = |who, key, args: &[&str], ids: &str| {
+    let asked = |who, key, args: &[&str], ids: &[&str]| {
         let out = ask(&w, THREAD, who, Some(key), args);
         let state = w.show();
         let now: Vec<&str> = state["questions"]
@@ -165,101 +190,92 @@ fn a_keyed_ask_retry_replays_only_the_same_decision_from_the_same_session() {
             .iter()
             .map(|q| q["id"].as_str().unwrap())
             .collect();
-        assert_eq!(now.join(" "), ids, "{who} {key} {args:?}");
-        out
+        assert_eq!(now, ids, "{who} {key} {args:?}");
+        (out, state)
     };
-    let replayed = |key, body, ids: &str| {
-        let out = asked("worker-a", key, &[body], ids);
+    let accepted = |key, body, ids: &[&str]| {
+        let (out, board) = asked("worker-a", key, &[body], ids);
         let error = String::from_utf8_lossy(&out.stderr).into_owned();
-        (success(out), error)
+        (success(out), error, board)
     };
-    let refused = |who, key, args: &[&str], ids: &str| {
-        let out = asked(who, key, args, ids);
-        assert!(!out.status.success(), "{who} {key} {args:?}");
-        let error = String::from_utf8_lossy(&out.stderr);
-        assert!(
-            error.contains("already identifies different input"),
-            "{error}"
+    let issued = |key, body, ids: &[&str]| {
+        let receipt = accepted(key, body, ids).0;
+        assert_eq!(receipt["key"], key);
+        assert_eq!(receipt["result"]["id"], *ids.last().unwrap());
+        assert_eq!(
+            receipt["authority"],
+            json!({"kind":"commission","id":"commission","generation":1})
         );
+        receipt
     };
-    let first = replayed("k-first", "Proceed?", "k-first").0;
-    assert_eq!(replayed("k-first", "Proceed?", "k-first").0, first);
-    let board = w.show();
+    let one = &["k-first"];
+    let refused = |who, key, args: &[&str]| conflict(asked(who, key, args, one).0);
+    let first = issued("k-first", "Proceed?", one);
+    let (retry, _, board) = accepted("k-first", "Proceed?", one);
+    assert_eq!(retry, first);
     assert_eq!(board["questions"][0]["options"], json!([]));
     decision(&board, "k-first");
     // The question advances the basis. Reusing it under an alias leaves the basis unchanged.
-    refused("worker-b", "k-first", &["Proceed?"], "k-first");
-    let alias = replayed("k-alias", "Proceed?", "k-first").0;
-    assert_eq!(alias["key"], "k-alias");
-    assert_eq!(alias["result"]["id"], "k-first");
-    assert_eq!(
-        alias["authority"],
-        json!({"kind":"commission","id":"commission","generation":1})
-    );
-    refused("worker-b", "k-alias", &["Proceed?"], "k-first");
-    answer(&w, "k-first");
-    assert_eq!(replayed("k-first", "Proceed?", "k-first").0, first);
-    let retry = replayed("k-alias", "Proceed?", "k-first").0;
-    assert_eq!(retry, alias);
-    refused("worker-a", "k-first", &["Something else?"], "k-first");
-    refused(
-        "worker-a",
-        "k-first",
-        &["Proceed?", "--option", "Yes"],
-        "k-first",
-    );
-    refused("worker-a", "k-first", &[""], "k-first");
-    let next = replayed("k-next", "Next?", "k-first k-next").0;
-    let expected = w.basis_for(THREAD);
-    w.apply("revise", "commander", json!({"operation":"revise","task":"ws-request-task","expected":expected,"title":"Changed outcome","requirements":"New criteria","consumer":"commander","reason":"Intent clarified"}));
-    let (retry, stale) = replayed("k-next", "Next?", "k-first k-next");
+    refused("worker-b", "k-first", &["Proceed?"]);
+    let alias = issued("k-alias", "Proceed?", one);
+    refused("worker-b", "k-alias", &["Proceed?"]);
+    answer(&w, &first["result"]);
+    assert_eq!(accepted("k-first", "Proceed?", one).0, first);
+    assert_eq!(accepted("k-alias", "Proceed?", one).0, alias);
+    refused("worker-a", "k-first", &["Something else?"]);
+    refused("worker-a", "k-first", &["Proceed?", "--option", "Yes"]);
+    refused("worker-a", "k-first", &[""]);
+    let both = &["k-first", "k-next"];
+    let next = issued("k-next", "Next?", both);
+    let expected = &next["result"]["response_basis"]["task"]["expected"];
+    w.apply("revise", "commander", json!({"operation":"revise","task":THREAD,"expected":expected,"title":"Changed outcome","requirements":"New criteria","consumer":"commander","reason":"Intent clarified"}));
+    let (retry, stale, _) = accepted("k-next", "Next?", both);
     assert_eq!(retry, next);
     assert!(stale.contains("is stale"), "{stale}");
 }
 
 #[test]
-fn ask_validation_errors_carry_no_retry_hint() {
+fn validation_errors_give_no_retry_hint_and_leave_the_first_ask_correctable() {
     let w = commissioned();
-    for args in [
-        vec![""],
-        vec!["Q?", "--option", " "],
-        vec![
+    let invalid = |thread, args: &[&str]| {
+        let out = ask(&w, thread, "worker-a", None, args);
+        let error = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success(), "{out:?}");
+        assert!(!error.contains("AC_REPLY_KEY"), "{error}");
+        error.into_owned()
+    };
+    invalid(THREAD, &[""]);
+    invalid(THREAD, &["Q?", "--option", " "]);
+    invalid(
+        THREAD,
+        &[
             "Q?", "--option", "1", "--option", "2", "--option", "3", "--option", "4", "--option",
             "5", "--option", "6", "--option", "7", "--option", "8", "--option", "9",
         ],
-    ] {
-        let out = ask(&w, THREAD, "worker-a", None, &args);
-        assert!(!out.status.success());
-        assert!(!String::from_utf8_lossy(&out.stderr).contains("AC_REPLY_KEY"));
-    }
-    let out = ask(&w, "no-such-thread", "worker-a", None, &["Q?"]);
-    assert!(!out.status.success());
-    assert!(!String::from_utf8_lossy(&out.stderr).contains("AC_REPLY_KEY"));
-    let out = ask(&w, THREAD, "worker-a", None, &["Q?", "--option"]);
-    assert!(!out.status.success());
-    assert!(String::from_utf8_lossy(&out.stderr).contains("--option requires a value"));
+    );
+    invalid("no-such-thread", &["Q?"]);
+    assert!(invalid(THREAD, &["Q?", "--option"]).contains("--option requires a value"));
     assert!(w.show()["questions"].as_array().unwrap().is_empty());
+    let first = success(ask(&w, THREAD, "worker-a", Some("plain"), &["Proceed?"]));
+    correct(&w, &first["result"], 0);
 }
 
 #[test]
 fn ask_validates_subject_and_replaces_only_when_it_changes() {
     let w = commissioned();
-    let send = |key, args: &[&str]| {
-        ask(&w, THREAD, "worker-a", Some(key), args)
-            .status
-            .success()
-    };
+    let send = |key, args: &[&str]| ask(&w, THREAD, "worker-a", Some(key), args);
     for (key, subject) in [
         ("unknown", "thread:absent"),
         ("unpublished", "wiki:absent"),
         ("invalid", "other:absent"),
     ] {
-        assert!(!send(key, &["Proceed?", "--about", subject]));
+        let out = send(key, &["Proceed?", "--about", subject]);
+        assert!(!out.status.success());
     }
-    assert!(send("plain", &["Proceed?"]));
+    success(send("plain", &["Proceed?"]));
     let args = ["Proceed?", "--about", "thread:ws-request-task"];
-    assert!(send("related", &args));
-    assert!(send("again", &args));
+    success(send("related", &args));
+    success(send("again", &args));
     let state = w.show();
     let questions = state["questions"].as_array().unwrap();
     assert_eq!(questions.len(), 2);
@@ -285,7 +301,7 @@ fn keyless_asks_share_one_live_question_and_reopen_before_explicit_correction() 
     let board = w.show();
     assert_eq!(board["questions"].as_array().unwrap().len(), 1);
     decision(&board, id);
-    answer(&w, id);
+    answer(&w, &first["result"]);
 
     let fresh = send();
     let opened = fresh["key"].as_str().unwrap();
@@ -293,24 +309,12 @@ fn keyless_asks_share_one_live_question_and_reopen_before_explicit_correction() 
     let board = w.show();
     let rows = board["questions"].as_array().unwrap();
     assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0]["answer"], "answer1");
     assert!(rows[0]["superseded_by"].is_null() && rows[1]["supersedes"].is_null());
     assert_eq!(rows[1]["id"], opened);
     decision(&board, opened);
-    w.apply(
-        "q3",
-        "worker-a",
-        json!({
-            "operation":"question", "thread":THREAD, "basis":delegation::basis(&w, THREAD),
-            "body":"Same text again?", "options":[], "respondent":"commander",
-            "affects":[], "supersedes":opened
-        }),
-    );
-    let board = w.show();
-    let rows = board["questions"].as_array().unwrap();
-    assert_eq!(rows.len(), 3);
-    assert_eq!(rows[1]["superseded_by"], "q3");
-    assert_eq!(rows[2]["supersedes"], opened);
-    decision(&board, "q3");
+    let corrected = correct(&w, &fresh["result"], 1);
+    assert_eq!(corrected["questions"][0]["answer"], "answer1");
 }
 
 #[test]
@@ -329,11 +333,7 @@ fn option_order_changes_the_decision() {
     let board = w.show();
     decision(&board, "q1");
     assert_eq!(board["questions"][0]["options"], json!(["Yes", "No"]));
-    let conflict = send("q1", "No", "Yes");
-    assert!(!conflict.status.success());
-    assert!(
-        String::from_utf8_lossy(&conflict.stderr).contains("already identifies different input")
-    );
+    conflict(send("q1", "No", "Yes"));
     success(send("q2", "No", "Yes"));
     let board = w.show();
     let rows = board["questions"].as_array().unwrap();
