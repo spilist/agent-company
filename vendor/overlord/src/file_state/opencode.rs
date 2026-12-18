@@ -38,10 +38,18 @@ pub(super) fn observe(pid: i32, cwd: &str, agents: &[(i32, Agent, String, String
     current(&db, cwd, started)
 }
 
-fn standalone_server(pid: i32) -> Option<i32> {
-    if !procs::argv(pid)?.iter().skip(1).any(|arg| arg == "--standalone") {
-        return None;
-    }
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum PromptServer {
+    Prompt(u16, String),
+    NotStandalone,
+    Unknown,
+}
+
+fn standalone_args(args: &[String]) -> bool {
+    args.iter().skip(1).any(|arg| arg == "--standalone")
+}
+
+fn standalone_child(pid: i32) -> Option<i32> {
     let exe = procs::exe_path(pid)?;
     let mut servers = procs::children(pid).into_iter().filter(|child| {
         procs::exe_path(*child).as_ref() == Some(&exe)
@@ -53,13 +61,31 @@ fn standalone_server(pid: i32) -> Option<i32> {
     servers.next().is_none().then_some(child)
 }
 
+fn standalone_server(pid: i32) -> Option<i32> {
+    standalone_args(&procs::argv(pid)?)
+        .then(|| standalone_child(pid))
+        .flatten()
+}
+
 /// The private HTTP endpoint of a standalone TUI's server child, on Linux where the
 /// listener port and `OPENCODE_PASSWORD` are readable from the child process.
-pub(crate) fn prompt_server(pid: i32) -> Option<(u16, String)> {
-    let server = standalone_server(pid)?;
-    let port = procs::tcp_listener(server)?;
-    let password = procs::env_var(server, "OPENCODE_PASSWORD").filter(|p| !p.is_empty())?;
-    Some((port, password))
+pub(crate) fn prompt_server(pid: i32) -> PromptServer {
+    let Some(args) = procs::argv(pid) else {
+        return PromptServer::Unknown;
+    };
+    if !standalone_args(&args) {
+        return PromptServer::NotStandalone;
+    }
+    let Some(server) = standalone_child(pid) else {
+        return PromptServer::Unknown;
+    };
+    let Some(port) = procs::tcp_listener(server) else {
+        return PromptServer::Unknown;
+    };
+    let Some(password) = procs::env_var(server, "OPENCODE_PASSWORD").filter(|p| !p.is_empty()) else {
+        return PromptServer::Unknown;
+    };
+    PromptServer::Prompt(port, password)
 }
 
 fn latest_request(db: &Connection, id: &str) -> Option<String> {

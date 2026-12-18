@@ -30,7 +30,7 @@ pub(super) fn deliver(tui_pid: i32, session: &str, request_id: &str, text: &str)
     if text.len() > TEXT_LIMIT {
         return Outcome::Refused("text too long".into());
     }
-    let Some((port, password)) = crate::file_state::prompt_server(tui_pid) else {
+    let crate::file_state::PromptServer::Prompt(port, password) = crate::file_state::prompt_server(tui_pid) else {
         return Outcome::Refused("OpenCode prompt server is unavailable".into());
     };
     post(port, &password, session, request_id, text)
