@@ -298,6 +298,7 @@ struct Swept {
     lines: Vec<String>,
     retry: Option<u64>,
     watch: Vec<(String, String)>,
+    cursor: Option<u64>,
 }
 
 fn retire(
@@ -307,6 +308,7 @@ fn retire(
     main: &str,
     now: u64,
     limit: usize,
+    cursor: Option<u64>,
 ) -> Result<Swept> {
     let at = Checkout {
         repo,
@@ -317,20 +319,35 @@ fn retire(
         reports: reports(db)?,
     };
     let (rows, complete) = survey(&at, gh)?;
-    let mut swept = Swept::default();
-    let (mut failed, mut more) = (!complete, false);
+    let mut candidates: Vec<u64> = rows
+        .iter()
+        .filter_map(|(decision, row)| {
+            (*decision == Retirement::Close)
+                .then(|| row["pr"].as_u64())
+                .flatten()
+        })
+        .collect();
+    if let Some(cursor) = cursor {
+        let start = candidates.iter().position(|pr| *pr > cursor).unwrap_or(0);
+        candidates.rotate_left(start);
+    }
+    let more = candidates.len() > limit;
+    candidates.truncate(limit);
+    let mut swept = Swept {
+        cursor: more.then(|| candidates.last().copied()).flatten(),
+        ..Swept::default()
+    };
+    let mut failed = !complete;
     if !complete {
         let line = "Integration PR listing is longer than 500. The rest was not read.";
         swept.lines.push(line.into());
     }
-    let mut closed = 0;
     for (decided, row) in rows {
         let number = &row["pr"];
         match decided {
             Retirement::Queued if row["on_main"] != true => continue,
-            Retirement::Close if closed == limit => more = true,
+            Retirement::Close if !number.as_u64().is_some_and(|pr| candidates.contains(&pr)) => (),
             Retirement::Close => {
-                closed += 1;
                 if let Err(error) = close(gh, &row, main) {
                     let line = format!("Integration PR #{number} not closed. {error}");
                     swept.lines.push(line);
@@ -399,13 +416,16 @@ fn pass(
         }
         return Ok(lines);
     }
-    let swept = retire(&db, repo, gh, &main, now, limit).unwrap_or_else(|error| Swept {
-        lines: vec![format!("Integration PR sweep failed. {error}")],
-        retry: Some(now + RETRY_SECONDS),
-        watch: Vec::new(),
-    });
+    let swept = retire(&db, repo, gh, &main, now, limit, record["cursor"].as_u64()).unwrap_or_else(
+        |error| Swept {
+            lines: vec![format!("Integration PR sweep failed. {error}")],
+            retry: Some(now + RETRY_SECONDS),
+            watch: Vec::new(),
+            cursor: record["cursor"].as_u64(),
+        },
+    );
     let staged = path.with_extension("new");
-    let saved = json!({"key":key,"retry":swept.retry,"lines":swept.lines,"watch":swept.watch});
+    let saved = json!({"key":key,"retry":swept.retry,"lines":swept.lines,"watch":swept.watch,"cursor":swept.cursor});
     fs::write(&staged, saved.to_string())?;
     fs::rename(staged, path)?;
     Ok(swept.lines)

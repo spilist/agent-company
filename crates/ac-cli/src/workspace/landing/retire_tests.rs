@@ -202,8 +202,8 @@ fn only_an_identified_integration_whose_source_reached_main_is_closed() {
         .map(|sent| sent["path"].as_str().unwrap())
         .collect();
     let pull = |number: u64| format!("repos/owner/repo/pulls/{number}");
-    assert_eq!(paths, [pull(1), pull(1), pull(6)]);
-    let request = &closed[1]["request"];
+    assert_eq!(paths, [pull(1), pull(6), pull(1)]);
+    let request = &closed[2]["request"];
     assert_eq!(request["state"], "closed");
     let body = request["body"].as_str().unwrap();
     assert!(
@@ -261,5 +261,36 @@ fn the_condition_line_names_only_what_main_has_to_close_or_identify() {
     assert_eq!(
         summary(&mixed).unwrap(),
         "Integration PRs left for main: #4 its head cannot be read; #5 task task-a cancelled without its commit on main, close if abandoned; listing incomplete"
+    );
+}
+
+#[test]
+fn failed_first_closure_does_not_starve_later_integrations() {
+    let (mut w, db) = world();
+    for (number, name) in [(1, "first"), (2, "second")] {
+        let source = w.source(name, true);
+        w.task(&db, name, "accepted", &source);
+        let head = w.integration(&source);
+        w.publish(number, name, &head);
+    }
+    fs::write(
+        w.repo().join("open"),
+        Value::from(w.open.clone()).to_string(),
+    )
+    .unwrap();
+    fs::write(w.repo().join("lose"), "").unwrap();
+    w.run("same", 100);
+    w.run("same", 100 + RETRY_SECONDS);
+    let sent = fs::read_to_string(w.repo().join("closed")).unwrap();
+    let paths: Vec<String> = sent
+        .lines()
+        .map(|line| {
+            let row: Value = serde_json::from_str(line).unwrap();
+            row["path"].as_str().unwrap().to_owned()
+        })
+        .collect();
+    assert_eq!(
+        paths,
+        ["repos/owner/repo/pulls/1", "repos/owner/repo/pulls/2"]
     );
 }
