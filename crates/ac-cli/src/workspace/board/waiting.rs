@@ -269,18 +269,8 @@ pub fn pulse(
     journal: &Journal,
     db: &rusqlite::Connection,
 ) -> crate::workspace::Result<()> {
-    crate::workspace::delivery::main_history::ensure(db)?;
-    let mut held = HashSet::new();
-    let mut live = None;
-    let mut stmt = db.prepare("SELECT session, moves FROM main_binds")?;
-    let mut rows = stmt.query([])?;
-    while let Some(row) = rows.next()? {
-        let session: String = row.get(0)?;
-        if row.get::<_, i64>(1)? == 0 {
-            live = Some(session.clone());
-        }
-        held.insert(session);
-    }
+    let mains = crate::workspace::lifecycle::Mains::read(db)?;
+    let live = &mains.live;
     let by_task: HashMap<_, _> = threads
         .iter()
         .filter_map(|t| match &t.target {
@@ -386,7 +376,7 @@ pub fn pulse(
                 turn,
                 main: who.as_ref().is_some_and(|w| live.as_ref() == Some(w)),
                 former: who.as_ref().is_some_and(|w| {
-                    generated::former_main(held.contains(w), live.as_ref() == Some(w))
+                    generated::former_main(mains.held(w), live.as_ref() == Some(w))
                 }),
                 who,
                 next,

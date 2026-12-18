@@ -61,6 +61,17 @@ pub(crate) fn begin(connection: &mut Connection) -> Result<rusqlite::Transaction
 }
 
 pub(crate) fn apply_in(db: &Connection, root: &Path, request: &Request) -> Result<Receipt> {
+    apply_seated(db, root, request, None)
+}
+
+/// As `apply_in`, with the workspace's reading of whether the actor holds the judging seat of the
+/// assessed report; `None` leaves the seat with the consumer the task names.
+pub(crate) fn apply_seated(
+    db: &Connection,
+    root: &Path,
+    request: &Request,
+    judges: Option<bool>,
+) -> Result<Receipt> {
     validate_key(&request.key)?;
     operations::text(&request.actor, "Actor")?;
     let encoded = serde_json::to_string(request)?;
@@ -75,7 +86,7 @@ pub(crate) fn apply_in(db: &Connection, root: &Path, request: &Request) -> Resul
     let at: String = db.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now')", [], |row| {
         row.get(0)
     })?;
-    let receipt = execute(db, root, request, &at)?;
+    let receipt = execute(db, root, request, judges, &at)?;
     db.execute(
         "INSERT INTO journal (key, object, request, receipt) VALUES (?1, ?2, ?3, ?4)",
         params![
@@ -88,7 +99,13 @@ pub(crate) fn apply_in(db: &Connection, root: &Path, request: &Request) -> Resul
     Ok(receipt)
 }
 
-fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Result<Receipt> {
+fn execute(
+    db: &Connection,
+    root: &Path,
+    request: &Request,
+    judges: Option<bool>,
+    at: &str,
+) -> Result<Receipt> {
     match &request.command {
         Command::Mission { repository, .. } => {
             let revision = mission_revision(db, root, request, 1, at)?;
@@ -205,7 +222,7 @@ fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Result<
                 "SELECT document FROM missions WHERE id = ?1",
                 &task.mission,
             )?;
-            operations::change(&mut task, &mission, request, at)?;
+            operations::change(&mut task, &mission, request, judges, at)?;
             save_task(db, &task)?;
             Ok(receipt(
                 request,

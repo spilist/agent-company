@@ -26,6 +26,7 @@ pub(in crate::workspace) fn work_row<C>(
     threads: &[Thread<C>],
     asks: &[Ask],
     start: Option<StartHold>,
+    mains: &crate::workspace::lifecycle::Mains,
 ) -> GoalWork {
     let asked = |yours: bool| {
         asks.iter().any(|(target, affects, state)| {
@@ -56,7 +57,7 @@ pub(in crate::workspace) fn work_row<C>(
         .collect(),
         task: task.id.clone(),
         title: task.requirements().title.clone(),
-        judge: task.requirements().consumer.clone(),
+        judge: mains.judge(&task.requirements().consumer),
         phase: task.state.phase,
         label: generated::phase_label(task.state.phase),
         standing,

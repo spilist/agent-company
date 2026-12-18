@@ -19,4 +19,5 @@ The in-office case also checks that skipping the notice records no read and that
 Posts and questions already use request order to establish historical authorship.
 The report lookup reuses that history and checks the end of the last preceding bind to cover vacancies.
 The current recipient still comes from the active commission.
+Since the [judging seat](<../../../crates/ac-cli/src/workspace/Workspace Contract.md#the-judging-seat>) follows the main role, a former main can no longer judge during a vacancy; the lookup keeps reading the judgments recorded before that rule.
 These checks establish delivery behavior in a disposable workspace. They do not measure production wakeups.

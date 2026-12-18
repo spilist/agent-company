@@ -98,15 +98,22 @@ fn check_assessment_order(in_office: bool) {
     assess(&w, &thread, "commander", "commander-judged", "reject");
     main_consumes(&w, &thread);
     submit(&w, &thread, "second", "main-judged");
-    let judge = || assess(&w, &thread, "worker-c", "main-judged", "reject");
+    let judge = |by: &str| assess(&w, &thread, by, "main-judged", "reject");
     if in_office {
-        judge();
+        judge("worker-c");
     }
     rotate_main(&w, || {
         if !in_office {
-            judge();
+            // The judging seat left with the role, so the former main's own grant no longer judges.
+            w.reject("vacant-judge","worker-c",json!({"operation":"assess","task":thread,"expected":w.basis(),"report":"ws-main-judged","verdict":"reject","summary":"Review.","evidence":[{"reference":"fixture","observation":"Lost input."}]}));
         }
     });
+    if !in_office {
+        // The successor inherits the seat and judges the standing report from its own reading.
+        let source = w.show()["comments"][0]["source"].clone();
+        w.apply("successor-assesses","commander",json!({"operation":"grant","session":"worker-e","scope":{"kind":"target","key":format!("task:{thread}")},"capabilities":["assess"],"source":source,"reason":"Main judges on the board"}));
+        judge("worker-e");
+    }
     wait_and_resume(&w, &thread, "third");
     submit(&w, &thread, "fourth", "replacement");
     w.apply("return-main","worker-e",json!({"operation":"return_thread","thread":thread,"generation":w.show()["threads"][0]["generation"],"session":"worker-b"}));
@@ -116,7 +123,7 @@ fn check_assessment_order(in_office: bool) {
     for kept in ["report:ws-commander-judged", "report:ws-replacement", "Waiting task:", "Fresh-input"] {
         assert!(text.contains(kept), "{kept} missing from {text}");
     }
-    assert_eq!(text.contains("report:ws-main-judged"), !in_office, "{text}");
+    assert!(!text.contains("report:ws-main-judged"), "{text}");
     if !in_office {
         return; // Ordinary delivery may now acknowledge this notice.
     }
