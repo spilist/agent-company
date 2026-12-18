@@ -103,7 +103,15 @@ fn ac() -> Result<String> {
     binary.ok_or_else(|| "Cargo did not report the ac executable".into())
 }
 
+fn slot() -> Result<bool> {
+    Ok(git(&["rev-parse", "--absolute-git-dir"])?
+        != git(&["rev-parse", "--path-format=absolute", "--git-common-dir"])?)
+}
+
 fn docs() -> Result {
+    if slot()? {
+        phase("Web dependencies", prepare::share)?;
+    }
     let binary = ac()?;
     for args in [
         "sources",
@@ -367,17 +375,13 @@ fn verify() -> Result {
 
 fn verify_local() -> Result {
     phase("Isolation", || isolation(false))?;
-    let slot = git(&["rev-parse", "--absolute-git-dir"])?
-        != git(&["rev-parse", "--path-format=absolute", "--git-common-dir"])?;
+    let slot = slot()?;
     if slot {
         prepare::own_tools()?;
         prepare::tools_share()?;
     }
     phase("Rust format", format_rust)?;
     phase("Doctor", pins::doctor)?;
-    if slot {
-        phase("Web dependencies", prepare::share)?;
-    }
     verify_docs()?;
     phase("Lean", formal::build)?;
     phase("Generated freshness", || formal::each("check-generated"))?;

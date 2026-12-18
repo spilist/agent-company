@@ -110,6 +110,12 @@ fn a_new_rust_comment_is_refused_and_annotations_pass() {
         "#! [doc = \"why\"]",
         "#[cfg_attr(all(), doc = \"why\")]",
         "#[allow(dead_code, reason = \"why\")]",
+        "#[r#doc = \"why\"]",
+        "#[allow(dead_code, r#reason = \"why\")]",
+        "#[doc /* comment */ = \"why\"]",
+        "# /* comment */ [doc = \"why\"]",
+        "#[doc = concat!(\"why\")]",
+        "#[doc = include_str!(\"contract.md\")]",
     ] {
         tree.write(
             "a.rs",
@@ -153,7 +159,7 @@ fn a_new_web_comment_is_refused_through_typescript_and_svelte_tokenizers() {
     tree.write(
         "web/src/x.ts",
         &format!(
-            "{SCRIPT}/// <reference path=\"x\" />\n// @ts-expect-error\n// @ts-check\n// oxlint-disable-next-line no-console, no-alert\n// oxlint-disable-next-line no-console,no-alert\nconst r = /[//]/;\nconst s = \"/* not */\";\nconst t = `// not ${{'/* no */'}}`;\nexport const z = 1;\n"
+            "{SCRIPT}/// <reference path=\"x\" />\n/// <reference path='x' />\n/// <reference path = \"x\" />\n/// <reference types=\"node\" resolution-mode=\"import\" />\n/// <reference path=\"x\" preserve=\"true\" />\n// @ts-expect-error\n// @ts-check\n// oxlint-disable-next-line no-console, no-alert\n// oxlint-disable-next-line no-console,no-alert\n// eslint-disable-next-line no-console\n// eslint-disable no-console -- reason\n/* eslint-enable */\nconst r = /[//]/;\nconst s = \"/* not */\";\nconst t = `// not ${{'/* no */'}}`;\nexport const z = 1;\n"
         ),
     );
     tree.accepted("typescript directives and literals");
@@ -180,6 +186,16 @@ fn a_new_web_comment_is_refused_through_typescript_and_svelte_tokenizers() {
         ("// @ts-ignoreWhy", "// @ts-ignoreWhy"),
         ("/// @ts-ignore", "/// @ts-ignore"),
         ("/* @ts-ignore\n and why */", "and why */"),
+        ("// oxlint-enable-line why", "// oxlint-enable-line why"),
+        (
+            "// oxlint-enable-next-line why",
+            "// oxlint-enable-next-line why",
+        ),
+        ("// eslint-enable-line why", "// eslint-enable-line why"),
+        (
+            "/// <reference path=\"a.ts\" preserve=\"true\" extra",
+            "/// <reference path=\"a.ts\" preserve=\"true\" extra",
+        ),
     ] {
         tree.write("web/src/x.ts", &format!("{SCRIPT}{added}\n"));
         tree.refused(&format!("the first being `{first}`"));
@@ -198,7 +214,7 @@ fn a_new_web_comment_is_refused_through_typescript_and_svelte_tokenizers() {
 
     tree.write(
         "web/src/P.svelte",
-        &format!("{PAGE}<!-- svelte-ignore a11y_autofocus a11y_no_static_element_interactions -->\n<a href=\"https://x\">x</a>\n"),
+        &format!("{PAGE}<!-- svelte-ignore a11y_autofocus a11y_no_static_element_interactions -->\n<!-- svelte-ignore a11y_autofocus, a11y_no_static_element_interactions -->\n<a href=\"https://x\">x</a>\n"),
     );
     tree.accepted("a svelte directive and a link");
     for text in [

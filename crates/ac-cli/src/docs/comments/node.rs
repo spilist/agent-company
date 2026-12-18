@@ -213,10 +213,23 @@ pub(super) fn web_lines(kind: Kind, comments: Vec<WebComment>, directives: &[Str
                     .bytes()
                     .all(|byte| byte.is_ascii_alphanumeric() || b"_-/@".contains(&byte))
         };
-        let svelte_rules = || arguments.iter().all(|rule| name_ok(rule));
-        let oxlint_rules = || {
-            let joined = arguments.join(" ");
-            arguments.is_empty() || joined.split(',').all(|rule| name_ok(rule.trim()))
+        let svelte_rules = || {
+            arguments.iter().all(|rule| name_ok(rule))
+                || arguments
+                    .join(" ")
+                    .split(',')
+                    .all(|rule| name_ok(rule.trim()))
+        };
+        let linter_rules = || {
+            let mut rules = Vec::new();
+            for argument in &arguments {
+                if argument.len() >= 2 && argument.bytes().all(|byte| byte == b'-') {
+                    break;
+                }
+                rules.push(*argument);
+            }
+            let joined = rules.join(" ");
+            rules.is_empty() || joined.split(',').all(|rule| name_ok(rule.trim()))
         };
         let allowed = match (opener, comment.code) {
             ("///", true) => named == "<reference",
@@ -226,15 +239,17 @@ pub(super) fn web_lines(kind: Kind, comments: Vec<WebComment>, directives: &[Str
         };
         let directive = allowed
             && directives.iter().any(|word| match word.as_str() {
-                "<reference" => {
-                    named == word && arguments.len() == 1 && arguments[0].contains("=\"")
-                }
+                "<reference" => named == word && reference_directive(first),
                 "svelte-ignore" => named == word && svelte_rules(),
-                word if word.starts_with("oxlint-") => {
-                    ["", "-line", "-next-line"]
-                        .iter()
-                        .any(|suffix| named.strip_suffix(suffix) == Some(word))
-                        && oxlint_rules()
+                word if word.starts_with("oxlint-") || word.starts_with("eslint-") => {
+                    let named_ok = if word.ends_with("-enable") {
+                        named == word
+                    } else {
+                        ["", "-line", "-next-line"]
+                            .iter()
+                            .any(|suffix| named.strip_suffix(suffix) == Some(word))
+                    };
+                    named_ok && linter_rules()
                 }
                 word => named == word && arguments.is_empty(),
             });
@@ -246,4 +261,63 @@ pub(super) fn web_lines(kind: Kind, comments: Vec<WebComment>, directives: &[Str
         }
     }
     lines
+}
+
+fn reference_directive(line: &str) -> bool {
+    let line = line.trim();
+    let Some(rest) = line.strip_prefix("<reference") else {
+        return false;
+    };
+    if !rest.chars().next().is_some_and(char::is_whitespace) {
+        return false;
+    }
+    let Some(rest) = rest.trim_start().strip_suffix("/>") else {
+        return false;
+    };
+    let bytes = rest.trim_end().as_bytes();
+    let mut at = 0usize;
+    let mut attributes = 0usize;
+    while at < bytes.len() {
+        while at < bytes.len() && bytes[at].is_ascii_whitespace() {
+            at += 1;
+        }
+        if at == bytes.len() {
+            break;
+        }
+        let start = at;
+        while at < bytes.len()
+            && (bytes[at].is_ascii_alphanumeric() || matches!(bytes[at], b'-' | b'_'))
+        {
+            at += 1;
+        }
+        if at == start {
+            return false;
+        }
+        while at < bytes.len() && bytes[at].is_ascii_whitespace() {
+            at += 1;
+        }
+        if bytes.get(at) != Some(&b'=') {
+            return false;
+        }
+        at += 1;
+        while at < bytes.len() && bytes[at].is_ascii_whitespace() {
+            at += 1;
+        }
+        let quote = match bytes.get(at) {
+            Some(b'"') => b'"',
+            Some(b'\'') => b'\'',
+            _ => return false,
+        };
+        at += 1;
+        let value = at;
+        while at < bytes.len() && bytes[at] != quote {
+            at += 1;
+        }
+        if at == value || at >= bytes.len() {
+            return false;
+        }
+        at += 1;
+        attributes += 1;
+    }
+    attributes > 0
 }

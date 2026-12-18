@@ -157,7 +157,8 @@ theorem comments_accept_no_record (lines : List String) :
 
 def commentDirectives : List String :=
   ["@ts-expect-error", "@ts-ignore", "@ts-nocheck", "@ts-check", "oxlint-disable",
-    "oxlint-enable", "svelte-ignore", "@vite-ignore", "<reference"]
+    "oxlint-enable", "eslint-disable", "eslint-enable", "svelte-ignore", "@vite-ignore",
+    "<reference"]
 
 abbrev Path := List String
 

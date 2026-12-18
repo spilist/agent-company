@@ -44,6 +44,20 @@ struct Token<'a> {
     start: usize,
 }
 
+fn trivia(kind: TokenKind) -> bool {
+    matches!(
+        kind,
+        TokenKind::Whitespace | TokenKind::LineComment { .. } | TokenKind::BlockComment { .. }
+    )
+}
+
+fn skip_trivia(tokens: &[Token<'_>], mut at: usize, end: usize) -> usize {
+    while at < end && trivia(tokens[at].kind) {
+        at += 1;
+    }
+    at
+}
+
 fn rust_lines(text: &str) -> Lines {
     let mut lines = Lines::default();
     let mut tokens = Vec::new();
@@ -68,16 +82,10 @@ fn rust_lines(text: &str) -> Lines {
                 index += 1;
             }
             TokenKind::Pound => {
-                let mut next = index + 1;
-                while next < tokens.len() && tokens[next].kind == TokenKind::Whitespace {
-                    next += 1;
-                }
+                let mut next = skip_trivia(&tokens, index + 1, tokens.len());
                 let inner = tokens.get(next).is_some_and(|t| t.kind == TokenKind::Bang);
                 if inner {
-                    next += 1;
-                    while next < tokens.len() && tokens[next].kind == TokenKind::Whitespace {
-                        next += 1;
-                    }
+                    next = skip_trivia(&tokens, next + 1, tokens.len());
                 }
                 if !tokens
                     .get(next)
@@ -103,32 +111,17 @@ fn rust_lines(text: &str) -> Lines {
                 }
                 let close = end.min(tokens.len().saturating_sub(1));
                 let prose = (next + 1..close).any(|j| {
-                    let is_name = tokens[j].kind == TokenKind::Ident
-                        && matches!(tokens[j].text, "doc" | "reason");
-                    if !is_name {
+                    let name = tokens[j].text.strip_prefix("r#").unwrap_or(tokens[j].text);
+                    if !matches!(tokens[j].kind, TokenKind::Ident | TokenKind::RawIdent)
+                        || !matches!(name, "doc" | "reason")
+                    {
                         return false;
                     }
-                    let mut eq = j + 1;
-                    while eq < close && tokens[eq].kind == TokenKind::Whitespace {
-                        eq += 1;
-                    }
+                    let eq = skip_trivia(&tokens, j + 1, close);
                     if !tokens.get(eq).is_some_and(|t| t.kind == TokenKind::Eq) {
                         return false;
                     }
-                    let mut value = eq + 1;
-                    while value < close && tokens[value].kind == TokenKind::Whitespace {
-                        value += 1;
-                    }
-                    tokens.get(value).is_some_and(|token| {
-                        matches!(
-                            token.kind,
-                            TokenKind::Literal {
-                                kind: ra_ap_rustc_lexer::LiteralKind::Str { .. }
-                                    | ra_ap_rustc_lexer::LiteralKind::RawStr { .. },
-                                ..
-                            }
-                        )
-                    })
+                    skip_trivia(&tokens, eq + 1, close) < close
                 });
                 if prose {
                     let from = tokens[index].start;

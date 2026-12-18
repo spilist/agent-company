@@ -173,7 +173,7 @@ pub fn comments_accept(lines: &[String], record: &[String]) -> bool {
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn comment_directives() -> Vec<String> {
-    vec!["@ts-expect-error".to_owned(), "@ts-ignore".to_owned(), "@ts-nocheck".to_owned(), "@ts-check".to_owned(), "oxlint-disable".to_owned(), "oxlint-enable".to_owned(), "svelte-ignore".to_owned(), "@vite-ignore".to_owned(), "<reference".to_owned()]
+    vec!["@ts-expect-error".to_owned(), "@ts-ignore".to_owned(), "@ts-nocheck".to_owned(), "@ts-check".to_owned(), "oxlint-disable".to_owned(), "oxlint-enable".to_owned(), "eslint-disable".to_owned(), "eslint-enable".to_owned(), "svelte-ignore".to_owned(), "@vite-ignore".to_owned(), "<reference".to_owned()]
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
