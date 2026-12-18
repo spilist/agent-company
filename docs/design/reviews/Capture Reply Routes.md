@@ -24,6 +24,23 @@ On the earlier implementation the process succeeded but added a second route and
 After the change the tree was identical.
 The fixture checks the actual publishing server and caller files, leaving browser rendering to the installed capture check.
 
+## Loss of the capture process
+
+The browser and command test fixtures give the temporary server a pipe from launch.
+Only the owner holds the writer. The [writer exclusion check](../../../crates/ac-cli/src/workspace/command_test/delegation.rs) closes it and checks a successful exit and lock release before restart.
+The service and the two tests of startup refusal keep the ordinary command.
+
+For the same executable, [look](../../../crates/ac-cli/src/workspace/look.rs) uses that pipe.
+Screen comparisons must also run earlier builds with their original arguments.
+On Linux the launcher arms a parent death signal, checks the parent again, then replaces itself with the selected executable.
+A separate monitor left the server alive when the monitor and owner were killed together.
+Other systems use a pipe to the launcher, which stops and reaps its own child. That requires the launcher to survive the owner.
+
+To repeat the Linux observation, serve a synthetic store independently, capture its copy and hold a request open after verifying HTTP on both ports.
+Terminate only the capture process. Check that the copy's listener and controller lock are released and the original still answers.
+Both servers previously survived. With the change, TERM and KILL each released the copy for the same executable, another build and a build predating the option.
+An abrupt exit can leave a scratch directory behind. No process scan or deletion of other captures is needed.
+
 ## Detection and recovery
 
 | Surface | Missing observation | Prevention |

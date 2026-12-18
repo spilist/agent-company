@@ -236,6 +236,9 @@ pub fn run(args: &[String]) -> Result<()> {
         ["upgrade", "--help" | "-h"] => println!("{}", upgrade::HELP),
         ["upgrade", tail @ ..] => upgrade::run(tail)?,
         ["look", "--help" | "-h"] => println!("{}", look::HELP),
+        ["look-serve", parent, ac, store, assets, address, origin] => {
+            look::serve(parent, ac, [store, assets, address, origin])?
+        }
         ["look", first, second] if Path::new(first).is_dir() => look::run(&[first, second])?,
         ["look", store] => look::run(&[store])?,
         ["landing-github-provider"] => landing::github_provider::run()?,
