@@ -46,6 +46,16 @@ fn apply(
         "login-agy-{}-",
         &storage::digest(watch.host.as_bytes())[..16]
     );
+    if watch.state == LoginState::Other
+        || db.execute(
+            "INSERT INTO workspace_login_checks(prefix, checked_at) VALUES (?1, ?2)
+             ON CONFLICT(prefix) DO UPDATE SET checked_at=excluded.checked_at
+             WHERE excluded.checked_at > workspace_login_checks.checked_at",
+            params![prefix, i64::try_from(watch.checked_at)?],
+        )? == 0
+    {
+        return Ok(());
+    }
     let latest: Option<(String, String)> = db
         .query_row(
             "SELECT id,document FROM workspace_questions WHERE id LIKE ?1 ORDER BY sequence DESC LIMIT 1",
@@ -64,7 +74,6 @@ fn apply(
             if let Some((id, mut question)) = latest
                 && question.withdrawal.is_none()
             {
-                question.observed_at = question.observed_at.max(Some(watch.checked_at));
                 question.withdrawal = Some(Withdrawal {
                     actor: "controller".into(),
                     reason: "agy login confirmed by agy login --status".into(),
@@ -85,13 +94,6 @@ fn apply(
                     |row| row.get(0),
                 )?;
                 if question.withdrawal.is_none() && !answered {
-                    remember(db, id, question, watch.checked_at)?;
-                    return Ok(());
-                }
-                if question
-                    .observed_at
-                    .is_some_and(|seen| watch.checked_at <= seen)
-                {
                     return Ok(());
                 }
             }
@@ -105,19 +107,6 @@ fn apply(
         }
         LoginState::Other => Ok(()),
     }
-}
-
-fn remember(db: &Connection, id: &str, question: &Question, observed: u64) -> Result<()> {
-    if question.observed_at.is_some_and(|seen| seen >= observed) {
-        return Ok(());
-    }
-    let mut document: serde_json::Value = serde_json::to_value(question)?;
-    document["observed_at"] = observed.into();
-    db.execute(
-        "UPDATE workspace_questions SET document=?2 WHERE id=?1",
-        params![id, serde_json::to_string(&document)?],
-    )?;
-    Ok(())
 }
 
 fn host_url(host: &str, roster: Option<&overlord::Roster>, page: Option<&str>) -> Option<String> {
@@ -180,7 +169,6 @@ fn open(
         at.into(),
     );
     question.grounds = grounds;
-    question.observed_at = Some(watch.checked_at);
     db.execute(
         "INSERT INTO workspace_questions(id,thread,supersedes,document) VALUES (?1,?2,NULL,?3)",
         params![question_id, thread, serde_json::to_string(&question)?],

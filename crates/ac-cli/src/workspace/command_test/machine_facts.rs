@@ -195,7 +195,27 @@ fn agy_login_watch_opens_one_decision_per_host_and_closes_only_on_signed_in() {
     let peer = |profile: &str, checked: u64| {
         fs::write(store.join("worker-peers.json"), json!({"server":{"host":"server","checked_at":checked,"agents":{"agy":reading(profile)}}}).to_string()).unwrap()
     };
-    local("login_required", now());
+    let observed = |checked: u64| {
+        until("login check committed", || {
+            let found: bool = db
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM workspace_login_checks WHERE checked_at=?1)",
+                    [i64::try_from(checked).unwrap()],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            found.then_some(())
+        })
+    };
+    let sample = now();
+    local("recognized", sample);
+    observed(sample);
+    w.stop();
+    local("login_required", sample - 1);
+    w.start();
+    std::thread::sleep(std::time::Duration::from_millis(2200));
+    assert!(w.show()["questions"].as_array().unwrap().is_empty());
+    local("login_required", sample + 1);
     peer("login_required", now());
     let open = until("two agy login decisions", || {
         let view = w.show();
@@ -236,6 +256,10 @@ fn agy_login_watch_opens_one_decision_per_host_and_closes_only_on_signed_in() {
         .unwrap()
     };
     assert_eq!(outbox(), 2);
+    std::thread::sleep(std::time::Duration::from_millis(2200));
+    assert_eq!(w.show()["decisions"].as_array().unwrap().len(), 2);
+    assert_eq!(outbox(), 2);
+    local("recognized", sample);
     std::thread::sleep(std::time::Duration::from_millis(2200));
     assert_eq!(w.show()["decisions"].as_array().unwrap().len(), 2);
     assert_eq!(outbox(), 2);
@@ -307,11 +331,22 @@ fn agy_login_watch_opens_one_decision_per_host_and_closes_only_on_signed_in() {
     std::thread::sleep(std::time::Duration::from_millis(2200));
     assert!(w.show()["decisions"].as_array().unwrap().is_empty());
     assert_eq!(outbox(), 3);
-    local("recognized", ahead + 1_000);
+    local("recognized", ahead - 1);
     std::thread::sleep(std::time::Duration::from_millis(2200));
+    assert!(state(second)["withdrawal"].is_null());
+    assert!(w.show()["decisions"].as_array().unwrap().is_empty());
+    assert_eq!(outbox(), 3);
+    local("recognized", ahead + 1_000);
+    observed(ahead + 1_000);
     assert!(w.show()["decisions"].as_array().unwrap().is_empty());
     assert_eq!(outbox(), 3);
     assert_eq!(state(second)["withdrawal"]["actor"], "controller");
+    local("recognized", ahead + 1_500);
+    observed(ahead + 1_500);
+    local("login_required", ahead + 1_499);
+    std::thread::sleep(std::time::Duration::from_millis(2200));
+    assert!(w.show()["decisions"].as_array().unwrap().is_empty());
+    assert_eq!(outbox(), 3);
     local("login_required", ahead + 2_000);
     let again = until("fresh missing sample opens attempt 3", || {
         let view = w.show();

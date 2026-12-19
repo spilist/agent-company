@@ -36,7 +36,6 @@ impl Question {
             recognition: None,
             tailscale: None,
             tailscale_approval_digest: None,
-            observed_at: None,
         }
     }
 }
