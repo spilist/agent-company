@@ -344,6 +344,14 @@ fn reuse_cases() -> Result {
     for kind in ["opened", "synchronize", "reopened", "ready_for_review"] {
         assert!(types.contains(kind), "pull_request types lack {kind}");
     }
+    assert!(workflow.contains("CI_PR_NUMBER: ${{ github.event.pull_request.number }}"));
+    let mut held = json!({"profile":"full","run":false,"skip":false,"seed":false});
+    assert!(!apply_reuse(&mut held) && held["profile"] == "full");
+    let mut skipped = json!({"profile":"full","run":false,"skip":true,"seed":true});
+    assert!(!apply_reuse(&mut skipped) && skipped["profile"] == "full");
+    let mut running = json!({"profile":"full","run":true,"skip":false,"seed":false});
+    assert!(apply_reuse(&mut running));
+    assert_eq!(running, json!({"profile":"docs-only","run":true,"skip":false,"seed":false}));
     let temp = tempfile::tempdir()?;
     let dir = temp.path();
     let git = |args: &[&str]| output(command("git").current_dir(dir).args(args));
@@ -371,6 +379,7 @@ fn reuse_cases() -> Result {
             ("docs/design/reviews/B.md", "b"),
             ("docs/design/reviews/Own.md", "1\n2\n3\n4\n5\n6\n7\n8\n9\n"),
             ("docs/input.md", "input"),
+            ("docs/design/reviews/data.json", "{}"),
         ],
         &[],
     )?;
@@ -389,13 +398,14 @@ fn reuse_cases() -> Result {
     let prose = moved("prose", &[("docs/design/reviews/A.md", "a2")], &[])?;
     let code = moved("code", &[("src/other.rs", "x")], &[])?;
     let input = moved("input", &[("docs/input.md", "i2")], &[])?;
+    let data = moved("data", &[("docs/design/reviews/data.json", "[]")], &[])?;
     let overlap = moved("overlap", &[("docs/design/reviews/Own.md", "1\n2\n3\n4\n5\n6\n7\n8\nmain\n")], &[])?;
     let deleted = moved("deleted", &[], &["docs/design/reviews/B.md"])?;
     let reusable = |old: &str, (new, merge): &(String, String)| {
         base_move_reusable(dir, old, new, merge)
     };
     assert!(reusable(&start, &prose));
-    for case in [&code, &input, &overlap, &deleted] {
+    for case in [&code, &input, &data, &overlap, &deleted] {
         assert!(!reusable(&start, case));
     }
     assert!(base_move_reusable(dir, &start, &start, &head));
@@ -431,6 +441,8 @@ fn reuse_cases() -> Result {
     assert!(plan(vec![green.clone()], vec![step(&tree)], &prose, 9).is_none());
     let other = vec![step(&tree), step(&stamp.replace("#7", "#8"))];
     assert!(plan(vec![green.clone()], other, &prose, 9).is_none());
+    let newer_failure = run(6, "completed", json!("failure"));
+    assert!(plan(vec![green.clone(), newer_failure], good.clone(), &prose, 9).is_none());
     let failed = run(5, "completed", json!("failure"));
     assert!(plan(vec![failed], good.clone(), &prose, 9).is_none());
     assert!(plan(vec![], good, &prose, 9).is_none());

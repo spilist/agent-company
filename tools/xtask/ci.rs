@@ -325,6 +325,15 @@ fn classify(
     Ok(json!({"profile":if docs {"docs-only"} else {"full"}, "run":run, "skip":skip, "seed":seed}))
 }
 
+/// A running plan with reusable evidence keeps the documentation job only.
+fn apply_reuse(result: &mut Value) -> bool {
+    let run = result["run"] == true && result["skip"] == false;
+    if run {
+        result["profile"] = json!("docs-only");
+    }
+    run
+}
+
 pub fn plan() -> Result {
     let get = |key| env::var(key).unwrap_or_default();
     let event = get("CI_EVENT");
@@ -357,17 +366,14 @@ pub fn plan() -> Result {
         &checkout,
         verified,
     )?;
-    if let Some(reason) = &reason {
-        if result["run"] == true {
-            result["profile"] = json!("docs-only");
-            println!("{reason}");
-            if let Some(path) = env::var_os("GITHUB_STEP_SUMMARY") {
-                let mut file = fs::OpenOptions::new()
-                    .create(true)
-                    .append(true)
-                    .open(path)?;
-                writeln!(file, "{reason}")?;
-            }
+    if let Some(reason) = reason.as_deref().filter(|_| apply_reuse(&mut result)) {
+        println!("{reason}");
+        if let Some(path) = env::var_os("GITHUB_STEP_SUMMARY") {
+            let mut file = fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(path)?;
+            writeln!(file, "{reason}")?;
         }
     }
     result["tree"] = json!(tree);
