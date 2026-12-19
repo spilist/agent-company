@@ -1,5 +1,7 @@
 //! The last row carries the baseline and outstanding effects across history pruning.
 //! Acknowledging an effect never holds the series lock across a network call.
+use super::origin::valid_origin;
+pub(super) use super::origin::validate_origin;
 use super::*;
 use crate::{
     journal, storage,
@@ -10,7 +12,7 @@ use crate::{
             retry_frozen, retry_full, sample_action, sample_basis, sample_delivery, sample_paused,
         },
         lifecycle, threads,
-        types::{Capability, Target},
+        types::Capability,
     },
 };
 use rusqlite::OptionalExtension;
@@ -31,6 +33,8 @@ struct Baseline {
     rev: String,
     ms: f64,
     at: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    build: Option<timing::Build>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -41,6 +45,8 @@ struct Event {
     ms: f64,
     baseline: Baseline,
     recovered: bool,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    diagnosis: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -50,12 +56,17 @@ struct Retry {
     previous: Option<Box<Row>>,
     current: Box<Row>,
     installed: bool,
+    #[serde(default)]
+    confirmed: bool,
+    #[serde(default)]
+    reproduced: bool,
 }
 
 struct RecordFlags {
     invalid: bool,
     transient: bool,
     replay: bool,
+    observation: Option<(bool, bool)>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -87,63 +98,6 @@ impl State {
     pub(super) fn overflow_boundary(&self) -> Option<&(String, i64)> {
         self.overflow_first.as_ref()
     }
-    pub(super) fn retry_validation(&mut self, root: &Path) -> Result<()> {
-        // An earlier incident may still be awaiting delivery. Only the active
-        // opening can absorb a corrected sample, regardless of queue position.
-        let opening = self
-            .active
-            .as_ref()
-            .and_then(|base| self.pending.iter().find(|e| e.id == base.id));
-        if opening.is_none() && self.retries.is_empty() && !self.overflow_pending {
-            return Ok(());
-        }
-        let db = storage::read_database(&root.join("journal.sqlite3"))?;
-        if let Some(event) = opening
-            && matches!(event.delivery(&db)?, SampleDelivery::Retire)
-        {
-            let id = event.id.clone();
-            eprintln!("Invalid AC_PERF_ORIGIN: retiring undelivered incident {id}");
-            self.retire(&id);
-        }
-        while let Some(retry) = self.retries.first().cloned() {
-            let valid = match retry.origin.as_deref() {
-                Some(origin) => valid_origin(&db, origin)?,
-                None => false,
-            };
-            if retry.origin.is_some() && !valid {
-                eprintln!(
-                    "Invalid AC_PERF_ORIGIN: {}",
-                    retry.origin.as_deref().unwrap()
-                );
-            }
-            self.record_inner(
-                if valid { retry.origin.as_deref() } else { None },
-                retry.previous.as_deref(),
-                &retry.current,
-                retry.installed,
-                RecordFlags {
-                    invalid: retry.invalid || (retry.origin.is_some() && !valid),
-                    transient: false,
-                    replay: true,
-                },
-            );
-            self.retries.remove(0);
-        }
-        if self.overflow_pending {
-            self.paused = if let Some(origin) = self.overflow_origin.as_deref() {
-                let valid = valid_origin(&db, origin)?;
-                if !valid {
-                    eprintln!("Invalid AC_PERF_ORIGIN: {origin}");
-                }
-                !valid
-            } else {
-                self.overflow_paused
-            };
-            self.overflow_pending = false;
-            self.overflow_origin = None;
-        }
-        Ok(())
-    }
     fn retire(&mut self, id: &str) {
         self.pending.retain(|e| e.baseline.id != id);
         if retain_retired_baseline(self.active.as_ref().is_some_and(|b| b.id == id)) {
@@ -169,6 +123,7 @@ impl State {
                 invalid,
                 transient,
                 replay: false,
+                observation: None,
             },
         );
     }
@@ -185,7 +140,16 @@ impl State {
             invalid,
             transient,
             replay,
+            observation,
         } = flags;
+        let observation = observation.or_else(|| {
+            current
+                .build
+                .as_deref()
+                .and_then(|build| serde_json::from_str::<timing::Build>(build.get()).ok())
+                .and_then(|build| build.confirmation)
+                .map(|confirmation| (true, confirmation.reproduced))
+        });
         if retry_frozen(self.retry_overflow, replay) {
             self.overflow_pending = true;
             self.overflow_origin = if transient {
@@ -228,6 +192,8 @@ impl State {
                 previous,
                 current: Box::new(current),
                 installed,
+                confirmed: observation.is_some(),
+                reproduced: observation.is_some_and(|(_, reproduced)| reproduced),
             });
             return;
         }
@@ -250,12 +216,23 @@ impl State {
                 rev: p.rev.clone(),
                 ms: p.ms,
                 at: p.at,
+                build: p
+                    .build
+                    .as_deref()
+                    .and_then(|build| serde_json::from_str(build.get()).ok()),
             }),
         };
         let Some(base) = baseline else { return };
         let ratio = ratio(current.ms, base.ms);
+        let current_build = current
+            .build
+            .as_deref()
+            .and_then(|build| serde_json::from_str::<timing::Build>(build.get()).ok());
+        let confirmed = observation.is_some();
+        let reproduced = observation.is_some_and(|(_, reproduced)| reproduced);
+        let confirmed_regression = slow(ratio) && reproduced;
         if invalid && self.active.is_none() {
-            if defer_invalid(installed, slow(ratio)) {
+            if defer_invalid(installed, confirmed_regression) {
                 self.deferred = Some(base);
             } else if installed && ratio.is_some() {
                 self.deferred = None;
@@ -266,7 +243,7 @@ impl State {
             && self.deferred.is_some()
             && installed
             && ratio.is_some()
-            && !slow(ratio)
+            && !confirmed_regression
         {
             self.deferred = None;
         }
@@ -274,8 +251,27 @@ impl State {
             !self.paused,
             self.active.is_some(),
             installed && ratio.is_some(),
-            slow(ratio),
+            confirmed,
+            if self.active.is_some() {
+                slow(ratio)
+            } else {
+                confirmed_regression
+            },
         );
+        let diagnosis = current_build
+            .as_ref()
+            .map(|current| {
+                let confirmation = current
+                    .confirmation
+                    .as_ref()
+                    .map(|value| value.summary())
+                    .unwrap_or_else(|| "same-host comparison unavailable".into());
+                let phases = current
+                    .diagnosis_from(base.build.as_ref())
+                    .unwrap_or_else(|| "phase baseline unavailable".into());
+                format!("{confirmation}; {phases}")
+            })
+            .unwrap_or_else(|| "build diagnostics unavailable".into());
         match action {
             SampleAction::Skip => return,
             SampleAction::OpenWork => {
@@ -292,39 +288,9 @@ impl State {
             ms: current.ms,
             baseline: base,
             recovered: matches!(action, SampleAction::Recover),
+            diagnosis,
         });
     }
-}
-
-// Missing records and mismatched targets are configuration errors. A failed
-// database read is different: leave outstanding work intact and retry later.
-fn valid_origin(db: &rusqlite::Connection, origin: &str) -> Result<bool> {
-    let task: bool = db.query_row(
-        "SELECT EXISTS(SELECT 1 FROM tasks WHERE id=?1)",
-        [origin],
-        |r| r.get(0),
-    )?;
-    let target: Option<String> = db
-        .query_row(
-            "SELECT target FROM workspace_threads WHERE id=?1",
-            [origin],
-            |r| r.get(0),
-        )
-        .optional()?;
-    let Some(target) = target else {
-        return Ok(false);
-    };
-    let target: Target = serde_json::from_str(&target)?;
-    Ok(task
-        && target
-            == Target::Task {
-                id: origin.to_owned(),
-            })
-}
-
-pub(super) fn validate_origin(root: &Path, origin: &str) -> Result<bool> {
-    let db = storage::read_database(&root.join("journal.sqlite3"))?;
-    valid_origin(&db, origin)
 }
 
 impl Event {
@@ -345,6 +311,28 @@ impl Event {
             [self.key()],
             |r| r.get(0),
         )?;
+        if self.recovered && !first && done {
+            let task = format!("ws-{PREFIX}{}", self.baseline.id);
+            let closed: bool = db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM workspace_requests WHERE key=?1)",
+                [self.close_key()],
+                |row| row.get(0),
+            )?;
+            let open: Option<String> = db
+                .query_row(
+                    "SELECT json_extract(document, '$.state.phase') FROM tasks WHERE id=?1",
+                    [&task],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            if closed
+                || !open
+                    .is_some_and(|phase| matches!(phase.as_str(), "ready" | "running" | "waiting"))
+            {
+                return Ok(SampleDelivery::Acknowledge);
+            }
+            return Ok(SampleDelivery::Send);
+        }
         let valid = if first && !done {
             match self.baseline.origin.as_deref() {
                 Some(origin) => valid_origin(db, origin)?,
@@ -368,13 +356,16 @@ impl Event {
             return Ok(action);
         }
         let first = self.id == self.baseline.id;
+        if self.recovered && !first {
+            return self.deliver_recovery(root, endpoint);
+        }
         let task = format!("ws-{PREFIX}{}", self.baseline.id);
         let main =
             lifecycle::main_session(&db)?.ok_or("No bound main for installation evidence")?;
         let credential = credentials::path(root, Some(&main))?;
         let base = &self.baseline;
         let evidence = format!(
-            "Installed state-build {} at {} measured {:.3} ms against {} at {} ({:.3} ms), {:.2}x. Sample {}.",
+            "Installed state-build {} at {} measured {:.3} ms against {} at {} ({:.3} ms), {:.2}x. {} Sample {}.",
             self.rev,
             self.at,
             self.ms,
@@ -382,6 +373,7 @@ impl Event {
             base.at,
             base.ms,
             self.ms / base.ms,
+            self.diagnosis,
             self.id
         );
         let command = if first {
@@ -489,5 +481,7 @@ pub(crate) fn tick(
     }
     Ok(())
 }
+mod recovery;
 #[cfg(test)]
 mod tests;
+mod validation;

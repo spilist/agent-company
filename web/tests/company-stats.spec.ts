@@ -47,7 +47,7 @@ test('company index shows journal statistics and distinguishes recent from stale
 			const at = Math.floor(Date.now() / 1000) - age;
 			return writeFile(join(f.store, 'evidence/perf-series.jsonl'), [
 				{ rev: '0123456789', at: at - 3600, ms: 150 },
-				{ rev: '89abcdef12', at, ms: 310, local_ms: 92000, ci: { pr: 1, run: 1234, queue_seconds: 0, run_seconds: 419 } },
+				{ rev: '89abcdef12', at, ms: 310, build: { threads: 0, comments: 0, proposals: 0, wall_us: {}, thread_cpu_us: {}, confirmation: { pairs: [], median_ratio: 2, reproduced: true, load_1: null, cpus: null } }, local_ms: 92000, ci: { pr: 1, run: 1234, queue_seconds: 0, run_seconds: 419 } },
 			].map(row => JSON.stringify(row)).join('\n'));
 		};
 		await timings(60);
