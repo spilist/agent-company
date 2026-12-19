@@ -346,7 +346,8 @@ test('each goal reads accepted of all, its latest result and its oldest turns by
       await expect(pending.locator('[data-awaiting-outcome]')).toHaveText('Awaiting goal outcome');
       await expect(pending.locator('[data-closed]')).toHaveCount(0);
     }
-    await f.apply('commander', { operation: 'conclude_goal', mission: small, mission_revision: 1, outcome: 'achieved', reason: 'The board is readable again.', evidence: [{ reference: 'browser fixture', observation: 'Checked the accepted result.' }] });
+    const smallGoal = (await f.state()).goals.find(g => g.mission === small)!;
+    await f.apply('commander', { operation: 'conclude_goal', mission: small, mission_revision: 1, work_key: smallGoal.work_key!, outcome: 'achieved', reason: 'The board is readable again.', evidence: [{ reference: 'browser fixture', observation: 'Checked the accepted result.' }] });
     expect((await f.state()).goals.find(g => g.mission === small)!.closed).toBe(true);
     expect((await f.state()).goals.find(g => g.mission === small)!.awaiting_outcome).toBeUndefined();
     for (const p of pages) {

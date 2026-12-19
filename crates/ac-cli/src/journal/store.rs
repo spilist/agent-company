@@ -58,7 +58,7 @@ pub(crate) fn begin(connection: &mut Connection) -> Result<rusqlite::Transaction
             include_str!("../workspace/promise_outcome.sql"),
             include_str!("../workspace/report_gate.sql"),
             "CREATE TABLE IF NOT EXISTS workspace_tailscale_plans (question TEXT PRIMARY KEY REFERENCES workspace_questions(id), document TEXT NOT NULL CHECK(json_valid(document))) STRICT; PRAGMA user_version = 27;",
-            "CREATE TABLE IF NOT EXISTS mission_outcomes (key TEXT PRIMARY KEY, mission TEXT NOT NULL REFERENCES missions(id), outcome TEXT NOT NULL CHECK(outcome IN ('achieved','stopped','legacy')), reason TEXT NOT NULL, evidence TEXT NOT NULL CHECK(json_valid(evidence)), actor TEXT NOT NULL, recorded_at TEXT NOT NULL, work_key TEXT NOT NULL, superseded_at TEXT) STRICT; CREATE INDEX IF NOT EXISTS mission_outcomes_mission ON mission_outcomes(mission); PRAGMA user_version = 28;",
+            "CREATE TABLE IF NOT EXISTS mission_outcomes (seq INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL UNIQUE, mission TEXT NOT NULL REFERENCES missions(id), outcome TEXT NOT NULL CHECK(outcome IN ('achieved','stopped','legacy')), reason TEXT NOT NULL, evidence TEXT NOT NULL CHECK(json_valid(evidence)), actor TEXT NOT NULL, recorded_at TEXT NOT NULL, work_key TEXT NOT NULL, superseded_at TEXT) STRICT; CREATE INDEX IF NOT EXISTS mission_outcomes_mission ON mission_outcomes(mission); PRAGMA user_version = 28;",
         ],
     )?;
     if prior < 28 {
@@ -130,6 +130,7 @@ fn execute(
         Command::ConcludeGoal {
             mission: id,
             mission_revision,
+            work_key,
             outcome,
             reason,
             evidence,
@@ -165,7 +166,13 @@ fn execute(
                         .into(),
                 );
             }
-            let work_key = super::outcomes::work_key(tasks.iter());
+            let current_key = super::outcomes::work_key(tasks.iter());
+            if work_key != &current_key {
+                return Err(
+                    "Goal work changed since it was read; read the goal's work_key and conclude again."
+                        .into(),
+                );
+            }
             db.execute(
                 "UPDATE mission_outcomes SET superseded_at=?1 WHERE mission=?2 AND superseded_at IS NULL",
                 params![at, id],
@@ -179,7 +186,7 @@ fn execute(
                 &serde_json::to_string(evidence)?,
                 &request.actor,
                 at,
-                &work_key,
+                &current_key,
             )?;
             Ok(receipt(request, id, mission.current().revision, None, at))
         }

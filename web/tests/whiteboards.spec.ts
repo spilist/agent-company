@@ -194,7 +194,8 @@ test('area cards count placed goals and zoom keeps closed goals behind their own
       await f.apply('commander', { operation: 'place_goal', mission, area: 'board', previous: null, reason: 'This goal concerns the board.' });
       if (closed) {
         await f.apply('commander', { operation: 'cancel', task, expected: (await f.thread(task)).basis.task!.expected, reason: 'Retired design.' });
-        await f.apply('commander', { operation: 'conclude_goal', mission, mission_revision: 1, outcome: 'stopped', reason: 'Retired design.', evidence: [{ reference: 'fixture', observation: 'Withdrawn.' }] });
+        const goal = (await f.state()).goals.find(g => g.mission === mission)!;
+        await f.apply('commander', { operation: 'conclude_goal', mission, mission_revision: 1, work_key: goal.work_key!, outcome: 'stopped', reason: 'Retired design.', evidence: [{ reference: 'fixture', observation: 'Withdrawn.' }] });
       }
       return mission;
     };

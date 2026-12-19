@@ -128,12 +128,30 @@ fn documents(db: &Connection, table: &str) -> Vec<(String, String)> {
         .collect()
 }
 
+fn conclusion(
+    w: &Workspace,
+    mission: &str,
+    mission_revision: u64,
+    outcome: &str,
+    evidence: Value,
+) -> Value {
+    let view = w.show();
+    let work_key = goal(&view, mission)["work_key"]
+        .as_str()
+        .unwrap_or("")
+        .to_owned();
+    json!({"operation":"conclude_goal","mission":mission,"mission_revision":mission_revision,"work_key":work_key,"outcome":outcome,"reason":"Verified the goal result against the original request.","evidence":evidence})
+}
+
 fn conclude(w: &Workspace, key: &str, mission: &str, outcome: &str) -> Value {
-    w.apply(
-        key,
-        "commander",
-        json!({"operation":"conclude_goal","mission":mission,"mission_revision":revision_of(w,mission),"outcome":outcome,"reason":"Verified the goal result against the original request.","evidence":[{"reference":"fixture","observation":"Checked the consumer result."}]}),
-    )
+    let request = conclusion(
+        w,
+        mission,
+        revision_of(w, mission),
+        outcome,
+        json!([{"reference":"fixture","observation":"Checked the consumer result."}]),
+    );
+    w.apply(key, "commander", request)
 }
 
 fn fixture(w: &mut Workspace) -> (String, String, String, String, String) {
@@ -188,31 +206,32 @@ fn intention_outcomes_close_empty_and_finished_goals_and_reject_invalid_requests
     let mut w = Workspace::new();
     let (_main, accepted, cancelled, mixed, empty) = fixture(&mut w);
     let (unfinished, unfinished_task) = open_goal(&w, "goal-unfinished", "Unfinished goal");
+    let checked = json!([{"reference":"fixture","observation":"Checked."}]);
     w.reject(
         "conclude-unfinished",
         "commander",
-        json!({"operation":"conclude_goal","mission":unfinished,"mission_revision":1,"outcome":"stopped","reason":"Stop.","evidence":[{"reference":"fixture","observation":"Checked."}]}),
+        conclusion(&w, &unfinished, 1, "stopped", checked.clone()),
     );
     cancel(&w, "cancel-unfinished", &unfinished_task);
     w.reject(
         "conclude-empty-evidence",
         "commander",
-        json!({"operation":"conclude_goal","mission":empty,"mission_revision":1,"outcome":"stopped","reason":"Stop.","evidence":[]}),
+        conclusion(&w, &empty, 1, "stopped", json!([])),
     );
     w.reject(
         "conclude-stale-revision",
         "commander",
-        json!({"operation":"conclude_goal","mission":empty,"mission_revision":9,"outcome":"stopped","reason":"Stop.","evidence":[{"reference":"fixture","observation":"Checked."}]}),
+        conclusion(&w, &empty, 9, "stopped", checked.clone()),
     );
     w.reject(
         "conclude-non-manager",
         "worker-b",
-        json!({"operation":"conclude_goal","mission":empty,"mission_revision":1,"outcome":"stopped","reason":"Stop.","evidence":[{"reference":"fixture","observation":"Checked."}]}),
+        conclusion(&w, &empty, 1, "stopped", checked.clone()),
     );
     w.reject(
         "conclude-legacy",
         "commander",
-        json!({"operation":"conclude_goal","mission":empty,"mission_revision":1,"outcome":"legacy","reason":"Stop.","evidence":[{"reference":"fixture","observation":"Checked."}]}),
+        conclusion(&w, &empty, 1, "legacy", checked.clone()),
     );
     conclude(&w, "achieve-accepted", &accepted, "achieved");
     conclude(&w, "stop-cancelled", &cancelled, "stopped");
@@ -230,6 +249,32 @@ fn intention_outcomes_close_empty_and_finished_goals_and_reject_invalid_requests
         assert_eq!(row["outcome"], outcome, "{row}");
     }
     assert_eq!(goal(&view, &unfinished)["closed"], false);
+}
+
+#[test]
+fn changed_work_since_judgement_rejects_a_stale_work_key() {
+    let w = Workspace::new();
+    let main = start(&w);
+    let (mission, task) = open_goal(&w, "goal-stale-key", "Stale judgement goal");
+    cancel(&w, "cancel-stale-task", &task);
+    let stale = conclusion(
+        &w,
+        &mission,
+        revision_of(&w, &mission),
+        "stopped",
+        json!([{"reference":"fixture","observation":"Checked before the new task."}]),
+    );
+    let mut next = work(&w, &main, &mission);
+    next["title"] = json!("A new unjudged task");
+    let extra = w.apply("new-unjudged", "worker-a", next)["result"]["object"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    cancel(&w, "cancel-new-unjudged", &extra);
+    w.reject("stale-work-key", "commander", stale);
+    assert_eq!(goal(&w.show(), &mission)["closed"], false);
+    conclude(&w, "fresh-work-key", &mission, "stopped");
+    assert_eq!(goal(&w.show(), &mission)["outcome"], "stopped");
 }
 
 #[test]
@@ -383,4 +428,36 @@ fn newly_recorded_outcome_is_sampled_once_even_without_a_prior_open_sample() {
     assert!(second["goals"].get(&accepted).is_none(), "{second}");
     assert_eq!(second["goals"][&cancelled]["closed"], false, "{second}");
     assert_eq!(second["goals"][&other]["closed"], false, "{second}");
+}
+
+#[test]
+fn outcome_between_samples_with_an_older_recorded_time_is_sampled_once() {
+    let mut w = Workspace::new();
+    let main = start(&w);
+    let other = empty_goal(&w, &main, "steady", "Steady remaining goal");
+    let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    until("premortem registration", || {
+        db.prepare("SELECT 1 FROM workspace_schedules WHERE device='goal-premortem'")
+            .unwrap()
+            .exists([])
+            .unwrap()
+            .then_some(())
+    });
+    let first = sample(&mut w, 1);
+    assert!(first["goals"].get(&other).is_some(), "{first}");
+    let (mission, task) = open_goal(&w, "between-samples", "Concluded between samples");
+    take_report(&w, "between", &task, "worker-a");
+    accept(&w, "between", &task);
+    conclude(&w, "between-outcome", &mission, "achieved");
+    db.execute(
+        "UPDATE mission_outcomes SET recorded_at='2000-01-01T00:00:00.000Z' WHERE mission=?1",
+        [&mission],
+    )
+    .unwrap();
+    let second = sample(&mut w, 2);
+    assert_eq!(second["goals"][&mission]["closed"], true, "{second}");
+    assert_eq!(second["goals"][&mission]["outcome"], "achieved", "{second}");
+    let third = sample(&mut w, 3);
+    assert!(third["goals"].get(&mission).is_none(), "{third}");
+    assert!(third["goals"].get(&other).is_some(), "{third}");
 }

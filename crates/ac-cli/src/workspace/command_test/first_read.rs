@@ -131,7 +131,7 @@ fn a_first_read_carries_the_decisions_and_boards_as_the_board_has_them_and_only_
     }
     assert_eq!(
         first["goals"][0],
-        json!({"mission":mission,"repository":"ac","title":board["goals"][0]["title"],"closed":false,"pulse":board["goals"][0]["pulse"]})
+        json!({"mission":mission,"repository":"ac","title":board["goals"][0]["title"],"closed":false,"work_key":board["goals"][0]["work_key"],"pulse":board["goals"][0]["pulse"]})
     );
     assert_eq!(first["journal"]["tasks"][0]["id"], task);
     assert_eq!(

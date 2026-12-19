@@ -47,7 +47,7 @@ export type GoalOutcome = 'achieved' | 'stopped' | 'legacy';
 export function goalOutcomeLabel(outcome?: GoalOutcome | null): string {
   return outcome === 'achieved' ? 'Achieved' : outcome === 'stopped' ? 'Stopped' : outcome === 'legacy' ? 'Legacy closed' : 'Closed';
 }
-export interface Goal { mission: string; repository: string; title: string; closed: boolean; outcome?: GoalOutcome | null; awaiting_outcome?: boolean; met: number; dropped: number; untouched: boolean; pulse?: Pulse; work: { task: string; repository: string; title: string; judge: string; phase: string; label: string; standing: string; queued?: boolean; held?: boolean; undecided: boolean; conditions: { text: string; square: Square }[]; accepted?: { at: string; by: string }; since?: string; why?: string }[] }
+export interface Goal { mission: string; repository: string; title: string; closed: boolean; outcome?: GoalOutcome | null; awaiting_outcome?: boolean; work_key?: string; met: number; dropped: number; untouched: boolean; pulse?: Pulse; work: { task: string; repository: string; title: string; judge: string; phase: string; label: string; standing: string; queued?: boolean; held?: boolean; undecided: boolean; conditions: { text: string; square: Square }[]; accepted?: { at: string; by: string }; since?: string; why?: string }[] }
 /** The installed build of this store, stated apart from acceptance; `confirmed` when its measured start matches it. */
 export interface Installed { rev: string; confirmed: boolean }
 export type Square = 'met' | 'unmet' | 'undecided' | 'dropped';
@@ -150,7 +150,7 @@ export interface Listing {
   sessions: Pick<Session, 'id' | 'label' | 'engine'>[];
   questions: Question[]; decisions?: Decision[]; threads: Thread[];
   /** Every goal by name; a goal still on the goal overview also carries its pulse. */
-  goals: (Pick<Goal, 'mission' | 'repository' | 'title' | 'closed' | 'outcome' | 'awaiting_outcome'> & { pulse?: Pulse })[];
+  goals: (Pick<Goal, 'mission' | 'repository' | 'title' | 'closed' | 'outcome' | 'awaiting_outcome' | 'work_key'> & { pulse?: Pulse })[];
   installed?: Installed | null;
   boards: Workspace['boards']; repositories: Repository[];
   frames: Pick<Frame, 'id' | 'title'>[];

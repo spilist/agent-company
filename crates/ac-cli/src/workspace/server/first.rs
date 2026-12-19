@@ -245,6 +245,7 @@ pub(super) fn project(view: &Value, work: &[Task], messages: &[Comment]) -> Resu
                     "closed",
                     "outcome",
                     "awaiting_outcome",
+                    "work_key",
                 ],
             );
             let asked = g["work"]

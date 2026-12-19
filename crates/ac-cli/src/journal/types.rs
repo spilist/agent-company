@@ -24,6 +24,7 @@ pub enum Command {
     ConcludeGoal {
         mission: String,
         mission_revision: u64,
+        work_key: String,
         outcome: GoalOutcome,
         reason: String,
         evidence: Vec<Evidence>,
@@ -150,6 +151,7 @@ impl GoalOutcome {
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct MissionOutcome {
+    pub seq: i64,
     pub key: String,
     pub mission: String,
     pub outcome: GoalOutcome,

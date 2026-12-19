@@ -328,7 +328,7 @@ fn the_board_reads_currency_goals_standing_and_questions_from_the_journal_for_it
     goals[0]["pulse"]["turns"][0]["since"] = Value::Null;
     assert_eq!(
         goals,
-        json!([{"mission":mission,"repository":"ac","title":"First use works","closed":false,"met":0,"dropped":0,"untouched":true,"pulse":{"met":0,"total":1,"latest_known":true,"last":null,"more":0,"turns":[{"task":task,"title":"Repair the observed journey","repository":"ac","thread":task,"turn":"pickup","who":null,"main":false,"former":false,"next":"take","why":null,"since":null,"dated_by":"reopened"}]},"work":[{"task":task,"repository":"ac","title":"Repair the observed journey","judge":"worker-b","phase":"ready","label":"Ready for pickup","standing":"Ready for pickup","undecided":false,"since":null,"conditions":[{"text":"Repair the observed journey","square":"unmet"}]}]}])
+        json!([{"mission":mission,"repository":"ac","title":"First use works","closed":false,"work_key":format!("{task}:1:Ready"),"met":0,"dropped":0,"untouched":true,"pulse":{"met":0,"total":1,"latest_known":true,"last":null,"more":0,"turns":[{"task":task,"title":"Repair the observed journey","repository":"ac","thread":task,"turn":"pickup","who":null,"main":false,"former":false,"next":"take","why":null,"since":null,"dated_by":"reopened"}]},"work":[{"task":task,"repository":"ac","title":"Repair the observed journey","judge":"worker-b","phase":"ready","label":"Ready for pickup","standing":"Ready for pickup","undecided":false,"since":null,"conditions":[{"text":"Repair the observed journey","square":"unmet"}]}]}])
     );
     w.apply(
         "more",

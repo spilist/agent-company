@@ -50,18 +50,18 @@ pub fn query(db: &Connection, mission: Option<&str>) -> Result<Vec<MissionOutcom
     let mut items = Vec::new();
     let (sql, args): (&str, Vec<&str>) = match mission {
         Some(id) => (
-            "SELECT key,mission,outcome,reason,evidence,actor,recorded_at,work_key,superseded_at FROM mission_outcomes WHERE mission=?1 ORDER BY recorded_at,key",
+            "SELECT seq,key,mission,outcome,reason,evidence,actor,recorded_at,work_key,superseded_at FROM mission_outcomes WHERE mission=?1 ORDER BY seq",
             vec![id],
         ),
         None => (
-            "SELECT key,mission,outcome,reason,evidence,actor,recorded_at,work_key,superseded_at FROM mission_outcomes ORDER BY recorded_at,key",
+            "SELECT seq,key,mission,outcome,reason,evidence,actor,recorded_at,work_key,superseded_at FROM mission_outcomes ORDER BY seq",
             vec![],
         ),
     };
     let mut statement = db.prepare(sql)?;
     let rows = statement.query_map(rusqlite::params_from_iter(args), |row| {
         Ok((
-            row.get::<_, String>(0)?,
+            row.get::<_, i64>(0)?,
             row.get::<_, String>(1)?,
             row.get::<_, String>(2)?,
             row.get::<_, String>(3)?,
@@ -69,13 +69,25 @@ pub fn query(db: &Connection, mission: Option<&str>) -> Result<Vec<MissionOutcom
             row.get::<_, String>(5)?,
             row.get::<_, String>(6)?,
             row.get::<_, String>(7)?,
-            row.get::<_, Option<String>>(8)?,
+            row.get::<_, String>(8)?,
+            row.get::<_, Option<String>>(9)?,
         ))
     })?;
     for row in rows {
-        let (key, mission, outcome, reason, evidence, actor, recorded_at, work_key, superseded_at) =
-            row?;
+        let (
+            seq,
+            key,
+            mission,
+            outcome,
+            reason,
+            evidence,
+            actor,
+            recorded_at,
+            work_key,
+            superseded_at,
+        ) = row?;
         items.push(MissionOutcome {
+            seq,
             key,
             mission,
             outcome: GoalOutcome::parse(&outcome).ok_or("Unknown stored goal outcome")?,

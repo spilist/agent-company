@@ -62,6 +62,7 @@ pub struct Goal {
     pub outcome: Option<crate::journal::GoalOutcome>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub awaiting_outcome: bool,
+    pub work_key: String,
     pub met: u64,
     pub dropped: u64,
     pub untouched: bool,

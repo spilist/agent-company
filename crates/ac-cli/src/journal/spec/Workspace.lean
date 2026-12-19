@@ -295,7 +295,7 @@ def Action.fields : Action → List (String × String)
   | .release => [("slug", "String"), ("destination", "String"), ("expected", "String"), ("revision", "String")]
   | .releaseClaim => [("slug", "String"), ("destination", "String"), ("host", "String"), ("release", "String"), ("verified_revision", "String")]
   | .releaseObservation => [("slug", "String"), ("destination", "String"), ("host", "String"), ("claim", "String"), ("observed", "String")]
-  | .concludeGoal => [("mission", "String"), ("mission_revision", "u64"), ("outcome", "crate::journal::GoalOutcome"), ("reason", "String"), ("evidence", "Vec<crate::journal::Evidence>")]
+  | .concludeGoal => [("mission", "String"), ("mission_revision", "u64"), ("work_key", "String"), ("outcome", "crate::journal::GoalOutcome"), ("reason", "String"), ("evidence", "Vec<crate::journal::Evidence>")]
   | .wip => [("limit", "u64"), ("reason", "String")]
   | .retro => [("hour", "u64"), ("minute", "u64"), ("period_hours", "u64"), ("reason", "String")]
   | .seatLoop => [("enabled", "bool"), ("skip", "Vec<String>"), ("reason", "String"), ("expected", "u64")]

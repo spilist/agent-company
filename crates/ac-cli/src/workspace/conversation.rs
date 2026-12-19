@@ -394,6 +394,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
         Command::ConcludeGoal {
             mission,
             mission_revision,
+            work_key,
             outcome,
             reason,
             evidence,
@@ -409,6 +410,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             let receipt = run(JournalCommand::ConcludeGoal {
                 mission: mission.clone(),
                 mission_revision: *mission_revision,
+                work_key: work_key.clone(),
                 outcome: *outcome,
                 reason: reason.clone(),
                 evidence: evidence.clone(),
@@ -416,6 +418,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             Ok(json!({
                 "mission": mission,
                 "mission_revision": receipt.mission_revision,
+                "work_key": work_key,
                 "outcome": outcome,
                 "reason": reason,
                 "evidence": evidence,
