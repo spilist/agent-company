@@ -9,7 +9,12 @@ use crate::conversations::{self, Found, input_db_path, statements};
 use crate::workspace::origin::Sender;
 use rusqlite::{Connection, OpenFlags, params};
 use serde::Serialize;
-use std::{collections::HashMap, path::Path, sync::Mutex, time::SystemTime};
+use std::{
+    collections::HashMap,
+    path::Path,
+    sync::Mutex,
+    time::{Duration, Instant, SystemTime},
+};
 
 /// How far one main's archive reaches. `captured_later` is `None` when it cannot be counted:
 /// the session has no readable archive or the hook store cannot be read. Never a silent zero.
