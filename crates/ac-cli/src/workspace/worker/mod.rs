@@ -89,10 +89,14 @@ pub(crate) mod seat_policy;
 pub(super) mod seat_settings;
 mod seat_skip;
 mod trust_alert;
+mod turn;
+mod turn_exec;
+mod turn_finish;
+mod turn_run;
+mod turn_wake;
 pub(super) mod usage;
 mod window;
 use window::{prompt_tail, window};
-
 mod help;
 use help::HELP;
 
@@ -315,6 +319,7 @@ fn start(
     Ok(record)
 }
 
+pub(crate) use turn_wake::wake_all as wake_turns;
 fn enter(name: &str) -> Result<()> {
     let (token, tree, files, record) = held(name)?;
     let write = |file: &str, value: String| window::write(&token, files.join(file), value);

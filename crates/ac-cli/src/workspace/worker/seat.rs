@@ -1,12 +1,9 @@
+use super::seat_backoff::{self as backoff, set_reason};
 use super::{
-    Result, client, generated, resume,
-    seat_backoff::{seat_backoff_set, seat_cooldown},
-    seat_idle, seat_settings,
-    seat_skip::apply_skip,
-    start,
+    Result, client, generated, resume, seat_idle, seat_settings, seat_skip::apply_skip, start,
 };
 use crate::{slots, storage, workspace::lifecycle};
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 use std::{
     fs,
@@ -121,17 +118,6 @@ pub(super) fn read_state(store: &Path, key: &str) -> Option<String> {
         .flatten()
 }
 
-fn set_reason(store: &Path, reason: &str) {
-    let _ = (|| -> Result<()> {
-        let mut db = reserved_db(store)?;
-        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        tx.execute("INSERT INTO seat_state(key,value) VALUES('reason',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [reason])?;
-        tx.execute("INSERT INTO seat_state(key,value) VALUES('reason_at',datetime('now')) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [])?;
-        tx.commit()?;
-        Ok(())
-    })();
-}
-
 fn resume_preflight(store: &Path, main: &str) -> Option<String> {
     let Some(key) = std::env::var_os("AC_WORKER_RESUME_KEY").map(PathBuf::from) else {
         return Some("resume_missing: set AC_WORKER_RESUME_KEY to the current main key and restart the service".to_owned());
@@ -174,12 +160,20 @@ pub(crate) fn status(store: &Path, db: &Connection) -> Status {
         (Some(reason), None) => Some(reason),
         _ => None,
     };
+    let limits = current
+        .as_ref()
+        .and_then(|_| read_state(store, "restart_limits"))
+        .filter(|limits| !limits.is_empty());
     // The latest claim's preparation failures, from the record as last saved.
     let list = slots::peek().unwrap_or_default();
     let failed = list["slots"].as_array().into_iter().flatten();
     let notes = failed.filter(|slot| slot["prepare_failed"] == true);
     let notes = notes.map(|slot| format!("Slot {} failed its last preparation", slot["slot"]));
-    let reason = current.or(stored).into_iter().chain(notes);
+    let reason = current
+        .map(|reason| backoff::with_restart_limits(reason, &limits.into_iter().collect::<Vec<_>>()))
+        .or(stored)
+        .into_iter()
+        .chain(notes);
     let reason = reason.reduce(|a, b| format!("{a}. {b}"));
     Status {
         enabled: seat.enabled,
@@ -354,24 +348,25 @@ fn tick(
     super::usage::periodic(store);
     let policy = super::machines::pull::policy(store)?;
     let free = free_slots().map_err(|error| fail(store, "list slots", error))? > 0;
+    let limits = backoff::visible_restart_limits(store, &db, TRIGGER)?;
     // Even the most favorable board cannot start a worker without a slot.
     if generated::seat_act(true, false, free, true) != generated::SeatAct::Start {
         seat_idle::authenticate_main(store, &key, &main)?;
         *checked = Some(seat_settings.version);
-        set_reason(store, "slots_full");
+        backoff::set_reason(store, "slots_full");
         return Ok(Some(Duration::from_secs(2)));
     }
     if super::machines::overloaded_now() {
         seat_idle::authenticate_main(store, &key, &main)?;
         *checked = Some(seat_settings.version);
-        set_reason(store, "overloaded");
+        backoff::set_reason(store, "overloaded");
         return Ok(Some(Duration::from_secs(2)));
     }
     // No task can be a candidate at this journal snapshot, so the state would start nothing.
     if let Some(idle) = seat_idle::idle(&db) {
         seat_idle::authenticate_main(store, &key, &main)?;
         *checked = Some(seat_settings.version);
-        set_reason(store, &idle.reason());
+        backoff::set_reason(store, &idle.reason());
         return Ok(Some(Duration::from_secs(2)));
     }
     let view = client::json_call(endpoint, &key, STATE, None)
@@ -383,7 +378,7 @@ fn tick(
     let act = generated::seat_act(true, landing, free, !list.is_empty());
     if act != generated::SeatAct::Start {
         let why = seat_idle::board_reason(&view, landing);
-        set_reason(store, &why);
+        backoff::set_reason(store, &why);
         return Ok(Some(Duration::from_secs(2)));
     }
     let holdings =
@@ -393,7 +388,7 @@ fn tick(
     for task_id in &list {
         if let Some(hold) = holdings.of(task_id) {
             if !reasoned {
-                set_reason(store, &hold.grounds);
+                backoff::set_reason(store, &hold.grounds);
                 reasoned = true;
             }
             continue;
@@ -402,15 +397,16 @@ fn tick(
             .as_array()
             .and_then(|a| a.iter().find(|t| t["id"] == *task_id));
         let Some(task) = task else { continue };
-        let generation = task["state"]["generation"].as_u64().unwrap_or(1);
-        let basis = task["latest_report"].as_str().unwrap_or("").to_owned();
+        let (generation, basis) = backoff::restart_inputs(task);
         let wait = resume::pending_deadline(store, task_id, &basis, TRIGGER)
             .map_err(|error| fail(store, "check backoff", error))?
             .map(|until| ("backoff", until, String::new()))
-            .or_else(|| seat_cooldown(store, task_id, &basis).map(|(t, c)| ("cooldown", t, c)));
+            .or_else(|| {
+                backoff::seat_cooldown(store, task_id, &basis).map(|(t, c)| ("cooldown", t, c))
+            });
         if let Some((reason, deadline, cause)) = wait {
             if !reasoned {
-                set_reason(
+                backoff::set_reason(
                     store,
                     &format!("{reason} until {}{cause}", resume::until_text(deadline)),
                 );
@@ -431,7 +427,7 @@ fn tick(
         };
         let Some(name) = reserved else {
             if !reasoned {
-                set_reason(store, "exhausted");
+                backoff::set_reason(store, &limits.join("; "));
                 reasoned = true;
             }
             continue;
@@ -451,16 +447,16 @@ fn tick(
             &[],
         ) {
             Ok(_) => {
-                set_reason(store, &format!("starting {task_id}"));
+                backoff::set_reason(store, &format!("starting {task_id}"));
                 return Ok(Some(Duration::from_secs(2)));
             }
             Err(error) => {
                 if resume::held()?.iter().all(|(owner, _)| owner != &name) {
                     resume::failed_before_window(store, task_id, &basis, TRIGGER, &name)?;
-                    seat_backoff_set(store, task_id, &basis, &error.to_string());
+                    backoff::seat_backoff_set(store, task_id, &basis, &error.to_string());
                 }
                 problems.push(format!("{task_id}: {error}"));
-                set_reason(store, &format!("start_failed: {error}"));
+                backoff::set_reason(store, &format!("start_failed: {error}"));
                 break;
             }
         }
