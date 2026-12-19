@@ -55,7 +55,7 @@ pub(super) fn contention(previous: Option<&Row>, current: &Row) -> bool {
     let queued = timing(current)
         .and_then(|t| t.run_queue_us)
         .zip(previous.map(|p| current.ms - p.ms))
-        .is_some_and(|(wait, grew)| wait as f64 >= QUEUED_SHARE * grew * 1000.0);
+        .is_some_and(|(wait, grew)| grew > 0.0 && wait as f64 >= QUEUED_SHARE * grew * 1000.0);
     (raw > 1.0 || queued)
         && !phases.iter().any(|(_, base, cur)| {
             *cur > OUT_OF_LINE * host * base && cur - host * base >= SHARE_OF_BASELINE * total

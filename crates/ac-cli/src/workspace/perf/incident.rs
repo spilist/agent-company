@@ -237,10 +237,11 @@ impl State {
             return;
         }
         self.paused = sample_paused(self.paused, origin.is_some(), transient);
-        let baseline = match sample_basis(
+        let basis = sample_basis(
             self.active.is_some() || self.deferred.is_some(),
             previous.is_some(),
-        ) {
+        );
+        let baseline = match basis {
             SampleBasis::Missing => None,
             SampleBasis::Pinned => self.active.clone().or_else(|| {
                 self.deferred.clone().map(|mut b| {
@@ -277,7 +278,7 @@ impl State {
         }
         let measured = installed && ratio.is_some();
         let (alarm, streak) = shape::judge(
-            previous,
+            previous.filter(|_| matches!(basis, SampleBasis::Previous)),
             current,
             ratio,
             self.slow_streak,

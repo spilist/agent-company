@@ -69,7 +69,11 @@ fn load1_milli() -> Option<u64> {
 
 pub(super) fn measure(root: &Path) -> Result<(f64, Build)> {
     let mut best = measure_once(root)?;
-    for _ in 1..RUNS {
+    let runs = std::env::var("AC_PERF_RUNS")
+        .ok()
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(RUNS);
+    for _ in 1..runs {
         match measure_once(root) {
             Ok(next) if next.0 < best.0 => best = next,
             Ok(_) => (),
