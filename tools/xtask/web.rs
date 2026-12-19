@@ -116,7 +116,6 @@ pub fn playwright(hosted: bool) -> Result {
     cmd.current_dir("web").arg("test");
     if !matches!(scope.as_str(), "all" | "") {
         eprintln!("Playwright scope: {scope}");
-        // Playwright interprets each file filter as a regular expression.
         cmd.args(
             scope
                 .split(' ')

@@ -243,8 +243,11 @@ pub fn cases() -> Result {
         let path = entry?.path();
         if path.extension().is_some_and(|e| e == "ts") {
             let text = std::fs::read_to_string(&path)?;
-            // A spec imported as a helper could affect tests outside its own file.
-            assert!(!text.contains(".spec"), "{}", path.display());
+            assert!(
+                !text.contains(".spec"),
+                "spec dependency in {}",
+                path.display()
+            );
         }
     }
     let step = |name: &str| json!({"name":name,"status":"completed","conclusion":"success"});
