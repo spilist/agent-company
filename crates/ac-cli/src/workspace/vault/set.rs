@@ -1,0 +1,77 @@
+use super::{
+    BTreeMap, Result, WORKER_KEY_DESTINATION_PREFIX, WORKER_KEY_SLUG, decode, hidden, io, json,
+    names, sealed, secret_value, settings, valid_name,
+};
+use std::io::Write;
+
+pub(super) fn run(slug: &str, destination: &str, wanted: &[String]) -> Result<bool> {
+    let mut fresh = BTreeMap::new();
+    for name in wanted {
+        if !valid_name(name) || fresh.insert(name.as_str(), String::new()).is_some() {
+            return Err("Names must be distinct valid .env names".into());
+        }
+    }
+    if slug == WORKER_KEY_SLUG && destination.starts_with(WORKER_KEY_DESTINATION_PREFIX) {
+        return Err(
+            "Destinations of ac that begin with worker- hold one plain provider key; use import"
+                .into(),
+        );
+    }
+    let mut prompt = hidden::Prompt::start()?;
+    for name in wanted {
+        let value = prompt.read(name)?;
+        if value.trim().is_empty() {
+            return Err(format!("{name} was empty; nothing changed").into());
+        }
+        let line = format!("{name}={}\n", hidden::encode(&value));
+        if settings(line.as_bytes())?[name.as_str()].one_line != Some(value.as_str()) {
+            return Err(format!(
+                "{name} must be one line without a backslash or both quote kinds; nothing changed"
+            )
+            .into());
+        }
+        fresh.insert(name.as_str(), value);
+    }
+    drop(prompt);
+    let vault = sealed::Vault::open(slug, destination, true)?;
+    let old = if vault.exists() {
+        vault.read()?
+    } else {
+        Vec::new()
+    };
+    let mut merged = BTreeMap::new();
+    if !old.is_empty() {
+        for name in settings(&old)?.keys() {
+            let value = decode(&old, name)?.ok_or("Vault setting is not a readable value")?;
+            merged.insert((*name).to_owned(), value);
+        }
+    }
+    for (name, value) in &fresh {
+        merged.insert((*name).to_owned(), value.clone());
+    }
+    if merged.len() > 128 {
+        return Err("Expected at most 128 unique .env names".into());
+    }
+    let document: String = merged
+        .iter()
+        .map(|(name, value)| format!("{name}={}\n", hidden::encode(value)))
+        .collect();
+    for (name, value) in &merged {
+        if decode(document.as_bytes(), name)?.as_deref() != Some(value.as_str()) {
+            return Err(format!("{name} would not read back; nothing changed").into());
+        }
+    }
+    let bytes = vault.replace(Some(document.as_bytes()))?;
+    drop(vault); // release the exclusive lock before reading as a worker would
+    for (name, value) in &fresh {
+        if secret_value(slug, destination, name)? != *value {
+            return Err(format!("{name} did not read back as entered").into());
+        }
+    }
+    writeln!(
+        io::stdout().lock(),
+        "{}",
+        json!({"slug":slug,"destination":destination,"settings":names(&bytes)?})
+    )?;
+    Ok(true)
+}
