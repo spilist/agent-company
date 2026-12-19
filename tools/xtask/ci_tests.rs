@@ -351,7 +351,10 @@ fn reuse_cases() -> Result {
     assert!(!apply_reuse(&mut skipped) && skipped["profile"] == "full");
     let mut running = json!({"profile":"full","run":true,"skip":false,"seed":false});
     assert!(apply_reuse(&mut running));
-    assert_eq!(running, json!({"profile":"docs-only","run":true,"skip":false,"seed":false}));
+    assert_eq!(
+        running,
+        json!({"profile":"docs-only","run":true,"skip":false,"seed":false})
+    );
     let temp = tempfile::tempdir()?;
     let dir = temp.path();
     let git = |args: &[&str]| output(command("git").current_dir(dir).args(args));
@@ -367,8 +370,15 @@ fn reuse_cases() -> Result {
         }
         git(&["add", "-A"])?;
         git(&[
-            "-c", "user.name=Fixture", "-c", "user.email=ci@localhost",
-            "-c", "commit.gpgsign=false", "commit", "-qm", "change",
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=ci@localhost",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-qm",
+            "change",
         ])?;
         git(&["rev-parse", "HEAD"])
     };
@@ -385,13 +395,28 @@ fn reuse_cases() -> Result {
     )?;
     let from_start = |name: &str| git(&["checkout", "-q", "-B", name, &start]);
     from_start("pr")?;
-    let head = save(&[("src/p.rs", "code"), ("docs/design/reviews/Own.md", "pr\n2\n3\n4\n5\n6\n7\n8\n9\n")], &[])?;
+    let head = save(
+        &[
+            ("src/p.rs", "code"),
+            ("docs/design/reviews/Own.md", "pr\n2\n3\n4\n5\n6\n7\n8\n9\n"),
+        ],
+        &[],
+    )?;
     let moved = |name: &str, files: &[(&str, &str)], gone: &[&str]| -> Result<(String, String)> {
         from_start(name)?;
         let base = save(files, gone)?;
         git(&[
-            "-c", "user.name=Fixture", "-c", "user.email=ci@localhost",
-            "-c", "commit.gpgsign=false", "merge", "-q", "--no-ff", "--no-edit", &head,
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=ci@localhost",
+            "-c",
+            "commit.gpgsign=false",
+            "merge",
+            "-q",
+            "--no-ff",
+            "--no-edit",
+            &head,
         ])?;
         Ok((base, git(&["rev-parse", "HEAD"])?))
     };
@@ -399,11 +424,17 @@ fn reuse_cases() -> Result {
     let code = moved("code", &[("src/other.rs", "x")], &[])?;
     let input = moved("input", &[("docs/input.md", "i2")], &[])?;
     let data = moved("data", &[("docs/design/reviews/data.json", "[]")], &[])?;
-    let overlap = moved("overlap", &[("docs/design/reviews/Own.md", "1\n2\n3\n4\n5\n6\n7\n8\nmain\n")], &[])?;
+    let overlap = moved(
+        "overlap",
+        &[(
+            "docs/design/reviews/Own.md",
+            "1\n2\n3\n4\n5\n6\n7\n8\nmain\n",
+        )],
+        &[],
+    )?;
     let deleted = moved("deleted", &[], &["docs/design/reviews/B.md"])?;
-    let reusable = |old: &str, (new, merge): &(String, String)| {
-        base_move_reusable(dir, old, new, merge)
-    };
+    let reusable =
+        |old: &str, (new, merge): &(String, String)| base_move_reusable(dir, old, new, merge);
     assert!(reusable(&start, &prose));
     for case in [&code, &input, &data, &overlap, &deleted] {
         assert!(!reusable(&start, case));
@@ -419,14 +450,21 @@ fn reuse_cases() -> Result {
     let stamp = format!("Record tree for PR #7 base {start} merge {head}");
     let tree = format!("Verified tree {head}");
     let plan = |runs: Vec<Value>, steps: Vec<Value>, case: &(String, String), current: u64| {
-        reuse(dir, (&head, &case.0, &case.1), (7, current), &|path: &str| {
-            if path.starts_with("actions/workflows/verify.yml/runs?") {
-                Ok(json!({"total_count":runs.len(),"workflow_runs":runs}))
-            } else {
-                Ok(json!({"total_count":1,"jobs":[{"name":"verify","run_id":5,"run_attempt":1,
-                    "head_sha":head,"status":"completed","conclusion":"success","steps":steps}]}))
-            }
-        })
+        reuse(
+            dir,
+            (&head, &case.0, &case.1),
+            (7, current),
+            &|path: &str| {
+                if path.starts_with("actions/workflows/verify.yml/runs?") {
+                    Ok(json!({"total_count":runs.len(),"workflow_runs":runs}))
+                } else {
+                    Ok(
+                        json!({"total_count":1,"jobs":[{"name":"verify","run_id":5,"run_attempt":1,
+                    "head_sha":head,"status":"completed","conclusion":"success","steps":steps}]}),
+                    )
+                }
+            },
+        )
     };
     let good = vec![step(&tree), step(&stamp)];
     let green = run(5, "completed", json!("success"));

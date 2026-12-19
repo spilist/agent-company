@@ -165,9 +165,9 @@ fn base_move_reusable(dir: &Path, old: &str, new: &str, checkout: &str) -> bool 
     };
     !moved.is_empty()
         && review_prose_only(&moved)
-        && moved.iter().all(|p| {
-            !own.contains(p) && git_ok(dir, &["cat-file", "-e", &format!("{new}:{p}")])
-        })
+        && moved
+            .iter()
+            .all(|p| !own.contains(p) && git_ok(dir, &["cat-file", "-e", &format!("{new}:{p}")]))
 }
 
 /// The reason line printed and summarised when suites are reused.
@@ -186,7 +186,15 @@ fn reuse(
         && !git_ok(dir, &["cat-file", "-e", &format!("{old}^{{commit}}")])
         && !git_ok(
             dir,
-            &["fetch", "-q", "--no-tags", "--filter=blob:none", "--depth=2147483647", "origin", &old],
+            &[
+                "fetch",
+                "-q",
+                "--no-tags",
+                "--filter=blob:none",
+                "--depth=2147483647",
+                "origin",
+                &old,
+            ],
         )
     {
         eprintln!("Cannot fetch the earlier base {old}. Running full CI.");
@@ -354,7 +362,12 @@ pub fn plan() -> Result {
             let number = get("CI_PR_NUMBER").parse().ok()?;
             let current = get("GITHUB_RUN_ID").parse().ok()?;
             let ids = (head.as_str(), get("CI_BASE_SHA"), checkout.as_str());
-            reuse(Path::new("."), (ids.0, &ids.1, ids.2), (number, current), &api)
+            reuse(
+                Path::new("."),
+                (ids.0, &ids.1, ids.2),
+                (number, current),
+                &api,
+            )
         })
         .flatten();
     let mut result = classify(
