@@ -1,3 +1,4 @@
+use super::super::import_records;
 use super::*;
 use rusqlite::Connection;
 
@@ -53,6 +54,36 @@ fn a_preserved_conversation_source_can_ground_a_promise_without_a_comment_source
         "worker-a",
         json!({"operation":"promise","thread":main,"source":null,"body":"No source.","deadline":"2099-12-20T00:00:00Z"}),
     );
+}
+
+#[test]
+fn observation_utterance_must_name_an_assistant_event_in_the_preserved_snapshot() {
+    let w = Workspace::new();
+    let main = start(&w);
+    let log = w.directory.path().join("utterance-source.jsonl");
+    let records = [
+        json!({"type":"session_meta","payload":{"id":"utterance-session"}}),
+        json!({"type":"response_item","timestamp":"2026-12-05T00:00:00Z","payload":{"type":"message","role":"user","id":"utterance-request","content":[{"type":"input_text","text":"Please keep the flow."}]}}),
+        json!({"type":"response_item","timestamp":"2026-12-05T00:00:01Z","payload":{"type":"message","role":"assistant","id":"utterance-reply","content":[{"type":"output_text","text":"I will keep the flow."}]}}),
+    ];
+    let snapshot = import_records(&w, &log, &records);
+    let observed =
+        json!({"session":"utterance-session","event":"utterance-request","snapshot":snapshot});
+    w.apply(
+        "observation-utterance",
+        "worker-a",
+        json!({"operation":"promise","thread":main,"source":null,"source_observation":observed,"utterance":"utterance-reply","body":"I will keep the flow.","deadline":"2099-12-20T00:00:00Z"}),
+    );
+    for (key, utterance) in [
+        ("observation-user-utterance", "utterance-request"),
+        ("observation-missing-utterance", "missing-reply"),
+    ] {
+        w.reject(
+            key,
+            "worker-a",
+            json!({"operation":"promise","thread":main,"source":null,"source_observation":observed,"utterance":utterance,"body":"I will not keep it.","deadline":"2099-12-20T00:00:00Z"}),
+        );
+    }
 }
 
 #[test]

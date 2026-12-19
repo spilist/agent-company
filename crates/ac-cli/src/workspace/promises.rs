@@ -80,18 +80,6 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             nonblank_outcome(outcome_reference, "outcome reference")?;
             nonblank_outcome(outcome_phase, "outcome phase")?;
             operations::nonblank(body, "Promise")?;
-            if let Some(utterance) = utterance {
-                operations::nonblank(utterance, "Utterance")?;
-                if source.is_some() {
-                    let exists: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_comments WHERE id=?1 AND thread=?2 AND actor<>'commander')",params![utterance,thread],|r|r.get(0))?;
-                    if !exists {
-                        return Err(
-                            "A promise utterance must name an agent comment in this conversation"
-                                .into(),
-                        );
-                    }
-                }
-            }
             let (source_comment, source_digest, session, event, snapshot) = match (
                 source,
                 source_observation,
@@ -131,6 +119,19 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                     );
                 }
             };
+            if let Some(utterance) = utterance {
+                operations::nonblank(utterance, "Utterance")?;
+                if !super::promise_findings::utterance_valid(
+                    db,
+                    root,
+                    thread,
+                    utterance,
+                    session.as_deref(),
+                    snapshot.as_deref(),
+                )? {
+                    return Err("A promise utterance must name an agent event in the promise source conversation".into());
+                }
+            }
             let valid: bool = db.query_row(
                 "SELECT length(?1)=20 AND strftime('%Y-%m-%dT%H:%M:%SZ',?1,'+0 seconds')=?1",
                 [deadline],

@@ -161,20 +161,25 @@ pub fn promise(thread: &str, body: &str, deadline: &str, tail: &[&str]) -> Resul
     let (_, _, view) = state(thread)?;
     let mut command =
         json!({"operation":"promise","thread":thread,"body":body,"deadline":deadline});
-    if let Some(id) = option(tail, "--source")? {
-        command["source"] = json!(id);
-    } else if let Some(encoded) = option(tail, "--observation")? {
-        let mut fields = encoded.splitn(3, ':');
-        let (Some(session), Some(event), Some(snapshot)) =
-            (fields.next(), fields.next(), fields.next())
-        else {
-            return Err("Use --observation SESSION:EVENT:SNAPSHOT".into());
-        };
-        command["source"] = Value::Null;
-        command["source_observation"] =
-            json!({"session":session,"event":event,"snapshot":snapshot});
-    } else {
-        command["source"] = json!(latest_commander(&view, thread)?.0);
+    let source = option(tail, "--source")?;
+    let observation = option(tail, "--observation")?;
+    match (source, observation) {
+        (Some(_), Some(_)) => {
+            return Err("Use either --source or --observation, not both".into());
+        }
+        (Some(id), None) => command["source"] = json!(id),
+        (None, Some(encoded)) => {
+            let mut fields = encoded.splitn(3, ':');
+            let (Some(session), Some(event), Some(snapshot)) =
+                (fields.next(), fields.next(), fields.next())
+            else {
+                return Err("Use --observation SESSION:EVENT:SNAPSHOT".into());
+            };
+            command["source"] = Value::Null;
+            command["source_observation"] =
+                json!({"session":session,"event":event,"snapshot":snapshot});
+        }
+        (None, None) => command["source"] = json!(latest_commander(&view, thread)?.0),
     }
     if let Some(utterance) = option(tail, "--utterance")? {
         command["utterance"] = json!(utterance);

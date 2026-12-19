@@ -57,6 +57,36 @@ fn current_digest(db: &Connection, comment: &str) -> Result<Option<(String, Stri
         .optional()?)
 }
 
+pub(super) fn utterance_valid(
+    db: &Connection,
+    root: &Path,
+    thread: &str,
+    utterance: &str,
+    session: Option<&str>,
+    snapshot: Option<&str>,
+) -> Result<bool> {
+    if let (Some(session), Some(snapshot)) = (session, snapshot)
+        && session != "ac.workspace"
+    {
+        let archive = storage::read_database(&root.join("conversations.sqlite3"))?;
+        let encoded: Option<String> = archive
+            .query_row(
+                "SELECT e.event_json FROM events e JOIN occurrences o ON o.event_sequence=e.sequence WHERE e.session_id=?1 AND e.event_id=?2 AND o.snapshot=?3 LIMIT 1",
+                params![session, utterance, snapshot],
+                |r| r.get(0),
+            )
+            .optional()?;
+        return Ok(encoded
+            .and_then(|encoded| serde_json::from_str::<crate::conversations::Event>(&encoded).ok())
+            .is_some_and(|event| event.role == "assistant"));
+    }
+    Ok(db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM workspace_comments WHERE id=?1 AND thread=?2 AND actor<>'commander')",
+        params![utterance, thread],
+        |r| r.get(0),
+    )?)
+}
+
 fn conversation_valid(
     db: &Connection,
     root: &Path,

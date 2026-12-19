@@ -42,6 +42,32 @@ fn one_line_promise_reads_the_latest_commander_source_and_replays() {
     );
 }
 
+#[test]
+fn one_line_promise_refuses_both_source_forms() {
+    let w = Workspace::new();
+    w.open();
+    let thread = w.show()["threads"][0]["id"].as_str().unwrap().to_owned();
+    let output = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .args([
+            "workspace",
+            "promise",
+            &thread,
+            "I will not silently drop a source.",
+            "2099-12-20T00:00:00Z",
+            "--source",
+            "request",
+            "--observation",
+            &format!("ac.workspace:request:{}", "0".repeat(64)),
+        ])
+        .env("AC_WORKSPACE_ENDPOINT", &w.endpoint)
+        .env("AC_SESSION_CREDENTIAL", w.credential("worker-a"))
+        .env("AC_REPLY_KEY", "one-line-both-sources")
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("either --source or --observation"));
+}
+
 fn commanded(w: &Workspace) {
     w.open();
     let source = w.show()["comments"][0]["source"].clone();
