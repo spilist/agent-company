@@ -320,10 +320,20 @@ fn enter(name: &str) -> Result<()> {
     if std::env::var("TMUX_PANE").ok().map(Value::from) != Some(record["pane"].clone()) {
         return Err(format!("Refused: this is not the pane recorded for worker {name}").into());
     }
+    let mut mark = slots::with_claim(&token, |_| fs::File::create_new(files.join("entered")))?
+        .map_err(|error| format!("Refused: worker {name} was entered before ({error})"))?;
+    let record_not_started = |error: String| -> Result<()> {
+        write("status", format!("not started: {error}"))?;
+        write("exit", String::new())
+    };
+    if let Err(error) = write!(mark, "{}", std::process::id()) {
+        record_not_started(error.to_string())?;
+        return Err(error.into());
+    }
     let (mut start, pair) = match begin(&record, &tree, &files) {
         Ok(begun) => begun,
         Err(error) => {
-            write("status", format!("not started: {error}"))?;
+            record_not_started(error.to_string())?;
             return Err(error);
         }
     };
@@ -334,11 +344,17 @@ fn enter(name: &str) -> Result<()> {
         None
     } else {
         let binding: ac_agents::account::Binding =
-            serde_json::from_value(record["account_binding"].clone())?;
+            match serde_json::from_value(record["account_binding"].clone()) {
+                Ok(binding) => binding,
+                Err(error) => {
+                    record_not_started(error.to_string())?;
+                    return Err(error.into());
+                }
+            };
         match binding.verified_provider_key(rotation::PROVIDER_KEYS) {
             Ok(read) => provider_key = read,
             Err(error) => {
-                write("status", format!("not started: {error}"))?;
+                record_not_started(error.to_string())?;
                 return Err(error);
             }
         }
@@ -347,7 +363,7 @@ fn enter(name: &str) -> Result<()> {
     let mut pi_limit = None;
     let mut pi_root = None;
     if record["agent"] == "pi" {
-        let checked = binding
+        let checked: Result<std::path::PathBuf> = binding
             .as_ref()
             .ok_or_else(|| "Pi starts require a verified account binding".into())
             .and_then(|binding| {
@@ -362,27 +378,17 @@ fn enter(name: &str) -> Result<()> {
                 pi_setup::add_extensions(&mut start.argv, &root)
             }
             Err(error) => {
-                write("status", format!("not started: {error}"))?;
+                record_not_started(error.to_string())?;
                 return Err(error);
             }
         }
         match launch::recorded_pi_concurrency(&record) {
             Ok(limit) => pi_limit = limit,
             Err(error) => {
-                write("status", format!("not started: {error}"))?;
+                record_not_started(error.to_string())?;
                 return Err(error);
             }
         }
-    }
-    let mut mark = slots::with_claim(&token, |_| fs::File::create_new(files.join("entered")))?
-        .map_err(|error| format!("Refused: worker {name} was entered before ({error})"))?;
-    let record_not_started = |error: String| -> Result<()> {
-        write("status", format!("not started: {error}"))?;
-        write("exit", String::new())
-    };
-    if let Err(error) = write!(mark, "{}", std::process::id()) {
-        record_not_started(error.to_string())?;
-        return Err(error.into());
     }
     let kept =
         |name: &str| KEPT.contains(&name) || name.starts_with("LC_") || start.env.contains(&name);
@@ -446,6 +452,7 @@ fn enter(name: &str) -> Result<()> {
         }
     };
     if let Some(hold) = hold {
+        write("status", format!("not started: network hold {hold}"))?;
         write("exit", hold.to_string())?;
         return Err(format!("Worker not started: {hold}").into());
     }

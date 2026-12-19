@@ -1,6 +1,6 @@
 use super::*;
 use sha2::{Digest, Sha256};
-use std::process::Stdio;
+use std::{io::Write, process::Stdio};
 
 #[test]
 fn a_refused_pi_entry_records_status_and_releases_its_window_and_slot() {
@@ -39,20 +39,22 @@ fn a_refused_pi_entry_records_status_and_releases_its_window_and_slot() {
         "{}",
         String::from_utf8_lossy(&installed.stderr)
     );
-    let mut vault = Command::new(env!("CARGO_BIN_EXE_ac"))
-        .args(["vault", "import", "ac", "worker-codex"])
-        .env("HOME", &root)
-        .stdin(Stdio::piped())
-        .spawn()
-        .unwrap();
-    use std::io::Write;
-    vault
-        .stdin
-        .as_mut()
-        .unwrap()
-        .write_all(b"OPENGATEWAY_API_KEY=fixture-opengateway-value\n")
-        .unwrap();
-    assert!(vault.wait().unwrap().success());
+    let import_key = || {
+        let mut vault = Command::new(env!("CARGO_BIN_EXE_ac"))
+            .args(["vault", "import", "ac", "worker-codex"])
+            .env("HOME", &root)
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        vault
+            .stdin
+            .as_mut()
+            .unwrap()
+            .write_all(b"OPENGATEWAY_API_KEY=fixture-opengateway-value\n")
+            .unwrap();
+        assert!(vault.wait().unwrap().success());
+    };
+    import_key();
     let account: String = Sha256::digest(b"worker-codex")
         .iter()
         .map(|byte| format!("{byte:02x}"))
@@ -103,9 +105,17 @@ fn a_refused_pi_entry_records_status_and_releases_its_window_and_slot() {
         json!({"session_id":null,"pid":77,"started":5,"cwd":tree}),
     );
     stand.set(vec![shell]);
-    assert_eq!(pass(&w), "ended");
+    let before_close = stand.posts(200).len();
+    assert_eq!(pass_named(&w, "w5"), "ended");
+    assert_eq!(
+        &stand.posts(200)[before_close..],
+        &[
+            json!({"pane":"%5","key":"C-b"}),
+            json!({"pane":"%5","text":"x"}),
+        ]
+    );
     stand.set(vec![]);
-    assert_eq!(pass(&w), "released");
+    assert_eq!(pass_named(&w, "w5"), "released");
     assert!(!Path::new(&files).exists());
 
     std::fs::remove_file(root.join(".pi/agent/settings.json")).unwrap();
@@ -122,7 +132,60 @@ fn a_refused_pi_entry_records_status_and_releases_its_window_and_slot() {
         "{}",
         String::from_utf8_lossy(&next.stderr)
     );
-    let entered = worker(&w, "%5", &["enter", "w6"]).output().unwrap();
+    let removed = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .args(["vault", "delete", "ac", "worker-codex"])
+        .env("HOME", &root)
+        .output()
+        .unwrap();
+    assert!(
+        removed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&removed.stderr)
+    );
+    let keyless = worker(&w, "%5", &["enter", "w6"]).output().unwrap();
+    let said = String::from_utf8_lossy(&keyless.stderr);
+    assert_eq!(keyless.status.code(), Some(2), "{said}");
+    assert!(said.contains("Missing OPENGATEWAY_API_KEY"), "{said}");
+    assert!(
+        std::fs::read_to_string(Path::new(&files).join("status"))
+            .unwrap()
+            .contains("Missing OPENGATEWAY_API_KEY")
+    );
+    stand.set(vec![pane(
+        "%5",
+        "shell",
+        "thread-9",
+        "running",
+        json!({"session_id":null,"pid":78,"started":6,"cwd":tree}),
+    )]);
+    let before_close = stand.posts(200).len();
+    assert_eq!(pass_named(&w, "w6"), "ended");
+    assert_eq!(
+        &stand.posts(200)[before_close..],
+        &[
+            json!({"pane":"%5","key":"C-b"}),
+            json!({"pane":"%5","text":"x"}),
+        ]
+    );
+    stand.set(vec![]);
+    assert_eq!(pass_named(&w, "w6"), "released");
+    assert!(!Path::new(&files).exists());
+
+    import_key();
+    stand.set(vec![pane(
+        "%5",
+        "shell",
+        "thread-9",
+        "running",
+        json!({"session_id":null,"pid":79,"started":7,"cwd":tree}),
+    )]);
+    let next = begin(&w, "w7", "pi", "%1").output().unwrap();
+    assert!(
+        next.status.success(),
+        "{}",
+        String::from_utf8_lossy(&next.stderr)
+    );
+    let entered = worker(&w, "%5", &["enter", "w7"]).output().unwrap();
     assert!(
         entered.status.success(),
         "{}",
@@ -132,4 +195,11 @@ fn a_refused_pi_entry_records_status_and_releases_its_window_and_slot() {
         std::fs::read_to_string(Path::new(&files).join("status")).unwrap(),
         "0"
     );
+}
+
+fn pass_named(w: &Workspace, name: &str) -> Value {
+    let (store, key) = (w.store.to_str().unwrap(), w.credential(STARTER));
+    let args = ["pass", store, &w.endpoint, key.to_str().unwrap(), name];
+    let output = worker(w, "", &args).output().unwrap();
+    super::super::worker_helpers::pass_standing(output)
 }

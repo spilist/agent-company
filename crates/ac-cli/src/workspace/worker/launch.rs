@@ -133,22 +133,24 @@ pub(super) fn configure_pi_credential(
     let served = Arc::new(AtomicBool::new(false));
     let thread_served = served.clone();
     let secret = key.to_owned();
-    let server = std::thread::spawn(move || {
-        loop {
-            match listener.accept() {
-                Ok((mut stream, _)) => {
-                    let _ = stream.write_all(secret.as_bytes());
-                    let _ = stream.shutdown(std::net::Shutdown::Write);
-                    thread_served.store(true, Ordering::Release);
-                    break;
+    let server = std::thread::Builder::new()
+        .name("ac-pi-credential".into())
+        .spawn(move || {
+            loop {
+                match listener.accept() {
+                    Ok((mut stream, _)) => {
+                        let _ = stream.write_all(secret.as_bytes());
+                        let _ = stream.shutdown(std::net::Shutdown::Write);
+                        thread_served.store(true, Ordering::Release);
+                        break;
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(std::time::Duration::from_millis(5));
+                    }
+                    Err(_) => break,
                 }
-                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                    std::thread::sleep(std::time::Duration::from_millis(5));
-                }
-                Err(_) => break,
             }
-        }
-    });
+        })?;
     command.env("AC_PI_CREDENTIAL_SOCKET", &path);
     Ok(PiCredential {
         _room: room,
