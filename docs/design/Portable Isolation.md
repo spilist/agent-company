@@ -10,6 +10,8 @@ A macOS worker cannot finish remaining local verification when the test launcher
 
 Legacy practice separates portable checks from Linux-only proof: the legacy pre-push hook gates the pushed tree while release passes run full checks; ceal's host-supported unit policy runs the portable default tests on Darwin and prints `DEFER Linux CI: <path> — <reason>` for Linux-only files (`scripts/unit-test-host-policy.ts:44-72`, `scripts/run-pre-push-execution-surface.ts:66`), and Linux CI runs the deferred requirements (`.github/workflows/ci.yml:278`). This repository already routes every suite through a launcher, so portable mode belongs there instead of a second runner.
 
+Hosted and macOS fixture paths follow the same split. Disposable links to a utility keep the utility's basename because hosted Ubuntu 26.04 uutils rejects a mismatched invoked name (#968's repair); active fixtures use `/usr/bin/true` and `/usr/bin/false` because macOS lacks `/bin/true` and `/bin/false`; and fixture aliases that only need a successful command use a small executable stub instead of linking a utility.
+
 ## Comparison
 
 | Option | Capability and tradeoffs | Evidence |

@@ -305,12 +305,12 @@ pub(super) fn cases() -> Result {
     );
     assert!(browser_root_for(None, None, true).is_err());
     use std::os::unix::fs::{PermissionsExt, symlink};
-    let script = dir.path().join("playwright");
+    let script = dir.path().join("echo");
     symlink("/bin/echo", &script)?;
     assert!(playwright_version(&script).is_some_and(|version| !version.is_empty()));
     assert!(playwright_version(&dir.path().join("missing")).is_none());
-    let broken = dir.path().join("broken");
-    symlink("/bin/false", &broken)?;
+    let broken = dir.path().join("false");
+    symlink("/usr/bin/false", &broken)?;
     assert!(playwright_version(&broken).is_none());
     let browser = dir.path().join("browser");
     fs::create_dir(&browser)?;

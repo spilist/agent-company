@@ -179,7 +179,7 @@ fn portable_guard_shadows_installed_clients_and_exposes_node() {
     let base = Temp::new("guard");
     let tools = base.path().join("tools");
     fs::create_dir_all(&tools).unwrap();
-    link_executable(&tools.join("node"), "/bin/echo");
+    link_executable(&tools.join("node"), "/bin/sh");
     link_executable(&tools.join("portable-secret-tool"), "/bin/echo");
     let script = r#"
 printf 'NODE=%s\n' "$(command -v node)"
@@ -299,7 +299,7 @@ fn portable_requires_a_checkout_baseline() {
     let binary = copy_isolated(&repo);
     let output = Command::new(&binary)
         .arg("--portable")
-        .arg("/bin/true")
+        .arg("/usr/bin/true")
         .current_dir(&repo)
         .output()
         .unwrap();
@@ -384,7 +384,7 @@ fn portable_checkout_snapshot_handles_untracked_symlinks() {
     let binary = copy_isolated(&repo);
     let output = Command::new(&binary)
         .arg("--portable")
-        .arg("/bin/true")
+        .arg("/usr/bin/true")
         .current_dir(&repo)
         .output()
         .unwrap();
