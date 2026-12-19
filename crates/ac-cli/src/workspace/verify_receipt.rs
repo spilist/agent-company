@@ -133,7 +133,7 @@ pub(crate) fn marker(checkout: &Path, tree: &str) -> Marker {
         Ok(common) => common,
         Err(error) => return Marker::Invalid(error),
     };
-    let path = common.join("ac-verify").join("reuse").join(&tree[..2]);
+    let path = common.join("ac-verify").join("receipts").join(tree);
     let text = match fs::read_to_string(&path) {
         Ok(text) => text,
         Err(error) if error.kind() == ErrorKind::NotFound => return Marker::Absent,
@@ -215,10 +215,10 @@ mod tests {
     }
 
     fn write_marker(repo: &Path, path_tree: &str, tree: &str, fingerprint: &str, millis: u64) {
-        let dir = repo.join(".git/ac-verify/reuse");
+        let dir = repo.join(".git/ac-verify/receipts");
         fs::create_dir_all(&dir).unwrap();
         fs::write(
-            dir.join(&path_tree[..2]),
+            dir.join(path_tree),
             format!("{tree}\n{fingerprint}\n{millis}\n"),
         )
         .unwrap();
@@ -258,7 +258,7 @@ mod tests {
         assert!(wrong.reason.unwrap().contains("does not match report tree"));
         write_marker(repo, &tree, &tree, &fingerprint, 0);
         assert!(matches!(marker(repo, &tree), Marker::Invalid(_)));
-        fs::remove_file(repo.join(".git/ac-verify/reuse").join(&tree[..2])).unwrap();
+        fs::remove_file(repo.join(".git/ac-verify/receipts").join(&tree)).unwrap();
         let absent = admission(repo, Some(&commit));
         assert!(
             absent

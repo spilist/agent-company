@@ -2,10 +2,10 @@ use super::*;
 
 pub(super) fn mark_verified(repo: &std::path::Path, commit: &str) {
     let tree = run(repo, &["rev-parse", &format!("{commit}^{{tree}}")]);
-    let dir = repo.join(".git/ac-verify/reuse");
+    let dir = repo.join(".git/ac-verify/receipts");
     fs::create_dir_all(&dir).unwrap();
     fs::write(
-        dir.join(&tree[..2]),
+        dir.join(&tree),
         format!("{tree}\n{}\n123\n", "a".repeat(64)),
     )
     .unwrap();
