@@ -264,58 +264,86 @@ def tlaSource : String :=
     " /\\ active = " ++ (toString a).toUpper ++ " -> " ++
     (toString (echo o c true a false == "Receipt unknown")).toUpper) ++ "\n====\n"
 
-def tsSource : String :=
-  "// Generated from journal/spec/Compose.lean.\n" ++
+def recentTs : String :=
   "export function recent(own: boolean, alreadyShown: boolean): boolean {\n" ++
   "  return [" ++ String.intercalate ", " (bools.flatMap fun o => bools.map fun a =>
-    toString (recent o a)) ++ "][Number(own) * 2 + Number(alreadyShown)]!;\n}\n" ++
+    toString (recent o a)) ++ "][Number(own) * 2 + Number(alreadyShown)]!;\n}\n"
+
+def keyTs : String :=
   "export const keyActions = [" ++ String.intercalate ", " (bools.flatMap fun e => bools.flatMap fun m =>
     bools.flatMap fun s => bools.map fun c => "'" ++ (key e m s c).name ++ "'") ++ "] as const;\n" ++
   "export type KeyAction = typeof keyActions[number];\n" ++
   "/** What a key press in a text input asks for: `enter` is the Enter key, `modifier` Ctrl or ⌘. */\n" ++
   "export function keyAction(enter: boolean, modifier: boolean, shift: boolean, composing: boolean): KeyAction {\n" ++
-  "  return keyActions[Number(enter) * 8 + Number(modifier) * 4 + Number(shift) * 2 + Number(composing)]!;\n}\n" ++
+  "  return keyActions[Number(enter) * 8 + Number(modifier) * 4 + Number(shift) * 2 + Number(composing)]!;\n}\n"
+
+def amendingTs : String :=
   "export const amendings = [" ++ String.intercalate ", " (bools.flatMap fun a => bools.flatMap fun b =>
     bools.map fun u => "'" ++ (amending a b u).name ++ "'") ++ "] as const;\n" ++
   "export type Amending = typeof amendings[number];\n" ++
   "/** Whether a sent message takes a new text: never an answer, a blank text or the text it has. */\n" ++
   "export function amending(answer: boolean, blank: boolean, unchanged: boolean): Amending {\n" ++
-  "  return amendings[Number(answer) * 4 + Number(blank) * 2 + Number(unchanged)]!;\n}\n" ++
+  "  return amendings[Number(answer) * 4 + Number(blank) * 2 + Number(unchanged)]!;\n}\n"
+
+def echoTs : String :=
   "const echoes = [" ++ String.intercalate ", " (bools.flatMap fun o => bools.flatMap fun c =>
     bools.flatMap fun p => bools.flatMap fun a => bools.map fun s =>
       "'" ++ echo o c p a s ++ "'") ++ "] as const;\n" ++
   "export function echo(observed: boolean, committed: boolean, pending: boolean, active: boolean, saving: boolean) {\n" ++
-  "  return echoes[Number(observed) * 16 + Number(committed) * 8 + Number(pending) * 4 + Number(active) * 2 + Number(saving)]!;\n}\n" ++
+  "  return echoes[Number(observed) * 16 + Number(committed) * 8 + Number(pending) * 4 + Number(active) * 2 + Number(saving)]!;\n}\n"
+
+def recoverTs : String :=
   "export function recover(pending: boolean, localText: boolean, mounted: boolean): boolean {\n" ++
   "  return [" ++ String.intercalate ", " (bools.flatMap fun p => bools.flatMap fun t =>
-    bools.map fun m => toString (recover p t m)) ++ "][Number(pending) * 4 + Number(localText) * 2 + Number(mounted)]!;\n}\n" ++
+    bools.map fun m => toString (recover p t m)) ++ "][Number(pending) * 4 + Number(localText) * 2 + Number(mounted)]!;\n}\n"
+
+def receivedTs : String :=
   "export function received(first: boolean, current: boolean, discuss: boolean): boolean {\n" ++
   "  return [" ++ String.intercalate ", " (bools.flatMap fun f => bools.flatMap fun c =>
-    bools.map fun d => toString (received f c d)) ++ "][Number(first) * 4 + Number(current) * 2 + Number(discuss)]!;\n}\n" ++
+    bools.map fun d => toString (received f c d)) ++ "][Number(first) * 4 + Number(current) * 2 + Number(discuss)]!;\n}\n"
+
+def firstReadTs : String :=
   "/** Whether this page reads the first view: a phone at the root, nothing written or saved, nothing asked. */\n" ++
   "export function firstRead(narrow: boolean, root: boolean, written: boolean, saved: boolean, asked: boolean): boolean {\n" ++
   "  return [" ++ String.intercalate ", " (bools.flatMap fun n => bools.flatMap fun r => bools.flatMap fun w =>
     bools.flatMap fun s => bools.map fun a => toString (firstRead n r w s a)) ++
-  "][Number(narrow) * 16 + Number(root) * 8 + Number(written) * 4 + Number(saved) * 2 + Number(asked)]!;\n}\n" ++
+  "][Number(narrow) * 16 + Number(root) * 8 + Number(written) * 4 + Number(saved) * 2 + Number(asked)]!;\n}\n"
+
+def takesTs : String :=
   "/** Whether an arrived state is drawn; a late first view never replaces a full board. */\n" ++
   "export function takes(gotFirst: boolean, stillFirst: boolean, shownFull: boolean): boolean {\n" ++
   "  return [" ++ String.intercalate ", " (bools.flatMap fun g => bools.flatMap fun f => bools.map fun s =>
-    toString (takes g f s)) ++ "][Number(gotFirst) * 4 + Number(stillFirst) * 2 + Number(shownFull)]!;\n}\n" ++
+    toString (takes g f s)) ++ "][Number(gotFirst) * 4 + Number(stillFirst) * 2 + Number(shownFull)]!;\n}\n"
+
+def againTs : String :=
   "/** Whether the full board is read at once after a first read ends. */\n" ++
   "export function again(gotFirst: boolean, stillFirst: boolean): boolean {\n" ++
   "  return [" ++ String.intercalate ", " (bools.flatMap fun g => bools.map fun f =>
-    toString (again g f)) ++ "][Number(gotFirst) * 2 + Number(stillFirst)]!;\n}\n" ++
+    toString (again g f)) ++ "][Number(gotFirst) * 2 + Number(stillFirst)]!;\n}\n"
+
+def takesDraftsTs : String :=
   "/** Whether a full board answer replaces the drafts shown: only when no local draft change crossed it. */\n" ++
   "export function takesDrafts(current: boolean, unchanged: boolean): boolean {\n" ++
   "  return [" ++ String.intercalate ", " (bools.flatMap fun c => bools.map fun u =>
-    toString (takesDrafts c u)) ++ "][Number(current) * 2 + Number(unchanged)]!;\n}\n" ++
+    toString (takesDrafts c u)) ++ "][Number(current) * 2 + Number(unchanged)]!;\n}\n"
+
+def keepsTagTs : String :=
   "/** Whether its tag is kept for the next read; never when its drafts were skipped. */\n" ++
   "export function keepsTag(current: boolean): boolean {\n" ++
-  "  return [" ++ String.intercalate ", " (bools.map fun c => toString (keepsTag c)) ++ "][Number(current)]!;\n}\n" ++
+  "  return [" ++ String.intercalate ", " (bools.map fun c => toString (keepsTag c)) ++ "][Number(current)]!;\n}\n"
+
+def readsAgainTs : String :=
   "/** Whether the full board is read again at once; exactly when its drafts were skipped. */\n" ++
   "export function readsAgain(current: boolean): boolean {\n" ++
-  "  return [" ++ String.intercalate ", " (bools.map fun c => toString (readsAgain c)) ++ "][Number(current)]!;\n}\n" ++
+  "  return [" ++ String.intercalate ", " (bools.map fun c => toString (readsAgain c)) ++ "][Number(current)]!;\n}\n"
+
+def limitsTs : String :=
   "export const receiptTimeoutMs = " ++ toString receiptTimeoutMs ++ ";\n" ++
   "export const draftLimit = " ++ toString draftLimit ++ ";\n"
+
+def tsSource : String :=
+  "// Generated from journal/spec/Compose.lean.\n" ++ recentTs ++ keyTs ++ amendingTs ++
+    echoTs ++ recoverTs ++ receivedTs ++ firstReadTs ++ takesTs ++ againTs ++
+    takesDraftsTs ++ keepsTagTs ++ readsAgainTs ++ limitsTs
 
 end AcCompose

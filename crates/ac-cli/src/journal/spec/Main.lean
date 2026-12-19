@@ -85,6 +85,55 @@ private def boardSourceCases : Translate.Module := {
   ]
 }
 
+private def repositorySourceCases : Translate.Module := {
+  source := ""
+  tests := ""
+  cases := fun () => [
+    ("segment", pure ([false, true].flatMap fun listed => [false, true].map fun board =>
+      [toJson listed, toJson board, toJson (AcRepository.segment listed board).name])),
+    ("infer_page", pure ([false, true].flatMap fun explicit => [false, true].map fun unique =>
+      [toJson explicit, toJson unique, toJson (AcRepository.inferPage explicit unique)])),
+    ("code_reference", pure ([false, true].flatMap fun checkout => [false, true].flatMap fun path =>
+      [false, true].map fun indexed => [toJson checkout, toJson path, toJson indexed,
+        toJson (AcRepository.codeReference checkout path indexed)]))
+  ]
+}
+
+private def composeSourceCases : Translate.Module := {
+  source := ""
+  tests := ""
+  cases := fun () => [
+    ("recent", pure ([false, true].flatMap fun own => [false, true].map fun shown =>
+      [toJson own, toJson shown, toJson (AcCompose.recent own shown)])),
+    ("key", pure ([false, true].flatMap fun enter => [false, true].flatMap fun modifier =>
+      [false, true].flatMap fun shift => [false, true].map fun composing =>
+        [toJson enter, toJson modifier, toJson shift, toJson composing,
+          toJson (AcCompose.key enter modifier shift composing).name])),
+    ("echo", pure ([false, true].flatMap fun observed => [false, true].flatMap fun committed =>
+      [false, true].flatMap fun pending => [false, true].flatMap fun active =>
+        [false, true].map fun saving => [toJson observed, toJson committed, toJson pending,
+          toJson active, toJson saving,
+          toJson (AcCompose.echo observed committed pending active saving)])),
+    ("recover", pure ([false, true].flatMap fun pending => [false, true].flatMap fun localText => [false, true].map fun mounted =>
+      [toJson pending, toJson localText, toJson mounted, toJson (AcCompose.recover pending localText mounted)])),
+    ("received", pure ([false, true].flatMap fun first => [false, true].flatMap fun current => [false, true].map fun discuss =>
+      [toJson first, toJson current, toJson discuss, toJson (AcCompose.received first current discuss)])),
+    ("first_read", pure ([false, true].flatMap fun narrow => [false, true].flatMap fun root =>
+      [false, true].flatMap fun written => [false, true].flatMap fun saved => [false, true].map fun asked =>
+        [toJson narrow, toJson root, toJson written, toJson saved, toJson asked,
+          toJson (AcCompose.firstRead narrow root written saved asked)])),
+    ("takes", pure ([false, true].flatMap fun got => [false, true].flatMap fun still => [false, true].map fun full =>
+      [toJson got, toJson still, toJson full, toJson (AcCompose.takes got still full)])),
+    ("again", pure ([false, true].flatMap fun got => [false, true].map fun still =>
+      [toJson got, toJson still, toJson (AcCompose.again got still)])),
+    ("takes_drafts", pure ([false, true].flatMap fun current => [false, true].map fun unchanged =>
+      [toJson current, toJson unchanged, toJson (AcCompose.takesDrafts current unchanged)])),
+    ("keeps_tag", pure ([false, true].map fun current => [toJson current, toJson (AcCompose.keepsTag current)])),
+    ("reads_again", pure ([false, true].map fun current => [toJson current, toJson (AcCompose.readsAgain current)])),
+    ("limits", pure [[toJson AcCompose.receiptTimeoutMs, toJson AcCompose.draftLimit]])
+  ]
+}
+
 private def deliveryStatusRows : List (List Json) :=
   [false, true].flatMap fun posted =>
     [false, true].flatMap fun assigned =>
@@ -114,13 +163,34 @@ private def workspaceManualCases : Translate.Module := {
 private def composeOutputCases : Translate.Module := {
   source := ""
   tests := ""
-  cases := fun () => [("source", pure [[toJson AcCompose.tsSource]])]
+  cases := fun () => [
+    ("header", pure [[toJson "// Generated from journal/spec/Compose.lean.\n"]]),
+    ("recent", pure [[toJson AcCompose.recentTs]]),
+    ("key", pure [[toJson AcCompose.keyTs]]),
+    ("amending", pure [[toJson AcCompose.amendingTs]]),
+    ("echo", pure [[toJson AcCompose.echoTs]]),
+    ("recover", pure [[toJson AcCompose.recoverTs]]),
+    ("received", pure [[toJson AcCompose.receivedTs]]),
+    ("first_read", pure [[toJson AcCompose.firstReadTs]]),
+    ("takes", pure [[toJson AcCompose.takesTs]]),
+    ("again", pure [[toJson AcCompose.againTs]]),
+    ("takes_drafts", pure [[toJson AcCompose.takesDraftsTs]]),
+    ("keeps_tag", pure [[toJson AcCompose.keepsTagTs]]),
+    ("reads_again", pure [[toJson AcCompose.readsAgainTs]]),
+    ("limits", pure [[toJson AcCompose.limitsTs]])
+  ]
 }
 
 private def repositoryOutputCases : Translate.Module := {
   source := ""
   tests := ""
-  cases := fun () => [("source", pure [[toJson AcRepository.tsSource]])]
+  cases := fun () => [
+    ("header", pure [[toJson "// Generated from journal/spec/Repository.lean.\n"]]),
+    ("segment", pure [[toJson AcRepository.segmentTs]]),
+    ("infer_page", pure [[toJson AcRepository.inferPageTs]]),
+    ("code_reference", pure [[toJson AcRepository.codeReferenceTs]]),
+    ("home", pure [[toJson AcRepository.homeTs]])
+  ]
 }
 
 private def boardOutputCases : Translate.Module := {
@@ -159,7 +229,7 @@ def main (args : List String) : IO UInt32 := do
   | ["rules"] => (← IO.getStdout).putStr readable; return 0
   | "cases" :: wanted =>
     (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJsonFor wanted [("journal", translated), ("origin", AcSourceOrigin.rules), ("board", AcBoard.rules), ("workspace", AcWorkspace.rules), ("promise", AcPromise.rules),
-      ("delivery", AcDelivery.rules), ("wiki", AcPublication.rules), ("worker", AcWorker.rules), ("landing", AcLanding.rules), ("rotation", AcRotation.rules), ("compose", AcCompose.rules), ("repository", AcRepository.rules), ("provider", providerCases), ("delivery-manual", deliveryManualCases), ("workspace-manual", workspaceManualCases), ("board-source", boardSourceCases), ("generated-output::provider", providerOutputCases), ("generated-output::compose", composeOutputCases), ("generated-output::repository", repositoryOutputCases), ("generated-output::board", boardOutputCases), ("generated-output::delivery", deliveryOutputCases), ("generated-output::workspace", workspaceOutputCases)])).compress
+      ("delivery", AcDelivery.rules), ("wiki", AcPublication.rules), ("worker", AcWorker.rules), ("landing", AcLanding.rules), ("rotation", AcRotation.rules), ("compose", AcCompose.rules), ("repository", AcRepository.rules), ("provider", providerCases), ("delivery-manual", deliveryManualCases), ("workspace-manual", workspaceManualCases), ("board-source", boardSourceCases), ("repository-source", repositorySourceCases), ("compose-source", composeSourceCases), ("generated-output::provider", providerOutputCases), ("generated-output::compose", composeOutputCases), ("generated-output::repository", repositoryOutputCases), ("generated-output::board", boardOutputCases), ("generated-output::delivery", deliveryOutputCases), ("generated-output::workspace", workspaceOutputCases)])).compress
     return 0
   | ["receipt-cases"] =>
     (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJson [("receipt", AcDelivery.receiptModule)])).compress

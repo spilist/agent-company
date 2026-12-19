@@ -518,8 +518,16 @@ fn render_changes(before: &Value, after: &Value) -> super::Result<Option<String>
             .unwrap_or_default();
         let covered = changed_names.iter().any(|changed| match suite {
             "provider" => changed.starts_with("provider::"),
-            "compose" => changed.starts_with("compose::"),
-            "repository" => changed.starts_with("repository::"),
+            "compose" => match specific {
+                "amending" => changed == "compose::amending",
+                "header" => false,
+                _ => changed == &format!("compose-source::{specific}"),
+            },
+            "repository" => match specific {
+                "home" => changed == "repository::home",
+                "header" => false,
+                _ => changed == &format!("repository-source::{specific}"),
+            },
             "board" => {
                 changed == &format!("board-source::{specific}")
                     || changed.starts_with(&format!("board::{specific}::"))
