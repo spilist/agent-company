@@ -17,14 +17,9 @@ fn a_refused_pi_entry_records_status_and_releases_its_window_and_slot() {
     std::fs::write(&codex, AGENT).unwrap();
     std::fs::set_permissions(&codex, PermissionsExt::from_mode(0o755)).unwrap();
     let pi_path = bin.join("pi");
-    let delete_pi = root.join("delete-pi");
+    let delete_pi = bin.join("pi.delete");
     let install_pi = || {
-        let script = format!(
-            "#!/bin/sh\nif [ -e '{}' ]; then rm -f '{}'; fi\nprintf '1.10.0\\n'\n",
-            delete_pi.display(),
-            pi_path.display()
-        );
-        std::fs::write(&pi_path, script).unwrap();
+        std::fs::write(&pi_path, AGENT).unwrap();
         std::fs::set_permissions(&pi_path, PermissionsExt::from_mode(0o755)).unwrap();
     };
     install_pi();

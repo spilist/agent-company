@@ -7,7 +7,7 @@ use std::{
 };
 
 const TASK: &str = "ws-request-task";
-pub(in super::super) const AGENT: &str = "#!/bin/sh\npwd > seen\nprintf '%s\\n' \"$@\" >> seen\nenv | cut -d= -f1 > seen.env\nn=0\nwhile [ ! -e go ] && [ $n -lt 600 ]; do sleep 0.1; n=$((n+1)); done\nexit 7\n";
+pub(in super::super) const AGENT: &str = "#!/bin/sh\ncase \"$0\" in\n  */pi)\n    if [ -e \"$0.delete\" ]; then rm -f \"$0\"; fi\n    printf '1.10.0\\n'\n    exit 0 ;;\nesac\npwd > seen\nprintf '%s\\n' \"$@\" >> seen\nenv | cut -d= -f1 > seen.env\nn=0\nwhile [ ! -e go ] && [ $n -lt 600 ]; do sleep 0.1; n=$((n+1)); done\nexit 7\n";
 
 pub(in super::super) fn git(project: &Path, args: &[&str]) {
     let identity = ["-c", "user.name=F", "-c", "user.email=f@example.test"];
@@ -20,7 +20,13 @@ fn worker(w: &Workspace, tmux_pane: &str, args: &[&str]) -> Command {
     let root = w.directory.path();
     let home = root.join("codex-home");
     let _ = std::fs::create_dir_all(&home);
-    if !home.join("auth.json").exists() { std::fs::write(home.join("auth.json"), b"{\"tokens\":{\"account_id\":\"account-private\"}}").unwrap(); }
+    if !home.join("auth.json").exists() {
+        std::fs::write(
+            home.join("auth.json"),
+            b"{\"tokens\":{\"account_id\":\"account-private\"}}",
+        )
+        .unwrap();
+    }
     let path = std::env::var("PATH").unwrap();
     let overlord = std::fs::read_to_string(root.join("overlord")).unwrap();
     let mut command = Command::new(env!("CARGO_BIN_EXE_ac"));
@@ -173,8 +179,24 @@ fn a_worker_is_recorded_before_its_window_entered_once_in_its_pane_and_followed_
     let create = json!({"request_id":request,"kind":"window","target":"%1","cwd":slot(1)});
     assert_eq!(asked["sent"], create);
     assert_eq!(
-        (record["task"].clone(),record["agent"].clone(),record["seat_start"].clone(),record["request"].clone(),record["account_binding"]["agent"].clone(),record["account_binding"]["account"].clone(),record["account_binding"]["home"].clone()),
-        (json!(TASK),json!("codex"),json!(false),json!(request),json!("codex"),json!("codex:1a40d318853e04e906f7"),json!(root))
+        (
+            record["task"].clone(),
+            record["agent"].clone(),
+            record["seat_start"].clone(),
+            record["request"].clone(),
+            record["account_binding"]["agent"].clone(),
+            record["account_binding"]["account"].clone(),
+            record["account_binding"]["home"].clone()
+        ),
+        (
+            json!(TASK),
+            json!("codex"),
+            json!(false),
+            json!(request),
+            json!("codex"),
+            json!("codex:1a40d318853e04e906f7"),
+            json!(root)
+        )
     );
     assert_eq!(
         stand.posts(200).len(),
@@ -189,7 +211,10 @@ fn a_worker_is_recorded_before_its_window_entered_once_in_its_pane_and_followed_
     let line = stand.post(200, 0);
     // An agent saved its workspace snapshot under this ordinary name while still running.
     std::fs::write(format!("{home}/tree/.worker/status"), b"{}").unwrap();
-    let entering = format!("exec '{}' worker enter w5", env!("CARGO_BIN_EXE_ac").replace('\'', "'\\''"));
+    let entering = format!(
+        "exec '{}' worker enter w5",
+        env!("CARGO_BIN_EXE_ac").replace('\'', "'\\''")
+    );
     assert_eq!(
         line,
         json!({"pane":"%5","text":entering,"submit":true,"id":line["id"]})
@@ -215,7 +240,11 @@ fn a_worker_is_recorded_before_its_window_entered_once_in_its_pane_and_followed_
         typed
     };
     let prompt = std::fs::read_to_string(format!("{files}/prompt.txt")).unwrap();
-    assert!(prompt.contains("push your own worker branch") && prompt.contains("Reviewed head, Blocker count") && prompt.contains("member skill, .agents/skills/member/SKILL.md"));
+    assert!(
+        prompt.contains("push your own worker branch")
+            && prompt.contains("Reviewed head, Blocker count")
+            && prompt.contains("member skill, .agents/skills/member/SKILL.md")
+    );
     assert!(!prompt.contains("commander.key") && prompt.contains("credentials/w5.key"));
     assert_eq!(
         worker(&w, "%9", &["enter", "w5"]).status().unwrap().code(),
@@ -418,7 +447,10 @@ fn product(w: &Workspace, root: &Path, engine: &str) -> (PathBuf, PathBuf, PathB
     for folder in [&project, &elsewhere] {
         std::fs::create_dir_all(folder).unwrap();
         git(folder, &["init", "--quiet"]);
-        git(folder, &["commit", "--quiet", "--allow-empty", "--message", "First"]);
+        git(
+            folder,
+            &["commit", "--quiet", "--allow-empty", "--message", "First"],
+        );
     }
     std::fs::write(bin.join(engine), AGENT).unwrap();
     std::fs::set_permissions(bin.join(engine), PermissionsExt::from_mode(0o755)).unwrap();
@@ -428,7 +460,10 @@ fn product(w: &Workspace, root: &Path, engine: &str) -> (PathBuf, PathBuf, PathB
         json!({"operation":"repository","slug":"overlord","remote":null,"reason":"Fixture"}),
     );
     let open = |repo: &str| json!({"operation":"open","title":"Note","body":"Write a note","requirements":"A note exists.","consumer":"commander","repository":repo});
-    refused(w.command("unknown", "commander", open("nowhere")), "Repository nowhere is not registered");
+    refused(
+        w.command("unknown", "commander", open("nowhere")),
+        "Repository nowhere is not registered",
+    );
     w.apply("request", "commander", open("overlord"));
     register_starter(w);
     let view = w.show();
@@ -445,7 +480,17 @@ fn product(w: &Workspace, root: &Path, engine: &str) -> (PathBuf, PathBuf, PathB
 }
 
 fn product_prompt(prompt: &str) {
-    for word in [TASK, "AGENTS.md", "keep your work inside", "workspace show", "describe take comment report wait acknowledge", "comments", "amended.digest", "source.snapshot", "immediately before reporting"] {
+    for word in [
+        TASK,
+        "AGENTS.md",
+        "keep your work inside",
+        "workspace show",
+        "describe take comment report wait acknowledge",
+        "comments",
+        "amended.digest",
+        "source.snapshot",
+        "immediately before reporting",
+    ] {
         assert!(prompt.contains(word), "Missing {word} in {prompt}");
     }
     for local in [".agents/skills", "xtask", "Landing.md", "spilist/"] {
@@ -472,9 +517,16 @@ fn a_task_of_another_repository_starts_its_worker_in_that_checkout_from_any_dire
         String::from_utf8_lossy(&started.stderr)
     );
     let tree = Path::new(&slot).join("tree");
-    let common = Command::new("git").arg("-C").arg(&tree)
-        .args(["rev-parse", "--path-format=absolute", "--git-common-dir"]).output().unwrap();
-    assert_eq!(String::from_utf8(common.stdout).unwrap().trim(), format!("{}/.git", elsewhere.display()));
+    let common = Command::new("git")
+        .arg("-C")
+        .arg(&tree)
+        .args(["rev-parse", "--path-format=absolute", "--git-common-dir"])
+        .output()
+        .unwrap();
+    assert_eq!(
+        String::from_utf8(common.stdout).unwrap().trim(),
+        format!("{}/.git", elsewhere.display())
+    );
     let prompt = std::fs::read_to_string(format!("{slot}/tree/.worker/.ac/prompt.txt")).unwrap();
     product_prompt(&prompt);
     // A machine that does not map the repository starts nothing.
