@@ -129,26 +129,7 @@ pub fn seed_request() -> Result {
 }
 
 fn changed(dir: &Path, base: &str, head: &str) -> Result<Vec<String>> {
-    if !oid(base) || !oid(head) {
-        return Err("Invalid revision".into());
-    }
-    let paths = output(command("git").current_dir(dir).args([
-        "diff",
-        "--name-only",
-        "-z",
-        "--no-renames",
-        base,
-        head,
-        "--",
-    ]))?;
-    Ok(paths.split_terminator('\0').map(String::from).collect())
-}
-
-fn review_prose_only(paths: &[String]) -> bool {
-    paths.iter().all(|path| {
-        let path = Path::new(path);
-        path.starts_with("docs/design/reviews") && path.extension().is_some_and(|ext| ext == "md")
-    })
+    super::docscope::changed(dir, base, head)
 }
 
 fn lean(path: &str) -> bool {
@@ -216,12 +197,13 @@ fn classify(
         None
     };
     let files = paths.as_deref().unwrap_or_default();
+    let search = if pull { checkout } else { head };
     let docs = docs_only(
         pull,
         run,
         paths.is_some(),
         !files.is_empty(),
-        run && review_prose_only(files),
+        run && super::docscope::independent(dir, search, files),
     );
     let seed = ci_seed(skip, paths.is_none() || files.iter().any(|p| lean(p)));
     Ok(json!({"profile":if docs {"docs-only"} else {"full"}, "run":run, "skip":skip, "seed":seed}))

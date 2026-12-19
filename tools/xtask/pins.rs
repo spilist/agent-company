@@ -308,6 +308,10 @@ pub fn ci_docs() -> Result {
     doctor_docs()
 }
 
+pub fn docs_versions() -> Result {
+    doctor_docs()
+}
+
 fn doctor_docs() -> Result {
     for (_, program, _, expected) in versions()? {
         if !version_ok(program, &expected) {

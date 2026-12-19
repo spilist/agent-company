@@ -27,7 +27,7 @@ fn tool_version(program: &str, args: &[&str]) -> String {
         .unwrap_or_else(|| "missing".into())
 }
 
-fn scope() -> &'static str {
+pub(super) fn full_scope() -> &'static str {
     if cfg!(target_os = "macos") {
         "macOS verification scope: Rust format, documentation, structural and web checks. Doctor, Lean/TLA+, isolated Rust, native observers, Playwright, Clippy, hooks and generated freshness NOT run"
     } else {
@@ -98,7 +98,7 @@ fn installed(hash: &mut Sha256, path: &Path) -> Result {
     Ok(())
 }
 
-pub(super) fn fingerprint(slot: bool) -> Option<String> {
+pub(super) fn fingerprint_for(slot: bool, scope: &str) -> Option<String> {
     let mut hash = Sha256::new();
     let mut add = |name: &str, value: String| {
         hash.update(name.as_bytes());
@@ -106,7 +106,7 @@ pub(super) fn fingerprint(slot: bool) -> Option<String> {
         hash.update(value.trim().as_bytes());
         hash.update([0]);
     };
-    add("scope", scope().to_owned());
+    add("scope", scope.to_owned());
     add(
         "worktree",
         super::git(&["rev-parse", "--show-toplevel"]).unwrap_or_default(),
@@ -170,17 +170,18 @@ fn reuse_ok(
     )
 }
 
-fn read_marker(dir: &Path, tree: &str) -> Option<(String, String, String)> {
+fn read_marker(dir: &Path, tree: &str) -> Option<(String, String, String, String)> {
     let text = fs::read_to_string(dir.join(&tree[..2])).ok()?;
     let mut lines = text.lines();
     Some((
         lines.next()?.to_owned(),
         lines.next()?.to_owned(),
         lines.next()?.to_owned(),
+        lines.next().unwrap_or_default().to_owned(),
     ))
 }
 
-pub(super) fn skip_if_reused(tree: &Option<String>, slot: bool) -> Result<bool> {
+pub(super) fn skip_if_reused(tree: &Option<String>, slot: bool, scope: &str) -> Result<bool> {
     let Some(tree) = tree else {
         return Ok(false);
     };
@@ -188,10 +189,12 @@ pub(super) fn skip_if_reused(tree: &Option<String>, slot: bool) -> Result<bool> 
     if !not_forced {
         return Ok(false);
     }
-    let Some((saved_tree, saved_fingerprint, millis)) = read_marker(&directory()?, tree) else {
+    let Some((saved_tree, saved_fingerprint, millis, saved_scope)) =
+        read_marker(&directory()?, tree)
+    else {
         return Ok(false);
     };
-    let Some(fingerprint) = fingerprint(slot) else {
+    let Some(fingerprint) = fingerprint_for(slot, scope) else {
         return Ok(false);
     };
     if reuse_ok(
@@ -201,25 +204,32 @@ pub(super) fn skip_if_reused(tree: &Option<String>, slot: bool) -> Result<bool> 
         &fingerprint,
         super::clean_tree().as_ref() == Some(tree),
         not_forced,
-    ) {
+    ) && saved_scope == scope
+    {
         eprintln!(
             "== Local verification reuse ==\nReused passing {} for tree {tree} (recorded {millis} ms) with matching environment; set AC_VERIFY_NO_REUSE=1 to run again.",
-            scope()
+            scope
         );
         return Ok(true);
     }
     Ok(false)
 }
 
-pub(super) fn record(tree: &str, slot: bool, millis: u128, before: Option<String>) -> Result<()> {
+pub(super) fn record(
+    tree: &str,
+    slot: bool,
+    millis: u128,
+    before: Option<String>,
+    scope: &str,
+) -> Result<()> {
     let Some(key) = before else { return Ok(()) };
-    if fingerprint(slot).as_ref() != Some(&key) {
+    if fingerprint_for(slot, scope).as_ref() != Some(&key) {
         return Ok(());
     }
     let dir = directory()?;
     fs::create_dir_all(&dir)?;
     let file = tempfile::NamedTempFile::new_in(&dir)?;
-    fs::write(file.path(), format!("{tree}\n{key}\n{millis}\n"))?;
+    fs::write(file.path(), format!("{tree}\n{key}\n{millis}\n{scope}\n"))?;
     file.persist(dir.join(&tree[..2]))?;
     Ok(())
 }
@@ -233,7 +243,7 @@ pub(super) fn verify_macos() -> Result {
     super::phase("Rust format", super::format_rust)?;
     super::verify_docs()?;
     super::phase("Web checks", super::web::checks)?;
-    eprintln!("Passed {}", scope());
+    eprintln!("Passed {}", full_scope());
     Ok(())
 }
 
@@ -242,12 +252,19 @@ pub(super) fn cases() -> Result {
     let other = "b".repeat(40);
     let dir = tempfile::tempdir()?;
     let marker = dir.path().join(&tree[..2]);
-    fs::write(&marker, format!("{tree}\nfp1\n123\n"))?;
-    let (saved, saved_fp, millis) = read_marker(dir.path(), &tree).ok_or("missing marker")?;
+    fs::write(&marker, format!("{tree}\nfp1\n123\nfull verification\n"))?;
+    let (saved, saved_fp, millis, saved_scope) =
+        read_marker(dir.path(), &tree).ok_or("missing marker")?;
     assert_eq!(
-        (saved.as_str(), saved_fp.as_str(), millis.as_str()),
-        (tree.as_str(), "fp1", "123")
+        (
+            saved.as_str(),
+            saved_fp.as_str(),
+            millis.as_str(),
+            saved_scope.as_str()
+        ),
+        (tree.as_str(), "fp1", "123", "full verification")
     );
+    assert_ne!(saved_scope, "documentation-only scope");
     assert!(reuse_ok(&saved, &tree, &saved_fp, "fp1", true, true));
     assert!(
         !reuse_ok(&saved, &other, &saved_fp, "fp1", true, true),

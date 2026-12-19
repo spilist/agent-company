@@ -1,5 +1,6 @@
 //! Local and hosted build entry point. Run from the checkout root.
 mod ci;
+mod docscope;
 mod formal;
 mod generated;
 mod hook;
@@ -12,6 +13,7 @@ mod platform;
 mod prepare;
 mod reuse;
 mod verify;
+mod verify_run;
 mod web;
 
 use std::{
