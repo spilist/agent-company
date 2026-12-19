@@ -20,7 +20,6 @@ pub(super) fn facts(endpoint: &str, key: &Path, task: &Value, release: bool) -> 
     crate::workspace::client::json_call(endpoint, key, &route, None)
 }
 
-/// Keep a missing sequence field (old controller) distinct from an absent reading.
 pub(super) fn recheck(mut now: Value, seen: &Value, release: bool) -> Result<Option<u64>> {
     let sequence = if release && !now.is_null() {
         let value = now

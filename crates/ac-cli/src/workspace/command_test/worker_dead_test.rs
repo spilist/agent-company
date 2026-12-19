@@ -144,7 +144,6 @@ fn a_dead_codex_worker_with_a_stale_key_releases_its_slot_and_returns_the_task_t
     stand.set(vec![]);
     // Releasing a registered worker requires no seat attribution.
     std::fs::write(w.store.join("worker-resume.sqlite"), b"not a database").unwrap();
-    // A rejected worker key must not gate starter cleanup when no limit was reported.
     std::fs::write(w.credential("w5"), "w5:stale").unwrap();
     let rejected = Command::new(env!("CARGO_BIN_EXE_ac"))
         .args(["workspace", "show", &w.endpoint])

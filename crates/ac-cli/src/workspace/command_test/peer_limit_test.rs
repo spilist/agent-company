@@ -211,7 +211,6 @@ fn a_peer_first_prompt_free_limit_blocks_with_a_board_reason() {
         serde_json::from_slice(&fs::read(files.join("free-limit.json")).unwrap()).unwrap();
     assert_eq!(saved["state"], "blocked");
     assert_eq!(saved["condition"], true);
-    // Finish must use the controller reading even after the peer loses its local record.
     fs::remove_file(files.join("free-limit.json")).unwrap();
     fs::write(peer.store.join("network-hold"), "").unwrap();
     fs::write(files.join("exit"), "").unwrap();

@@ -102,7 +102,6 @@ fn clear_condition(ctx: &Context<'_>, state: &mut Saved) {
     }
 }
 
-/// Hold the publication lock through credential removal and slot release.
 pub(super) fn release_guard(
     files: &Path,
     endpoint: &str,
