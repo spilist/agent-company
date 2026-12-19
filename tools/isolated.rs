@@ -73,12 +73,24 @@ fn sandbox(targets: &Targets) -> io::Result<Command> {
     require("/usr/bin/bwrap")?;
     require("/usr/bin/strace")?;
     let cwd = env::current_dir()?;
-    let mut cmd = Command::new("/usr/bin/bwrap");
+    // The launcher keeps inherited lease descriptors until the test exits.
+    let close = match env::var("AC_VERIFY_LEASE_FD")
+        .ok()
+        .and_then(|value| value.parse::<u32>().ok())
+    {
+        Some(fd) if fd > 2 => format!("exec {fd}<&-; exec \"$@\""),
+        _ => "exec \"$@\"".to_owned(),
+    };
+    let mut cmd = Command::new("/bin/sh");
     cmd.env_clear()
         .env("HOME", PRIVATE)
         .env("PATH", "/guard:/usr/bin:/bin")
         .env("LANG", "C.UTF-8")
+        .arg("-c")
+        .arg(close)
         .args([
+            "sh",
+            "/usr/bin/bwrap",
             "--unshare-all",
             "--die-with-parent",
             "--new-session",

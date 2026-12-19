@@ -170,6 +170,14 @@ mod lanes {
                 None => "reserve.lock".into(),
             }
         }
+
+        pub(super) fn lock_fd(&self) -> Result<i32> {
+            use std::os::fd::AsRawFd;
+            self._files
+                .first()
+                .map(|file| file.as_raw_fd())
+                .ok_or_else(|| "Lease has no descriptor".into())
+        }
     }
 
     fn open_lock(dir: &Path, name: &str) -> Result<fs::File> {
@@ -418,6 +426,8 @@ pub fn run() -> Result {
     let tree = clean_tree();
     #[cfg(target_os = "linux")]
     let lease = lanes::run()?;
+    #[cfg(target_os = "linux")]
+    super::set_verify_lease_fd(lease.lock_fd()?);
     #[cfg(not(target_os = "linux"))]
     let (lease, waited) = Single::acquire()?;
     #[cfg(not(target_os = "linux"))]
