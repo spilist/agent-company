@@ -8,12 +8,16 @@ mod comments;
 mod history;
 mod replay;
 mod seat_view;
+mod standing;
 #[path = "store_task.rs"]
 mod task_view;
+mod workers_view;
 pub(super) use comments::{comments_for, read_comments};
 pub(super) use history::journal as read_journal;
 use replay::replay;
 pub(super) use seat_view::seat_view;
+use standing::standing;
+pub(super) use workers_view::workers_view;
 
 #[derive(Debug)]
 pub struct ReceiptUncertain(pub(crate) String);
@@ -414,18 +418,6 @@ pub(super) fn snapshot(
         perf,
         installed,
     })
-}
-
-fn standing(db: &Connection, root: &Path) -> Result<Vec<Condition>> {
-    let mut conditions = super::readings::all(db)?;
-    for rows in conditions.chunk_by_mut(|a, b| a.session == b.session) {
-        let sequence = super::readings::report_sequence(db, &rows[0].session)?;
-        for row in rows {
-            row.report_sequence = sequence;
-        }
-    }
-    conditions.extend(super::upgrade::pending(root));
-    Ok(conditions)
 }
 
 pub fn tag(root: &Path, view: &str, revision: Option<i64>) -> Result<String> {

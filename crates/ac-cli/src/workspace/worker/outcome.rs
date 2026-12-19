@@ -132,6 +132,18 @@ impl WorkerIdle {
     }
 }
 
+/// The limit notices already on a task's conversation, as `{id}` rows: a notice is found by its key,
+/// so pass reads these ids from the store instead of every comment of the workspace.
+pub(super) fn limit_notices(db: &Connection, task: &str) -> Result<Value> {
+    let mut ids = db.prepare(
+        "SELECT id FROM workspace_comments WHERE thread=?1 AND id GLOB 'worker-limit-*' ORDER BY sequence",
+    )?;
+    let rows = ids
+        .query_map([task], |row| Ok(json!({"id": row.get::<_, String>(0)?})))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(Value::Array(rows))
+}
+
 pub(super) fn rested(p: &overlord::Pane) -> bool {
     p.state == "idle" && p.pending_questions == 0 && p.task["finished_at"].is_u64()
 }
