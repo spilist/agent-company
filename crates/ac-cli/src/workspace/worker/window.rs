@@ -16,13 +16,23 @@ pub(super) fn write(token: &str, path: PathBuf, value: impl AsRef<[u8]>) -> Resu
 }
 
 pub(super) fn markers(token: &str, files: &Path) -> Result<(Option<String>, bool, Option<String>)> {
-    let status = super::exit_status(files);
+    let status = exit_status(files);
     let marked = fs::read_to_string(files.join("exit")).is_ok();
     let child = fs::read_to_string(files.join("agent"))
         .ok()
         .filter(|_| status.is_none());
     // Validate after the reads, including held's worker record, without locking over I/O.
     slots::with_claim(token, |_| (status, marked, child))
+}
+
+// Older workers wrote exit records next to their own evidence. Only accept the
+// three forms written by enter, so an unrelated file cannot hide a live child.
+pub(super) fn exit_status(files: &Path) -> Option<String> {
+    fs::read_to_string(files.join("status")).ok().filter(|s| {
+        s.parse::<i32>().is_ok_and(|code| code.to_string() == *s)
+            || s == "signal"
+            || s.starts_with("not started: ")
+    })
 }
 
 /// Launch adapters use the canonical checkout or its parent. Both belong to the slot.
@@ -54,9 +64,11 @@ pub(super) fn prompt_tail(
         prompt.push_str("Carry it out with the member skill, .agents/skills/member/SKILL.md in this checkout, which owns the order of the work above here.\n");
     }
     if slug == "ac" && super::super::landing::serial::enabled() {
-        prompt.push_str("Use the automatic queue handoff in docs/Landing.md. Keep a clean local worker branch. Skip worker push, PR and external review. For public repository work only, after verification and publication checks include the ac:queue evidence row. The queue owns publication, review and installation. Omit this row when publication is forbidden.\n");
+        prompt.push_str("Use the automatic queue handoff in docs/Landing.md. Keep a clean local worker branch. Before reporting, share your commit with other machines by pushing only your handoff ref: `git push origin HEAD:refs/heads/worker/<your session name>`. Skip pull requests, merge and external review; the queue owns publication, review and installation. For public repository work only, after verification and publication checks include the ac:queue evidence row. Omit this row when publication is forbidden.\n");
     } else if slug == "ac" {
         prompt.push_str("Unless the task forbids publication, you are authorized and expected to push your own worker branch to spilist/agent-company, open its PR, and answer its review there. Follow docs/Landing.md and report the PR, Reviewed head, Blocker count and answers. Only main merges and installs.\n");
+    } else {
+        prompt.push_str("Commit on a branch named `worker/<your session name>`, push that branch to origin so another machine can fetch and continue it, and report its full commit.\n");
     }
     if let Some((report, commit)) = checkpoint {
         prompt.push_str(&format!("This checkout starts at checkpoint {commit} from {report}; read the task conversation and retain that work.\n"));
@@ -166,6 +178,13 @@ You may use subagents for independent parts and for read-only review that does n
             .as_nanos()
     );
     record["request"] = json!(request);
+    if record["agent"] == "pi" {
+        record["pi_concurrency"] = json!(
+            super::launch::pi_concurrency()
+                .map_err(StartFailure::from)?
+                .unwrap_or_else(|| "1".into())
+        );
+    }
     if record["go_fallback"] == true {
         // The pane need not inherit the selecting service's environment.
         record["quota_base"] = json!(base);

@@ -4,6 +4,7 @@
 
 <script lang="ts">
   import OverlordSidebar from './OverlordSidebar.svelte';
+  import Notice from './Notice.svelte';
   import Recent from './Recent.svelte';
   import { addressOf, isFirst, isLandingRecord, threadTitle, placeOf, type First, type Submit, type Target, type Whiteboard, type Workspace } from './workspace.ts';
   // On a first read the messages are not here: Recent and the search of conversations wait for the full board, which `whole` asks for.
@@ -52,7 +53,7 @@
     <div class="list">
       {#if mode === 'terminals'}
         <h2 bind:this={terminalsHeading} tabindex="-1">Terminals</h2>
-        {#if data.overlord}<OverlordSidebar machines={data.seat?.machines} endpoint={`${root.replace(/\/$/, "")}/api/sidebar`} page={data.overlord} {token} />{:else}<p class="muted">Terminal list unavailable.</p>{/if}
+        {#if data.overlord}<OverlordSidebar machines={data.seat?.machines} endpoint={`${root.replace(/\/$/, "")}/api/sidebar`} page={data.overlord} {token} />{:else}<Notice id="sidebar-sessions-error" class="muted">Terminal list unavailable.</Notice>{/if}
       {:else}
       {#if q}
         {#if shown.length}<section aria-label="Matching boards"><h2>Matching boards</h2>{#each shown as board (board.key)}{@render row(board)}{/each}</section>{/if}

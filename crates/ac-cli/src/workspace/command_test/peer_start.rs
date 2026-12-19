@@ -285,6 +285,7 @@ impl Peer {
         // Before an OpenCode start its pinned models must be listed.
         crate::seat_tick_test::discovery::fake(&root.join("bin/opencode"));
         fs::write(root.join("repositories.json"), json!({"ac": project}).to_string()).unwrap();
+        fs::write(root.join("loadavg"), "0.01 0.01 0.01 1/100 1\n").unwrap();
         fs::create_dir_all(root.join("codex-home")).unwrap();
         fs::write(root.join("codex-home/auth.json"), json!({"tokens":{"account_id":"account-private"}}).to_string()).unwrap();
         super::super::delivery::worker_helpers::opencode_login(&root.join("home"));
@@ -319,6 +320,7 @@ impl Peer {
             .env("AC_SLOTS", self.root.join("slots"))
             .env("AC_SLOT_COUNT", self.capacity.get())
             .env("AC_REPOSITORIES", self.root.join("repositories.json"))
+            .env("AC_WORKER_LOADAVG_FILE", self.root.join("loadavg"))
             .env("HOME", self.root.join("home"))
             .env("CODEX_HOME", self.root.join("codex-home"))
             .env_remove("AC_WORKER_AGENTS")

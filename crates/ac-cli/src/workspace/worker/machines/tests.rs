@@ -256,6 +256,23 @@ fn a_peer_with_a_free_route_is_fit_while_go_is_exhausted() {
     assert!(!routed("og", false, false).fit("codex", false, true, at));
     assert!(!routed("og", true, true).fit("codex", false, true, at));
     assert!(!routed("o g", false, true).fit("codex", false, true, at));
+    let pi = serde_json::from_value::<Reading>(json!({
+        "profile":"recognized","observer":true,"configured":true,"quota":null,
+        "route":{"profile":"pi","provider":"opengateway","readable":false,"listed":true}
+    }))
+    .unwrap();
+    assert!(pi.lane("pi").is_some());
+    assert!(pi.fit("pi", false, true, at));
+    assert_eq!(availability("pi", Some(&pi), false, true, at, true), "Fit");
+    assert!(!pi.fit("pi", true, true, at));
+    assert!(
+        !serde_json::from_value::<Reading>(json!({
+            "profile":"recognized","observer":true,"configured":true,"quota":null,
+            "route":{"profile":"pi","provider":"opengateway","readable":false,"listed":false}
+        }))
+        .unwrap()
+        .fit("pi", false, true, at)
+    );
     let survey = |agents: serde_json::Value| -> Survey {
         serde_json::from_value(json!({"host":"peer","checked_at":at,"agents":agents})).unwrap()
     };
@@ -281,7 +298,61 @@ fn host_facts(mobility: Mobility, at: u64) -> facts::Facts {
         charging: None,
         intent: facts::Intent::Absent,
         server: None,
+        load_per_mille: None,
+        cpus: None,
+        os: None,
     }
+}
+
+#[test]
+fn normalized_load_is_admitted_only_when_fresh_and_within_twice_cpus() {
+    let facts = |load, at| facts::Facts {
+        load_per_mille: load,
+        cpus: Some(36),
+        ..host_facts(Mobility::Fixed, at)
+    };
+    assert_eq!(
+        facts::load_per_mille("125.50 100.00 80.00 1/100 1", Some(36)),
+        Some(3486)
+    );
+    assert_eq!(
+        facts::load_per_mille("20.00 10.00 1.00 1/100 1", Some(36)),
+        Some(555)
+    );
+    assert_eq!(facts::load_per_mille("1.00 1.00 1.00", Some(0)), None);
+    assert!(crate::workspace::worker::generated::load_admits(2000));
+    assert!(!crate::workspace::worker::generated::load_admits(2001));
+    assert!(facts(Some(3486), 1_000_000).overloaded(1_030_000));
+    assert!(
+        !facts(Some(3486), 1_000_000).overloaded(1_061_000),
+        "stale load stays unknown"
+    );
+    assert!(
+        !facts(Some(3486), 1_000_000).overloaded(800_000),
+        "future skew over two minutes stays unknown"
+    );
+    assert!(!facts(Some(555), 1_000_000).overloaded(1_010_000));
+    assert!(facts(Some(3486), 1_000_000).overloaded(1_010_000));
+    assert!(!facts(None, 1_000_000).overloaded(1_010_000));
+    assert!(facts::overloaded_reading(Some(3486)));
+    assert!(!facts::overloaded_reading(Some(555)));
+    assert!(!facts::overloaded_reading(None));
+    let survey: Survey = serde_json::from_value(json!({"host":"peer","checked_at":1_010_000,"agents":{},
+        "machine":{"observed_at":1_000_000,"mobility":"fixed","intent":"absent","load_per_mille":3486,"cpus":36}}))
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert!(survey.overloaded(1_010_000));
+    assert!(survey.machine.is_some());
+    assert_eq!(survey.linux(), None);
+    let mac: Survey =
+        serde_json::from_value(json!({"host":"peer","checked_at":1_010_000,"agents":{},
+        "machine":{"observed_at":1_000_000,"mobility":"fixed","intent":"absent","os":"macos"}}))
+        .unwrap();
+    assert_eq!(mac.linux(), Some(false));
+    let linux: Survey =
+        serde_json::from_value(json!({"host":"peer","checked_at":1_010_000,"agents":{},
+        "machine":{"observed_at":1_000_000,"mobility":"fixed","intent":"absent","os":"linux"}}))
+        .unwrap();
+    assert_eq!(linux.linux(), Some(true));
 }
 
 #[test]

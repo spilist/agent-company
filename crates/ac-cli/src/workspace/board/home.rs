@@ -59,6 +59,7 @@ pub struct HomeBlock {
     pub thread: Option<String>,
     /// `on_hold`, `queued` or `waiting`.
     pub state: &'static str,
+    pub reason: String,
     pub who: Option<String>,
     pub main: bool,
     pub former: bool,
@@ -189,11 +190,23 @@ pub fn home(
                     _ => working += 1,
                 }
             }
-            if work.undecided || !(work.held || work.queued || work.phase == Phase::Waiting) {
+            let gate_failed = work.phase == Phase::Reported
+                && (work.standing.starts_with("Gate failed ·")
+                    || work.standing.starts_with("Gate not run ·")
+                    || work.standing.starts_with("Queue blocked ·"));
+            if work.undecided
+                || !(work.held || work.queued || work.phase == Phase::Waiting || gate_failed)
+            {
                 continue;
             }
             let turn = turns.get(work.task.as_str());
-            let state = if work.held {
+            let state = if gate_failed {
+                if work.standing.starts_with("Queue blocked") {
+                    "queue_blocked"
+                } else {
+                    "verify_failed"
+                }
+            } else if work.held {
                 "on_hold"
             } else if work.queued {
                 "queued"
@@ -209,6 +222,7 @@ pub fn home(
                     .map(|s| (*s).to_owned()),
                 "queued" => Some(work.judge.clone()),
                 "on_hold" if work.phase == Phase::Reported => Some(work.judge.clone()),
+                "verify_failed" | "queue_blocked" => Some(work.judge.clone()),
                 _ => None,
             };
             let who = turn
@@ -231,6 +245,11 @@ pub fn home(
                     .and_then(|t| t.thread.clone())
                     .or_else(|| task_thread.get(work.task.as_str()).map(|s| (*s).to_owned())),
                 state,
+                reason: if gate_failed {
+                    work.standing.clone()
+                } else {
+                    String::new()
+                },
                 who,
                 main,
                 former: turn.is_some_and(|t| t.former),

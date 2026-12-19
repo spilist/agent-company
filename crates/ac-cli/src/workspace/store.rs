@@ -1,6 +1,6 @@
 use super::{Result, operations, perf::Phase, types::*, wiki};
 use crate::{journal, storage};
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 use std::{fs, path::Path};
 
@@ -83,6 +83,25 @@ pub(super) fn apply(root: &Path, request: &Request, boundary: &str) -> Result<Va
     journal::store::validate_key(&request.key)?;
     storage::create_directory(root)?;
     let mut db = storage::database(&root.join("journal.sqlite3"))?;
+    if let Command::Report {
+        task,
+        commit: Some(commit),
+        ..
+    } = &request.command
+    {
+        let existing: Option<i64> = db
+            .query_row(
+                "SELECT 1 FROM workspace_requests WHERE key=?1",
+                [&request.key],
+                |r| r.get(0),
+            )
+            .optional()
+            .ok()
+            .flatten();
+        if existing.is_none() {
+            super::report_commit::validate(root, &db, &request.actor, task, Some(commit))?;
+        }
+    }
     let tx = journal::store::begin(&mut db)?;
     tx.execute_batch(super::push::outbox::SCHEMA)?;
     tx.execute_batch(include_str!("conversation_fold.sql"))?;

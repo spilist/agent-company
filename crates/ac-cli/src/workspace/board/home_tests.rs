@@ -123,6 +123,56 @@ fn recent_keeps_the_newest_accepted_result_after_its_goal_closes() {
 }
 
 #[test]
+fn gate_failed_and_queue_blocked_reports_show_reason_on_home() {
+    let mut failed = work(
+        "failed",
+        "Failed report",
+        "judge-a",
+        Phase::Reported,
+        false,
+        false,
+    );
+    failed.standing = "Gate failed · not queued · verify again · test failed".into();
+    let mut blocked = work(
+        "blocked",
+        "Blocked report",
+        "judge-a",
+        Phase::Reported,
+        false,
+        false,
+    );
+    blocked.standing = "Queue blocked · could not resolve commit".into();
+    let goal = Goal {
+        area: None,
+        mission: "goal".into(),
+        repository: "ac".into(),
+        title: "Goal".into(),
+        closed: false,
+        met: 0,
+        dropped: 0,
+        untouched: false,
+        work: vec![failed, blocked],
+        pulse: pulse(None),
+    };
+    let (boards, brief, wip) = context();
+    let view = home(&[goal], &[], &[], &[], &boards, &brief, &wip, None);
+    let failed = view
+        .blocked
+        .iter()
+        .find(|row| row.task == "failed")
+        .unwrap();
+    assert_eq!(failed.state, "verify_failed");
+    assert!(failed.reason.contains("Gate failed"));
+    let blocked = view
+        .blocked
+        .iter()
+        .find(|row| row.task == "blocked")
+        .unwrap();
+    assert_eq!(blocked.state, "queue_blocked");
+    assert!(blocked.reason.contains("Queue blocked"));
+}
+
+#[test]
 fn blocked_rows_beyond_pulse_turns_still_name_the_holder_from_their_record() {
     let goal = Goal {
         area: None,

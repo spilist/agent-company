@@ -40,6 +40,8 @@ impl Workspace {
     }
 
     pub(super) fn start(&mut self) {
+        std::fs::create_dir_all(&self.store).unwrap();
+        std::fs::write(self.store.join("report-commit-fixture"), "").unwrap();
         let assets = self.directory.path().join("assets");
         std::fs::create_dir_all(&assets).unwrap();
         std::fs::write(assets.join("index.html"), "Fixture").unwrap();
@@ -66,6 +68,10 @@ impl Workspace {
         if let Ok(state) = std::fs::read_to_string(self.directory.path().join("state-home")) {
             server.env("XDG_STATE_HOME", state.trim());
         }
+        server.env(
+            "AC_WORKER_LOADAVG_FILE",
+            self.directory.path().join("loadavg"),
+        );
         if self.directory.path().join("resume-enabled").exists() {
             server.env("AC_WORKER_RESUME_KEY", self.credential("z-main"));
             server.env("AC_WORKER_RESUME_TARGET", "%1");

@@ -1,26 +1,13 @@
 //! Locate registered sessions and their children, and expose only usage fields.
 use crate::Result;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension};
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
+    io::{BufRead, BufReader, Read},
     path::{Path, PathBuf},
 };
-
-/// Unix-millisecond spans `[start, end)` in which a session held a role; `None` is still open.
-pub type Spans = Vec<(u64, Option<u64>)>;
-
-/// Direct authority stays separate from the root of the provider's spawn chain.
-#[derive(Default)]
-pub struct Session {
-    pub main: Spans,
-    pub work: Spans,
-    pub child: bool,
-    pub starter: Option<String>,
-    pub path: Option<PathBuf>,
-}
-pub type Sessions = BTreeMap<(String, String), Session>;
 
 fn descendants(db: &Connection, sessions: &mut Sessions, cli: &str, sql: &str) -> Result<()> {
     let mut pending: Vec<_> = sessions
@@ -150,6 +137,49 @@ fn claude(sessions: &mut Sessions, home: &Path) -> Result<()> {
     Ok(())
 }
 
+fn pi(sessions: &mut Sessions, home: &Path) -> Result<()> {
+    let root = std::env::var_os("PI_CODING_AGENT_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home.join(".pi/agent"))
+        .join("sessions");
+    let mut files = Vec::new();
+    let mut folders = vec![root];
+    while let Some(folder) = folders.pop() {
+        let entries = match fs::read_dir(folder) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error.into()),
+        };
+        for entry in entries {
+            let path = entry?.path();
+            if path.is_dir() {
+                folders.push(path);
+            } else if path.extension().is_some_and(|ext| ext == "jsonl") {
+                files.push(path);
+            }
+        }
+    }
+    for path in files {
+        let mut first = Vec::new();
+        BufReader::new(fs::File::open(&path)?)
+            .take(64 * 1024)
+            .read_until(b'\n', &mut first)?;
+        let Ok(header) = serde_json::from_slice::<Value>(&first) else {
+            continue;
+        };
+        if header["type"] != "session" {
+            continue;
+        }
+        let Some(id) = header["id"].as_str() else {
+            continue;
+        };
+        if let Some(session) = sessions.get_mut(&("pi".into(), id.into())) {
+            session.path = Some(path);
+        }
+    }
+    Ok(())
+}
+
 pub struct Discovery {
     messages: Option<Connection>,
     complete: BTreeMap<&'static str, bool>,
@@ -167,6 +197,7 @@ impl Discovery {
 pub fn discover(sessions: &mut Sessions, home: &Path) -> Discovery {
     let codex_ok = codex(sessions, home).is_ok();
     let claude_ok = claude(sessions, home).is_ok();
+    let pi_ok = pi(sessions, home).is_ok();
     let path = std::env::var_os("OPENCODE_DB")
         .map(PathBuf::from)
         .unwrap_or_else(|| home.join(".local/share/opencode/opencode.db"));
@@ -187,41 +218,195 @@ pub fn discover(sessions: &mut Sessions, home: &Path) -> Discovery {
             ("codex", codex_ok),
             ("claude", claude_ok),
             ("opencode", open_ok),
+            ("pi", pi_ok),
         ]),
     }
 }
 
-fn label(v: &Value) -> String {
-    v.as_str()
-        .filter(|s| {
-            !s.is_empty()
-                && s.len() <= 100
-                && s.bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b"._-/:".contains(&b))
-        })
-        .unwrap_or("unknown")
-        .to_owned()
-}
+mod model;
+use model::label;
+pub use model::{Counts, Record, Session, Sessions, Spans};
 
-pub type Counts = [Option<u64>; 4];
-
-pub enum Record {
-    Provider(String),
-    Model(String),
-    Cumulative(Counts),
-    Message {
-        key: String,
-        model: String,
-        provider: String,
-        counts: Counts,
-    },
-    Gap,
-    Skip,
-}
+mod pi_parse;
+pub use pi_parse::{SubagentExpected, SubagentResult};
+use pi_parse::{pi_usage, subagent_expected};
 
 pub fn record(cli: &str, id: &str, v: &Value) -> Result<Record> {
     let p = &v["payload"];
     Ok(match (cli, v["type"].as_str()) {
+        ("pi", Some("message")) if v["message"]["role"] == "assistant" => {
+            let message = &v["message"];
+            let usage = &message["usage"];
+            let key = message["responseId"]
+                .as_str()
+                .filter(|key| !key.is_empty())
+                .or_else(|| v["id"].as_str())
+                .unwrap_or_default();
+            if key.is_empty() || usage["input"].as_u64().is_none() {
+                return Ok(Record::Gap);
+            }
+            let counts = ["input", "cacheRead", "cacheWrite", "output"].map(|k| usage[k].as_u64());
+            let opens = message["content"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|part| part["type"] == "toolCall" && part["name"] == "subagent")
+                .filter_map(|part| {
+                    part["id"]
+                        .as_str()
+                        .filter(|id| !id.is_empty())
+                        .map(|id| (id.to_owned(), subagent_expected(part)))
+                })
+                .collect();
+            Record::Message {
+                key: key.into(),
+                model: label(&message["model"]),
+                provider: label(&message["provider"]),
+                gap: counts.iter().any(Option::is_none),
+                counts,
+                opens,
+            }
+        }
+        ("pi", Some("message")) if v["message"]["role"] == "toolResult" => {
+            let message = &v["message"];
+            if message["toolName"] != "subagent" {
+                return Ok(Record::Skip);
+            }
+            let Some(results) = message["details"]["results"].as_array() else {
+                return Ok(Record::Gap);
+            };
+            let call = message["toolCallId"]
+                .as_str()
+                .or_else(|| v["id"].as_str())
+                .unwrap_or_default();
+            let call = (!call.is_empty()).then(|| call.to_owned());
+            let mut messages = Vec::new();
+            let mut gap = results.is_empty();
+            for (index, result) in results.iter().enumerate() {
+                if result["provider"].as_str().is_none() {
+                    gap = true;
+                    continue;
+                }
+                let usage = &result["usage"];
+                let counts =
+                    ["input", "cacheRead", "cacheWrite", "output"].map(|key| usage[key].as_u64());
+                if counts.iter().all(Option::is_none) || call.is_none() {
+                    gap = true;
+                    continue;
+                }
+                if counts.iter().any(Option::is_none) {
+                    gap = true;
+                }
+                if result["status"].as_str() != Some("completed") {
+                    gap = true;
+                }
+                let step = result["step"].as_u64().unwrap_or(index as u64);
+                if result["usageComplete"] != true {
+                    gap = true;
+                }
+                let Some(events) = result["usageEvents"]
+                    .as_array()
+                    .filter(|events| !events.is_empty())
+                else {
+                    gap = true;
+                    continue;
+                };
+                let mut totals = [Some(0u64); 4];
+                let mut identities = BTreeSet::new();
+                let mut event_rows = Vec::new();
+                for event in events {
+                    let Some(id) = event["id"].as_str().filter(|id| !id.is_empty()) else {
+                        gap = true;
+                        continue;
+                    };
+                    let Some(at) = event["at"].as_u64().filter(|at| *at > 0) else {
+                        gap = true;
+                        continue;
+                    };
+                    let Some(event_model) = event["model"].as_str() else {
+                        gap = true;
+                        continue;
+                    };
+                    let Some(event_provider) = event["provider"].as_str() else {
+                        gap = true;
+                        continue;
+                    };
+                    let event_counts = ["input", "cacheRead", "cacheWrite", "output"]
+                        .map(|key| event[key].as_u64());
+                    if event_counts.iter().any(Option::is_none) {
+                        gap = true;
+                        continue;
+                    }
+                    let event_counts = event_counts.map(Option::unwrap);
+                    if totals.iter_mut().zip(event_counts).any(|(total, value)| {
+                        total
+                            .and_then(|sum| sum.checked_add(value))
+                            .map(|sum| *total = Some(sum))
+                            .is_none()
+                    }) {
+                        gap = true;
+                    }
+                    if !identities.insert(id) {
+                        gap = true;
+                        continue;
+                    }
+                    let event_model = event_model
+                        .strip_prefix(&format!("{event_provider}/"))
+                        .unwrap_or(event_model);
+                    event_rows.push((
+                        format!(
+                            "{}:{step}:{index}:{id}",
+                            call.as_deref().unwrap_or_default()
+                        ),
+                        label(&Value::String(event_model.into())),
+                        label(&Value::String(event_provider.into())),
+                        event_counts.map(Some),
+                        Some(at),
+                    ));
+                }
+                if totals != counts
+                    || result["usage"]["turns"].as_u64() != Some(events.len() as u64)
+                {
+                    gap = true;
+                }
+                messages.extend(event_rows);
+            }
+            let result = Some(SubagentResult {
+                mode: message["details"]["mode"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .into(),
+                agents: results
+                    .iter()
+                    .map(|result| result["agent"].as_str().map(str::to_owned))
+                    .collect(),
+                steps: results
+                    .iter()
+                    .map(|result| result["step"].as_u64())
+                    .collect(),
+                terminal_failure: results
+                    .last()
+                    .and_then(|result| result["status"].as_str())
+                    .is_some_and(|status| matches!(status, "failed" | "aborted")),
+            });
+            if messages.is_empty() {
+                Record::Gap
+            } else {
+                Record::Messages {
+                    call,
+                    rows: messages,
+                    gap,
+                    result,
+                }
+            }
+        }
+        ("pi", Some("usage")) => pi_usage(v),
+        ("pi", Some("compaction" | "branch_summary")) if v["usage"].is_object() => pi_usage(v),
+        ("pi", Some("tool_execution_start"))
+            if v["toolName"] == "subagent" && v["toolCallId"].is_string() =>
+        {
+            Record::SubagentStarted(v["toolCallId"].as_str().unwrap_or_default().into(), None)
+        }
         ("codex", Some("session_meta")) => {
             if p["id"] != id {
                 return Err("session mismatch".into());
@@ -258,54 +443,17 @@ pub fn record(cli: &str, id: &str, v: &Value) -> Result<Record> {
                     "output_tokens",
                 ]
                 .map(|k| u[k].as_u64()),
+                gap: false,
+                opens: Vec::new(),
             }
         }
+        ("pi", _) if v["usage"].is_object() => Record::Gap,
         _ => Record::Skip,
     })
 }
 
-pub fn messages(
-    db: &Connection,
-    id: &str,
-    offset: u64,
-    mut emit: impl FnMut(u64, Record) -> Result<()>,
-) -> Result<u64> {
-    let mut last = offset;
-    db.query_row("SELECT 1 FROM session WHERE id=?", [id], |_| Ok(()))?;
-    let mut stmt = db.prepare("SELECT id,time_updated,data FROM message WHERE session_id=? AND time_updated>=? ORDER BY time_updated")?;
-    let mut rows = stmt.query(params![id, offset as i64])?;
-    while let Some(r) = rows.next()? {
-        let updated = u64::try_from(r.get::<_, i64>(1)?)?;
-        let m: Value = serde_json::from_str(&r.get::<_, String>(2)?)?;
-        if m["role"] == "assistant" {
-            let u = &m["tokens"];
-            let provider = label(&m["providerID"]);
-            let model = label(&m["modelID"]);
-            let counts = [
-                u["input"].as_u64(),
-                u["cache"]["read"].as_u64(),
-                u["cache"]["write"].as_u64(),
-                u["output"].as_u64(),
-            ];
-
-            let at = m["time"]["completed"]
-                .as_u64()
-                .unwrap_or(if updated >= 100_000_000_000_000 {
-                    updated / 1000
-                } else {
-                    updated
-                });
-            emit(
-                at,
-                Record::Message {
-                    key: r.get(0)?,
-                    model,
-                    provider,
-                    counts,
-                },
-            )?;
-        }
-        last = updated;
-    }
-    Ok(last)
-}
+mod messages;
+pub use messages::messages;
+#[cfg(test)]
+#[path = "usage_tests.rs"]
+mod tests;

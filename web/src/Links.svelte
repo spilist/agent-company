@@ -8,6 +8,7 @@
   import { clockedStats } from './statsView.svelte.ts';
   import { openLists, reopen } from './release.svelte.ts';
   import SNAPSHOT from './company-stats.json';
+  import Notice from './Notice.svelte';
   let { data, root, endpoint, token, zoom, read }: { read: (href: string, from: HTMLElement) => void; data: Workspace; root: string; endpoint: string; token: string; zoom: (key: string) => void } = $props();
   const clocked = clockedStats(() => ({ endpoint, token, actor: data.actor, board: data.stats }));
   onMount(() => clocked.start());
@@ -174,7 +175,7 @@
         {/each}
         {#if timings.unsupported}<p>Frame timing unsupported</p>{/if}
         {#if timings.skipped}<p>{timings.skipped}</p>{/if}
-        {#if timings.memoryOnly}<p>Storage unavailable · this page only</p>{/if}
+        {#if timings.memoryOnly}<Notice id="links-storage-unavailable">Storage unavailable · this page only</Notice>{/if}
         <p class="muted">Latest four, oldest first. Up to 20 per measure over 7 days, local to this account.</p>
         <p class="muted">First view starts at navigation and can end on the compact home before the full board loads. It excludes sign-in and Back or Forward visits. Comment edits start at native input or a virtual keyboard preview or edit. Nearby edits count once. Both estimates end at the second animation frame after the change and skip hidden intervals. Actual paint may differ.</p>
       </section>
@@ -206,7 +207,7 @@
           </details>
         {/if}
       {:else}
-        <p class="muted">The observation time could not be read, so no weekly wait is shown.</p>
+        <Notice id="links-storage-unavailable" class="muted">The observation time could not be read, so no weekly wait is shown.</Notice>
       {/if}
       <h3>Tokens</h3>
       <p class="muted">The journal has no token record per worker session.</p>

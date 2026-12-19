@@ -12,6 +12,23 @@ use rusqlite::{OptionalExtension, params};
 use serde_json::Value;
 use std::{fs, path::Path};
 
+fn hold_present(root: &Path) -> bool {
+    let pending = match serial::checkout() {
+        Ok(repo) => {
+            let pending = repo.join(super::manual::PENDING);
+            pending.try_exists().unwrap_or(true)
+                || pending.with_extension("red").try_exists().unwrap_or(true)
+        }
+        Err(_) => true,
+    };
+    pending
+        || super::publication_pending(root)
+        || root
+            .join("landing-install.json")
+            .try_exists()
+            .unwrap_or(true)
+}
+
 pub(super) fn step(
     root: &Path,
     provider: &Path,
@@ -123,7 +140,18 @@ pub(super) fn step(
             }
         }
         // An unknown outcome must resume this publication on the next pass.
-        observed = serial::advance(root, actor, work, &check)?;
+        observed = match serial::advance(root, actor, work, &check) {
+            Ok(value) => value,
+            Err(error) => {
+                let tx = journal::store::begin(&mut db)?;
+                super::block::block(&tx, work, &error.to_string())?;
+                if !hold_present(root) {
+                    super::block::release_fence(&tx, work)?;
+                }
+                tx.commit()?;
+                return Err(error);
+            }
+        };
         if let Some(reason) = observed["hold_reason"].as_str() {
             pass.reasons.push(reason.to_owned());
         }
@@ -260,11 +288,12 @@ pub(super) fn step(
             )?;
         }
         Some("wait")
-            if super::generated::release_fence(
-                result["queue"] == true,
-                result["merged"] == true,
-                super::generated::Action::Wait,
-            ) =>
+            if (!serial || !hold_present(root))
+                && super::generated::release_fence(
+                    result["queue"] == true,
+                    result["merged"] == true,
+                    super::generated::Action::Wait,
+                ) =>
         {
             tx.execute(
                 "DELETE FROM landing_install_fence WHERE task=?1 AND report=?2",

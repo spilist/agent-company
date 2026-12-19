@@ -47,7 +47,9 @@ pub(super) fn push_gate_lines(lines: &mut Vec<String>, open: &[&Value], done: &s
             Some("pass") => p += 1,
             Some("fail") => {
                 f += 1;
-                fails.push(format!("gate_fail {id} {report_id}"));
+                let reason = report["gate"]["observation"].as_str().unwrap_or("");
+                let reason: String = reason.chars().take(120).collect();
+                fails.push(format!("gate_fail {id} {report_id} · {reason}"));
             }
             Some("not_run") => {
                 n += 1;
