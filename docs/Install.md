@@ -149,6 +149,42 @@ Check that slots work there:
 ac slot list
 ```
 
+## Supervise a local MCP entry
+
+On Linux install the [MCP user unit](../deploy/agent-company-mcp@.service) alongside the [watch unit](../deploy/agent-company-watch@.service) in `~/.config/systemd/user/`.
+For each approved entry copy its existing arguments into `~/.config/agent-company/mcp/NAME.env` with private permissions.
+Use absolute file paths and preserve the existing mode, session and loopback address.
+
+```ini
+AC_MCP_ADDRESS=127.0.0.1:4819
+AC_MCP_TOKEN_FILE=/path/to/token
+AC_WORKSPACE_ENDPOINT=http://127.0.0.1:4817/agent-company
+AC_SESSION_CREDENTIAL=/path/to/session.key
+AC_MCP_THREAD=THREAD
+AC_MCP_MODE=read
+```
+
+After approval for the cutover, retire the old listener once, run `systemctl --user daemon-reload` and `systemctl --user enable --now agent-company-mcp@NAME`.
+The [upgrader](../crates/ac-cli/src/workspace/upgrade.rs) cycles active units with this prefix on each release.
+A manually launched bridge can keep running a deleted executable.
+Add this check to the existing [watch configuration](../web/Workspace.md#show-standing-conditions) and restart its watch unit to load it.
+Replace the example command path with the absolute path through `runtime/current/ac` on the same host, and substitute the matching address, token file and thread.
+Use the existing reporter credential and choose a registered owner with a conversation, or omit `owner` for main.
+
+```json
+{"every_seconds":120,"valid_seconds":600,"checks":[
+  {"subject":"Local MCP status","owner":"OWNER","notify_main_if_unowned":true,
+   "command":["/path/to/runtime/current/ac","workspace","mcp-check","127.0.0.1:4819","/path/to/token","THREAD"]}
+]}
+```
+
+Run the check after each cutover and confirm the condition returns to OK through the watch settlement interval.
+If the executable differs, check the unit and its arguments, then have the operator restart only that entry from the current release.
+A controller upgrade is needed when the compact status view is unavailable.
+Keep the token private and preserve the approved route.
+A local pass confirms one read by the monitor. Confirm a remote read separately by asking the connected client to return a known current thread fact.
+A request log, account setting or Bot-side 404 cannot establish that result.
+
 ## Remote MCP by farm name and board-approved access
 
 The HTTP MCP entry stays `ac workspace mcp-http` on a loopback port with its token, thread and `read`/`write` mode. To reach it through a tailnet without tying the client to a machine name, use a Tailscale Service (`svc:NAME`) and let the board apply the access rule:

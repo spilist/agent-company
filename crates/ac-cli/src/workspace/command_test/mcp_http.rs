@@ -474,3 +474,6 @@ fn only_the_token_reaches_the_company_board_and_one_conversation_over_http() {
         "Connected thread unavailable",
     );
 }
+
+#[path = "mcp_check.rs"]
+mod check;
