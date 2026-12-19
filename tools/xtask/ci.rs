@@ -6,6 +6,10 @@ use std::{collections::BTreeMap, io::Write, path::Path, process::Stdio};
 mod verify_job;
 use verify_job::{complete_list, recorded_pair, successful_job, unique_step, verified_tree};
 
+#[path = "ci_reuse.rs"]
+mod ci_reuse;
+use ci_reuse::{apply_reuse, base_move_reusable, reuse};
+
 #[path = "meta_command.rs"]
 mod meta_command;
 use meta_command::MetaCommand;
@@ -34,7 +38,12 @@ fn oid(text: &str) -> bool {
         && text.bytes().any(|b| b != b'0')
 }
 
-fn latest_verify<'a>(data: &'a Value, sha: &str, number: u64) -> Result<(u64, &'a Value)> {
+fn latest_verify<'a>(
+    data: &'a Value,
+    sha: &str,
+    number: u64,
+    current: u64,
+) -> Result<(u64, &'a Value)> {
     let mut runs = BTreeMap::new();
     for run in complete_list(data, "workflow_runs")? {
         let id = run["id"]
@@ -43,6 +52,9 @@ fn latest_verify<'a>(data: &'a Value, sha: &str, number: u64) -> Result<(u64, &'
             .ok_or("Invalid run ID")?;
         if run["name"] != "Verify" || run["event"] != "pull_request" || run["head_sha"] != sha {
             return Err("Unexpected Verify run".into());
+        }
+        if id == current {
+            continue;
         }
         if runs.insert(id, run).is_some() {
             return Err("Duplicate Verify run".into());
@@ -85,7 +97,7 @@ fn proof(head: &str, base: &str, tree: &str, get: impl Fn(&str) -> Result<Value>
     let runs = get(&format!(
         "actions/workflows/verify.yml/runs?head_sha={sha}&event=pull_request&per_page=100"
     ))?;
-    let (id, latest) = latest_verify(&runs, sha, number)?;
+    let (id, latest) = latest_verify(&runs, sha, number, 0)?;
     let green = latest["status"] == "completed" && latest["conclusion"] == "success";
     if !green {
         return Ok(false);
@@ -241,6 +253,20 @@ pub fn plan() -> Result {
     } else {
         false
     };
+    let draft = get("CI_DRAFT") == "true";
+    let reason = (event == "pull_request" && !draft)
+        .then(|| {
+            let number = get("CI_PR_NUMBER").parse().ok()?;
+            let current = get("GITHUB_RUN_ID").parse().ok()?;
+            let ids = (head.as_str(), get("CI_BASE_SHA"), checkout.as_str());
+            reuse(
+                Path::new("."),
+                (ids.0, &ids.1, ids.2),
+                (number, current),
+                &api,
+            )
+        })
+        .flatten();
     let mut result = classify(
         Path::new("."),
         &event,
@@ -250,6 +276,16 @@ pub fn plan() -> Result {
         &checkout,
         verified,
     )?;
+    if let Some(reason) = reason.as_deref().filter(|_| apply_reuse(&mut result)) {
+        println!("{reason}");
+        if let Some(path) = env::var_os("GITHUB_STEP_SUMMARY") {
+            let mut file = fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(path)?;
+            writeln!(file, "{reason}")?;
+        }
+    }
     result["tree"] = json!(tree);
     println!("{result}");
     if let Some(path) = env::var_os("GITHUB_OUTPUT") {

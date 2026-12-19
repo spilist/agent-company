@@ -43,6 +43,7 @@ The Formal job restores only the pinned Lean and TLC tools, Cargo registry and x
 Draft pull requests skip the suites; marking them ready triggers verification without a new commit.
 The plan rejects a pull request when the checked-out merge parents do not match the event; only a verified pair can proceed to the suites.
 An unreadable diff for a matched pair runs the full suites.
+When the same head already has a passing run with a receipt and only the base moved since (a reopen or a second ready), the plan uses the documentation-only profile instead if every file main changed is review prose under `docs/design/reviews/` that still exists and that the pull request does not change; any other move, a missing receipt or an API error runs everything. The reuse run records its own receipt for the merged tree, and the step summary names the reused run; this is the one case where an unreadable diff of the pull request still ends in the documentation-only profile. The rule is deliberately narrow: review prose is the only path class the suites never read. A base move alone triggers no run, and the first ready after a draft always runs in full because a draft records no receipt.
 Only pull requests that change Markdown exclusively under `docs/design/reviews/` use the documentation-only profile.
 See [documentation ownership](Documentation.md#ownership) for where prose and executable inputs belong.
 All other paths run full verification. The ADR profile and its Rust–Lean comparison share the same file selection.
