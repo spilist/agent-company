@@ -28,7 +28,7 @@ Only adding load to the machine board or a `gate_fail` text line was dropped: ne
 | `gateRetryAllowed` | Lean | Worker.lean translated; bounds a stored retry counter while comment and worker execution are external | Unit fixture in `landing/repair.rs` plus supervisor scan |
 | `verifyReuse` | Lean | [Contract.lean](../../crates/ac-cli/src/docs/spec/Contract.lean) translated to [xtask/generated.rs](../../tools/xtask/generated.rs); OS file and process execution is outside the model | `tools/xtask/reuse.rs` cases and a real reused `cargo xtask verify` run |
 | `taskPriority`, `priorityBefore` | Lean | Worker.lean translated; pure ordering over task metadata | `seat_policy_tests.rs` and seat/offers boundary checks |
-| Board gate-fail standing, repair comment/counter transaction, verify marker I/O, macOS scope command list | Handwritten | Reads SQLite/files and runs OS commands in `board/row.rs`, `board_time.rs`, `landing/repair.rs`, `landing/supervisor.rs`, `tools/xtask/reuse.rs` | `report_gate_test.rs`, `landing/tests.rs`, `verify.rs` cases, `machine_facts.rs` |
+| Board gate-fail standing, repair comment/counter transaction, verify marker I/O, macOS scope command list, worker commit sharing | Handwritten | Reads SQLite/files and runs OS commands in `board/row.rs`, `board_time.rs`, `landing/repair.rs`, `landing/supervisor.rs`, `landing/share.rs`, `worker/window.rs`, `tools/xtask/reuse.rs` | `report_gate_test.rs`, `landing/tests.rs`, `landing/repair_tests.rs`, `landing/supervisor_tests.rs`, `landing/share_tests.rs`, `verify.rs` cases, `machine_facts.rs`, seat/peer command tests |
 
 ## Recommendation
 
@@ -41,3 +41,4 @@ Adopt the smallest option. The load threshold, freshness window and visible-scre
 - Removing fingerprint, mode or dirty-tree checks reuses evidence under a changed environment and fails the reuse cases.
 - Raw substring priority or reversed ordering starts `build`/`require`/`guide` tasks first and fails the ordering test; ties keep task id order.
 - Failed or unrun gates stay out of the queue; a macOS scoped pass enters it, and full Linux/CI verification remains required for publication.
+- A commit pushed on a worker handoff ref is fetched by another machine's resumed worker or the queue; a manual copy is not required.

@@ -166,6 +166,7 @@ fn publish(
     }
     clean(repo)?;
     let base = fetch(repo)?;
+    super::share::ensure_commit(repo, &work.commit)?;
     let Some((head, tree)) = integrate(repo, &base, &work.commit)? else {
         return Ok(json!({"conflict":true,"base":base}));
     };

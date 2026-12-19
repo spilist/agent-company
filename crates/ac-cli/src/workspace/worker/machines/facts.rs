@@ -77,7 +77,10 @@ fn current_load() -> (Option<u64>, Option<u32>) {
         let cpus = std::thread::available_parallelism()
             .ok()
             .and_then(|n| u32::try_from(n.get()).ok());
-        let text = fs::read_to_string("/proc/loadavg").ok();
+        let path = std::env::var_os("AC_WORKER_LOADAVG_FILE")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::PathBuf::from("/proc/loadavg"));
+        let text = fs::read_to_string(path).ok();
         (text.as_deref().and_then(|t| load_per_mille(t, cpus)), cpus)
     }
     #[cfg(not(target_os = "linux"))]
@@ -259,12 +262,13 @@ pub(in crate::workspace::worker) fn observe(host: &str, at: u64) -> Facts {
     observed
 }
 
+pub(super) fn overloaded_reading(load: Option<u64>) -> bool {
+    load.is_some_and(|value| !crate::workspace::worker::generated::load_admits(value))
+}
+
 /// This host's current normalized load, allowed unless fresh load exceeds twice its CPUs.
 pub(in crate::workspace::worker) fn overloaded_now() -> bool {
-    let (Some(load), Some(_)) = current_load() else {
-        return false;
-    };
-    !crate::workspace::worker::generated::load_admits(load)
+    overloaded_reading(current_load().0)
 }
 
 #[cfg(test)]

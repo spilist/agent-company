@@ -226,6 +226,7 @@ fn start(
     {
         return Err("A repair must name the exact reported commit object".into());
     }
+    super::landing::share::ensure_commit(&checkout, commit)?;
     let is_seat = automatic && resume.is_none();
     if is_seat {
         seat::record_start(&store, name, task)?;

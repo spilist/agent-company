@@ -29,6 +29,14 @@ fn tool_version(program: &str, args: &[&str]) -> String {
 }
 
 /// Everything besides the Git tree that can change what full verification checks or how it runs.
+fn scope() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "macOS verification scope: Rust format, documentation, structural and web checks; Linux-only Lean/TLA+/isolated Rust/Playwright NOT run"
+    } else {
+        "full verification"
+    }
+}
+
 fn fingerprint(slot: bool) -> String {
     let mut hash = Sha256::new();
     let mut add = |name: &str, value: String| {
@@ -37,6 +45,7 @@ fn fingerprint(slot: bool) -> String {
         hash.update(value.trim().as_bytes());
         hash.update([0]);
     };
+    add("scope", scope().to_owned());
     add("os", env::consts::OS.to_owned());
     add("arch", env::consts::ARCH.to_owned());
     add("slot", slot.to_string());
@@ -117,7 +126,8 @@ pub(super) fn skip_if_reused(tree: &Option<String>, slot: bool) -> Result<bool> 
         not_forced,
     ) {
         eprintln!(
-            "== Local verification reuse ==\nReused passing full verification for tree {tree} (recorded {millis} ms) with matching environment; set AC_VERIFY_NO_REUSE=1 to run again."
+            "== Local verification reuse ==\nReused passing {} for tree {tree} (recorded {millis} ms) with matching environment; set AC_VERIFY_NO_REUSE=1 to run again.",
+            scope()
         );
         return Ok(true);
     }

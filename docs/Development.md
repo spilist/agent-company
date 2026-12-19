@@ -56,6 +56,7 @@ A successful local run starting and ending on the same clean Git tree records th
 The first two hex digits select one of 256 files. Installation reads the last successful local measurement only when the full tree matches. A collision leaves the displaced tree unmeasured.
 It measures the checks inside xtask and excludes Cargo startup and building xtask itself.
 These disposable timings can be removed without affecting verification or installation.
+A worker pushes its commit on the `worker/<session>` ref before reporting so another machine can fetch and continue it; `cargo xtask verify` and the queue fetch missing commits from those refs when needed.
 A passing run also records a reuse marker under `ac-verify/reuse/` with the tree, elapsed milliseconds and a fingerprint of OS, architecture, slot-vs-main mode, explicit thread setting and tool versions (rustc, cargo, node, npm, lake, bwrap, strace, java, Playwright).
 A later `cargo xtask verify` on the same clean unchanged tree and matching fingerprint returns immediately with a reuse line; a different tree, dirty tree, changed tool/environment or `AC_VERIFY_NO_REUSE=1` runs the full checks. The marker is written only after a complete pass, and CI still verifies the integrated merge tree.
 

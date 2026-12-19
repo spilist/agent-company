@@ -317,6 +317,9 @@ fn normalized_load_is_admitted_only_when_fresh_and_within_twice_cpus() {
     assert!(!facts(Some(555), 1_000_000).overloaded(1_010_000));
     assert!(facts(Some(3486), 1_000_000).overloaded(1_010_000));
     assert!(!facts(None, 1_000_000).overloaded(1_010_000));
+    assert!(facts::overloaded_reading(Some(3486)));
+    assert!(!facts::overloaded_reading(Some(555)));
+    assert!(!facts::overloaded_reading(None));
     let survey: Survey = serde_json::from_value(json!({"host":"peer","checked_at":1_010_000,"agents":{},
         "machine":{"observed_at":1_000_000,"mobility":"fixed","intent":"absent","load_per_mille":3486,"cpus":36}}))
         .unwrap_or_else(|e| panic!("{e}"));

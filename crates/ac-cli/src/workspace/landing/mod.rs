@@ -17,6 +17,7 @@ pub(super) mod retire;
 mod review_tests;
 pub(super) mod screens;
 pub(super) mod serial;
+pub(crate) mod share;
 mod stale;
 pub(super) mod step;
 pub mod supervisor;

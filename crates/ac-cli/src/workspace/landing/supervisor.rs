@@ -70,6 +70,53 @@ pub(in crate::workspace) fn task_repository(db: &Connection, task: &Value) -> Re
     ))
 }
 
+/// Read the stored gate status for REPORT, since task documents omit the gate field.
+fn failed_gate(db: &Connection, report: &str) -> Result<Option<String>> {
+    let has_table = db
+        .prepare(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='workspace_report_gates'",
+        )?
+        .exists([])?;
+    if !has_table {
+        return Ok(None);
+    }
+    Ok(db
+        .query_row(
+            "SELECT observation FROM workspace_report_gates WHERE report=?1 AND status='fail'",
+            [report],
+            |r| r.get::<_, Option<String>>(0),
+        )
+        .optional()?
+        .flatten())
+}
+
+/// Request one bounded same-tree retry for a stored failed gate of a queued ac report.
+pub(super) fn request_gate_retry(
+    db: &Connection,
+    root: &Path,
+    actor: &str,
+    task: &str,
+    report: &str,
+    commit: &str,
+    item: &Value,
+) -> Result<bool> {
+    let Some(observed) = failed_gate(db, report)? else {
+        return Ok(false);
+    };
+    if serial::mode(item).is_none() {
+        return Ok(false);
+    }
+    let work = Work {
+        task: task.into(),
+        report: report.into(),
+        commit: commit.into(),
+    };
+    let text = format!(
+        "보고 {report}의 게이트가 실패했습니다: {observed} 같은 커밋 {commit}에서 전체 검증을 다시 실행하고 통과한 결과를 새 보고로 남겨 주세요. 자동 재검증은 이 커밋에 한 번만 시도합니다."
+    );
+    repair::gate_retry(db, root, actor, &work, text)
+}
+
 /// Prefer an active reservation across restarts, including while the install unit runs.
 fn tick(
     root: &Path,
@@ -141,22 +188,10 @@ fn tick(
                 continue;
             };
             if serial && !serial::eligible(&tx, item)? {
-                if item["gate"]["status"] == "fail"
-                    && serial::mode(item).is_some()
-                    && let Some(work) = serde_json::from_value::<Work>(serde_json::json!({
-                        "task": id, "report": report, "commit": commit
-                    }))
-                    .ok()
-                {
-                    let observed = item["gate"]["observation"].as_str().unwrap_or("");
-                    let text = format!(
-                        "보고 {report}의 게이트가 실패했습니다: {observed} 같은 커밋 {commit}에서 전체 검증을 다시 실행하고 통과한 결과를 새 보고로 남겨 주세요. 자동 재검증은 이 커밋에 한 번만 시도합니다."
-                    );
-                    if repair::gate_retry(&tx, root, &actor, &work, text)? {
-                        untold.push(format!(
-                            "Report {report} gate failed; automatic verification retry requested for commit {commit}"
-                        ));
-                    }
+                if request_gate_retry(&tx, root, &actor, id, report, commit, item)? {
+                    untold.push(format!(
+                        "Report {report} gate failed; automatic verification retry requested for commit {commit}"
+                    ));
                 }
                 continue;
             }
@@ -326,3 +361,7 @@ pub fn configured(root: &Path, last_hold: &mut Option<String>) -> Result<Option<
     }
     result
 }
+
+#[cfg(test)]
+#[path = "supervisor_tests.rs"]
+mod tests;
