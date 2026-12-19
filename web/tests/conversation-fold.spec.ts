@@ -104,11 +104,13 @@ test('Recent shows what I said to main in the terminal beside web posts, without
     await page.getByRole('button', { name: 'Recent', exact: true }).click();
     const terminal = page.locator('[data-recent-terminal]');
     await expect(terminal).toHaveCount(1);
-    await expect(terminal.locator('b')).toHaveText('Say this in the terminal');
-    await expect(terminal.locator('span')).toContainText('Terminal');
-    await expect(terminal.locator('span')).toContainText('Not tracked from the terminal');
+    await expect(terminal.locator('b')).toHaveText('Terminal Say this in the terminal');
+    await expect(terminal.locator('span')).toContainText('No goal linked');
+    await expect(terminal.locator('i')).toHaveText('Terminal');
+    const box = await terminal.locator('span').boundingBox();
+    expect(box!.x + box!.width).toBeLessThanOrEqual(390);
     await expect(page.locator('[data-recent] b')).toHaveText(['Said on the web']);
-    await expect(page.locator('[data-terminal-fresh]')).toContainText('Terminal speech read up to');
+    await expect(page.locator('[data-terminal-fresh]')).toContainText('Terminal words shown up to');
     await expect(page.getByText('A delivery arrived')).toHaveCount(0);
   } finally { await page.close(); await f.close(); }
 });
