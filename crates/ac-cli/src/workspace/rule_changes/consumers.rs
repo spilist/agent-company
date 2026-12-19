@@ -189,6 +189,18 @@ fn uses_reexport(
         {
             return true;
         }
+        if let Some((name_in_parent, parent)) = module.split_last()
+            && let Some(tail) = consumer.strip_prefix(parent)
+            && !tail.is_empty()
+        {
+            let glob = std::iter::repeat_n("super", tail.len())
+                .collect::<Vec<_>>()
+                .join("::")
+                + "::*";
+            if code.contains(&glob) && code.contains(&format!("{name_in_parent}::{name}")) {
+                return true;
+            }
+        }
         if module.is_empty() && code.contains(&format!("crate::{name}")) {
             return true;
         }
@@ -233,7 +245,7 @@ fn imports_from_module(
         let mut at = 0;
         parse_use_tree(&tokens, &mut at, &mut Vec::new(), &mut paths);
         paths.into_iter().any(|(path, alias)| {
-            let Some(resolved) = resolve_alias_use_path(&path, consumer, &aliases, module)
+            let Some(resolved) = resolve_alias_use_path(&path, &aliases, module)
                 .or_else(|| resolve_use_path(&path, consumer))
             else {
                 return false;
@@ -265,27 +277,15 @@ fn imports_from_module(
 
 fn resolve_alias_use_path(
     path: &[String],
-    consumer: &[String],
     aliases: &BTreeSet<String>,
     module: &[String],
 ) -> Option<Vec<String>> {
-    let mut resolved = consumer.to_vec();
-    let mut at = 0;
-    match path.first().map(String::as_str) {
-        Some("crate") => {
-            resolved.clear();
-            at = 1;
-        }
-        Some("self") => at = 1,
-        Some("super") => {
-            while path.get(at).is_some_and(|part| part == "super") {
-                resolved.pop()?;
-                at += 1;
-            }
-        }
-        _ => resolved.clear(),
-    }
-    let (alias, tail) = path.get(at..)?.split_first()?;
+    let path = match path.first().map(String::as_str) {
+        Some("self") => &path[1..],
+        Some("crate") | Some("super") => return None,
+        _ => path,
+    };
+    let (alias, tail) = path.split_first()?;
     aliases
         .contains(alias)
         .then(|| module.iter().chain(tail).cloned().collect())

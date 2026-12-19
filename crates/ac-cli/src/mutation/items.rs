@@ -52,9 +52,20 @@ const AUXILIARY: &[&str] = &[
     "generated-output",
 ];
 
+const DUTY_BRIDGE: &[&str] = &[
+    "duty_key",
+    "key_allowed",
+    "reserved_prefix",
+    "key_prefix",
+    "hidden_ranges",
+];
+
 pub(super) fn translated_rule(key: &str) -> Result<Option<(&str, &str)>> {
     let (module, rule) = key.split_once("::").ok_or("malformed rule")?;
-    Ok((!AUXILIARY.contains(&module)).then_some((module, rule)))
+    Ok(
+        (!AUXILIARY.contains(&module) && !(module == "duty" && DUTY_BRIDGE.contains(&rule)))
+            .then_some((module, rule)),
+    )
 }
 
 pub(super) fn enumerate() -> Result<Vec<Rule>> {

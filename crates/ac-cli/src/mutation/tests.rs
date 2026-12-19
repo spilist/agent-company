@@ -16,6 +16,12 @@ fn mutation_list_skips_auxiliary_sample_namespaces() {
         items::translated_rule("docs-manual::profile_rule").unwrap(),
         None
     );
+    assert_eq!(items::translated_rule("duty::hidden_ranges").unwrap(), None);
+    assert_eq!(items::translated_rule("duty::key_allowed").unwrap(), None);
+    assert_eq!(
+        items::translated_rule("duty::check").unwrap(),
+        Some(("duty", "check"))
+    );
 }
 
 #[test]

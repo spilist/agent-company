@@ -371,7 +371,7 @@ fn a_required_rule_diagnostic_binds_its_generated_change() {
     };
     let render = |message: &str| {
         let document = format!(
-            "adr.other\nAnother rule remains unchanged.\n\nMetadata must be a YAML mapping. Start an ADR with {message}\n"
+            "| Rule | Applies when metadata is present | Required action |\n|---|---|---|\n| `adr.other` | always | Another rule remains unchanged. |\n\n## adr\n\nCheck adr.sources and start an ADR with {message}\n"
         );
         json!([
             [
@@ -386,6 +386,7 @@ fn a_required_rule_diagnostic_binds_its_generated_change() {
                     [
                         rule("adr.frontmatter", message),
                         rule("adr.other", "Another rule remains unchanged."),
+                        rule("adr.sources", "sources must be a list."),
                         []
                     ]
                 ]]

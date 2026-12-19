@@ -455,12 +455,7 @@ fn rule_context(
         let end = text[at..]
             .find('\n')
             .map_or(text.len(), |newline| at + newline);
-        let line = &text[start..end];
-        let scoped = rule_ids.iter().any(|id| {
-            line.match_indices(id)
-                .any(|(position, _)| rule_boundary(line, position, id.len()))
-        });
-        return !scoped || scoped_rule_on_line(line, rule, rule_ids);
+        return document_rule(&text[start..end], rule_ids).is_none_or(|bound| bound == rule);
     }
     let mut nearest: Option<(usize, &str)> = None;
     for id in rule_ids {
@@ -480,11 +475,15 @@ fn rule_context(
     nearest.is_none_or(|(_, nearest)| nearest == rule)
 }
 
-fn scoped_rule_on_line(line: &str, rule: &str, rule_ids: &BTreeSet<String>) -> bool {
-    rule_ids.contains(rule)
-        && line
-            .match_indices(rule)
-            .any(|(position, _)| rule_boundary(line, position, rule.len()))
+fn document_rule<'a>(line: &'a str, rule_ids: &BTreeSet<String>) -> Option<&'a str> {
+    let cell = line
+        .trim_start()
+        .strip_prefix('|')?
+        .split('|')
+        .next()?
+        .trim();
+    let id = cell.strip_prefix('`')?.strip_suffix('`')?;
+    rule_ids.contains(id).then_some(id)
 }
 
 fn rule_boundary(text: &str, at: usize, len: usize) -> bool {
