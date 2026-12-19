@@ -355,6 +355,7 @@ pub(super) fn advance(root: &Path, actor: &str, work: &Work, check: &Value) -> R
         executable: Path::new("gh"),
     };
     github_publish::verify_remote(Path::new("git"), &repo, REPO)?;
+    super::share::ensure_commit(&repo, &work.commit)?;
     let pending = repo.join(PENDING);
     let observe = |result: Result<Value>| match result {
         Ok(value) => value,

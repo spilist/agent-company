@@ -12,6 +12,22 @@ use rusqlite::{OptionalExtension, params};
 use serde_json::Value;
 use std::{fs, path::Path};
 
+fn hold_present(root: &Path) -> bool {
+    let pending = match serial::checkout() {
+        Ok(repo) => {
+            let pending = repo.join(super::manual::PENDING);
+            pending.try_exists().unwrap_or(true)
+                || pending.with_extension("red").try_exists().unwrap_or(true)
+        }
+        Err(_) => true,
+    };
+    pending
+        || root
+            .join("landing-install.json")
+            .try_exists()
+            .unwrap_or(true)
+}
+
 pub(super) fn step(
     root: &Path,
     provider: &Path,
@@ -126,12 +142,9 @@ pub(super) fn step(
         observed = match serial::advance(root, actor, work, &check) {
             Ok(value) => value,
             Err(error) => {
-                let pending =
-                    serial::checkout().is_ok_and(|repo| repo.join(super::manual::PENDING).exists());
-                let installing = root.join("landing-install.json").exists();
                 let tx = journal::store::begin(&mut db)?;
                 super::block::block(&tx, work, &error.to_string())?;
-                if !pending && !installing {
+                if !hold_present(root) {
                     super::block::release_fence(&tx, work)?;
                 }
                 tx.commit()?;
