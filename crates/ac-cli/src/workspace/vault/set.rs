@@ -62,7 +62,7 @@ pub(super) fn run(slug: &str, destination: &str, wanted: &[String]) -> Result<bo
         }
     }
     let bytes = vault.replace(Some(document.as_bytes()))?;
-    drop(vault); // release the exclusive lock before reading as a worker would
+    drop(vault);
     for (name, value) in &fresh {
         if secret_value(slug, destination, name)? != *value {
             return Err(format!("{name} did not read back as entered").into());
