@@ -160,7 +160,7 @@ fn shell(shell: &str, home: &Path, script: &str) -> Output {
     out
 }
 
-fn matches(home: &Path, expected: &[u8]) -> bool {
+fn matches(home: &Path, expected: &[u8]) {
     let file = home.join("expected");
     fs::write(&file, expected).unwrap();
     vault(
@@ -177,7 +177,6 @@ fn matches(home: &Path, expected: &[u8]) -> bool {
         b"",
         0,
     );
-    true
 }
 
 #[test]
@@ -202,10 +201,10 @@ fn set_prompts_by_name_in_bash_and_zsh_and_keeps_other_values() {
             receipt["settings"],
             serde_json::json!({"ID":true,"KEEP":true,"SECRET":true})
         );
-        assert!(matches(
+        matches(
             home,
-            b"ID=synthetic-id\nKEEP='old value'\nSECRET='synthetic p@ss'\n"
-        ));
+            b"ID=synthetic-id\nKEEP='old value'\nSECRET='synthetic p@ss'\n",
+        );
     }
 }
 
@@ -219,6 +218,8 @@ fn set_changes_nothing_when_input_stops_empty_or_names_are_bad() {
         (&["ID", "SECRET"][..], &b"synthetic-id\n"[..]),
         (&["ID"], b"\n"),
         (&["ID"], b"\x03\n"),
+        (&["ID"], b"a\\b\n"),
+        (&["ID"], b"   \n"),
         (&["ID", "ID"], b"a\nb\n"),
         (&["1BAD"], b"a\n"),
     ] {
@@ -236,7 +237,7 @@ fn set_creates_a_missing_scope_and_encodes_awkward_values_for_the_reader() {
     vault(
         home,
         &["set", "fixture", "live", "ID"],
-        b"synthetic p@ss \\ \"q\" # $x\n",
+        b"synthetic p@ss \"q\" # $x\n",
         0,
     );
     let read = Command::new(env!("CARGO_BIN_EXE_ac"))
@@ -257,7 +258,7 @@ fn set_creates_a_missing_scope_and_encodes_awkward_values_for_the_reader() {
     assert!(read.success());
     assert_eq!(
         fs::read_to_string(home.join("got")).unwrap(),
-        "ID=\"synthetic p@ss \\\\ \\\"q\\\" # $x\"\n"
+        "ID='synthetic p@ss \"q\" # $x'\n"
     );
 }
 

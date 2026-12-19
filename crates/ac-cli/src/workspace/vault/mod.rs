@@ -181,6 +181,23 @@ fn set(slug: &str, destination: &str, wanted: &[String]) -> Result<bool> {
                 .into(),
         );
     }
+    // Read every value before taking the exclusive vault lock, so an idle prompt blocks no reader.
+    let mut prompt = hidden::Prompt::start()?;
+    for name in wanted {
+        let value = prompt.read(name)?;
+        if value.trim().is_empty() {
+            return Err(format!("{name} was empty; nothing changed").into());
+        }
+        let line = format!("{name}={}\n", hidden::encode(&value));
+        if settings(line.as_bytes())?[name.as_str()].one_line != Some(value.as_str()) {
+            return Err(format!(
+                "{name} must be one line without a backslash or both quote kinds; nothing changed"
+            )
+            .into());
+        }
+        fresh.insert(name.as_str(), value);
+    }
+    drop(prompt);
     let vault = sealed::Vault::open(slug, destination, true)?;
     let old = if vault.exists() {
         vault.read()?
@@ -194,15 +211,6 @@ fn set(slug: &str, destination: &str, wanted: &[String]) -> Result<bool> {
             merged.insert((*name).to_owned(), value);
         }
     }
-    let mut prompt = hidden::Prompt::start()?;
-    for name in wanted {
-        let value = prompt.read(name)?;
-        if value.is_empty() {
-            return Err(format!("{name} was empty; nothing changed").into());
-        }
-        fresh.insert(name.as_str(), value);
-    }
-    drop(prompt);
     for (name, value) in &fresh {
         merged.insert((*name).to_owned(), value.clone());
     }
@@ -213,6 +221,12 @@ fn set(slug: &str, destination: &str, wanted: &[String]) -> Result<bool> {
         .iter()
         .map(|(name, value)| format!("{name}={}\n", hidden::encode(value)))
         .collect();
+    // Prove the new document reads back before the sealed scope is touched.
+    for (name, value) in &merged {
+        if decode(document.as_bytes(), name)?.as_deref() != Some(value.as_str()) {
+            return Err(format!("{name} would not read back; nothing changed").into());
+        }
+    }
     let bytes = vault.replace(Some(document.as_bytes()))?;
     drop(vault); // release the exclusive lock before reading as a worker would
     for (name, value) in &fresh {

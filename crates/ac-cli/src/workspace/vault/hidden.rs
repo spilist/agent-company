@@ -37,13 +37,26 @@ impl Prompt {
             .args(["-echo", "-isig"])
             .stdin(tty()?)
             .status()?;
+        let restore = |saved: &str| {
+            let _ = Command::new("stty")
+                .arg(saved)
+                .stdin(tty().unwrap())
+                .status();
+        };
         if !status.success() {
+            restore(&saved);
             return Err("Cannot turn off terminal echo".into());
         }
-        Ok(Self {
-            saved: Some(saved),
-            input: BufReader::new(Box::new(tty()?)),
-        })
+        match tty() {
+            Ok(file) => Ok(Self {
+                saved: Some(saved),
+                input: BufReader::new(Box::new(file)),
+            }),
+            Err(e) => {
+                restore(&saved);
+                Err(e.into())
+            }
+        }
     }
 
     pub fn read(&mut self, name: &str) -> Result<String> {
