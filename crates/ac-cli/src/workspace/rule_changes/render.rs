@@ -197,6 +197,7 @@ pub(super) fn render_changes(before: &Value, after: &Value) -> Result<Option<Str
             .into());
         }
     }
+    output_binding::validate_assembly_changes(&before, &after, &changed_names)?;
     names.retain(|name| !name.starts_with("generated-output::"));
     let mut table = String::from("| 규칙 | 경우 | 전 | 후 |\n|---|---|---|---|\n");
     let mut changed = 0;
@@ -412,14 +413,15 @@ fn validate_assemblies(samples: &Value) -> Result<()> {
     Ok(())
 }
 
-fn assembly_fragment(suite: &str, specific: &str) -> bool {
+pub(super) fn assembly_fragment(suite: &str, specific: &str) -> bool {
     !matches!(
         (suite, specific),
         ("docs", "document")
             | ("issues", "design" | "note")
             | ("company", "consumer_source")
             | (_, "artifact")
-    ) && specific != "tla"
+    ) && !specific.starts_with("consumer_")
+        && specific != "tla"
         && !specific.starts_with("tla_")
 }
 

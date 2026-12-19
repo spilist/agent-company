@@ -32,10 +32,39 @@ private partial def normalizeRustAux (chars : List Char) (mode : Nat) (escaped :
     else normalizeRustAux rest 0 false (char :: output)
   | _, _, _ :: rest => normalizeRustAux rest mode false output
 
+private partial def afterHelpString (chars : List Char) (escaped : Bool) : List Char :=
+  match chars with
+  | [] => []
+  | char :: rest =>
+    if escaped then afterHelpString rest false
+    else if char == '\\' then afterHelpString rest true
+    else if char == '"' then rest
+    else afterHelpString rest false
+
+private partial def blankHelpInitializer (chars : List Char) : List Char :=
+  match chars with
+  | [] => []
+  | char :: rest =>
+    if char == ' ' || char == '\t' || char == '\n' || char == '\r' then
+      char :: blankHelpInitializer rest
+    else if char == '"' then
+      '"' :: '"' :: afterHelpString rest false
+    else
+      char :: rest
+
+private def blankHelpPiece (piece : String) : String :=
+  String.ofList (blankHelpInitializer piece.toList)
+
+private def hideHelpString (source : String) : String :=
+  match source.splitOn "let help =" with
+  | first :: rest =>
+    if rest.isEmpty then source
+    else first ++ "let help =" ++
+      String.intercalate "let help =" (rest.map blankHelpPiece)
+  | [] => source
+
 private def normalizeRust (source : String) : String :=
-  let withoutHelp := String.intercalate "\n" ((source.splitOn "\n").filter fun line =>
-    (line.splitOn "let help =").length == 1)
-  String.ofList (normalizeRustAux withoutHelp.toList 0 false [] |>.reverse)
+  String.ofList (normalizeRustAux (hideHelpString source).toList 0 false [] |>.reverse)
 
 private def outputCases (consumer generated : String) : Translate.Module := {
   source := ""

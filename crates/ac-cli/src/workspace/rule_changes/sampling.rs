@@ -1,5 +1,5 @@
 use super::{Spec, git};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -62,8 +62,25 @@ pub(super) fn samples(worktree: &Path, specs: &[Spec]) -> Result<Value> {
         if spec.receipts {
             samples.extend(cases(worktree, spec, "receipt-cases")?);
         }
+        if spec.executable == "journalspec" {
+            samples.extend(consumer_cases(worktree)?);
+        }
     }
     Ok(Value::Array(samples))
+}
+
+fn consumer_cases(worktree: &Path) -> Result<Vec<Value>> {
+    super::CONSUMERS
+        .iter()
+        .map(|(path, suite, name)| {
+            let source = fs::read_to_string(worktree.join(path))
+                .map_err(|error| format!("Cannot read generated-rule consumer {path}: {error}"))?;
+            Ok(json!([
+                format!("generated-output::{suite}::consumer_{name}"),
+                [[source]]
+            ]))
+        })
+        .collect()
 }
 
 pub(super) fn check_generated(worktree: &Path, spec: &Spec) -> Result<()> {

@@ -1,4 +1,7 @@
 pub(super) fn covered(changed_names: &[String], suite: &str, specific: &str) -> Option<bool> {
+    if specific.starts_with("consumer_") {
+        return Some(false);
+    }
     if specific == "artifact" {
         let prefix = format!("generated-output::{suite}::");
         return Some(

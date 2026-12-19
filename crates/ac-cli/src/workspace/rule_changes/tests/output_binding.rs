@@ -7,7 +7,7 @@ fn a_generated_rust_output_needs_a_changed_promise_rule() {
     let before = json!([
         [
             "generated-output::promise::assembled",
-            [["old generated Rust\nold overdue rule"]]
+            [["generated Rust\nold overdue rule"]]
         ],
         [
             "generated-output::promise::rule_promise_overdue",
@@ -18,7 +18,7 @@ fn a_generated_rust_output_needs_a_changed_promise_rule() {
     let hidden = json!([
         [
             "generated-output::promise::assembled",
-            [["unsampled generated Rust change\nnew overdue rule"]]
+            [["generated Rust\nnew overdue rule"]]
         ],
         [
             "generated-output::promise::rule_promise_overdue",
@@ -35,7 +35,7 @@ fn a_generated_rust_output_needs_a_changed_promise_rule() {
     let explained = json!([
         [
             "generated-output::promise::assembled",
-            [["new generated Rust\nnew overdue rule"]]
+            [["generated Rust\nnew overdue rule"]]
         ],
         [
             "generated-output::promise::rule_promise_overdue",
@@ -196,7 +196,7 @@ fn journal_generated_rust_needs_its_sampled_rule() {
     let before = json!([
         [
             "generated-output::journal::assembled",
-            [["old generated Rust\nold token check"]]
+            [["generated Rust\nold token check"]]
         ],
         [
             "generated-output::journal::rule_tokens_match",
@@ -207,7 +207,7 @@ fn journal_generated_rust_needs_its_sampled_rule() {
     let hidden = json!([
         [
             "generated-output::journal::assembled",
-            [["new generated Rust\nnew token check"]]
+            [["generated Rust\nnew token check"]]
         ],
         [
             "generated-output::journal::rule_tokens_match",
@@ -224,7 +224,7 @@ fn journal_generated_rust_needs_its_sampled_rule() {
     let explained = json!([
         [
             "generated-output::journal::assembled",
-            [["new generated Rust\nnew token check"]]
+            [["generated Rust\nnew token check"]]
         ],
         [
             "generated-output::journal::rule_tokens_match",
@@ -298,11 +298,11 @@ fn a_regenerated_provider_artifact_uses_its_sampled_category() {
     let before = json!([
         [
             "generated-output::provider::assembled",
-            [["old generated provider\nold table"]]
+            [["generated provider\nold table"]]
         ],
         [
             "generated-output::provider::artifact",
-            [["old generated provider\nold table"]]
+            [["generated provider\nold table"]]
         ],
         ["generated-output::provider::category", [["old table"]]],
         ["provider::category", [[96, "lower"]]]
@@ -310,17 +310,67 @@ fn a_regenerated_provider_artifact_uses_its_sampled_category() {
     let after = json!([
         [
             "generated-output::provider::assembled",
-            [["new generated provider\nnew table"]]
+            [["generated provider\nnew table"]]
         ],
         [
             "generated-output::provider::artifact",
-            [["new generated provider\nnew table"]]
+            [["generated provider\nnew table"]]
         ],
         ["generated-output::provider::category", [["new table"]]],
         ["provider::category", [[96, "changed"]]]
     ]);
     let table = render_changes(&before, &after).unwrap().unwrap();
     assert!(table.contains("| provider::category |"), "{table}");
+}
+
+#[test]
+fn an_assembly_cannot_add_production_code_around_its_changed_fragment() {
+    let before = json!([
+        [
+            "generated-output::promise::assembled",
+            [["// generated\nold rule"]]
+        ],
+        [
+            "generated-output::promise::rule_promise_overdue",
+            [["old rule"]]
+        ],
+        ["promise::promise_overdue", [[true]]]
+    ]);
+    let after = json!([
+        [
+            "generated-output::promise::assembled",
+            [["pub fn bypass() {}\n// generated\nnew rule"]]
+        ],
+        [
+            "generated-output::promise::rule_promise_overdue",
+            [["new rule"]]
+        ],
+        ["promise::promise_overdue", [[false]]]
+    ]);
+    assert!(
+        render_changes(&before, &after)
+            .unwrap_err()
+            .to_string()
+            .contains("changes outside its sampled rule fragments")
+    );
+}
+
+#[test]
+fn a_direct_generated_rule_consumer_needs_no_change_through_install_evidence() {
+    let before = json!([[
+        "generated-output::promise::consumer_promises",
+        [["promise_generated::promise_allowed(is_human, same_thread, true)"]]
+    ]]);
+    let after = json!([[
+        "generated-output::promise::consumer_promises",
+        [["promise_generated::promise_allowed(is_human, true, true)"]]
+    ]]);
+    assert!(
+        render_changes(&before, &after)
+            .unwrap_err()
+            .to_string()
+            .contains("changed without a changed sampled rule for promise")
+    );
 }
 
 #[test]

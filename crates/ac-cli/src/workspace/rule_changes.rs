@@ -68,6 +68,74 @@ const SPECS: &[Spec] = &[
 ];
 const SHARED_SPEC: &str = "crates/ac-cli/spec";
 
+pub(super) const CONSUMERS: &[(&str, &str, &str)] = &[
+    (
+        "crates/ac-cli/src/workspace/promises.rs",
+        "promise",
+        "promises",
+    ),
+    (
+        "crates/ac-cli/src/workspace/promise_outcomes.rs",
+        "promise",
+        "promise_outcomes",
+    ),
+    (
+        "crates/ac-cli/src/workspace/schedule/mod.rs",
+        "promise",
+        "schedule_promise",
+    ),
+    (
+        "crates/ac-cli/src/workspace/mod.rs",
+        "promise",
+        "promise_rules",
+    ),
+    (
+        "crates/ac-cli/src/workspace/mod.rs",
+        "rotation",
+        "rotation_rules",
+    ),
+    (
+        "crates/ac-cli/src/workspace/delivery/store/selection.rs",
+        "workspace",
+        "delivery_selection",
+    ),
+    (
+        "crates/ac-cli/src/workspace/worker/launch.rs",
+        "rotation",
+        "rotation_launch",
+    ),
+    (
+        "crates/ac-cli/src/workspace/worker/machines.rs",
+        "rotation",
+        "rotation_machines",
+    ),
+    (
+        "crates/ac-cli/src/workspace/worker/rotation.rs",
+        "rotation",
+        "rotation",
+    ),
+    (
+        "crates/ac-cli/src/workspace/worker/seat.rs",
+        "rotation",
+        "rotation_seat",
+    ),
+    (
+        "crates/ac-cli/src/workspace/worker/seat_settings.rs",
+        "rotation",
+        "rotation_seat_settings",
+    ),
+    (
+        "crates/ac-cli/src/workspace/worker/seat_skip.rs",
+        "rotation",
+        "rotation_seat_skip",
+    ),
+    (
+        "crates/ac-cli/src/workspace/worker/usage.rs",
+        "rotation",
+        "rotation_usage",
+    ),
+];
+
 pub(super) fn question(value: Option<&str>) -> super::Result<String> {
     let text = value.unwrap_or_default().to_owned();
     if text.len() > 65536 {
@@ -253,6 +321,7 @@ fn cache_key(inputs: &Inputs) -> String {
     digest.update(include_bytes!("rule_changes/sampling.rs"));
     digest.update(include_bytes!("rule_changes/render.rs"));
     digest.update(include_bytes!("rule_changes/rust_outputs.rs"));
+    digest.update(include_bytes!("rule_changes/output_binding.rs"));
     digest.update(inputs.base.trim().as_bytes());
     digest.update(b"\0");
     digest.update(inputs.commit.as_bytes());
@@ -378,7 +447,19 @@ fn specs(changed: &[String]) -> super::Result<Option<Vec<Spec>>> {
 }
 
 fn consumer_spec(path: &str) -> Option<Spec> {
-    (path == "crates/ac-cli/src/company/mod.rs").then(|| SPECS[0])
+    if path == "crates/ac-cli/src/company/mod.rs" {
+        return Some(SPECS[0]);
+    }
+    CONSUMERS
+        .iter()
+        .any(|(consumer, _, _)| *consumer == path)
+        .then(|| {
+            SPECS
+                .iter()
+                .find(|spec| spec.executable == "journalspec")
+                .copied()
+        })
+        .flatten()
 }
 
 fn compare(

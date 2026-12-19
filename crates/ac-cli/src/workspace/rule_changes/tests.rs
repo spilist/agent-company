@@ -43,6 +43,8 @@ fn changed_formal_files_select_every_affected_suite() {
     assert_eq!(shared.unwrap().len(), SPECS.len());
     let consumer = specs(&["crates/ac-cli/src/company/mod.rs".into()]).unwrap();
     assert_eq!(consumer.unwrap()[0].executable, "companyspec");
+    let promise = specs(&["crates/ac-cli/src/workspace/promises.rs".into()]).unwrap();
+    assert_eq!(promise.unwrap()[0].executable, "journalspec");
     assert!(
         specs(&["crates/ac-cli/src/new/spec/Unknown.lean".into()])
             .unwrap_err()
