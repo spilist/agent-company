@@ -139,8 +139,6 @@ fn a_task_thread_is_read_narrowed_to_the_task_and_not_through_the_whole_snapshot
         "commander",
         json!({"operation":"comment","thread":task,"body":"A note on the task"}),
     );
-    // Another conversation whose comments no longer decode stops every whole read, and not a read
-    // narrowed to the task.
     let other = w.apply("other", "commander", json!({"operation":"discuss","target":{"kind":"main"},"body":"A separate matter","session":null}))["result"]["thread"].as_str().unwrap().to_owned();
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
     db.execute(

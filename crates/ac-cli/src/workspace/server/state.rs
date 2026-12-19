@@ -37,8 +37,6 @@ pub(super) async fn snapshot(
     Query(selection): Query<Selection>,
     headers: axum::http::HeaderMap,
 ) -> std::result::Result<Response, (StatusCode, Json<Value>)> {
-    // `omit` leaves sections out of the whole snapshot and of nothing else, so it is refused
-    // beside any other selection rather than ignored.
     if let Some(omit) = &selection.omit {
         let whole = selection.seat != Some(true)
             && selection.workers != Some(true)
@@ -63,8 +61,6 @@ pub(super) async fn snapshot(
             .await
             .map(IntoResponse::into_response);
     }
-    // Worker supervision reads tasks, conversations, sessions, grants and conditions from the
-    // store; no comment, wiki or history projection is built for it.
     if selection.workers == Some(true) {
         return blocking(move || store::workers_view(&app.root, &actor.0))
             .await
@@ -269,8 +265,6 @@ pub(super) async fn snapshot(
         }
         view["read_publications"] = json!(reading::list(&app.root, &actor.0)?);
         view["terminal_openings"] = terminal::all(&app.root, &shown.threads)?;
-        // A reader that cannot hold the whole snapshot names the sections it leaves out; the
-        // answer lists them, so a partial read is never mistaken for the whole.
         if let Some(omit) = &omit {
             let object = view.as_object_mut().ok_or("Missing snapshot")?;
             for name in omit.split(',') {

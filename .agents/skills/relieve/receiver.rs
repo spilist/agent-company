@@ -200,8 +200,6 @@ pub fn operator(args: &[&str]) -> Result {
     }
     let store = Path::new(root);
     let read = || -> Result<Value> {
-        // Comments and wiki are what the whole snapshot outgrows first and this check reads
-        // neither; an installed `ac` that predates `--omit` refuses it, so ask again for the whole.
         let show = |omit: &[&str]| {
             Command::new(store.join("runtime/current/ac"))
                 .args(["workspace", "show", endpoint])

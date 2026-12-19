@@ -21,8 +21,6 @@ pub(super) fn every(
     looped.spawn(root, move || app.revision(), pass);
 }
 
-/// One service loop: run `pass` when the journal moved or its wait is over, log a new error once,
-/// and show the loop on the board after `report_after` of failure, until its first success.
 pub(super) struct Looped {
     pub seconds: u64,
     pub report_after: Duration,

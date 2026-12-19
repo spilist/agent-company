@@ -1,7 +1,3 @@
-//! The read worker supervision makes of the workspace: tasks, conversations, sessions, grants,
-//! questions and standing conditions. It is built from the store like `seat_view` and never
-//! projects comment bodies, wiki publications, history or delivery, so its cost does not follow
-//! the record count and a growing board cannot stop the loops that read it.
 use super::{Result, Value, json, standing, storage};
 use crate::workspace::{board, conversation, threads};
 use std::path::Path;

@@ -1,13 +1,3 @@
-//! What the controller reports about itself on the board: a service loop that keeps failing and
-//! the full snapshot's size against its bound.
-//!
-//! These conditions live in a file beside the journal, read by `store::standing` the way the
-//! pending-upgrade marker is, and never in the journal. A failing loop is often failing because it
-//! cannot read or write the store, so the report must not need the store; and a row that changes
-//! every few seconds must not add a request, a revision or a record to the history the board is
-//! trying to keep from growing. Each row appears at once, a row whose text keeps changing is
-//! rewritten at most once a minute, and the first thing a new process does is clear the file, so
-//! no row outlives the process that could have removed it.
 use super::{Path, Result};
 use crate::workspace::types::{Condition, Level};
 use serde::{Deserialize, Serialize};
@@ -19,7 +9,6 @@ use std::{
 };
 
 const FILE: &str = "health.json";
-/// The subject prefix of a service loop's row.
 const LOOP: &str = "service loop: ";
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -37,12 +26,10 @@ struct State {
     complained: Option<String>,
 }
 
-/// The one set of rows the controller shows. Production has one; a test makes its own.
 pub(super) struct Board(Mutex<State>);
 
 pub(super) static BOARD: Board = Board::new();
 
-/// One line of at most 300 characters, whatever the text was.
 pub(super) fn line(text: &str) -> String {
     let flat: String = text
         .chars()
@@ -75,8 +62,6 @@ impl Board {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    /// Shows `summary` under `subject`, or removes the row when it is `None`. A failed write is
-    /// logged once and never reaches the caller, so reporting cannot change how a loop fails.
     pub(super) fn set(&self, root: &Path, subject: &str, summary: Option<String>) {
         let mut state = self.lock();
         let subject = line(subject);
@@ -101,7 +86,6 @@ impl Board {
         self.write(root, &mut state);
     }
 
-    /// Clears what a previous process left, which this one could never remove.
     pub(super) fn start(&self, root: &Path) {
         let mut state = self.lock();
         self.write(root, &mut state);
@@ -131,8 +115,6 @@ fn flush(root: &Path, state: &mut State) -> Result<()> {
     let unchanged = state.rows == state.written;
     let appears = state.rows.keys().any(|k| !state.written.contains_key(k));
     let goes = state.written.keys().any(|k| !state.rows.contains_key(k));
-    // Only a loop's row is rewritten at most once a minute, because its loop calls every few
-    // seconds; any other row changes rarely and nothing would call again to flush a held change.
     let hurried = state
         .rows
         .iter()
@@ -165,7 +147,6 @@ fn flush(root: &Path, state: &mut State) -> Result<()> {
     Ok(())
 }
 
-/// The rows now shown, as the board's standing conditions. An unreadable file shows nothing.
 pub(in crate::workspace) fn conditions(root: &Path) -> Vec<Condition> {
     let Ok(text) = fs::read_to_string(root.join(FILE)) else {
         return Vec::new();
@@ -188,11 +169,8 @@ pub(in crate::workspace) fn conditions(root: &Path) -> Vec<Condition> {
         .collect()
 }
 
-/// How long a loop must fail without one success before the board shows it.
 pub(super) const REPORT_AFTER: Duration = Duration::from_secs(30);
 
-/// One loop's run of failures. It shows the loop on the board after `REPORT_AFTER` and removes the
-/// row at the first success, however many passes failed in between.
 pub(super) struct Failing {
     work: String,
     subject: String,
@@ -246,7 +224,6 @@ mod tests {
             .collect()
     }
 
-    /// Each write replaces the file, so its inode changes with every write by this process.
     fn generation(root: &Path) -> Option<u64> {
         use std::os::unix::fs::MetadataExt;
         fs::metadata(root.join(FILE)).ok().map(|m| m.ino())

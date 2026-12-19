@@ -1,4 +1,3 @@
-// The narrow read of worker supervision and the full snapshot's escape hatch.
 use super::*;
 use std::process::Command;
 
@@ -84,8 +83,6 @@ fn seed_budget_records(w: &Workspace, body: usize) {
     );
 }
 
-/// Every key the supervisors read, with the callers in Snapshot Reads. A key added or dropped here
-/// is a decision about what they can see, so the set is exact.
 const KEYS: [&str; 10] = [
     "actor",
     "conditions",
@@ -105,7 +102,6 @@ fn the_worker_read_holds_every_field_supervision_reads_exactly_as_the_snapshot_d
     let main = start(&w);
     let (_, task) = create_work(&w, &main);
     w.apply("ask", "worker-a", question(&w, &task, "commander"));
-    // A revoked grant is read by name: its absence from the view would be a different answer.
     let source = w.show()["comments"][0]["source"].clone();
     w.apply(
         "worker-b-grant",
@@ -122,7 +118,6 @@ fn the_worker_read_holds_every_field_supervision_reads_exactly_as_the_snapshot_d
         "worker-a",
         json!({"operation":"observe","valid_seconds":3600,"readings":[{"subject":"Worker w exit blocked","level":"attention","summary":"A reading the supervisors compare"}]}),
     );
-    // The controller's own condition reaches both reads the same way.
     fs::write(
         w.store.join("health.json"),
         json!({"service loop: x":{"summary":"down","since":"2026-12-19T00:00:00Z"}}).to_string(),
@@ -173,7 +168,6 @@ fn the_worker_read_holds_every_field_supervision_reads_exactly_as_the_snapshot_d
                 .any(|c| c["session"] == "controller")
         );
         let narrow_threads = narrow["threads"].as_array().unwrap();
-        // The keys supervision reads from a conversation, and the order the snapshot lists them in.
         for key in [
             "id",
             "target",
@@ -226,7 +220,6 @@ fn the_worker_read_holds_every_field_supervision_reads_exactly_as_the_snapshot_d
 fn the_worker_read_does_not_read_comments_wiki_or_history() {
     let w = Workspace::new();
     w.open();
-    // A comment whose source cannot be decoded stops every read that projects comments.
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
     db.execute(
         "UPDATE workspace_comments SET source='{}' WHERE id='request'",
@@ -264,7 +257,6 @@ fn a_reader_over_the_bound_can_leave_sections_out_and_the_answer_names_them() {
             "{refused}"
         );
     }
-    // Beside another selection `omit` is refused, not ignored.
     for other in ["workers=true", "seat=true", "task=ws-request-task"] {
         assert_eq!(
             read(&w, "commander", &format!("state?{other}&omit=comments")).0,
@@ -272,7 +264,6 @@ fn a_reader_over_the_bound_can_leave_sections_out_and_the_answer_names_them() {
             "{other}"
         );
     }
-    // An omitted read has its own tag: the tag of the whole read never answers it.
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .http_status_as_error(false)
         .build()
@@ -483,275 +474,4 @@ fn a_missing_estimate_table_is_reported_as_an_estimate_error() {
     );
     assert!(summary.contains("workspace_frames"), "{summary}");
     assert!(!w.store.join("snapshot-budget.log").exists());
-}
-
-fn read_headers(w: &Workspace, actor: &str, route: &str, extra: &[(&str, &str)]) -> (u16, Vec<u8>) {
-    let key = fs::read_to_string(w.credential(actor)).unwrap();
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .http_status_as_error(false)
-        .build()
-        .into();
-    let mut request = agent
-        .get(format!("{}/api/{route}", w.endpoint))
-        .header("authorization", format!("Bearer {}", key.trim()))
-        .header("accept-encoding", "identity");
-    for &(name, value) in extra {
-        request = request.header(name, value);
-    }
-    let mut response = request.call().unwrap();
-    let status = response.status().as_u16();
-    let body = response.body_mut().read_to_vec().unwrap();
-    (status, body)
-}
-
-#[test]
-fn the_screen_refresh_is_small_does_not_grow_with_records_and_reads_no_full_snapshot() {
-    let w = Workspace::new();
-    w.open();
-    let thread = w.show()["threads"][0]["id"].as_str().unwrap().to_owned();
-    for n in 0..6 {
-        let body = format!("record-{n} {}", "x".repeat(40_000));
-        w.apply(
-            &format!("record-{n}"),
-            "commander",
-            json!({"operation":"comment","thread":thread,"body":body}),
-        );
-    }
-    let started = std::time::Instant::now();
-    let (full_status, full) = read_headers(&w, "commander", "state", &[("ac-view", "board")]);
-    let full_time = started.elapsed();
-    assert_eq!(full_status, 200);
-    let started = std::time::Instant::now();
-    let (screen_status, screen) = read_headers(
-        &w,
-        "commander",
-        "state",
-        &[("ac-view", "board"), ("ac-refresh", "1")],
-    );
-    let screen_time = started.elapsed();
-    assert_eq!(screen_status, 200);
-    let screen: Value = serde_json::from_slice(&screen).unwrap();
-    assert_eq!(screen["screen"], true);
-    assert_eq!(
-        screen["threads"],
-        serde_json::from_slice::<Value>(&full).unwrap()["threads"]
-    );
-    // Even with the grown conversation open, the refresh is bounded and keeps only recent rows.
-    let (open_status, open) = read_headers(
-        &w,
-        "commander",
-        "state",
-        &[
-            ("ac-view", "board"),
-            ("ac-refresh", "1"),
-            ("ac-thread", &thread),
-        ],
-    );
-    assert_eq!(open_status, 200);
-    assert!(
-        open.len() + 100_000 < full.len(),
-        "open conversation refresh {} full {}",
-        open.len(),
-        full.len()
-    );
-    let open: Value = serde_json::from_slice(&open).unwrap();
-    let cursor = open["comments"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter_map(|c| c["sequence"].as_i64())
-        .max()
-        .unwrap();
-    let large = format!("worker-large {}", "w".repeat(40_000));
-    w.apply(
-        "worker-large",
-        "worker-a",
-        json!({"operation":"comment","thread":thread,"body":large}),
-    );
-    let (_, follow) = read_headers(
-        &w,
-        "commander",
-        "state",
-        &[
-            ("ac-view", "board"),
-            ("ac-refresh", "1"),
-            ("ac-thread", &thread),
-            ("ac-after", &cursor.to_string()),
-        ],
-    );
-    let follow: Value = serde_json::from_slice(&follow).unwrap();
-    assert!(
-        follow["comments"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|c| c["body"]
-                .as_str()
-                .is_some_and(|b| b.len() > 40_000 && b.starts_with("worker-large"))),
-        "the large new worker message must be in the open conversation refresh"
-    );
-    let full_len = full.len();
-    let screen_len = serde_json::to_vec(&screen).unwrap().len();
-    assert!(
-        screen_len * 4 < full_len,
-        "screen {screen_len} full {full_len}"
-    );
-    eprintln!(
-        "board {full_len} bytes in {full_time:?}; screen {screen_len} bytes in {screen_time:?}"
-    );
-    w.apply(
-        "record-6",
-        "commander",
-        json!({"operation":"comment","thread":thread,"body":format!("record-6 {}", "x".repeat(40_000))}),
-    );
-    let (_, full_after) = read_headers(&w, "commander", "state", &[("ac-view", "board")]);
-    let (_, screen_after) = read_headers(
-        &w,
-        "commander",
-        "state",
-        &[("ac-view", "board"), ("ac-refresh", "1")],
-    );
-    assert!(
-        full_after.len() > full_len + 30_000,
-        "{} {}",
-        full_after.len(),
-        full_len
-    );
-    assert!(
-        screen_after.len() < screen_len + 2_048,
-        "screen grew {} -> {}",
-        screen_len,
-        screen_after.len()
-    );
-    // Growing task history (revisions with long requirements) grows the board but not the refresh.
-    let screen_before_revisions = screen_after.len();
-    let full_before_revisions = full_after.len();
-    let task = w.show()["journal"]["tasks"][0]["id"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    for n in 0..6 {
-        let shown = w.show();
-        let task_row = &shown["journal"]["tasks"][0];
-        let state = task_row["state"].clone();
-        let mission_revision =
-            task_row["revisions"].as_array().unwrap().last().unwrap()["mission_revision"].clone();
-        w.apply(
-            &format!("revision-{n}"),
-            "commander",
-            json!({
-                "operation":"revise",
-                "task":task,
-                "expected":{
-                    "mission_revision":mission_revision,
-                    "revision":state["revision"],
-                    "generation":state["generation"]
-                },
-                "title":"Recover browser intent",
-                "requirements":"x".repeat(5_000),
-                "consumer":"commander",
-                "reason":"A growing record",
-            }),
-        );
-    }
-    let (_, full_revisions) = read_headers(&w, "commander", "state", &[("ac-view", "board")]);
-    let (_, screen_revisions) = read_headers(
-        &w,
-        "commander",
-        "state",
-        &[("ac-view", "board"), ("ac-refresh", "1")],
-    );
-    assert!(full_revisions.len() > full_before_revisions + 20_000);
-    assert!(
-        screen_revisions.len() < screen_before_revisions + 2_048,
-        "screen grew with task revisions {} -> {}",
-        screen_before_revisions,
-        screen_revisions.len()
-    );
-
-    // A damaged old-middle comment stops the full snapshot but not the screen refresh: the
-    // refresh never builds the full comment projection.
-    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
-    let id: String = db
-        .query_row(
-            "SELECT id FROM workspace_comments WHERE thread=?1 AND body LIKE 'record-3 %'",
-            [&thread],
-            |row| row.get(0),
-        )
-        .unwrap();
-    db.execute(
-        "UPDATE workspace_comments SET source='[]' WHERE id=?1",
-        [&id],
-    )
-    .unwrap();
-    assert_ne!(
-        read_headers(&w, "commander", "state", &[("ac-view", "board")]).0,
-        200,
-        "the damaged comment must stop the whole snapshot"
-    );
-    let (status, refreshed) = read_headers(
-        &w,
-        "commander",
-        "state",
-        &[("ac-view", "board"), ("ac-refresh", "1")],
-    );
-    assert_eq!(status, 200);
-    let refreshed: Value = serde_json::from_slice(&refreshed).unwrap();
-    assert_eq!(refreshed["screen"], true);
-}
-
-#[test]
-fn the_screen_refresh_matches_the_board_on_derived_rows_wiki_and_links() {
-    let w = Workspace::new();
-    w.accepted();
-    w.apply("proposal", "worker-a", w.proposal("Recovery result", None));
-    w.apply("publication", "commander", w.publish("proposal"));
-    let (_, full) = read_headers(&w, "commander", "state", &[("ac-view", "board")]);
-    let (_, screen) = read_headers(
-        &w,
-        "commander",
-        "state",
-        &[("ac-view", "board"), ("ac-refresh", "1")],
-    );
-    let full: Value = serde_json::from_slice(&full).unwrap();
-    let screen: Value = serde_json::from_slice(&screen).unwrap();
-    assert_eq!(screen["screen"], true);
-    for key in [
-        "threads",
-        "goals",
-        "boards",
-        "waiting",
-        "decisions",
-        "questions",
-        "home",
-        "links",
-        "repositories",
-        "delivery",
-        "conditions",
-        "seat",
-        "promises",
-    ] {
-        assert_eq!(screen[key], full[key], "{key}");
-    }
-    assert_eq!(
-        screen["wiki"]["report_reviews"],
-        full["wiki"]["report_reviews"]
-    );
-    assert_eq!(
-        screen["wiki"]["publications"][0]["current"],
-        full["wiki"]["publications"][0]["current"]
-    );
-    assert_eq!(
-        screen["wiki"]["publications"][0]["status"],
-        full["wiki"]["publications"][0]["status"]
-    );
-    assert!(screen["journal"].get("entries").is_none());
-    assert!(
-        screen["journal"]["missions"][0]["revisions"][0]
-            .get("intent")
-            .is_none()
-    );
-    assert_eq!(screen["panes"], full["panes"]);
-    assert_eq!(screen["terminal_openings"], full["terminal_openings"]);
-    assert_eq!(screen["read_publications"], full["read_publications"]);
 }

@@ -160,7 +160,6 @@ in it, so nothing may conclude from it that they are absent. `written` counts th
 export interface First extends Listing { view: 'first'; written: number }
 export const isFirst = (data: First | Workspace): data is First => 'view' in data;
 
-/** Whether a board answer is the narrow refresh, merged into the board already held. */
 export const isScreen = (data: Workspace | First): data is Workspace & { screen: true } => 'screen' in data && (data as { screen?: unknown }).screen === true;
 const rowsById = <T extends Record<string, unknown>>(oldRows: T[], newRows: T[], key: string, merge?: (before: T, row: T) => T): T[] => {
   const old = new Map(oldRows.map(row => [JSON.stringify(row[key]), row]));

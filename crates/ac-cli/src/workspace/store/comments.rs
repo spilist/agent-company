@@ -65,10 +65,6 @@ pub(in crate::workspace) fn comments_for(tx: &Connection, ids: &[&str]) -> Resul
     Ok(comments)
 }
 
-/// The board refresh needs every conversation's opening and latest preview, the viewer's latest
-/// message, and every row of the conversation currently open; unrelated old bodies stay in the
-/// store and in the whole snapshot. Metadata is scanned once without JSON-extracting every stored
-/// source, so a damaged old row does not stop the refresh.
 pub(in crate::workspace) fn preview(
     tx: &Connection,
     _threads: &[Thread],
@@ -141,7 +137,6 @@ pub(in crate::workspace) fn preview(
         {
             chosen.insert(id.clone());
         }
-        // The newest row is always sent even when it is larger than the recent-window budget.
         if let Some((id, _, _, _)) = selected_rows.last() {
             chosen.insert(id.clone());
         }
@@ -188,7 +183,6 @@ pub(in crate::workspace) fn preview(
     while let Some(row) = rows.next()? {
         let thread: String = row.get("thread")?;
         let source_text: String = row.get("source")?;
-        // Only the chosen rows are decoded; an old middle row's damaged source is not read.
         let source: crate::conversations::Event = serde_json::from_str(&source_text)?;
         let mut amended = amendments::read(row)?;
         let mut body: String = match &amended {

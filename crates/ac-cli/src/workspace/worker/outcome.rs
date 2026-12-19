@@ -132,8 +132,6 @@ impl WorkerIdle {
     }
 }
 
-/// The limit notices already on a task's conversation, as `{id}` rows: a notice is found by its key,
-/// so pass reads these ids from the store instead of every comment of the workspace.
 pub(super) fn limit_notices(db: &Connection, task: &str) -> Result<Value> {
     let mut ids = db.prepare(
         "SELECT id FROM workspace_comments WHERE thread=?1 AND id GLOB 'worker-limit-*' ORDER BY sequence",

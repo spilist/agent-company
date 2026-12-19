@@ -31,8 +31,6 @@ pub(super) fn read(
     })
 }
 
-/// The screen refresh keeps the acknowledgements, owed replies and promises the page draws,
-/// without reconstructing the cited source JSON or every outcome and partition of the history.
 pub(super) fn preview(
     tx: &Connection,
     session: Option<&str>,
@@ -87,7 +85,6 @@ pub(in crate::workspace) fn journal(
     journal_with(tx, root, true)
 }
 
-/// The same enriched journal documents without replaying every committed audit entry.
 pub(super) fn journal_current(tx: &Connection, root: &std::path::Path) -> Result<journal::Journal> {
     journal_with(tx, root, false)
 }

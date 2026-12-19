@@ -1,5 +1,3 @@
-//! `ac workspace show`: the whole snapshot, or without the top-level sections named by `--omit`,
-//! which is how a reader reads on when the whole snapshot is over its bound.
 use super::{Result, client};
 use serde_json::Value;
 use std::path::Path;

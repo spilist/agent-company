@@ -1,5 +1,3 @@
-//! The standing conditions of the board: readings reported by sessions, the pending upgrade, and
-//! the controller's own rows.
 use super::{Condition, Connection, Path, Result};
 use crate::workspace::{readings, server::health, upgrade};
 

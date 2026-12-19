@@ -2,6 +2,8 @@
 use super::*;
 #[path = "worker_view.rs"]
 mod worker_view;
+#[path = "worker_view_screen.rs"]
+mod worker_view_screen;
 
 #[test]
 fn a_first_read_carries_the_decisions_and_boards_as_the_board_has_them_and_only_the_rows_they_name()

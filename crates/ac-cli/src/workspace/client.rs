@@ -81,9 +81,6 @@ pub fn json_call_timed(
     acting_call_timed(endpoint, credential, None, route, request, seconds)
 }
 
-/// The read of worker supervision: tasks, conversations, sessions, grants, questions and
-/// conditions, never comments, wiki or history. A server that predates it ignores the query and
-/// answers with the whole snapshot, which holds every field a caller reads.
 pub const WORKERS: &str = "state?workers=true";
 
 pub fn task_call(endpoint: &str, credential: &Path, task: &str) -> Result<Value> {
@@ -290,8 +287,6 @@ fn send(
     }
     match parsed {
         Ok(value) => {
-            // A server that predates the narrow read answers with the whole snapshot, which holds
-            // every field the callers read; say so once, since only the bound then limits them.
             static WARNED: std::sync::Once = std::sync::Once::new();
             if route == WORKERS && value["view"] != "workers" {
                 WARNED.call_once(|| {
