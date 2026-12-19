@@ -231,6 +231,12 @@ pub(super) fn web_trial_failure(
         "fixture browser unavailable"
     };
     assert!(reason.contains(expected), "{saved}");
+    if !later {
+        assert!(
+            reason.contains("Cannot find module '@playwright/test'"),
+            "{saved}"
+        );
+    }
     if later {
         assert!(root.join("failed-drivers").is_file());
         let retained = captures.join(merged).join("before");

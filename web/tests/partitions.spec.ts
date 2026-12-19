@@ -6,7 +6,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { started, open, pane } from './comment-fixture.ts';
-import { closeWithin, finishFailure, loadState, missingRegion, observed, persistCapture, trackTransport, whole } from '../playwright.config.ts';
+import { closeWithin, finishFailure, launchCaptureBrowser, loadState, missingRegion, observed, persistCapture, trackTransport, whole } from '../playwright.config.ts';
 
 function transportFixture() {
   const events = new EventEmitter();
@@ -42,6 +42,7 @@ test('an old navigation completion cannot clear a current failure', () => {
   const current = stateRequest(mainFrame);
   events.emit('request', current);
   events.emit('requestfailed', current);
+  events.emit('response', responseTo(old, 200));
   events.emit('requestfinished', old);
   expect(transport.failure()?.message).toContain('connection reset');
 });
@@ -54,6 +55,7 @@ test('an older overlapping completion cannot clear a newer failure', () => {
   events.emit('request', old);
   events.emit('request', current);
   events.emit('requestfailed', current);
+  events.emit('response', responseTo(old, 200));
   events.emit('requestfinished', old);
   expect(transport.failure()?.message).toContain('connection reset');
 });
@@ -71,7 +73,7 @@ test('a failure older than a successful recovery cannot resurrect transport loss
   expect(transport.failure()).toBeUndefined();
 });
 
-test('foreign origins, optional state views, and HTTP errors cannot recover transport', () => {
+test('foreign origins and optional state views cannot recover transport', () => {
   const { events, page, mainFrame } = transportFixture();
   const transport = trackTransport(page, 'http://look.test');
   for (const request of [
@@ -90,7 +92,54 @@ test('foreign origins, optional state views, and HTTP errors cannot recover tran
   events.emit('request', error);
   events.emit('response', responseTo(error, 503));
   events.emit('requestfinished', error);
-  expect(transport.failure()?.message).toContain('connection reset');
+  expect(transport.failure()?.message).toContain('HTTP 503');
+});
+
+test('a completed HTTP product failure outranks an earlier transport failure', () => {
+  const { events, page, mainFrame } = transportFixture();
+  const transport = trackTransport(page, 'http://look.test');
+  const disconnected = stateRequest(mainFrame);
+  const error = stateRequest(mainFrame);
+  events.emit('request', disconnected);
+  events.emit('requestfailed', disconnected);
+  events.emit('request', error);
+  events.emit('response', responseTo(error, 503));
+  events.emit('requestfinished', error);
+  expect(transport.failure()?.message).toContain('HTTP 503');
+  expect(transport.product()?.message).toContain('HTTP 503');
+});
+
+test('a later disconnect cannot erase a confirmed state observation', async () => {
+  const { events, page, mainFrame } = transportFixture();
+  const transport = trackTransport(page, 'http://look.test');
+  const invalid = stateRequest(mainFrame);
+  const disconnected = stateRequest(mainFrame);
+  events.emit('request', invalid);
+  events.emit('response', {
+    request: () => invalid,
+    status: () => 200,
+    json: async () => { throw new SyntaxError('Unexpected end of JSON input'); },
+  });
+  events.emit('requestfinished', invalid);
+  await Promise.resolve();
+  events.emit('request', disconnected);
+  events.emit('requestfailed', disconnected);
+  expect(transport.failure()?.message).toContain('Malformed browser state response');
+});
+
+test('capture records the actual browser process group for timeout cleanup', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'capture-owner-'));
+  const owner = join(dir, 'browser-owner');
+  const browser = await launchCaptureBrowser(owner);
+  try {
+    const pid = Number((await readFile(owner, 'utf8')).trim());
+    expect(pid).toBeGreaterThan(1);
+    expect(pid).not.toBe(process.pid);
+    expect(() => process.kill(-pid, 0)).not.toThrow();
+  } finally {
+    await browser.close();
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test('phone shows a message partition and returns to unknown after an edit', async ({ page }) => {
@@ -445,9 +494,11 @@ test('an unusable access-key control is a product observation', async ({ page })
     await expect(observed(marker, () => page.getByText('not editable').fill('key'))).rejects.toThrow(/not an <input/);
     expect(await readFile(marker, 'utf8')).toContain('not an <input');
     for (const control of ['<input type="checkbox">', '<input type="number">']) {
+      await rm(marker, { force: true });
       await page.setContent(`<label>Access key ${control}</label>`);
       await expect(observed(marker, () => page.getByLabel('Access key', { exact: true }).fill('secret'))).rejects.toThrow();
-      expect(await readFile(marker, 'utf8')).toMatch(/cannot be filled|Cannot type text/);
+      const message = await readFile(marker, 'utf8');
+      expect(message).toContain(control.includes('checkbox') ? 'cannot be filled' : 'Cannot type text');
     }
   } finally {
     await rm(dir, { recursive: true, force: true });

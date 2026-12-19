@@ -33,16 +33,23 @@ pub(super) fn run(root: &Path, program: &str, args: &[&str]) {
             fs::write("dist/workspace/index.html", "<head></head>").unwrap();
         }
         ("node", [driver]) => {
-            assert_eq!(Path::new(driver), root.join("builtin-checkout/web/playwright.config.ts"));
+            assert_eq!(
+                Path::new(driver),
+                root.join("builtin-checkout/web/playwright.config.ts")
+            );
             let out = std::path::PathBuf::from(env::var_os("AC_LOOK_OUTDIR").unwrap());
             if root.join("product-observation").exists() {
-                fs::write(env::var_os("AC_LOOK_OBSERVATION").unwrap(), "expected region missing").unwrap();
+                fs::write(
+                    env::var_os("AC_LOOK_OBSERVATION").unwrap(),
+                    "expected region missing",
+                )
+                .unwrap();
                 eprintln!("fixture product observation");
                 exit(1);
             }
             if root.join("pause-driver").exists() {
                 writeln!(append(&root.join("failed-drivers")), "driver").unwrap();
-                eprintln!("fixture browser unavailable: node: error while loading shared libraries: libnss3.so: cannot open shared object file");
+                eprintln!("fixture browser unavailable: Cannot find module '@playwright/test'");
                 exit(1);
             }
             if root.join("complete-without-measurements").exists() {
@@ -66,7 +73,11 @@ pub(super) fn run(root: &Path, program: &str, args: &[&str]) {
                 exit(1);
             }
             fs::write(env::var_os("AC_LOOK_MEASUREMENTS").unwrap(), READING).unwrap();
-            let source = if root.join("photo-source").is_dir() { root.join("photo-source") } else { root.join("photos") };
+            let source = if root.join("photo-source").is_dir() {
+                root.join("photo-source")
+            } else {
+                root.join("photos")
+            };
             for file in fs::read_dir(source).unwrap().flatten() {
                 fs::copy(file.path(), out.join(file.file_name())).unwrap();
             }

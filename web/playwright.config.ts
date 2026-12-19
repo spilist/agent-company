@@ -8,7 +8,7 @@ export default defineConfig({
 
 import type { Workspace } from './src/workspace.ts';
 import { writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 type Screen = { name: string; goto: string; wait: string; role?: 'heading' | 'complementary'; open?: 'files' | 'links' };
 
@@ -102,7 +102,11 @@ function errorText(error: unknown) {
   return error instanceof Error ? error.message : String(error);
 }
 
-export type Transport = { reset(): void; failure(): Error | undefined };
+export type Transport = {
+  reset(): void;
+  failure(): Error | undefined;
+  product(): Error | undefined;
+};
 
 function transportIdentity(page: Page, request: Request, origin: string) {
   try {
@@ -135,8 +139,32 @@ export function trackTransport(page: Page, origin: string): Transport {
   const statuses = new WeakMap<Request, number>();
   const successes = new Map<string, number>();
   const failures = new Map<Request, { error: Error; sequence: number }>();
+  const confirmed = new Map<Request, { error: Error; sequence: number }>();
   page.on('request', request => requests.set(request, { epoch, sequence: ++sequence }));
-  page.on('response', response => statuses.set(response.request(), response.status()));
+  page.on('response', response => {
+    const request = response.request();
+    const status = response.status();
+    statuses.set(request, status);
+    const requestOrder = requests.get(request);
+    const identity = transportIdentity(page, request, origin);
+    if (requestOrder?.epoch !== epoch || !identity) return;
+    if (status >= 400) {
+      confirmed.set(request, {
+        sequence: requestOrder.sequence,
+        error: new Error(`browser request returned HTTP ${status} (${request.url()})`),
+      });
+    } else if (identity.startsWith('state ') && status >= 200 && status < 300
+      && typeof response.json === 'function') {
+      void response.json().catch(error => {
+        if (requestOrder.epoch !== epoch
+          || !(error instanceof SyntaxError || /Unexpected (token|end)|JSON/.test(errorText(error)))) return;
+        confirmed.set(request, {
+          sequence: requestOrder.sequence,
+          error: new Error(`Malformed browser state response: ${errorText(error)} (${request.url()})`),
+        });
+      });
+    }
+  });
   page.on('requestfailed', request => {
     const requestOrder = requests.get(request);
     const identity = transportIdentity(page, request, origin);
@@ -161,8 +189,13 @@ export function trackTransport(page: Page, origin: string): Transport {
     }
   });
   return {
-    reset() { epoch += 1; failures.clear(); successes.clear(); },
+    reset() { epoch += 1; failures.clear(); successes.clear(); confirmed.clear(); },
+    product() {
+      return [...confirmed.values()].sort((left, right) => right.sequence - left.sequence)[0]?.error;
+    },
     failure() {
+      const observed = [...confirmed.values()].sort((left, right) => right.sequence - left.sequence)[0];
+      if (observed) return observed.error;
       for (const [, failure] of failures) {
         return failure.error;
       }
@@ -199,6 +232,11 @@ export async function observed<T>(observation: string | undefined, action: () =>
       } else if (isIncompatibleControl(error)) {
         await markObservation(observation, error);
       } else {
+        const product = transport?.product();
+        if (product) {
+          await markObservation(observation, product);
+          throw product;
+        }
         const failed = transport?.failure();
         if (failed) throw failed;
         await markObservation(observation, error);
@@ -284,6 +322,10 @@ async function openScreen(page: Page, screen: Screen, origin: string, observatio
       await locate.waitFor({ state: 'visible' });
     } catch (error) {
       if (!isProductFailure(error)) throw error;
+      if (transport.product()) {
+        await markObservation(observation, transport.product());
+        throw transport.product();
+      }
       if (!isStrictProduct(error) && transport.failure()) throw transport.failure();
       await missingRegion(page, screen, observation);
     }
@@ -300,6 +342,17 @@ async function openScreen(page: Page, screen: Screen, origin: string, observatio
   await page.evaluate(() => scrollTo(0, 0));
 }
 
+export async function launchCaptureBrowser(owner?: string) {
+  let executablePath: string | undefined;
+  if (owner) {
+    const executable = chromium.executablePath();
+    const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
+    executablePath = join(dirname(owner), `browser-${process.pid}`);
+    await writeFile(executablePath, `#!/bin/sh\nprintf '%s\\n' "$$" > ${quote(owner)}\nexec ${quote(executable)} "$@"\n`, { mode: 0o700 });
+  }
+  return chromium.launch({ executablePath, args: ['--disable-partial-raster'] });
+}
+
 if (import.meta.main) {
   const { AC_LOOK_ORIGIN: origin, AC_LOOK_TOKEN: token, AC_LOOK_OUTDIR: outdir, AC_LOOK_MEASUREMENTS: output, AC_LOOK_OBSERVATION: observation, AC_LOOK_COMPLETE: complete } = process.env;
   if (!origin || !token || !outdir || !output) throw new Error('Missing capture parameters');
@@ -308,7 +361,7 @@ if (import.meta.main) {
     { name: '390x844-touch', viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true },
     { name: '1280x800', viewport: { width: 1280, height: 800 } },
   ];
-  const browser = await chromium.launch({ args: ['--disable-partial-raster'] });
+  const browser = await launchCaptureBrowser(process.env.AC_LOOK_BROWSER_OWNER);
   const report = [];
   const contexts: BrowserContext[] = [];
   try {

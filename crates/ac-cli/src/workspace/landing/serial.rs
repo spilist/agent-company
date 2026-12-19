@@ -260,6 +260,7 @@ fn proof(root: &Path, repo: &Path, gh: &GitHub, actor: &str, work: &Work) -> Res
     {
         return Err("Another landing owns the hold".into());
     }
+    super::screens::validate_reserved(&repo.join(".git"), &hold["screens"])?;
     let checked = manual::check_merged(gh, &pending)?;
     let sha = checked["merged"].as_str().ok_or("No confirmed merge")?;
     let db = storage::read_database(&root.join("journal.sqlite3"))?;

@@ -7,6 +7,7 @@
 //! widths plus the machine-checkable product rules. SQLite may update reader marks in the
 //! shared WAL index. Stored data and the running service are left alone.
 
+pub(in crate::workspace) mod png;
 pub(in crate::workspace) mod rules;
 use super::Result;
 use std::{
@@ -380,6 +381,7 @@ pub(super) fn serve_and_capture_evidence(
         let measurements = scratch.join("measurements.json");
         let observation = scratch.join("observation");
         let complete = scratch.join("complete");
+        let browser_owner = scratch.join("browser-owner");
         let mut driver = Command::new("node");
         driver
             .arg(web.join("playwright.config.ts"))
@@ -389,10 +391,12 @@ pub(super) fn serve_and_capture_evidence(
             .env("AC_LOOK_TOKEN", &token)
             .env("AC_LOOK_MEASUREMENTS", &measurements)
             .env("AC_LOOK_OBSERVATION", &observation)
-            .env("AC_LOOK_COMPLETE", &complete);
+            .env("AC_LOOK_COMPLETE", &complete)
+            .env("AC_LOOK_BROWSER_OWNER", &browser_owner);
         if let Err(error) =
             super::landing::bounded_diagnostic_for(driver, &[], Duration::from_secs(300))
         {
+            super::landing::stop_owned_group(&browser_owner);
             let mut message = format!(
                 "Screen browser failed. {}",
                 error.to_string().replace(&token, "[redacted]")

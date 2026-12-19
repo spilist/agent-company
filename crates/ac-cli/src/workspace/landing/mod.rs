@@ -25,7 +25,8 @@ mod tests;
 #[cfg(not(target_os = "linux"))]
 pub(crate) use bounded::stop_child_now;
 pub(crate) use bounded::{
-    BoundedTail, bounded, bounded_diagnostic_for, bounded_for, bounded_nested, key_text, stop_child,
+    BoundedTail, bounded, bounded_diagnostic_for, bounded_for, bounded_nested, key_text,
+    stop_child, stop_owned_group,
 };
 
 use super::Result;

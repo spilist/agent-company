@@ -173,6 +173,17 @@ pub(crate) fn stop_child(child: &mut Child) {
     terminate_child(child);
 }
 
+pub(crate) fn stop_owned_group(file: &Path) {
+    let Some(pid) = std::fs::read_to_string(file)
+        .ok()
+        .and_then(|text| text.trim().parse::<i32>().ok())
+        .and_then(rustix::process::Pid::from_raw)
+    else {
+        return;
+    };
+    let _ = rustix::process::kill_process_group(pid, rustix::process::Signal::KILL);
+}
+
 #[cfg(not(target_os = "linux"))]
 pub(crate) fn stop_child_now(child: &mut Child) {
     if matches!(child.try_wait(), Ok(Some(_)) | Err(_)) {
@@ -236,6 +247,20 @@ mod tests {
             .unwrap();
         stop_child(&mut child);
         assert!(child.try_wait().unwrap().is_some());
+    }
+
+    #[test]
+    fn a_recorded_browser_group_is_killed_after_its_driver_exits() {
+        let dir = tempfile::tempdir().unwrap();
+        let owner = dir.path().join("owner");
+        let mut browser = Command::new(crate::process_support::fixture_binary())
+            .arg("sleep-server")
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        fs::write(&owner, browser.id().to_string()).unwrap();
+        super::stop_owned_group(&owner);
+        assert!(!browser.wait().unwrap().success());
     }
 
     #[cfg(target_os = "linux")]

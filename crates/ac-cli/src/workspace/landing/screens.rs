@@ -1,38 +1,27 @@
 use super::{Result, generated};
 use crate::{
     storage::digest,
-    workspace::look::rules::{self, SCREEN_PAGES, SCREEN_SIZES},
+    workspace::look::{
+        png as photographs,
+        rules::{self, SCREEN_PAGES, SCREEN_SIZES},
+    },
 };
 use serde_json::{Value, json};
-use std::{collections::BTreeSet, fs, io::Cursor, path::Path};
+use std::{collections::BTreeSet, fs, path::Path};
 
 mod capture;
 pub use capture::capture;
+mod evidence;
+mod invalid;
 pub(super) use capture::prepare;
+pub(in crate::workspace::landing) use evidence::validate_reserved;
+use evidence::validate_saved;
 
 pub(super) struct Pair<'a> {
     pub base: &'a str,
     pub head: &'a str,
     pub merge: &'a str,
     pub tree: &'a str,
-}
-
-fn pixels(bytes: &[u8], width: usize, height: usize) -> Result<Vec<u8>> {
-    let mut reader = png::Decoder::new(Cursor::new(bytes)).read_info()?;
-    let info = reader.info();
-    if info.width as usize != width
-        || info.height as usize != height
-        || info.animation_control.is_some()
-        || info.bit_depth != png::BitDepth::Eight
-        || info.color_type != png::ColorType::Rgb
-        || info.trns.is_some()
-    {
-        return Err(format!("Expected a {width}x{height} opaque RGB browser capture").into());
-    }
-    let mut bytes = vec![0; width * height * 3];
-    reader.next_frame(&mut bytes)?;
-    reader.finish()?;
-    Ok(bytes)
 }
 
 fn encode(data: &[u8], width: usize, height: usize) -> Result<Vec<u8>> {
@@ -114,8 +103,8 @@ fn measure(dir: &Path, pair: &Pair, write: bool) -> Result<Value> {
             let before = fs::read(dir.join("before").join(&name))?;
             let after = fs::read(dir.join("after").join(&name))?;
             let (count, column) = compare(
-                &pixels(&before, width, height)?,
-                &pixels(&after, width, height)?,
+                &photographs::pixels(&before, width, height)?,
+                &photographs::pixels(&after, width, height)?,
                 width,
             );
             photos.push(json!({"file": name, "before":digest(&before), "after":digest(&after),"changed_pixels":count}));
@@ -158,7 +147,7 @@ pub(super) fn validate_side(dir: &Path) -> Result<()> {
             let name = format!("{page}-{size}.png");
             let bytes = fs::read(dir.join(&name))
                 .map_err(|error| format!("Missing captured photograph {name}: {error}"))?;
-            pixels(&bytes, width, height)
+            photographs::pixels(&bytes, width, height)
                 .map_err(|error| format!("Invalid captured photograph {name}: {error}"))?;
         }
     }
@@ -342,33 +331,13 @@ fn merge_lock(git: &Path, merge: &str) -> Result<fs::File> {
 }
 
 fn read_record(git: &Path, pair: &Pair, web: bool) -> Result<Value> {
+    if let Some(reason) = invalid::read(git, pair)? {
+        return Err(reason.into());
+    }
     let dir = git.join("ac-screens").join(pair.merge);
     let evidence = if dir.try_exists()? {
         let saved: Value = serde_json::from_slice(&fs::read(dir.join("screens.json"))?)?;
-        if saved["outcome"] == "capture unavailable" {
-            if !bound(&saved, pair) {
-                return Err(
-                    "Unavailable screen record no longer matches the tested integration".into(),
-                );
-            }
-            if !unavailable(&saved) {
-                return Err("Incomplete or mixed unavailable screen record".into());
-            }
-            if saved["retained"] == "before" && !dir.join("before").is_dir() {
-                return Err("Retained before photographs are missing".into());
-            }
-            validate_unavailable_files(&dir, pair)?;
-            saved
-        } else {
-            let actual = measure(&dir, pair, false)?;
-            if actual != saved {
-                return Err(
-                    "Screen evidence no longer matches the tested integration and photographs"
-                        .into(),
-                );
-            }
-            actual
-        }
+        validate_saved(&dir, pair, &saved)?
     } else {
         Value::Null
     };

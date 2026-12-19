@@ -2,7 +2,7 @@ use super::Result;
 use regex::Regex;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::{collections::BTreeSet, fmt::Write, fs, io::Read, path::Path};
+use std::{collections::BTreeSet, fmt::Write, fs, path::Path};
 
 pub(in crate::workspace) const SCREEN_PAGES: [&str; 6] = [
     "level0",
@@ -156,23 +156,11 @@ pub(super) fn report(
             if screen.file != name {
                 return Err(format!("Named {} instead of {name}", screen.file).into());
             }
-            let file = fs::File::open(out.join(&name))
+            let bytes = fs::read(out.join(&name))
                 .map_err(|error| format!("Missing captured photograph {name}: {error}"))?;
-            let mut header = [0; 24];
-            file.take(24)
-                .read_exact(&mut header)
-                .map_err(|error| format!("Incomplete captured photograph {name}: {error}"))?;
-            let dimensions = (
-                u32::from_be_bytes(header[16..20].try_into()?),
-                u32::from_be_bytes(header[20..24].try_into()?),
-            );
-            if &header[..8] != b"\x89PNG\r\n\x1a\n"
-                || &header[12..16] != b"IHDR"
-                || dimensions != (expected.1 as u32, expected.2 as u32)
-            {
-                let reason = format!("{name} is not a {}x{} PNG", expected.1, expected.2);
-                return Err(reason.into());
-            }
+            super::png::pixels(&bytes, expected.1, expected.2).map_err(|_| {
+                format!("{name} is not a complete {}x{} PNG", expected.1, expected.2)
+            })?;
         }
     }
     let fraction = Regex::new(r"([0-9]+)\s*/\s*([0-9]+)")?;
@@ -493,7 +481,17 @@ fn ordinary_capture_accepts_a_sparse_available_screen_set() {
         report("http://o", dir.path(), &input, false)
             .unwrap_err()
             .to_string()
-            .contains("not a 1280x800 PNG")
+            .contains("not a complete 1280x800 PNG")
     );
+    photo("level0-1280x800.png", 1280, 800);
+    let path = dir.path().join("level0-1280x800.png");
+    let complete = fs::read(&path).unwrap();
+    let mut corrupted = complete.clone();
+    let byte = corrupted.len() / 2;
+    corrupted[byte] ^= 0xff;
+    fs::write(&path, corrupted).unwrap();
+    assert!(report("http://o", dir.path(), &input, false).is_err());
+    fs::write(&path, &complete[..24]).unwrap();
+    assert!(report("http://o", dir.path(), &input, false).is_err());
     assert!(report("http://o", dir.path(), &input, true).is_err());
 }

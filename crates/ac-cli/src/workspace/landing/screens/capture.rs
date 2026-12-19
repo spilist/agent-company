@@ -116,10 +116,18 @@ pub fn capture(merge: &str) -> Result<Value> {
     };
     let git = repo.join(".git");
     let _lock = super::lock(&git, &pair)?;
+    let recorded = super::invalid::read(&git, &pair)?;
     match compare(&repo, &pair, false) {
-        Ok(evidence) => Ok(evidence),
+        Ok(evidence) => {
+            super::invalid::clear(&git, &pair)?;
+            Ok(evidence)
+        }
+        Err(CaptureFailure::Unavailable(_)) if recorded.is_some() => Err(recorded.unwrap().into()),
         Err(CaptureFailure::Unavailable(reason)) => super::unavailable_locked(&git, &pair, &reason),
-        Err(CaptureFailure::Invalid(error)) => Err(error),
+        Err(CaptureFailure::Invalid(error)) => {
+            super::invalid::write(&git, &pair, &error.to_string())?;
+            Err(error)
+        }
     }
 }
 
@@ -131,12 +139,18 @@ pub(in crate::workspace::landing) fn prepare(git: &Path, number: u64, pair: &Pai
         return Err("Fetched merge, parents or tree differ from Verify".into());
     }
     let _lock = super::lock(git, pair)?;
-    if let Err(error) = compare(repo, pair, true) {
-        match error {
-            CaptureFailure::Unavailable(reason) => {
-                super::unavailable_locked(git, pair, &reason)?;
-            }
-            CaptureFailure::Invalid(error) => return Err(error),
+    let recorded = super::invalid::read(git, pair)?;
+    match compare(repo, pair, true) {
+        Ok(_) => super::invalid::clear(git, pair)?,
+        Err(CaptureFailure::Unavailable(_)) if recorded.is_some() => {
+            return Err(recorded.unwrap().into());
+        }
+        Err(CaptureFailure::Unavailable(reason)) => {
+            super::unavailable_locked(git, pair, &reason)?;
+        }
+        Err(CaptureFailure::Invalid(error)) => {
+            super::invalid::write(git, pair, &error.to_string())?;
+            return Err(error);
         }
     }
     Ok(())

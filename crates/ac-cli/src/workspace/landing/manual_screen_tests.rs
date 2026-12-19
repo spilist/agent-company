@@ -225,6 +225,12 @@ fn unavailable_capture_requires_its_reason_and_exact_integration() {
         "reason":"browser unavailable",
     });
     store(&root, "screens.json", unavailable.clone());
+    assert!(
+        run(dir, &workspace())
+            .unwrap_err()
+            .to_string()
+            .contains("have no matching obligation")
+    );
     fs::remove_dir_all(root.join("before")).unwrap();
     assert!(
         run(dir, &workspace())
@@ -234,7 +240,9 @@ fn unavailable_capture_requires_its_reason_and_exact_integration() {
     );
     fs::remove_dir_all(&root).unwrap();
     photos(dir, false);
-    store(&root, "screens.json", unavailable);
+    let mut retained = unavailable;
+    retained["retained"] = json!("before");
+    store(&root, "screens.json", retained);
     fs::remove_dir_all(root.join("after")).unwrap();
     assert!(run(dir, &workspace()).is_err());
     let screens = SCREEN_PAGES
@@ -293,6 +301,7 @@ fn retained_photographs_are_bound_to_their_original_side() {
         "tree":TREE,
         "outcome":"capture unavailable",
         "reason":"browser unavailable",
+        "retained":"before",
     });
     photos(dir, true);
     assert!(root.join("before/binding.json").is_file());
