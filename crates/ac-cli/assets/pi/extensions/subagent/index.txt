@@ -43,7 +43,7 @@ const WORKER_MODEL = "deepseek/deepseek-v4.1-flash-eco";
 const MAX_PARALLEL_TASKS = 8;
 const MAX_CONCURRENCY = 4;
 const COLLAPSED_ITEM_COUNT = 10;
-const PER_TASK_OUTPUT_CAP = 50 * 1024;
+const CHILD_OUTPUT_CAP = 16 * 1024;
 const TRUNCATION_NOTICE_RESERVE = 256;
 
 function formatTokens(count: number): string {
@@ -253,28 +253,63 @@ function getResultOutput(result: SingleResult): string {
 	return isFailedResult(result) ? getFailureEvidence(result) : getTerminalOutput(result.messages);
 }
 
+function truncateUtf8Prefix(output: string, maxBytes: number): { text: string; bytes: number } {
+	const bytes = Buffer.from(output, "utf8");
+	if (bytes.length <= maxBytes) return { text: output, bytes: bytes.length };
+	let cut = maxBytes;
+	while (cut > 0 && (bytes[cut] & 0xc0) === 0x80) cut--;
+	return { text: bytes.subarray(0, cut).toString("utf8"), bytes: cut };
+}
+
+function displayParallelAgent(agent: string, index: number): string {
+	const normalized = agent.replace(/\s+/g, " ");
+	const prefix = truncateUtf8Prefix(normalized, 64);
+	const shortened = prefix.bytes < Buffer.byteLength(normalized, "utf8") ? `${prefix.text}…` : prefix.text;
+	return `${shortened} (#${index + 1})`;
+}
+
 function truncateParallelOutput(output: string): string {
 	const byteLength = Buffer.byteLength(output, "utf8");
-	if (byteLength <= PER_TASK_OUTPUT_CAP) return output;
+	if (byteLength <= CHILD_OUTPUT_CAP) return output;
 
-	let truncated = output.slice(0, PER_TASK_OUTPUT_CAP);
-	while (Buffer.byteLength(truncated, "utf8") > PER_TASK_OUTPUT_CAP) {
-		truncated = truncated.slice(0, -1);
-	}
-	return `${truncated}\n\n[Output truncated: ${byteLength - Buffer.byteLength(truncated, "utf8")} bytes omitted. Full output preserved in tool details.]`;
+	const truncated = truncateUtf8Prefix(output, CHILD_OUTPUT_CAP);
+	return `${truncated.text}\n\n[Output truncated: ${byteLength - truncated.bytes} bytes omitted. Full output preserved in tool details.]`;
 }
 
 function truncateModelOutput(output: string): string {
-	const initial = truncateHead(output);
+	const initial = truncateHead(output, {
+		maxLines: DEFAULT_MAX_LINES,
+		maxBytes: CHILD_OUTPUT_CAP,
+	});
 	if (!initial.truncated) return output;
 
 	const body = truncateHead(output, {
 		maxLines: DEFAULT_MAX_LINES - 2,
-		maxBytes: DEFAULT_MAX_BYTES - TRUNCATION_NOTICE_RESERVE,
+		maxBytes: Math.min(DEFAULT_MAX_BYTES, CHILD_OUTPUT_CAP) - TRUNCATION_NOTICE_RESERVE,
 	});
-	const omittedBytes = initial.totalBytes - body.outputBytes;
+	const fallback = body.content
+		? undefined
+		: truncateUtf8Prefix(output, CHILD_OUTPUT_CAP - TRUNCATION_NOTICE_RESERVE);
+	const content = fallback?.text ?? body.content;
+	const keptBytes = fallback?.bytes ?? body.outputBytes;
+	const omittedBytes = initial.totalBytes - keptBytes;
 	const notice = `[Output truncated: ${omittedBytes} bytes omitted. Full output preserved in tool details.]`;
-	return body.content ? `${body.content}\n\n${notice}` : notice;
+	return content ? `${content}\n\n${notice}` : notice;
+}
+
+function formatParallelText(results: SingleResult[]): string {
+	const successCount = results.filter((r) => !isFailedResult(r)).length;
+	const headings = results.map((r, index) => {
+		const status =
+			isFailedResult(r) && r.stopReason && r.stopReason !== "end"
+				? `${r.status} (${r.stopReason})`
+				: r.status;
+		return `### [${displayParallelAgent(r.agent, index)}] ${status}`;
+	});
+	const summaries = results.map((r) => truncateParallelOutput(getResultOutput(r)));
+	return truncateModelOutput(
+		`Parallel: ${successCount}/${results.length} succeeded\n\n${headings.join("\n")}\n\n${summaries.join("\n\n---\n\n")}`,
+	);
 }
 
 type DisplayItem = { type: "text"; text: string } | { type: "toolCall"; name: string; args: Record<string, any> };
@@ -945,20 +980,11 @@ export default function (pi: ExtensionAPI) {
 					return result;
 				});
 
-				const successCount = results.filter((r) => !isFailedResult(r)).length;
-				const summaries = results.map((r) => {
-					const output = truncateParallelOutput(getResultOutput(r));
-					const status =
-						isFailedResult(r) && r.stopReason && r.stopReason !== "end"
-							? `${r.status} (${r.stopReason})`
-							: r.status;
-					return `### [${r.agent}] ${status}\n\n${output}`;
-				});
 				return {
 					content: [
 						{
 							type: "text",
-							text: `Parallel: ${successCount}/${results.length} succeeded\n\n${summaries.join("\n\n---\n\n")}`,
+							text: formatParallelText(results),
 						},
 					],
 					details: makeDetails("parallel")(results),

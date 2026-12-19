@@ -131,3 +131,23 @@ fn verification_uses_the_bound_executable() {
             .contains("Pi is not installed")
     );
 }
+
+#[test]
+fn subagent_results_are_bounded_before_they_reach_parent_context() {
+    let extension = FILES
+        .iter()
+        .find(|(path, _)| *path == "extensions/subagent/index.ts")
+        .unwrap()
+        .1;
+
+    assert!(extension.contains("const CHILD_OUTPUT_CAP = 16 * 1024;"));
+    assert!(extension.contains("function truncateUtf8Prefix"));
+    assert!(extension.contains("function displayParallelAgent"));
+    assert!(extension.contains("displayParallelAgent(r.agent, index)"));
+    assert!(extension.contains("truncateHead(output, {"));
+    assert!(extension.contains("maxBytes: CHILD_OUTPUT_CAP"));
+    assert!(extension.contains("const fallback = body.content"));
+    assert!(extension.contains("formatParallelText(results)"));
+    assert!(extension.contains("return truncateModelOutput("));
+    assert!(!extension.contains("PER_TASK_OUTPUT_CAP"));
+}
