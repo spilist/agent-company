@@ -51,7 +51,6 @@
         {#if answer}<p class="prose">{answer.body}</p>{:else}<Notice id="decision-history-unavailable" class="prose">Answer unavailable</Notice>{/if}
       {:else if q.withdrawal}<p class="prose">{q.withdrawal.reason}</p>
       {:else if next}<p class="prose">Replacement question · {next.body}</p>{/if}
-      {#if q.mend_reason}<p class="prose">{q.mend_reason}</p>{/if}
       {#if q.grounds}<p class="prose">Grounds · {q.grounds}</p>{/if}
       {#if source}<a href={source.href} onclick={event => navigate(event, source.href, q)}>Open in conversation ↗</a>{:else}<Notice id="decision-history-unavailable">Conversation unavailable</Notice>{/if}
     </details>

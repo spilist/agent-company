@@ -2,9 +2,9 @@ import { test, expect } from '@playwright/test';
 import { Fixture } from './workspace-fixture.ts';
 
 // The open tailnet decision (question-tailnet-move-20261211) at phone width:
-// grounds with formatting and a table, a choice sent with an opinion, an
-// opinion-only answer, and a redo request the commander sees as mending.
-test('a decision reads its grounds large, takes a choice with an opinion or an opinion alone, and shows a redo as mending', async ({ browser }, info) => {
+// grounds with formatting and a table, a choice sent with an opinion, and an
+// opinion-only answer.
+test('a decision reads its grounds large, takes a choice with an opinion or an opinion alone', async ({ browser }, info) => {
   test.setTimeout(120000);
   const f = new Fixture();
   const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
@@ -87,19 +87,43 @@ test('a decision reads its grounds large, takes a choice with an opinion or an o
     await hide.tap();
     await page.reload();
     await expect(field).toHaveValue('Keep this new draft.');
-
-    // A redo request shows as mending until the asker reposts.
-    const third = await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Send the new suffix now?', options: ['Send now'], respondent: 'commander', affects: [], supersedes: null });
-    const thirdId = (third as { key: string }).key;
-    await page.goto(`${f.origin}${address}?decision=${thirdId}`);
-    const mending = pane.locator(`[data-decision-target="${thirdId}"]`);
-    await mending.getByRole('button', { name: 'Redo this decision instead' }).tap();
-    await mending.getByLabel('Why should this be redone?', { exact: true }).fill('The suffix is missing.');
-    await mending.getByRole('button', { name: 'Ask to redo' }).tap();
-    await expect(mending.getByText(/is redoing this decision\./)).toBeVisible();
-    await page.screenshot({ path: info.outputPath('decision-mending-390x844.png') });
   } finally { await phone.close(); await f.close(); }
 });
+
+for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as const) {
+  test(`a commander decision card has no redo control at ${width}x${height}`, async ({ browser }, info) => {
+    test.setTimeout(120000);
+    const f = new Fixture();
+    const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch });
+    const page = await context.newPage();
+    try {
+      await f.start();
+      await f.connect(page);
+      const first = await f.say(page, 'Move the tailnet to the github account?');
+      await f.enroll(); await f.frame(first);
+      const source = f.show().comments[0].source;
+      const goal = await f.apply('fixture-codex', { operation: 'interpret', thread: first, basis: f.thread(first).basis, mission: null, mission_revision: null, title: 'Tailnet move', intent: 'Move the tailnet without losing the board.', source, reason: 'Interpret the original request' });
+      const thread = (await f.apply('fixture-codex', { operation: 'work', thread: first, basis: f.thread(first).basis, mission: goal.result.object, mission_revision: 1, title: 'Move the tailnet', requirements: 'The commander judges the move.', consumer: 'commander', session: 'fixture-codex' })).result.object as string;
+      const asked = await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Move to the github tailnet now?', options: ['Move now', 'Move later'], respondent: 'commander', affects: [], supersedes: null });
+      const question = (asked as { key: string }).key;
+      const address = `/agent-company/ac/mission:${goal.result.object}/${thread}`;
+      await page.goto(`${f.origin}${address}?decision=${question}`);
+      const pane = page.getByRole('complementary', { name: 'Selected conversation', exact: true });
+      await expect(pane.getByRole('article', { name: 'Message from fixture-codex' }).getByText('Move to the github tailnet now?', { exact: true })).toBeVisible();
+      const card = pane.locator(`[data-decision-target="${question}"]`);
+      const decision = card.locator('section.question');
+      await expect(decision).toHaveAttribute('data-state', 'yours');
+      await expect(decision.getByText('YOUR DECISION', { exact: true })).toBeVisible();
+      await expect(decision.getByRole('button', { name: 'Move now', exact: true })).toBeVisible();
+      await expect(decision.getByRole('button', { name: 'Note only', exact: true })).toBeVisible();
+      await expect(decision.getByRole('button', { name: 'Send answer ↗', exact: true })).toBeVisible();
+      await expect(decision.getByRole('button', { name: 'Redo this decision instead', exact: true })).toHaveCount(0);
+      await expect(decision.locator('.mend-form')).toHaveCount(0);
+      await expect(decision.getByLabel('Why should this be redone?', { exact: true })).toHaveCount(0);
+      await page.screenshot({ path: info.outputPath(`decision-no-redo-${width}x${height}.png`) });
+    } finally { await context.close(); await f.close(); }
+  });
+}
 
 // An evidence page shows inside the decision, sealed from the workspace,
 // and its address opens at the first line even after new messages arrive.

@@ -59,8 +59,7 @@
   let sideMode = $state<'boards' | 'terminals'>('boards'), sideKey = $state(0); let theme = $state<Theme>(storedTheme());
   let fontsFrom = '';
   $effect(() => { const from = shown?.overlord; if (from && from !== fontsFrom) { fontsFrom = from; rememberOverlord(from); loadOverlordFonts(from); } });
-  // A redoing card stays on the list but needs no decision, so it carries neither the dot nor the count.
-  const waiting = $derived((shown?.decisions ?? []).filter(d => shown?.questions.find(q => q.id === d.question)?.state !== 'mending').length);
+  const waiting = $derived((shown?.decisions ?? []).length);
   $effect(() => { updateFavicon(waiting > 0); });
   const cycleTheme = () => { theme = nextTheme(theme); chooseTheme(theme); };
   let wide = $state(true);

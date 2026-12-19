@@ -19,7 +19,7 @@ mod tests;
 static ID_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[a-z][a-z0-9-]*$").expect("valid notice id pattern"));
 static ERROR_STRONG: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"(?i)\b(failed|unavailable|not found|not kept|not saved|not open|refused|disconnected|no confirmed receipt|no active receiver|nothing was pasted|clipboard access|did not|could not|couldn't|not answering|not accepted|limit reached|is missing|missing from|unreachable|error)\b"#)
+    Regex::new(r#"(?i)\b(failed|unavailable|not found|not kept|not saved|not open|refused|disconnected|did not|could not|couldn't|not answering|not accepted|limit reached|is missing|missing from|unreachable|error)\b"#)
         .expect("valid notice error pattern")
 });
 static ERROR_START: LazyLock<Regex> = LazyLock::new(|| {

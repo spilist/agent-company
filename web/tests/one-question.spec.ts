@@ -16,14 +16,11 @@ for (const width of [390, 1280]) {
       const original = await ask('Which goals should we keep?', 'Retain the original calendar.');
       await expect(cards).toHaveCount(1);
       const href = await cards.locator('a.grounds').getAttribute('href');
-      await f.apply('commander', { operation: 'request_mend', thread, question: original, reason: 'Focus on the schedule.' });
-      await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Redo this decision: unrelated text' });
       const next = await ask('Keep the daily schedule?');
       await expect(cards).toContainText('replaces an earlier decision');
       await expect(cards).toHaveCount(1);
       await page.screenshot({ path: info.outputPath(`replacement-${width}.png`) });
       await cards.getByRole('link', { name: 'Open decision' }).click();
-      await expect(page.locator('.redone')).toContainText('Focus on the schedule.');
       await page.locator('[data-decision-target]').getByRole('button', { name: 'Keep it', exact: true }).click();
       await expect(cards).toHaveCount(0);
       await page.goto(new URL(href!, page.url()).href);

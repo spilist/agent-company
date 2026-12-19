@@ -137,12 +137,6 @@
     "where": "QuestionCard.svelte: question withdrawn",
     "disappears": "Cause: the card state changes or the card leaves"
   },
-  "question-mending": {
-    "role": "status",
-    "lifetime": { "kind": "cause" },
-    "where": "QuestionCard.svelte: question is being redone",
-    "disappears": "Cause: the redo completes and the question state changes"
-  },
   "question-stale": {
     "role": "status",
     "lifetime": { "kind": "cause" },
@@ -358,12 +352,6 @@
     "lifetime": { "kind": "cause" },
     "where": "ThreadPane.svelte: jump to new messages",
     "disappears": "Cause: the reader reaches the new messages or they clear"
-  },
-  "decision-mending": {
-    "role": "status",
-    "lifetime": { "kind": "cause" },
-    "where": "Decisions.svelte: decision redoing status",
-    "disappears": "Cause: the redo completes or the question state changes"
   },
   "machines-stale": {
     "role": "status",
