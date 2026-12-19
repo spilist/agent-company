@@ -89,7 +89,10 @@ pub(super) fn report(origin: &str, out: &Path, input: &Path) -> Result<Vec<Strin
             "no-redundant-shortcut",
             stray.is_empty(),
             if stray.is_empty() {
-                "every shortcut on screen leads somewhere that is not already on screen".into()
+                format!(
+                    "{} shortcut(s) on screen, each leading off screen",
+                    s.shortcuts.len()
+                )
             } else {
                 format!(
                     "shortcut to {} has no destination or its destination is already on screen",
@@ -253,6 +256,13 @@ fn each_rule_fails_on_its_own_reading_and_a_clean_screen_passes() {
             .collect::<Vec<_>>()
     };
     assert!(run("", json!(null)).is_empty());
+    assert!(
+        run(
+            "shortcuts",
+            json!([{"to":"anywhere","arrives":true,"destinationOnScreen":false}])
+        )
+        .is_empty()
+    );
     // The touch rule binds the phone only: a small desktop control fails nothing.
     let mut desktop = clean.clone();
     desktop["size"] = json!("1280x800");
