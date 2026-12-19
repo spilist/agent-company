@@ -661,7 +661,11 @@ fn render_changes(before: &Value, after: &Value) -> super::Result<Option<String>
                     }
                     _ => false,
                 },
-                "schedule" => changed.starts_with("schedule::"),
+                "schedule" => match specific {
+                    "source" => changed.starts_with("schedule::"),
+                    "tla" => false,
+                    _ => false,
+                },
                 _ => false,
             })
         };
