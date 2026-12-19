@@ -424,10 +424,9 @@ fn module_aliases(code: &str, consumer: &[String], module: &[String]) -> BTreeSe
         let mut at = 0;
         parse_use_tree(&tokens, &mut at, &mut Vec::new(), &mut paths);
         for (path, alias) in paths {
-            let Some(alias) = alias else {
-                continue;
-            };
-            if resolve_use_path(&path, consumer).as_deref() == Some(module) {
+            if resolve_use_path(&path, consumer).as_deref() == Some(module)
+                && let Some(alias) = alias.or_else(|| path.last().cloned())
+            {
                 aliases.insert(alias);
             }
         }

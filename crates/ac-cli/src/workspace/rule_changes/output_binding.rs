@@ -231,6 +231,19 @@ fn changed_scalars(
         })
         .flatten()
         .collect::<Vec<_>>();
+    sort_scalars(&mut changes);
+    let mut rule_ids = BTreeSet::new();
+    for (name, rows) in before.iter().chain(after.iter()) {
+        if source.is_none_or(|source| name.as_str() == source) {
+            for (_, value) in rows.values() {
+                collect_rule_ids(value, &mut rule_ids);
+            }
+        }
+    }
+    (changes, rule_ids)
+}
+
+fn sort_scalars(changes: &mut Vec<ScalarChange>) {
     changes.sort();
     changes.dedup();
     changes.sort_by(|left, right| {
@@ -241,15 +254,6 @@ fn changed_scalars(
             .reverse()
             .then_with(|| left.marker.cmp(&right.marker))
     });
-    let mut rule_ids = BTreeSet::new();
-    for (name, rows) in before.iter().chain(after.iter()) {
-        if source.is_none_or(|source| name.as_str() == source) {
-            for (_, value) in rows.values() {
-                collect_rule_ids(value, &mut rule_ids);
-            }
-        }
-    }
-    (changes, rule_ids)
 }
 
 fn scalar_rewrite(

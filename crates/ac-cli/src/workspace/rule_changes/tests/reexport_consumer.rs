@@ -100,3 +100,50 @@ fn a_grouped_import_through_a_module_alias_selects_the_consumer() {
         .unwrap();
     assert_eq!(found.consumers, vec!["crates/ac-cli/src/mutation/mod.rs"]);
 }
+
+#[test]
+fn an_ordinary_imported_module_name_selects_its_grouped_consumer() {
+    let temp = tempfile::tempdir().unwrap();
+    let repo = temp.path().join("repo");
+    fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "--quiet"]).unwrap();
+    git(&repo, &["config", "user.name", "Rule check"]).unwrap();
+    git(&repo, &["config", "user.email", "rule-check"]).unwrap();
+    let generated = repo.join("crates/ac-cli/src/docs/generated.rs");
+    let reexport = repo.join("crates/ac-cli/src/docs/mod.rs");
+    let consumer = repo.join("crates/ac-cli/src/mutation/mod.rs");
+    fs::create_dir_all(generated.parent().unwrap()).unwrap();
+    fs::create_dir_all(consumer.parent().unwrap()).unwrap();
+    fs::write(
+        &generated,
+        "pub fn test_review_clear(ok: bool, count: u64) -> bool { ok && count > 0 }\n",
+    )
+    .unwrap();
+    fs::write(
+        &reexport,
+        "pub(crate) use generated::{test_review_clear};\n",
+    )
+    .unwrap();
+    fs::write(
+        &consumer,
+        "use crate::docs;\nuse docs::{test_review_clear};\nfn verdict(ok: bool, count: u64) -> bool { test_review_clear(ok, count) }\n",
+    )
+    .unwrap();
+    git(&repo, &["add", "."]).unwrap();
+    git(&repo, &["commit", "--quiet", "-m", "Base"]).unwrap();
+    fs::write(
+        &consumer,
+        "use crate::docs;\nuse docs::{test_review_clear};\nfn verdict(ok: bool, count: u64) -> bool { !test_review_clear(ok, count) }\n",
+    )
+    .unwrap();
+    git(
+        &repo,
+        &["commit", "--quiet", "-am", "Negate a generated rule import"],
+    )
+    .unwrap();
+    let head = git(&repo, &["rev-parse", "HEAD"]).unwrap();
+    let found = inputs(&[format!("Install {}", head.trim())], &repo)
+        .unwrap()
+        .unwrap();
+    assert_eq!(found.consumers, vec!["crates/ac-cli/src/mutation/mod.rs"]);
+}

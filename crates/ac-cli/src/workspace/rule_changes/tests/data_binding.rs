@@ -352,3 +352,43 @@ fn a_profile_scalar_cannot_explain_another_rules_generated_change() {
         "{error}"
     );
 }
+
+#[test]
+fn a_required_rule_diagnostic_binds_its_generated_change() {
+    let rule = |message: &str| {
+        json!({
+            "check": {"op": "object"},
+            "conditions": [],
+            "id": "adr.frontmatter",
+            "message": message,
+            "path": []
+        })
+    };
+    let fragment = |message: &str| {
+        format!(
+            "let Some(doc) = metadata else {{ return vec![Violation::new(\"adr.frontmatter\", \"{message}\")]; }};"
+        )
+    };
+    let render = |message: &str| {
+        json!([
+            [
+                "generated-output::docs::manual_profile_adr",
+                [[fragment(message)]]
+            ],
+            [
+                "docs-manual::profile_source_adr",
+                [["adr", [rule(message), []]]]
+            ]
+        ])
+    };
+    let table = render_changes(
+        &render("Start an ADR with metadata."),
+        &render("Begin an ADR with metadata."),
+    )
+    .unwrap()
+    .unwrap();
+    assert!(
+        table.contains("| docs-manual::profile_source_adr |"),
+        "{table}"
+    );
+}
