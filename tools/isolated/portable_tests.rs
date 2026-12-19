@@ -309,6 +309,93 @@ fn portable_requires_a_checkout_baseline() {
 }
 
 #[test]
+fn portable_uses_short_root_despite_long_incoming_tempdir() {
+    let base = Temp::new("longtmp");
+    let long = base.path().join("x".repeat(80));
+    fs::create_dir_all(&long).unwrap();
+    let output = isolated()
+        .arg("--portable")
+        .env("TMPDIR", &long)
+        .env("TMP", &long)
+        .env("TEMP", &long)
+        .arg("/bin/sh")
+        .arg("-c")
+        .arg(r#"printf '%s\n%s' "$HOME" "$TMPDIR""#)
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let lines: Vec<_> = stdout.lines().collect();
+    assert_eq!(lines.len(), 2, "{stdout}");
+    assert!(lines[0].starts_with("/tmp/ac-isolated-"), "{stdout}");
+    assert!(lines[0].len() < 90, "{stdout}");
+    assert!(
+        lines[1].starts_with(lines[0].strip_suffix("/home").unwrap()),
+        "{stdout}"
+    );
+    assert!(!lines[0].starts_with(long.to_str().unwrap()), "{stdout}");
+}
+
+#[test]
+fn portable_refuses_clean_to_clean_commit_change() {
+    let base = Temp::new("cleancommit");
+    let repo = base.path().join("repo");
+    fs::create_dir_all(&repo).unwrap();
+    let git = |args: &[&str]| {
+        let status = Command::new("git")
+            .args(args)
+            .current_dir(&repo)
+            .status()
+            .unwrap();
+        assert!(status.success(), "{args:?}");
+    };
+    git(&["init", "-q"]);
+    git(&["config", "user.name", "Fixture"]);
+    git(&["config", "user.email", "fixture"]);
+    fs::write(repo.join("tracked"), "first\n").unwrap();
+    git(&["add", "tracked"]);
+    git(&["commit", "-qm", "first"]);
+    let binary = copy_isolated(&repo);
+    let output = Command::new(&binary)
+        .arg("--portable")
+        .arg("/bin/sh")
+        .arg("-c")
+        .arg("echo second > tracked && git add tracked && git commit -qm second")
+        .current_dir(&repo)
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("changed the checkout"), "{stderr}");
+}
+
+#[test]
+fn portable_checkout_snapshot_handles_untracked_symlinks() {
+    let base = Temp::new("symlink");
+    let repo = base.path().join("repo");
+    fs::create_dir_all(&repo).unwrap();
+    let status = Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(&repo)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    std::os::unix::fs::symlink("missing-target", repo.join("dangling")).unwrap();
+    let binary = copy_isolated(&repo);
+    let output = Command::new(&binary)
+        .arg("--portable")
+        .arg("/bin/true")
+        .current_dir(&repo)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
 fn portable_failure_is_named_and_private_root_is_removed() {
     let output = isolated()
         .arg("--portable")

@@ -21,7 +21,7 @@ pub(crate) fn elapsed(
         fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap()
     } else {
         String::from_utf8(
-            Command::new("sysctl")
+            Command::new("/usr/sbin/sysctl")
                 .args(["-n", "kern.bootsessionuuid"])
                 .output()
                 .unwrap()

@@ -30,7 +30,13 @@ impl Portable {
 }
 
 fn unique_root() -> io::Result<PathBuf> {
-    let base = env::temp_dir();
+    let temporary = env::temp_dir();
+    let short = Path::new("/tmp");
+    let base = if short.is_dir() {
+        short.to_path_buf()
+    } else {
+        temporary
+    };
     let pid = std::process::id();
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -87,8 +93,22 @@ fn git(root: &Path, args: &[&str]) -> io::Result<Vec<u8>> {
     Ok(out.stdout)
 }
 
+fn revision(root: &Path, args: &[&str]) -> Vec<u8> {
+    let out = Command::new("git").arg("-C").arg(root).args(args).output();
+    match out {
+        Ok(out) if out.status.success() => out.stdout,
+        _ => b"unborn".to_vec(),
+    }
+}
+
 fn checkout_state(root: &Path) -> io::Result<Vec<u8>> {
-    let mut state = Vec::new();
+    let mut state = revision(root, &["rev-parse", "--verify", "-q", "HEAD"]);
+    state.push(0);
+    state.extend(revision(
+        root,
+        &["rev-parse", "--verify", "-q", "HEAD^{tree}"],
+    ));
+    state.push(0);
     for args in [
         &[
             "--no-optional-locks",
@@ -107,12 +127,22 @@ fn checkout_state(root: &Path) -> io::Result<Vec<u8>> {
         .split(|byte| *byte == 0)
         .filter(|name| !name.is_empty())
     {
-        use std::os::unix::ffi::OsStrExt;
+        use std::os::unix::ffi::{OsStrExt, OsStringExt};
+        let relative = Path::new(std::ffi::OsStr::from_bytes(name));
         state.extend(name);
         state.push(0);
-        state.extend(fs::read(
-            root.join(Path::new(std::ffi::OsStr::from_bytes(name))),
-        )?);
+        let path = root.join(relative);
+        let meta = fs::symlink_metadata(&path)?;
+        if meta.file_type().is_symlink() {
+            state.push(b'L');
+            state.extend(fs::read_link(&path)?.into_os_string().into_vec());
+        } else if meta.is_file() {
+            state.push(b'F');
+            state.extend(fs::read(&path)?);
+        } else {
+            state.push(b'O');
+            state.extend(meta.len().to_le_bytes());
+        }
         state.push(0);
     }
     Ok(state)

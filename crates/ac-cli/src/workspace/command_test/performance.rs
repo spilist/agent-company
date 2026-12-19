@@ -55,7 +55,7 @@ fn install(w: &Workspace, delay_ms: u64, origin: &str) -> String {
             if !w.store.join("evidence/perf-pending.json").exists() {
                 return None;
             }
-            Some(!journal_open::open(process.id(), &journal))
+            journal_open::open(process.id(), &journal).then_some(false)
         });
         if !early_exit {
             std::thread::sleep(Duration::from_millis(delay_ms));

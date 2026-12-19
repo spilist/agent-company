@@ -20,7 +20,7 @@ fn boot_id() -> Result<String> {
     if cfg!(target_os = "linux") {
         Ok(fs::read_to_string("/proc/sys/kernel/random/boot_id")?)
     } else if cfg!(target_os = "macos") {
-        let out = Command::new("sysctl")
+        let out = Command::new("/usr/sbin/sysctl")
             .args(["-n", "kern.bootsessionuuid"])
             .output()?;
         if !out.status.success() {
