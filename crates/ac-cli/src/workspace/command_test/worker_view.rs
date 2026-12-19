@@ -509,7 +509,6 @@ fn the_screen_refresh_is_small_does_not_grow_with_records_and_reads_no_full_snap
     let w = Workspace::new();
     w.open();
     let thread = w.show()["threads"][0]["id"].as_str().unwrap().to_owned();
-    let mut middle = String::new();
     for n in 0..6 {
         let body = format!("record-{n} {}", "x".repeat(40_000));
         w.apply(
@@ -517,9 +516,6 @@ fn the_screen_refresh_is_small_does_not_grow_with_records_and_reads_no_full_snap
             "commander",
             json!({"operation":"comment","thread":thread,"body":body}),
         );
-        if n == 3 {
-            middle = format!("record-{n}");
-        }
     }
     let started = std::time::Instant::now();
     let (full_status, full) = read_headers(&w, "commander", "state", &[("ac-view", "board")]);
@@ -539,6 +535,24 @@ fn the_screen_refresh_is_small_does_not_grow_with_records_and_reads_no_full_snap
     assert_eq!(
         screen["threads"],
         serde_json::from_slice::<Value>(&full).unwrap()["threads"]
+    );
+    // Even with the grown conversation open, the refresh is bounded and keeps only recent rows.
+    let (open_status, open) = read_headers(
+        &w,
+        "commander",
+        "state",
+        &[
+            ("ac-view", "board"),
+            ("ac-refresh", "1"),
+            ("ac-thread", &thread),
+        ],
+    );
+    assert_eq!(open_status, 200);
+    assert!(
+        open.len() + 100_000 < full.len(),
+        "open conversation refresh {} full {}",
+        open.len(),
+        full.len()
     );
     let full_len = full.len();
     let screen_len = serde_json::to_vec(&screen).unwrap().len();
@@ -585,7 +599,7 @@ fn the_screen_refresh_is_small_does_not_grow_with_records_and_reads_no_full_snap
         )
         .unwrap();
     db.execute(
-        "UPDATE workspace_comments SET source='{}' WHERE id=?1",
+        "UPDATE workspace_comments SET source='[]' WHERE id=?1",
         [&id],
     )
     .unwrap();
@@ -603,5 +617,60 @@ fn the_screen_refresh_is_small_does_not_grow_with_records_and_reads_no_full_snap
     assert_eq!(status, 200);
     let refreshed: Value = serde_json::from_slice(&refreshed).unwrap();
     assert_eq!(refreshed["screen"], true);
-    let _ = middle;
+}
+
+#[test]
+fn the_screen_refresh_matches_the_board_on_derived_rows_wiki_and_links() {
+    let w = Workspace::new();
+    w.accepted();
+    w.apply("proposal", "worker-a", w.proposal("Recovery result", None));
+    w.apply("publication", "commander", w.publish("proposal"));
+    let (_, full) = read_headers(&w, "commander", "state", &[("ac-view", "board")]);
+    let (_, screen) = read_headers(
+        &w,
+        "commander",
+        "state",
+        &[("ac-view", "board"), ("ac-refresh", "1")],
+    );
+    let full: Value = serde_json::from_slice(&full).unwrap();
+    let screen: Value = serde_json::from_slice(&screen).unwrap();
+    assert_eq!(screen["screen"], true);
+    for key in [
+        "threads",
+        "goals",
+        "boards",
+        "waiting",
+        "decisions",
+        "questions",
+        "home",
+        "links",
+        "repositories",
+        "delivery",
+        "conditions",
+        "seat",
+        "promises",
+    ] {
+        assert_eq!(screen[key], full[key], "{key}");
+    }
+    assert_eq!(
+        screen["wiki"]["report_reviews"],
+        full["wiki"]["report_reviews"]
+    );
+    assert_eq!(
+        screen["wiki"]["publications"][0]["current"],
+        full["wiki"]["publications"][0]["current"]
+    );
+    assert_eq!(
+        screen["wiki"]["publications"][0]["status"],
+        full["wiki"]["publications"][0]["status"]
+    );
+    assert!(screen["journal"].get("entries").is_none());
+    assert!(
+        screen["journal"]["missions"][0]["revisions"][0]
+            .get("intent")
+            .is_none()
+    );
+    assert_eq!(screen["panes"], full["panes"]);
+    assert_eq!(screen["terminal_openings"], full["terminal_openings"]);
+    assert_eq!(screen["read_publications"], full["read_publications"]);
 }

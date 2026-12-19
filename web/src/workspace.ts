@@ -162,35 +162,62 @@ export const isFirst = (data: First | Workspace): data is First => 'view' in dat
 
 /** Whether a board answer is the narrow refresh, merged into the board already held. */
 export const isScreen = (data: Workspace | First): data is Workspace & { screen: true } => 'screen' in data && (data as { screen?: unknown }).screen === true;
-const rowsById = <T extends Record<string, unknown>>(oldRows: T[], newRows: T[], key: string): T[] => {
+const rowsById = <T extends Record<string, unknown>>(oldRows: T[], newRows: T[], key: string, merge?: (before: T, row: T) => T): T[] => {
   const old = new Map(oldRows.map(row => [JSON.stringify(row[key]), row]));
   const seen = new Set<string>();
   const merged = newRows.map(row => {
     const id = JSON.stringify(row[key]);
     seen.add(id);
     const before = old.get(id);
-    return before ? { ...before, ...row } as T : row;
+    if (!before) return row;
+    const both = { ...before, ...row } as T;
+    return merge ? merge(before, both) : both;
   });
   for (const [id, row] of old) if (!seen.has(id)) merged.push(row);
   return merged;
+};
+const keptSummary = (before: Record<string, unknown>, row: Record<string, unknown>) => {
+  if (row.summary_preview === true && typeof before.summary === 'string' && typeof row.summary === 'string' && before.summary.startsWith(row.summary)) {
+    row = { ...row, summary: before.summary };
+  }
+  if (row.body_preview === true && typeof before.body === 'string' && typeof row.body === 'string' && before.body.startsWith(row.body)) {
+    row = { ...row, body: before.body };
+  }
+  delete row.summary_preview;
+  delete row.body_preview;
+  delete row.preview;
+  return row;
+};
+const mergeComment = (before: Record<string, unknown>, row: Record<string, unknown>) => {
+  if (row.preview === true) {
+    if (typeof before.body === 'string' && typeof row.body === 'string' && row.body.endsWith('…') && before.body.length > row.body.length && before.body.startsWith(row.body.slice(0, -1))) {
+      row = { ...row, body: before.body };
+    }
+    if (Array.isArray(before.images) && before.images.length && !(Array.isArray(row.images) && row.images.length)) row = { ...row, images: before.images };
+    if (Array.isArray(before.acknowledged_by) && before.acknowledged_by.length && !(Array.isArray(row.acknowledged_by) && row.acknowledged_by.length)) row = { ...row, acknowledged_by: before.acknowledged_by };
+  }
+  delete row.preview;
+  return row;
 };
 const mergeTask = (before: Record<string, unknown>, next: Record<string, unknown>) => {
   const out: Record<string, unknown> = { ...before, ...next };
   for (const key of ['revisions', 'reports', 'assessments', 'sorties']) {
     const oldRows = Array.isArray(before[key]) ? before[key] as Record<string, unknown>[] : [];
     const newRows = Array.isArray(next[key]) ? next[key] as Record<string, unknown>[] : [];
-    if (Array.isArray(next[key])) out[key] = rowsById(oldRows, newRows, key === 'revisions' ? 'revision' : 'id');
+    if (Array.isArray(next[key])) out[key] = rowsById(oldRows, newRows, key === 'revisions' ? 'revision' : 'id', keptSummary);
   }
   return out;
 };
-/** Merge the narrow board refresh into the complete board already drawn, keeping detail for rows the refresh did not carry. */
 export function mergeScreen(current: Workspace, next: Workspace & { screen?: true }): Workspace {
   const update: Record<string, unknown> = { ...next };
   delete update.screen;
   const merged: Record<string, unknown> = { ...current, ...update };
   if (Array.isArray(update.comments)) {
-    merged.comments = rowsById(current.comments as unknown as Record<string, unknown>[], update.comments as Record<string, unknown>[], 'id')
+    merged.comments = rowsById(current.comments as unknown as Record<string, unknown>[], update.comments as Record<string, unknown>[], 'id', mergeComment)
       .sort((a, b) => Number(a.sequence) - Number(b.sequence));
+  }
+  if (Array.isArray(update.owed_replies)) {
+    merged.owed_replies = rowsById((current.owed_replies ?? []) as unknown as Record<string, unknown>[], update.owed_replies as unknown as Record<string, unknown>[], 'comment', keptSummary);
   }
   if (update.wiki && typeof update.wiki === 'object') {
     const before = current.wiki, after = update.wiki as Workspace['wiki'];

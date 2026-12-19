@@ -474,6 +474,61 @@ pub(super) fn screen_view(root: &Path, viewer: &str, selected: Option<&str>) -> 
             brief.insert("main_session".into(), main);
         }
     }
+    if let Some(journal) = value["journal"].as_object_mut() {
+        journal.remove("entries");
+        if let Some(missions) = journal.get("missions").and_then(Value::as_array) {
+            journal.insert(
+                "missions".into(),
+                Value::Array(
+                    missions
+                        .iter()
+                        .map(|mission| {
+                            let revisions: Vec<Value> = mission["revisions"]
+                                .as_array()
+                                .into_iter()
+                                .flatten()
+                                .map(|revision| json!({"title": revision["title"]}))
+                                .collect();
+                            json!({"id": mission["id"], "revisions": revisions})
+                        })
+                        .collect(),
+                ),
+            );
+        }
+    }
+    let mut related: std::collections::BTreeSet<String> =
+        selected.map(str::to_owned).into_iter().collect();
+    if let Some(selected) = selected {
+        for row in value["interpretations"].as_array().into_iter().flatten() {
+            if row["thread"] == selected
+                && let Some(object) = row["object"].as_str()
+            {
+                related.insert(object.to_owned());
+            }
+            if row["object"] == selected
+                && let Some(thread) = row["thread"].as_str()
+            {
+                related.insert(thread.to_owned());
+            }
+        }
+        for frame in value["frames"].as_array().into_iter().flatten() {
+            if frame["thread"] == selected {
+                for link in frame["links"].as_array().into_iter().flatten() {
+                    if let Some(id) = link["id"].as_str() {
+                        related.insert(id.to_owned());
+                    }
+                }
+            }
+        }
+    }
+    if let Some(comments) = value["comments"].as_array_mut() {
+        for comment in comments {
+            let chosen = selected.is_some_and(|selected| comment["thread"] == selected);
+            if !chosen && let Some(row) = comment.as_object_mut() {
+                row.insert("preview".into(), Value::Bool(true));
+            }
+        }
+    }
     if let Some(proposals) = value["wiki"]["proposals"].as_array_mut() {
         for proposal in proposals {
             if selected.is_some_and(|selected| proposal["thread"].as_str() == Some(selected)) {
@@ -520,11 +575,14 @@ pub(super) fn screen_view(root: &Path, viewer: &str, selected: Option<&str>) -> 
             if selected.is_some_and(|selected| selected == thread) {
                 continue;
             }
-            if let Some(body) = reply.get("body").and_then(Value::as_str) {
+            if let Some(body) = reply.get("body").and_then(Value::as_str)
+                && body.chars().count() > 512
+            {
                 let short: String = body.chars().take(512).collect();
-                reply
-                    .as_object_mut()
-                    .map(|row| row.insert("body".into(), Value::String(short)));
+                if let Some(row) = reply.as_object_mut() {
+                    row.insert("body".into(), Value::String(short));
+                    row.insert("body_preview".into(), Value::Bool(true));
+                }
             }
         }
     }
@@ -532,16 +590,23 @@ pub(super) fn screen_view(root: &Path, viewer: &str, selected: Option<&str>) -> 
         for task in tasks {
             let id = task["id"].as_str().unwrap_or_default().to_owned();
             let mission = task["mission"].as_str().unwrap_or_default().to_owned();
-            if selected.is_some_and(|selected| selected == id || selected == mission) {
+            if selected.is_some_and(|selected| selected == id || selected == mission)
+                || related.contains(&id)
+            {
                 continue;
             }
-            task.as_object_mut().map(|row| row.remove("reference"));
+            if task.as_object().is_some() {
+                task.as_object_mut().map(|row| row.remove("reference"));
+            }
             for report in task["reports"].as_array_mut().into_iter().flatten() {
                 if let Some(row) = report.as_object_mut() {
                     row.remove("evidence");
-                    if let Some(summary) = row.get("summary").and_then(Value::as_str) {
+                    if let Some(summary) = row.get("summary").and_then(Value::as_str)
+                        && summary.chars().count() > 500
+                    {
                         let short: String = summary.chars().take(500).collect();
                         row.insert("summary".into(), Value::String(short));
+                        row.insert("summary_preview".into(), Value::Bool(true));
                     }
                 }
             }
@@ -554,9 +619,12 @@ pub(super) fn screen_view(root: &Path, viewer: &str, selected: Option<&str>) -> 
             for assessment in task["assessments"].as_array_mut().into_iter().flatten() {
                 if let Some(row) = assessment.as_object_mut() {
                     row.remove("evidence");
-                    if let Some(summary) = row.get("summary").and_then(Value::as_str) {
+                    if let Some(summary) = row.get("summary").and_then(Value::as_str)
+                        && summary.chars().count() > 500
+                    {
                         let short: String = summary.chars().take(500).collect();
                         row.insert("summary".into(), Value::String(short));
+                        row.insert("summary_preview".into(), Value::Bool(true));
                     }
                 }
             }

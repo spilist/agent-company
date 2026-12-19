@@ -386,64 +386,92 @@ pub(in crate::workspace) fn published(db: &Connection, id: &str) -> Result<Publi
     )
 }
 
-/// The board refresh only needs publication state and, for the open conversation, its full
-/// proposals, reviews and rendered text. Proposals on other conversations keep their titles and
-/// status without carrying every review or markdown body through each refresh.
+/// The board refresh keeps the same derived rows, publication current state and report review
+/// lines as the complete wiki projection, while only rendering the open conversation's proposal
+/// markdown and loading file content for it. Proposal contents and unselected review bodies are
+/// omitted from the wire by `store::screen_view`.
 pub(in crate::workspace) fn preview(
     db: &Connection,
     root: &Path,
     threads: &[Thread],
     selected: Option<&str>,
 ) -> Result<Wiki> {
+    let mut follow_ups = HashMap::<String, HashSet<String>>::new();
+    let mut links = db.prepare(
+        "SELECT json_extract(r.request,'$.command.follow_up') AS proposal, c.thread
+         FROM workspace_comments c JOIN workspace_requests r ON r.key=c.id
+         WHERE EXISTS(SELECT 1 FROM workspace_proposals)
+           AND json_extract(r.request,'$.command.operation')='discuss' AND proposal IS NOT NULL",
+    )?;
+    let mut rows = links.query([])?;
+    while let Some(row) = rows.next()? {
+        follow_ups
+            .entry(row.get(0)?)
+            .or_default()
+            .insert(row.get(1)?);
+    }
+    let raised_for = |proposal: &Proposal| {
+        let Some(ids) = follow_ups.get(&proposal.id) else {
+            return vec![];
+        };
+        threads
+            .iter()
+            .filter(|t| t.id != proposal.thread && ids.contains(&t.id))
+            .map(|t| Raised {
+                thread: t.id.clone(),
+                kind: "follow-up".into(),
+                reference: t.id.clone(),
+            })
+            .collect()
+    };
+    let mut decisions_made = Vec::new();
+    let mut visible = HashMap::new();
+    let mut order = vec![];
     let mut tasks = HashMap::new();
     for thread in threads {
         if let Some(id) = task_id(thread)
             && let std::collections::hash_map::Entry::Vacant(entry) = tasks.entry(id)
         {
             entry.insert(super::task(db, id)?);
+            order.push(id);
         }
+        let start = decisions_made.len();
+        decisions_made.extend(super::decisions_for(db, &thread.id)?);
+        visible.insert(thread.id.as_str(), (thread, start..decisions_made.len()));
     }
-    let visible: HashMap<&str, &Thread> = threads.iter().map(|t| (t.id.as_str(), t)).collect();
+    let task_for = |thread: &Thread| task_id(thread).map(|id| &tasks[id]);
     let mut proposals = vec![];
     for proposal in journal::store::query::<Proposal>(
         db,
         "SELECT document FROM workspace_proposals ORDER BY sequence",
         [],
     )? {
-        let Some(thread) = visible.get(proposal.thread.as_str()) else {
+        let Some((thread, decisions)) = visible.get(proposal.thread.as_str()) else {
             continue;
         };
         let standing = super::standing(proposal.progress);
         let basis = proposal.basis.as_ref();
-        let task = task_id(thread).and_then(|id| tasks.get(id));
+        let task = task_for(thread);
         let current = current_and_covered(task, thread, basis, standing)
             && basis.is_some_and(|b| b.previous == thread.context.basis.previous);
+        let (review_ready, reviews) = super::reviews::assessed(db, &proposal, task)?;
         let chosen = selected == Some(thread.id.as_str());
-        let (review_ready, reviews, html, decisions) = if chosen {
-            let (review_ready, reviews) = super::reviews::assessed(db, &proposal, task)?;
-            (
-                review_ready,
-                reviews,
-                render(&proposal.content, false)?,
-                super::decisions_for(db, &thread.id)?,
-            )
-        } else {
-            (false, vec![], String::new(), vec![])
-        };
-        let raised = vec![];
-        let status = generated::proposal_label(standing, current, review_ready);
-        let critique_status = generated::critique_label(
-            proposal.critique.as_ref().map(|c| u64::from(c.required)),
-            review_ready,
-        );
+        let raised = raised_for(&proposal);
         proposals.push(ProposalView {
             current,
-            html,
+            html: if chosen {
+                render(&proposal.content, false)?
+            } else {
+                String::new()
+            },
             review_ready,
-            status,
-            critique_status,
+            status: generated::proposal_label(standing, current, review_ready),
+            critique_status: generated::critique_label(
+                proposal.critique.as_ref().map(|c| u64::from(c.required)),
+                review_ready,
+            ),
             reviews,
-            decisions,
+            decisions: decisions_made[decisions.clone()].to_vec(),
             raised,
             proposal: Proposal {
                 content: if chosen {
@@ -468,52 +496,66 @@ pub(in crate::workspace) fn preview(
         ))
     })?;
     for row in rows {
-        let (encoded, state, resolved_at, problem) = row?;
+        let (encoded, state, resolved_at, mut problem) = row?;
         let publication: Publication = serde_json::from_str(&encoded)?;
-        let Some(thread) = visible.get(publication.thread.as_str()) else {
+        let Some((thread, _)) = visible.get(publication.thread.as_str()) else {
             continue;
         };
-        let task = task_id(thread).and_then(|id| tasks.get(id));
+        let task = task_for(thread);
+        let (file, content) = match files::observe(root, &publication.path, &publication.digest) {
+            Ok(found) => (Some(found.state), found.content),
+            Err(e) => {
+                problem = Some(e.to_string());
+                (None, None)
+            }
+        };
+        let observation = match file {
+            Some(File::Missing) => "missing",
+            Some(File::Matching) => "matching",
+            Some(File::Different) => "different",
+            None => "unavailable",
+        };
         let is_head = thread.context.basis.previous.as_ref() == Some(&publication.id);
-        let proposal_ready = proposals
+        let proposal = proposals
             .iter()
             .find(|p| p.proposal.id == publication.proposal)
-            .is_some_and(|p| p.review_ready);
+            .ok_or("Publication has no visible proposal")?;
         let is_current = is_head
+            && observation == "matching"
             && current_and_covered(
                 task,
                 thread,
                 publication.basis.as_ref(),
                 super::standing(publication.progress),
             )
-            && proposal_ready;
-        let observation = "matching";
+            && proposal.review_ready;
+        let mut decisions = vec![];
+        let mut html = None;
         let chosen = selected == Some(thread.id.as_str());
-        let (html, decisions) = if chosen && state == "published" {
+        if chosen
+            && state == "published"
+            && let Some(text) = content
+        {
             let recorded =
                 super::decisions_before(db, &publication.thread, Some(&publication.proposal))?;
-            let file = files::observe(root, &publication.path, &publication.digest)?;
-            let html = file
-                .content
-                .map(|text| {
-                    let appendix = super::canonical_appendix(&publication.thread, &recorded);
-                    let article = text.strip_suffix(&appendix).unwrap_or(&text);
-                    render(article, true)
-                })
-                .transpose()?;
-            (html, recorded)
-        } else {
-            (None, vec![])
-        };
-        let status = generated::conclusion_label(
-            super::standing(publication.progress),
-            is_current,
-            Some(File::Matching),
-            publication.basis.is_some(),
-        );
+            let appendix = super::canonical_appendix(&publication.thread, &recorded);
+            let article = if let Some(body) = text.strip_suffix(&appendix) {
+                decisions = recorded;
+                body
+            } else {
+                &text
+            };
+            html = Some(render(article, true)?);
+        }
+        let raised = proposal.raised.clone();
         publications.push(PublicationView {
             current: is_current,
-            status,
+            status: generated::conclusion_label(
+                super::standing(publication.progress),
+                is_current,
+                file,
+                publication.basis.is_some(),
+            ),
             head: is_head,
             state,
             resolved_at,
@@ -521,14 +563,14 @@ pub(in crate::workspace) fn preview(
             observation: observation.into(),
             html,
             decisions,
-            raised: vec![],
+            raised,
             publication,
         });
     }
     let mains = crate::workspace::lifecycle::Mains::read(db)?;
     let mut owed: Vec<Owed> = Vec::new();
     for thread in threads {
-        let task = task_id(thread).and_then(|id| tasks.get(id));
+        let task = task_for(thread);
         let completed = task.is_some_and(|t| t.state.phase == Phase::Accepted)
             || super::resolved(db, &thread.id)?;
         let published = thread.context.basis.previous.is_some();
@@ -555,11 +597,30 @@ pub(in crate::workspace) fn preview(
             });
         }
     }
+    let mut report_reviews = vec![];
+    for id in order {
+        let task = &tasks[id];
+        let conversations: Vec<(&Proposal, &[RecordedReview])> = proposals
+            .iter()
+            .filter(|p| task_id(visible[p.proposal.thread.as_str()].0) == Some(id))
+            .map(|p| (&p.proposal, p.reviews.as_slice()))
+            .collect();
+        for report in &task.reports {
+            let (status, receipt) =
+                super::reviews::report_status(&conversations, report.commit.as_ref());
+            report_reviews.push(ReportReview {
+                task: id.clone(),
+                report: report.id.clone(),
+                status,
+                receipt,
+            });
+        }
+    }
     Ok(Wiki {
         proposals,
         publications,
         owed,
-        decisions_made: vec![],
-        report_reviews: vec![],
+        decisions_made,
+        report_reviews,
     })
 }

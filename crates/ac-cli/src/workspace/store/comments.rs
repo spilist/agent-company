@@ -67,71 +67,93 @@ pub(in crate::workspace) fn comments_for(tx: &Connection, ids: &[&str]) -> Resul
 
 /// The board refresh needs every conversation's opening and latest preview, the viewer's latest
 /// message, and every row of the conversation currently open; unrelated old bodies stay in the
-/// store and in the whole snapshot. Metadata is scanned once so first/last/commander selection
-/// does not load every body.
+/// store and in the whole snapshot. Metadata is scanned once without JSON-extracting every stored
+/// source, so a damaged old row does not stop the refresh.
 pub(in crate::workspace) fn preview(
     tx: &Connection,
     _threads: &[Thread],
     selected: Option<&str>,
 ) -> Result<Vec<Comment>> {
     use std::collections::{BTreeMap, BTreeSet};
+    #[derive(Default)]
     struct Preview {
-        first: Option<String>,
-        last: Option<String>,
+        head: Vec<String>,
+        tail: Vec<String>,
         commander: Option<String>,
-        latest: Option<String>,
     }
     let mut order: BTreeMap<String, Preview> = BTreeMap::new();
     let mut chosen: BTreeSet<String> = BTreeSet::new();
-    let mut statement = tx.prepare(
-        "SELECT sequence,id,thread,actor,json_extract(source,'$.kind') FROM workspace_comments ORDER BY sequence",
-    )?;
+    let mut statement =
+        tx.prepare("SELECT sequence,id,thread,actor FROM workspace_comments ORDER BY sequence")?;
     let mut rows = statement.query([])?;
     while let Some(row) = rows.next()? {
         let id: String = row.get(1)?;
         let thread: String = row.get(2)?;
         let actor: String = row.get(3)?;
-        let kind: Option<String> = row.get(4)?;
         if selected == Some(thread.as_str()) {
-            chosen.insert(id.clone());
             continue;
         }
-        let entry = order.entry(thread.clone()).or_insert(Preview {
-            first: None,
-            last: None,
-            commander: None,
-            latest: None,
-        });
-        let notice = matches!(
-            kind.as_deref(),
-            Some("report_notice" | "wait_notice" | "landing_review")
-        );
-        let ordinary = actor != "controller" && !notice;
-        if ordinary && entry.first.is_none() {
-            entry.first = Some(id.clone());
-            chosen.insert(id.clone());
+        let entry = order.entry(thread.clone()).or_default();
+        if actor != "controller" && entry.head.len() < 2 {
+            entry.head.push(id.clone());
         }
-        if ordinary {
-            entry.last = Some(id.clone());
+        if actor != "controller" {
+            entry.tail.push(id.clone());
+            if entry.tail.len() > 2 {
+                entry.tail.remove(0);
+            }
         }
         if actor == "commander" {
             entry.commander = Some(id.clone());
         }
-        entry.latest = Some(id);
     }
     for (_, preview) in order {
-        chosen.extend(
-            preview
-                .first
-                .into_iter()
-                .chain(preview.last)
-                .chain(preview.commander)
-                .chain(preview.latest),
-        );
+        chosen.extend(preview.head);
+        chosen.extend(preview.tail);
+        chosen.extend(preview.commander);
     }
-    let mut answers = tx.prepare("SELECT id FROM workspace_answers")?;
-    let mut answers = answers.query([])?;
-    while let Some(row) = answers.next()? {
+    if let Some(thread) = selected {
+        let mut selected_rows = Vec::new();
+        let mut statement = tx.prepare(
+            "SELECT id,actor,length(body) FROM workspace_comments WHERE thread=?1 ORDER BY sequence",
+        )?;
+        let mut rows = statement.query([thread])?;
+        while let Some(row) = rows.next()? {
+            selected_rows.push((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, i64>(2)?,
+            ));
+        }
+        let mut first = 0;
+        for (id, actor, _) in &selected_rows {
+            if actor != "controller" && first < 2 {
+                chosen.insert(id.clone());
+                first += 1;
+            }
+        }
+        if let Some((id, _, _)) = selected_rows
+            .iter()
+            .rev()
+            .find(|(_, actor, _)| actor == "commander")
+        {
+            chosen.insert(id.clone());
+        }
+        let mut budget: i64 = 32 * 1024;
+        for (id, _, bytes) in selected_rows.iter().rev() {
+            if chosen.contains(id) {
+                continue;
+            }
+            if budget.saturating_sub(*bytes) < 0 && !chosen.is_empty() {
+                break;
+            }
+            budget = budget.saturating_sub(*bytes);
+            chosen.insert(id.clone());
+        }
+    }
+    let mut answers = tx.prepare("SELECT id FROM workspace_answers ORDER BY id")?;
+    let mut answer_rows = answers.query([])?;
+    while let Some(row) = answer_rows.next()? {
         chosen.insert(row.get(0)?);
     }
     let mut comments = Vec::new();
@@ -151,8 +173,9 @@ pub(in crate::workspace) fn preview(
     let mut rows = statement.query([serde_json::to_string(&chosen)?])?;
     while let Some(row) = rows.next()? {
         let thread: String = row.get("thread")?;
-        let source: crate::conversations::Event =
-            serde_json::from_str(row.get_ref("source")?.as_str()?)?;
+        let source_text: String = row.get("source")?;
+        // Only the chosen rows are decoded; an old middle row's damaged source is not read.
+        let source: crate::conversations::Event = serde_json::from_str(&source_text)?;
         let mut amended = amendments::read(row)?;
         let mut body: String = match &amended {
             Some(a) => a.body.clone(),

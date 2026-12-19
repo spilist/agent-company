@@ -138,7 +138,28 @@ pub(super) async fn snapshot(
             return Ok(Prepared::NotModified { tag });
         }
         if screen_refresh && kind == "board" && selection.task.is_none() && selection.session.is_none() && omit.is_none() {
-            let value = store::screen_view(&app.root, &actor.0, selected.as_deref())?;
+            let mut value = store::screen_view(&app.root, &actor.0, selected.as_deref())?;
+            if let Some(((_, page), host)) = overlord {
+                value["files"] = json!(format!("{page}/f/{host}"));
+                value["overlord"] = json!(page);
+                let mut panes = serde_json::Map::new();
+                for thread in value["threads"].as_array().into_iter().flatten() {
+                    if let Some(id) = thread["id"].as_str()
+                        && let Some(pane) = chosen.get(id)
+                    {
+                        panes.insert(id.to_owned(), json!({"host":host,"pane":pane}));
+                    }
+                }
+                value["panes"] = Value::Object(panes);
+            }
+            let ids: Vec<String> = value["threads"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|thread| thread["id"].as_str().map(str::to_owned))
+                .collect();
+            value["read_publications"] = json!(reading::list(&app.root, &actor.0)?);
+            value["terminal_openings"] = terminal::all_for(&app.root, &ids)?;
             return Ok(Prepared::Json { tag, value });
         }
         let first = kind == "first";
@@ -269,21 +290,29 @@ pub(super) async fn snapshot(
     })
     .await?;
     Ok(match prepared {
-        Prepared::Json { tag, value } => {
-            ([("etag", tag), ("vary", "AC-View".into())], Json(value)).into_response()
-        }
+        Prepared::Json { tag, value } => (
+            [
+                ("etag", tag),
+                ("vary", "AC-View, AC-Refresh, AC-Thread".into()),
+            ],
+            Json(value),
+        )
+            .into_response(),
         Prepared::Bytes { tag, body } => (
             [
                 ("content-type", "application/json".into()),
                 ("etag", tag),
-                ("vary", "AC-View".into()),
+                ("vary", "AC-View, AC-Refresh, AC-Thread".into()),
             ],
             body,
         )
             .into_response(),
         Prepared::NotModified { tag } => (
             StatusCode::NOT_MODIFIED,
-            [("etag", tag), ("vary", "AC-View".into())],
+            [
+                ("etag", tag),
+                ("vary", "AC-View, AC-Refresh, AC-Thread".into()),
+            ],
         )
             .into_response(),
     })
