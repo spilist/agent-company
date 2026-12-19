@@ -182,7 +182,6 @@ fn after(db: &Connection, root: &Path, prior: Before, at: &str) -> Result<()> {
     Ok(())
 }
 
-/// Records one controller-created decision without a workspace request.
 pub fn announce_decision(
     db: &Connection,
     root: &Path,
