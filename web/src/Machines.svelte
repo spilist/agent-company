@@ -28,12 +28,16 @@
   const hasEvidence = (m: Machine) => m.fresh || m.agents.some(a => a.last || a.test);
   const columns = $derived(machines.filter(hasEvidence));
   const rows = $derived([...new Map(columns.flatMap(m => m.agents
-    .filter(a => a.last || a.test || serviceMissing(a) || (a.profile && a.profile !== 'missing'))
+    .filter(a => a.last || a.test || serviceMissing(a) || a.off || (a.profile && a.profile !== 'missing'))
     .map(a => [a.name, a.label] as const)))]);
+  const icon = (name: string) => {
+    const agents = [...new Set(columns.flatMap(m => m.agents).filter(a => a.name === name).map(a => a.agent ?? a.name))];
+    return agents.length === 1 ? agents[0] : name;
+  };
   let selected = $state<{ host: string; cli?: string } | 'help'>();
   const selection = $derived(selected === 'help' ? undefined : selected);
   const host = $derived(machines.find(m => m.host === selection?.host));
-  const cell = (m: Machine, cli: string) => m.agents.find(a => a.name === cli && (a.profile || a.last || a.test || serviceMissing(a)));
+  const cell = (m: Machine, cli: string) => m.agents.find(a => a.name === cli && (a.profile || a.last || a.test || serviceMissing(a) || a.off));
   const cliName = $derived(selection?.cli);
   const agent = $derived(host && cliName && rows.some(([cli]) => cli === cliName) ? cell(host, cliName) : undefined);
   $effect(() => {
@@ -106,16 +110,18 @@
   }
 
   function status(a: Agent): [string, string] {
-    if (serviceMissing(a)) return ['CLI error', 'The service could not find ' + a.name + '. Check the Overlord service PATH.'];
-    if (a.profile === 'missing') return ['Missing', 'The worker could not find ' + a.name + ' on its PATH, nor through the login shell, which is asked only when SHELL names sh, bash, zsh, dash or ksh.'];
+    const cli = a.agent ?? a.name;
+    if (a.off) return ['Off', 'This worker is disabled on that machine by its worker configuration or allowlist.'];
+    if (serviceMissing(a)) return ['CLI error', 'The service could not find ' + cli + '. Check the Overlord service PATH.'];
+    if (a.profile === 'missing') return ['Missing', 'The worker could not find ' + cli + ' on its PATH, nor through the login shell, which is asked only when SHELL names sh, bash, zsh, dash or ksh.'];
     if (a.profile === 'unresolved') return ['Profile?', 'The profile set for ' + a.name + ' on that machine cannot be read: it needs a NAME.config.toml or a [profiles] entry of that name. Nothing starts on the default sign-in instead.'];
     if (a.profile === 'auth') return ['Profile?', 'The profile set for ' + a.name + ' on that machine uses an authentication method other than env_key, or another provider, endpoint or credential setting ac cannot bind to an account. Nothing starts.'];
-    if (a.profile === 'own') return ['Profile?', 'The own login route of ' + a.name + ' on that machine is overridden in config.toml by a profile, provider, endpoint, login or workspace setting, so ac cannot verify it as its own login. Nothing starts until the override is removed or that profile is chosen.'];
-    if (a.profile === 'unchosen') return ['Profile?', 'That machine has ' + a.name + ' profiles, or a config.toml that cannot be read, and ac is told none. Set AC_WORKER_PROFILE_' + a.name.toUpperCase() + ' in its service or tick environment to the profile to run, or to - for the default sign-in. Nothing starts until then.'];
-    if (a.profile === 'keyless') return ['Key?', 'The provider key of the ' + a.name + ' profile is not readable in the ac vault of that machine. There, import a .env that sets its variable with: ac vault import ac worker-' + a.name + '. Use one line, bare or in plain quotes without a backslash.'];
+    if (a.profile === 'own') return ['Profile?', 'The own login route of ' + cli + ' on that machine is overridden in config.toml by a profile, provider, endpoint, login or workspace setting, so ac cannot verify it as its own login. Nothing starts until the override is removed or that profile is chosen.'];
+    if (a.profile === 'unchosen') return ['Profile?', 'That machine has ' + cli + ' profiles, or a config.toml that cannot be read, and ac is told none. Set AC_WORKER_PROFILE_' + cli.toUpperCase() + ' in its service or tick environment to the profile to run, or to - for the default sign-in. Nothing starts until then.'];
+    if (a.profile === 'keyless') return ['Key?', 'The provider key of the ' + a.name + ' profile is not readable in the ac vault of that machine. There, import a .env that sets its variable with: ac vault import ac worker-' + cli + '. Use one line, bare or in plain quotes without a backslash.'];
     if (a.profile === 'go_login') return ['Go login', 'Signed in to Go. Usage unavailable.'];
     if (a.profile === 'unverified') return ['Login?', 'Could not verify the CLI login.'];
-    if (a.name === 'opencode' && a.availability === 'Fit') return ['Ready', 'Eligible for a free start. The worker checks the model list at launch and enables Go only with verified credit.'];
+    if (cli === 'opencode' && a.availability === 'Fit') return ['Ready', 'Eligible for a free start. The worker checks the model list at launch and enables Go only with verified credit.'];
     if (a.route && !a.route.readable && a.availability === 'Fit') return ['Ready', 'It starts without a usage reading because that machine\'s allowlist names the profile\'s account.'];
     if (a.route && a.availability === 'Profile not allowed') return ['Not allowed', 'This profile has no usage reading. To allow starts without one, add the account that ac worker list shows on that machine to its worker-agents.json as an enabled entry.'];
     return reason[a.availability] ?? ['Unknown', a.availability];
@@ -162,7 +168,7 @@
         </tr></thead>
         <tbody>
           {#each rows as [cli, label] (cli)}
-            <tr><th scope="row" aria-label={label}><AgentLabel agent={cli} title={label} /></th>
+            <tr><th scope="row" aria-label={label}><span class="worker"><AgentLabel agent={icon(cli)} title={label} />{#if label.toLowerCase() !== icon(cli).toLowerCase()}<span class="worker-name">{label}</span>{/if}</span></th>
               {#each columns as m (m.host)}
                 {@const a = cell(m, cli)}
                 <td>
@@ -170,7 +176,7 @@
                     {@const [state, explanation] = status(a)}
                     {@const description = [m.host + ' ' + label, state, a.last ? ['Last report ' + stamp(a.last.reported_at), origin(a.last)].filter(Boolean).join(' · ') : a.test ? 'Test only' : '', pickup[a.pickup]].filter(Boolean).join(', ')}
                     <button aria-pressed={host === m && agent === a} aria-label={description} title={explanation}
-                      class:warn={serviceMissing(a) || a.availability === 'Quota exhausted'} class:ready={a.availability === 'Fit'}
+                      class:warn={!a.off && (serviceMissing(a) || a.availability === 'Quota exhausted')} class:ready={a.availability === 'Fit'}
                       onclick={() => selected = host === m && agent === a ? undefined : { host: m.host, cli }}>
                       {state}
                       {#if a.last}<time datetime={a.last.reported_at}>{#if a.last.seat_start}<span class="auto" aria-hidden="true">↻</span>{/if}{day(a.last.reported_at)}</time>{/if}
@@ -244,6 +250,8 @@
 </div>
 
 <style>
+  .worker { display: flex; align-items: center; gap: var(--g1); min-width: 0; }
+  .worker-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .machines { padding: var(--g2) var(--g3) var(--g3); font: var(--fs-meta)/1.5 var(--mono); color: var(--dim); overflow-wrap: anywhere; }
   .grid { overflow-x: auto; container-type: inline-size; }
   table { width: 100%; table-layout: fixed; border-collapse: collapse; }
