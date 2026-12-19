@@ -19,7 +19,7 @@ Existing delivery and journal rules continue to require current authority and se
 
 ## Bounded observation
 
-The existing `workspace show` endpoint materializes the wider journal and comments before filtering, and its client has a 64 MiB snapshot limit; a small client-side display is therefore not a bounded query.
+The existing `workspace show` endpoint materializes the wider journal and comments before filtering, and its client has a 256 MiB snapshot limit; a small client-side display is therefore not a bounded query.
 Add a controller-owned, authenticated recovery projection rather than a new data owner.
 Each page reads at most a declared fixed number of indexed or rowid-ordered source rows and emits a smaller fixed number of references, with last-examined cursors and explicit more/unknown coverage.
 Before deserializing variable-sized documents, enforce explicit per-record and aggregate byte budgets as well as row and output limits; a skipped oversized record advances the last-examined cursor but makes coverage unknown.
