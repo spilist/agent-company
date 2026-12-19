@@ -13,6 +13,7 @@ fn rev_parse(checkout: &Path, reference: &str) -> Option<String> {
     (output.status.success() && !value.is_empty()).then_some(value)
 }
 
+#[cfg(test)]
 pub(super) fn check(checkout: &Path, actor: &str, commit: &str) -> Result<()> {
     verify(checkout, actor, commit, true)
 }
