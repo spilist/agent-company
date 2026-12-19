@@ -449,8 +449,7 @@ fn silence_does_not_count_toward_the_time_a_condition_stays_unknown() {
     w.start();
     assert_eq!(w.show()["occurrences"]["began"], 0);
     assert_eq!(posts_by(&w, "controller").len(), 1);
-    let mut steady = report.clone();
-    steady["valid_seconds"] = json!(600);
+    let steady = json!({"operation":"observe","valid_seconds":600,"unknown_seconds":4,"settle_seconds":0,"readings":report["readings"]});
     sustain(
         returned,
         4,
