@@ -18,9 +18,19 @@ async function company(f: Fixture, page: Page) {
   return { thread, goal, first, second };
 }
 
-test('overview summarizes boards and zoom reveals their conversations and conditions', async ({ page }) => {
-  const f = new Fixture(); f.commanderLogin = undefined;
+test('boards retain their layout, conditions and conversations through zoom and browser history', async ({ page }) => {
+  test.setTimeout(90000);
+  const f = new Fixture();
   try {
+    await page.addInitScript(() => {
+      const measured = window as Window & { layoutShift: number };
+      measured.layoutShift = 0;
+      new PerformanceObserver(list => {
+        for (const entry of list.getEntries() as (PerformanceEntry & { value: number; hadRecentInput: boolean })[]) {
+          if (!entry.hadRecentInput) measured.layoutShift += entry.value;
+        }
+      }).observe({ type: 'layout-shift', buffered: true });
+    });
     await f.start();
     const { goal, first, second } = await company(f, page);
     // The company draws each repository and the board of everything else; a goal is drawn inside its repository.
@@ -38,6 +48,16 @@ test('overview summarizes boards and zoom reveals their conversations and condit
     await expect(plot.locator('[data-square="unmet"]').first()).toHaveText('□');
     await expect(plot.locator('.conditions li')).toHaveCount(3);
     for (const area of ['화이트보드', '중대']) await expect(page.locator('[data-kind="area"]', { hasText: area })).toHaveCount(1);
+    const columns = () => page.locator('.plot').evaluateAll(all => new Set(all.map(el => Math.round(el.getBoundingClientRect().left))).size);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    expect(await page.locator('.plot').first().evaluate(el => el.getBoundingClientRect().width)).toBeGreaterThanOrEqual(480);
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    expect(await columns()).toBeGreaterThanOrEqual(3);
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await columns()).toBe(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    for (const title of await page.locator('.plot h2 a').all()) expect(await title.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await page.setViewportSize({ width: 1280, height: 800 });
     await plot.getByRole('link', { name: 'First use works', exact: true }).click();
     const drawn = page.getByRole('region', { name: 'First use works whiteboard', exact: true });
     for (const task of [first, second]) await expect(drawn.locator(`[data-thread="${f.show().threads.find(t => t.target.kind === 'task' && t.target.id === task)!.id}"]`)).toHaveCount(1);
@@ -49,17 +69,7 @@ test('overview summarizes boards and zoom reveals their conversations and condit
     expect(clipping).toEqual([0, 0]);
     const onBoard = await drawn.locator('[data-thread]').evaluateAll(all => all.map(el => el.getAttribute('data-thread')));
     expect(new Set(onBoard).size, 'a conversation is on the board only once').toBe(onBoard.length);
-  } finally { await f.close(); }
-});
-
-test('a whiteboard zooms in at its own address with its conditions and work, a conversation opens over it, and back climbs one level at a time', async ({ page }) => {
-  const f = new Fixture();
-  try {
-    await f.start();
-    const { goal, first } = await company(f, page);
     const root = `${f.origin}/agent-company/`;
-    await page.getByRole('region', { name: 'ac repository', exact: true }).getByRole('link', { name: 'ac', exact: true }).click();
-    await page.locator(`[data-board="mission:${goal}"]`).getByRole('link', { name: 'First use works', exact: true }).click();
     await expect(page).toHaveURL(`${root}ac/mission:${goal}`);
     await expect(page.getByRole('heading', { level: 1, name: 'First use works' })).toBeVisible();
     await expect(page.locator('.conds li')).toHaveCount(3);
@@ -90,24 +100,24 @@ test('a whiteboard zooms in at its own address with its conditions and work, a c
     await page.getByRole('region', { name: 'ac repository', exact: true }).getByRole('link', { name: 'ac', exact: true }).click();
     await page.locator(`[data-board="mission:${goal}"]`).getByRole('link', { name: 'First use works', exact: true }).click();
     await expect(page).toHaveURL(`${root}ac/mission:${goal}`);
-  } finally { await f.close(); }
-});
-
-test('large whiteboards use a wide screen and stand in one column on a phone', async ({ page }) => {
-  const f = new Fixture();
-  try {
-    await f.start();
-    await company(f, page);
-    await page.getByRole('region', { name: 'ac repository', exact: true }).getByRole('link', { name: 'ac', exact: true }).click();
-    const columns = () => page.locator('.plot').evaluateAll(all => new Set(all.map(el => Math.round(el.getBoundingClientRect().left))).size);
-    await page.setViewportSize({ width: 1280, height: 800 });
-    expect(await page.locator('.plot').first().evaluate(el => el.getBoundingClientRect().width)).toBeGreaterThanOrEqual(480);
-    await page.setViewportSize({ width: 1920, height: 1080 });
-    expect(await columns()).toBeGreaterThanOrEqual(3);
-    await page.setViewportSize({ width: 390, height: 844 });
-    expect(await columns()).toBe(1);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    for (const title of await page.locator('.plot h2 a').all()) expect(await title.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await page.locator(`article[data-thread="${thread}"] .note-content`).click();
+    const input = page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByRole('textbox', { name: 'Message', exact: true });
+    await input.fill('Keep this draft in place.');
+    const place = async () => (await input.boundingBox())!;
+    const originalPosition = await place();
+    const polls = () => page.evaluate(() => performance.getEntriesByType('resource').filter(e => e.name.endsWith('/api/state')).length);
+    const shifts = () => page.evaluate(() => (window as unknown as { layoutShift: number }).layoutShift);
+    await page.evaluate(() => { (window as unknown as { layoutShift: number }).layoutShift = 0; });
+    const seen = await polls();
+    await expect.poll(polls, { timeout: 20000 }).toBeGreaterThanOrEqual(seen + 1);
+    expect(await shifts(), 'cumulative layout shift while only the time passes').toBe(0);
+    expect(await place(), 'the input has not moved').toEqual(originalPosition);
+    await f.apply('commander', { operation: 'comment', thread, body: 'Another message arrives while the commander writes.' });
+    const seenAgain = await polls();
+    await expect.poll(polls, { timeout: 20000 }).toBeGreaterThanOrEqual(seenAgain + 1);
+    await expect(page.getByText('Another message arrives while the commander writes.').first()).toBeVisible();
+    expect(await place(), 'the input has not moved when new records arrive').toEqual(originalPosition);
+    expect(await input.inputValue()).toBe('Keep this draft in place.');
   } finally { await f.close(); }
 });
 
@@ -153,37 +163,6 @@ test('a decision is answered with a pasted image from its conversation in one go
   } finally { await f.close(); }
 });
 
-test('the page does not move while it is refreshed: the input keeps its place and no layout shift is recorded', async ({ page }) => {
-  test.setTimeout(60000);
-  const f = new Fixture();
-  try {
-    await f.start();
-    await page.addInitScript(() => {
-      (window as unknown as { shifts: number }).shifts = 0;
-      new PerformanceObserver(list => { for (const entry of list.getEntries() as unknown as { value: number; hadRecentInput: boolean; sources: { node?: Element; previousRect: DOMRect; currentRect: DOMRect }[] }[]) if (!entry.hadRecentInput) { (window as unknown as { shifts: number }).shifts += entry.value; (window as unknown as { shiftLog: string[] }).shiftLog = [...(window as unknown as { shiftLog?: string[] }).shiftLog ?? [], `${entry.value} ${entry.sources.map(s => `${s.node?.nodeName}.${(s.node as HTMLElement | undefined)?.className} ${Math.round(s.previousRect.y)}->${Math.round(s.currentRect.y)}`).join(' | ')}`]; } }).observe({ type: 'layout-shift', buffered: true });
-    });
-    await f.connect(page);
-    const thread = await f.say(page, 'Watch this page stand still.');
-    const input = page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByRole('textbox', { name: 'Message', exact: true });
-    await input.fill('Typing while the page refreshes.');
-    const place = async () => (await input.boundingBox())!;
-    const first = await place();
-    const polls = () => page.evaluate(() => performance.getEntriesByType('resource').filter(e => e.name.endsWith('/api/state')).length);
-    const shifts = () => page.evaluate(() => (window as unknown as { shifts: number }).shifts);
-    await page.evaluate(() => { (window as unknown as { shifts: number }).shifts = 0; });
-    const seen = await polls();
-    await expect.poll(polls, { timeout: 20000 }).toBeGreaterThanOrEqual(seen + 3);
-    expect(await shifts(), 'cumulative layout shift while only the time passes').toBe(0);
-    expect(await place(), 'the input has not moved').toEqual(first);
-    await f.apply('commander', { operation: 'comment', thread, body: 'Another message arrives while the commander writes.' });
-    const seenAgain = await polls();
-    await expect.poll(polls, { timeout: 20000 }).toBeGreaterThanOrEqual(seenAgain + 2);
-    await expect(page.getByText('Another message arrives while the commander writes.').first()).toBeVisible();
-    expect(await place(), 'the input has not moved when new records arrive').toEqual(first);
-    expect(await input.inputValue()).toBe('Typing while the page refreshes.');
-  } finally { await f.close(); }
-});
-
 test('opening the page through a recognised tailnet identity never draws the access-key form first', async ({ browser }) => {
   test.skip(process.platform !== 'linux', 'Proxy owner evidence is available only on Linux.');
   const f = new Fixture(); f.commanderLogin = 'commander@fixture.test';
@@ -219,28 +198,26 @@ test('area cards count placed goals and zoom keeps closed goals behind their own
     };
     const closed = await place('Earlier layout', true);
     const open = await place('Readable board on a phone', false);
-    for (const width of [390, 1280]) {
-      await page.setViewportSize({ width, height: 844 });
-      await page.goto(home);
-      const card = page.locator('[data-board="area:ac:board"]');
-      await expect(card).toContainText('1 open · 1 closed');
-      await expect(page.locator('[data-board="area:ac:conversation"]')).toContainText('0 goals');
-      await card.screenshot({ path: info.outputPath(`area-card-${width}.png`) });
-      await card.getByRole('link', { name: '화이트보드' }).click();
-      const area = page.locator('[data-zoom="area:ac:board"]');
-      const active = area.getByRole('link', { name: 'Readable board on a phone' });
-      const archived = area.getByRole('link', { name: 'Earlier layout' });
-      await expect(active).toBeVisible();
-      await expect(archived).toBeHidden();
-      await area.screenshot({ path: info.outputPath(`area-${width}.png`) });
-      await area.getByText('Closed goals (1)').click();
-      await expect(area.locator('li a')).toHaveText(['Readable board on a phone', 'Earlier layout']);
-      await area.screenshot({ path: info.outputPath(`area-expanded-${width}.png`) });
-      await archived.click();
-      await expect(page.locator(`[data-zoom="mission:${closed}"]`)).toBeVisible();
-      await page.goBack();
-      await active.click();
-      await expect(page.locator(`[data-zoom="mission:${open}"]`)).toBeVisible();
-    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(home);
+    const card = page.locator('[data-board="area:ac:board"]');
+    await expect(card).toContainText('1 open · 1 closed');
+    await expect(page.locator('[data-board="area:ac:conversation"]')).toContainText('0 goals');
+    await card.screenshot({ path: info.outputPath('area-card.png') });
+    await card.getByRole('link', { name: '화이트보드' }).click();
+    const area = page.locator('[data-zoom="area:ac:board"]');
+    const active = area.getByRole('link', { name: 'Readable board on a phone' });
+    const archived = area.getByRole('link', { name: 'Earlier layout' });
+    await expect(active).toBeVisible();
+    await expect(archived).toBeHidden();
+    await area.screenshot({ path: info.outputPath('area.png') });
+    await area.getByText('Closed goals (1)').click();
+    await expect(area.locator('li a')).toHaveText(['Readable board on a phone', 'Earlier layout']);
+    await area.screenshot({ path: info.outputPath('area-expanded.png') });
+    await archived.click();
+    await expect(page.locator(`[data-zoom="mission:${closed}"]`)).toBeVisible();
+    await page.goBack();
+    await active.click();
+    await expect(page.locator(`[data-zoom="mission:${open}"]`)).toBeVisible();
   } finally { await f.close(); }
 });

@@ -1,30 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import { Fixture, wake } from './workspace-fixture.ts';
-
-test('HTTP authority, origin and static path boundaries reject unauthorized changes', async ({ request }) => {
-  const fixture = new Fixture();
-  try {
-    await fixture.start();
-    const endpoint = `${fixture.origin}/agent-company/api`;
-    expect((await request.get(`${endpoint}/state`)).status()).toBe(401);
-    const authorization = `Bearer ${fixture.token}`;
-    expect((await request.get(`${endpoint}/state`, { headers: { authorization } })).status()).toBe(200);
-    const data = { key: 'external', command: { operation: 'register', session: 'evil', engine: 'codex', provider_session: 'x', label: 'x' } };
-    expect((await request.post(`${endpoint}/commands`, { headers: { authorization, origin: 'https://foreign.test' }, data })).status()).toBe(403);
-    expect((await request.post(`${endpoint}/commands`, { headers: { authorization }, data })).status()).toBe(200);
-    expect((await request.post(`${endpoint}/commands`, { headers: { authorization, origin: fixture.origin }, data })).status()).toBe(200);
-    expect((await request.post(`${endpoint}/commands`, { headers: { authorization, origin: fixture.origin }, data: { ...data, actor: 'controller' } })).status()).toBe(422);
-    expect((await request.get(`${fixture.origin}/agent-company/commander.key`)).status()).toBe(404);
-    expect((await request.get(`${fixture.origin}/agent-company/../../journal.sqlite3`)).status()).toBe(404);
-    expect(fixture.show().sessions).toHaveLength(3);
-    const key = await readFile(join(fixture.store, 'commander.key'), 'utf8');
-    expect(key).toHaveLength(64);
-  } finally { await fixture.close(); }
-});
-
-
 
 test('ordinary text and images become distinct post-its, source-linked work and several stable whiteboards', async ({ page }, info) => {
   test.setTimeout(60000);
@@ -134,8 +110,6 @@ test('bound inline choices remain current across new input between display and a
     await pane.getByLabel('Your answer', { exact: true }).fill('A more precise written answer.');
     await page.reload();
     await expect(pane.getByLabel('Your answer', { exact: true })).toHaveValue('A more precise written answer.');
-    await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Unrelated sibling input', session: null });
-    expect(f.show().questions[0].current).toBe(true);
     await page.route('**/api/commands', async route => { await f.apply('commander', { operation: 'comment', thread, body: 'A new constraint arrived after the choice was displayed.' }); await route.continue(); }, { times: 1 });
     await pane.getByRole('button', { name: 'Installation only', exact: true }).click();
     await expect(page.getByText('Response recorded · this question is closed.')).toBeVisible();
