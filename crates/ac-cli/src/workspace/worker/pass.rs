@@ -225,15 +225,51 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
     match (act, record["pane"].as_str(), certain) {
         (Act::Register, _, Some(session)) => {
             let thread = conversation(&view, &record["task"], name)?;
-            apply(
-                "register",
-                json!({"operation":"register","session":name,"engine":record["agent"],"provider_session":session,"label":name}),
-            )?;
+            let provider = json!(session);
             let scope = json!({"kind":"target","key":format!("task:{}", record["task"].as_str().unwrap_or_default())});
-            apply(
-                "grant",
-                json!({"operation":"grant","session":name,"scope":scope,"capabilities":["work"],"source":source(&view, &record["task"])?,"reason":"Started as a worker for this task"}),
-            )?;
+            let register = json!({"operation":"register","session":name,"engine":record["agent"],"provider_session":session,"label":name});
+            let grant_request = json!({"operation":"grant","session":name,"scope":scope,"capabilities":["work"],"source":source(&view, &record["task"])?,"reason":"Started as a worker for this task"});
+            let committed = |now: &Value| -> Result<(bool, bool)> {
+                let session = named(&now["sessions"], "id", &json!(name));
+                if session.is_some_and(|s| {
+                    s["engine"] != record["agent"] || s["provider_session"] != provider
+                }) {
+                    return Err(format!(
+                        "Session {name} is registered for different input; keeping the slot"
+                    )
+                    .into());
+                }
+                let grant = named(&now["grants"], "id", &json!(format!("{name}-grant")));
+                if grant.is_some_and(|g| {
+                    !g["revoked_at"].is_null()
+                        || g["scope"] != scope
+                        || g["capabilities"] != json!(["work"])
+                }) {
+                    return Err(format!(
+                        "Grant {name}-grant is revoked or differs; keeping the slot"
+                    )
+                    .into());
+                }
+                Ok((session.is_some(), grant.is_some()))
+            };
+            let (mut has_session, mut has_grant) = committed(&view)?;
+            for (done, key, command) in [
+                (&mut has_session, "register", register),
+                (&mut has_grant, "grant", grant_request),
+            ] {
+                if *done {
+                    continue;
+                }
+                if let Err(error) = apply(key, command) {
+                    let now = client::json_call(endpoint, starter, "state", None)?;
+                    let seen = committed(&now)?;
+                    if !error.to_string().contains(crate::storage::DIFFERENT_INPUT)
+                        || !(if key == "register" { seen.0 } else { seen.1 })
+                    {
+                        return Err(error);
+                    }
+                }
+            }
             if thread["session"] != json!(name) {
                 let mut assign = json!({"operation":"assign","thread":thread["id"],"generation":thread["generation"],"expected":thread["basis"]["task"]["expected"],"session":name,"reason":"Started as a worker for this task", "resume_report":record["resume_report"], "resume_trigger":record["resume_trigger"]});
                 // Only an explicit manual start or an exact restart may revise non-ready work.

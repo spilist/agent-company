@@ -14,6 +14,11 @@ fn a_repair_still_owed_or_claimed_after_the_reject_keeps_its_slot() {
 }
 
 #[test]
+fn a_relieved_main_continues_a_launch_the_previous_main_began() {
+    rejected_repair(Repair::Relieved);
+}
+
+#[test]
 fn a_committed_repair_assignment_keeps_its_slot() {
     rejected_repair(Repair::Returned);
     rejected_repair(Repair::AssignedThenRevised);
@@ -31,6 +36,7 @@ enum Repair {
     Rejected,
     Revised,
     Reported,
+    Relieved,
     Claimed,
     Returned,
     AssignedThenRevised,
@@ -131,6 +137,21 @@ fn rejected_repair(case: Repair) {
     let reject = |w: &Workspace| {
         w.apply("reject", "commander", json!({"operation":"assess","task":TASK,"expected":w.basis(),"report":"ws-old-report","verdict":"reject","summary":"Repair differently","evidence":[{"reference":"fixture","observation":"CI failed"}]}));
     };
+    if matches!(case, Repair::Relieved) {
+        let source = w.show()["comments"][0]["source"].clone();
+        let reason = "Started as a worker for this task";
+        let proof = ["old-worker", "old-worker"];
+        assert!(administer(&w,&format!("{name}-register"),proof,json!({"operation":"register","session":name,"engine":"codex","provider_session":"native","label":name})).status.success());
+        assert!(administer(&w,&grant,proof,json!({"operation":"grant","session":name,"scope":{"kind":"target","key":format!("task:{TASK}")},"capabilities":["work"],"source":source,"reason":reason})).status.success());
+        let first = run();
+        assert!(first.status.success(), "{}", String::from_utf8_lossy(&first.stderr));
+        assert!(w.credential(name).exists());
+        assert_eq!(w.show()["threads"][0]["session"], name);
+        assert!(grant_live(&w, &grant));
+        assert!(!closed());
+        assert!(run().status.success(), "a repeated pass replays");
+        return;
+    }
     if matches!(case, Repair::Reported) {
         // No judgment overtook the repair: it is assigned and receives its credential.
         assert!(run().status.success());
