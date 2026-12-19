@@ -1,5 +1,5 @@
 import type { Journal } from '../src/journal.ts';
-import { expect, type Page, type Request, type Route } from '@playwright/test';
+import { test as base, expect, type Page, type Request, type Route } from '@playwright/test';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -347,3 +347,12 @@ export async function serveEmbed(page: Page, board: string, answer: (host: strin
   });
   return asked;
 }
+
+export const workspaceTest = base.extend<{ workspace: Fixture; workspaceSessions: readonly FixtureSession[] }>({
+  workspaceSessions: [[], { option: true }],
+  workspace: async ({ workspaceSessions }, use) => {
+    const fixture = new Fixture();
+    await fixture.start(workspaceSessions);
+    try { await use(fixture); } finally { await fixture.close(); }
+  },
+});

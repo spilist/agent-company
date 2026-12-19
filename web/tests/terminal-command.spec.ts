@@ -1,4 +1,5 @@
-import { test, expect } from './workspace-test.ts';
+import { expect } from '@playwright/test';
+import { workspaceTest as test } from './workspace-fixture.ts';
 
 test.use({ workspaceSessions: ['fixture-codex'] });
 

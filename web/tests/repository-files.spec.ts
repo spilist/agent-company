@@ -1,4 +1,5 @@
-import { test, expect } from './workspace-test.ts';
+import { expect } from '@playwright/test';
+import { workspaceTest as test } from './workspace-fixture.ts';
 
 test('commander browses and safely previews repository text on a phone', async ({ page, workspace: f }) => {
   await page.setViewportSize({ width: 390, height: 664 });

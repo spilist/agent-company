@@ -1,4 +1,5 @@
-import { test, expect } from './workspace-test.ts';
+import { expect } from '@playwright/test';
+import { workspaceTest as test } from './workspace-fixture.ts';
 
 test('the colour mode follows the device until a person chooses one, and the choice survives a reload', async ({ browser, workspace: f }) => {
   test.setTimeout(60000);
