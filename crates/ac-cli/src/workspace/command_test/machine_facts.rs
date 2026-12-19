@@ -273,7 +273,9 @@ fn agy_login_watch_opens_one_decision_per_host_and_closes_only_on_signed_in() {
     w.start();
     std::thread::sleep(std::time::Duration::from_millis(2200));
     assert!(w.show()["decisions"].as_array().unwrap().is_empty());
-    local("login_required", now());
+    // This machine's clock runs ahead of the server: samples are compared only with each other.
+    let ahead = now() + 60_000;
+    local("login_required", ahead);
     let reopened = until("second local attempt", || {
         let view = w.show();
         let decisions = view["decisions"].as_array()?.clone();
@@ -308,13 +310,13 @@ fn agy_login_watch_opens_one_decision_per_host_and_closes_only_on_signed_in() {
     assert!(w.show()["decisions"].as_array().unwrap().is_empty());
     assert_eq!(outbox(), 3);
     // A new successful login observation resolves it without a new decision or push.
-    local("recognized", now());
+    local("recognized", ahead + 1_000);
     std::thread::sleep(std::time::Duration::from_millis(2200));
     assert!(w.show()["decisions"].as_array().unwrap().is_empty());
     assert_eq!(outbox(), 3);
     assert_eq!(state(second)["withdrawal"]["actor"], "controller");
     // Only a newer login-required sample opens the next attempt.
-    local("login_required", now());
+    local("login_required", ahead + 2_000);
     let again = until("fresh missing sample opens attempt 3", || {
         let view = w.show();
         let decisions = view["decisions"].as_array()?.clone();
