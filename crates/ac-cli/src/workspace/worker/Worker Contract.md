@@ -105,6 +105,7 @@ An older daemon that reports only a different Pi login leaves the OpenCode Go fa
 The existing Overlord cache limit is 32 accounts including extensions.
 On overflow the daemon removes ambiguous IDs before taking the first 32 accounts, with built-ins first.
 
+A host whose fresh facts show normalized load above twice its CPU count defers new automatic starts on both the local seat and peer reservation, reporting `overloaded`; stale, future-skewed or absent load stays unknown and never blocks a start. Ready work whose title or requirements contain a visible-screen token (`web`, `svelte`, `ui`, `page`, `board`, `screen`, `playwright`, `css`, `html`, `화면`, `웹`, `보드`, `페이지`, `스크린`) sorts before other ready work; equal priority keeps task id order.
 A local SQLite cursor serializes selections by CLI name in registry order, starting after the last choice and wrapping once.
 An existing `~/.config/agent-company/worker-agents.json` or explicit `AC_WORKER_AGENTS` path instead sets the order and limits the choice to matching enabled entries, for example `[{"agent":"codex","account":"codex:ACCOUNT_ID","enabled":true}]`.
 Use the exact local account ID from Overlord or from `ac worker list` on that host, or leave discovery enabled.

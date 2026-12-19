@@ -52,6 +52,15 @@ def parallelRust (cpus : Nat) : Nat :=
 def overlapSuites (explicitThreads : Bool) (threads : Nat) : Bool :=
   !explicitThreads && 0 < threads
 
+/-- Reuse a passing local verification only for the same clean tree and environment, unless forced. -/
+def verifyReuse (sameTree environmentClean clean notForced : Bool) : Bool :=
+  sameTree && environmentClean && clean && notForced
+
+theorem verify_reuse_iff (sameTree environmentClean clean notForced : Bool) :
+    verifyReuse sameTree environmentClean clean notForced = true ↔
+      sameTree = true ∧ environmentClean = true ∧ clean = true ∧ notForced = true := by
+  simp [verifyReuse, and_assoc]
+
 theorem parallel_rust_fills_budget (explicitThreads : Bool) (cpus : Nat) :
     (overlapSuites explicitThreads (parallelRust cpus) = true ↔ explicitThreads = false ∧ 10 ≤ cpus) ∧
     (10 ≤ cpus → 6 ≤ parallelRust cpus ∧ parallelRust cpus ≤ 12 ∧

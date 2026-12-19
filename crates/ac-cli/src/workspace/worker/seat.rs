@@ -245,7 +245,7 @@ pub(crate) fn candidates(view: &Value, main: &str) -> Vec<String> {
             out.push(id.to_owned());
         }
     }
-    out.sort();
+    super::seat_policy::sort_tasks(&mut out, tasks);
     out
 }
 
@@ -361,6 +361,12 @@ fn tick(
         seat_idle::authenticate_main(store, &key, &main)?;
         *checked = Some(seat_settings.version);
         set_reason(store, "slots_full");
+        return Ok(Some(Duration::from_secs(2)));
+    }
+    if super::machines::overloaded_now() {
+        seat_idle::authenticate_main(store, &key, &main)?;
+        *checked = Some(seat_settings.version);
+        set_reason(store, "overloaded");
         return Ok(Some(Duration::from_secs(2)));
     }
     // No task can be a candidate at this journal snapshot, so the state would start nothing.

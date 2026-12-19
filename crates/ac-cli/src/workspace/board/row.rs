@@ -3,6 +3,7 @@ use super::{
     GoalCondition, GoalWork, StartHold, conditions_of, generated, generated::Asking, object,
     repository,
 };
+use crate::journal::types::{GateStatus, Outcome};
 use crate::workspace::types::{QuestionView, Thread};
 
 /// What each question asks about: its conversation's target, the work it affects and its state.
@@ -45,6 +46,20 @@ pub(in crate::workspace) fn work_row<C>(
     );
     if let Some(hold) = start.as_ref().filter(|hold| !hold.who.is_empty()) {
         standing = format!("{standing} · {}", hold.who);
+    }
+    if task.state.phase == crate::journal::generated::Phase::Reported
+        && let Some(report) = task
+            .latest_report
+            .as_deref()
+            .and_then(|id| task.reports.iter().find(|r| r.id == id))
+        && report.outcome == Outcome::Delivered
+        && let Some(gate) = report
+            .gate
+            .as_ref()
+            .filter(|g| g.status == GateStatus::Fail)
+    {
+        let reason: String = gate.observation.chars().take(120).collect();
+        standing = format!("Gate failed · not queued · verify again · {reason}");
     }
     let mut row = GoalWork {
         repository: repository::repository_of(&task.repository, mission),

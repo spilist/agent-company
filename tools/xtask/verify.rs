@@ -394,6 +394,11 @@ mod lanes {
 
 pub fn run() -> Result {
     let tree = clean_tree();
+    let slot = git(&["rev-parse", "--absolute-git-dir"])?
+        != git(&["rev-parse", "--path-format=absolute", "--git-common-dir"])?;
+    if super::reuse::skip_if_reused(&tree, slot)? {
+        return Ok(());
+    }
     #[cfg(target_os = "linux")]
     let lease = lanes::run()?;
     #[cfg(not(target_os = "linux"))]
@@ -405,15 +410,22 @@ pub fn run() -> Result {
         return Err("Working tree changed while waiting for verification".into());
     }
     let start = Instant::now();
+    #[cfg(target_os = "macos")]
+    super::reuse::verify_macos()?;
+    #[cfg(not(target_os = "macos"))]
     phase("Local verification", verify_local)?;
     let elapsed = start.elapsed().as_millis();
     drop(lease);
     let common = PathBuf::from(git(&["rev-parse", "--git-common-dir"])?);
     if let Some(tree) = tree
         && clean_tree().as_ref() == Some(&tree)
-        && let Err(error) = record_duration(&common.join("ac-verify"), &tree, elapsed)
     {
-        eprintln!("Local verification timing unavailable: {error}");
+        if let Err(error) = record_duration(&common.join("ac-verify"), &tree, elapsed) {
+            eprintln!("Local verification timing unavailable: {error}");
+        }
+        if let Err(error) = super::reuse::record(&tree, slot, elapsed) {
+            eprintln!("Local verification reuse marker unavailable: {error}");
+        }
     }
     Ok(())
 }
@@ -421,6 +433,7 @@ pub fn run() -> Result {
 pub fn cases() -> Result {
     #[cfg(target_os = "linux")]
     lanes::cases()?;
+    super::reuse::cases()?;
     Ok(())
 }
 

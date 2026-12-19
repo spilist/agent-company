@@ -1,7 +1,7 @@
 //! The ac queue checks reports independently and finalizes one at a time. Other providers share only the install lane.
 use super::repair::freeze;
 use super::step::step;
-use super::{Result, Work, checks, serial};
+use super::{Result, Work, checks, repair, serial};
 use crate::{
     journal, storage,
     workspace::{credentials, lifecycle},
@@ -104,6 +104,7 @@ fn tick(
     tx.execute_batch("CREATE TABLE IF NOT EXISTS landing_rerun(task TEXT PRIMARY KEY, report TEXT NOT NULL, head TEXT NOT NULL) STRICT;")?;
     tx.execute_batch("CREATE TABLE IF NOT EXISTS landing_conflict_rounds(task TEXT PRIMARY KEY, rounds INTEGER NOT NULL) STRICT;")?;
     tx.execute_batch("CREATE TABLE IF NOT EXISTS landing_review_rounds(task TEXT PRIMARY KEY, rounds INTEGER NOT NULL) STRICT;")?;
+    tx.execute_batch("CREATE TABLE IF NOT EXISTS landing_gate_retry(task TEXT NOT NULL, commit_oid TEXT NOT NULL, attempts INTEGER NOT NULL, PRIMARY KEY(task,commit_oid)) STRICT;")?;
     let scope = builtin_scope(&tx, provider)?;
     let serial = provider == Path::new("builtin:github") && serial::ac_repo();
     if serial && (scope.as_deref() != Some("ac") || !serial::enabled()) {
@@ -140,6 +141,23 @@ fn tick(
                 continue;
             };
             if serial && !serial::eligible(&tx, item)? {
+                if item["gate"]["status"] == "fail"
+                    && serial::mode(item).is_some()
+                    && let Some(work) = serde_json::from_value::<Work>(serde_json::json!({
+                        "task": id, "report": report, "commit": commit
+                    }))
+                    .ok()
+                {
+                    let observed = item["gate"]["observation"].as_str().unwrap_or("");
+                    let text = format!(
+                        "보고 {report}의 게이트가 실패했습니다: {observed} 같은 커밋 {commit}에서 전체 검증을 다시 실행하고 통과한 결과를 새 보고로 남겨 주세요. 자동 재검증은 이 커밋에 한 번만 시도합니다."
+                    );
+                    if repair::gate_retry(&tx, root, &actor, &work, text)? {
+                        untold.push(format!(
+                            "Report {report} gate failed; automatic verification retry requested for commit {commit}"
+                        ));
+                    }
+                }
                 continue;
             }
             let status: Option<String> = tx

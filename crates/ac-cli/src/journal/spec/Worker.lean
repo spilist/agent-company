@@ -108,6 +108,21 @@ theorem an_enabled_loop_with_slot_and_work_starts (enabled freeSlot hasWork : Bo
     (h : enabled = true) (f : freeSlot = true) (w : hasWork = true) :
     seatAct enabled false freeSlot hasWork = .start := by simp [seatAct, h, f, w]
 
+def loadAdmits (loadPerMille : Nat) : Bool := loadPerMille ≤ 2000
+theorem load_admits_iff (loadPerMille : Nat) :
+    loadAdmits loadPerMille = true ↔ loadPerMille ≤ 2000 := by simp [loadAdmits]
+def loadFresh (ageMs aheadMs : Nat) : Bool := ageMs ≤ 60000 && aheadMs ≤ 120000
+theorem load_fresh_iff (ageMs aheadMs : Nat) :
+    loadFresh ageMs aheadMs = true ↔ ageMs ≤ 60000 ∧ aheadMs ≤ 120000 := by simp [loadFresh]
+def gateRetryAllowed (attempts : Nat) : Bool := attempts < 1
+theorem gate_retry_allowed_iff (attempts : Nat) :
+    gateRetryAllowed attempts = true ↔ attempts = 0 := by simp [gateRetryAllowed]
+def taskPriority (visible : Bool) : Nat := if visible then 2 else 1
+def priorityBefore (a b : Nat) : Bool := b < a
+theorem higher_priority_comes_first (a b : Bool) :
+    priorityBefore (taskPriority a) (taskPriority b) = true ↔ a = true ∧ b = false := by
+  cases a <;> cases b <;> decide
+
 theorem retry_delay_is_bounded (failures : Nat) : retryDelay failures ≤ 8 := by
   unfold retryDelay
   split <;> simp_all
@@ -438,6 +453,11 @@ rust_module rules where
   emit_type SeatAct "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn landingFull
   emit_fn seatAct
+  emit_fn loadAdmits
+  emit_fn loadFresh
+  emit_fn gateRetryAllowed
+  emit_fn taskPriority
+  emit_fn priorityBefore
   emit_type Facts
   emit_fn restartKey
   emit_fn idle

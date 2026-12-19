@@ -132,6 +132,43 @@ pub(super) fn review_comment(
     }
 }
 
+/// Request one automatic same-tree gate retry per task and commit. The comment key is
+/// replay-idempotent per report; the counter and comment share the supervisor transaction.
+pub(super) fn gate_retry(
+    db: &Connection,
+    root: &Path,
+    main: &str,
+    work: &Work,
+    body: String,
+) -> Result<bool> {
+    let digest = storage::digest(format!("{}:{}", work.task, work.report).as_bytes());
+    let key = format!("repair-{}", &digest[..32]);
+    let existing: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM workspace_requests WHERE key=?1)",
+        [&key],
+        |r| r.get(0),
+    )?;
+    if existing {
+        return Ok(false);
+    }
+    let attempts: i64 = db.query_row(
+        "SELECT coalesce((SELECT attempts FROM landing_gate_retry WHERE task=?1 AND commit_oid=?2),0)",
+        params![work.task, work.commit],
+        |r| r.get(0),
+    )?;
+    let attempts = u64::try_from(attempts.max(0))?;
+    if !crate::workspace::worker::generated::gate_retry_allowed(attempts) {
+        return Ok(false);
+    }
+    comment(db, root, main, work, body)?;
+    db.execute(
+        "INSERT INTO landing_gate_retry(task,commit_oid,attempts) VALUES(?1,?2,1)
+         ON CONFLICT(task,commit_oid) DO UPDATE SET attempts=attempts+1",
+        params![work.task, work.commit],
+    )?;
+    Ok(true)
+}
+
 pub(super) fn rounds(db: &Connection, table: &str, task: &str) -> Result<u64> {
     Ok(db
         .query_row(
@@ -258,3 +295,7 @@ pub(super) fn notice(db: &Connection, work: &Work, key: String, text: &str) -> R
     operations::append_notice(db, &notice, &work.task, text, "report_notice", &at)?;
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "repair_tests.rs"]
+mod tests;

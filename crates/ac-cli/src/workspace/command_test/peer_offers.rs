@@ -187,3 +187,21 @@ fn a_skip_naming_one_host_leaves_the_task_to_the_other() {
     assert_eq!((&skipped["act"], &skipped["fit"]), (&json!("idle"), &json!(false)), "{skipped}");
     assert_eq!(answer(&w, "peer-c", claim("peer-c"))["act"], "reserved");
 }
+
+
+#[test]
+fn fresh_overload_defers_a_peer_and_stale_or_low_load_stays_available() {
+    let w = controller(&["fixture"], &[]);
+    switch(&w, "on", true, &[], 0);
+    let mut hot = discover("fixture");
+    let at = hot["survey"]["checked_at"].as_u64().unwrap();
+    hot["survey"]["machine"] = json!({"observed_at":at,"mobility":"fixed","intent":"absent","load_per_mille":3486,"cpus":36});
+    assert_eq!(answer(&w, "fixture", hot.clone())["reason"], "overloaded");
+    let mut stale = hot.clone();
+    stale["survey"]["machine"]["observed_at"] = json!(at.saturating_sub(120_000));
+    assert_eq!(answer(&w, "fixture", stale)["act"], "offers");
+    let mut cool = discover("fixture");
+    cool["survey"]["machine"] = json!({"observed_at":at,"mobility":"fixed","intent":"absent","load_per_mille":555,"cpus":36});
+    assert_eq!(answer(&w, "fixture", cool)["act"], "offers");
+    assert!(ledger(&w).is_empty());
+}

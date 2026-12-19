@@ -56,6 +56,8 @@ A successful local run starting and ending on the same clean Git tree records th
 The first two hex digits select one of 256 files. Installation reads the last successful local measurement only when the full tree matches. A collision leaves the displaced tree unmeasured.
 It measures the checks inside xtask and excludes Cargo startup and building xtask itself.
 These disposable timings can be removed without affecting verification or installation.
+A passing run also records a reuse marker under `ac-verify/reuse/` with the tree, elapsed milliseconds and a fingerprint of OS, architecture, slot-vs-main mode, explicit thread setting and tool versions (rustc, cargo, node, npm, lake, bwrap, strace, java, Playwright).
+A later `cargo xtask verify` on the same clean unchanged tree and matching fingerprint returns immediately with a reuse line; a different tree, dirty tree, changed tool/environment or `AC_VERIFY_NO_REUSE=1` runs the full checks. The marker is written only after a complete pass, and CI still verifies the integrated merge tree.
 
 On Linux, full local runs coordinate across checkouts and clones on the same machine.
 They reserve one of the machine-wide CPU lanes before starting: up to four CPUs left after keeping every ten-CPU lane, or one quarter on smaller machines, stay outside verification lanes for interactive work and installation.
@@ -80,7 +82,7 @@ Record one-off reproductions and measurements in the review evidence.
 
 Linux verification needs Bubblewrap and strace at their standard paths under `/usr/bin`, with permission to create unprivileged user and network namespaces and trace child processes.
 Run `cargo xtask isolation-test` to check these prerequisites and the refusal of deliberate access to disposable operator files, clients and sockets.
-A missing prerequisite stops verification. On macOS, `cargo xtask verify` stops at the platform check before running tests. Run the full gate on a Linux host.
+A missing prerequisite stops verification. On macOS, `cargo xtask verify` runs the defined local scope: Rust formatting, doctor/structural checks through documentation verification, and web checks. It prints that Linux-only Lean/TLA+ models, isolated Rust/process tests, native observers and Playwright browser runs were not run; report that scope in the gate observation. The full gate runs on a Linux host or CI.
 
 `cargo xtask verify` runs the hook tests, Cargo test binaries, native observer tests and Playwright through [the test launcher](../tools/isolated.rs).
 Inside the namespace [a Rust helper](../tools/test-output.rs) sends both test streams to standard error and leaves standard output for the trace.

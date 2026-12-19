@@ -83,6 +83,9 @@ impl Controller<'_> {
         if survey.host != self.host {
             return Err("Peer survey names another host".into());
         }
+        if survey.overloaded(now()) {
+            return Ok(json!({"act":"idle","reason":"overloaded"}));
+        }
         on_roster(&self.view, self.host)?;
         let db = ledger(self.root)?;
         let peers = open(self.root)?;

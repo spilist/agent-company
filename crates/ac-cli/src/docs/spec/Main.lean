@@ -53,6 +53,7 @@ rust_module buildRules where
   emit_fn browserWorkers
   emit_fn parallelRust
   emit_fn overlapSuites
+  emit_fn verifyReuse
   emit_fn pruneCache
 
 def buildPath := "tools/xtask/generated.rs"

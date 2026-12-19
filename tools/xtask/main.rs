@@ -9,6 +9,7 @@ mod overlord;
 mod pins;
 #[path = "../prepare.rs"]
 mod prepare;
+mod reuse;
 mod verify;
 mod web;
 
