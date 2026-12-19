@@ -291,6 +291,61 @@ fn decision_threshold_and_choice_rule_work() {
 }
 
 #[test]
+fn a_failing_decisions_service_still_runs_the_local_structural_check() {
+    let (w, thread, mock) = setup("claude");
+    let transcript = claude_transcript(
+        &w,
+        "outage.jsonl",
+        &[("assistant", "Tailscale 접근 규칙에 한 줄을 추가해 주세요.")],
+    );
+    question(
+        &w,
+        "outage-no-steps",
+        &thread,
+        "Tailscale 접근 규칙에 한 줄을 추가해 주세요.",
+        json!(["했다", "나중에"]),
+        None,
+        None,
+    );
+    mock.fail_next(1);
+    let blocked = stop(&w, &transcript, "claude");
+    assert_eq!(mock.requests().len(), 1, "the failing request was made");
+    assert_eq!(
+        blocked["decision"], "block",
+        "outage must not open the check: {blocked}"
+    );
+}
+
+#[test]
+fn a_vault_value_cut_in_half_by_truncation_is_never_sent() {
+    let (w, thread, mock) = setup("claude");
+    // The tail cut of the turn leaves only `cret-key` of the vault key `test-secret-key`.
+    let cue = "\nTailscale 접근 규칙에 한 줄을 추가해 주세요.";
+    let turn = format!(
+        "{}\ntest-secret-key{}{cue}",
+        "x".repeat(5_000),
+        "y".repeat(16_000 - 8 - cue.len())
+    );
+    let transcript = claude_transcript(&w, "cut.jsonl", &[("assistant", &turn)]);
+    question(
+        &w,
+        "cut-no-steps",
+        &thread,
+        "Tailscale 접근 규칙에 한 줄을 추가해 주세요.",
+        json!(["했다", "나중에"]),
+        None,
+        None,
+    );
+    mock.push(0.9);
+    let blocked = stop(&w, &transcript, "claude");
+    assert!(
+        mock.requests().is_empty(),
+        "no part of a vault value may leave the host"
+    );
+    assert_eq!(blocked["decision"], "block", "{blocked}");
+}
+
+#[test]
 fn stop_limit_is_separate_and_fails_open_with_warning_for_transcript_errors() {
     let (w, _thread, mock) = setup("claude");
     let count = claude_transcript(

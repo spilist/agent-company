@@ -21,6 +21,7 @@ pub struct MockDecisions {
     pub url: String,
     requests: Arc<Mutex<Vec<Seen>>>,
     probabilities: Arc<Mutex<VecDeque<f64>>>,
+    failures: Arc<Mutex<usize>>,
     stop: Arc<AtomicBool>,
     handle: Option<thread::JoinHandle<()>>,
 }
@@ -32,8 +33,14 @@ impl MockDecisions {
         let url = format!("http://{}/v1/decisions", listener.local_addr().unwrap());
         let requests = Arc::new(Mutex::new(Vec::new()));
         let probabilities = Arc::new(Mutex::new(VecDeque::new()));
+        let failures = Arc::new(Mutex::new(0usize));
         let stop = Arc::new(AtomicBool::new(false));
-        let (r, p, s) = (requests.clone(), probabilities.clone(), stop.clone());
+        let (r, p, s, f) = (
+            requests.clone(),
+            probabilities.clone(),
+            stop.clone(),
+            failures.clone(),
+        );
         let handle = thread::spawn(move || {
             while !s.load(Ordering::Relaxed) {
                 match listener.accept() {
@@ -44,6 +51,14 @@ impl MockDecisions {
                         };
                         let probability = p.lock().unwrap().pop_front().unwrap_or(0.0);
                         r.lock().unwrap().push(seen);
+                        {
+                            let mut left = f.lock().unwrap();
+                            if *left > 0 {
+                                *left -= 1;
+                                let _ = stream.write_all(b"HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                                continue;
+                            }
+                        }
                         let body = json!({
                             "answers":[{"type":"predicate","name":"commander_action_unasked","probability":probability}],
                             "usage":{"input_tokens":100,"output_tokens":0,"total_tokens":100}
@@ -67,6 +82,7 @@ impl MockDecisions {
             url,
             requests,
             probabilities,
+            failures,
             stop,
             handle: Some(handle),
         }
@@ -74,6 +90,10 @@ impl MockDecisions {
 
     pub fn push(&self, probability: f64) {
         self.probabilities.lock().unwrap().push_back(probability);
+    }
+
+    pub fn fail_next(&self, count: usize) {
+        *self.failures.lock().unwrap() = count;
     }
 
     pub fn requests(&self) -> Vec<Seen> {

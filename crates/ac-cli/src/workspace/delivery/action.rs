@@ -36,8 +36,10 @@ fn fit_tail(text: &str, limit: usize) -> String {
     text[start..].to_owned()
 }
 
-fn judge_input(text: &str, open: &[QuestionView]) -> String {
+/// The judge input and the same material before any cut, so the vault screen sees whole values.
+fn judge_input(text: &str, open: &[QuestionView]) -> (String, String) {
     let mut questions = String::new();
+    let mut every_question = String::new();
     for (index, view) in open.iter().enumerate() {
         let q = &view.question;
         let line = format!(
@@ -48,9 +50,9 @@ fn judge_input(text: &str, open: &[QuestionView]) -> String {
             q.options.join(" | "),
             q.grounds
         );
-        questions.push_str(&line);
-        if questions.len() >= QUESTION_BYTES {
-            break;
+        every_question.push_str(&line);
+        if questions.len() < QUESTION_BYTES {
+            questions.push_str(&line);
         }
     }
     let input = format!(
@@ -58,7 +60,10 @@ fn judge_input(text: &str, open: &[QuestionView]) -> String {
         fit_tail(text, TURN_BYTES),
         fit(&questions, QUESTION_BYTES)
     );
-    fit(&input, INPUT_BYTES)
+    (
+        fit(&input, INPUT_BYTES),
+        format!("{text}\n{every_question}"),
+    )
 }
 
 pub fn commander_action(root: &Path, actor: &str, text: &str) -> Result<Value> {
@@ -69,16 +74,18 @@ pub fn commander_action(root: &Path, actor: &str, text: &str) -> Result<Value> {
         return Ok(json!({"required": false}));
     }
     let open = action_check::open_questions(&tx)?;
-    let input = judge_input(text, &open);
-    let probability = match crate::decisions::predicate(
-        &Value::String(input),
-        "commander_action_unasked",
-        COMMANDER_ACTION_JUDGE,
-    ) {
-        Ok(probability) => Some(probability),
-        Err(error) if crate::decisions::withheld(error.as_ref()) => None,
-        Err(error) => return Err(error),
-    };
+    let (input, full) = judge_input(text, &open);
+    // Any failure of the outside judge (withheld, timeout, HTTP error, refusal, bad shape) leaves the
+    // local structural rule to decide; a down service must never switch the check off.
+    let probability = crate::decisions::screen(&Value::String(full))
+        .and_then(|()| {
+            crate::decisions::predicate(
+                &Value::String(input),
+                "commander_action_unasked",
+                COMMANDER_ACTION_JUDGE,
+            )
+        })
+        .ok();
     let structural = action_check::structural_mismatch(&open, text);
     if probability.is_none_or(|value| value < COMMANDER_ACTION_THRESHOLD) && structural.is_none() {
         return Ok(json!({"required": false, "probability": probability}));

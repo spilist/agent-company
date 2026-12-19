@@ -22,3 +22,15 @@ The commander permits the main turn and board text to be sent only behind this b
 guard error. The reviewed commander-action Stop check uses its existing structural decision;
 an uncovered action still blocks for a board question. Smells and promises must use this same
 adapter when they add Decisions calls and must not recreate or weaken the boundary.
+
+A caller that shortens its input must call `screen` on the whole text first. A cut can leave only
+a prefix or suffix of a vault value, which the check after encoding no longer recognises. The
+commander-action Stop check does so, and it treats every failure of the outside judge (withheld,
+timeout, HTTP error, refusal, malformed answer) the same way: no probability, so the local
+structural decision still runs and an outage never switches the check off.
+
+Known limits, stated so nobody assumes more: the guard matches a vault value as it is written,
+inside decoded strings and the encoded body. It does not match a value that the turn re-encoded
+(base64, hex, percent-encoding), reversed or split, nor a fragment of a value that the text
+itself already contained in pieces. A very short vault value (such as `1`) matches most text and
+makes the judge unavailable, so the local decision applies.

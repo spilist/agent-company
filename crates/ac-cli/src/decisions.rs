@@ -65,6 +65,15 @@ fn guard_body(body: &Value, encoded: &[u8], values: &[String]) -> Result<()> {
     Ok(())
 }
 
+/// Checks a text before a caller shortens it, because a cut can leave only part of a vault value that
+/// the later whole-request check no longer recognises. `Withheld` means send nothing.
+pub fn screen(full: &Value) -> Result<()> {
+    let (_, inventory) =
+        vault::secret_value_with_inventory_at(&home()?, SLUG, DESTINATION, KEY_NAME)
+            .map_err(|_| Withheld)?;
+    guard_body(full, &serde_json::to_vec(full)?, &inventory)
+}
+
 fn home() -> Result<PathBuf> {
     env::var_os("HOME")
         .map(PathBuf::from)
