@@ -75,23 +75,25 @@ pub(super) fn validate(
         .optional()?;
     let task_doc = task_doc.ok_or_else(|| format!("Report task {task} cannot be validated"))?;
     let task: Value = serde_json::from_str(&task_doc)?;
-    let mission_id = task["mission"].as_str().unwrap_or_default();
-    let mission_doc: Option<String> = db
+    let mission_id = task["mission"]
+        .as_str()
+        .filter(|id| !id.is_empty())
+        .ok_or("Report task has no mission")?;
+    let mission_doc: String = db
         .query_row(
             "SELECT document FROM missions WHERE id=?1",
             [mission_id],
             |r| r.get(0),
         )
-        .optional()?;
-    let mission_repo = mission_doc
-        .as_deref()
-        .and_then(|s| serde_json::from_str::<Value>(s).ok())
-        .and_then(|m| m["repository"].as_str().map(str::to_owned));
+        .optional()?
+        .ok_or_else(|| format!("Report task mission {mission_id} is missing"))?;
+    let mission: Value = serde_json::from_str(&mission_doc)?;
     let slug = task["repository"]
         .as_str()
-        .map(str::to_owned)
-        .or(mission_repo)
-        .unwrap_or_else(|| "ac".to_owned());
+        .or_else(|| mission["repository"].as_str())
+        .filter(|slug| !slug.is_empty())
+        .ok_or("Report task has no repository")?
+        .to_owned();
     if slug != "ac" {
         return Ok(());
     }

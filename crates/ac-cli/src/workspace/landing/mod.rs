@@ -98,6 +98,10 @@ pub(crate) fn oid(s: &str) -> bool {
             .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
 }
 
+pub(crate) fn queue_blocked(check: &Value) -> bool {
+    block::parked(check)
+}
+
 pub(super) fn publication_pending(store: &Path) -> bool {
     let Ok(entries) = std::fs::read_dir(store) else {
         return true;
