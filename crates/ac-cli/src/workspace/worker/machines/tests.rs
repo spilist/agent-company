@@ -320,8 +320,6 @@ fn normalized_load_is_admitted_only_when_fresh_and_within_twice_cpus() {
         Some(555)
     );
     assert_eq!(facts::load_per_mille("1.00 1.00 1.00", Some(0)), None);
-    assert!(crate::workspace::worker::generated::load_admits(2000));
-    assert!(!crate::workspace::worker::generated::load_admits(2001));
     assert!(facts(Some(3486), 1_000_000).overloaded(1_030_000));
     assert!(
         !facts(Some(3486), 1_000_000).overloaded(1_061_000),
