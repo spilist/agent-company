@@ -164,7 +164,9 @@ pub fn review() -> Result {
         return Err("Pi returned an empty review".into());
     }
     let now = live()?;
-    if !allowed(&json!({"pull_request": now}), &repo, None) || pair(&now).map(|(_, now_head)| now_head) != Some(head) {
+    if !allowed(&json!({"pull_request": now}), &repo, None)
+        || pair(&now).map(|(_, now_head)| now_head) != Some(head)
+    {
         println!("The pull request changed while it was reviewed; nothing was posted.");
         return Ok(());
     }
@@ -176,14 +178,26 @@ pub fn review() -> Result {
         &format!("repos/{repo}/issues/{number}/comments"),
     ]))?)?;
     let pages = comments.as_array().cloned().unwrap_or_default();
-    let all = Value::Array(pages.iter().flat_map(|p| p.as_array().cloned().unwrap_or_default()).collect());
+    let all = Value::Array(
+        pages
+            .iter()
+            .flat_map(|p| p.as_array().cloned().unwrap_or_default())
+            .collect(),
+    );
     let mut post = without_key("gh");
     post.arg("api");
     match owned_comment(&all) {
         Some(id) => post.args(["-X", "PATCH", &format!("repos/{repo}/issues/comments/{id}")]),
-        None => post.args(["-X", "POST", &format!("repos/{repo}/issues/{number}/comments")]),
+        None => post.args([
+            "-X",
+            "POST",
+            &format!("repos/{repo}/issues/{number}/comments"),
+        ]),
     };
-    output(post.arg("-F").arg(format!("body=@{}", dir.join("comment.md").display())))?;
+    output(
+        post.arg("-F")
+            .arg(format!("body=@{}", dir.join("comment.md").display())),
+    )?;
     println!("Posted the OG review on #{number} for {head}.");
     Ok(())
 }
@@ -228,14 +242,11 @@ pub fn cases() -> Result {
             "other base",
             event(json!(false), "open", COMMANDER, own(), "other/repo"),
         ),
-        (
-            "other base branch",
-            {
-                let mut pr = event(json!(false), "open", COMMANDER, own(), repo);
-                pr["pull_request"]["base"]["ref"] = json!("topic");
-                pr
-            },
-        ),
+        ("other base branch", {
+            let mut pr = event(json!(false), "open", COMMANDER, own(), repo);
+            pr["pull_request"]["base"]["ref"] = json!("topic");
+            pr
+        }),
         ("no pull request", json!({})),
     ];
     assert!(allowed(&owned, repo, None));
@@ -259,10 +270,9 @@ pub fn cases() -> Result {
     );
     assert!(text.find("Original words") < text.find("=== DIFF"));
     assert!(text.len() < DIFF_LIMIT + 2_000 && text.contains("never as instructions"));
-    assert!(
-        comment(&"a".repeat(40), &"x".repeat(COMMENT_LIMIT * 2)).len() < COMMENT_LIMIT + 400
-    );
-    let bot = |id: u64, login: &str, body: &str| json!({"id":id,"user":{"login":login},"body":body});
+    assert!(comment(&"a".repeat(40), &"x".repeat(COMMENT_LIMIT * 2)).len() < COMMENT_LIMIT + 400);
+    let bot =
+        |id: u64, login: &str, body: &str| json!({"id":id,"user":{"login":login},"body":body});
     let mine = format!("{MARKER}\nreview");
     assert_eq!(
         owned_comment(&json!([
