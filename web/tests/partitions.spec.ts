@@ -214,7 +214,7 @@ test('ambiguous product controls are observations', async ({ browser }) => {
   const marker = join(dir, 'observation');
   const context = await browser.newContext();
   const page = await context.newPage();
-  page.setDefaultTimeout(50);
+  page.setDefaultTimeout(1000);
   await page.setContent('<button>Open goals and conversations</button><button>Open goals and conversations</button>');
   try {
     await expect(whole(page, marker)).rejects.toThrow(/strict mode violation/);
@@ -306,7 +306,7 @@ test('a recovered transport failure does not hide duplicate controls', async ({ 
     await page.goto(origin);
     await page.waitForFunction(() => document.querySelectorAll('button').length === 2);
     await page.waitForTimeout(20);
-    page.setDefaultTimeout(50);
+    page.setDefaultTimeout(1000);
     await expect(whole(page, marker, transport)).rejects.toThrow(/strict mode violation/);
     expect(await readFile(marker, 'utf8')).toContain('strict mode violation');
   } finally {

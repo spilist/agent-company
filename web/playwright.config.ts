@@ -278,12 +278,7 @@ export async function finishFailure(error: unknown, closables: { close(): Promis
 }
 
 export async function loadState(origin: string, token: string, observation: string | undefined, fetcher: typeof fetch = fetch) {
-  let response: Response;
-  try {
-    response = await fetcher(`${origin}/agent-company/api/state`, { headers: { Authorization: `Bearer ${token}` } });
-  } catch (error) {
-    throw error;
-  }
+  const response = await fetcher(`${origin}/agent-company/api/state`, { headers: { Authorization: `Bearer ${token}` } });
   if (!response.ok) {
     const error = new Error(`Cannot read state: ${response.status}`);
     await markObservation(observation, error);
