@@ -156,7 +156,6 @@ fn due(db: &Connection, clock: &str) -> Result<Option<Window>> {
     let s = settings(db)?;
     let last = last_end(db)?;
     let install = install_unix(db)?;
-    // SQLite keeps 'now' stable within one step, including across KST midnight.
     let (now, midnight, at): (i64, i64, String) = db.query_row(
         "SELECT unixepoch(?1), unixepoch(?1,'+9 hours','start of day','-9 hours'),
                 strftime('%Y-%m-%dT%H:%M:%fZ',?1)",
@@ -357,7 +356,6 @@ pub(super) fn post(db: &Connection, key: &str, thread: &str, body: &str, at: &st
     Ok(())
 }
 
-/// Publish at most one due window per controller check.
 pub fn tick(root: &Path) -> Result<Option<Duration>> {
     tick_at(root, "now")
 }

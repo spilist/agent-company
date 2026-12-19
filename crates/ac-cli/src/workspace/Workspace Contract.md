@@ -301,7 +301,7 @@ The asker (main) replaces a stale question with `supersedes`; the commander open
 `wip` sets the open-goal limit, commander only, from 1 to 100 with a reason; at or above the limit `open` and a new-mission `interpret` are refused with the open count and the limit, while `work` under an existing goal still opens, and `show` carries `wip` with `max_open_goals`, `open_goals` and `full`.
 `retro` sets the KST clock time and the interval of 1 to 168 hours. Only the commander can change these settings, with a reason.
 The controller posts one summary to a new conversation routed to main for each due period.
-The opening section uses [retroAction](../journal/spec/Board.lean) on distinct tasks created by work interpretations of earlier retro conversations.
+The opening section uses [retroAction](../journal/spec/Board/Retro.lean) on distinct tasks created by work interpretations of earlier retro conversations.
 It carries unfinished work forward and shows accepted work when the matching assessment is at least as recent as the previous post, including ties at millisecond precision.
 Acceptance concerns the task only. The consumer is asked to compare evidence when the same event recurs and reply with an experiment or reason to defer.
 The heading and whole rows have a 2048-byte budget, with new acceptances first and task IDs ordered within each group.
@@ -316,7 +316,7 @@ A later clock setting cannot reopen a day already served.
 Other periods retain both the elapsed interval since publication and the KST time of day as lower bounds.
 After downtime, one eligible post covers the interval from installation or the previous window end through the current check, including boundary seconds.
 The previous end identifies the KST day served even for older rows whose comment was recorded later.
-The generated [retroDue](../journal/spec/Board.lean) checks eligibility using calendar facts sampled again inside the write transaction.
+The generated [retroDue](../journal/spec/Board/Retro.lean) checks eligibility using calendar facts sampled again inside the write transaction.
 [Clock tests](retro/clock_tests.rs#late_daily_posts_do_not_move_tomorrows_clock) exercise the database and actual body independently of the theorem.
 Process tests cover routing and collection around an explicit decision.
 `take`, `report`, `wait`, `assess`, `revise` and `cancel` identify a task and use its observed journal basis.

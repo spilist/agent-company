@@ -44,13 +44,11 @@ fn late_daily_posts_do_not_move_tomorrows_clock() -> Result<()> {
     assert!(posted("2026-01-07T23:30:00Z"));
     assert!(!posted("2026-01-06T05:00:00Z"));
 
-    // A late post one second before KST midnight still belongs to yesterday.
     assert!(posted("2026-01-09T14:59:59Z"));
     assert_eq!(
         view(&db)?.latest.unwrap().window_start,
         "2026-01-07T23:30:00Z"
     );
-    // Older controllers could append the comment just across midnight.
     db.execute(
         "UPDATE workspace_retros SET created_at='2026-01-09T15:00:01.000Z'
          WHERE window_end='2026-01-09T14:59:59Z'",
