@@ -4,6 +4,18 @@ use std::collections::HashMap;
 
 pub(super) type Bound = (Binding, (Option<String>, Option<launch::Pair>), bool);
 
+pub(super) fn discovered(agent: &str, reason: &mut Option<String>) -> Option<Binding> {
+    match super::discovered_binding(agent) {
+        Ok(binding) => Some(binding),
+        Err(error) => {
+            if agent == "opencode" {
+                *reason = Some(format!("OpenCode binding is unavailable: {error}"));
+            }
+            None
+        }
+    }
+}
+
 pub(super) fn free_blocked(
     agent: &str,
     opencode_reason: &Option<String>,

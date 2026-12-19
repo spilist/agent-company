@@ -196,14 +196,8 @@ pub(super) fn select_with(
             }
             continue;
         }
-        let binding = match discovered_binding(spec.name) {
-            Ok(binding) => binding,
-            Err(error) => {
-                if spec.name == "opencode" {
-                    opencode_reason = Some(format!("OpenCode binding is unavailable: {error}"));
-                }
-                continue;
-            }
+        let Some(binding) = rotation_blockers::discovered(spec.name, &mut opencode_reason) else {
+            continue;
         };
         if config
             .as_ref()
