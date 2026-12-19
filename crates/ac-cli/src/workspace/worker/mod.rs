@@ -1,4 +1,4 @@
-use super::{Result, client, credentials, delivery::overlord};
+use super::{Result, client, credentials, delivery::overlord, settings::worker_setting};
 use crate::slots;
 use serde_json::{Value, json};
 use std::{fs, io::Write, path::Path};
@@ -95,7 +95,6 @@ mod trust_alert;
 pub(super) mod usage;
 mod window;
 use window::{prompt_tail, window};
-
 mod help;
 use help::HELP;
 
@@ -187,11 +186,7 @@ fn start(
         (None, model)
     };
     let named = match &selected {
-        None if ac_agents::account::start_binds_its_login_with(
-            requested,
-            &crate::workspace::settings::worker_setting,
-        )? =>
-        {
+        None if ac_agents::account::start_binds_its_login_with(requested, &worker_setting)? => {
             Some(rotation::named_binding(requested)?)
         }
         _ => None,
