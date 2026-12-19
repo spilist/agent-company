@@ -423,6 +423,7 @@ test('one tap past a long list of decisions reaches the goals from the phone fir
       const goals = page.getByRole('main').getByRole('region', { name: 'Goals', exact: true });
       const first = goals.getByRole('link', { name: 'First use works', exact: true });
       await expect(jump).toBeInViewport({ ratio: 1 });
+      await expect(jump).toHaveAttribute('data-shortcut-for', 'goals');
       await expect(cards(page).first()).toBeInViewport();
       if (context === phone) await jump.tap();
       else { await jump.focus(); await page.keyboard.press('Enter'); }

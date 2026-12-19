@@ -27,7 +27,7 @@
 </script>
 
 {#if cards.length}
-  <section class="goals board-section" aria-label="Goals">
+  <section class="goals board-section" aria-label="Goals" data-destination="goals">
     <p class="head section-title"><strong>Goals</strong><span class="count">{live.length}{#if cards.length > live.length}{` open · ${cards.length - live.length} closed awaiting a decision`}{/if}</span>
       <button class="jump" onclick={e => e.currentTarget.closest('main')?.querySelector('.waiting')?.scrollIntoView()}>Waiting ↓</button>
     </p>

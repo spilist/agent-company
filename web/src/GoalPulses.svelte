@@ -10,7 +10,7 @@
 </script>
 
 {#if cards.length}
-  <section class="goals board-section" aria-label="Goals">
+  <section class="goals board-section" aria-label="Goals" data-destination="goals">
     <p class="head section-title"><strong>Goals</strong><span class="count">{cards.filter(g => !g.closed).length}</span></p>
     {#if built}<p class="installed" data-installed>Accepted does not mean installed. ac's installed build: {built.rev.slice(0, 8)}{built.confirmed ? ' (confirmed by its measured start)' : ' (start not confirmed)'}</p>{/if}
     {#each cards as goal (goal.mission)}

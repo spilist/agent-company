@@ -73,7 +73,6 @@ test('the board and conversation follow the reported currency of an interpretati
     await page.setViewportSize({ width, height: 844 });
     await page.reload();
     const jump = page.getByRole('button', { name: 'Go to goals', exact: true });
-    // Goals is already on screen, so the shortcut must not be shown beside it.
     await expect(goals.locator('[data-goal="goal"] [data-closed]')).toBeInViewport({ ratio: 1 });
     await expect(jump).toBeHidden();
   }

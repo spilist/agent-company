@@ -15,7 +15,6 @@
   onMount(() => { const timer = setInterval(() => clock = Date.now(), 30000); return () => clearInterval(timer); });
   let board = $state<HTMLElement | null>(null);
   let goalsSeen = $state(false), goalsVisible = $state(false);
-  // The shortcut is for goals that are not already on screen; it appears only when the board has goals and they leave the viewport.
   onMount(() => {
     const stage = board?.closest('main');
     if (!stage) return;
@@ -26,7 +25,7 @@
     };
     const observer = new IntersectionObserver(entries => { const entry = entries.at(-1); if (entry) goalsVisible = entry.isIntersecting; });
     const sync = () => {
-      const goals = stage.querySelector('.goals');
+      const goals = stage.querySelector('[data-destination="goals"]');
       if (goals === observed) return;
       observed = goals; observer.disconnect();
       goalsSeen = !!goals; goalsVisible = goals ? visible(goals) : false;
@@ -65,7 +64,7 @@
     });
   }
   function toGoals(button: HTMLButtonElement) {
-    const goals = button.closest('main')?.querySelector<HTMLElement>('.goals');
+    const goals = button.closest('main')?.querySelector<HTMLElement>('[data-destination="goals"]');
     if (!goals) return;
     goals.tabIndex = -1;
     goals.scrollIntoView({ block: 'start' });
@@ -76,7 +75,7 @@
 <section class="decisions board-section" aria-label="Decisions waiting for you" bind:this={board}>
   <p class="head section-title"><strong>Decisions</strong>{#if cards.length}<span>{cards.length} waiting</span>{:else if also.length}<span>{also.length} {also.length === 1 ? 'conversation needs' : 'conversations need'} you</span>{:else}<span class="none">No decision is waiting for you.</span>{/if}
     {#if archive || loadHistory}<button class="past" aria-expanded={expanded} onclick={loadHistory ?? (() => expanded = !expanded)}>History</button>{/if}
-    {#if (archive || loadHistory) && goalsSeen && !goalsVisible}<button class="past to-goals" onclick={e => toGoals(e.currentTarget)}>Go to goals<span aria-hidden="true"> ↓</span></button>{/if}
+    {#if (archive || loadHistory) && goalsSeen && !goalsVisible}<button class="past to-goals" data-shortcut-for="goals" onclick={e => toGoals(e.currentTarget)}>Go to goals<span aria-hidden="true"> ↓</span></button>{/if}
   </p>
   {#if push}<DecisionPush {...push} {root} {data} pending={cards.some(card => card.question.state !== 'mending')} />{/if}
   {#if expanded && archive}

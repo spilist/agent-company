@@ -315,7 +315,6 @@
     if (!decision && selected === id && new URLSearchParams(location.search).has('decision')) history.pushState(history.state, '', address);
     dismissPanel(); terminals.leave(); reading = decision ? { thread: id, id: decision } : undefined; selected = id; menu = false;
   }
-  // A notification for the conversation already open replaces the stale screen with a skeleton until a fresh read arrives.
   function openPushTarget() {
     if (!token || readingPage) return;
     targetLoading = true;

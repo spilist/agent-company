@@ -91,16 +91,15 @@ function measure(page: Page) {
       const r = el.getBoundingClientRect(), style = getComputedStyle(el);
       return r.width > 0 && r.height > 0 && style.display !== 'none' && style.visibility !== 'hidden' && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth;
     };
-    const goalsVisible = [...document.querySelectorAll('main .goals')].some(onScreen);
-    const goToGoalsVisible = [...document.querySelectorAll('button')].some(el => (el.textContent ?? '').trim().startsWith('Go to goals') && onScreen(el));
+    const destinations = [...document.querySelectorAll<HTMLElement>('[data-destination]')];
+    const shortcuts = [...document.querySelectorAll<HTMLElement>('[data-shortcut-for]')].filter(onScreen).map(el => ({ to: el.dataset.shortcutFor ?? '', arrives: destinations.some(d => d.dataset.destination === el.dataset.shortcutFor), destinationOnScreen: destinations.some(d => d.dataset.destination === el.dataset.shortcutFor && onScreen(d)) }));
     return {
       overflow: document.documentElement.scrollWidth - innerWidth,
       squares,
       duplicateThread,
       boardCounts,
       smallestControls: controls.slice(0, 6),
-      goalsVisible,
-      goToGoalsVisible,
+      shortcuts,
       chrome,
     };
   });

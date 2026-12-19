@@ -7,7 +7,6 @@
 //! widths plus the machine-checkable product rules. SQLite may update reader marks in the
 //! shared WAL index. Stored data and the running service are left alone.
 
-pub mod defects;
 mod rules;
 use super::Result;
 use std::{
@@ -27,7 +26,7 @@ on a free loopback port, capture level 0, repository zoom, goal whiteboard, a
 post-it, the file explorer and the company links index at 390x844 touch and
 1280x800 (12 photographs), and evaluate the machine-checkable product rules
 (no duplicate information, squares only, numbers carry sources, no horizontal
-scroll, no redundant Go to goals) per screen. A failed rule fails the automatic
+scroll, no shortcut to what is already on screen) per screen. A failed rule fails the automatic
 installation comparison and prints on a manual look.
 Photographs and the rule list go to OUTDIR (default ./look-<date>).
 
@@ -367,7 +366,7 @@ fn finish_capture(
 fn automatic_capture_rejects_a_failed_fixed_rule_and_keeps_the_rule_evidence() {
     let dir = tempfile::tempdir().unwrap();
     let input = dir.path().join("measurements.json");
-    std::fs::write(&input, r#"[{"screen":"level0","size":"390x844-touch","file":"level0-390x844-touch.png","overflow":3,"chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[]}]"#).unwrap();
+    std::fs::write(&input, r#"[{"screen":"level0","size":"390x844-touch","file":"level0-390x844-touch.png","overflow":3,"chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[],"shortcuts":[]}]"#).unwrap();
     let error = finish_capture("http://127.0.0.1:1", dir.path(), &input, true)
         .unwrap_err()
         .to_string();

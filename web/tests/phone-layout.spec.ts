@@ -690,7 +690,6 @@ test.describe('phone notice lifetimes', () => {
       await page.clock.fastForward(2);
       await expect(notice).toHaveCount(0);
       await shot(page, info, 'composer-clipboard-cleared-390');
-      // A second failure restarts the full seven seconds.
       await paste();
       await expect(notice).toBeVisible();
       await page.clock.fastForward(5000);
@@ -699,13 +698,11 @@ test.describe('phone notice lifetimes', () => {
       await expect(notice).toBeVisible();
       await page.clock.fastForward(2001);
       await expect(notice).toHaveCount(0);
-      // The next virtual-key input dismisses it immediately.
       await paste();
       await expect(notice).toBeVisible();
       await keyboard.getByRole('button', { name: 'q', exact: true }).tap();
       await expect(notice).toHaveCount(0);
       await expect(field).toHaveValue('q');
-      // Refused clipboard access names the other problem and clears on input too.
       await clipboard(page, 'denied');
       await paste();
       await expect(notice).toContainText('Clipboard access was not available.');
@@ -771,7 +768,6 @@ test.describe('phone notice lifetimes', () => {
         record();
       });
       const seen = () => page.evaluate(() => (window as unknown as { __disconnectSeen: boolean[] }).__disconnectSeen.some(Boolean));
-      // Safari cancels a request when another page opens; one miss waits for the next observation.
       await page.route('**/api/state', route => route.abort('failed'), { times: 1 });
       await page.clock.fastForward(3000);
       await page.waitForTimeout(120);
@@ -780,7 +776,6 @@ test.describe('phone notice lifetimes', () => {
       await page.waitForTimeout(120);
       await expect(banner).toHaveCount(0);
       expect(await seen()).toBe(false);
-      // Two consecutive misses surface the banner, and a successful read clears it.
       await page.route('**/api/state', route => route.abort('failed'), { times: 2 });
       await page.clock.fastForward(3000);
       await page.waitForTimeout(120);
@@ -822,7 +817,6 @@ test.describe('phone notice lifetimes', () => {
       await retry.tap();
       await expect(pending).toHaveCount(0);
       await expect.poll(() => f.show().comments.some(c => c.body === 'Keep this request')).toBe(true);
-      // A rejected access key returns to login; it stays until the key connects again.
       await page.route('**/api/state', route => route.fulfill({ status: 401, json: { error: 'The access key was not accepted.' } }));
       await page.clock.fastForward(3000);
       const welcome = page.getByRole('heading', { name: 'Connect to the workspace', exact: true });
