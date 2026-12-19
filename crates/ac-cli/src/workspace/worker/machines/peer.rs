@@ -7,7 +7,7 @@ use crate::{
     workspace::{
         repositories,
         server::{Actor, ApiResult, App, blocking},
-        worker::{StartFailure, base, generated, held, outcome, reclaim, resume, window},
+        worker::{StartFailure, agy, base, generated, held, outcome, reclaim, resume, window},
     },
 };
 use axum::extract::{Extension, Query, State};
@@ -17,7 +17,7 @@ use std::{fs, path::Path, sync::Arc};
 
 mod key;
 mod transport;
-use key::{keep, key_path};
+use key::{finish, keep, key_path};
 use transport::ask;
 
 fn launch(
@@ -54,22 +54,6 @@ fn launch(
     };
     Ok(json!({"act":"started","name":name,"task":record["task"],
         "agent":record["agent"],"pane":record["pane"]}))
-}
-
-/// Releases the slot only after the controller confirmed the finish.
-fn finish(store: &Path, command: &[&str], name: &str, token: &str) -> Result<()> {
-    let reply = ask(command, &json!({"op":"finish","name":name,"gone":true}))?;
-    if reply["act"] != "finished" {
-        return Err(format!("The controller did not finish {name}: {reply}").into());
-    }
-    let key = key_path(store, name)?;
-    if key.exists() {
-        fs::remove_file(key)?;
-    }
-    if !token.is_empty() {
-        slots::release(token, false)?;
-    }
-    Ok(())
 }
 
 /// What `follow` reads about its own worker, served as `/worker-facts?task=TASK` for the session
@@ -195,7 +179,7 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
     let pane = panes.iter().find(ours);
     let acp = record["agent"] == "agy";
     let (agent, certain, mut launch) =
-        super::super::agy::observe(&files, &record, &panes, pane, child.as_deref());
+        agy::observe(&files, &record, &panes, pane, child.as_deref());
     let dirty = !slots::uncommitted(&tree)?.is_empty();
     let facts = generated::Facts {
         gone: pane.is_none(),
@@ -247,7 +231,10 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
         )?;
         window::write(&token, files.join("trust-asked"), "")?;
     }
-    if super::super::agy::wait(&record, act, status.is_some(), &panes) {
+    let empty = acp && agy::unentered(&files);
+    if agy::wait(&record, act, status.is_some() || empty, &panes)
+        && !(empty && act == generated::Act::Close && agy::blank_shell(base, &record, &panes))
+    {
         act = generated::Act::Wait;
         says = "Waiting for agy to exit and its pane to disappear".into();
     }
@@ -325,7 +312,10 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
             }
         }
         (generated::Act::Close, Some(pane_id), _) => {
-            if !overlord::sessions(base)?.iter().any(|p| here(&p)) {
+            let fresh = overlord::sessions(base)?;
+            if !fresh.iter().any(|p| here(&p))
+                || (acp && !(agy::unentered(&files) && agy::blank_shell(base, &record, &fresh)))
+            {
                 return Err("The pane changed; nothing was closed".into());
             }
             recheck(false)?;

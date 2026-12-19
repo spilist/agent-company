@@ -349,6 +349,9 @@ An approximate activity reading never establishes identity or permits terminal i
 The launcher sends one prompt after credential delivery, ends the stream and waits for its own child.
 Neither follower sends keys or closes an agy pane.
 Release requires the exit record and disappearance of the pane.
+A peer network hold before the entry command leaves a dedicated launch shell with no child.
+Only that explicit hold with no entry or child marker permits cleanup of a uniquely matching blank shell.
+A visible draft, a nonempty prompt or a missing screen keeps the shell for its owner.
 The automated launcher tests use stand-ins for agy and OpenCode.
 What remains is the allowlisted environment above, the grant of `work` on the one task, and the member skill's rule to stop and raise an act that cannot be undone, which is an instruction to the worker and not an enforced bound.
 

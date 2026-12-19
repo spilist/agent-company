@@ -90,26 +90,15 @@ pub(crate) fn install(root: &Path, stand: &Overlord, cli: &str) {
 /// A stand-in CLI: Muse usage, the OpenCode model list (`opencode/custom-free` and its Go form
 /// unless `$HOME/models` replaces it), and otherwise a record of how it was entered.
 pub(crate) fn fake(bin: &Path) {
+    let acp = acp::CLI;
     let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as u64;
     let allowance = json!({"asOfMs":now,"window":{"usedPercent":2,"resetsAtMs":now+600000},"weekly":{"usedPercent":99,"resetsAtMs":now+700000}});
     fs::write(
         bin,
         format!(
             r#"#!/bin/sh
-if [ "$*" = "acp --dangerously-skip-permissions" ]; then
-  read -r init
-  echo '{{"jsonrpc":"2.0","id":1,"result":{{"protocolVersion":1}}}}'
-  read -r new
-  echo '{{"jsonrpc":"2.0","id":2,"result":{{"sessionId":"acp-session"}}}}'
-  read -r turn || exit 1
-  case "$turn" in
-    *session/set_model*fixture-model*) echo '{{"jsonrpc":"2.0","id":3,"result":{{}}}}'; read -r turn || exit 1 ;;
-  esac
-  echo "$turn" > .worker/seen
-  while [ ! -f .worker/.ac/done ]; do [ -d .worker/.ac ] || exit 1; /bin/sleep 0.1; done
-  echo '{{"jsonrpc":"2.0","id":4,"result":{{"stopReason":"end_turn"}}}}'
-  if read -r extra; then exit 1; fi
-elif [ "$1 $2" = "usage --json" ]; then
+{acp}
+if [ "$1 $2" = "usage --json" ]; then
   echo probe >> "$HOME/checks"
   echo '{{"allowance":{allowance}}}'
 elif [ "$1" = "models" ]; then

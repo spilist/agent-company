@@ -412,7 +412,6 @@ fn enter(name: &str) -> Result<()> {
             }
         }
     }
-    let acp_prompt = (record["agent"] == "agy").then(|| ac_agents::told(&files.join("prompt.txt")));
     let kept =
         |name: &str| KEPT.contains(&name) || name.starts_with("LC_") || start.env.contains(&name);
     let configured = (|| -> Result<_> {
@@ -458,7 +457,7 @@ fn enter(name: &str) -> Result<()> {
         }
         Ok((command, pi_credential))
     })();
-    let (mut command, pi_credential) = match configured {
+    let (command, pi_credential) = match configured {
         Ok(configured) => configured,
         Err(error) => {
             record_not_started(error.to_string())?;
@@ -479,41 +478,7 @@ fn enter(name: &str) -> Result<()> {
         record_not_started(format!("network hold {hold}"))?;
         return Err(format!("Worker not started: {hold}").into());
     }
-    if acp_prompt.is_some() {
-        command
-            .stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::piped());
-    }
-    let spawned = command.spawn();
-    let (status, turn) = match spawned {
-        Ok(mut child) => {
-            if let Err(error) = write("agent", child.id().to_string()) {
-                // A child without its PID record cannot be followed by the starter.
-                let _ = child.kill();
-                let _ = child.wait();
-                record_not_started(error.to_string())?;
-                return Err(error);
-            }
-            let turn = acp_prompt
-                .map(|prompt| {
-                    agy::run(
-                        &mut child,
-                        &files,
-                        &tree,
-                        record["model"].as_str(),
-                        &prompt.to_string_lossy(),
-                    )
-                })
-                .transpose();
-            let code = child.wait()?.code();
-            (code.map_or("signal".into(), |code| code.to_string()), turn)
-        }
-        Err(error) => {
-            record_not_started(error.to_string())?;
-            return Err(error.into());
-        }
-    };
+    let result = launch::spawn(command, &record, &files, &tree, write, record_not_started);
     drop(pi_credential);
-    write("status", status)?;
-    turn.map(|_| ())
+    result
 }

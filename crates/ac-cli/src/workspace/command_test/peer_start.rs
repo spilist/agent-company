@@ -1,7 +1,4 @@
-use super::super::{
-    delivery::{Overlord, pane},
-    success,
-};
+use super::super::{delivery::{Overlord, pane}, success};
 use super::Workspace;
 use serde_json::{Value, json};
 use std::{

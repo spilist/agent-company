@@ -48,3 +48,19 @@ pub(crate) fn report_agy(w: &Workspace, name: &str, tree: &Path) {
     );
     w.apply("agy-report",name,json!({"operation":"report","task":TASK,"expected":w.basis_for(TASK),"sortie":"ws-agy-take","summary":"Completed.","evidence":[{"reference":"fixture","observation":"One turn."}]}));
 }
+
+pub(super) const CLI: &str = r#"if [ "$*" = "acp --dangerously-skip-permissions" ]; then
+  read -r init
+  echo '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}'
+  read -r new
+  echo '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"acp-session"}}'
+  read -r turn || exit 1
+  case "$turn" in
+    *session/set_model*fixture-model*) echo '{"jsonrpc":"2.0","id":3,"result":{}}'; read -r turn || exit 1 ;;
+  esac
+  echo "$turn" > .worker/seen
+  while [ ! -f .worker/.ac/done ]; do [ -d .worker/.ac ] || exit 1; /bin/sleep 0.1; done
+  echo '{"jsonrpc":"2.0","id":4,"result":{"stopReason":"end_turn"}}'
+  if read -r extra; then exit 1; fi
+  exit 0
+fi"#;

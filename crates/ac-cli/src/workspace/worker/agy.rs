@@ -1,5 +1,3 @@
-//! One ACP session per launch. Only enter owns the pipes. A display observation
-//! never supplies a session ID, a readiness signal or permission to type.
 use super::{Result, generated::Act, overlord, window};
 use serde_json::{Value, json};
 use std::{
@@ -98,8 +96,6 @@ pub(super) fn run(
     Ok(())
 }
 
-// The unreaped child owns its PID throughout the handshake. Never recover a
-// session from a stale file after enter dies. EOF ends the private ACP server.
 fn await_registration(child: &mut Child, files: &Path, session: &str) -> Result<()> {
     std::fs::set_permissions(files, std::fs::Permissions::from_mode(0o700))?;
     let listener = UnixListener::bind(files.join("acp"))?;
@@ -191,8 +187,6 @@ impl Registration {
     }
 }
 
-/// Activity and identity have separate consumers. Only interactive workers
-/// can supply a rested observation or a target for terminal actions.
 pub(super) fn observe<'a>(
     files: &Path,
     record: &Value,
@@ -221,4 +215,33 @@ pub(super) fn wait(record: &Value, act: Act, exited: bool, panes: &[overlord::Pa
                     || panes.iter().any(|p| {
                         json!(p.pane) == record["pane"] || json!(p.cwd) == record["cwd"]
                     }))))
+}
+
+pub(super) fn unentered(files: &Path) -> bool {
+    std::fs::read_to_string(files.join("exit")).as_deref().ok() == Some("network hold")
+        && files
+            .join("entered")
+            .try_exists()
+            .is_ok_and(|exists| !exists)
+        && files.join("agent").try_exists().is_ok_and(|exists| !exists)
+}
+
+pub(super) fn blank_shell(base: &str, record: &Value, panes: &[overlord::Pane]) -> bool {
+    let mut candidates = panes
+        .iter()
+        .filter(|p| json!(p.pane) == record["pane"] || json!(p.pid) == record["pid"]);
+    let Some(p) = candidates.next() else {
+        return false;
+    };
+    candidates.next().is_none()
+        && p.agent == "shell"
+        && !p.state_approx
+        && p.pending_questions == 0
+        && p.session_id.as_deref().unwrap_or_default().is_empty()
+        && json!(p.pane) == record["pane"]
+        && json!(p.pid) == record["pid"]
+        && p.started.is_some()
+        && json!(p.started) == record["started"]
+        && json!(p.cwd) == record["cwd"]
+        && overlord::screen(base, &p.pane).is_ok_and(|s| s.trim().is_empty())
 }
