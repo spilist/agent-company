@@ -1,6 +1,21 @@
 use super::{Result, bounded_for, oid};
 use std::{path::Path, process::Command, time::Duration};
 
+pub(crate) fn fetch_worker_refs(repo: &Path, duration: Duration) -> Result<()> {
+    let mut command = Command::new("git");
+    command
+        .current_dir(repo)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .args([
+            "fetch",
+            "--no-tags",
+            "origin",
+            "+refs/heads/worker/*:refs/remotes/origin/worker/*",
+        ]);
+    bounded_for(command, &[], duration)?;
+    Ok(())
+}
+
 fn present(repo: &Path, commit: &str) -> bool {
     Command::new("git")
         .current_dir(repo)
@@ -19,17 +34,7 @@ pub(crate) fn ensure_commit(repo: &Path, commit: &str) -> Result<()> {
     if present(repo, commit) {
         return Ok(());
     }
-    let mut command = Command::new("git");
-    command
-        .current_dir(repo)
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .args([
-            "fetch",
-            "--no-tags",
-            "origin",
-            "+refs/heads/worker/*:refs/remotes/origin/worker/*",
-        ]);
-    let fetched = bounded_for(command, &[], Duration::from_secs(60));
+    let fetched = fetch_worker_refs(repo, Duration::from_secs(60));
     if present(repo, commit) {
         return Ok(());
     }

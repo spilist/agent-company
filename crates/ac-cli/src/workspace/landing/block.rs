@@ -16,11 +16,6 @@ pub(super) fn parked(check: &Value) -> bool {
 }
 
 pub(super) fn block(db: &Connection, work: &Work, reason: &str) -> Result<()> {
-    checks::yield_lane(db, work)?;
-    let until = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs())
-        + 300;
     let prior: Option<String> = db
         .query_row(
             "SELECT snapshot FROM landing_checks WHERE report=?1",
@@ -28,11 +23,28 @@ pub(super) fn block(db: &Connection, work: &Work, reason: &str) -> Result<()> {
             |r| r.get(0),
         )
         .optional()?;
-    let mut snapshot = prior
+    checks::yield_lane(db, work)?;
+    let after: Option<String> = db
+        .query_row(
+            "SELECT snapshot FROM landing_checks WHERE report=?1",
+            [&work.report],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let until = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+        + 300;
+    let mut snapshot = after
+        .or(prior)
         .as_deref()
         .and_then(|s| serde_json::from_str::<Value>(s).ok())
         .filter(|value| value.is_object())
         .unwrap_or_else(|| serde_json::json!({}));
+    if let Some(object) = snapshot.as_object_mut() {
+        object.remove("ready");
+        object.remove("publishing");
+    }
     snapshot["blocked"] = serde_json::json!(reason);
     snapshot["blocked_until"] = serde_json::json!(until);
     db.execute(
