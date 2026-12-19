@@ -163,6 +163,15 @@ mod lanes {
         waited: f64,
     }
 
+    impl Lease {
+        pub(super) fn lock_name(&self) -> String {
+            match self.lane {
+                Some(index) => format!("lane-{index}.lock"),
+                None => "reserve.lock".into(),
+            }
+        }
+    }
+
     fn open_lock(dir: &Path, name: &str) -> Result<fs::File> {
         Ok(fs::File::options()
             .create(true)
@@ -214,16 +223,15 @@ mod lanes {
             .collect()
     }
 
-    fn acquire() -> Result<Lease> {
+    pub(super) fn acquire_in(dir: &Path) -> Result<Lease> {
         let allowed = cpus(&sched_getaffinity(None)?);
         let plan = standard(machine()?);
-        let dir = state_dir();
-        fs::create_dir_all(&dir)?;
+        fs::create_dir_all(dir)?;
         let choices = candidates(&plan, &allowed);
         let started = Instant::now();
         loop {
             for (index, chosen) in &choices {
-                if let Some(file) = acquire_file(&dir, &format!("lane-{index}.lock"))? {
+                if let Some(file) = acquire_file(dir, &format!("lane-{index}.lock"))? {
                     let file = vec![file];
                     sched_setaffinity(None, &mask(chosen)?)?;
                     return Ok(Lease {
@@ -237,7 +245,7 @@ mod lanes {
             if choices.is_empty() {
                 let overlap = reserved_overlap(&plan, &allowed);
                 if !overlap.is_empty()
-                    && let Some(file) = acquire_file(&dir, "reserve.lock")?
+                    && let Some(file) = acquire_file(dir, "reserve.lock")?
                 {
                     sched_setaffinity(None, &mask(&overlap)?)?;
                     return Ok(Lease {
@@ -250,6 +258,10 @@ mod lanes {
             }
             std::thread::sleep(std::time::Duration::from_millis(200));
         }
+    }
+
+    fn acquire() -> Result<Lease> {
+        acquire_in(&state_dir())
     }
 
     pub fn run() -> Result<Lease> {
@@ -446,9 +458,9 @@ pub fn reservation_probe(millis: &str) -> Result {
 pub fn fixture(args: &[&str]) -> Result {
     match args {
         ["lock", dir, name] => lanes::lock_probe(dir, name),
-        ["lock", dir, name, "cancel", mode] => cancel::cancel_probe(dir, name, mode),
+        ["lock", dir, _name, "cancel", mode] => cancel::cancel_probe(dir, mode),
         ["lock", _dir, _name, "hold"] => cancel::hold_probe(),
-        ["lock", dir, name, "link"] => cancel::link_probe(dir, name),
+        ["lock", dir, _name, "link"] => cancel::link_probe(dir),
         ["affinity", cpu] => lanes::affinity_probe(cpu),
         ["mask"] => lanes::affinity_mask(),
         _ => Err("Unknown verification lane fixture".into()),
