@@ -23,7 +23,7 @@ pub(super) fn record_receipt(
     commit: Option<&str>,
     at: &str,
 ) -> Result<(), String> {
-    if receipt::recorded(db, report)? {
+    if receipt::verified(db, report)? {
         return Ok(());
     }
     let admission = verify_receipt::admission(checkout, commit);
@@ -39,4 +39,61 @@ pub(in crate::workspace) fn receipt_reason(
     report: &str,
 ) -> Result<Option<String>, String> {
     receipt::reason(db, report)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rusqlite::Connection;
+    use std::{fs, process::Command};
+
+    fn git(repo: &Path, args: &[&str]) -> String {
+        let output = Command::new("git")
+            .current_dir(repo)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{args:?}: {output:?}");
+        String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    }
+
+    #[test]
+    fn a_refusal_is_rechecked_until_the_tree_marker_appears() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path();
+        git(repo, &["init", "-qb", "main"]);
+        git(repo, &["config", "user.name", "Worker"]);
+        git(
+            repo,
+            &["config", "user.email", concat!("worker@", "example.test")],
+        );
+        fs::write(repo.join("file"), "base").unwrap();
+        git(repo, &["add", "file"]);
+        git(repo, &["commit", "-qm", "base"]);
+        let commit = git(repo, &["rev-parse", "HEAD"]);
+        let tree = git(repo, &["rev-parse", "HEAD^{tree}"]);
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE workspace_verification_receipts (report TEXT PRIMARY KEY, tree TEXT, fingerprint TEXT, millis INTEGER, reason TEXT, recorded_at TEXT NOT NULL);",
+        )
+        .unwrap();
+        record_receipt(&db, repo, "report-1", Some(&commit), "now").unwrap();
+        assert!(!verified(&db, "report-1").unwrap());
+        assert!(
+            receipt_reason(&db, "report-1")
+                .unwrap()
+                .unwrap()
+                .contains("no verification marker")
+        );
+        let reuse = repo.join(".git/ac-verify/reuse");
+        fs::create_dir_all(&reuse).unwrap();
+        fs::write(
+            reuse.join(&tree[..2]),
+            format!("{tree}\n{}\n123\n", "a".repeat(64)),
+        )
+        .unwrap();
+        record_receipt(&db, repo, "report-1", Some(&commit), "later").unwrap();
+        assert!(verified(&db, "report-1").unwrap());
+        assert_eq!(receipt_reason(&db, "report-1").unwrap(), None);
+    }
 }

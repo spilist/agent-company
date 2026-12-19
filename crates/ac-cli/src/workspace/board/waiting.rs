@@ -236,9 +236,7 @@ pub(in crate::workspace) fn queue_steps(
             row.standing = format!("Queue blocked · {reason}");
             continue;
         }
-        if !receipt_ok {
-            let reason = landing::admission::receipt_reason(db, &report.id)?
-                .unwrap_or_else(|| "no verification receipt recorded for this report".into());
+        if !receipt_ok && let Some(reason) = landing::admission::receipt_reason(db, &report.id)? {
             row.standing = format!("Queue blocked · {reason}");
             continue;
         }

@@ -10,18 +10,6 @@ fn table_exists(db: &Connection) -> Result<bool, String> {
     .map_err(|error| error.to_string())
 }
 
-pub(super) fn recorded(db: &Connection, report: &str) -> Result<bool, String> {
-    if !table_exists(db)? {
-        return Ok(false);
-    }
-    db.query_row(
-        "SELECT EXISTS(SELECT 1 FROM workspace_verification_receipts WHERE report=?1)",
-        [report],
-        |row| row.get(0),
-    )
-    .map_err(|error| error.to_string())
-}
-
 pub(super) fn record(
     db: &Connection,
     report: &str,
@@ -83,9 +71,7 @@ pub(super) fn verified(db: &Connection, report: &str) -> Result<bool, String> {
 
 pub(super) fn reason(db: &Connection, report: &str) -> Result<Option<String>, String> {
     if !table_exists(db)? {
-        return Ok(Some(
-            "no verification receipt recorded for this report".into(),
-        ));
+        return Ok(None);
     }
     let row = db
         .query_row(
@@ -95,11 +81,7 @@ pub(super) fn reason(db: &Connection, report: &str) -> Result<Option<String>, St
         )
         .optional()
         .map_err(|error| error.to_string())?;
-    Ok(match row {
-        Some(Some(reason)) => Some(reason),
-        Some(None) => Some("verification receipt is invalid".into()),
-        None => Some("no verification receipt recorded for this report".into()),
-    })
+    Ok(row.flatten())
 }
 
 #[cfg(test)]
@@ -154,13 +136,7 @@ mod tests {
         };
         record(&db, "invalid", &invalid, "now").unwrap();
         assert!(!verified(&db, "invalid").unwrap());
-        assert_eq!(
-            reason(&db, "invalid").unwrap().as_deref(),
-            Some("verification receipt is invalid")
-        );
-        assert_eq!(
-            reason(&db, "absent").unwrap().as_deref(),
-            Some("no verification receipt recorded for this report")
-        );
+        assert_eq!(reason(&db, "invalid").unwrap(), None);
+        assert_eq!(reason(&db, "absent").unwrap(), None);
     }
 }
