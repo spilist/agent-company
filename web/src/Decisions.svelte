@@ -2,7 +2,6 @@
   import DecisionHistory from './DecisionHistory.svelte';
   import DecisionPush from './DecisionPush.svelte';
   import DecisionSubject from './DecisionSubject.svelte';
-  import Notice from './Notice.svelte';
   import { productOfThread } from './products.ts';
   import { onMount, type Snippet } from 'svelte';
   import { addressOf, hasGrounds, keyOfTarget, parentTitle, placeOf, repositoryAddress, threadTitle, type Listing, type Question, type Target, type Workspace } from './workspace.ts';

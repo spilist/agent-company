@@ -122,8 +122,8 @@
   "question-problem": {
     "role": "alert",
     "lifetime": { "kind": "cause" },
-    "where": "QuestionCard.svelte: answer, upload, comment or redo problem",
-    "disappears": "Cause: a later answer, note, redo or refresh succeeds or the card state changes"
+    "where": "QuestionCard.svelte: answer, upload or comment problem",
+    "disappears": "Cause: a later answer, note or refresh succeeds or the card state changes"
   },
   "question-evidence-unavailable": {
     "role": "status",
