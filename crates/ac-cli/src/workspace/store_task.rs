@@ -101,3 +101,32 @@ pub(super) fn history_sources(interpretations: &[Value], task: Option<&str>) -> 
     let keep = |row: &&Value| task.is_none_or(|t| row["kind"] != "work" || row["object"] == t);
     interpretations.iter().filter(keep).cloned().collect()
 }
+
+pub(super) fn drop_controller_notices(viewer: Option<&str>, comments: &mut Vec<Comment>) {
+    if viewer != Some("commander") {
+        return;
+    }
+    let mut first: std::collections::HashMap<&str, &str> = std::collections::HashMap::new();
+    for comment in comments.iter() {
+        if comment.actor != "controller"
+            && !comment.landing_review
+            && !matches!(
+                comment.source_kind.as_str(),
+                "report_notice" | "wait_notice" | "landing_review"
+            )
+        {
+            first
+                .entry(comment.thread.as_str())
+                .or_insert(comment.actor.as_str());
+        }
+    }
+    let opened: std::collections::HashSet<String> = first
+        .into_iter()
+        .filter_map(|(thread, actor)| (actor == "commander").then_some(thread.to_owned()))
+        .collect();
+    comments.retain(|c| {
+        !(c.actor == "controller"
+            && (c.id.starts_with("premortem-") || c.id.starts_with("duty-occurrence-"))
+            && opened.contains(&c.thread))
+    });
+}

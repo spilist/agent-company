@@ -9,7 +9,7 @@ const SIZES = [[390, 664], [1280, 800]] as const;
 const LONG = 'Delete_at_once_without_keeping_anything_at_all_even_when_a_failure_was_reported_in_between_runs';
 const region = (page: Page) => page.getByRole('region', { name: 'Decisions waiting for you', exact: true });
 const cards = (page: Page) => region(page).locator('[data-decision]');
-const shortcut = (page: Page) => region(page).getByRole('button', { name: 'Go to goals', exact: true });
+const noShortcut = (page: Page) => region(page).getByRole('button', { name: 'Go to goals', exact: true });
 const overflow = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
 
 test('level 0 starts with the decisions waiting for the commander, answers and refusals stay in the full view', async ({ page, browser }, info) => {
@@ -34,7 +34,7 @@ test('level 0 starts with the decisions waiting for the commander, answers and r
     for (const view of [page, touch]) {
       await login(view, f);
       await expect(region(view)).toBeVisible();
-      await expect(shortcut(view)).toBeHidden();
+      await expect(noShortcut(view)).toHaveCount(0);
       await f.whole(view);
     }
     const first = await f.say(page, 'Make first use work without my help.');
@@ -392,7 +392,7 @@ test('a phone first reads only its decisions and boards, and the rest when it is
   } finally { await phone.close(); await f.close(); }
 });
 
-test('one tap past a long list of decisions reaches the goals from the phone first read and on the desktop board', async ({ browser }) => {
+test('a long decision list keeps the goals one open away from the phone first read and on the desktop board', async ({ browser }) => {
   test.setTimeout(90000);
   const f = new Fixture();
   const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
@@ -418,15 +418,12 @@ test('one tap past a long list of decisions reaches the goals from the phone fir
       page.on('request', r => { if (r.url().endsWith('/api/state')) reads.push(r.headers()['ac-view'] ?? 'full'); });
       await login(page, f);
       await expect(cards(page)).toHaveCount(10);
-      const jump = shortcut(page);
+      await expect(noShortcut(page)).toHaveCount(0);
       if (context === phone) { await expect(page.getByRole('button', { name: 'Open goals and conversations', exact: true })).toBeVisible(); }
       const goals = page.getByRole('main').getByRole('region', { name: 'Goals', exact: true });
       const first = goals.getByRole('link', { name: 'First use works', exact: true });
-      await expect(jump).toBeInViewport({ ratio: 1 });
       await expect(cards(page).first()).toBeInViewport();
-      if (context === phone) await jump.tap();
-      else { await jump.focus(); await page.keyboard.press('Enter'); }
-      await expect(goals).toBeFocused();
+      await goals.scrollIntoViewIfNeeded();
       await expect(goals.getByText('Goals', { exact: true }).first()).toBeInViewport({ ratio: 1 });
       await expect(first).toBeInViewport({ ratio: 1 });
       await expect(goals.getByText('0 of 11 accepted', { exact: false }).first()).toBeInViewport({ ratio: 1 });
@@ -448,7 +445,6 @@ test('one tap past a long list of decisions reaches the goals from the phone fir
         await page.goto(`${f.origin}/agent-company/`);
         const oldDriver = page.getByRole('button', { name: /^Open (new request, )?goals and conversations$/ });
         await expect(oldDriver).toHaveCount(1);
-        await expect(jump).toBeVisible();
         let release: () => void = () => {};
         const held = new Promise<void>(resolve => { release = resolve; });
         const before = reads.length;
@@ -457,8 +453,7 @@ test('one tap past a long list of decisions reaches the goals from the phone fir
           await route.continue();
         });
         await oldDriver.click();
-        await jump.click();
-        await jump.click();
+        await expect(page.getByRole('status').filter({ hasText: 'Loading the full board…' })).toBeVisible();
         expect(reads.slice(before)).toEqual(['board']);
         release();
         await expect(page.getByRole('region', { name: 'Everything else whiteboard', exact: true })).toBeVisible();
@@ -641,7 +636,7 @@ test('a widened screen reads the full board, a failed read recovers, and a refus
     await expect(card).toBeVisible();
     await other.route('**/api/state', route => route.request().headers()['ac-view'] === 'board'
       ? route.fulfill({ status: 401, contentType: 'application/json', body: '{"error":"refused"}' }) : route.continue());
-    await other.getByRole('button', { name: 'History', exact: true }).tap();
+    await other.getByRole('button', { name: 'Open goals and conversations', exact: true }).tap();
     await expect(other.getByLabel('Access key', { exact: true })).toBeVisible();
     await expect(card).toBeHidden();
     await other.unroute('**/api/state');
@@ -701,7 +696,7 @@ test('searching conversations or text kept by a composer on this phone reads the
 });
 
 // A goal of a repository whose slug is 32 characters: the wait, the repository and the goal share one row at each width the commander uses.
-// Beside it a redone decision with a long goal and a board's replacement question, whose notes take their own row.
+// Beside it a decision with a long goal and a board's replacement question whose replacement note takes its own row.
 test('a decision card reads its wait, a long repository and its goal on one row on a phone', async ({ browser }, info) => {
   test.setTimeout(120000);
   const f = new Fixture();
@@ -732,12 +727,9 @@ test('a decision card reads its wait, a long repository and its goal on one row 
     const plain = await ask(short.task, 'Which scope is reserved for this observation?');
     const peer = async (name: string) => ask((await goalTask('First use works', name)).task, 'Which scope is reserved for this observation?');
     const pairs = [[plain, slug, await peer(twin), twin], [await peer(red), red, await peer(web), web]] as const;
-    const redone = await goalTask(long);
-    const mending = await ask(redone.task, 'Keep the old installer log until the repair lands?');
-    await f.apply('commander', { operation: 'request_mend', thread: redone.task, question: mending, reason: 'Say which log.' });
-    const replaced = await ask(first, 'Read the pages in the order of the legacy board?');
-    await f.apply('commander', { operation: 'request_mend', thread: first, question: replaced, reason: 'Name the order.' });
-    await f.apply('fixture-codex', { operation: 'comment', thread: first, body: 'Redo this decision: name the order.' });
+    const longGoal = await goalTask(long);
+    const longAsked = await ask(longGoal.task, 'Keep the old installer log until the repair lands?');
+    await ask(first, 'Read the pages in the order of the legacy board?');
     const replacing = await ask(first, 'Read the pages top to bottom, decisions first?');
     for (const [width, height, touch] of [[390, 844, true], [844, 390, true], [1280, 800, false], [320, 640, true]] as const) {
       const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch });
@@ -746,12 +738,11 @@ test('a decision card reads its wait, a long repository and its goal on one row 
       if (width <= 390) await expect(page.getByRole('status').filter({ hasText: 'Open goals and conversations' })).toBeVisible();
       await expect(cards(page)).toHaveCount(6);
       const card = (id: string) => region(page).locator(`[data-decision="${id}"]`);
-      await expect(card(mending).locator('.facts b')).toContainText('Redoing with');
       await expect(card(replacing).locator('.facts')).toContainText('This question replaces an earlier decision.');
       const repository = card(plain).getByRole('link', { name: slug, exact: true });
       const named = card(plain).getByRole('link', { name: 'First use works', exact: true });
       await expect(named).toHaveAttribute('href', `/agent-company/${slug}/mission:${short.goal}`);
-      await expect(card(mending).getByRole('link', { name: long, exact: true })).toHaveAttribute('href', `/agent-company/${slug}/mission:${redone.goal}`);
+      await expect(card(longAsked).getByRole('link', { name: long, exact: true })).toHaveAttribute('href', `/agent-company/${slug}/mission:${longGoal.goal}`);
       await expect(card(replacing).getByRole('link', { name: 'Main', exact: true })).toBeVisible();
       // Each row: the facts after any note, their offsets from the wait, and the space the wait's column takes beyond its words.
       const rows = await region(page).locator('.facts').evaluateAll(all => all.map(row => {

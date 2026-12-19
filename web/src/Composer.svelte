@@ -157,6 +157,7 @@
   let images = $state<ImageRef[]>([]);
   let loaded = $state(false);
   let uploading = $state(false);
+  let uploadTotal = $state(0), uploadIndex = $state(0);
   let problem = $state('');
   let editing = $state('');
   let revision = $state('');
@@ -243,10 +244,10 @@
   // An open edit is saved before anything is sent, so sending never drops it; one that cannot be saved stops the send and says so here.
   $effect(() => { if (editing) return outbox.hold(async () => { const saved = await revise(); if (!saved) unkept = `Nothing was sent: this edit could not be saved. ${outbox.reason || 'Save or cancel it, then send again.'}`; return saved; }); });
   async function attach(files: File[]) {
-    uploading = true; problem = '';
-    try { for (const file of files) { if (images.length >= 8) throw new Error('A message can include up to eight images.'); const image = await upload(file); images = [...images, image]; } }
+    uploading = true; problem = ''; uploadTotal = files.length; uploadIndex = 0;
+    try { for (const file of files) { uploadIndex += 1; if (images.length >= 8) throw new Error('A message can include up to eight images.'); const image = await upload(file); images = [...images, image]; } }
     catch (e) { problem = e instanceof Error ? e.message : String(e); }
-    finally { uploading = false; }
+    finally { uploading = false; uploadTotal = 0; uploadIndex = 0; }
   }
   // The text leaves the input at once and shows as being written until the workspace answers. Answers false only when it could not be kept; it then returns to the input, before anything typed since. A second press waits for the first.
   let turn: Promise<unknown> = Promise.resolve();
@@ -355,10 +356,11 @@
       if (touch && !keyboardOpen) toggleKeyboard();
     }} onkeyup={rememberCursor} rows="1" {placeholder} maxlength="65536" onpaste={paste}
     onkeydown={e => { finishInput(); keyed(e, write); }}></textarea>
+  {#if uploading}<p class="uploading" role="status">Uploading image {uploadIndex} of {uploadTotal}…</p>{/if}
   {#if !grouped || keyboardOpen}{@render pendingImages()}{/if}
   <div class="row">
     <input bind:this={input!} type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple tabindex="-1" aria-label="Attach images" onchange={() => { void attach([...input.files ?? []]); input.value = ''; }} />
-    <button class="attach" type="button" aria-label="Attach an image" title={uploading ? 'Preserving image…' : 'Attach an image'} disabled={!outbox.online || uploading} onclick={() => input.click()}><span aria-hidden="true">{#if uploading}…{:else}{#if !grouped}+{:else}<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>{/if}{/if}</span></button>
+    <button class="attach" type="button" aria-label="Attach an image" title={uploading ? 'Uploading image…' : 'Attach an image'} disabled={!outbox.online || uploading} onclick={() => input.click()}><span aria-hidden="true">{#if uploading}…{:else}{#if !grouped}+{:else}<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>{/if}{/if}</span></button>
     {#if keyboardOpen}<HideKeyboard onclick={toggleKeyboard} />{/if}
     <button class="write action" type="button" aria-label="Write" aria-describedby={hint + "-write"} disabled={!ready}
       onpointerdown={press} onpointerup={release} onpointercancel={release} onclick={e => activate(e, () => void write())}>
@@ -422,7 +424,7 @@
   .row { display: flex; gap: var(--g2); align-items: stretch; justify-content: flex-end; }.attach { margin-right: auto; }
   .text { min-width: 0; min-height: 42px; max-height: min(168px, calc(var(--app-height, 100dvh) * .22)); field-sizing: content; resize: none; font-size: var(--fs-read); line-height: 1.4; padding: var(--g4); }
   .send, .attach, .write { min-height: 42px; min-width: var(--tap); line-height: 1.15; }.attach { padding: 0 var(--g2); font-size: var(--fs-title); color: var(--fg-muted); }.write, .send { padding: var(--g0) var(--g5); font-size: var(--fs-body); }.send { font-weight: 700; box-shadow: inset 0 0 0 2px var(--fg); } .action { position: relative; font-size: 20px; } .tip { display: none; position: absolute; bottom: calc(100% + 6px); right: 0; width: max-content; max-width: var(--width-tip); padding: var(--g2) var(--g3); background: var(--fg); color: var(--bg); font-size: var(--fs-ui); z-index: 10; }
-  input { display: none; }.thumbs { display: flex; flex-wrap: wrap; gap: var(--g2); align-items: end; max-height: 90px; overflow-y: auto; padding: var(--space-thumb) var(--space-thumb) 0 0; }.thumbs a:focus-visible { display: block; outline-offset: -2px; }.thumbs img { display: block; width: var(--width-thumb); height: 56px; object-fit: cover; border: 1px solid var(--line-strong); border-radius: var(--r-s); }.thumb { position: relative; display: block; }.unattach { position: absolute; top: calc(-1 * var(--space-thumb)); right: calc(-1 * var(--space-thumb)); width: var(--tap); height: 44px; padding: 0; display: flex; justify-content: center; align-items: center; background: transparent; }.unattach span { width: var(--width-dismiss); height: 22px; line-height: 22px; font-size: 16px; border-radius: 50%; background: var(--bg); }.problem { margin: 0; font-size: var(--fs-body); color: var(--err); }
+  input { display: none; }.thumbs { display: flex; flex-wrap: wrap; gap: var(--g2); align-items: end; max-height: 90px; overflow-y: auto; padding: var(--space-thumb) var(--space-thumb) 0 0; }.thumbs a:focus-visible { display: block; outline-offset: -2px; }.thumbs img { display: block; width: var(--width-thumb); height: 56px; object-fit: cover; border: 1px solid var(--line-strong); border-radius: var(--r-s); }.thumb { position: relative; display: block; }.unattach { position: absolute; top: calc(-1 * var(--space-thumb)); right: calc(-1 * var(--space-thumb)); width: var(--tap); height: 44px; padding: 0; display: flex; justify-content: center; align-items: center; background: transparent; }.unattach span { width: var(--width-dismiss); height: 22px; line-height: 22px; font-size: 16px; border-radius: 50%; background: var(--bg); }.problem { margin: 0; font-size: var(--fs-body); color: var(--err); }.uploading { margin: 0; font-size: var(--fs-ui); color: var(--fg-muted); }
   @media (max-height: 740px) and (max-width: 899px) {
     .composer.keyboard-open:has(> .thumbs) { grid-template-columns: minmax(0, 1fr) calc(var(--width-thumb) + var(--space-thumb)); }
     .composer.keyboard-open > :not(.text, .thumbs) { grid-column: 1 / -1; }

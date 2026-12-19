@@ -98,16 +98,7 @@ pub fn run(args: &[String]) -> Result<bool> {
     let [op, slug, destination, rest @ ..] = args else {
         return Err(HELP.into());
     };
-    if !super::repositories::generated::slug(super::provider::generated::provider_kind(slug), slug)
-        || slug.len() > 32
-        || !destination.starts_with(|c: char| c.is_ascii_alphanumeric())
-        || destination.len() > 63
-        || !destination
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
-    {
-        return Err("Invalid repository slug or deployment destination".into());
-    }
+    validate_target(slug, destination)?;
     let bytes = match (op.as_str(), rest) {
         ("import", []) => {
             let input = input()?;
@@ -214,6 +205,135 @@ fn project(slug: &str, destination: &str, key: &str, args: &[String]) -> Result<
         expected,
         settings,
     })
+}
+
+pub fn validate_target(slug: &str, destination: &str) -> Result<()> {
+    if !super::repositories::generated::slug(super::provider::generated::provider_kind(slug), slug)
+        || slug.len() > 32
+        || !destination.starts_with(|c: char| c.is_ascii_alphanumeric())
+        || destination.len() > 63
+        || !destination
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+    {
+        return Err("Invalid repository slug or deployment destination".into());
+    }
+    Ok(())
+}
+
+fn valid_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 128
+        && !name.starts_with(|c: char| c.is_ascii_digit())
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
+pub fn secret_value(slug: &str, destination: &str, name: &str) -> Result<String> {
+    let home = std::path::PathBuf::from(std::env::var_os("HOME").ok_or("Missing HOME")?);
+    secret_value_at(&home, slug, destination, name)
+}
+
+pub fn secret_value_at(home: &Path, slug: &str, destination: &str, name: &str) -> Result<String> {
+    validate_target(slug, destination)?;
+    if !valid_name(name) {
+        return Err("Invalid .env name".into());
+    }
+    let bytes = sealed::Vault::open_for_reading(home, slug, destination)?.read()?;
+    let parsed = settings(&bytes)?;
+    let setting = parsed
+        .get(name)
+        .ok_or("Vault entry lacks the requested setting")?;
+    if !setting.ready {
+        return Err("Vault setting is empty".into());
+    }
+    decode(&bytes, name)?.ok_or_else(|| "Vault setting is not a readable value".into())
+}
+
+#[cfg(test)]
+pub(crate) fn import_for_test(
+    home: &Path,
+    slug: &str,
+    destination: &str,
+    document: &[u8],
+) -> Result<Vec<u8>> {
+    validate_target(slug, destination)?;
+    names(document)?;
+    sealed::Vault::open_for_test(home, slug, destination)?.replace(Some(document))
+}
+
+fn decode(bytes: &[u8], target: &str) -> Result<Option<String>> {
+    let text = std::str::from_utf8(bytes).map_err(|_| "Expected UTF-8 .env")?;
+    if text.contains('\0') {
+        return Err("Unexpected NUL in .env".into());
+    }
+    let mut lines = text.trim_start_matches('\u{feff}').lines();
+    while let Some(line) = lines.next() {
+        let line = line.trim_start();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let line = line
+            .strip_prefix("export")
+            .and_then(|s| s.strip_prefix(char::is_whitespace))
+            .unwrap_or(line);
+        let (name, raw) = line.split_once('=').ok_or("Expected NAME=value")?;
+        let name = name.trim();
+        let raw = raw.trim_start();
+        let value = if let Some(quote @ ('\'' | '"' | '`')) = raw.chars().next() {
+            let mut out = String::new();
+            let mut part = &raw[1..];
+            'quoted: loop {
+                let mut escaped = false;
+                let mut closed = None;
+                for (index, c) in part.char_indices() {
+                    if escaped {
+                        out.push(match c {
+                            'n' => '\n',
+                            'r' => '\r',
+                            't' => '\t',
+                            other => other,
+                        });
+                        escaped = false;
+                    } else if c == '\\' && quote != '\'' {
+                        escaped = true;
+                    } else if c == quote {
+                        closed = Some(index);
+                        break;
+                    } else {
+                        out.push(c);
+                    }
+                }
+                if let Some(index) = closed {
+                    let tail = part[index + 1..].trim_start();
+                    if !tail.is_empty() && !tail.starts_with('#') {
+                        return Err("Unexpected text after quoted value".into());
+                    }
+                    break 'quoted out;
+                }
+                if escaped {
+                    return Err("Unterminated escape in vault value".into());
+                }
+                let Some(next) = lines.next() else {
+                    return Err("Unterminated quoted value".into());
+                };
+                out.push('\n');
+                part = next;
+            }
+        } else {
+            let bare = raw.trim_end();
+            if bare.starts_with('#') {
+                String::new()
+            } else {
+                bare.split_once(" #")
+                    .map_or(bare, |(value, _)| value.trim_end())
+                    .to_owned()
+            }
+        };
+        if name == target {
+            return Ok(Some(value));
+        }
+    }
+    Ok(None)
 }
 
 fn input() -> Result<Vec<u8>> {
@@ -334,4 +454,40 @@ fn a_worker_key_is_read_only_from_one_plain_line() {
     assert!(!read["EMPTY"].ready && one_line("EMPTY").is_none());
     assert!(!read.contains_key("INSIDE"));
     assert!(names(document).unwrap()["MULTI"]);
+}
+
+#[test]
+fn secret_values_include_multiline_quoted_and_escaped_forms() {
+    let document = b"TOKEN='first\nsecond'\nDOUBLE=\"a\\\"b\"\nTICK=`c d`\nPLAIN=bare # note\n";
+    assert_eq!(
+        decode(document, "TOKEN").unwrap().as_deref(),
+        Some("first\nsecond")
+    );
+    assert_eq!(decode(document, "DOUBLE").unwrap().as_deref(), Some("a\"b"));
+    assert_eq!(decode(document, "TICK").unwrap().as_deref(), Some("c d"));
+    assert_eq!(decode(document, "PLAIN").unwrap().as_deref(), Some("bare"));
+    assert_eq!(decode(document, "MISSING").unwrap(), None);
+}
+
+#[test]
+fn secret_value_rejects_invalid_targets_and_names() {
+    let home = std::env::temp_dir();
+    assert_eq!(
+        secret_value_at(&home, "../ac", "decisions", "OPENAI_API_KEY")
+            .unwrap_err()
+            .to_string(),
+        "Invalid repository slug or deployment destination"
+    );
+    assert_eq!(
+        secret_value_at(&home, "ac", "../decisions", "OPENAI_API_KEY")
+            .unwrap_err()
+            .to_string(),
+        "Invalid repository slug or deployment destination"
+    );
+    assert_eq!(
+        secret_value_at(&home, "ac", "decisions", "bad name")
+            .unwrap_err()
+            .to_string(),
+        "Invalid .env name"
+    );
 }
