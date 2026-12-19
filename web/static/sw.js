@@ -22,7 +22,10 @@ self.addEventListener('notificationclick', event => {
   const target = safeUrl(event.notification.data?.url);
   event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async clients => {
     const existing = clients.find(client => client.url === target);
-    if (existing) return existing.focus();
+    if (existing) {
+      existing.postMessage({ type: 'ac-push-open', url: target });
+      return existing.focus();
+    }
     return self.clients.openWindow(target);
   }));
 });
