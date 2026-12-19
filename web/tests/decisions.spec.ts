@@ -9,7 +9,7 @@ const SIZES = [[390, 664], [1280, 800]] as const;
 const LONG = 'Delete_at_once_without_keeping_anything_at_all_even_when_a_failure_was_reported_in_between_runs';
 const region = (page: Page) => page.getByRole('region', { name: 'Decisions waiting for you', exact: true });
 const cards = (page: Page) => region(page).locator('[data-decision]');
-const shortcut = (page: Page) => region(page).getByRole('button', { name: 'Go to goals', exact: true });
+const noShortcut = (page: Page) => region(page).getByRole('button', { name: 'Go to goals', exact: true });
 const overflow = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
 
 test('level 0 starts with the decisions waiting for the commander, answers and refusals stay in the full view', async ({ page, browser }, info) => {
@@ -34,7 +34,7 @@ test('level 0 starts with the decisions waiting for the commander, answers and r
     for (const view of [page, touch]) {
       await login(view, f);
       await expect(region(view)).toBeVisible();
-      await expect(shortcut(view)).toBeHidden();
+      await expect(noShortcut(view)).toHaveCount(0);
       await f.whole(view);
     }
     const first = await f.say(page, 'Make first use work without my help.');
@@ -392,7 +392,7 @@ test('a phone first reads only its decisions and boards, and the rest when it is
   } finally { await phone.close(); await f.close(); }
 });
 
-test('one tap past a long list of decisions reaches the goals from the phone first read and on the desktop board', async ({ browser }) => {
+test('a long decision list keeps the goals one open away from the phone first read and on the desktop board', async ({ browser }) => {
   test.setTimeout(90000);
   const f = new Fixture();
   const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
@@ -418,16 +418,12 @@ test('one tap past a long list of decisions reaches the goals from the phone fir
       page.on('request', r => { if (r.url().endsWith('/api/state')) reads.push(r.headers()['ac-view'] ?? 'full'); });
       await login(page, f);
       await expect(cards(page)).toHaveCount(10);
-      const jump = shortcut(page);
+      await expect(noShortcut(page)).toHaveCount(0);
       if (context === phone) { await expect(page.getByRole('button', { name: 'Open goals and conversations', exact: true })).toBeVisible(); }
       const goals = page.getByRole('main').getByRole('region', { name: 'Goals', exact: true });
       const first = goals.getByRole('link', { name: 'First use works', exact: true });
-      await expect(jump).toBeInViewport({ ratio: 1 });
-      await expect(jump).toHaveAttribute('data-shortcut-for', 'goals');
       await expect(cards(page).first()).toBeInViewport();
-      if (context === phone) await jump.tap();
-      else { await jump.focus(); await page.keyboard.press('Enter'); }
-      await expect(goals).toBeFocused();
+      await goals.scrollIntoViewIfNeeded();
       await expect(goals.getByText('Goals', { exact: true }).first()).toBeInViewport({ ratio: 1 });
       await expect(first).toBeInViewport({ ratio: 1 });
       await expect(goals.getByText('0 of 11 accepted', { exact: false }).first()).toBeInViewport({ ratio: 1 });
@@ -449,7 +445,6 @@ test('one tap past a long list of decisions reaches the goals from the phone fir
         await page.goto(`${f.origin}/agent-company/`);
         const oldDriver = page.getByRole('button', { name: /^Open (new request, )?goals and conversations$/ });
         await expect(oldDriver).toHaveCount(1);
-        await expect(jump).toBeVisible();
         let release: () => void = () => {};
         const held = new Promise<void>(resolve => { release = resolve; });
         const before = reads.length;
@@ -458,8 +453,7 @@ test('one tap past a long list of decisions reaches the goals from the phone fir
           await route.continue();
         });
         await oldDriver.click();
-        await jump.click();
-        await expect(jump).toBeHidden();
+        await expect(page.getByRole('status').filter({ hasText: 'Loading the full board…' })).toBeVisible();
         expect(reads.slice(before)).toEqual(['board']);
         release();
         await expect(page.getByRole('region', { name: 'Everything else whiteboard', exact: true })).toBeVisible();
@@ -642,7 +636,7 @@ test('a widened screen reads the full board, a failed read recovers, and a refus
     await expect(card).toBeVisible();
     await other.route('**/api/state', route => route.request().headers()['ac-view'] === 'board'
       ? route.fulfill({ status: 401, contentType: 'application/json', body: '{"error":"refused"}' }) : route.continue());
-    await other.getByRole('button', { name: 'History', exact: true }).tap();
+    await other.getByRole('button', { name: 'Open goals and conversations', exact: true }).tap();
     await expect(other.getByLabel('Access key', { exact: true })).toBeVisible();
     await expect(card).toBeHidden();
     await other.unroute('**/api/state');

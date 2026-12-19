@@ -50,13 +50,13 @@
   "workspace-wip-limit": {
     "role": "status",
     "lifetime": { "kind": "cause" },
-    "where": "routes/+page.svelte: WIP limit reached",
+    "where": "routes/+page.svelte and GoalPulses.svelte: WIP limit reached",
     "disappears": "Cause: a goal closes or the WIP limit rises above the open goals"
   },
   "workspace-main-wait": {
     "role": "status",
     "lifetime": { "kind": "cause" },
-    "where": "routes/+page.svelte: the company lead has no active receiver",
+    "where": "routes/+page.svelte and GoalPulses.svelte: the company lead has no active receiver",
     "disappears": "Cause: the company lead session connects and main becomes active"
   },
   "workspace-repo-not-found": {
@@ -446,8 +446,14 @@
   "sidebar-quota-error": {
     "role": "status",
     "lifetime": { "kind": "cause" },
-    "where": "Sidebar.svelte: tokens stale/refresh failed and usage unavailable",
+    "where": "RailPanel.svelte: tokens stale/refresh failed and usage unavailable",
     "disappears": "Cause: the next quota poll succeeds and tokens are fresh"
+  },
+  "workspace-condition-checks": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "GoalPulses.svelte: condition checks need attention or are unknown",
+    "disappears": "Cause: the condition checks are all ok or the full board replaces the first-read summary"
   },
   "sidebar-sessions-error": {
     "role": "status",

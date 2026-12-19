@@ -13,29 +13,6 @@
   let opened = $state<string[]>([]);
   let clock = $state(Date.now());
   onMount(() => { const timer = setInterval(() => clock = Date.now(), 30000); return () => clearInterval(timer); });
-  let board = $state<HTMLElement | null>(null);
-  let goalsSeen = $state(false), goalsVisible = $state(false);
-  onMount(() => {
-    const stage = board?.closest('main');
-    if (!stage) return;
-    let observed: Element | null = null;
-    const visible = (goals: Element) => {
-      const rect = goals.getBoundingClientRect(), style = getComputedStyle(goals);
-      return style.display !== 'none' && style.visibility !== 'hidden' && rect.width > 0 && rect.height > 0 && rect.bottom > 0 && rect.top < innerHeight && rect.right > 0 && rect.left < innerWidth;
-    };
-    const observer = new IntersectionObserver(entries => { const entry = entries.at(-1); if (entry) goalsVisible = entry.isIntersecting; });
-    const sync = () => {
-      const goals = stage.querySelector('[data-destination="goals"]');
-      if (goals === observed) return;
-      observed = goals; observer.disconnect();
-      goalsSeen = !!goals; goalsVisible = goals ? visible(goals) : false;
-      if (goals) observer.observe(goals);
-    };
-    sync();
-    const mutations = new MutationObserver(sync);
-    mutations.observe(stage, { childList: true, subtree: true });
-    return () => { mutations.disconnect(); observer.disconnect(); };
-  });
   // At the company every repository's decisions are listed; inside a repository, its own.
   const cards = $derived((data.decisions ?? []).filter(listed => !repository || listed.repository === repository).flatMap(listed => {
     const question = data.questions.find(q => q.id === listed.question); const thread = data.threads.find(t => t.id === listed.thread);
@@ -63,19 +40,11 @@
       open(question.thread, question.id);
     });
   }
-  function toGoals(button: HTMLButtonElement) {
-    const goals = button.closest('main')?.querySelector<HTMLElement>('[data-destination="goals"]');
-    if (!goals) return;
-    goals.tabIndex = -1;
-    goals.scrollIntoView({ block: 'start' });
-    goals.focus({ preventScroll: true });
-  }
 </script>
 
-<section class="decisions board-section" aria-label="Decisions waiting for you" bind:this={board}>
+<section class="decisions board-section" aria-label="Decisions waiting for you">
   <p class="head section-title"><strong>Decisions</strong>{#if cards.length}<span>{cards.length} waiting</span>{:else if also.length}<span>{also.length} {also.length === 1 ? 'conversation needs' : 'conversations need'} you</span>{:else}<span class="none">No decision is waiting for you.</span>{/if}
     {#if archive || loadHistory}<button class="past" aria-expanded={expanded} onclick={loadHistory ?? (() => expanded = !expanded)}>History</button>{/if}
-    {#if (archive || loadHistory) && goalsSeen && !goalsVisible}<button class="past to-goals" data-shortcut-for="goals" onclick={e => toGoals(e.currentTarget)}>Go to goals<span aria-hidden="true"> ↓</span></button>{/if}
   </p>
   {#if push}<DecisionPush {...push} {root} {data} pending={cards.some(card => card.question.state !== 'mending')} />{/if}
   {#if expanded && archive}
@@ -112,8 +81,6 @@
 </section>
 
 <style>
-  .past.to-goals { margin-left: 0; }
-  :global(main.workspace .goals:focus-visible) { outline-offset: -2px; }
   .head { gap: 0 var(--g3); align-items: center; }
   .past { margin: calc(-1 * var(--g3)) 0 calc(-1 * var(--g3)) auto; min-height: var(--tap); padding: 0; border: 0; background: transparent; text-decoration: underline; }
   .none { color: var(--dim); }

@@ -414,14 +414,14 @@ test('standing checks belong to the whiteboard of their area, flag it when somet
   try {
     await f.start(); await f.connect(page);
     await page.getByRole('region', { name: 'ac repository', exact: true }).getByRole('link', { name: 'ac', exact: true }).click();
-    const plot = page.getByRole('region', { name: "The company's work whiteboard", exact: true });
+    const plot = page.getByRole('region', { name: '중대 whiteboard', exact: true });
     await expect(plot).toContainText('0 goals · 0 checks');
     await f.apply('fixture-codex', { operation: 'observe', valid_seconds: 600, readings: [{ subject: 'deployment', level: 'attention', summary: 'waiting 70 minutes' }, { subject: 'main branch', level: 'ok', summary: '' }] });
     await expect(plot.getByRole('img', { name: 'Needs attention', exact: true })).toBeVisible();
     await expect(plot).toContainText('2 checks');
     await expect(plot).toContainText('deployment');
     await expect(page.getByRole('region', { name: 'Standing conditions' })).toHaveCount(0);
-    await plot.getByRole('link', { name: "The company's work", exact: true }).click();
+    await plot.getByRole('link', { name: '중대', exact: true }).click();
     const strip = page.getByRole('region', { name: 'Standing conditions' });
     await expect(strip.locator('[data-level="attention"]')).toContainText('waiting 70 minutes');
     await expect(strip.locator('[data-level="attention"] [data-duty="waiting"]')).toContainText('nobody notified · waiting · since');

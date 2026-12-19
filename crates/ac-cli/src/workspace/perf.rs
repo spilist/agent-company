@@ -312,15 +312,6 @@ pub(crate) fn measure_and_append(store: &Path, revision: &str, origin: Option<&s
     }
 }
 
-/// `level summary` for the text board, from a serialized `perf` view value.
-pub(crate) fn summary(view: &serde_json::Value) -> String {
-    format!(
-        "{} {}",
-        view["perf"]["level"].as_str().unwrap_or("unknown"),
-        view["perf"]["summary"].as_str().unwrap_or("기록 없음")
-    )
-}
-
 /// Current board line from the series file. Missing, first-sample, stale,
 /// corrupt or read-failed states are unknown and never fail the board.
 /// A sample recorded for another revision never reads as current.

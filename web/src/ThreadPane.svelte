@@ -14,7 +14,7 @@
   import LandingRecord from './LandingRecord.svelte';
   import Notice from './Notice.svelte';
   import { actorName, frameOf, fileLink, isLandingRecord, parentTitle, threadTitle, reviewLine, type Comment, type ImageRef, type Outbox, type SavedSubmission, type Submit, type Target, type Thread, type Workspace } from './workspace.ts';
-  let { recovery, reading, refresh, data, thread, connected, pending, busy, send, disabled, outbox, upload, download, loadImage, loadEvidence, close, open, visit, here, root, token, home }: { recovery?: Snippet; reading?: { id: string }; refresh: () => Promise<void>; data: Workspace; thread: Thread; connected: boolean; pending: SavedSubmission | null; busy: boolean; send: Submit; disabled: boolean; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; download: (id: string, title: string) => Promise<void>; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string>; close: () => void; open: (id: string) => void; visit: (target: Target) => void; here: string; root: string; token: string; home: () => void } = $props();
+  let { recovery, reading, refresh, data, thread, connected, pending, busy, send, disabled, outbox, upload, download, loadImage, loadEvidence, close, open, visit, here, root, token, home, panels }: { recovery?: Snippet; reading?: { id: string }; refresh: () => Promise<void>; data: Workspace; thread: Thread; connected: boolean; pending: SavedSubmission | null; busy: boolean; send: Submit; disabled: boolean; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; download: (id: string, title: string) => Promise<void>; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string>; close: () => void; open: (id: string) => void; visit: (target: Target) => void; here: string; root: string; token: string; home: () => void; panels?: { active: 'Tokens' | 'Machines' | undefined; toggle: (panel: 'Tokens' | 'Machines') => void; tokens: boolean; machines: boolean } } = $props();
   const dock = keyboardDock();
   let reader: ReturnType<typeof followConversation>;
   let live = $state(true);
@@ -78,6 +78,10 @@
   <header class="owner"><p class="parent">{thread.target.kind === 'mission' ? 'GOAL' : thread.target.kind.toUpperCase()} / {parentTitle(data, thread.target)}</p>
     <TerminalAction {data} {thread} {here} {root} {token} {disabled} />
     <div class="head-actions">
+      {#if panels}
+        {#if panels.tokens}<button class="panel-toggle" aria-label="Show quota panel" title="Tokens" aria-expanded={panels.active === 'Tokens'} onmousedown={e => e.preventDefault()} onclick={() => panels.toggle('Tokens')}><span aria-hidden="true">%</span></button>{/if}
+        {#if panels.machines}<button class="panel-toggle" aria-label="Show host panel" title="Machines" aria-expanded={panels.active === 'Machines'} onmousedown={e => e.preventDefault()} onclick={() => panels.toggle('Machines')}><span aria-hidden="true">▣</span></button>{/if}
+      {/if}
       {#if data.actor === 'commander'}<button class="done" aria-busy={saving} disabled={saving || disabled} title={thread.done ? 'Reopen this conversation' : 'Mark this conversation done'} onclick={toggleDone}>{thread.done ? 'Reopen' : 'Done'}</button>{/if}
       <button aria-label="Home" title="Home" onclick={home}><span aria-hidden="true">⌂</span></button><button class="close" aria-label="Close conversation" onclick={close}>×</button></div></header>
   <h2 bind:this={heading!} tabindex="-1">{threadTitle(data, thread)}</h2>
@@ -150,7 +154,7 @@
   .pane { position: absolute; inset: 0 0 0 auto; width: var(--width-pane); max-width: 100vw; z-index: 20; background: var(--bg); border-left: 1px solid var(--line-strong); display: flex; flex-direction: column; color: var(--fg); }
   header { padding: var(--g1) var(--g5) 0; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: var(--g1); }
   :global(.thread-fold-error) { margin: 0 var(--g5); color: var(--need); }
-  .done { font-size: var(--fs-ui); padding: var(--g0) var(--g3); }
+  .done { font-size: var(--fs-ui); padding: var(--g0) var(--g3); }.panel-toggle { background: none; padding: 0 var(--g2); }
   .parent { margin: 0; font-size: var(--fs-tag); letter-spacing: .05em; color: var(--dim); min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }.head-actions { grid-column: 3; grid-row: 1; display: flex; align-items: center; gap: var(--g0); }.close { background: none; font-size: var(--fs-title); padding: 0 var(--g2); }
   h2 { font-size: var(--fs-read); font-weight: 700; line-height: 1.4; margin: var(--g0) var(--g5); overflow-wrap: anywhere; }
   nav { display: flex; margin: 0; padding: 0; border-bottom: 1px solid var(--line); }nav button { background: none; border-radius: 0; padding: 0 var(--g6); min-height: var(--tap); font-size: var(--fs-body); color: var(--dim); border-bottom: 2px solid transparent; }nav button.active { color: var(--fg); font-weight: 700; border-bottom-color: var(--fg); }

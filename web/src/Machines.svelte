@@ -22,7 +22,6 @@
   };
   const stamp = (at: number | string) => new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
   const day = (at: string) => new Date(at).toLocaleDateString(undefined, { month: 'numeric', day: 'numeric' });
-  // Where a report's worker came from: a recorded automatic start, a readable record without one, or unknown.
   const origin = (work: MachineWork) => work.seat_start ? 'Automatic' : work.seat_start == null ? 'Start unknown' : '';
   const serviceMissing = (a: Agent) => a.availability === 'CLI not found by the service';
   const machines: Machine[] = $derived(data.seat?.machines ?? []);
@@ -42,8 +41,6 @@
     if (selection && (!host || (cliName && !agent))) selected = undefined;
   });
 
-  // One live reading of the selected machine: whether its Overlord answers and which agent
-  // sessions there are not registered with ac, each with what it lacks. Only the commander reads it.
   type Pane = { pane: string; agent: string; state: string; sessions?: string[]; input?: boolean; receiver?: string; problem?: string; missing?: string[] };
   type Reach = { host: string; at: number; reached?: boolean; error?: string | null; strangers?: Pane[]; request?: Kept | null; refusal?: Kept | null; problem?: string; failed?: { at: number; problem: string } };
   type Kept = { ok: boolean; problem: string | null; at: number; age_seconds: number };
@@ -52,8 +49,6 @@
   const reachKey = $derived(`${host?.checked_at}|${data.seat?.version}`);
   $effect(() => {
     const name = reachHost;
-    // Read again when the machine's survey or the seat switch changes under an open panel, and
-    // every 30 seconds besides: a machine that stopped sends nothing that would cause a reading.
     void reachKey;
     if (!name) return;
     let stopped = false;
@@ -61,7 +56,6 @@
     let timer: ReturnType<typeof setTimeout> | undefined;
     let limit: ReturnType<typeof setTimeout> | undefined;
     let one: AbortController | undefined;
-    // One reading at a time, each given ten seconds, and none while the page is hidden.
     async function read() {
       clearTimeout(timer);
       if (stopped || busy || document.hidden) return;
@@ -79,8 +73,6 @@
       clearTimeout(limit);
       busy = false;
       if (stopped) return;
-      // A later reading that fails leaves the last one's sessions in place, dated, under the failure.
-      // Its request and refusal go: each is shown by its age, which only a reading can tell.
       const last = reading;
       reading = next.problem && last?.host === name && !last.problem ? { ...last, request: undefined, refusal: undefined, failed: { at: next.at, problem: next.problem } } : next;
       timer = setTimeout(() => void read(), 30000);
@@ -92,7 +84,6 @@
   });
   $effect(() => { if (reading && reading.host !== reachHost) reading = undefined; });
 
-  // A survey can move the focused machine between the list and the table.
   let panel: HTMLDivElement;
   $effect.pre(() => {
     const focused = panel?.querySelector<HTMLButtonElement>('[data-machine]:focus');
@@ -105,8 +96,6 @@
     });
   });
 
-  // What the host read about itself. Moving comes from its battery or chassis, never from power or
-  // a role. Running this workspace is observed here; serving is only what a person declared there.
   const moves = { portable: 'Can move', fixed: 'Stays in place', unknown: 'Mobility unknown' };
   function about(m: Machine): string[] {
     const f = m.facts;
