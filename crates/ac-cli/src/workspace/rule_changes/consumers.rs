@@ -168,6 +168,18 @@ fn uses_reexport(
         .map(|tail| tail.len())
         .unwrap_or(0);
     for name in names {
+        let aliases = module_aliases(code, &consumer);
+        let alias_reference = aliases.iter().any(|(alias, target)| {
+            module.strip_prefix(target.as_slice()).is_some_and(|tail| {
+                code.contains(
+                    &std::iter::once(alias.as_str())
+                        .chain(tail.iter().map(String::as_str))
+                        .chain([name.as_str()])
+                        .collect::<Vec<_>>()
+                        .join("::"),
+                )
+            })
+        });
         let module_path = module
             .iter()
             .chain([name])
@@ -183,10 +195,7 @@ fn uses_reexport(
         {
             return true;
         }
-        if module_aliases(code, &consumer, module)
-            .iter()
-            .any(|alias| code.contains(&format!("{alias}::{name}")))
-        {
+        if alias_reference {
             return true;
         }
         if let Some((name_in_parent, parent)) = module.split_last()
@@ -235,7 +244,7 @@ fn imports_from_module(
     names: &BTreeSet<String>,
 ) -> bool {
     let uses = Regex::new(r"(?s)\buse\s+([^;]+);").expect("the Rust use pattern is valid");
-    let aliases = module_aliases(code, consumer, module);
+    let aliases = module_aliases(code, consumer);
     uses.captures_iter(code).any(|capture| {
         let Some(clause) = capture.get(1).map(|clause| clause.as_str()) else {
             return false;
@@ -245,7 +254,15 @@ fn imports_from_module(
         let mut at = 0;
         parse_use_tree(&tokens, &mut at, &mut Vec::new(), &mut paths);
         paths.into_iter().any(|(path, alias)| {
-            let Some(resolved) = resolve_alias_use_path(&path, &aliases, module)
+            let Some(resolved) = path
+                .strip_prefix(&["self".to_owned()])
+                .unwrap_or(&path)
+                .split_first()
+                .and_then(|(alias, tail)| {
+                    aliases
+                        .get(alias)
+                        .map(|target| target.iter().chain(tail).cloned().collect())
+                })
                 .or_else(|| resolve_use_path(&path, consumer))
             else {
                 return false;
@@ -273,22 +290,6 @@ fn imports_from_module(
                         })
         })
     })
-}
-
-fn resolve_alias_use_path(
-    path: &[String],
-    aliases: &BTreeSet<String>,
-    module: &[String],
-) -> Option<Vec<String>> {
-    let path = match path.first().map(String::as_str) {
-        Some("self") => &path[1..],
-        Some("crate") | Some("super") => return None,
-        _ => path,
-    };
-    let (alias, tail) = path.split_first()?;
-    aliases
-        .contains(alias)
-        .then(|| module.iter().chain(tail).cloned().collect())
 }
 
 fn use_tokens(clause: &str) -> Vec<String> {
@@ -437,9 +438,9 @@ fn resolve_use_path(path: &[String], consumer: &[String]) -> Option<Vec<String>>
     }
 }
 
-fn module_aliases(code: &str, consumer: &[String], module: &[String]) -> BTreeSet<String> {
+fn module_aliases(code: &str, consumer: &[String]) -> BTreeMap<String, Vec<String>> {
     let uses = Regex::new(r"(?s)\buse\s+([^;]+);").expect("the Rust use pattern is valid");
-    let mut aliases = BTreeSet::new();
+    let mut aliases = BTreeMap::new();
     for clause in uses
         .captures_iter(code)
         .filter_map(|capture| capture.get(1).map(|clause| clause.as_str()))
@@ -449,10 +450,10 @@ fn module_aliases(code: &str, consumer: &[String], module: &[String]) -> BTreeSe
         let mut at = 0;
         parse_use_tree(&tokens, &mut at, &mut Vec::new(), &mut paths);
         for (path, alias) in paths {
-            if resolve_use_path(&path, consumer).as_deref() == Some(module)
+            if let Some(target) = resolve_use_path(&path, consumer)
                 && let Some(alias) = alias.or_else(|| path.last().cloned())
             {
-                aliases.insert(alias);
+                aliases.insert(alias, target);
             }
         }
     }

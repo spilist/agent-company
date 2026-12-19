@@ -173,6 +173,7 @@ private def workspaceManualCases : Translate.Module := {
   source := ""
   tests := ""
   cases := fun () => [
+    ("readable", pure [[toJson AcWorkspace.readable]]),
     ("command_descriptions", pure (match AcWorkspace.commandDescriptions with
       | .arr rows => rows.toList.zipIdx.map fun (row, index) => [toJson index, row]
       | _ => []))

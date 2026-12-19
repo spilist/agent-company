@@ -9,6 +9,7 @@ use std::{
 
 mod audit;
 mod consumers;
+mod generated_binding;
 mod output_binding;
 mod preparation;
 mod render;

@@ -115,6 +115,7 @@ pub(super) fn validate_data_fragments(
             );
         }
     }
+    super::generated_binding::validate_duty(after)?;
     Ok(())
 }
 
@@ -183,6 +184,9 @@ fn assembly_skeleton(rules: &Rules, suite: &str, name: &str, assembled: &str) ->
     let mut skeleton = assembled.to_owned();
     for (fragment, text) in fragments {
         skeleton = skeleton.replace(&text, &format!("\u{1}fragment:{fragment}\u{1}"));
+    }
+    if suite == "workspace" {
+        super::generated_binding::strip_workspace_constants(rules, &mut skeleton);
     }
     skeleton
 }
@@ -264,10 +268,10 @@ fn scalar_rewrite(
     rule_ids: &BTreeSet<String>,
     document: bool,
 ) -> bool {
-    let mut pending = vec![(0, 0, vec![false; scalars.len()])];
+    let mut pending = vec![(0, 0)];
     let mut seen = BTreeSet::new();
-    while let Some((old_at, new_at, used)) = pending.pop() {
-        if !seen.insert((old_at, new_at, used.clone())) {
+    while let Some((old_at, new_at)) = pending.pop() {
+        if !seen.insert((old_at, new_at)) {
             continue;
         }
         if before[old_at..] == after[new_at..] {
@@ -278,14 +282,10 @@ fn scalar_rewrite(
             after[new_at..].chars().next(),
         ) && old == new
         {
-            pending.push((
-                old_at + old.len_utf8(),
-                new_at + new.len_utf8(),
-                used.clone(),
-            ));
+            pending.push((old_at + old.len_utf8(), new_at + new.len_utf8()));
         }
-        for (index, scalar) in scalars.iter().enumerate() {
-            if used[index] || scalar.old.is_empty() {
+        for scalar in scalars {
+            if scalar.old.is_empty() {
                 continue;
             }
             if scalar
@@ -301,9 +301,7 @@ fn scalar_rewrite(
             }
             if before[old_at..].starts_with(&scalar.old) && after[new_at..].starts_with(&scalar.new)
             {
-                let mut next = used.clone();
-                next[index] = true;
-                pending.push((old_at + scalar.old.len(), new_at + scalar.new.len(), next));
+                pending.push((old_at + scalar.old.len(), new_at + scalar.new.len()));
             }
         }
     }

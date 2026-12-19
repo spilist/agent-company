@@ -254,3 +254,58 @@ fn a_parent_glob_import_selects_a_sibling_reexport_consumer() {
         vec!["crates/ac-cli/src/workspace/ask_command.rs"]
     );
 }
+
+#[test]
+fn a_parent_module_alias_selects_a_nested_reexport_consumer() {
+    let temp = tempfile::tempdir().unwrap();
+    let repo = temp.path().join("repo");
+    fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "--quiet"]).unwrap();
+    git(&repo, &["config", "user.name", "Rule check"]).unwrap();
+    git(&repo, &["config", "user.email", "rule-check"]).unwrap();
+    let generated = repo.join("crates/ac-cli/src/docs/generated.rs");
+    let reexport = repo.join("crates/ac-cli/src/workspace/mod.rs");
+    let consumer = repo.join("crates/ac-cli/src/workspace/task_sources.rs");
+    fs::create_dir_all(generated.parent().unwrap()).unwrap();
+    fs::create_dir_all(reexport.parent().unwrap()).unwrap();
+    fs::write(
+        &generated,
+        "pub fn test_review_clear(ok: bool, count: u64) -> bool { ok && count > 0 }\n",
+    )
+    .unwrap();
+    fs::write(
+        &reexport,
+        "pub(crate) use crate::docs::generated as origin;\n",
+    )
+    .unwrap();
+    fs::write(
+        &consumer,
+        "use crate::workspace as ws;\nfn verdict(ok: bool, count: u64) -> bool { ok && count > 0 }\n",
+    )
+    .unwrap();
+    git(&repo, &["add", "."]).unwrap();
+    git(&repo, &["commit", "--quiet", "-m", "Base"]).unwrap();
+    fs::write(
+        &consumer,
+        "use crate::workspace as ws;\nfn verdict(ok: bool, count: u64) -> bool { ws::origin::test_review_clear(ok, count) }\n",
+    )
+    .unwrap();
+    git(
+        &repo,
+        &[
+            "commit",
+            "--quiet",
+            "-am",
+            "Use a generated rule through a parent module alias",
+        ],
+    )
+    .unwrap();
+    let head = git(&repo, &["rev-parse", "HEAD"]).unwrap();
+    let found = inputs(&[format!("Install {}", head.trim())], &repo)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        found.consumers,
+        vec!["crates/ac-cli/src/workspace/task_sources.rs"]
+    );
+}

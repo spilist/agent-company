@@ -244,8 +244,8 @@ fn the_docs_document_constant_binds_its_sampled_rules() {
             ]
         ])
     };
-    let before = render("102400", "old docs");
-    let after = render("102401", "new docs");
+    let before = render("102400", "old docs in two places: old docs");
+    let after = render("102401", "new docs in two places: new docs");
     let table = render_changes(&before, &after).unwrap().unwrap();
     assert!(
         table.contains("| docs-manual::profile_source_files |"),
