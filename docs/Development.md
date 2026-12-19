@@ -58,7 +58,8 @@ The first two hex digits select one of 256 files. Installation reads the last su
 It measures the checks inside xtask and excludes Cargo startup and building xtask itself.
 These disposable timings can be removed without affecting verification or installation.
 A worker pushes its commit on the `worker/<session>` ref before reporting so another machine can fetch and continue it; the queue and started workers fetch missing commits from those refs when needed.
-A passing run also records a reuse marker under `ac-verify/reuse/` with the tree, elapsed milliseconds and a fingerprint of OS, architecture, slot-vs-main mode, explicit thread setting and tool versions (rustc, cargo, node, npm, lake, bwrap, strace, java, Playwright).
+A passing run with stable inputs records a reuse marker under `ac-verify/reuse/` with the tree, elapsed milliseconds and a fingerprint of OS, architecture, slot-vs-main mode, explicit thread setting and tool versions (rustc, cargo, node, npm, lake, bwrap, strace, java, Playwright).
+On Linux the key includes names, modes and contents of the installed Chromium headless shell selected by the Playwright manifest under the isolated launcher’s browser root. Missing, unreadable or unsupported browser inputs prevent reuse. The observations before and after a run must agree to save a marker.
 A later `cargo xtask verify` on the same clean unchanged tree and matching fingerprint returns immediately with a reuse line; a different tree, dirty tree, changed tool/environment or `AC_VERIFY_NO_REUSE=1` runs the full checks. The marker is written only after a complete pass, and CI still verifies the integrated merge tree.
 
 On Linux, full local runs under the same OS account coordinate across checkouts and clones on the same machine.
@@ -88,7 +89,7 @@ Record one-off reproductions and measurements in the review evidence.
 
 Linux verification needs Bubblewrap and strace at their standard paths under `/usr/bin`, with permission to create unprivileged user and network namespaces and trace child processes.
 Run `cargo xtask isolation-test` to check these prerequisites and the refusal of deliberate access to disposable operator files, clients and sockets.
-A missing prerequisite stops verification. On macOS, `cargo xtask verify` runs the defined local scope: Rust formatting, doctor/structural checks through documentation verification, and web checks. It prints that Linux-only Lean/TLA+ models, isolated Rust/process tests, native observers and Playwright browser runs, and Clippy, hook tests and generated-freshness checks were not run; report that scope in the gate observation. The full gate runs on a Linux host or CI.
+A missing prerequisite stops verification. On macOS, `cargo xtask verify` runs the defined local scope: Rust formatting, documentation and structural checks, and web checks. Doctor is outside this scope. It prints that Linux-only Lean/TLA+ models, isolated Rust/process tests, native observers and Playwright browser runs, and Clippy, hook tests and generated-freshness checks were not run; report that scope in the gate observation. The full gate runs on a Linux host or CI.
 CI also runs `cargo xtask non-linux-build`, which adds the `x86_64-apple-darwin` target and checks `tools/xtask` for it so platform-specific branches compile before a macOS worker runs them.
 
 `cargo xtask verify` runs the hook tests, Cargo test binaries, native observer tests and Playwright through [the test launcher](../tools/isolated.rs).
