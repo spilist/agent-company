@@ -1,5 +1,10 @@
-use crate::conversations::{self, Found, input_db_path, statements};
-use crate::workspace::origin::Sender;
+use crate::{
+    conversations::{self, Found, input_db_path, statements},
+    workspace::{
+        attribute_all, delivery_mentions,
+        origin::{self, Sender},
+    },
+};
 use rusqlite::{Connection, OpenFlags, params};
 use serde::Serialize;
 use std::{
@@ -164,7 +169,7 @@ fn archived_bytes(root: &Path, session: &str, log: &Path) -> Option<u64> {
     .ok()?;
     let bytes: i64 = db
         .query_row(
-            "SELECT s.source_bytes FROM source_heads h JOIN snapshots s ON s.digest = h.snapshot WHERE h.path=?1 AND s.session_id=?2",
+            "SELECT s.consumed_bytes FROM source_heads h JOIN snapshots s ON s.digest = h.snapshot WHERE h.path=?1 AND s.session_id=?2",
             params![path, session],
             |r| r.get(0),
         )
@@ -186,7 +191,8 @@ fn new_person_events(agent: &str, root: &Path, session: &str, log: &Path) -> Opt
         return Some(0);
     };
     let adapter = ac_agents::agent(agent)?;
-    let mut count = 0u64;
+    let mut events = Vec::new();
+    let mut texts = Vec::new();
     for line in bytes[..=last].split_inclusive(|byte| *byte == b'\n') {
         let record: serde_json::Value = serde_json::from_slice(line).ok()?;
         let Some(event) = adapter
@@ -196,14 +202,46 @@ fn new_person_events(agent: &str, root: &Path, session: &str, log: &Path) -> Opt
         else {
             continue;
         };
-        if event.role == "user"
-            && event.kind == "message"
-            && ac_agents::marks(Some(agent), &event).person
-        {
-            count += 1;
+        if event.role != "user" || event.kind != "message" {
+            continue;
         }
+        let text = event
+            .content
+            .iter()
+            .filter_map(|part| part["text"].as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+        texts.push(text);
+        events.push(event);
     }
-    Some(count)
+    let (deliveries_read, mentions) = delivery_mentions(root, session, &texts).ok()?;
+    if !deliveries_read {
+        return None;
+    }
+    let rows: Vec<origin::Row> = events
+        .iter()
+        .zip(mentions)
+        .map(|(event, mentions)| {
+            let marks = ac_agents::marks(Some(agent), event);
+            origin::Row {
+                person: marks.person,
+                marked: origin::marked(
+                    marks.automated,
+                    marks.meta,
+                    marks.summary,
+                    marks.sidechain,
+                    marks.headless,
+                ),
+                mentions,
+            }
+        })
+        .collect();
+    Some(
+        attribute_all(&rows)
+            .into_iter()
+            .filter(|sender| *sender == Sender::Person)
+            .count() as u64,
+    )
 }
 
 fn captured_after(

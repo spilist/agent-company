@@ -340,6 +340,47 @@ fn a_statement_within_the_retry_interval_reaches_a_conditional_poll_after_expiry
     drop(journal);
 }
 
+#[test]
+fn marked_tail_rows_do_not_count_as_pending_terminal_input() {
+    let mut w = Workspace::new();
+    let state_home = w.directory.path().join("state");
+    std::fs::write(
+        w.directory.path().join("state-home"),
+        state_home.to_str().unwrap(),
+    )
+    .unwrap();
+    w.stop();
+    w.start();
+    start(&w);
+    let a = w.directory.path().join("a.jsonl");
+    log(&a, &[typed("fixture-worker-a", "a-1", 1, "First to A.")]);
+    import(&w, &a);
+    let meta = json!({
+        "parentUuid": "00000000-0000-4000-8000-0000000000aa", "isSidechain": false,
+        "promptId": "00000000-0000-4000-8000-0000000000bb", "type": "user",
+        "message": {"role": "user", "content": "Headless SDK row."}, "origin": {"kind": "human"},
+        "promptSource": "sdk", "turnOrigin": "human", "uuid": "m-1",
+        "timestamp": "2026-12-08T00:00:05.000Z", "userType": "external",
+        "entrypoint": "cli", "cwd": "/work/project", "sessionId": "fixture-worker-a",
+        "version": "2.1.337", "gitBranch": "main"
+    });
+    log(
+        &a,
+        &[typed("fixture-worker-a", "a-1", 1, "First to A."), meta],
+    );
+    hook(&state_home, &[("fixture-worker-a", &a, at(5))]);
+    let snapshots = || -> i64 {
+        rusqlite::Connection::open(w.store.join("conversations.sqlite3"))
+            .unwrap()
+            .query_row("SELECT count(*) FROM snapshots", [], |r| r.get(0))
+            .unwrap()
+    };
+    let before = snapshots();
+    let shown = w.show()["terminal"].clone();
+    assert_eq!(shown["captured_later"], 0, "{shown}");
+    assert_eq!(snapshots(), before, "{shown}");
+}
+
 fn reach_of(shown: &Value, session: &str) -> Value {
     shown["sessions"]
         .as_array()
