@@ -551,6 +551,15 @@ A statement left through the entry is an unverified quote by that session and op
 The client sees an answer only when it reads the conversation again, because the server cannot call it.
 The entry's standard error shows each admitted message and how many requests were refused without the token in between; a caller who holds connections open can deny the entry, which reads and writes nothing for them.
 
+### Farm-name service and board-approved access
+
+For a client that must not be tied to one machine's name, publish the same `mcp-http` entry as a Tailscale Service and let the board change the access rule instead of editing the policy file in the console.
+
+1. Open `ac tailscale service propose ENDPOINT KEY THREAD svc:ac 10000 TAILNET` as a board decision. It gives the exact setup steps: define `svc:ac` with endpoint `tcp:10000` on the Tailscale Services page (or the services API with `services` scope), tag the host machine, approve the host, and run `sudo tailscale serve --bg --service=svc:ac --https=10000 --set-path /mcp http://127.0.0.1:4819/mcp` on the host. A Service host must use a tagged identity; the fixed client address is `https://ac.TAILNET:10000/mcp`, printed by `ac tailscale url svc:ac 10000 TAILNET`, and does not change when the serving host changes.
+2. Run `ac tailscale acl propose ENDPOINT KEY THREAD tag:grokbot svc:ac 10000`. The first run without vault credentials opens an exact OAuth setup decision: create a Tailscale OAuth client with `policy_file` (Write), `devices:posture_attributes` (Write) and `devices:core:read` (Read), and feed `TAILSCALE_OAUTH_CLIENT_ID` and `TAILSCALE_OAUTH_CLIENT_SECRET` on stdin to `ac vault import ac tailscale` using the card's `read -rsp` recipe. Answering `했다` opens the ACL decision automatically once vault is populated.
+3. The ACL decision card shows the exact policy lines to be added (a grant from the chosen source, for example `tag:grokbot`, to `svc:ac` on `tcp:10000`) while preserving existing rules and keys. Selecting `적용` applies it through the management API with the approved ETag and `If-Match`; a concurrent change is never overwritten and instead opens a new decision with a freshly computed diff. `나중에` changes nothing. Secrets and access tokens stay only in vault and memory, never in the journal or board.
+4. Give the client `https://ac.TAILNET:10000/mcp` with the same `Authorization: Bearer` token and read/write mode as above. The earlier machine-name Serve or Funnel steps remain available for an existing deployment.
+
 To close the entry, remove the token file, which refuses every new request and every request not yet handed to the workspace, then stop the process and remove the handler with `tailscale serve --https=10000 --set-path /mcp off` or `tailscale funnel --https=10000 --set-path /mcp off`.
 A call already handed on is not recalled by either step and may still write for up to a minute.
 To change the token, remove the file and start the entry again, which creates a token nobody has seen, and update the client's header.

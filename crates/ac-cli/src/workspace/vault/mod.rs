@@ -21,6 +21,43 @@ pub fn worker_provider_key(home: &Path, agent: &str, variable: &str) -> Option<S
     let value = settings(&document).ok()?.get(variable)?.one_line?;
     Some(value.to_owned())
 }
+
+pub fn optional_setting(
+    home: &Path,
+    slug: &str,
+    destination: &str,
+    name: &str,
+) -> Result<Option<String>> {
+    let keys = home.join(".config/agent-company/vault");
+    let data = home.join(".local/share/ac-vault");
+    if !keys.is_dir() || !data.is_dir() {
+        return Ok(None);
+    }
+    let document = match sealed::Vault::open_for_reading(home, slug, destination)
+        .and_then(|vault| vault.read())
+    {
+        Ok(document) => document,
+        Err(error)
+            if error
+                .downcast_ref::<std::io::Error>()
+                .is_some_and(|io| io.kind() == std::io::ErrorKind::NotFound) =>
+        {
+            return Ok(None);
+        }
+        Err(error) => return Err(error),
+    };
+    let values = settings(&document)?;
+    let Some(setting) = values.get(name) else {
+        return Ok(None);
+    };
+    if !setting.ready {
+        return Err(format!("Vault setting {name} is empty").into());
+    }
+    setting
+        .one_line
+        .map(|value| Some(value.to_owned()))
+        .ok_or_else(|| format!("Vault setting {name} must be a single-line value").into())
+}
 const HELP: &str = "usage: ac vault import|verify|list|rotate|delete SLUG DESTINATION
        ac vault project SLUG DESTINATION REQUEST_KEY HOST EXECUTOR
        ac vault project SLUG DESTINATION REQUEST_KEY --from-show < SHOW.json
