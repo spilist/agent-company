@@ -322,9 +322,18 @@ fn enter(name: &str) -> Result<()> {
     }
     let mut mark = slots::with_claim(&token, |_| fs::File::create_new(files.join("entered")))?
         .map_err(|error| format!("Refused: worker {name} was entered before ({error})"))?;
+    for file in ["status", "exit"] {
+        match fs::remove_file(files.join(file)) {
+            Ok(()) => (),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
+            Err(error) => return Err(error.into()),
+        }
+    }
     let record_not_started = |error: String| -> Result<()> {
         write("status", format!("not started: {error}"))?;
-        write("exit", String::new())
+        write("exit", String::new())?;
+        slots::with_claim(&token, |_| fs::remove_file(files.join("entered")))??;
+        Ok(())
     };
     if let Err(error) = write!(mark, "{}", std::process::id()) {
         record_not_started(error.to_string())?;

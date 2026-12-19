@@ -105,6 +105,16 @@ fn a_refused_pi_entry_records_status_and_releases_its_window_and_slot() {
     let status = std::fs::read_to_string(Path::new(&files).join("status")).unwrap();
     assert!(status.starts_with("not started: "), "{status}");
     assert!(status.contains("showHardwareCursor=false"), "{status}");
+    assert!(!Path::new(&files).join("entered").exists());
+    let retried = worker(&w, "%5", &["enter", "w5"]).output().unwrap();
+    let said = String::from_utf8_lossy(&retried.stderr);
+    assert_eq!(retried.status.code(), Some(2), "{said}");
+    assert!(said.contains("showHardwareCursor=false"), "{said}");
+    assert_eq!(
+        std::fs::read_to_string(Path::new(&files).join("status")).unwrap(),
+        status
+    );
+    assert!(!Path::new(&files).join("entered").exists());
 
     let shell = pane(
         "%5",
