@@ -131,14 +131,20 @@ impl Workspace {
         command: Value,
         accepts: impl FnOnce(StatusCode) -> bool,
     ) {
+        self.unchanged(|| {
+            let mut response = self.submit(key, actor, command);
+            let status = response.status();
+            assert!(
+                accepts(status),
+                "{key}: {status} {}",
+                response.body_mut().read_to_string().unwrap()
+            );
+        });
+    }
+
+    pub(super) fn unchanged(&self, attempt: impl FnOnce()) {
         let before = self.show();
-        let mut response = self.submit(key, actor, command);
-        let status = response.status();
-        assert!(
-            accepts(status),
-            "{key}: {status} {}",
-            response.body_mut().read_to_string().unwrap()
-        );
+        attempt();
         let after = self.show();
         for field in ["tasks", "missions", "entries"] {
             assert_eq!(before["journal"][field], after["journal"][field]);
