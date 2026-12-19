@@ -4,6 +4,7 @@ use rusqlite::{Connection, OpenFlags, params};
 use serde::Serialize;
 use std::{
     collections::HashMap,
+    io::{Read, Seek, SeekFrom},
     path::{Path, PathBuf},
     sync::Mutex,
     time::{Duration, Instant, SystemTime},
@@ -22,8 +23,8 @@ const RETRY: Duration = Duration::from_secs(10);
 struct Attempt {
     agent: String,
     path: PathBuf,
-    stamp: Stamp,
     imported: Option<Stamp>,
+    pending: bool,
     at: Instant,
 }
 static TRIED: Mutex<Option<HashMap<Key, Attempt>>> = Mutex::new(None);
@@ -44,7 +45,8 @@ pub(super) fn load(root: &Path, provider_session: &str) -> (Option<Found>, Reach
             root,
             provider_session,
             boundary(found).as_deref(),
-            log.as_ref().map(|(_, path)| path.as_path()),
+            log.as_ref()
+                .map(|(agent, path)| (agent.as_str(), path.as_path())),
         )
     };
     if pending(&found) != Some(0)
@@ -72,10 +74,11 @@ pub(super) fn catch_up(root: &Path) {
         tried
             .iter_mut()
             .filter_map(|((store, session), attempt)| {
-                if store != root
-                    || attempt.imported == Some(attempt.stamp)
-                    || attempt.at.elapsed() < RETRY
-                {
+                if store != root || !attempt.pending {
+                    return None;
+                }
+                let now = stamp(&attempt.path)?;
+                if attempt.imported == Some(now) || attempt.at.elapsed() < RETRY {
                     return None;
                 }
                 attempt.at = Instant::now();
@@ -83,7 +86,7 @@ pub(super) fn catch_up(root: &Path) {
                     session.clone(),
                     attempt.agent.clone(),
                     attempt.path.clone(),
-                    attempt.stamp,
+                    now,
                 ))
             })
             .collect()
@@ -95,29 +98,33 @@ pub(super) fn catch_up(root: &Path) {
     }
 }
 
-fn due(root: &Path, session: &str, agent: &str, log: &Path) -> Option<Stamp> {
-    let now = std::fs::metadata(log)
+fn stamp(log: &Path) -> Option<Stamp> {
+    std::fs::metadata(log)
         .ok()
-        .map(|m| (m.len(), m.modified().ok()))?;
+        .map(|m| (m.len(), m.modified().ok()))
+}
+
+fn due(root: &Path, session: &str, agent: &str, log: &Path) -> Option<Stamp> {
+    let now = stamp(log)?;
     let mut tried = TRIED.lock().unwrap_or_else(|e| e.into_inner());
     let tried = tried.get_or_insert_with(HashMap::new);
     let key = (root.to_path_buf(), session.to_owned());
     if let Some(attempt) = tried.get_mut(&key) {
+        attempt.agent = agent.to_owned();
+        attempt.path = log.to_path_buf();
+        attempt.pending = true;
         if attempt.imported == Some(now) || attempt.at.elapsed() < RETRY {
             return None;
         }
         attempt.at = Instant::now();
-        attempt.agent = agent.to_owned();
-        attempt.path = log.to_path_buf();
-        attempt.stamp = now;
     } else {
         tried.insert(
             key,
             Attempt {
                 agent: agent.to_owned(),
                 path: log.to_path_buf(),
-                stamp: now,
                 imported: None,
+                pending: true,
                 at: Instant::now(),
             },
         );
@@ -130,9 +137,9 @@ fn remember(root: &Path, session: &str, stamp: Stamp) {
     if let Some(attempt) = tried
         .as_mut()
         .and_then(|map| map.get_mut(&(root.to_path_buf(), session.to_owned())))
-        && attempt.stamp == stamp
     {
         attempt.imported = Some(stamp);
+        attempt.pending = false;
     }
 }
 
@@ -165,11 +172,38 @@ fn archived_bytes(root: &Path, session: &str, log: &Path) -> Option<u64> {
     u64::try_from(bytes).ok()
 }
 
-fn log_grew(root: &Path, session: &str, log: &Path) -> bool {
-    let Some(current) = std::fs::metadata(log).ok().map(|m| m.len()) else {
-        return false;
+fn new_person_events(agent: &str, root: &Path, session: &str, log: &Path) -> Option<u64> {
+    let archived = archived_bytes(root, session, log)?;
+    let current = std::fs::metadata(log).ok()?.len();
+    if current <= archived {
+        return None;
+    }
+    let mut file = std::fs::File::open(log).ok()?;
+    file.seek(SeekFrom::Start(archived)).ok()?;
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes).ok()?;
+    let Some(last) = bytes.iter().rposition(|byte| *byte == b'\n') else {
+        return Some(0);
     };
-    archived_bytes(root, session, log).is_some_and(|archived| current > archived)
+    let adapter = ac_agents::agent(agent)?;
+    let mut count = 0u64;
+    for line in bytes[..=last].split_inclusive(|byte| *byte == b'\n') {
+        let record: serde_json::Value = serde_json::from_slice(line).ok()?;
+        let Some(event) = adapter
+            .decode(&record)
+            .ok()
+            .and_then(|decoded| decoded.event)
+        else {
+            continue;
+        };
+        if event.role == "user"
+            && event.kind == "message"
+            && ac_agents::marks(Some(agent), &event).person
+        {
+            count += 1;
+        }
+    }
+    Some(count)
 }
 
 fn captured_after(
@@ -177,8 +211,13 @@ fn captured_after(
     root: &Path,
     session: &str,
     through: Option<&str>,
-    log: Option<&Path>,
+    log: Option<(&str, &Path)>,
 ) -> Option<u64> {
+    if let Some((agent, path)) = log
+        && let Some(count) = new_person_events(agent, root, session, path)
+    {
+        return Some(count);
+    }
     let db = Connection::open_with_flags(store, OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
     let at = match through {
         Some(through) => db
@@ -190,13 +229,9 @@ fn captured_after(
             .ok()??,
         None => 0,
     };
-    let grew = log.is_some_and(|log| log_grew(root, session, log));
-    let comparison = if grew { ">=" } else { ">" };
     let n: i64 = db
         .query_row(
-            &format!(
-                "SELECT COUNT(*) FROM input_event WHERE session=?1 AND at{comparison}?2 AND text NOT LIKE '%Agent Company delivery %'"
-            ),
+            "SELECT COUNT(*) FROM input_event WHERE session=?1 AND at>?2 AND text NOT LIKE '%Agent Company delivery %'",
             params![session, at],
             |r| r.get(0),
         )

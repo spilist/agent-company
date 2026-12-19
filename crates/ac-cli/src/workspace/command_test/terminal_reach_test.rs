@@ -279,6 +279,67 @@ fn a_failed_import_retries_an_unchanged_log_after_the_interval() {
     drop(journal);
 }
 
+#[test]
+fn a_statement_within_the_retry_interval_reaches_a_conditional_poll_after_expiry() {
+    let mut w = Workspace::new();
+    let state_home = w.directory.path().join("state");
+    std::fs::write(
+        w.directory.path().join("state-home"),
+        state_home.to_str().unwrap(),
+    )
+    .unwrap();
+    w.stop();
+    w.start();
+    start(&w);
+    let a = w.directory.path().join("a.jsonl");
+    log(
+        &a,
+        &[
+            typed("fixture-worker-a", "a-1", 1, "First to A."),
+            typed("fixture-worker-a", "a-2", 5, "Second to A."),
+        ],
+    );
+    hook(&state_home, &[("fixture-worker-a", &a, at(5))]);
+    let events = |shown: &Value| -> Vec<String> {
+        shown["terminal"]["statements"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["event"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let journal = w.hold_revision();
+    let (status, start, first) = state(&w, None);
+    assert_eq!(status, 200, "{first}");
+    let etag = start.unwrap();
+    assert_eq!(events(&first), ["a-1", "a-2"], "{first}");
+    assert_eq!(first["terminal"]["captured_later"], 0, "{first}");
+
+    log(
+        &a,
+        &[
+            typed("fixture-worker-a", "a-1", 1, "First to A."),
+            typed("fixture-worker-a", "a-2", 5, "Second to A."),
+            typed("fixture-worker-a", "a-3", 6, "Third to A."),
+        ],
+    );
+    hook(&state_home, &[("fixture-worker-a", &a, at(6))]);
+    let (status, mid, stale) = state(&w, Some(&etag));
+    assert_eq!(status, 200, "{stale}");
+    let mid = mid.unwrap();
+    assert_eq!(events(&stale), ["a-1", "a-2"], "{stale}");
+    assert_eq!(stale["terminal"]["captured_later"], 1, "{stale}");
+    assert_eq!(state(&w, Some(&mid)).0, 304);
+
+    std::thread::sleep(Duration::from_secs(11));
+    let (status, next, retried) = state(&w, Some(&mid));
+    assert_eq!(status, 200, "{retried}");
+    assert_eq!(events(&retried), ["a-1", "a-2", "a-3"], "{retried}");
+    assert_eq!(retried["terminal"]["captured_later"], 0, "{retried}");
+    assert_eq!(state(&w, next.as_deref()).0, 304);
+    drop(journal);
+}
+
 fn reach_of(shown: &Value, session: &str) -> Value {
     shown["sessions"]
         .as_array()
