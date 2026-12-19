@@ -474,6 +474,70 @@ fn setup_decision(candidate: &Candidate, effect: &SetupEffect) -> Result<Action>
     })
 }
 
+fn reconcile_legacy(candidate: &Candidate, effect: &AclEffect) -> Result<Action> {
+    let home_value = env::var_os("HOME").ok_or("Missing HOME")?;
+    let home = Path::new(&home_value);
+    let Some(credentials) = api::read_credentials(home)? else {
+        return Ok(Action::Set {
+            status: PlanStatus::Failed,
+            attempts: candidate.plan.attempts,
+            comment: Some(format!(
+                "볼트에 Tailscale OAuth 자격 증명이 없어 이전 승인 결과를 확인하지 못했습니다. 정책은 바꾸지 않았습니다.\n\n{}",
+                repair_hint()
+            )),
+        });
+    };
+    let token = match api::token(&credentials) {
+        Ok(token) => token,
+        Err(api::Failure::Refused(message)) => {
+            return Ok(Action::Set {
+                status: PlanStatus::Failed,
+                attempts: candidate.plan.attempts,
+                comment: Some(format!(
+                    "{message}; 이전 승인 결과를 확인할 수 없어 정책을 바꾸지 않았습니다."
+                )),
+            });
+        }
+        Err(api::Failure::Uncertain(message)) => {
+            return Ok(retry_or_fail(candidate.plan.attempts, message));
+        }
+    };
+    let acl = match api::get_acl(&token) {
+        Ok(acl) => acl,
+        Err(api::Failure::Refused(message)) => {
+            return Ok(Action::Set {
+                status: PlanStatus::Failed,
+                attempts: candidate.plan.attempts,
+                comment: Some(format!(
+                    "{message}; 이전 승인 결과를 확인할 수 없어 정책을 바꾸지 않았습니다."
+                )),
+            });
+        }
+        Err(api::Failure::Uncertain(message)) => {
+            return Ok(retry_or_fail(candidate.plan.attempts, message));
+        }
+    };
+    let planned = policy::plan(&acl.policy, effect)?;
+    if !planned.changed {
+        return Ok(Action::Set {
+            status: PlanStatus::Applied,
+            attempts: candidate.plan.attempts,
+            comment: Some(format!(
+                "이전에 승인한 Tailscale 접근 규칙 `{}` → `{}` `tcp:{}`이 적용된 것을 확인했습니다.",
+                effect.source, effect.service, effect.port
+            )),
+        });
+    }
+    fresh_action(
+        candidate,
+        &acl,
+        &effect.source,
+        &effect.service,
+        effect.port,
+        "이전 승인 결과를 확인하지 못했고 규칙은 아직 적용되지 않았습니다. 다시 쓰지 않고 현재 정책으로 새 미리보기 `{question}`를 열었습니다.",
+    )
+}
+
 fn decide(candidate: &Candidate) -> Result<Option<Action>> {
     if let Some((actor, body)) = &candidate.answer {
         if candidate.respondent != "commander" || actor != "commander" {
@@ -506,6 +570,12 @@ fn decide(candidate: &Candidate) -> Result<Option<Action>> {
             }));
         }
         if !policy::approval_matches_recorded_choice(effect, candidate.approval.as_deref()) {
+            if let Effect::Acl(acl) = effect
+                && acl.preview.is_none()
+                && candidate.plan.status == PlanStatus::Retrying
+            {
+                return reconcile_legacy(candidate, acl).map(Some);
+            }
             return Ok(Some(Action::Set {
                 status: PlanStatus::Failed,
                 attempts: candidate.plan.attempts,

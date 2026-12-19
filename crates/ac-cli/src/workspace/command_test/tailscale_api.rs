@@ -86,6 +86,12 @@ impl FakeApi {
         state.version += 1;
         state.etag = format!("\"v{}\"", state.version);
     }
+    pub(super) fn replace_policy(&self, policy: Value, version: u64) {
+        let mut state = self.state.lock().unwrap();
+        state.policy = policy;
+        state.version = version;
+        state.etag = format!("\"v{version}\"");
+    }
     pub(super) fn auth_count(&self) -> usize {
         self.state.lock().unwrap().auth_headers.len()
     }
