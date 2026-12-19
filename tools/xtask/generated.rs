@@ -71,6 +71,13 @@ pub fn overlap_suites(explicit_threads: bool, threads: u64) -> bool {
     !explicit_threads && (0 < threads)
 }
 
+/// Reuse a passing local verification only for the same clean tree and environment, unless forced.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn verify_reuse(same_tree: bool, environment_clean: bool, clean: bool, not_forced: bool) -> bool {
+    ((same_tree && environment_clean) && clean) && not_forced
+}
+
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn prune_cache(main: bool, lean: bool, verify: bool, closed_pull: bool, newer: u64) -> bool {
@@ -93,6 +100,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "browser_workers" => browser_workers().show(),
         "parallel_rust" => parallel_rust(Case::read(&args[0])).show(),
         "overlap_suites" => overlap_suites(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "verify_reuse" => verify_reuse(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "prune_cache" => prune_cache(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
         _ => return None,
     })

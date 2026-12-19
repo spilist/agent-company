@@ -166,6 +166,7 @@ fn publish(
     }
     clean(repo)?;
     let base = fetch(repo)?;
+    super::share::ensure_commit(repo, &work.commit)?;
     let Some((head, tree)) = integrate(repo, &base, &work.commit)? else {
         return Ok(json!({"conflict":true,"base":base}));
     };
@@ -354,6 +355,7 @@ pub(super) fn advance(root: &Path, actor: &str, work: &Work, check: &Value) -> R
         executable: Path::new("gh"),
     };
     github_publish::verify_remote(Path::new("git"), &repo, REPO)?;
+    super::share::ensure_commit(&repo, &work.commit)?;
     let pending = repo.join(PENDING);
     let observe = |result: Result<Value>| match result {
         Ok(value) => value,
