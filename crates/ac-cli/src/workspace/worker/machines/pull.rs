@@ -218,35 +218,39 @@ pub(in crate::workspace::worker) fn pull(
     if offer.survey.overloaded(now()) {
         return Ok(json!({"act":"idle","session":session,"host":host,"reason":"overloaded"}));
     }
-    let occupied = view["threads"]
-        .as_array()
-        .ok_or("Missing routes")?
-        .iter()
-        .any(|thread| {
-            if thread["target"]["kind"] != "task" {
-                return false;
-            }
-            let active = thread["target"]["id"]
-                .as_str()
-                .and_then(|id| {
-                    view["journal"]["tasks"]
-                        .as_array()?
-                        .iter()
-                        .find(|task| task["id"].as_str() == Some(id))
-                })
-                .is_some_and(|task| {
-                    !matches!(
-                        task["state"]["phase"].as_str(),
-                        Some("accepted" | "cancelled")
-                    )
-                });
-            active
-                && thread["session"].as_str().is_some_and(|owner| {
-                    owner == session
-                        || (policy.active && policy.sessions.get(owner) == Some(host))
-                        || history::host_of(root, owner).as_deref() == Some(host)
-                })
-        });
+    let mut occupied = false;
+    for thread in view["threads"].as_array().ok_or("Missing routes")? {
+        if thread["target"]["kind"] != "task" {
+            continue;
+        }
+        let active = thread["target"]["id"]
+            .as_str()
+            .and_then(|id| {
+                view["journal"]["tasks"]
+                    .as_array()?
+                    .iter()
+                    .find(|task| task["id"].as_str() == Some(id))
+            })
+            .is_some_and(|task| {
+                !matches!(
+                    task["state"]["phase"].as_str(),
+                    Some("accepted" | "cancelled")
+                )
+            });
+        if !active {
+            continue;
+        }
+        let Some(owner) = thread["session"].as_str() else {
+            continue;
+        };
+        if owner == session
+            || (policy.active && policy.sessions.get(owner) == Some(host))
+            || history::host_of(root, owner)?.as_deref() == Some(host)
+        {
+            occupied = true;
+            break;
+        }
+    }
     let settings = seat_settings::settings(&db)?;
     let (candidates, landing) = seat::available(&view, &main, &db)?;
     let act = generated::seat_act(
@@ -324,13 +328,13 @@ pub(in crate::workspace::worker) fn pull(
                 "generation":thread["generation"],"expected":expected,
                 "reason":format!("Peer offer from {host} checked at {checked} for {}",offer.agent)}});
             client::json_call(endpoint, key, "commands", Some(&request))?;
-            if let Err(e) = history::save(
+            if let Err(error) = history::save(
                 root,
                 session,
                 &json!({"task":task,"agent":offer.agent}),
                 host,
             ) {
-                eprintln!("Assigned, but machine attribution failed: {e}");
+                return Err(format!("Assigned, but machine attribution failed: {error}").into());
             }
             return Ok(
                 json!({"act":"assigned","session":session,"host":host,"task":task,"checked_at":checked}),

@@ -1,5 +1,6 @@
 use super::{Journal, Path, Result, Session, load, rules, seat, storage};
 use crate::journal::types::Outcome;
+use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
@@ -42,14 +43,18 @@ pub(in crate::workspace::worker) fn registered(
     save(root, name, record, &host)
 }
 
-pub(super) fn host_of(root: &Path, session: &str) -> Option<String> {
-    let db = storage::read_database(&root.join(DB)).ok()?;
-    db.query_row(
-        "SELECT host FROM worker_runs WHERE session=?1",
-        [session],
-        |r| r.get(0),
-    )
-    .ok()
+pub(super) fn host_of(root: &Path, session: &str) -> Result<Option<String>> {
+    if !root.join(DB).try_exists()? {
+        return Ok(None);
+    }
+    let db = storage::read_database(&root.join(DB))?;
+    Ok(db
+        .query_row(
+            "SELECT host FROM worker_runs WHERE session=?1",
+            [session],
+            |r| r.get(0),
+        )
+        .optional()?)
 }
 
 pub(super) fn save(root: &Path, name: &str, record: &serde_json::Value, host: &str) -> Result<()> {
