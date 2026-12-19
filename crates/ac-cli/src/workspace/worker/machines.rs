@@ -95,6 +95,8 @@ struct Reading {
     profile: Profile,
     observer: Option<bool>,
     configured: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    off: Option<bool>,
     quota: Option<rotation::Quota>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     missing_cli_at: Option<u64>,
@@ -165,8 +167,7 @@ pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
                 .as_ref()
                 .ok()
                 .is_some_and(|b| b.free_exhausted_today(checked_at));
-        let listed = matches!((&config, account), (Some(Some(entries)), Some(account))
-            if rotation::enabled_entry_names(entries, spec.name, account));
+        let (listed, off) = super::allowlist::state(&config, spec.name, account);
         let configured = config
             .as_ref()
             .map(|entries| automatic.is_ok() && (entries.is_none() || listed));
@@ -198,6 +199,7 @@ pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
                 profile,
                 observer,
                 configured,
+                off,
                 quota,
                 missing_cli_at,
                 free,
@@ -303,6 +305,7 @@ struct Agent {
     /// Whether the machine's own worker configuration enables this CLI, as its current survey
     /// read it; absent without a current survey, never a default.
     configured: Option<bool>,
+    off: bool,
     /// Whether the central seat switch skips this CLI on this machine.
     skipped: bool,
     availability: &'static str,
@@ -424,7 +427,9 @@ pub(crate) fn project(
                     // reading that expires; a stored one never authorizes or refuses a
                     // peer start, which checks the survey sent with its request. It
                     // stays in readiness instead of turning automatic pickup off.
-                    let configured = local && read.is_some_and(|r| r.configured == Some(false));
+                    let fresh_read = read.filter(|_| fresh);
+                    let off = fresh_read.and_then(|r| r.off).unwrap_or(false);
+                    let configured = local && off;
                     let enabled =
                         rules::enabled_for_rotation(status.enabled && !configured, skipped);
                     let fit = read.is_some_and(|r| r.fit(name, skipped, fresh, time));
@@ -441,9 +446,10 @@ pub(crate) fn project(
                     Agent {
                         name,
                         label: spec.label,
-                        profile: read.filter(|_| fresh).map(|r| r.profile),
-                        route: read.filter(|_| fresh).and_then(|r| r.lane(name)).cloned(),
-                        configured: read.filter(|_| fresh).and_then(|r| r.configured),
+                        profile: fresh_read.map(|r| r.profile),
+                        route: fresh_read.and_then(|r| r.lane(name)).cloned(),
+                        configured: fresh_read.and_then(|r| r.configured),
+                        off,
                         skipped,
                         availability: availability(name, read, skipped, fresh, time, fit),
                         pickup,
@@ -464,5 +470,7 @@ pub(crate) fn project(
         .collect()
 }
 
+#[cfg(test)]
+mod state_tests;
 #[cfg(test)]
 mod tests;
