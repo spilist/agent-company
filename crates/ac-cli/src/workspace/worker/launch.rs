@@ -275,16 +275,23 @@ pub(super) fn automatic(
     automatic_named(worker, None)
 }
 
+pub(super) fn named_model_value(worker: &ac_agents::worker::Worker, value: &str) -> Result<String> {
+    if worker.name == "pi" && value != PI_MODEL {
+        return Err(format!("Pi is pinned to {PI_MODEL}; refusing model {value}").into());
+    }
+    if !plain(value) {
+        return Err(format!("Invalid model for {}", worker.name).into());
+    }
+    Ok(value.to_owned())
+}
+
 pub(super) fn automatic_named(
     worker: &ac_agents::worker::Worker,
     entry_model: Option<&str>,
 ) -> Result<(Option<String>, Option<Pair>)> {
     if worker.name != "opencode" {
         let value = match entry_model {
-            Some(value) if !plain(value) => {
-                return Err(format!("Invalid model for {}", worker.name).into());
-            }
-            Some(value) => Some(value.to_owned()),
+            Some(value) => Some(named_model_value(worker, value)?),
             None => model(worker, None)?,
         };
         return Ok((value, None));
@@ -305,10 +312,7 @@ pub(super) fn named_model(
         return model(worker, explicit);
     }
     let value = entry_model.unwrap();
-    if !plain(value) {
-        return Err(format!("Invalid model for {}", worker.name).into());
-    }
-    Ok(Some(value.to_owned()))
+    Ok(Some(named_model_value(worker, value)?))
 }
 
 pub(super) fn direct_model(

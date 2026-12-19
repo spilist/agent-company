@@ -164,7 +164,9 @@ pub(super) fn enabled_for_binding(
             && entry.account == account
             && match entry.profile.as_deref() {
                 None => true,
-                Some("-") => route_profile.is_none(),
+                Some("-") => {
+                    route_profile.is_none() || (agent == "pi" && route_profile == Some("pi"))
+                }
                 Some(profile) => route_profile == Some(profile),
             }
     })

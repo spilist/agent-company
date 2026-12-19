@@ -108,6 +108,22 @@ fn pi_concurrency_accepts_only_the_bounded_integer() {
     assert_eq!(recorded_pi_concurrency(&json!({})).unwrap(), None);
 }
 
+#[test]
+fn named_pi_accepts_only_the_reviewed_model() {
+    let pi = ac_agents::worker::worker("pi").unwrap();
+    assert_eq!(
+        automatic_named(pi, Some(PI_MODEL)).unwrap().0.as_deref(),
+        Some(PI_MODEL)
+    );
+    assert!(automatic_named(pi, Some("other/model")).is_err());
+    assert!(named_model(pi, None, Some("other/model")).is_err());
+    assert_eq!(
+        named_model(pi, None, Some(PI_MODEL)).unwrap().as_deref(),
+        Some(PI_MODEL)
+    );
+    assert!(direct_model(pi, true, None, Some("other/model")).is_err());
+}
+
 #[cfg(unix)]
 #[test]
 fn pi_worker_marker_and_concurrency_reach_the_spawned_environment() {

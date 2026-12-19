@@ -31,3 +31,29 @@ fn named_entries_need_explicit_distinct_profiles_and_models_are_plain() {
             .any(|entry| entry.name == "muse" && !entry.enabled)
     );
 }
+
+#[test]
+fn named_pi_entry_matches_its_fixed_route_with_the_own_sign_in_marker() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("agents.json");
+    fs::write(
+        &path,
+        r#"[{"name":"pi-main","agent":"pi","profile":"-","account":"opengateway:a","enabled":true}]"#,
+    )
+    .unwrap();
+    let entries = configured(&path).unwrap().unwrap();
+    assert!(enabled_for_binding(
+        &entries,
+        "pi-main",
+        "pi",
+        "opengateway:a",
+        Some("pi")
+    ));
+    assert!(!enabled_for_binding(
+        &entries,
+        "pi-main",
+        "pi",
+        "opengateway:a",
+        Some("other")
+    ));
+}
