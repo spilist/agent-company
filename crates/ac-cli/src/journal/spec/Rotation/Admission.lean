@@ -26,13 +26,22 @@ theorem an_unlisted_unreadable_route_is_unchanged (freeRoute positive : Bool) :
 theorem a_listed_unreadable_route_starts_without_a_reading :
     usageAdmits false true true false = true := rfl
 
-def namedAdmits (unreadable listed : Bool) : Bool :=
+def namedAdmits (listed : Bool) : Bool :=
+  listed
+
+theorem a_named_start_requires_its_enabled_entry (listed : Bool) :
+    namedAdmits listed = listed := rfl
+
+theorem a_named_start_without_its_entry_is_refused :
+    namedAdmits false = false := rfl
+
+def bareAdmits (unreadable listed : Bool) : Bool :=
   usageAdmits false unreadable listed (!unreadable)
 
-theorem a_readable_named_start_is_unchanged (listed : Bool) :
-    namedAdmits false listed = true := by cases listed <;> rfl
+theorem a_readable_bare_start_is_unchanged (listed : Bool) :
+    bareAdmits false listed = true := by cases listed <;> rfl
 
-theorem an_unreadable_named_start_needs_the_listing (listed : Bool) :
-    namedAdmits true listed = listed := by cases listed <;> rfl
+theorem an_unreadable_bare_start_needs_the_listing (listed : Bool) :
+    bareAdmits true listed = listed := by cases listed <;> rfl
 
 end AcRotation
