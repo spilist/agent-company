@@ -122,7 +122,6 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
         | Command::Question { .. }
         | Command::Answer { .. }
         | Command::RecognizeAnswer { .. }
-        | Command::RequestMend { .. }
         | Command::WithdrawQuestion { .. }
         | Command::Interpret { .. }
         | Command::Work { .. }

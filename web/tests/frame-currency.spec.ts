@@ -72,10 +72,8 @@ test('the board and conversation follow the reported currency of an interpretati
   for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 844 });
     await page.reload();
-    const jump = page.getByRole('button', { name: 'Go to goals', exact: true });
-    await expect(jump).toBeVisible();
-    await jump.click();
-    await expect(goals).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Go to goals', exact: true })).toHaveCount(0);
+    await goals.locator('[data-goal="goal"] [data-closed]').scrollIntoViewIfNeeded();
     await expect(goals.locator('[data-goal="goal"] [data-closed]')).toBeInViewport({ ratio: 1 });
   }
   expect(commands).toEqual([]);
@@ -268,10 +266,15 @@ for (const width of [390, 1280]) {
     await expect(usage).toBeHidden();
     await expect(list).toBeVisible();
     await machines.click();
+    await expect(panel).toBeVisible();
+    const opened = await page.locator('.rail-panel').boundingBox();
     await page.setViewportSize({ width: phone ? 1280 : 390, height: 800 });
-    await expect(panel).toBeHidden();
+    await expect(panel).toBeVisible();
+    const resized = await page.locator('.rail-panel').boundingBox();
+    expect([resized!.x, resized!.y]).toEqual([opened!.x, opened!.y]);
     await page.setViewportSize({ width, height: 844 });
-    await expect(panel).toBeHidden();
+    await expect(panel).toBeVisible();
+    expect(await page.locator('.rail-panel').boundingBox()).toEqual(opened);
   });
 }
 
@@ -316,10 +319,10 @@ test('real Overlord pane tree and keyboard work with a board composer on a phone
   const composer = page.locator('main .composer').first();
   const decisions = page.getByRole('region', { name: 'Decisions waiting for you' });
   const edges = await bar.boundingBox();
+  expect([edges!.x, edges!.width]).toEqual([0, 390]);
   for (const peer of [composer, decisions]) {
     const rect = await peer.boundingBox();
     expect(edges!.y + edges!.height).toBeLessThanOrEqual(rect!.y);
-    expect([edges!.x, edges!.width]).toEqual([rect!.x, rect!.width]);
   }
   await expect(bar).toHaveCSS('border-width', '0px 0px 1px');
   for (const target of [composer.getByRole('textbox'), decisions.getByText('Decisions', { exact: true })]) {
@@ -404,7 +407,7 @@ test('real Overlord pane tree and keyboard work with a board composer on a phone
   await bar.locator('.headings .banked').tap({ trial: true });
   const landscape = await bar.boundingBox();
   const reader = page.getByLabel('Selected conversation');
-  expect(landscape!.x + landscape!.width).toBeLessThanOrEqual((await reader.boundingBox())!.x);
+  expect(landscape!.y + landscape!.height).toBeLessThanOrEqual((await reader.boundingBox())!.y);
   await page.setViewportSize({ width: 390, height: 844 });
   const portrait = await bar.boundingBox();
   expect(portrait!.y + portrait!.height).toBeLessThanOrEqual((await reader.boundingBox())!.y);
@@ -590,6 +593,9 @@ for (const first of [false, true]) test(`a request cancelled by opening a termin
   await expect.poll(() => lost).toBe(1);
   await expect(page.locator('body')).not.toHaveAttribute('data-flashed', 'yes');
   await page.clock.runFor(3000);
+  // A short disconnect stays quiet; when automatic retries keep failing for long, the banner appears.
+  await expect(banner).toHaveCount(0); await expect(page.getByText(/Last updated \d+s ago · reconnecting…/)).toBeVisible(); await expect(page.locator('body')).not.toHaveAttribute('data-flashed', 'yes');
+  lost = 10; await page.clock.runFor(15000);
   await expect(banner).toBeVisible();
   expect([...new Set(views)].sort()).toEqual(first ? ['first'] : ['board', 'first']);
 });
@@ -601,4 +607,150 @@ test('an answer the page cannot read is no network miss and shows at once', asyn
   broken = true;
   await page.clock.runFor(3000);
   await expect(page.getByText('Disconnected · showing last observation')).toBeVisible();
+});
+function panelFixtureState() {
+  const at = '2026-12-18T00:00:00.000Z';
+  const source = { session: 'owner', event: 'at', snapshot: 'at' };
+  const basis = { context_revision: 1, coverage: { count: 1, digest: 'd', last_message: null }, previous: null, task: null, mission_revision: null };
+  const thread = { id: 'main-thread', target: { kind: 'main' }, revision: 1, generation: 0, session: 'owner', route_role: 'main', coverage: basis.coverage, basis, status: { state: 'main', label: 'Main', needs_me: false, also_needs_me: false }, interpretation: null };
+  const data = {
+    schema: 'ac.workspace.v3', actor: 'commander', waiting: [], sessions: [], grants: [], commissions: [], questions: [], decisions: [], interpretations: [], frames: [], threads: [thread], goals: [], links: [], repositories: [{ slug: 'ac', remote: null, actor: 'upgrade', reason: 'Home', recorded_at: at, checkout: true, areas: [] }], boards: { no_area: { goals: 0, threads: 1 }, list: [{ key: 'other', kind: 'other', repository: null, title: 'Everything else', threads: ['main-thread'], goals: [], readings: [] }] }, comments: [{ sequence: 1, id: 'c1', thread: 'main-thread', actor: 'commander', body: 'Hello', recorded_at: at, source, acknowledged_by: [], images: [], report: null, report_commit: null, mark: 'recent' }], wiki: { proposals: [], publications: [], owed: [], decisions_made: [] }, delivery: { attempts: [], receivers: [], pending: [] }, wip: { max_open_goals: 5, open_goals: 0, full: false }, retro: { time_kst: '09:00', period_hours: 24, latest: null }, journal: { schema: 'ac.journal.v1', store: 'test-only', observed_at: at, missions: [], tasks: [] }, overlord: 'https://overlord.test', seat: { enabled: true, skip: [], version: 0, reason: null, machines: [{ host: 'local', local: true, fresh: true, checked_at: Date.now(), agents: [] }] },
+  };
+  return data;
+}
+
+async function overlay(page: Page, over = true) {
+  const state = () => {
+    const value = panelFixtureState();
+    if (!over) delete (value as { overlord?: string }).overlord;
+    return value;
+  };
+  await page.route('**/api/state', route => route.request().headers()['ac-view'] === 'first' ? route.fulfill({ json: { view: 'first', written: 0, ...state(), decisions: [], questions: [], threads: [], goals: [], sessions: [], frames: [], comments: [], journal: { tasks: [], missions: [] }, wiki: { publications: [] } } }) : route.fulfill({ json: state() }));
+  await page.route('**/api/identity', route => route.fulfill({ status: 404 }));
+  await page.route('**/api/quotas', route => route.fulfill({ json: { updated_at: Date.now(), accounts: [{ id: 'one', provider: 'codex', updated_at: Date.now(), windows: [{ label: '7d', remaining: 64, resets_at: null }] }] } }));
+  await page.route('**/api/sidebar', route => route.fulfill({ json: { hosts: [] } }));
+  await page.route('**/*', async route => {
+    const url = new URL(route.request().url());
+    if (url.hostname === 'overlord.test') return route.fulfill({ body: 'Overlord' });
+    const path = url.pathname.slice('/agent-company/'.length);
+    if (path.startsWith('api/')) return route.fallback();
+    return route.fulfill({ path: resolve('dist/workspace', path.startsWith('_app/') || path === 'theme-init.js' ? path : 'index.html') });
+  });
+}
+
+async function openPanel(page: Page, name: 'Tokens' | 'Machines') {
+  await page.getByRole('button', { name, exact: true }).click();
+  const panel = page.locator('.rail-panel');
+  await expect(panel).toBeVisible();
+  return await panel.evaluate(el => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el); return { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height), position: s.position, overlaying: el.matches(':popover-open'), dialogs: document.querySelectorAll('[role=dialog]').length }; });
+}
+
+test('Tokens and Machines use one non-modal panel in the same place on Home, Recent, Boards and conversations at phone and desktop widths', async ({ browser }, info) => {
+  test.setTimeout(240000);
+  for (const [width, height, label] of [[390, 844, '390'], [390, 664, '390x664'], [1280, 800, '1280']] as const) {
+    const context = await browser.newContext({ viewport: { width, height }, hasTouch: width === 390, isMobile: width === 390 });
+    const page = await context.newPage();
+    try {
+      await overlay(page);
+      await page.goto('https://overlay.test/agent-company/');
+      await page.getByLabel('Access key', { exact: true }).fill('test-key');
+      await page.getByRole('button', { name: 'Connect', exact: true }).click();
+      await expect(page.locator('main.workspace')).toBeVisible();
+      if (width === 390) await expect(page.getByRole('button', { name: 'Open goals and conversations', exact: true })).toBeVisible();
+      const boxes: Record<string, Awaited<ReturnType<typeof openPanel>>> = {};
+      const close = () => page.keyboard.press('Escape');
+      const check = async (key: string, name: 'Tokens' | 'Machines') => {
+        const box = await openPanel(page, name);
+        expect(box.position === 'fixed' || box.position === 'absolute').toBe(false);
+        expect(box.overlaying).toBe(false);
+        expect(box.dialogs).toBe(0);
+        const gap = await page.locator('.rail-panel').evaluate(el => { const p = el.getBoundingClientRect(); const f = document.querySelector('.frame')!.getBoundingClientRect(); return f.top - p.bottom; });
+        expect(gap).toBeGreaterThanOrEqual(-0.5);
+        boxes[key] = box;
+        await page.screenshot({ path: info.outputPath(`panel-${label}-${key}.png`) });
+        await close();
+        await expect(page.locator('.rail-panel')).toBeHidden();
+      };
+      // Home
+      await check('home-tokens', 'Tokens');
+      await check('home-machines', 'Machines');
+      // Boards
+      if (width === 390) await page.getByRole('button', { name: 'Boards and decisions', exact: true }).click();
+      await check('boards-tokens', 'Tokens');
+      await check('boards-machines', 'Machines');
+      if (width === 390) await page.getByRole('button', { name: 'Boards and decisions', exact: true }).click();
+      await expect(page.locator('.rail-panel')).toBeHidden();
+      // Recent
+      if (width === 390) await page.getByRole('button', { name: 'Boards and decisions', exact: true }).click();
+      await page.getByRole('button', { name: 'Recent', exact: true }).click();
+      await expect(page.getByRole('region', { name: 'Recent conversations', exact: true })).toBeVisible();
+      await check('recent-tokens', 'Tokens');
+      await check('recent-machines', 'Machines');
+      if (width === 390) await page.getByRole('button', { name: 'Recent', exact: true }).click();
+      // Conversation
+      await page.goto('https://overlay.test/agent-company/other/main-thread');
+      await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true })).toBeVisible();
+      await check('conversation-tokens', 'Tokens');
+      await check('conversation-machines', 'Machines');
+      const home = boxes['home-tokens']!;
+      for (const [key, box] of Object.entries(boxes)) {
+        expect(box.x, `${label} ${key} x`).toBe(home.x);
+        expect(box.width, `${label} ${key} width`).toBe(home.width);
+        expect(box.y, `${label} ${key} y`).toBe(home.y);
+      }
+      expect(boxes['home-tokens']!.height).toBe(boxes['boards-tokens']!.height);
+      expect(boxes['home-tokens']!.height).toBe(boxes['recent-tokens']!.height);
+      expect(boxes['home-tokens']!.height).toBe(boxes['conversation-tokens']!.height);
+      expect(boxes['home-machines']!.height).toBe(boxes['boards-machines']!.height);
+      expect(boxes['home-machines']!.height).toBe(boxes['recent-machines']!.height);
+      expect(boxes['home-machines']!.height).toBe(boxes['conversation-machines']!.height);
+    } finally { await context.close(); }
+  }
+});
+
+test('a commander without Overlord opens the sidebar Tokens panel in a 390px conversation', async ({ browser }, info) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  try {
+    await overlay(page, false);
+    await page.goto('https://overlay.test/agent-company/');
+    await page.getByLabel('Access key', { exact: true }).fill('test-key');
+    await page.getByRole('button', { name: 'Connect', exact: true }).click();
+    await expect(page.locator('main.workspace')).toBeVisible();
+    await page.goto('https://overlay.test/agent-company/other/main-thread');
+    const pane = page.getByRole('complementary', { name: 'Selected conversation', exact: true });
+    await expect(pane).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Machines', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Tokens', exact: true }).click();
+    const panel = page.locator('.rail-panel');
+    await expect(panel).toBeVisible();
+    const shape = await panel.evaluate(el => { const s = getComputedStyle(el); return { position: s.position, overlaying: el.matches(':popover-open'), dialogs: document.querySelectorAll('[role=dialog]').length }; });
+    expect(shape.position === 'fixed' || shape.position === 'absolute').toBe(false);
+    expect(shape.overlaying).toBe(false);
+    expect(shape.dialogs).toBe(0);
+    await expect(page.locator('.owner').getByRole('button', { name: 'Close conversation', exact: true })).toBeVisible();
+    await expect(page.locator('.owner').getByRole('link', { name: 'Open the terminal', exact: true })).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath('panel-390-no-overlord-tokens.png') });
+  } finally { await context.close(); }
+});
+
+test('Escape leaves an open edit before closing the open Tokens panel', async ({ page }) => {
+  await overlay(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('https://overlay.test/agent-company/');
+  await page.getByLabel('Access key', { exact: true }).fill('test-key');
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  await page.goto('https://overlay.test/agent-company/other/main-thread');
+  await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  const editor = page.getByRole('textbox', { name: 'Edit message', exact: true });
+  await editor.fill('Changed by mistake');
+  await page.getByRole('button', { name: 'Tokens', exact: true }).click();
+  await expect(page.locator('.rail-panel')).toBeVisible();
+  await editor.press('Escape');
+  await expect(editor).toHaveCount(0);
+  await expect(page.locator('.rail-panel')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.rail-panel')).toBeHidden();
+  await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true })).toBeVisible();
 });

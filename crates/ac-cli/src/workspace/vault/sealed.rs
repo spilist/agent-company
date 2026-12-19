@@ -32,6 +32,11 @@ impl Vault {
         Self::under(home, slug, destination, false, true)
     }
 
+    #[cfg(test)]
+    pub(super) fn open_for_test(home: &Path, slug: &str, destination: &str) -> Result<Self> {
+        Self::under(home, slug, destination, true, false)
+    }
+
     fn under(
         home: &Path,
         slug: &str,

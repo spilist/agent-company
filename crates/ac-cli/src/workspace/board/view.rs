@@ -36,6 +36,13 @@ pub struct ThreadView {
     #[serde(flatten)]
     pub thread: Thread,
     pub status: Status,
+    pub opened_by_commander: bool,
+    pub finished: bool,
+    pub commander_share: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub done: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fold_revision: Option<i64>,
     pub interpretation: Option<Interpretation>,
     /// The tasks `work` made from this conversation, each with its last take and result.
     #[serde(skip_serializing_if = "Vec::is_empty")]

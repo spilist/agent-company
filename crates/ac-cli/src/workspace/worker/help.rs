@@ -32,7 +32,7 @@ for main to close, cannot be identified or lies beyond the 500 read, for a stand
 
 offer checks an idle peer session and emits its private capabilities and survey for pull.
 pull runs on the controller with its current main KEY. It reads one fresh offer from stdin
-and assigns at most one ready task from STORE/worker-pull.json to an authorized SESSION.
+and assigns at most one ready task to an authorized SESSION, restricted by STORE/worker-pull.json when present.
 After any interruption inspect the session inbox. Only a successful take permits work.
 pull --host serves one JSON request from the peer HOST on stdin, for an SSH key restricted to
 that command: reserve one ready task, register the CLI the peer started (returning its key),

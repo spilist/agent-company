@@ -1,0 +1,292 @@
+use super::*;
+use crate::workspace::{brief::Brief, types::Wip};
+
+fn pulse(last: Option<super::super::PulseResult>) -> super::super::Pulse {
+    super::super::Pulse {
+        pending_answers: vec![],
+        met: u64::from(last.is_some()),
+        total: u64::from(last.is_some()),
+        last,
+        latest_known: true,
+        turns: vec![],
+        more: 0,
+    }
+}
+
+fn accepted(mission: &str, title: &str, closed: bool, result_title: &str, at: &str) -> Goal {
+    Goal {
+        area: None,
+        mission: mission.to_owned(),
+        repository: "ac".to_owned(),
+        title: title.to_owned(),
+        closed,
+        met: 1,
+        dropped: 0,
+        untouched: false,
+        work: vec![],
+        pulse: pulse(Some(super::super::PulseResult {
+            task: format!("task-{mission}"),
+            title: result_title.to_owned(),
+            thread: Some(format!("thread-{mission}")),
+            at: Some(at.to_owned()),
+            by: Some("worker".to_owned()),
+        })),
+    }
+}
+
+fn work(
+    task: &str,
+    title: &str,
+    judge: &str,
+    phase: Phase,
+    held: bool,
+    queued: bool,
+) -> super::super::GoalWork {
+    super::super::GoalWork {
+        task: task.to_owned(),
+        repository: "ac".to_owned(),
+        title: title.to_owned(),
+        judge: judge.to_owned(),
+        phase,
+        label: String::new(),
+        standing: String::new(),
+        queued,
+        held,
+        undecided: false,
+        conditions: vec![],
+        accepted: None,
+        since: Some("2026-12-19T00:00:00Z".to_owned()),
+        why: None,
+        start: None,
+    }
+}
+
+fn context_brief() -> Brief {
+    Brief {
+        possible_answers: vec![],
+        main_session: Some("main".into()),
+        instructions: vec![],
+        superseded_texts: vec![],
+        open_work: vec![],
+        open_promises: vec![],
+        waiting_delivery: vec![],
+        waiting_tasks: vec![],
+    }
+}
+
+fn context_wip() -> Wip {
+    Wip {
+        max_open_goals: 5,
+        open_goals: 1,
+        full: false,
+    }
+}
+
+fn context() -> (Boards, Brief, Wip) {
+    let boards = Boards {
+        list: vec![],
+        no_area: super::super::NoArea {
+            goals: 0,
+            threads: 0,
+        },
+    };
+    (boards, context_brief(), context_wip())
+}
+
+#[test]
+fn recent_keeps_the_newest_accepted_result_after_its_goal_closes() {
+    let goals = vec![
+        accepted(
+            "closed-goal",
+            "Closed goal",
+            true,
+            "Closed goal accepted result",
+            "2026-12-19T01:00:00Z",
+        ),
+        accepted(
+            "open-goal",
+            "Open goal",
+            false,
+            "Older open accepted result",
+            "2026-12-18T20:00:00Z",
+        ),
+    ];
+    let (boards, brief, wip) = context();
+    let view = home(&goals, &[], &[], &[], &boards, &brief, &wip, None);
+    let recent = view.recent.as_ref().expect("newest accepted result");
+    assert_eq!(recent.mission, "closed-goal");
+    assert_eq!(recent.title, "Closed goal accepted result");
+    assert_eq!(recent.thread.as_deref(), Some("thread-closed-goal"));
+    assert_eq!(recent.at.as_deref(), Some("2026-12-19T01:00:00Z"));
+    assert_eq!(view.goals.len(), 1);
+    assert_eq!(view.goals[0].mission, "open-goal");
+}
+
+#[test]
+fn gate_failed_and_queue_blocked_reports_show_reason_on_home() {
+    let mut failed = work(
+        "failed",
+        "Failed report",
+        "judge-a",
+        Phase::Reported,
+        false,
+        false,
+    );
+    failed.standing = "Gate failed · not queued · verify again · test failed".into();
+    let mut blocked = work(
+        "blocked",
+        "Blocked report",
+        "judge-a",
+        Phase::Reported,
+        false,
+        false,
+    );
+    blocked.standing = "Queue blocked · could not resolve commit".into();
+    let goal = Goal {
+        area: None,
+        mission: "goal".into(),
+        repository: "ac".into(),
+        title: "Goal".into(),
+        closed: false,
+        met: 0,
+        dropped: 0,
+        untouched: false,
+        work: vec![failed, blocked],
+        pulse: pulse(None),
+    };
+    let (boards, brief, wip) = context();
+    let view = home(&[goal], &[], &[], &[], &boards, &brief, &wip, None);
+    let failed = view
+        .blocked
+        .iter()
+        .find(|row| row.task == "failed")
+        .unwrap();
+    assert_eq!(failed.state, "verify_failed");
+    assert!(failed.reason.contains("Gate failed"));
+    let blocked = view
+        .blocked
+        .iter()
+        .find(|row| row.task == "blocked")
+        .unwrap();
+    assert_eq!(blocked.state, "queue_blocked");
+    assert!(blocked.reason.contains("Queue blocked"));
+}
+
+#[test]
+fn blocked_rows_beyond_pulse_turns_still_name_the_holder_from_their_record() {
+    let goal = Goal {
+        area: None,
+        mission: "goal".into(),
+        repository: "ac".into(),
+        title: "Goal".into(),
+        closed: false,
+        met: 0,
+        dropped: 0,
+        untouched: false,
+        work: vec![
+            work(
+                "queued",
+                "Queued report",
+                "judge-a",
+                Phase::Reported,
+                false,
+                true,
+            ),
+            work(
+                "held-report",
+                "Held report",
+                "judge-a",
+                Phase::Reported,
+                true,
+                false,
+            ),
+            work(
+                "held-ready",
+                "Held ready work",
+                "judge-a",
+                Phase::Ready,
+                true,
+                false,
+            ),
+        ],
+        pulse: pulse(None),
+    };
+    let (boards, brief, wip) = context();
+    let view = home(&[goal], &[], &[], &[], &boards, &brief, &wip, None);
+    let row = |task: &str| view.blocked.iter().find(|row| row.task == task).unwrap();
+    assert_eq!(row("queued").state, "queued");
+    assert_eq!(row("queued").who.as_deref(), Some("judge-a"));
+    assert_eq!(row("held-report").state, "on_hold");
+    assert_eq!(row("held-report").who.as_deref(), Some("judge-a"));
+    assert_eq!(row("held-ready").state, "on_hold");
+    assert_eq!(row("held-ready").who, None);
+}
+
+#[test]
+fn stalled_facts_come_from_brief_wip_conditions_and_boards() {
+    let condition = |subject: &str, level| Condition {
+        session: "watch".into(),
+        subject: subject.into(),
+        level,
+        reported: level,
+        stale: false,
+        summary: String::new(),
+        since: "2026-12-19T00:00:00Z".into(),
+        observed_at: "2026-12-19T00:00:00Z".into(),
+        report_sequence: None,
+        valid_seconds: 600,
+        occurrence: None,
+    };
+    let conditions = vec![
+        condition("deployment", Level::Attention),
+        condition("runner", Level::Unknown),
+        condition("disk", Level::Ok),
+    ];
+    let boards = Boards {
+        list: vec![super::super::Whiteboard {
+            key: "area:ac:company".into(),
+            kind: "area",
+            repository: Some("ac".into()),
+            title: "중대".into(),
+            threads: vec![],
+            goals: vec![],
+            readings: vec!["deployment".into(), "runner".into()],
+        }],
+        no_area: super::super::NoArea {
+            goals: 0,
+            threads: 0,
+        },
+    };
+    let mut brief = context_brief();
+    brief.main_session = None;
+    let mut wip = context_wip();
+    wip.full = true;
+    wip.open_goals = 5;
+    wip.max_open_goals = 5;
+    let installed = crate::workspace::perf::Installed {
+        rev: "abcdef0123456789".into(),
+        confirmed: true,
+    };
+    let view = home(
+        &[],
+        &[],
+        &[],
+        &conditions,
+        &boards,
+        &brief,
+        &wip,
+        Some(&installed),
+    );
+    assert!(view.stalled.main_missing);
+    assert!(view.stalled.wip_full);
+    assert_eq!((view.stalled.wip_open, view.stalled.wip_limit), (5, 5));
+    assert_eq!(view.stalled.conditions_attention, 1);
+    assert_eq!(view.stalled.conditions_unknown, 1);
+    assert_eq!(
+        view.stalled.conditions_board.as_deref(),
+        Some("area:ac:company")
+    );
+    let installed = view.installed.expect("installed build");
+    assert_eq!(installed.rev, "abcdef0123456789");
+    assert!(installed.confirmed);
+}

@@ -52,6 +52,15 @@ def parallelRust (cpus : Nat) : Nat :=
 def overlapSuites (explicitThreads : Bool) (threads : Nat) : Bool :=
   !explicitThreads && 0 < threads
 
+/-- Reuse a passing local verification only for the same clean tree and environment, unless forced. -/
+def verifyReuse (sameTree environmentClean clean notForced : Bool) : Bool :=
+  sameTree && environmentClean && clean && notForced
+
+theorem verify_reuse_iff (sameTree environmentClean clean notForced : Bool) :
+    verifyReuse sameTree environmentClean clean notForced = true ↔
+      sameTree = true ∧ environmentClean = true ∧ clean = true ∧ notForced = true := by
+  simp [verifyReuse, and_assoc]
+
 theorem parallel_rust_fills_budget (explicitThreads : Bool) (cpus : Nat) :
     (overlapSuites explicitThreads (parallelRust cpus) = true ↔ explicitThreads = false ∧ 10 ≤ cpus) ∧
     (10 ≤ cpus → 6 ≤ parallelRust cpus ∧ parallelRust cpus ≤ 12 ∧
@@ -115,6 +124,50 @@ theorem length_accepts_iff (lines : Nat) (record : Option Nat) :
     lengthAccepts lines record = true ↔
       (record = none ∧ lines ≤ 500) ∨ (∃ n, record = some n ∧ (lines ≤ 500 ∨ lines ≤ n)) := by
   cases record <;> simp [lengthAccepts]
+
+def occurrences (line : String) (lines : List String) : Nat :=
+  (lines.filter (· == line)).length
+
+theorem occurrences_eq_count (line : String) (lines : List String) :
+    occurrences line lines = lines.count line := by
+  simp [occurrences, List.count_eq_length_filter]
+
+def commentsAccept (lines record : List String) : Bool :=
+  lines.all fun line => occurrences line lines ≤ occurrences line record
+
+theorem comments_accept_iff (lines record : List String) :
+    commentsAccept lines record = true ↔ ∀ line, lines.count line ≤ record.count line := by
+  simp only [commentsAccept, occurrences_eq_count, List.all_eq_true, decide_eq_true_eq]
+  constructor
+  · intro held line
+    by_cases present : line ∈ lines
+    · exact held line present
+    · simp [List.count_eq_zero_of_not_mem present]
+  · intro held line _
+    exact held line
+
+theorem comments_accept_removal (lines fewer record : List String)
+    (accepted : commentsAccept lines record = true) (removed : fewer.Sublist lines) :
+    commentsAccept fewer record = true := by
+  rw [comments_accept_iff] at *
+  intro line
+  exact Nat.le_trans (removed.count_le line) (accepted line)
+
+theorem comments_accept_no_record (lines : List String) :
+    commentsAccept lines [] = true ↔ lines = [] := by
+  rw [comments_accept_iff]
+  constructor
+  · intro held
+    cases lines with
+    | nil => rfl
+    | cons line rest => simpa using held line
+  · intro empty line
+    simp [empty]
+
+def commentDirectives : List String :=
+  ["@ts-expect-error", "@ts-ignore", "@ts-nocheck", "@ts-check", "oxlint-disable",
+    "oxlint-enable", "eslint-disable", "eslint-enable", "svelte-ignore", "@vite-ignore",
+    "<reference"]
 
 abbrev Path := List String
 

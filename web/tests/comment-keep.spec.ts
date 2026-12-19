@@ -177,3 +177,214 @@ test('on a phone the link to the terminal is a 44px touch target that moves noth
     await shot(page, info, 'p664-terminal-link');
   } finally { await f.closeRouted(page); }
 });
+
+const png = { name: 'photo.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aOMsAAAAASUVORK5CYII=', 'base64') };
+
+
+test('a commander utterance shows its handling beside it in the conversation and Recent keeps the thread response', async ({ page }) => {
+  const f = new Fixture();
+  try {
+    await f.start();
+    const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Please answer this request', session: 'fixture-codex' })).result.thread as string;
+    await f.enroll();
+    const reply = await f.apply('fixture-codex', { operation: 'comment', thread, body: 'The reply arrives in the same conversation' });
+    void reply;
+    const show = f.show();
+    const asked = show.comments.find(c => c.body === 'Please answer this request')!;
+    const answered = show.comments.find(c => c.body === 'The reply arrives in the same conversation')!;
+    await f.apply('fixture-codex', { operation: 'message_outcome', thread, source: asked.id, kind: 'answered', reference: answered.id });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await f.connect(page);
+    await page.getByRole('button', { name: 'Recent', exact: true }).click();
+    const card = page.locator(`[data-recent="${thread}"]`);
+    await expect(card).toContainText('Please answer this request');
+    await expect(card).toContainText('Answered');
+    await expect(card).toContainText('The reply arrives in the same conversation');
+    await card.getByRole('link').click();
+    const pane = page.getByRole('complementary', { name: 'Selected conversation' });
+    const own = pane.getByRole('article', { name: 'Message from You', exact: true });
+    await expect(own.locator('.outcome-badge')).toHaveText('Answered');
+    await expect(own.locator('.outcome-badge')).toBeVisible();
+    await expect(pane.getByText('No outcome recorded yet')).toHaveCount(0);
+  } finally { await f.close(); }
+});
+
+test('a short disconnect is quiet while long failure, uncertain input and login need the visible notice', async ({ page }) => {
+  test.setTimeout(60000);
+  await page.clock.install();
+  const f = new Fixture();
+  try {
+    await f.start();
+    await f.connect(page);
+    let offline = false;
+    await page.route('**/api/state', route => offline ? route.abort('failed') : route.continue());
+    offline = true;
+    await page.clock.runFor(3000);
+    await page.clock.runFor(3000);
+    await expect(page.getByText(/Last updated \d+s ago · reconnecting…/)).toBeVisible();
+    await expect(page.getByText('Disconnected · showing last observation')).toHaveCount(0);
+    await page.evaluate(() => new MutationObserver(() => { if (document.body.textContent?.includes('Disconnected')) document.body.dataset.flashed = 'yes'; }).observe(document.body, { subtree: true, childList: true, characterData: true }));
+    await page.clock.runFor(9000);
+    await expect(page.getByText('Disconnected · showing last observation')).toBeVisible();
+    expect(await page.locator('body').getAttribute('data-flashed')).toBe('yes');
+    offline = false;
+    await page.clock.runFor(3000);
+    await expect(page.getByText('Disconnected · showing last observation')).toHaveCount(0);
+    // An uncertain saved submission is always shown with Retry.
+    await page.route('**/api/commands', route => route.abort('failed'), { times: 1 });
+    const form = page.getByRole('form', { name: 'New request composer', exact: true });
+    await form.getByRole('textbox', { name: 'New request', exact: true }).fill('Unconfirmed input');
+    await form.getByRole('button', { name: /^Send/, exact: false }).click();
+    const retry = page.getByRole('button', { name: 'Retry saved submission', exact: true });
+    await expect(retry).toBeVisible();
+    await expect(page.getByText(/no confirmed receipt/)).toBeVisible();
+    // Login need is a visible prompt, not hidden behind a quiet stale line.
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.getByRole('button', { name: 'Disconnect', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Connect to the workspace' })).toBeVisible();
+    await expect(page.getByLabel('Access key', { exact: true })).toBeVisible();
+  } finally { await f.close(); }
+});
+
+test('image upload progress is readable on a phone while the file is being preserved', async ({ page }) => {
+  const f = new Fixture();
+  try {
+    await f.start();
+    const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Attach an image here', session: 'fixture-codex' })).result.thread as string;
+    await page.setViewportSize({ width: 390, height: 844 });
+    await f.connect(page);
+    await page.goto(`${f.origin}/agent-company/other/${thread}`);
+    const pane = page.getByRole('complementary', { name: 'Selected conversation' });
+    let release!: () => void;
+    const held = new Promise<void>(done => release = done);
+    await page.route('**/api/images', async route => { await held; await route.continue(); });
+    await pane.getByLabel('Attach images', { exact: true }).setInputFiles(png);
+    await expect(pane.getByRole('status').filter({ hasText: 'Uploading image 1 of 1…' })).toBeVisible();
+    release();
+    await expect(pane.locator('.thumb img')).toBeVisible();
+    await expect(pane.getByRole('status').filter({ hasText: 'Uploading image' })).toHaveCount(0);
+  } finally { await f.closeRouted(page); }
+});
+
+test('a 390px conversation uses the full width and flattens nested boxes instead of cutting prose width', async ({ page }) => {
+  const f = new Fixture();
+  try {
+    await f.start();
+    const body = 'Commander asks for a clear answer about how the recent view should show threads and the work in progress. '.repeat(4);
+    const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body, session: 'fixture-codex' })).result.thread as string;
+    await f.apply('fixture-codex', { operation: 'comment', thread, body: 'A detailed agent reply explains the current board status and the next steps. '.repeat(6) });
+    await f.enroll();
+    await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Which path should we take now?', options: ['A', 'B'], respondent: 'commander', affects: [], supersedes: null, grounds: '1. First evidence line with a long address https://example.test/a/very/long/path/that/keeps/wrapping\n2. Second evidence line.\n3. Third evidence line.' });
+    await page.route('**/api/state', async route => {
+      const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '' } });
+      const state = await response.json();
+      await route.fulfill({ response, json: { ...state, overlord: f.origin, panes: {} }, headers: { ...response.headers(), etag: '' } });
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await f.connect(page);
+    await page.goto(`${f.origin}/agent-company/other/${thread}`);
+    const pane = page.getByRole('complementary', { name: 'Selected conversation' });
+    await expect(pane).toBeVisible();
+    await pane.getByRole('button', { name: 'Read grounds large' }).click();
+    const measured = await page.evaluate(() => {
+      const width = innerWidth;
+      const box = (selector: string) => {
+        const el = document.querySelector(selector) as HTMLElement | null;
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        const cs = getComputedStyle(el);
+        return { width: r.width, pct: r.width / width * 100, paddingLeft: cs.paddingLeft, paddingRight: cs.paddingRight, borderRight: cs.borderRightWidth, borderLeft: cs.borderLeftWidth, background: cs.backgroundColor };
+      };
+      return {
+        width,
+        pane: box('.pane'),
+        side: box('.side'),
+        prose: box('.pane-body .prose'),
+        question: box('.pane-body .question'),
+        grounds: box('.pane-body .grounds'),
+        item: box('.pane-body .grounds-html li'),
+      };
+    });
+    expect(measured.pane!.width).toBeGreaterThanOrEqual(390 - 46);
+    expect(measured.prose!.pct, 'conversation prose keeps most of the phone width').toBeGreaterThanOrEqual(80);
+    expect(measured.question!.borderRight, 'nested question card has only one side strip').toBe('0px');
+    expect(measured.question!.paddingRight).toBe('0px');
+    expect(measured.grounds!.borderLeft).toBe('0px');
+    expect(measured.grounds!.paddingLeft).toBe('0px');
+    expect(measured.grounds!.background).toBe('rgba(0, 0, 0, 0)');
+    expect(measured.item!.pct, 'numbered evidence lines are not indented by stacked boxes').toBeGreaterThanOrEqual(75);
+  } finally { await f.closeRouted(page); }
+});
+
+test('long hashes, paths, code and tables in a 390px conversation never create horizontal scrolling', async ({ page }) => {
+  const f = new Fixture();
+  try {
+    await f.start();
+    const original = 'go to goals 는 왜 있는거지? 바로 밑에 잇는데';
+    const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: original, session: 'fixture-codex' })).result.thread as string;
+    const longHash = 'a'.repeat(64);
+    const longPath = '/srv/agent-company/evidence/landing-587/review-very-long-folder-name/terminal-under-load.log:12345';
+    // Both reply bodies are copied from ws-daffb523-db20-453d-8b8b-e840f131f7a2-thread; the premortem notice
+    // carries that thread's long task/report/session ids, and the question adds a hash, path, code and table.
+    await f.apply('fixture-codex', { operation: 'comment', thread, body: '결정 카드가 많이 쌓이면 휴대폰에서 Goals가 여러 화면 아래로 밀려서 한 번에 건너뛰도록 만든 버튼입니다. 당시 390px 화면에서 결정 10건이면 Goals가 위에서 2,209px 지점에 있었습니다. 현재 코드는 Goals가 화면에 이미 보이는지 확인하지 않고 페이지에 존재하면 버튼을 표시합니다. 그래서 지금처럼 바로 아래에 있을 때는 불필요합니다. 목표 제목과 첫 항목이 이미 보일 때는 숨기는 편이 좋겠습니다.' });
+    await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Goal premortem ws-open-less-waiting-20261210-mission · accepted 190 → 190. Task ws-state-build-c90091feb9610596a0aabb23d34b9f33 report ws-ar-65db0bdbd2793fcf-2-report-bba1bc6177 since 2026-12-18T02:32:03.867Z, judge codex-agent-company. Check the current goal board for the next action before intervening. ' + longHash + ' ' + longPath });
+    await f.enroll();
+    await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: `긴 토큰 ${longHash} 확인`, options: ['A'], respondent: 'commander', affects: [], supersedes: null, grounds: `1. Log path ${longPath}\n2. Hash \`${longHash}\`\n\n\`\`\`\n${longPath} ${longHash}\n\`\`\`\n\n| Column | Value |\n|---|---|\n| hash | ${longHash} |` });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await f.connect(page);
+    await page.goto(`${f.origin}/agent-company/other/${thread}`);
+    const pane = page.getByRole('complementary', { name: 'Selected conversation' });
+    await pane.getByRole('button', { name: 'Read grounds large' }).click();
+    const measure = () => page.evaluate(() => {
+      const body = document.querySelector('.pane-body') as HTMLElement;
+      const paneEl = document.querySelector('.pane') as HTMLElement;
+      const prose = [...document.querySelectorAll<HTMLElement>('.pane-body .prose, .pane-body .grounds')];
+      return {
+        page: document.documentElement.scrollWidth - innerWidth,
+        body: body.scrollWidth - body.clientWidth,
+        pane: paneEl ? paneEl.scrollWidth - paneEl.clientWidth : 0,
+        widest: Math.max(0, ...prose.map(el => Math.round(el.getBoundingClientRect().right))),
+        inner: Math.round(innerWidth),
+      };
+    });
+    const m = await measure();
+    expect(m.page, 'no horizontal page scroll').toBeLessThanOrEqual(0);
+    expect(m.body, 'conversation body does not scroll sideways').toBeLessThanOrEqual(1);
+    expect(m.pane, 'pane does not scroll sideways').toBeLessThanOrEqual(1);
+    expect(m.widest).toBeLessThanOrEqual(m.inner + 1);
+    await expect(pane).toContainText(longHash);
+    await expect(pane).toContainText(longPath);
+    await expect(pane.locator('pre, code').filter({ hasText: longPath }).first()).toBeVisible();
+  } finally { await f.closeRouted(page); }
+});
+
+for (const width of [390, 1280]) {
+  test(`the conversation header keeps only Close and an attached receiver's Terminal link at ${width}px`, async ({ page }) => {
+    const f = new Fixture();
+    try {
+      await page.setViewportSize({ width, height: width === 390 ? 844 : 800 });
+      await f.start(); await f.connect(page);
+      const thread = await f.say(page, 'Open this conversation header.');
+      const owner = pane(page).locator('.owner');
+      const controls = () => owner.locator('button, a').evaluateAll(els => els.map(el => el.getAttribute('aria-label') ?? el.textContent?.trim() ?? ''));
+      let linked = false;
+      await page.route('**/api/state*', async route => {
+        const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '' } });
+        const state = await response.json();
+        const panes = linked ? { [thread]: { host: 'fixture', pane: '%1' } } : {};
+        const seat = { enabled: false, skip: [], version: 0, reason: null, machines: [{ host: 'fixture', local: true, fresh: true, checked_at: Date.now(), agents: [] }] };
+        await route.fulfill({ response, json: { ...state, overlord: 'https://overlord.test', seat, panes } });
+      });
+      await page.evaluate(() => window.dispatchEvent(new Event('online')));
+      await expect(page.getByRole('button', { name: 'Tokens', exact: true })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Machines', exact: true })).toBeVisible();
+      expect(await controls()).toEqual(['Close conversation']);
+      await expect(owner.getByRole('link', { name: 'Open the terminal', exact: true })).toHaveCount(0);
+      linked = true;
+      await page.evaluate(() => window.dispatchEvent(new Event('online')));
+      await expect(owner.getByRole('link', { name: 'Open the terminal', exact: true })).toBeVisible();
+      expect((await controls()).sort()).toEqual(['Close conversation', 'Open the terminal']);
+      await expect(pane(page).getByRole('button', { name: /Show quota panel|Show host panel|Home|Done/ })).toHaveCount(0);
+    } finally { await f.closeRouted(page); }
+  });
+}

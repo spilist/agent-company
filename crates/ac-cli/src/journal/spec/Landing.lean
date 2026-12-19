@@ -23,8 +23,8 @@ def ciSuccess (current : Bool) (ci : Option String) : Bool := current && ci == s
 /-- Main must be green on its original push attempt, including the aggregate job. -/
 def originalPush (attempt jobAttempt : Nat) : Bool := attempt == 1 && jobAttempt == 1
 
-def blocksLanding (related superseded unanswered current mending : Bool) : Bool :=
-  related && !superseded && unanswered && (current || mending)
+def blocksLanding (related superseded unanswered current : Bool) : Bool :=
+  related && !superseded && unanswered && current
 
 /-- Workspace questions arrive in asked order. Only a later eligible decision on this report
 replaces one. The commander's and main's decisions are folded separately. -/
@@ -58,8 +58,8 @@ def commanderUnsettled (forCommander related answered settled thisReport outstan
 
 /-- A question outside this task and its affects list cannot hold the task.
 It can still be the successor settling a different question. -/
-theorem unrelated_question_cannot_hold (s u c m f a settled outstanding : Bool) :
-    blocksLanding false s u c m = false ∧
+theorem unrelated_question_cannot_hold (s u c f a settled outstanding : Bool) :
+    blocksLanding false s u c = false ∧
     commanderUnsettled f false a settled false outstanding = false := by
   simp [blocksLanding, commanderUnsettled]
 

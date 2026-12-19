@@ -313,97 +313,108 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
     if attempted_pass || sweep::may_have_worker_rows(&view) {
         sweep::sweep_ended(endpoint, &key);
     }
-    let active = held_all(store)?;
-    let policy = super::machines::pull::policy(store)?;
-    for task in tasks {
-        let Some(id) = task["id"].as_str() else {
-            continue;
-        };
-        if policy.tasks.contains_key(id) {
-            continue;
-        }
-        let Some(report) = task["latest_report"].as_str() else {
-            continue;
-        };
-        let Some(generation) = task["state"]["generation"].as_u64() else {
-            continue;
-        };
-        let waiting = task["state"]["phase"] == "waiting";
-        let repair = task["state"]["phase"] == "reported";
-        let commit = task["reports"]
-            .as_array()
-            .and_then(|reports| reports.iter().find(|r| r["id"] == report))
-            .and_then(|r| r["commit"].as_str());
-        let eligible = waiting || (repair && commit.is_some());
-        let message = if eligible {
-            newer(&db, id, report, &main, repair)?
-        } else {
-            None
-        };
-        let old_owner = resume_unreachable::old_owner(task);
-        let holder = |owner: &str, held_task: &Option<String>| {
-            held_task.as_deref() == Some(id)
-                || owner.starts_with(&prefix(id))
-                || old_owner.as_deref() == Some(owner)
-        };
-        let mut ignored: Vec<String> = Vec::new();
-        let mut any_held = active
-            .iter()
-            .any(|(owner, held_task)| holder(owner, held_task));
-        if eligible
-            && message.is_some()
-            && any_held
-            && let Some(old) = old_owner.as_deref()
-            && active
-                .iter()
-                .any(|(owner, held_task)| owner == old && holder(owner, held_task))
-        {
-            let base = super::reclaim::base().ok();
-            let caps = base
-                .as_ref()
-                .and_then(|base| overlord::capabilities(base).ok());
-            let panes = base.as_ref().and_then(|base| overlord::sessions(base).ok());
-            if resume_unreachable::undeliverable(&view, old, caps.as_ref(), panes.as_deref()) {
-                ignored.push(old.to_owned());
-                any_held = active
-                    .iter()
-                    .any(|(owner, held_task)| holder(owner, held_task) && owner != old);
-            }
-        }
-        if generated::resume(eligible, message.is_some(), any_held, false) {
-            let trigger = message.as_deref().ok_or("Missing restart trigger")?;
-            if pending_deadline(store, id, report, trigger)?.is_some() {
-                continue;
-            }
-            let Some(name) = reserve(store, id, report, trigger, generation, &view["sessions"])?
-            else {
-                problems.push(format!(
-                    "{id}: two restart attempts exhausted for this message"
-                ));
+    let allow_starts = !super::machines::overloaded_now();
+    if allow_starts {
+        let active = held_all(store)?;
+        let policy = super::machines::pull::policy(store)?;
+        for task in tasks {
+            let Some(id) = task["id"].as_str() else {
                 continue;
             };
-            match start(
-                store,
-                endpoint,
-                [
-                    key.to_str().ok_or("Invalid credential path")?,
-                    &name,
-                    id,
-                    "",
-                    target,
-                ],
-                true,
-                Some((report, trigger, commit)),
-                &ignored,
-            ) {
-                Ok(_) => break,
-                Err(error) => {
-                    if held()?.iter().all(|(owner, _)| owner != &name) {
-                        failed_before_window(store, id, report, trigger, &name)?;
-                    }
-                    problems.push(format!("{id}: {error}"));
+            if policy.tasks.contains_key(id) {
+                continue;
+            }
+            let Some(report) = task["latest_report"].as_str() else {
+                continue;
+            };
+            let Some(generation) = task["state"]["generation"].as_u64() else {
+                continue;
+            };
+            let waiting = task["state"]["phase"] == "waiting";
+            let repair = task["state"]["phase"] == "reported";
+            let commit = task["reports"]
+                .as_array()
+                .and_then(|reports| reports.iter().find(|r| r["id"] == report))
+                .and_then(|r| r["commit"].as_str());
+            let eligible = waiting || (repair && commit.is_some());
+            let message = if eligible {
+                newer(&db, id, report, &main, repair)?
+            } else {
+                None
+            };
+            let old_owner = resume_unreachable::old_owner(task);
+            let holder = |owner: &str, held_task: &Option<String>| {
+                held_task.as_deref() == Some(id)
+                    || owner.starts_with(&prefix(id))
+                    || old_owner.as_deref() == Some(owner)
+            };
+            let mut ignored: Vec<String> = Vec::new();
+            let mut any_held = active
+                .iter()
+                .any(|(owner, held_task)| holder(owner, held_task));
+            if eligible
+                && message.is_some()
+                && any_held
+                && let Some(old) = old_owner.as_deref()
+                && active
+                    .iter()
+                    .any(|(owner, held_task)| owner == old && holder(owner, held_task))
+            {
+                let base = super::reclaim::base().ok();
+                let caps = base
+                    .as_ref()
+                    .and_then(|base| overlord::capabilities(base).ok());
+                let panes = base.as_ref().and_then(|base| overlord::sessions(base).ok());
+                if resume_unreachable::undeliverable(&view, old, caps.as_ref(), panes.as_deref()) {
+                    ignored.push(old.to_owned());
+                    any_held = active
+                        .iter()
+                        .any(|(owner, held_task)| holder(owner, held_task) && owner != old);
                 }
             }
+            if generated::resume(eligible, message.is_some(), any_held, false) {
+                let trigger = message.as_deref().ok_or("Missing restart trigger")?;
+                if pending_deadline(store, id, report, trigger)?.is_some() {
+                    continue;
+                }
+                let Some(name) =
+                    reserve(store, id, report, trigger, generation, &view["sessions"])?
+                else {
+                    problems.push(format!(
+                        "{id}: two restart attempts exhausted for this message"
+                    ));
+                    continue;
+                };
+                match start(
+                    store,
+                    endpoint,
+                    [
+                        key.to_str().ok_or("Invalid credential path")?,
+                        &name,
+                        id,
+                        "",
+                        target,
+                    ],
+                    true,
+                    Some((report, trigger, commit)),
+                    &ignored,
+                ) {
+                    Ok(_) => break,
+                    Err(error) => {
+                        if held()?.iter().all(|(owner, _)| owner != &name) {
+                            failed_before_window(store, id, report, trigger, &name)?;
+                        }
+                        problems.push(format!("{id}: {error}"));
+                    }
+                }
+            }
+        }
+    } else {
+        if let Err(error) = held_all(store) {
+            problems.push(format!("held workers: {error}"));
+        }
+        if let Err(error) = super::machines::pull::policy(store) {
+            problems.push(format!("worker-pull policy: {error}"));
         }
     }
     if !problems.is_empty() {
