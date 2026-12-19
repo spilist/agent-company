@@ -173,8 +173,6 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             if asked.is_empty() && supersedes.is_some() {
                 return Err("This conversation has no question to replace".into());
             }
-            // Independent decisions share a conversation: only a named correction or a question
-            // with the same text touches an earlier one, and any other question opens beside it.
             let same_content = |stored: &Question| {
                 stored.respondent == *respondent
                     && stored.options == *options

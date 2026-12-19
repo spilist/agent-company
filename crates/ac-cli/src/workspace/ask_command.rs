@@ -10,8 +10,6 @@ fn context(endpoint: &str, credential: &Path, thread: &str) -> Result<serde_json
     )
 }
 
-/// The basis a question is asked on. The server itself replaces a stale question with the same
-/// text; any other new question opens beside what is open, so the client names nothing.
 fn ask_view(endpoint: &str, credential: &Path, thread: &str) -> Result<serde_json::Value> {
     Ok(context(endpoint, credential, thread)?["basis"].take())
 }

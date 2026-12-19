@@ -349,7 +349,6 @@ async fn question_context(
         let tx = db.transaction()?;
         store::schema(&tx)?;
         let basis = super::threads::basis(&tx, &thread)?;
-        // The newest question of the conversation; earlier ones may still be open.
         let id = latest_question(&tx, &thread)?;
         let state = id
             .as_deref()

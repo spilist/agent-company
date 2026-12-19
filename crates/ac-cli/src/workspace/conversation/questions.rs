@@ -15,7 +15,6 @@ pub(in crate::workspace) fn latest_question(
         .optional()?)
 }
 
-/// The conversation's questions, newest first.
 pub(in crate::workspace) fn thread_questions(db: &Connection, thread: &str) -> Result<Vec<String>> {
     Ok(db
         .prepare("SELECT id FROM workspace_questions WHERE thread=?1 ORDER BY sequence DESC")?
