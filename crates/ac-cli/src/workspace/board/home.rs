@@ -192,6 +192,7 @@ pub fn home(
             }
             let gate_failed = work.phase == Phase::Reported
                 && (work.standing.starts_with("Gate failed ·")
+                    || work.standing.starts_with("Gate not run ·")
                     || work.standing.starts_with("Queue blocked ·"));
             if work.undecided
                 || !(work.held || work.queued || work.phase == Phase::Waiting || gate_failed)
@@ -200,10 +201,10 @@ pub fn home(
             }
             let turn = turns.get(work.task.as_str());
             let state = if gate_failed {
-                if work.standing.starts_with("Gate failed") {
-                    "verify_failed"
-                } else {
+                if work.standing.starts_with("Queue blocked") {
                     "queue_blocked"
+                } else {
+                    "verify_failed"
                 }
             } else if work.held {
                 "on_hold"

@@ -60,7 +60,7 @@ pub(super) fn validate(
     let Some(commit) = commit else {
         return Ok(());
     };
-    if root.join("report-commit-fixture").exists() {
+    if cfg!(debug_assertions) && root.join("report-commit-fixture").exists() {
         return Ok(());
     }
     if !super::landing::oid(commit) {

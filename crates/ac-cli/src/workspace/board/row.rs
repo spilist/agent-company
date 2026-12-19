@@ -53,13 +53,18 @@ pub(in crate::workspace) fn work_row<C>(
             .as_deref()
             .and_then(|id| task.reports.iter().find(|r| r.id == id))
         && report.outcome == Outcome::Delivered
-        && let Some(gate) = report
-            .gate
-            .as_ref()
-            .filter(|g| g.status == GateStatus::Fail)
+        && let Some(gate) = report.gate.as_ref()
     {
         let reason: String = gate.observation.chars().take(120).collect();
-        standing = format!("Gate failed · not queued · verify again · {reason}");
+        match gate.status {
+            GateStatus::Fail => {
+                standing = format!("Gate failed · not queued · verify again · {reason}")
+            }
+            GateStatus::NotRun => {
+                standing = format!("Gate not run · not queued · supply a passing gate · {reason}")
+            }
+            GateStatus::Pass => {}
+        }
     }
     let mut row = GoalWork {
         repository: repository::repository_of(&task.repository, mission),

@@ -42,6 +42,16 @@ pub(in crate::workspace::worker) fn registered(
     save(root, name, record, &host)
 }
 
+pub(super) fn host_of(root: &Path, session: &str) -> Option<String> {
+    let db = storage::read_database(&root.join(DB)).ok()?;
+    db.query_row(
+        "SELECT host FROM worker_runs WHERE session=?1",
+        [session],
+        |r| r.get(0),
+    )
+    .ok()
+}
+
 pub(super) fn save(root: &Path, name: &str, record: &serde_json::Value, host: &str) -> Result<()> {
     let db = storage::database(&root.join(DB))?;
     db.execute_batch("CREATE TABLE IF NOT EXISTS worker_runs(session TEXT PRIMARY KEY, task TEXT NOT NULL, agent TEXT NOT NULL, host TEXT NOT NULL) STRICT;")?;

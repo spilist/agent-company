@@ -198,9 +198,11 @@ pub(in crate::workspace::worker) fn pull(
         .iter()
         .any(|thread| {
             thread["target"]["kind"] == "task"
-                && thread["session"]
-                    .as_str()
-                    .is_some_and(|owner| policy.sessions.get(owner) == Some(host))
+                && thread["session"].as_str().is_some_and(|owner| {
+                    owner == session
+                        || (policy.active && policy.sessions.get(owner) == Some(host))
+                        || history::host_of(root, owner).as_deref() == Some(host)
+                })
         });
     let settings = seat_settings::settings(&db)?;
     let (candidates, landing) = seat::available(&view, &main, &db)?;
