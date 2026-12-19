@@ -152,6 +152,7 @@ fn automatic_reviewer_selection_works_on_a_peer_without_the_workspace_journal() 
     assert_eq!(run["receipt"], "reviewer-remote-auto");
     assert_eq!(std::fs::read_to_string(f.root.join("run-count")).unwrap().lines().count(), 1);
     let db = rusqlite::Connection::open(f.w.store.join("journal.sqlite3")).unwrap();
+    std::fs::copy(f.w.store.join("journal.sqlite3"), peer.join("journal.sqlite3")).unwrap();
     db.execute(
         "INSERT INTO workspace_settings(key,value) VALUES('seat_loop_skip_codex',1) ON CONFLICT(key) DO UPDATE SET value=1",
         [],

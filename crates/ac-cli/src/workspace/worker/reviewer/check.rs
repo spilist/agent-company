@@ -1,7 +1,6 @@
 use super::super::Result;
 use super::super::client;
 use crate::{journal::store::validate_key, storage::digest};
-use rusqlite::OptionalExtension;
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -167,22 +166,6 @@ fn hex64(value: &str) -> bool {
 }
 
 fn proposal_document(args: &Args, id: &str) -> Result<Value> {
-    let journal = args.store.join("journal.sqlite3");
-    if journal.exists() {
-        let db = crate::storage::read_database(&journal)?;
-        let doc: Option<String> = db
-            .query_row(
-                "SELECT document FROM workspace_proposals WHERE id=?1",
-                [id],
-                |r| r.get(0),
-            )
-            .optional()
-            .ok()
-            .flatten();
-        if let Some(doc) = doc {
-            return Ok(serde_json::from_str(&doc)?);
-        }
-    }
     let view = client::call(&args.endpoint, &args.key, "state", None)?;
     view["wiki"]["proposals"]
         .as_array()
