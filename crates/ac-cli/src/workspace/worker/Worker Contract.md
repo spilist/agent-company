@@ -19,7 +19,7 @@ Other starters keep their executable path, as does the immediate pane entry comm
 In ac it also names the `member` skill in `.agents/skills/member`, which owns what an ac worker does from orientation to its report; another repository needs no copy of it.
 `pass` prints `standing`, a sentence in `says` and the act it took, and fails for a standing a person should look at.
 For up to eight seconds after launch, `start` checks the recorded live agent pane for a recognized Codex or Claude folder trust dialog; `pass` checks again while the session is unregistered. On detection, it uses the starter’s manage authority to record one commander question on the task, shown in Decisions. A failed publication appears in `trust_notice` and can be retried with `pass`. A slow launch or an unrecognized dialog remains `unseen`; absence of a session alone does not establish why it stopped.
-`enter` starts the CLI with only `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TERM`, `COLORTERM`, `TERM_PROGRAM`, `LANG`, `LC_*`, `TMUX`, `TMUX_PANE` and the names its adapter lists, `CODEX_HOME` or `CLAUDE_CONFIG_DIR`.
+`enter` starts the CLI with only `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TERM`, `COLORTERM`, `TERM_PROGRAM`, `LANG`, `LC_*`, `TMUX`, `TMUX_PANE` and the names its adapter lists, `CODEX_HOME` or `CLAUDE_CONFIG_DIR`. For `agy` it also sets `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` so the file login is readable without SSH variables and without a hand-edited shell profile.
 A pane is the recorded one while overlord lists its id with the recorded shell's pid and start time or, until the exit status is written, with the pid in the `agent` mark; overlord lists the agent's own pid and start time while one runs.
 The exit mark is written only when overlord accepted the typed exit or the agent had already exited, and a pane is closed only after a second reading still shows it as recorded.
 
@@ -95,13 +95,14 @@ Availability of a specific model within a subscription remains the CLI's decisio
 | claude | Claude account UUID under CLAUDE_CONFIG_DIR or the default profile, matching Overlord's claude account |
 | muse | Default local profile and both allowance windows from `muse usage --json` |
 | opencode | OpenCode Go login matching the go account in Overlord and the [model pair](#automatic-opencode-model-pair); only a positive Go reading opens the paid [Go model](https://opencode.ai/docs/console/go/) |
-| agy | Active Google account in `~/.gemini/google_accounts.json` matching Overlord's google account |
+| agy | Signed-in email from `agy login --status` (Antigravity CLI 1.6.0) matching Overlord's google account; status and `agy usage --json` run with HOME, the bound PATH and `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1`, and the Gemini group's weekly/5-hour windows are read. Set `AC_WORKER_MODEL_AGY=gemini-helium-high` in `workspace.env` on the controller and in the peer tick unit or LaunchAgent environment on each peer; run `ac worker list` with the same exported environment. |
 
 The [vendored collector](../../../../../vendor/overlord/src/quota_collect/go.rs) reports Pi and OpenCode separately when they use different Go logins.
 Updating ac alone leaves the running daemon unchanged.
 The collector queries each distinct nonblank key once per refresh, with concurrent requests for distinct profiles.
 Each response belongs to its own account, including failures.
 An older daemon that reports only a different Pi login leaves the OpenCode Go fallback closed.
+agy's account and usage are read from `agy login --status` and `agy usage --json` with the force-file environment; the token file is not opened and only the hashed email is recorded. A missing or expired login (status exit 1) appears as the survey profile `login_required`. When a host's fresh survey has `login_required`, the controller opens one commander question in its own `Target::Main` thread for that host and attempt with the host, the command `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 agy login --no-browser`, and the Overlord web-terminal path and steps; a fresh survey showing the signed-in account withdraws the question, while stale, absent, missing-CLI or unreadable readings change nothing, and a later need opens a new attempt. Upgrade the controller before its peers because an older controller refuses the new survey state.
 The existing Overlord cache limit is 32 accounts including extensions.
 On overflow the daemon removes ambiguous IDs before taking the first 32 accounts, with built-ins first.
 
@@ -575,7 +576,7 @@ It returns a host name, source time in epoch milliseconds, CLI facts without pat
 A configured [CLI profile](#cli-profile) adds `route`: its name and provider ID, both limited to 64 letters, digits, `_`, `.` and `-`, whether the CLI's own usage reading applies and whether that host's allowlist names the account.
 No address, key, variable name or account ID is included.
 The controller honours `route` only for a CLI whose registry row declares a profile argument, so the same claim for another CLI still needs that CLI's quota.
-An older controller refuses a survey that carries `route` or one of the profile states `unresolved`, `auth`, `own`, `keyless` and `unchosen`, so upgrade the controller before its peers.
+An older controller refuses a survey that carries `route` or one of the profile states `unresolved`, `auth`, `own`, `keyless`, `unchosen` and `login_required`, so upgrade the controller before its peers.
 Keep these readings private.
 The controller reads `STORE/worker-peers.json`, an object keyed by the exact peer names in the controller's Overlord roster.
 Both the key and each survey's host must match.

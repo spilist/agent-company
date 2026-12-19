@@ -62,7 +62,7 @@ pub(super) fn install(root: &Path, stand: &Overlord, cli: &str) {
     };
     if cli == "opencode" {
         super::super::delivery::worker_helpers::opencode_login(root);
-    } else {
+    } else if cli != "agy" {
         let file = root.join(profile);
         fs::create_dir_all(file.parent().unwrap()).unwrap();
         fs::write(file, content.to_string()).unwrap();
@@ -93,7 +93,10 @@ pub(crate) fn fake(bin: &Path) {
         bin,
         format!(
             r#"#!/bin/sh
-if [ "$1 $2" = "usage --json" ]; then
+if [ "$1 $2" = "login --status" ]; then
+  [ "$AGY_CLI_FORCE_FILE_TOKEN_STORAGE" = "1" ] || exit 8
+  printf '%s\n' 'Signed in as account-private (Google OAuth).'
+elif [ "$1 $2" = "usage --json" ]; then
   echo probe >> "$HOME/checks"
   echo '{{"allowance":{allowance}}}'
 elif [ "$1" = "models" ]; then
