@@ -288,7 +288,7 @@ pub(super) fn step(
             )?;
         }
         Some("wait")
-            if !hold_present(root)
+            if (!serial || !hold_present(root))
                 && super::generated::release_fence(
                     result["queue"] == true,
                     result["merged"] == true,
