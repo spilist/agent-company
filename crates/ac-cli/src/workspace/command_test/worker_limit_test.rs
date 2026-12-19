@@ -169,6 +169,10 @@ fn setup_mode(
         "{}",
         String::from_utf8_lossy(&started.stderr)
     );
+    if free_exhausted {
+        let selected: Value = serde_json::from_slice(&fs::read(files.join("worker.json")).unwrap()).unwrap();
+        assert!(selected["free_exhausted"].is_null(), "old login's 429 must not alter selection: {selected}");
+    }
     if stale_record {
         let path = files.join("worker.json");
         let mut record: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
