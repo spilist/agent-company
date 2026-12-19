@@ -58,7 +58,7 @@ pub(super) fn prompt_tail(
     } else if slug == "ac" {
         prompt.push_str("Unless the task forbids publication, you are authorized and expected to push your own worker branch to spilist/agent-company, open its PR, and answer its review there. Follow docs/Landing.md and report the PR, Reviewed head, Blocker count and answers. Only main merges and installs.\n");
     } else {
-        prompt.push_str("Commit on a branch named `worker/<your session name>` and report its full commit so another machine can fetch and continue it.\n");
+        prompt.push_str("Commit on a branch named `worker/<your session name>`, push that branch to origin so another machine can fetch and continue it, and report its full commit.\n");
     }
     if let Some((report, commit)) = checkpoint {
         prompt.push_str(&format!("This checkout starts at checkpoint {commit} from {report}; read the task conversation and retain that work.\n"));

@@ -29,7 +29,7 @@ fn tool_version(program: &str, args: &[&str]) -> String {
 
 fn scope() -> &'static str {
     if cfg!(target_os = "macos") {
-        "macOS verification scope: Rust format, documentation, structural and web checks; Linux-only Lean/TLA+/isolated Rust/Playwright NOT run"
+        "macOS verification scope: Rust format, doctor, documentation, structural and web checks; Linux-only Lean/TLA+/isolated Rust/Playwright and Clippy/hook/generated-freshness checks NOT run"
     } else {
         "full verification"
     }
@@ -167,7 +167,7 @@ pub(super) fn verify_macos() -> Result {
     super::verify_docs()?;
     super::phase("Web checks", super::web::checks)?;
     eprintln!(
-        "macOS verification scope passed: Rust format, documentation, structural and web checks. Linux-only Lean/TLA+ models, isolated Rust/process tests, native observers and Playwright browser runs were NOT run; full gate remains on Linux/CI."
+        "macOS verification scope passed: Rust format, doctor, documentation, structural and web checks. Linux-only Lean/TLA+ models, isolated Rust/process tests, native observers and Playwright browser runs and Clippy, hook tests and generated-freshness checks were NOT run; full gate remains on Linux/CI."
     );
     Ok(())
 }
