@@ -14,6 +14,10 @@ fn rev_parse(checkout: &Path, reference: &str) -> Option<String> {
 }
 
 pub(super) fn check(checkout: &Path, actor: &str, commit: &str) -> Result<()> {
+    verify(checkout, actor, commit, true)
+}
+
+fn verify(checkout: &Path, actor: &str, commit: &str, require_branch: bool) -> Result<()> {
     if !super::landing::oid(commit) {
         return Err(
             format!("Report commit {commit} must be a full lowercase Git object ID").into(),
@@ -47,7 +51,11 @@ pub(super) fn check(checkout: &Path, actor: &str, commit: &str) -> Result<()> {
         )
         .into());
     }
-    Err(format!("Report commit {commit} requires an existing {branch} branch tip").into())
+    if require_branch {
+        Err(format!("Report commit {commit} requires an existing {branch} branch tip").into())
+    } else {
+        Ok(())
+    }
 }
 
 pub(super) fn validate(
@@ -94,13 +102,10 @@ pub(super) fn validate(
         .filter(|slug| !slug.is_empty())
         .ok_or("Report task has no repository")?
         .to_owned();
-    if slug != "ac" {
-        return Ok(());
-    }
     let checkout = super::repositories::checkout(&slug).ok_or_else(|| {
         format!("Report repository {slug} has no checkout to validate its commit")
     })?;
-    check(&checkout, actor, commit)?;
+    verify(&checkout, actor, commit, slug == "ac")?;
     Ok(())
 }
 
