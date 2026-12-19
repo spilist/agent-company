@@ -1,5 +1,5 @@
 use crate::{
-    conversations::{self, Found, input_db_path, statements},
+    conversations::{Found, input_db_path, statements},
     workspace::{
         attribute_all, delivery_mentions,
         origin::{self, Sender},
@@ -8,11 +8,8 @@ use crate::{
 use rusqlite::{Connection, OpenFlags, params};
 use serde::Serialize;
 use std::{
-    collections::HashMap,
     io::{Read, Seek, SeekFrom},
     path::{Path, PathBuf},
-    sync::Mutex,
-    time::{Duration, Instant, SystemTime},
 };
 
 #[derive(Serialize, Debug, PartialEq)]
@@ -22,130 +19,66 @@ pub struct Reach {
     pub captured_later: Option<u64>,
 }
 
-type Stamp = (u64, Option<SystemTime>);
-type Key = (PathBuf, String);
-const RETRY: Duration = Duration::from_secs(10);
-struct Attempt {
-    agent: String,
-    path: PathBuf,
-    imported: Option<Stamp>,
-    pending: bool,
-    at: Instant,
-}
-static TRIED: Mutex<Option<HashMap<Key, Attempt>>> = Mutex::new(None);
+#[path = "terminal_refresh.rs"]
+mod refresh;
+pub(super) use refresh::Budget;
 
-pub(super) fn load(root: &Path, provider_session: &str) -> (Option<Found>, Reach) {
+pub(super) fn load(
+    root: &Path,
+    provider_session: &str,
+    budget: &mut Budget,
+) -> (Option<Found>, Reach) {
     let hook = input_db_path();
     let read = || {
         statements(root, root, provider_session, Sender::Person)
             .ok()
-            .filter(|found| found.deliveries_read)
+            .filter(|f| f.deliveries_read)
     };
     let mut found = read();
-    let log = log_of(&hook, provider_session);
     let boundary = |found: &Option<Found>| found.as_ref().and_then(|f| f.archived_through.clone());
-    let pending = |found: &Option<Found>| {
-        captured_after(
-            &hook,
-            root,
-            provider_session,
-            boundary(found).as_deref(),
-            log.as_ref()
-                .map(|(agent, path)| (agent.as_str(), path.as_path())),
-        )
-    };
-    if pending(&found) != Some(0)
-        && let Some((agent, path)) = &log
-        && let Some(stamp) = due(root, provider_session, agent, path)
-        && conversations::import(agent, root, std::slice::from_ref(path)).is_ok()
-    {
-        remember(root, provider_session, stamp);
+    let hooks =
+        |found: &Option<Found>| captured_after(&hook, provider_session, boundary(found).as_deref());
+    let (imported, mut pending) = refresh_log(root, provider_session, &hook, budget, hooks(&found));
+    if imported {
         found = read();
+        pending = hooks(&found);
     }
     let reach = Reach {
         session: provider_session.to_owned(),
         read_through: boundary(&found),
-        captured_later: found.as_ref().and_then(|_| pending(&found)),
+        captured_later: found.as_ref().and(pending),
     };
     (found, reach)
 }
 
 pub(super) fn catch_up(root: &Path) {
-    let due: Vec<_> = {
-        let mut tried = TRIED.lock().unwrap_or_else(|e| e.into_inner());
-        let Some(tried) = tried.as_mut() else {
-            return;
-        };
-        tried
-            .iter_mut()
-            .filter_map(|((store, session), attempt)| {
-                if store != root || !attempt.pending {
-                    return None;
-                }
-                let now = stamp(&attempt.path)?;
-                if attempt.imported == Some(now) || attempt.at.elapsed() < RETRY {
-                    return None;
-                }
-                attempt.at = Instant::now();
-                Some((
-                    session.clone(),
-                    attempt.agent.clone(),
-                    attempt.path.clone(),
-                    now,
-                ))
-            })
-            .collect()
+    let mut budget = Budget::default();
+    let hook = input_db_path();
+    for session in refresh::changed(root) {
+        refresh_log(root, &session, &hook, &mut budget, Some(0));
+    }
+}
+
+fn refresh_log(
+    root: &Path,
+    session: &str,
+    hook: &Path,
+    budget: &mut Budget,
+    fallback: Option<u64>,
+) -> (bool, Option<u64>) {
+    let Some((agent, path)) = log_of(hook, session) else {
+        return (false, fallback);
     };
-    for (session, agent, path, stamp) in due {
-        if conversations::import(&agent, root, std::slice::from_ref(&path)).is_ok() {
-            remember(root, &session, stamp);
+    let watch = refresh::Watch::new(root, session, &path, budget);
+    let archived = archived_bytes(root, session, &path).unwrap_or(0);
+    let pending = match watch.length() {
+        Some(bytes) if bytes > archived && watch.inline() => {
+            new_person_events(&agent, root, session, &path, archived, bytes)
         }
-    }
-}
-
-fn stamp(log: &Path) -> Option<Stamp> {
-    std::fs::metadata(log)
-        .ok()
-        .map(|m| (m.len(), m.modified().ok()))
-}
-
-fn due(root: &Path, session: &str, agent: &str, log: &Path) -> Option<Stamp> {
-    let now = stamp(log)?;
-    let mut tried = TRIED.lock().unwrap_or_else(|e| e.into_inner());
-    let tried = tried.get_or_insert_with(HashMap::new);
-    let key = (root.to_path_buf(), session.to_owned());
-    if let Some(attempt) = tried.get_mut(&key) {
-        attempt.agent = agent.to_owned();
-        attempt.path = log.to_path_buf();
-        attempt.pending = true;
-        if attempt.imported == Some(now) || attempt.at.elapsed() < RETRY {
-            return None;
-        }
-        attempt.at = Instant::now();
-    } else {
-        tried.insert(
-            key,
-            Attempt {
-                agent: agent.to_owned(),
-                path: log.to_path_buf(),
-                imported: None,
-                pending: true,
-                at: Instant::now(),
-            },
-        );
-    }
-    Some(now)
-}
-
-fn remember(root: &Path, session: &str, stamp: Stamp) {
-    let mut tried = TRIED.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(attempt) = tried
-        .as_mut()
-        .and_then(|map| map.get_mut(&(root.to_path_buf(), session.to_owned())))
-    {
-        attempt.imported = Some(stamp);
-        attempt.pending = false;
-    }
+        Some(bytes) if bytes > archived => None,
+        _ => fallback,
+    };
+    (watch.refresh(&agent, pending != Some(0), budget), pending)
 }
 
 fn log_of(store: &Path, session: &str) -> Option<(String, PathBuf)> {
@@ -177,16 +110,18 @@ fn archived_bytes(root: &Path, session: &str, log: &Path) -> Option<u64> {
     u64::try_from(bytes).ok()
 }
 
-fn new_person_events(agent: &str, root: &Path, session: &str, log: &Path) -> Option<u64> {
-    let archived = archived_bytes(root, session, log)?;
-    let current = std::fs::metadata(log).ok()?.len();
-    if current <= archived {
-        return None;
-    }
+fn new_person_events(
+    agent: &str,
+    root: &Path,
+    session: &str,
+    log: &Path,
+    archived: u64,
+    current: u64,
+) -> Option<u64> {
     let mut file = std::fs::File::open(log).ok()?;
     file.seek(SeekFrom::Start(archived)).ok()?;
     let mut bytes = Vec::new();
-    file.read_to_end(&mut bytes).ok()?;
+    file.take(current - archived).read_to_end(&mut bytes).ok()?;
     let Some(last) = bytes.iter().rposition(|byte| *byte == b'\n') else {
         return Some(0);
     };
@@ -244,18 +179,7 @@ fn new_person_events(agent: &str, root: &Path, session: &str, log: &Path) -> Opt
     )
 }
 
-fn captured_after(
-    store: &Path,
-    root: &Path,
-    session: &str,
-    through: Option<&str>,
-    log: Option<(&str, &Path)>,
-) -> Option<u64> {
-    if let Some((agent, path)) = log
-        && let Some(count) = new_person_events(agent, root, session, path)
-    {
-        return Some(count);
-    }
+fn captured_after(store: &Path, session: &str, through: Option<&str>) -> Option<u64> {
     let db = Connection::open_with_flags(store, OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
     let at = match through {
         Some(through) => db

@@ -1,3 +1,6 @@
+#[path = "terminal_poll_test.rs"]
+mod poll;
+
 use super::super::{
     Workspace,
     conversation::{binding, start},
@@ -13,6 +16,7 @@ fn state(w: &Workspace, etag: Option<&str>) -> (u16, Option<String>, Value) {
         .new_agent();
     let mut request = agent
         .get(format!("{}/api/state", w.endpoint))
+        .header("AC-View", "board")
         .header("Authorization", format!("Bearer {}", key.trim()));
     if let Some(etag) = etag {
         request = request.header("If-None-Match", etag);

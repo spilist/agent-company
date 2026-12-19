@@ -86,8 +86,9 @@ pub(in crate::workspace) fn read(
     let mut held: Vec<&Session> = sessions.iter().filter(|s| mains.held(&s.id)).collect();
     held.sort_by(|a, b| a.registered_at.cmp(&b.registered_at));
     let mut terminal = Terminal::default();
+    let mut budget = reach::Budget::default();
     for session in held {
-        let (found, reach) = reach::load(root, &session.provider_session);
+        let (found, reach) = reach::load(root, &session.provider_session, &mut budget);
         terminal.sessions.push(reach);
         let Some(found) = found else {
             terminal.unread.push(session.id.clone());

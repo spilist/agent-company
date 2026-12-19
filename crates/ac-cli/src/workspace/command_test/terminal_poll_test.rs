@@ -1,0 +1,141 @@
+use super::*;
+use std::{fs, io::Write, time::Instant};
+
+const A: &str = "fixture-worker-a";
+const B: &str = "fixture-worker-b";
+
+fn setup() -> (Workspace, std::path::PathBuf) {
+    let mut w = Workspace::new();
+    let home = w.directory.path().join("state");
+    fs::create_dir_all(&home).unwrap();
+    fs::write(
+        w.directory.path().join("state-home"),
+        home.to_str().unwrap(),
+    )
+    .unwrap();
+    w.stop();
+    w.start();
+    start(&w);
+    (w, home)
+}
+
+fn settle(w: &Workspace) -> (String, Value) {
+    let (status, tag, body) = state(w, None);
+    assert_eq!(status, 200);
+    let tag = tag.unwrap();
+    assert_eq!(state(w, Some(&tag)).0, 304);
+    (tag, body)
+}
+
+fn partial(archive: bool, mixed: bool) {
+    let (w, home) = setup();
+    let _journal = w.hold_revision();
+    let path = home.join("a.jsonl");
+    let mut rows = vec![typed(A, "first", 5, "First")];
+    if archive {
+        log(&path, &rows);
+        import(&w, &path);
+    }
+    if mixed {
+        rows.push(typed(A, "middle", 5, "Middle"));
+    }
+    log(&path, &rows);
+    let mut file = fs::OpenOptions::new().append(true).open(&path).unwrap();
+    write!(file, "{}", typed(A, "last", 5, "Last")).unwrap();
+    hook(&home, &[(A, &path, at(5))]);
+    state(&w, None);
+    let (tag, body) = settle(&w);
+    assert_eq!(
+        body["terminal"]["statements"].as_array().unwrap().len(),
+        rows.len()
+    );
+    writeln!(file).unwrap();
+    if mixed || !archive {
+        std::thread::sleep(Duration::from_secs(11));
+    }
+    let (status, next, body) = state(&w, Some(&tag));
+    assert_eq!(status, 200);
+    assert_eq!(body["terminal"]["statements"][rows.len()]["event"], "last");
+    assert_eq!(body["terminal"]["captured_later"], 0);
+    assert_eq!(state(&w, next.as_deref()).0, 304);
+}
+
+#[test]
+fn only_partial_tail() {
+    partial(true, false);
+}
+#[test]
+fn mixed_tail() {
+    partial(true, true);
+}
+#[test]
+fn first_import_with_partial_tail() {
+    partial(false, false);
+}
+
+#[test]
+fn hook_before_file() {
+    let (w, home) = setup();
+    let _journal = w.hold_revision();
+    let path = home.join("a.jsonl");
+    hook(&home, &[(A, &path, at(5))]);
+    let (tag, _) = settle(&w);
+    log(&path, &[typed(A, "late", 5, "Arrived")]);
+    let (status, next, body) = state(&w, Some(&tag));
+    assert_eq!(status, 200);
+    assert_eq!(body["terminal"]["statements"][0]["event"], "late");
+    assert_eq!(state(&w, next.as_deref()).0, 304);
+}
+
+fn backlog(size: usize) {
+    let (w, home) = setup();
+    w.apply("bind-b", "worker-b", binding(1, "worker-b"));
+    let _journal = w.hold_revision();
+    let a = home.join("a.jsonl");
+    let b = home.join("b.jsonl");
+    for (session, path) in [(A, &a), (B, &b)] {
+        let first = typed(session, "old", 1, "Old");
+        log(path, std::slice::from_ref(&first));
+        import(&w, path);
+        let mut file = fs::OpenOptions::new().append(true).open(path).unwrap();
+        writeln!(
+            file,
+            "{}{}",
+            " ".repeat(size),
+            typed(session, "new", 5, "New")
+        )
+        .unwrap();
+    }
+    hook(&home, &[(A, &a, at(5)), (B, &b, at(5))]);
+    let lock = rusqlite::Connection::open(w.store.join("conversations.sqlite3")).unwrap();
+    if size > 1024 * 1024 {
+        lock.execute_batch("BEGIN IMMEDIATE").unwrap();
+    }
+    let start = Instant::now();
+    let (_, mut tag, body) = state(&w, None);
+    drop(lock);
+    assert!(start.elapsed() < Duration::from_secs(4));
+    let count = |body: &Value| body["terminal"]["statements"].as_array().unwrap().len();
+    assert_eq!(count(&body), if size > 1024 * 1024 { 2 } else { 3 });
+    let until = Instant::now() + Duration::from_secs(15);
+    loop {
+        assert!(Instant::now() < until);
+        std::thread::sleep(Duration::from_millis(100));
+        let (status, next, body) = state(&w, tag.as_deref());
+        if status == 200 {
+            tag = next;
+            if count(&body) == 4 {
+                assert_eq!(body["terminal"]["captured_later"], 0);
+                return;
+            }
+        }
+    }
+}
+#[test]
+fn aggregate_backlog() {
+    backlog(600 * 1024);
+}
+#[test]
+fn oversized_backlog() {
+    backlog(1100 * 1024);
+}
