@@ -112,7 +112,7 @@ impl Watch {
             return Log::Unlocated;
         };
         let Some(head) = head else {
-            return Log::Matches;
+            return Log::Unverified;
         };
         let state = if length < head.source_bytes {
             Log::Changed

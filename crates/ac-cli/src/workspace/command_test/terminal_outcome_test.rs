@@ -75,7 +75,7 @@ fn each_terminal_word_shows_the_records_that_cite_its_exact_source_and_never_an_
     assert_eq!(kinds, ["work", "commissioned"], "{shown}");
     for outcome in cited.as_array().unwrap() {
         assert_eq!(outcome["snapshot"], digest, "{shown}");
-        assert_eq!(outcome["verified"], true, "{shown}");
+        assert_eq!(outcome["verified"], json!(true), "{shown}");
     }
     assert_eq!(cited[0]["revision"], 1);
     assert_eq!(cited[0]["title"], "Recent shows terminal words");
@@ -103,8 +103,8 @@ fn each_terminal_word_shows_the_records_that_cite_its_exact_source_and_never_an_
         .unwrap();
     let shown = terminal(&w);
     let lost = named(&shown, "a-1")["outcomes"].clone();
-    assert_eq!(lost[0]["verified"], false, "{shown}");
-    assert_eq!(lost[1]["verified"], false, "{shown}");
+    assert_eq!(lost[0]["verified"], json!(false), "{shown}");
+    assert_eq!(lost[1]["verified"], json!(false), "{shown}");
     fs::remove_file(&path).unwrap();
 }
 

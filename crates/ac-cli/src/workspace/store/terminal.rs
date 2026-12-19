@@ -18,7 +18,7 @@ pub struct Outcome {
     pub revision: Option<u64>,
     pub title: Option<String>,
     pub snapshot: String,
-    pub verified: bool,
+    pub verified: Option<bool>,
 }
 
 #[derive(Serialize, Debug)]
@@ -56,13 +56,13 @@ pub(in crate::workspace) fn read(
     )
     .ok();
     let cited = |session: &str, event: &str, snapshot: &str| {
-        archive.as_ref().is_some_and(|db| {
+        archive.as_ref().and_then(|db| {
             db.query_row(
                 "SELECT EXISTS(SELECT 1 FROM events e JOIN occurrences o ON o.event_sequence = e.sequence WHERE e.session_id = ?1 AND e.event_id = ?2 AND o.snapshot = ?3)",
                 [session, event, snapshot],
                 |r| r.get(0),
             )
-            .unwrap_or(false)
+            .ok()
         })
     };
     let mut sources: HashMap<(String, String), Vec<Outcome>> = HashMap::new();
