@@ -58,7 +58,9 @@ impl From<Box<dyn std::error::Error>> for StartFailure {
     }
 }
 
+mod commands;
 mod exit_summary;
+pub use commands::{check, run};
 mod free_check;
 mod fresh;
 pub mod generated;
@@ -68,6 +70,7 @@ mod lost_restart;
 mod lost_seat;
 pub(crate) mod machines;
 pub(super) mod outcome;
+mod pi_setup;
 mod reclaim;
 mod shortcut;
 mod sweep;
@@ -317,10 +320,20 @@ fn enter(name: &str) -> Result<()> {
     if std::env::var("TMUX_PANE").ok().map(Value::from) != Some(record["pane"].clone()) {
         return Err(format!("Refused: this is not the pane recorded for worker {name}").into());
     }
-    let (start, pair) = match begin(&record, &tree, &files) {
+    let mut mark = slots::with_claim(&token, |_| fs::File::create_new(files.join("entered")))?
+        .map_err(|error| format!("Refused: worker {name} was entered before ({error})"))?;
+    let record_not_started = |error: String| -> Result<()> {
+        write("status", format!("not started: {error}"))?;
+        write("exit", String::new())
+    };
+    if let Err(error) = write!(mark, "{}", std::process::id()) {
+        record_not_started(error.to_string())?;
+        return Err(error.into());
+    }
+    let (mut start, pair) = match begin(&record, &tree, &files) {
         Ok(begun) => begun,
         Err(error) => {
-            write("status", format!("not started: {error}"))?;
+            record_not_started(error.to_string())?;
             return Err(error);
         }
     };
@@ -331,44 +344,120 @@ fn enter(name: &str) -> Result<()> {
         None
     } else {
         let binding: ac_agents::account::Binding =
-            serde_json::from_value(record["account_binding"].clone())?;
+            match serde_json::from_value(record["account_binding"].clone()) {
+                Ok(binding) => binding,
+                Err(error) => {
+                    record_not_started(error.to_string())?;
+                    return Err(error.into());
+                }
+            };
         match binding.verified_provider_key(rotation::PROVIDER_KEYS) {
             Ok(read) => provider_key = read,
             Err(error) => {
-                write("status", format!("not started: {error}"))?;
+                record_not_started(error.to_string())?;
                 return Err(error);
             }
         }
         Some(binding)
     };
-    let mut mark = slots::with_claim(&token, |_| fs::File::create_new(files.join("entered")))?
-        .map_err(|error| format!("Refused: worker {name} was entered before ({error})"))?;
-    write!(mark, "{}", std::process::id())?;
-    let kept =
-        |name: &str| KEPT.contains(&name) || name.starts_with("LC_") || start.env.contains(&name);
-    let mut command = match &binding {
-        Some(b) => b.command(record["agent"].as_str().unwrap_or_default())?,
-        None => std::process::Command::new(&start.argv[0]),
-    };
-    command.current_dir(&start.cwd);
-    command.args(&start.argv[1..]).env_clear();
-    command.envs(std::env::vars_os().filter(|(name, _)| name.to_str().is_some_and(kept)));
-    if let Some((variable, value)) = provider_key {
-        command.env(variable, value);
-    }
-    if let Some(binding) = binding {
-        binding.apply(&mut command);
-        if let Some(pair) = pair {
-            let config =
-                pair.entry_config(&binding, record["go_fallback"] == true, snapshot.as_ref());
-            command.env("OPENCODE_CONFIG_CONTENT", config.to_string());
+    let mut pi_limit = None;
+    let mut pi_root = None;
+    if record["agent"] == "pi" {
+        let checked: Result<std::path::PathBuf> = binding
+            .as_ref()
+            .ok_or_else(|| "Pi starts require a verified account binding".into())
+            .and_then(|binding| {
+                let root = binding.pi_root()?;
+                pi_setup::verify(&root, &binding.executable("pi")?)?;
+                Ok(root)
+            });
+        match checked {
+            Ok(root) => {
+                pi_root = Some(root.clone());
+                pi_setup::add_session_dir(&mut start.argv, &root);
+                pi_setup::add_extensions(&mut start.argv, &root)
+            }
+            Err(error) => {
+                record_not_started(error.to_string())?;
+                return Err(error);
+            }
+        }
+        match launch::recorded_pi_concurrency(&record) {
+            Ok(limit) => pi_limit = limit,
+            Err(error) => {
+                record_not_started(error.to_string())?;
+                return Err(error);
+            }
         }
     }
-    if let Some(hold) = machines::network::before_start(&record)? {
+    let kept =
+        |name: &str| KEPT.contains(&name) || name.starts_with("LC_") || start.env.contains(&name);
+    let configured = (|| -> Result<_> {
+        let mut command = match &binding {
+            Some(b) => b.command(record["agent"].as_str().unwrap_or_default())?,
+            None => std::process::Command::new(&start.argv[0]),
+        };
+        command.current_dir(&start.cwd);
+        command.args(&start.argv[1..]).env_clear();
+        command.envs(std::env::vars_os().filter(|(name, _)| name.to_str().is_some_and(kept)));
+        if record["agent"] == "pi" {
+            let overlord_socket = std::env::var_os("OVERLORD_SOCK");
+            let root = pi_root.as_deref().ok_or("Pi start has no verified root")?;
+            launch::ensure_pi_hardware_cursor(root, &start.cwd)?;
+            launch::configure_pi_environment(
+                &mut command,
+                pi_limit.as_deref(),
+                root,
+                overlord_socket.as_deref(),
+            );
+        }
+        let pi_credential = match (record["agent"] == "pi", provider_key) {
+            (true, Some((variable, value))) if variable == "OPENGATEWAY_API_KEY" => {
+                Some(launch::configure_pi_credential(&mut command, &value)?)
+            }
+            (true, Some((variable, _))) => {
+                return Err(
+                    format!("Pi start requires OPENGATEWAY_API_KEY, not {variable}").into(),
+                );
+            }
+            (true, None) => return Err("Pi start requires its verified provider key".into()),
+            (false, Some((variable, value))) => {
+                command.env(variable, value);
+                None
+            }
+            (false, None) => None,
+        };
+        if let Some(binding) = &binding {
+            binding.apply(&mut command);
+            if let Some(pair) = pair {
+                let config =
+                    pair.entry_config(binding, record["go_fallback"] == true, snapshot.as_ref());
+                command.env("OPENCODE_CONFIG_CONTENT", config.to_string());
+            }
+        }
+        Ok((command, pi_credential))
+    })();
+    let (mut command, pi_credential) = match configured {
+        Ok(configured) => configured,
+        Err(error) => {
+            record_not_started(error.to_string())?;
+            return Err(error);
+        }
+    };
+    let hold = match machines::network::before_start(&record) {
+        Ok(hold) => hold,
+        Err(error) => {
+            record_not_started(error.to_string())?;
+            return Err(error);
+        }
+    };
+    if let Some(hold) = hold {
+        write("status", format!("not started: network hold {hold}"))?;
         write("exit", hold.to_string())?;
         return Err(format!("Worker not started: {hold}").into());
     }
-    let status = match command.spawn() {
+    let spawned = command.spawn();
+    let status = match spawned {
         Ok(mut child) => {
             if let Err(error) = write("agent", child.id().to_string()) {
                 // A child without its PID record cannot be followed by the starter.
@@ -379,8 +468,12 @@ fn enter(name: &str) -> Result<()> {
             let code = child.wait()?.code();
             code.map_or("signal".into(), |code| code.to_string())
         }
-        Err(error) => format!("not started: {error}"),
+        Err(error) => {
+            record_not_started(error.to_string())?;
+            return Err(error.into());
+        }
     };
+    drop(pi_credential);
     write("status", status)
 }
 
@@ -392,78 +485,4 @@ fn exit_status(files: &Path) -> Option<String> {
             || s == "signal"
             || s.starts_with("not started: ")
     })
-}
-
-pub fn check(args: &[String]) -> Option<Result<bool>> {
-    let [command, store, flag] = args else {
-        return None;
-    };
-    (command == "integrations" && flag == "--check")
-        .then(|| super::landing::retire::check(Path::new(store)))
-}
-
-pub fn run(args: &[String]) -> Result<()> {
-    let args: Vec<_> = args.iter().map(String::as_str).collect();
-    let standing = match args.as_slice() {
-        ["list"] => rotation::inventory(),
-        ["shortcut", host, cwd, session, intent @ ("queue" | "steer")] => {
-            shortcut::run(host, cwd, session, intent)?
-        }
-        ["start", store, endpoint, key, name, task, agent, target] => start(
-            Path::new(store),
-            endpoint,
-            [key, name, task, agent, target],
-            false,
-            None,
-            &[],
-        )
-        .map_err(|failure| failure.message)?,
-        ["start", store, endpoint, key, name, task, target] => start(
-            Path::new(store),
-            endpoint,
-            [key, name, task, "", target],
-            false,
-            None,
-            &[],
-        )
-        .map_err(|failure| failure.message)?,
-        ["pass", store, endpoint, key, name] => {
-            sweep::sweep_ended(endpoint, Path::new(key));
-            pass(Path::new(store), endpoint, key, name)?
-        }
-        ["enter", name] => return enter(name),
-        ["review", pr, head] => super::landing::manual::review(pr.parse()?, head)?,
-        ["screens", merge] => super::landing::screens::capture(merge)?,
-        ["land", endpoint, key, task, pr, mode, options @ ..] => super::landing::manual::land(
-            endpoint,
-            Path::new(key),
-            task,
-            pr.parse()?,
-            mode,
-            options,
-        )?,
-        ["offer", provider, capabilities @ ..] => machines::pull::offer(provider, capabilities)?,
-        ["pull", store, endpoint, key, "--host", host] => {
-            machines::host::serve(Path::new(store), endpoint, Path::new(key), host)?
-        }
-        ["peer", store, endpoint, target, "--", command @ ..] if !command.is_empty() => {
-            machines::peer::tick(Path::new(store), endpoint, target, command)?
-        }
-        ["pull", store, endpoint, key, session] => {
-            machines::pull::pull(Path::new(store), endpoint, Path::new(key), session)?
-        }
-        ["survey"] => serde_json::to_value(machines::survey(&base()?)?.0)?,
-        ["merged"] => super::landing::manual::merged()?,
-        ["integrations", store] => super::landing::retire::integrations(Path::new(store))?,
-        ["--help" | "-h"] => {
-            println!("{HELP}");
-            return Ok(());
-        }
-        _ => return Err(HELP.into()),
-    };
-    println!("{}", serde_json::to_string_pretty(&standing)?);
-    match standing["act"] == "look" {
-        true => Err(standing["says"].as_str().unwrap_or_default().into()),
-        false => Ok(()),
-    }
 }

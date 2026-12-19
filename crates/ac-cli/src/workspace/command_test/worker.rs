@@ -493,6 +493,8 @@ mod worker_ended_test;
 mod worker_exit_test;
 #[path = "worker_opencode_test.rs"]
 mod worker_opencode_test;
+#[path = "worker_pi_failure_test.rs"]
+mod worker_pi_failure_test;
 #[path = "worker_resume_test.rs"]
 mod worker_resume_test;
 #[path = "worker_roots_test.rs"]

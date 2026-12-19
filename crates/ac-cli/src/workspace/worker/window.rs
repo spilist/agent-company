@@ -166,6 +166,13 @@ You may use subagents for independent parts and for read-only review that does n
             .as_nanos()
     );
     record["request"] = json!(request);
+    if record["agent"] == "pi" {
+        record["pi_concurrency"] = json!(
+            super::launch::pi_concurrency()
+                .map_err(StartFailure::from)?
+                .unwrap_or_else(|| "1".into())
+        );
+    }
     if record["go_fallback"] == true {
         // The pane need not inherit the selecting service's environment.
         record["quota_base"] = json!(base);
