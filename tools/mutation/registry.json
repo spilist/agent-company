@@ -14,7 +14,7 @@
         "date": "2026-12-19T00:50:55+00:00",
         "files": 39,
         "from": "67120d2c38cd85236068ede530fe50b8838325b7",
-        "reason": "Reviewed all 39 candidate paths in 67120d2c..068dbb3b: 31 keep, 8 replace, 0 new delete. Every retained addition guards a distinct handwritten boundary or reproduces a real regression; replacement leaves the stronger positive assertion in place, with the prior review's mutation replays retained for the six absence-only removals and the one structurally non-failing assertion. The eighth replacement narrows the drafts test's clock exclusion to receiver fields that vary with its two-second reading while retaining comparison of receiver session and refused-message content. Per-file dispositions and reasons are on ws-main-1219-testreview2.",
+        "reason": "Reviewed all 39 candidate paths in 67120d2c..068dbb3b: 31 keep, 8 replace, 0 new delete. Every retained addition guards a distinct handwritten boundary or reproduces a real regression; replacement leaves the stronger positive assertion in place, with the prior review's mutation replays retained for the six absence-only removals and the one structurally non-failing assertion. The eighth replacement seeds a receiver baseline before snapshots, excludes only fields that vary with the two-second delivery reading, and retains comparison of receiver membership, session identity, and refused-message content. Per-file dispositions and reasons are on ws-main-1219-testreview2.",
         "to": "068dbb3bb2650a1098acc9d5bc9a71ba1a9dfdad"
       }
     ],

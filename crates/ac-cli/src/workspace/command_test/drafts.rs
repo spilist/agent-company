@@ -54,6 +54,25 @@ fn remove(w: &Workspace, actor: &str, id: &str, revision: u64) -> (u16, Value) {
 fn a_draft_is_its_authors_alone_stays_out_of_the_message_record_and_leaves_exactly_as_stored() {
     let w = Workspace::new();
     w.open();
+    let journal = w.hold_revision();
+    for session in ["worker-a", "worker-b"] {
+        let observation = json!({
+            "session": session,
+            "receiver": "unconfigured",
+            "label": "Unconfigured",
+            "detail": "Fixture baseline",
+            "observed_at": "2000-01-01T00:00:00.000Z",
+            "refused": []
+        });
+        journal
+            .execute(
+                "INSERT INTO workspace_receivers(session,document) VALUES (?1,?2) ON CONFLICT(session) DO UPDATE SET document=excluded.document",
+                rusqlite::params![session, observation.to_string()],
+            )
+            .unwrap();
+    }
+    journal.execute_batch("COMMIT").unwrap();
+    drop(journal);
     let thread = w.show()["threads"][0]["id"].as_str().unwrap().to_owned();
     let before = w.show();
     let note = |body: &str| json!({"operation":"comment","thread":thread,"body":body});
