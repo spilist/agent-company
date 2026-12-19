@@ -340,8 +340,9 @@ pub fn project(
             deadline,
         });
     }
-    let detail = detailed && session.is_none_or(|id| main_session.as_deref() == Some(id));
-    let main_receiver = if detail {
+    let show_main = session.is_none_or(|id| main_session.as_deref() == Some(id));
+    let detail = detailed && show_main;
+    let main_receiver = if show_main {
         main_session
             .as_deref()
             .and_then(|main| delivery.receivers.iter().find(|r| r.session == main))

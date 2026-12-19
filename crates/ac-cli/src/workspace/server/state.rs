@@ -92,7 +92,7 @@ pub(super) async fn snapshot(
             Some(&actor.0),
             selection.task.as_deref(),
             first,
-            kind == "full" || kind == "look",
+            kind == "full",
             &mut |_| {},
         )?;
         if board {
