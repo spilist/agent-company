@@ -39,6 +39,7 @@ pub struct Binding {
 }
 
 pub type ProviderKeys<'a> = &'a dyn Fn(&Path, &str, &str) -> Option<String>;
+pub type Setting<'a> = &'a dyn Fn(&str) -> Result<Option<String>>;
 
 struct Identity {
     account: String,
@@ -58,9 +59,8 @@ impl Identity {
     }
 }
 
-pub fn profile_setting(agent: &str) -> Result<Option<String>> {
-    let key = format!("AC_WORKER_PROFILE_{}", agent.to_ascii_uppercase());
-    match std::env::var_os(&key).filter(|v| !v.is_empty()) {
+pub fn environment_setting(key: &str) -> Result<Option<String>> {
+    match std::env::var_os(key).filter(|v| !v.is_empty()) {
         None => Ok(None),
         Some(value) => Ok(Some(
             value
@@ -68,6 +68,10 @@ pub fn profile_setting(agent: &str) -> Result<Option<String>> {
                 .map_err(|_| format!("{key} must be UTF-8"))?,
         )),
     }
+}
+
+pub fn profile_setting(agent: &str, setting: Setting) -> Result<Option<String>> {
+    setting(&format!("AC_WORKER_PROFILE_{}", agent.to_ascii_uppercase()))
 }
 
 fn profile_directory(spec: &super::worker::Worker, home: &Path, config: Option<&Path>) -> PathBuf {
@@ -97,8 +101,9 @@ fn profile_and_own_sign_in(
     agent: &str,
     home: &Path,
     config: Option<&Path>,
+    values: Setting,
 ) -> Result<(Option<String>, bool)> {
-    let setting = profile_setting(agent)?;
+    let setting = profile_setting(agent, values)?;
     let own = setting.as_deref() == Some(route::OWN_SIGN_IN);
     match setting {
         Some(name) if !own => Ok((Some(name), false)),
@@ -107,14 +112,18 @@ fn profile_and_own_sign_in(
 }
 
 pub fn start_binds_its_login(agent: &str) -> Result<bool> {
+    start_binds_its_login_with(agent, &environment_setting)
+}
+
+pub fn start_binds_its_login_with(agent: &str, values: Setting) -> Result<bool> {
     if agent == "pi" {
-        if profile_setting(agent)?.is_some() {
+        if profile_setting(agent, values)?.is_some() {
             return Err("pi takes no profile; unset AC_WORKER_PROFILE_PI".into());
         }
         return Ok(true);
     }
     let (home, config) = profile_paths(agent)?;
-    let (profile, own) = profile_and_own_sign_in(agent, &home, config.as_deref())?;
+    let (profile, own) = profile_and_own_sign_in(agent, &home, config.as_deref(), values)?;
     let profile_arg = worker(agent).is_some_and(|spec| spec.profile_arg.is_some());
     Ok(profile.is_some() || own || profile_arg)
 }
@@ -268,17 +277,25 @@ fn profile_paths(agent: &str) -> Result<(PathBuf, Option<PathBuf>)> {
 
 /// A survey can identify the daemon's account even if the starter cannot launch it.
 pub fn profile_account(agent: &str, keys: ProviderKeys) -> Result<String> {
+    profile_account_with(agent, keys, &environment_setting)
+}
+
+pub fn profile_account_with(agent: &str, keys: ProviderKeys, values: Setting) -> Result<String> {
     let (home, config) = profile_paths(agent)?;
-    let (profile, _) = profile_and_own_sign_in(agent, &home, config.as_deref())?;
+    let (profile, _) = profile_and_own_sign_in(agent, &home, config.as_deref(), values)?;
     Ok(read_identity(agent, &home, config.as_deref(), profile.as_deref(), keys)?.account)
 }
 
 impl Binding {
     /// Capture the environment of the starter, not the potentially different tmux server.
     pub fn discover(agent: &str, keys: ProviderKeys) -> Result<Self> {
+        Self::discover_with(agent, keys, &environment_setting)
+    }
+
+    pub fn discover_with(agent: &str, keys: ProviderKeys, values: Setting) -> Result<Self> {
         let (home, config) = profile_paths(agent)?;
         let path = std::env::var("PATH").map_err(|_| "Missing or non-UTF8 worker PATH")?;
-        let choice = profile_and_own_sign_in(agent, &home, config.as_deref());
+        let choice = profile_and_own_sign_in(agent, &home, config.as_deref(), values);
         let own_sign_in_chosen = choice.as_ref().is_ok_and(|(_, own)| *own);
         let identity = choice.and_then(|(profile, _)| {
             read_identity(agent, &home, config.as_deref(), profile.as_deref(), keys)

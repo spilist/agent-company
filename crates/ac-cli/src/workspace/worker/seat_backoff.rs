@@ -1,8 +1,86 @@
+use super::Result;
 use super::generated::{seat_retry, seat_seconds};
 use super::seat::{read_state, reserved_db};
-use rusqlite::OptionalExtension;
+use rusqlite::{OptionalExtension, TransactionBehavior};
 use serde_json::Value;
 use std::path::Path;
+
+pub(super) fn restart_basis(task: &Value) -> String {
+    let generation = task["state"]["generation"].as_u64().unwrap_or(1);
+    let report = task["latest_report"].as_str().unwrap_or("");
+    let assessment = task["assessments"]
+        .as_array()
+        .and_then(|items| items.last())
+        .and_then(|item| item["id"].as_str())
+        .unwrap_or("");
+    format!("generation:{generation}|report:{report}|assessment:{assessment}")
+}
+
+pub(super) fn restart_inputs(task: &Value) -> (u64, String) {
+    (
+        task["state"]["generation"].as_u64().unwrap_or(1),
+        restart_basis(task),
+    )
+}
+
+pub(super) fn restart_limit_reason(task: &str, basis: &str) -> String {
+    format!(
+        "restart_limit: {task} used two starts for {basis}; wait for a new assessment or generation"
+    )
+}
+
+pub(super) fn with_restart_limits(reason: String, limits: &[String]) -> String {
+    if limits.is_empty() {
+        reason
+    } else {
+        format!("{reason}; {}", limits.join("; "))
+    }
+}
+
+pub(super) fn set_reason(store: &Path, reason: &str) {
+    let limits = state_get(store, "restart_limits")
+        .filter(|limits| !limits.is_empty())
+        .into_iter()
+        .collect::<Vec<_>>();
+    let full = if reason.contains("restart_limit:") {
+        reason.to_owned()
+    } else {
+        with_restart_limits(reason.to_owned(), &limits)
+    };
+    let _ = (|| -> Result<()> {
+        let mut db = reserved_db(store)?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.execute("INSERT INTO seat_state(key,value) VALUES('reason',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [&full])?;
+        tx.execute("INSERT INTO seat_state(key,value) VALUES('reason_at',datetime('now')) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [])?;
+        tx.commit()?;
+        Ok(())
+    })();
+}
+
+pub(super) fn visible_restart_limits(
+    store: &Path,
+    db: &rusqlite::Connection,
+    trigger: &str,
+) -> Result<Vec<String>> {
+    let mut limits = Vec::new();
+    for (task, basis) in super::resume::exhausted(store, trigger)? {
+        let document: Option<String> = db
+            .query_row("SELECT document FROM tasks WHERE id=?1", [&task], |row| {
+                row.get(0)
+            })
+            .optional()?;
+        let Some(task_document) =
+            document.and_then(|document| serde_json::from_str::<Value>(&document).ok())
+        else {
+            continue;
+        };
+        if task_document["state"]["phase"] == "ready" && restart_basis(&task_document) == basis {
+            limits.push(restart_limit_reason(&task, &basis));
+        }
+    }
+    state_set(store, "restart_limits", &limits.join("; "));
+    Ok(limits)
+}
 
 fn state_set(store: &Path, key: &str, value: &str) {
     if let Ok(db) = reserved_db(store) {

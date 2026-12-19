@@ -123,6 +123,7 @@ pub fn show_ownerless(
         "ownerless",
         summary,
         token,
+        3600,
     )
 }
 
@@ -137,6 +138,7 @@ fn show(
     prefix: &str,
     summary: String,
     token: &str,
+    seconds: u64,
 ) -> Result<()> {
     let summary = fit(&summary, &slots::with_claim(token, |id| stamp(id, token))?);
     if fresh::fresh_row(view, acting, &subject, &summary) {
@@ -151,7 +153,7 @@ fn show(
     }
     let present = fresh::row(view, acting, &subject).is_some();
     let request = json!({"key":format!("{name}-{}",tag(prefix)), "command":{
-        "operation":"observe","valid_seconds":3600,
+        "operation":"observe","valid_seconds":seconds,
         "edit_reading":{"reporter":reporter,"report_sequence":version,"present":present},
         "readings":[{"subject":subject,"level":"attention","summary":summary}]
     }});
@@ -181,6 +183,7 @@ pub fn show_exit_blocked(
         "exit-blocked",
         summary,
         token,
+        3600,
     )
 }
 
@@ -208,6 +211,38 @@ pub fn show_live_agent(
         "live-agent",
         summary,
         token,
+        3600,
+    )
+}
+
+pub fn unsent_subject(name: &str) -> String {
+    format!("Worker {name} unsent text not preserved")
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn show_unsent_lost(
+    endpoint: &str,
+    starter: &Path,
+    name: &str,
+    acting: Option<&str>,
+    view: &Value,
+    pane: &str,
+    token: &str,
+) -> Result<()> {
+    let summary = format!(
+        "Worker {name} closed pane {pane}: unsent text in this worker window is not preserved (이 대원 창의 미전송 글은 보존되지 않음)"
+    );
+    show(
+        endpoint,
+        starter,
+        name,
+        acting,
+        view,
+        unsent_subject(name),
+        "unsent-text",
+        summary,
+        token,
+        86400,
     )
 }
 

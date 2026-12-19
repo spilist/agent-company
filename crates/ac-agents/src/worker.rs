@@ -100,7 +100,18 @@ pub fn worker(name: &str) -> Option<&'static Worker> {
     WORKERS.iter().find(|w| w.name == name)
 }
 
+pub fn turn_agent() -> &'static Worker {
+    WORKERS
+        .iter()
+        .find(|worker| worker.turn_recipe())
+        .expect("a turn recipe worker")
+}
+
 impl Worker {
+    pub fn turn_recipe(&self) -> bool {
+        self.name == "codex"
+    }
+
     pub fn delivery_supported(&self, database_login: Option<bool>, model: Option<&str>) -> bool {
         if self.name == "pi" {
             return true;
