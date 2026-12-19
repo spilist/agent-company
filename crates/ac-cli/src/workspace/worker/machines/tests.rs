@@ -160,7 +160,7 @@ fn a_remote_start_counts_only_after_its_peer_registration() {
 }
 
 #[test]
-fn reimport_does_not_renew_a_reading_or_extend_a_quota_past_reset() {
+fn reimport_does_not_renew_a_reading_and_quota_uses_the_earliest_reset() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     let survey = json!({"host":"local","checked_at":now(),"agents":{}});
@@ -180,7 +180,7 @@ fn reimport_does_not_renew_a_reading_or_extend_a_quota_past_reset() {
         {"remaining": 20, "resets_at": 9}, {"remaining": 10, "resets_at": 5}, {"remaining": 5, "resets_at": 8}
     ]});
     let q = rotation::observed(&account, 4999).unwrap();
-    assert!(!q.fresh(5000));
+    assert_eq!(q.reset_at, Some(5000));
 }
 
 #[test]
@@ -256,6 +256,23 @@ fn a_peer_with_a_free_route_is_fit_while_go_is_exhausted() {
     assert!(!routed("og", false, false).fit("codex", false, true, at));
     assert!(!routed("og", true, true).fit("codex", false, true, at));
     assert!(!routed("o g", false, true).fit("codex", false, true, at));
+    let pi = serde_json::from_value::<Reading>(json!({
+        "profile":"recognized","observer":true,"configured":true,"quota":null,
+        "route":{"profile":"pi","provider":"opengateway","readable":false,"listed":true}
+    }))
+    .unwrap();
+    assert!(pi.lane("pi").is_some());
+    assert!(pi.fit("pi", false, true, at));
+    assert_eq!(availability("pi", Some(&pi), false, true, at, true), "Fit");
+    assert!(!pi.fit("pi", true, true, at));
+    assert!(
+        !serde_json::from_value::<Reading>(json!({
+            "profile":"recognized","observer":true,"configured":true,"quota":null,
+            "route":{"profile":"pi","provider":"opengateway","readable":false,"listed":false}
+        }))
+        .unwrap()
+        .fit("pi", false, true, at)
+    );
     let survey = |agents: serde_json::Value| -> Survey {
         serde_json::from_value(json!({"host":"peer","checked_at":at,"agents":agents})).unwrap()
     };
@@ -270,6 +287,39 @@ fn a_peer_with_a_free_route_is_fit_while_go_is_exhausted() {
     assert_eq!(
         availability("opencode", Some(&old), false, true, at, false),
         "No free-first model pair"
+    );
+    let exhausted = |positive: bool, fresh: bool| -> Reading {
+        let updated = if fresh {
+            at
+        } else {
+            at.saturating_sub(2_000_000)
+        };
+        serde_json::from_value(json!({
+            "profile":"recognized","observer":true,"configured":true,
+            "quota":{"positive":positive,"updated_at":updated,"reset_at":null},
+            "free":true,"free_exhausted":true
+        }))
+        .unwrap()
+    };
+    let negative = exhausted(false, true);
+    let positive = exhausted(true, true);
+    assert!(!negative.fit("opencode", false, true, at));
+    assert!(positive.fit("opencode", false, true, at));
+    assert!(!exhausted(true, false).fit("opencode", false, true, at));
+    assert_eq!(
+        availability("opencode", Some(&negative), false, true, at, false),
+        "Quota exhausted"
+    );
+    assert!(
+        survey(json!({"opencode": serde_json::to_value(&positive).unwrap()}))
+            .unrouted()
+            .is_empty(),
+        "an exhausted peer with positive Go stays routable"
+    );
+    assert_eq!(
+        survey(json!({"opencode": serde_json::to_value(&negative).unwrap()})).unrouted(),
+        ["opencode"],
+        "an exhausted peer without positive Go is skipped"
     );
 }
 

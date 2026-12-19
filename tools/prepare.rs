@@ -53,9 +53,27 @@ pub fn tools_share() -> Result {
     Ok(())
 }
 
+const WEB_INPUTS: [(&str, &str); 2] = [
+    ("package-lock.json", ".ac-lock"),
+    ("package.json", ".ac-manifest"),
+];
+
+fn web_inputs() -> io::Result<Vec<(&'static str, Vec<u8>)>> {
+    WEB_INPUTS
+        .into_iter()
+        .map(|(input, receipt)| Ok((receipt, fs::read(Path::new("web").join(input))?)))
+        .collect()
+}
+
 pub fn web() -> Result {
+    let inputs = web_inputs()?;
     npm("web", &["ci", "--ignore-scripts"])?;
-    fs::copy("web/package-lock.json", "web/node_modules/.ac-lock")?;
+    if web_inputs()? != inputs {
+        return Err("Web package inputs changed during installation; rerun web-bootstrap".into());
+    }
+    for (receipt, bytes) in inputs {
+        fs::write(Path::new("web/node_modules").join(receipt), bytes)?;
+    }
     Ok(())
 }
 
@@ -83,8 +101,12 @@ pub fn share() -> Result {
         fs::remove_file(local)?;
     }
     let installed = primary.join("node_modules");
-    let lock = fs::read("web/package-lock.json")?;
-    let matches = |dir: &Path| fs::read(dir.join(".ac-lock")).is_ok_and(|bytes| bytes == lock);
+    let inputs = web_inputs()?;
+    let matches = |dir: &Path| {
+        inputs.iter().all(|(receipt, expected)| {
+            fs::read(dir.join(receipt)).is_ok_and(|bytes| bytes == *expected)
+        })
+    };
     let bin = local.join(".bin");
     if bin.is_dir() && !bin.is_symlink() {
         return if matches(local) { Ok(()) } else { web() };

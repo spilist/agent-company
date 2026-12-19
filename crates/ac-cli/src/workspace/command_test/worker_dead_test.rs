@@ -131,7 +131,7 @@ fn a_seat_start_that_lost_the_task_before_registering_closes_its_pane_and_frees_
 }
 
 #[test]
-fn a_dead_assigned_clean_worker_releases_its_slot_and_returns_the_task_to_ready() {
+fn a_dead_codex_worker_with_a_stale_key_releases_its_slot_and_returns_the_task_to_ready() {
     let (w, stand, root) = fixture();
     let slot = format!("{}/slots/1", root.display());
     let home = slot.clone();
@@ -144,8 +144,19 @@ fn a_dead_assigned_clean_worker_releases_its_slot_and_returns_the_task_to_ready(
     stand.set(vec![]);
     // Releasing a registered worker requires no seat attribution.
     std::fs::write(w.store.join("worker-resume.sqlite"), b"not a database").unwrap();
-    let gone = pass(&w);
-    assert_eq!(gone, json!("released"));
+    std::fs::write(w.credential("w5"), "w5:stale").unwrap();
+    let rejected = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .args(["workspace", "show", &w.endpoint])
+        .arg(w.credential("w5"))
+        .output()
+        .unwrap();
+    assert!(!rejected.status.success());
+    assert!(w.show_as(STARTER)["conditions"].as_array().unwrap().iter()
+        .all(|row| row["subject"] != "Worker w5 free limit"));
+    let output = pass_command(&w).output().unwrap();
+    let gone: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(gone["act"], "release", "{gone}");
+    assert!(output.status.success());
     let view = w.show();
     assert_eq!(
         view["journal"]["tasks"][0]["state"]["phase"], "ready",
