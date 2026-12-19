@@ -34,7 +34,7 @@ Stimuli run in a claimed slot with a temporary `HOME` and sandboxed `PATH` (see 
 
 ## Obtain fresh evidence
 
-Delegate two bounded read-only reviews to separate fresh contexts with the pending artifact and relevant source material.
+When ac's non-interactive reviewer path is available (`ac worker reviewer`, see the member skill), launch both bounded read-only reviews through it rather than a CLI's native subagent, giving each separate fresh read-only context the pending artifact and relevant source material; keep its recorded result or failure comment and never substitute self-review.
 Tell each reviewer to spend at most half its budget reading, name unread scope, question the verifier, and propose the smallest change that closes a finding.
 Do not provide the other reviewer's conclusions or ask either to agree with a preferred answer.
 One reviewer is an explicit exception only when a second perspective cannot supply independent evidence; explain it in the record.

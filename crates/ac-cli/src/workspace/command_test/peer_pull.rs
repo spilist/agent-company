@@ -62,6 +62,7 @@ fn pull(w: &Workspace, id: &str, offer: &Value) -> Child {
         .arg(&w.endpoint)
         .arg(w.credential("worker-a"))
         .arg(format!("worker-{id}"))
+        .env("HOME", w.directory.path())
         .env("AC_SLOTS", w.directory.path().join("slots"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -124,6 +125,7 @@ fn peer_pull_requires_live_facts_matching_capabilities_and_an_enabled_loop() {
         .arg(&w.endpoint)
         .arg(w.credential("worker-a"))
         .args(["local", TASK, "%1"])
+        .env("HOME", w.directory.path())
         .env("AC_SLOTS", w.directory.path().join("slots"))
         .output()
         .unwrap();
@@ -212,6 +214,7 @@ fn peer_pull_offer_requires_an_exact_idle_pane_and_omits_checkout_paths() {
                 "AC_OVERLORD",
                 fs::read_to_string(root.join("overlord")).unwrap(),
             )
+            .env("HOME", root)
             .env("AC_REPOSITORIES", root.join("repositories.json"))
             .env("AC_WORKER_AGENTS", root.join("agents.json"))
             .env("AC_SLOTS", root.join("slots"))

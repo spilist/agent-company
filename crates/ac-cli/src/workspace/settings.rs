@@ -131,7 +131,9 @@ pub(super) fn parse(text: &str) -> BTreeMap<String, String> {
 }
 
 mod envfile;
+mod worker;
 pub(super) use envfile::environment_value;
+pub(in crate::workspace) use worker::worker_setting;
 
 fn read_file(path: &Path) -> Result<BTreeMap<String, String>> {
     if !path.exists() {

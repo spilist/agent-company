@@ -112,7 +112,11 @@ pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
     let checked_at = now();
     let mut agents = BTreeMap::new();
     for spec in WORKERS {
-        let binding = Binding::discover(spec.name, rotation::PROVIDER_KEYS);
+        let binding = Binding::discover_with(
+            spec.name,
+            rotation::PROVIDER_KEYS,
+            &crate::workspace::settings::worker_setting,
+        );
         let observer = caps.as_ref().map(|caps| rotation::observable(caps, spec));
         let profile = match &binding {
             Ok(b) if b.verify(rotation::PROVIDER_KEYS).is_ok() => Profile::Recognized,
@@ -148,7 +152,12 @@ pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
         // A profile alone can explain a failed probe, never authorize a start.
         let missing = format!("{} CLI not found by the service", spec.name);
         let profile_only = if account.is_none() && accounts.iter().any(|a| a["error"] == missing) {
-            ac_agents::account::profile_account(spec.name, rotation::PROVIDER_KEYS).ok()
+            ac_agents::account::profile_account_with(
+                spec.name,
+                rotation::PROVIDER_KEYS,
+                &crate::workspace::settings::worker_setting,
+            )
+            .ok()
         } else {
             None
         };
