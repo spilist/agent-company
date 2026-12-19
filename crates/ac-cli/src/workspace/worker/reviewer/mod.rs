@@ -2,7 +2,7 @@ use super::{Result, client};
 use crate::workspace::types::Comment;
 use check::{Args, now_ms};
 use record::record_json;
-use seen::{Reader, Seen, local_journal};
+use seen::{Reader, Seen};
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -295,25 +295,23 @@ fn resume_publish(
     ready.comment = first.or_else(|| Some(saved.id.clone()));
     ready.reason = None;
     ready.verified = true;
-    if !local_journal(args) {
-        let key = format!("{}-recovered-{}", ready.id, now_ms());
-        let body = format!(
-            "{}\n검토자 실행 재개 확인 `{}`",
-            record::recovered_marker(&ready),
-            ready.id
+    let key = format!("{}-recovered-{}", ready.id, now_ms());
+    let body = format!(
+        "{}\n검토자 실행 재개 확인 `{}`",
+        record::recovered_marker(&ready),
+        ready.id
+    );
+    if let Err(error) = post_comment(&args.endpoint, &args.key, &args.thread, &key, &body) {
+        return publish_failed(
+            args,
+            ready.clone(),
+            result,
+            parts,
+            posted,
+            deadline,
+            proposal_info,
+            format!("재개 확인 댓글 게시 실패: {error}"),
         );
-        if let Err(error) = post_comment(&args.endpoint, &args.key, &args.thread, &key, &body) {
-            return publish_failed(
-                args,
-                ready.clone(),
-                result,
-                parts,
-                posted,
-                deadline,
-                proposal_info,
-                format!("재개 확인 댓글 게시 실패: {error}"),
-            );
-        }
     }
     ledger::save(&args.store, &ready, Some(result), parts, posted, deadline)?;
     emit(

@@ -245,3 +245,22 @@ fn a_peer_reviewer_timeout_is_visible_in_the_endpoint_machines_list() {
     assert_eq!(row["verified"], false);
     assert!(row["reason"].as_str().unwrap().contains("시간 제한"), "{}", row["reason"]);
 }
+
+#[test]
+fn an_unrelated_local_journal_does_not_override_the_posting_endpoint_on_replay() {
+    let f = fixture();
+    let commit = format!("commit:{}", f.head);
+    let peer = f.root.join("peer-store");
+    std::fs::create_dir_all(&peer).unwrap();
+    std::fs::copy(f.w.store.join("journal.sqlite3"), peer.join("journal.sqlite3")).unwrap();
+    let args = ["codex", "--subject", commit.as_str(), "--tree", f.repo.to_str().unwrap(), "--id", "reviewer-remote-stale-journal"];
+    let first = reviewer_at(&f, &peer, &f.w.endpoint, &args);
+    assert!(first.status.success(), "{}", String::from_utf8_lossy(&first.stderr));
+    let again = reviewer_at(&f, &peer, &f.w.endpoint, &args);
+    assert!(again.status.success(), "{}", String::from_utf8_lossy(&again.stderr));
+    let out = success_json(&again);
+    assert_eq!(out["status"], "succeeded");
+    assert_eq!(out["verified"], true);
+    assert_eq!(out["receipt"], "reviewer-remote-stale-journal");
+    assert_eq!(std::fs::read_to_string(f.root.join("run-count")).unwrap().lines().count(), 1);
+}
