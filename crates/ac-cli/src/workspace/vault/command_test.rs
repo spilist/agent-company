@@ -145,3 +145,154 @@ fn failed_envelope_write_keeps_prior_key_and_document_usable() {
     run("verify", ENV, 0);
     only(&home.join(".config/agent-company/vault"));
 }
+
+fn shell(shell: &str, home: &Path, script: &str) -> Output {
+    let out = Command::new(shell)
+        .args(["-c", script])
+        .env("HOME", home)
+        .env("AC", env!("CARGO_BIN_EXE_ac"))
+        .output()
+        .unwrap();
+    for bytes in [&out.stdout, &out.stderr] {
+        let text = String::from_utf8_lossy(bytes);
+        assert!(!text.contains("synthetic-id") && !text.contains("synthetic p@ss"));
+    }
+    out
+}
+
+fn matches(home: &Path, expected: &[u8]) -> bool {
+    let file = home.join("expected");
+    fs::write(&file, expected).unwrap();
+    vault(
+        home,
+        &[
+            "deliver",
+            "fixture",
+            "live",
+            "--",
+            "cmp",
+            "-",
+            file.to_str().unwrap(),
+        ],
+        b"",
+        0,
+    );
+    true
+}
+
+#[test]
+fn set_prompts_by_name_in_bash_and_zsh_and_keeps_other_values() {
+    for name in ["bash", "zsh"] {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path();
+        vault(
+            home,
+            &["import", "fixture", "live"],
+            b"KEEP='old value'\nID=previous\n",
+            0,
+        );
+        let out = shell(
+            name,
+            home,
+            "printf '%s\\n%s\\n' 'synthetic-id' 'synthetic p@ss' | \"$AC\" vault set fixture live ID SECRET",
+        );
+        assert_eq!(out.status.code(), Some(0), "{name}: {out:?}");
+        let receipt: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(
+            receipt["settings"],
+            serde_json::json!({"ID":true,"KEEP":true,"SECRET":true})
+        );
+        assert!(matches(
+            home,
+            b"ID=synthetic-id\nKEEP='old value'\nSECRET='synthetic p@ss'\n"
+        ));
+    }
+}
+
+#[test]
+fn set_changes_nothing_when_input_stops_empty_or_names_are_bad() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path();
+    let before: &[u8] = b"KEEP=old\n";
+    vault(home, &["import", "fixture", "live"], before, 0);
+    for (args, input) in [
+        (&["ID", "SECRET"][..], &b"synthetic-id\n"[..]),
+        (&["ID"], b"\n"),
+        (&["ID"], b"\x03\n"),
+        (&["ID", "ID"], b"a\nb\n"),
+        (&["1BAD"], b"a\n"),
+    ] {
+        let mut full = vec!["set", "fixture", "live"];
+        full.extend(args);
+        vault(home, &full, input, 2);
+        matches(home, before);
+    }
+}
+
+#[test]
+fn set_creates_a_missing_scope_and_encodes_awkward_values_for_the_reader() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path();
+    vault(
+        home,
+        &["set", "fixture", "live", "ID"],
+        b"synthetic p@ss \\ \"q\" # $x\n",
+        0,
+    );
+    let read = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .env("HOME", home)
+        .args([
+            "vault",
+            "deliver",
+            "fixture",
+            "live",
+            "--",
+            "sh",
+            "-c",
+            "cat > got",
+        ])
+        .current_dir(home)
+        .status()
+        .unwrap();
+    assert!(read.success());
+    assert_eq!(
+        fs::read_to_string(home.join("got")).unwrap(),
+        "ID=\"synthetic p@ss \\\\ \\\"q\\\" # $x\"\n"
+    );
+}
+
+#[test]
+fn set_hides_input_on_a_real_terminal_and_restores_it() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path();
+    let script = r#"
+import fcntl, os, pty, subprocess, sys, termios
+home, ac = sys.argv[1], sys.argv[2]
+master, slave = pty.openpty()
+before = termios.tcgetattr(slave)
+p = subprocess.Popen([ac, 'vault', 'set', 'fixture', 'live', 'ID'], stdin=slave, stdout=subprocess.PIPE,
+    stderr=slave, env={'HOME': home, 'PATH': os.environ['PATH']}, preexec_fn=lambda: (os.setsid(), fcntl.ioctl(0, termios.TIOCSCTTY, 0)))
+seen = b''
+while b'ID: ' not in seen:
+    seen += os.read(master, 1024)
+os.write(master, b'synthetic-id\n')
+out, _ = p.communicate(timeout=20)
+os.set_blocking(master, False)
+try:
+    seen += os.read(master, 65536)
+except OSError:
+    pass
+assert p.returncode == 0, p.returncode
+assert b'synthetic-id' not in seen and b'synthetic-id' not in out, seen
+assert termios.tcgetattr(slave) == before
+"#;
+    let status = Command::new("python3")
+        .args(["-I", "-c", script])
+        .arg(home)
+        .arg(env!("CARGO_BIN_EXE_ac"))
+        .status();
+    if let Ok(status) = status {
+        assert!(status.success());
+    }
+    matches(home, b"ID=synthetic-id\n");
+}
