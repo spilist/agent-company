@@ -147,19 +147,13 @@ mod tests {
     use super::super::Binding;
     use super::*;
     use std::fs;
-    use std::os::unix::fs::PermissionsExt;
     use std::path::PathBuf;
 
     const SECRET: &str = "TOKEN_SECRET_DO_NOT_LEAK";
 
-    fn script(body: &str) -> String {
-        format!("{}{}\n{}", "#!", "/bin/sh", body)
-    }
-
     fn fake(dir: &Path) -> PathBuf {
-        let path = dir.join("agy");
         let body = r#"
-if [ "$1 $2" = "login --status" ]; then
+if [ "$#" = 1 ] && [ "$1" = "--status" ]; then
   echo "$HOME" > "$HOME/seen-home"
   echo "${AGY_CLI_FORCE_FILE_TOKEN_STORAGE:-}" > "$HOME/seen-force"
   if [ -f "$HOME/email" ]; then
@@ -171,9 +165,8 @@ if [ "$1 $2" = "login --status" ]; then
 fi
 exit 2
 "#;
-        fs::write(&path, script(body)).unwrap();
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
-        path
+        fs::write(dir.join("login"), body).unwrap();
+        PathBuf::from("/bin/sh")
     }
 
     #[test]
@@ -251,12 +244,7 @@ exit 2
         };
         assert!(error.downcast_ref::<LoginRequired>().is_some());
         assert!(!error.to_string().contains(SECRET));
-        fs::write(
-            &exe,
-            script("if [ \"$1 $2\" = \"login --status\" ]; then echo garbage; exit 0; fi\nexit 2"),
-        )
-        .unwrap();
-        fs::set_permissions(&exe, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::write(home.join("login"), "echo garbage").unwrap();
         let error = match identity(home, Some(&exe), None) {
             Err(error) => error,
             Ok(_) => panic!("login should fail"),
@@ -267,12 +255,7 @@ exit 2
                 .to_string()
                 .contains("Cannot read the CLI account configuration")
         );
-        fs::write(
-            &exe,
-            script("if [ \"$1 $2\" = \"login --status\" ]; then exit 2; fi\nexit 2"),
-        )
-        .unwrap();
-        fs::set_permissions(&exe, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::write(home.join("login"), "exit 2").unwrap();
         let error = match identity(home, Some(&exe), None) {
             Err(error) => error,
             Ok(_) => panic!("login should fail"),
