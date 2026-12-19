@@ -1,5 +1,5 @@
 use super::{Result, Work, checks};
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, params};
 use serde_json::Value;
 
 fn now_seconds() -> u64 {
@@ -31,29 +31,12 @@ pub(super) fn block(db: &Connection, work: &Work, reason: &str) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn fence_releasable(
-    db: &Connection,
-    owner: &Work,
-    candidates: &[(String, Work)],
-) -> Result<bool> {
-    if candidates.iter().any(|(_, work)| {
-        work.task == owner.task && work.report == owner.report && work.commit == owner.commit
-    }) {
-        return Ok(true);
-    }
-    let Some(snapshot) = db
-        .query_row(
-            "SELECT snapshot FROM landing_checks WHERE report=?1",
-            [&owner.report],
-            |r| r.get::<_, String>(0),
-        )
-        .optional()?
-    else {
-        return Ok(false);
-    };
-    Ok(serde_json::from_str::<Value>(&snapshot)
-        .ok()
-        .is_some_and(|check| check["blocked"].as_str().is_some_and(|s| !s.is_empty())))
+pub(super) fn release_fence(db: &Connection, work: &Work) -> Result<()> {
+    db.execute(
+        "DELETE FROM landing_install_fence WHERE task=?1 AND report=?2",
+        params![work.task, work.report],
+    )?;
+    Ok(())
 }
 
 #[cfg(test)]

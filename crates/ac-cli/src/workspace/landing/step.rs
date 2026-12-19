@@ -126,8 +126,14 @@ pub(super) fn step(
         observed = match serial::advance(root, actor, work, &check) {
             Ok(value) => value,
             Err(error) => {
+                let pending =
+                    serial::checkout().is_ok_and(|repo| repo.join(super::manual::PENDING).exists());
+                let installing = root.join("landing-install.json").exists();
                 let tx = journal::store::begin(&mut db)?;
                 super::block::block(&tx, work, &error.to_string())?;
+                if !pending && !installing {
+                    super::block::release_fence(&tx, work)?;
+                }
                 tx.commit()?;
                 return Err(error);
             }

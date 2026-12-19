@@ -451,7 +451,6 @@ pub fn run() -> Result {
     #[cfg(not(target_os = "macos"))]
     phase("Local verification", verify_local)?;
     let elapsed = start.elapsed().as_millis();
-    drop(lease);
     let common = PathBuf::from(git(&["rev-parse", "--git-common-dir"])?);
     if let Some(tree) = tree
         && clean_tree().as_ref() == Some(&tree)
@@ -463,6 +462,7 @@ pub fn run() -> Result {
             eprintln!("Local verification reuse marker unavailable: {error}");
         }
     }
+    drop(lease);
     Ok(())
 }
 
