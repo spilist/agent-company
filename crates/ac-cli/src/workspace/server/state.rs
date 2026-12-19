@@ -1,6 +1,6 @@
 use super::{
     Actor, App, Arc, Extension, IntoResponse, Json, Query, Response, State, StatusCode, Value,
-    blocking, first, fold, json, reading, store, terminal,
+    blocking, first, json, reading, store, terminal,
 };
 use crate::workspace::delivery;
 use serde::Deserialize;
@@ -180,7 +180,6 @@ pub(super) async fn snapshot(
                 }
             }
         }
-        fold::annotate(&app.root, &actor.0, &mut view)?;
         if let Some((tasks, comments)) = rows {
             return Ok(json!({"tag": tag, "view": first::project(&view, &tasks, &comments)?}));
         }

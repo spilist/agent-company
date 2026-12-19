@@ -184,6 +184,7 @@ pub(super) fn snapshot(
         task.map(|task| task_view::thread_ids(&every, &interpretations, &journal, task));
     let threads = task_view::visible_threads(&every, session, task_threads.as_deref());
     let mut comments = read_comments(&tx, &threads)?;
+    task_view::drop_controller_notices(viewer, &mut comments);
     measured(Phase::Conversations);
     let wiki = wiki::project(&tx, root, &threads)?;
     measured(Phase::Wiki);

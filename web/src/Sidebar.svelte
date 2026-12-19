@@ -3,9 +3,9 @@
 </script>
 
 <script lang="ts">
-  import { recent as showRecent } from './compose.generated.ts';
   import OverlordSidebar from './OverlordSidebar.svelte';
-  import { addressOf, isFirst, isLandingRecord, threadTitle, placeOf, type First, type Submit, type Target, type TerminalStatement, type Whiteboard, type Workspace } from './workspace.ts';
+  import Recent from './Recent.svelte';
+  import { addressOf, isFirst, isLandingRecord, threadTitle, placeOf, type First, type Submit, type Target, type Whiteboard, type Workspace } from './workspace.ts';
   // On a first read the messages are not here: Recent and the search of conversations wait for the full board, which `whole` asks for.
   let { whole, disclosure, data, root, wide, zoomed, view, collapsed, menu, theme, cycleTheme, setView, toggle, zoomTo, open, send, disabled, visit, token, companyInfo, mode, setMode, home }: { whole?: () => void; disclosure?: { active: RailPanel | undefined; toggle: (panel: RailPanel) => void }; data: First | Workspace; root: string; token: string; wide: boolean; zoomed: string; view: 'boards' | 'recent' | 'links'; theme: string; cycleTheme: () => void; collapsed: boolean; menu: boolean; setView: (view: 'boards' | 'recent' | 'links') => void; toggle: () => void; zoomTo: (key: string) => void; open: (thread: string) => void; send: Submit; disabled: boolean; visit: (target: Target) => void; companyInfo: () => void; mode: 'boards' | 'terminals'; setMode: (mode: 'boards' | 'terminals') => void; home: () => void } = $props();
   let search = $state('');
@@ -16,26 +16,7 @@
   const shown = $derived(data.boards.list.filter(b => !q || text(b).includes(q)));
   const group = (kind: Whiteboard['kind'], finished = false) => shown.filter(b => b.kind === kind && !!goal(b)?.closed === finished);
   const needs = (board: Whiteboard) => notes(board).filter(t => t.status.needs_me).length;
-  const when = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   const full = $derived(isFirst(data) ? undefined : data);
-  const recent = $derived.by(() => {
-    if (!full) return [];
-    const threads = new Map(full.threads.map(t => [t.id, t]));
-    const seen = new Set<string>();
-    return full.comments.toReversed().flatMap(message => {
-      const thread = threads.get(message.thread);
-      if (!thread || isLandingRecord(message) || !showRecent(message.actor === full.actor, seen.has(thread.id))) return [];
-      seen.add(thread.id);
-      return [{ thread, message }];
-    });
-  });
-  const terminalRows = $derived(full?.terminal?.statements ?? []);
-  type Row = { at: string; web?: (typeof recent)[number]; terminal?: TerminalStatement };
-  const merged = $derived(([
-    ...recent.map((r): Row => ({ at: r.message.recorded_at, web: r })),
-    ...terminalRows.map((t): Row => ({ at: t.recorded_at, terminal: t })),
-  ]).toSorted((a, b) => Date.parse(b.at) - Date.parse(a.at)));
-  const treated = (t: TerminalStatement) => t.treatment ? (t.treatment.kind === 'work' ? `Goal opened: ${t.treatment.title ?? t.treatment.reference}` : 'Main commissioned') : 'No goal linked';
   const matches = $derived(q && full ? full.threads.flatMap(thread => {
     const matched = full.comments.filter(c => c.thread === thread.id && !isLandingRecord(c)).flatMap(c => [c.body, c.amended?.original ?? '']).find(body => body.toLowerCase().includes(q));
     return matched || threadTitle(full, thread).toLowerCase().includes(q) ? [{ thread, matched }] : [];
@@ -77,7 +58,7 @@
         {#if shown.length}<section aria-label="Matching boards"><h2>Matching boards</h2>{#each shown as board (board.key)}{@render row(board)}{/each}</section>{/if}
         <section aria-label="Matching conversations"><h2>Matching conversations</h2>{#each matches as { thread, matched } (thread.id)}<a class="last" href={addressOf(data, root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}><b>{threadTitle(data, thread)}</b>{#if matched}<span>{excerpt(matched)}</span>{/if}</a>{:else}<p class="muted">{full ? 'Nothing matches.' : 'Loading conversations…'}</p>{/each}</section>
       {:else if view === 'recent'}
-        <section aria-label="Recent conversations"><h2>Recent</h2>{#each merged as item (item.web ? item.web.thread.id : `terminal:${item.terminal?.session}:${item.terminal?.event}`)}{#if item.web}{@const { thread, message } = item.web}<a class="last" data-recent={thread.id} href={addressOf(data, root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}><b>{message.body.trim().slice(0, 140) || 'Attached image'}</b><span>{thread.done ? '✓ Done · ' : ''}{when.format(new Date(message.recorded_at))}</span></a>{:else}{@const t = item.terminal!}<div class="last terminal" data-recent-terminal={t.event}><b><i>Terminal</i> {t.text.trim().slice(0, 140) || 'Attached image'}</b><span>{when.format(new Date(t.recorded_at))} · {treated(t)}</span></div>{/if}{:else}<p class="muted">No messages from you yet.</p>{/each}{#if full?.terminal}<p class="muted" data-terminal-fresh>{full.terminal.read_through ? `Terminal words shown up to ${when.format(new Date(full.terminal.read_through))}.` : 'No terminal words loaded.'}{full.terminal.captured_later === null ? ' Newer ones could not be counted.' : full.terminal.captured_later ? ` ${full.terminal.captured_later} newer input${full.terminal.captured_later === 1 ? '' : 's'} not shown yet.` : ''}{full.terminal.unread.length ? ` Could not read ${full.terminal.unread.length} earlier main session${full.terminal.unread.length === 1 ? '' : 's'}.` : ''}</p>{/if}</section>
+        {#if full}<Recent data={full} {root} {open} />{:else}<p class="muted">Loading conversations…</p>{/if}
       {:else}
         {#each [['Goals', 'goal'], ['Areas', 'area'], ['Everything else', 'other']] as [name, kind] (kind)}{@const boards = group(kind as Whiteboard['kind'])}{#if boards.length}<section aria-label={name}><h2>{name}</h2>{#each boards as board (board.key)}{@render row(board)}{/each}</section>{/if}{/each}
         {#if group('goal', true).length}<details><summary>{group('goal', true).length} finished or cancelled</summary>{#each group('goal', true) as board (board.key)}{@render row(board)}{/each}</details>{/if}
@@ -120,8 +101,6 @@
   .here { box-shadow: inset 3px 0 var(--fg); font-weight: 700; background: var(--row); }
   .name { font-family: var(--sans); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
   .needs { color: var(--need); }
-  .last.terminal span { white-space: normal; }
-  .last.terminal i { font-style: normal; color: var(--dim); border: 1px solid var(--line-strong); border-radius: 3px; padding: 0 var(--g1); margin-right: var(--g1); font-size: var(--fs-ui); }
   .last span { color: var(--dim); font-size: var(--fs-ui); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   details { margin-top: var(--g1); color: var(--dim); }
   summary { padding: var(--g2) var(--g4); }

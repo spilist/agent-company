@@ -353,7 +353,6 @@ test.describe('standalone keyboard', () => {
       await expect(actions).toHaveCount(4);
       for (const action of await actions.all()) await reachable(action);
       expect(await actions.evaluateAll(items => new Set(items.map(el => el.getBoundingClientRect().top)).size)).toBe(1);
-      await reachable(pane(page).getByRole('button', { name: 'Redo this decision instead' }));
       await tokens.tap();
       await close(pane(page).getByRole('button', { name: 'Hide keyboard' }));
       await expect(opinion).toHaveValue('ㅎ');
@@ -475,7 +474,6 @@ test.describe('standalone keyboard', () => {
       const tokens = page.getByRole('button', { name: 'Tokens', exact: true });
       await tokens.tap();
       await reachable(answer);
-      await reachable(pane(page).getByRole('button', { name: 'Redo this decision instead' }));
       await tokens.tap();
       await pane(page).getByRole('button', { name: 'Hide keyboard' }).tap();
       const field = message(page);
