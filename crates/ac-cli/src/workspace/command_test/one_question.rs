@@ -85,8 +85,12 @@ fn an_unrelated_new_question_leaves_the_earlier_decision_open_and_answerable() {
         );
     };
     let decisions = |w: &Workspace| -> Vec<String> {
-        let mut ids: Vec<String> = w.show()["decisions"].as_array().unwrap().iter()
-            .map(|d| d["question"].as_str().unwrap().to_owned()).collect();
+        let mut ids: Vec<String> = w.show()["decisions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|d| d["question"].as_str().unwrap().to_owned())
+            .collect();
         ids.sort();
         ids
     };
@@ -96,7 +100,10 @@ fn an_unrelated_new_question_leaves_the_earlier_decision_open_and_answerable() {
     assert_eq!(decisions(&w), ["a", "b"]);
     // The same text again is one question; a named correction replaces the older one, even when
     // another question was asked after it.
-    assert_eq!(ask(&w, "a-again", "Hold the first change?", None)["id"], "a");
+    assert_eq!(
+        ask(&w, "a-again", "Hold the first change?", None)["id"],
+        "a"
+    );
     let c = ask(&w, "c", "Hold the first change, after the fix?", Some("a"));
     assert_eq!(c["supersedes"], "a");
     assert_eq!(decisions(&w), ["b", "c"]);
@@ -108,7 +115,15 @@ fn an_unrelated_new_question_leaves_the_earlier_decision_open_and_answerable() {
     w.start();
     assert_eq!(decisions(&w), ["c"]);
     let show = w.show();
-    let state = |id: &str| show["questions"].as_array().unwrap().iter().find(|q| q["id"] == id).unwrap()["state"].clone();
+    let state = |id: &str| {
+        show["questions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|q| q["id"] == id)
+            .unwrap()["state"]
+            .clone()
+    };
     assert_eq!(state("c"), "yours");
     assert_eq!(state("b"), "answered");
     assert_eq!(state("a"), "superseded");
@@ -119,6 +134,8 @@ fn an_unrelated_new_question_leaves_the_earlier_decision_open_and_answerable() {
     assert_eq!(decisions(&w), ["c"]);
     answer(&w, &c, "Hold");
     assert_eq!(decisions(&w), Vec::<String>::new());
+    // A stale earlier question is not replaced by an unrelated new ask: the CLI names nothing and
+    // the server replaces only a stale question with the same text.
     w.reject("not-last", "worker-a", {
         let mut q = question(&w, &main, "commander");
         q["supersedes"] = json!("b");

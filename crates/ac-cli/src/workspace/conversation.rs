@@ -210,7 +210,9 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             let replacement = board::replacement(
                 explicit,
                 eligible,
-                target.as_ref().is_some_and(|(_, stored, _)| same_content(stored)),
+                target
+                    .as_ref()
+                    .is_some_and(|(_, stored, _)| same_content(stored)),
                 target.as_ref().map(|(_, _, state)| *state),
             );
             if let Some((id, stored, _)) = &target {

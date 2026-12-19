@@ -10,17 +10,10 @@ fn context(endpoint: &str, credential: &Path, thread: &str) -> Result<serde_json
     )
 }
 
-fn ask_view(
-    endpoint: &str,
-    credential: &Path,
-    thread: &str,
-) -> Result<(serde_json::Value, Option<String>)> {
-    let mut view = context(endpoint, credential, thread)?;
-    let supersede = match view["state"].as_str() {
-        Some("stale") => view["id"].as_str().map(str::to_owned),
-        _ => None,
-    };
-    Ok((view["basis"].take(), supersede))
+/// The basis a question is asked on. The server itself replaces a stale question with the same
+/// text; any other new question opens beside what is open, so the client names nothing.
+fn ask_view(endpoint: &str, credential: &Path, thread: &str) -> Result<serde_json::Value> {
+    Ok(context(endpoint, credential, thread)?["basis"].take())
 }
 
 fn question_stale(endpoint: &str, credential: &Path, thread: &str, id: &str) -> bool {
@@ -158,9 +151,9 @@ fn send(
         Err(error) => return Err(error.into()),
     };
     crate::journal::store::validate_key(&key)?;
-    let (sent_basis, sent_supersede) = ask_view(&endpoint, Path::new(&credential), thread)?;
-    let send = |basis: serde_json::Value, supersedes: &Option<String>| {
-        let mut command = serde_json::json!({"operation":"question", "thread":thread, "basis": basis, "body":body, "options":options, "respondent":respondent, "affects":[], "supersedes":supersedes});
+    let sent_basis = ask_view(&endpoint, Path::new(&credential), thread)?;
+    let send = |basis: serde_json::Value| {
+        let mut command = serde_json::json!({"operation":"question", "thread":thread, "basis": basis, "body":body, "options":options, "respondent":respondent, "affects":[], "supersedes":null});
         if let Some(subject) = &about {
             command["about"] = serde_json::to_value(subject)?;
         }
@@ -198,19 +191,18 @@ fn send(
             text.into()
         }
     };
-    let receipt = match send(sent_basis.clone(), &sent_supersede) {
+    let receipt = match send(sent_basis.clone()) {
         Ok(receipt) => receipt,
         Err(error)
             if error
                 .to_string()
                 .contains("The authenticated actor lacks authority") =>
         {
-            let (current_basis, current_supersede) =
-                ask_view(&endpoint, Path::new(&credential), thread)?;
-            if sent_basis == current_basis && sent_supersede == current_supersede {
+            let current_basis = ask_view(&endpoint, Path::new(&credential), thread)?;
+            if sent_basis == current_basis {
                 return Err(hint(error));
             }
-            send(current_basis, &current_supersede).map_err(hint)?
+            send(current_basis).map_err(hint)?
         }
         Err(error) => return Err(hint(error)),
     };

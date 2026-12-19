@@ -251,10 +251,11 @@ The choice buttons send the chosen alternative first, then the opinion after a b
 A written answer without an alternative is still accepted.
 **Comment** posts text for main to review. The question stays open until someone answers or main records its judgment.
 **Note only** sends a `comment` with `opinion_only: true` to exclude it from answer recognition.
-A conversation holds at most one unsettled question across all respondents.
-Within the workspace write transaction a new question replaces the previous unsettled one, including a controller question, even when the request omits `supersedes`.
-An explicit `supersedes` names the last question in this conversation and can also correct its answer, preserving the original answer.
-On older stores the next question in the same conversation also closes an unanswered predecessor that lacks an explicit successor, even after the new question is answered.
+A conversation may hold several independent open questions: a new question with other text opens beside the open ones, and no later question settles an earlier one.
+Only an answer, a withdrawal or a link settles a question.
+Within the workspace write transaction a question with the same text as an unsettled one is that question when nothing else differs and replaces it when the options, subject, grounds or respondent differ, including a controller question, even when the request omits `supersedes`.
+An explicit `supersedes` names any unsettled question in this conversation, or the last one when it is answered, and can also correct that answer, preserving the original answer.
+Older stores that closed an unanswered predecessor without a link now show it again, answerable until decided or withdrawn.
 Explicit links between retro periods take precedence.
 The same projection checks old answer links, decision lists, push capture and goal conditions.
 Without an explicit replacement, identical text, respondent, ordered alternatives, affected targets, subject and evidence [reuse a current question still awaiting an answer](../journal/spec/Board/Questions.lean).
