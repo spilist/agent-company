@@ -1,5 +1,6 @@
 use super::{Workspace, run, workspace};
-use crate::upgrade_test::{fixture_link, installer};
+#[path = "serial_queue/arrival.rs"]
+mod arrival;
 use serde_json::{Value, json};
 use std::fs;
 
@@ -23,34 +24,8 @@ fn exercise_queue(close_first: bool) {
     let mut w = workspace();
     let root = w.directory.path().canonicalize().unwrap();
     let repo = root.join("builtin-checkout");
-    let bin = root.join("builtin-bin");
-    fs::create_dir_all(repo.join("tools")).unwrap();
-    fs::create_dir(repo.join("web")).unwrap();
-    fs::write(repo.join("web/playwright.config.ts"), "").unwrap();
-    fs::write(repo.join("web/package.json"), "{}").unwrap();
-    fs::create_dir(&bin).unwrap();
-    for file in [
-        "builtin-bin/git",
-        "builtin-bin/gh",
-        "builtin-bin/cargo",
-        "builtin-bin/npm",
-        "builtin-bin/node",
-        "fake-systemd-run",
-        "unit-status",
-    ] {
-        fixture_link(&root.join(file));
-    }
+    arrival::setup(&root, &repo);
     let git = |args: &[&str]| run(&repo, args);
-    git(&["init", "-qb", "main"]);
-    git(&["config", "user.name", "Fixture"]);
-    git(&["config", "user.email", concat!("fixture@", "example.test")]);
-    git(&["init", "--bare", "-q", ".git/origin"]);
-    git(&["remote", "add", "origin", ".git/origin"]);
-    installer(&repo);
-    fs::write(repo.join("tools/public-exceptions.txt"), "").unwrap();
-    git(&["add", "."]);
-    git(&["commit", "-qm", "base"]);
-    git(&["push", "origin", "main"]);
     let mut base = git(&["rev-parse", "main"]);
     let mut reports = Vec::new();
     w.apply(

@@ -154,3 +154,22 @@ pub fn run(kind: &str, dir: &Path) {
     }
     println!(r#"{{"ok":true}}"#);
 }
+
+pub fn arrival(args: &[&str]) {
+    let [prompt, head, provider] = args else {
+        panic!()
+    };
+    assert_eq!(*provider, "claude");
+    let text = fs::read_to_string(prompt).unwrap();
+    assert!(text.contains("Land the change") && text.contains("diff --git"));
+    let block = Path::new("reject-arrival").exists();
+    if block {
+        assert!(Path::new("caller").exists());
+    }
+    println!(
+        "{}",
+        serde_json::json!({"provider":provider,"head":head,
+                "verdict":if block {"block"} else {"pass"},
+                "detail":if block {"retry loses the marker"} else {"checked merged caller"}})
+    );
+}

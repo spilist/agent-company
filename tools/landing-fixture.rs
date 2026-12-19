@@ -246,6 +246,7 @@ fn main() {
         };
     }
     match name {
+        "arrival" => landing_cases::arrival(&args),
         program @ ("cargo" | "npm" | "node")
             if env::var_os("SERIAL_FIXTURE").is_some() && !args.starts_with(&["xtask"]) =>
         {
