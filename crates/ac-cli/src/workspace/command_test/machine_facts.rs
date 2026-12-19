@@ -239,7 +239,6 @@ fn agy_login_watch_opens_one_decision_per_host_and_closes_only_on_signed_in() {
     std::thread::sleep(std::time::Duration::from_millis(2200));
     assert_eq!(w.show()["decisions"].as_array().unwrap().len(), 2);
     assert_eq!(outbox(), 2);
-    // An unverified fresh reading is not a confirmed login; a stale signed-in reading is unknown.
     local("unverified", now());
     peer("recognized", now() - 3_600_000);
     std::thread::sleep(std::time::Duration::from_millis(2200));
