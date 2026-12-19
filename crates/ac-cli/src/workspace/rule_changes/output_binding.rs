@@ -83,12 +83,18 @@ pub(super) fn validate_data_fragments(
     }
     if let Some(fragment) = generated_result(after, "generated-output::duty::manual_hidden") {
         let mut actual = Vec::new();
-        let body = fragment
-            .split_once("matches!(character as u32,")
-            .and_then(|(_, rest)| rest.rsplit_once(')').map(|(body, _)| body))
-            .ok_or(
-                "Generated output generated-output::duty::manual_hidden has an unsampled pattern",
-            )?;
+        let (prefix, rest) = fragment.split_once("matches!(character as u32,").ok_or(
+            "Generated output generated-output::duty::manual_hidden has an unsampled pattern",
+        )?;
+        let (body, suffix) = rest.rsplit_once(')').ok_or(
+            "Generated output generated-output::duty::manual_hidden has an unsampled pattern",
+        )?;
+        if !prefix.trim_end().ends_with('{') || suffix.trim() != "}" {
+            return Err(
+                "Generated output generated-output::duty::manual_hidden has an unsampled pattern"
+                    .into(),
+            );
+        }
         for range in body
             .split('|')
             .map(str::trim)
@@ -225,8 +231,24 @@ fn changed_values(
             add_scalar(marker, &old.to_string(), &new.to_string(), changes);
         }
         (Value::Array(old), Value::Array(new)) => {
-            for (index, (old, new)) in old.iter().zip(new).enumerate() {
-                changed_values(old, new, &format!("{marker}:{index}"), changes);
+            if old.len() == new.len() {
+                for (index, (old, new)) in old.iter().zip(new).enumerate() {
+                    changed_values(old, new, &format!("{marker}:{index}"), changes);
+                }
+            } else if let (Some((old_quoted, old_plain)), Some((new_quoted, new_plain))) =
+                (rendered_list(old), rendered_list(new))
+            {
+                add_scalar(
+                    &format!("{marker}:quoted"),
+                    &old_quoted,
+                    &new_quoted,
+                    changes,
+                );
+                add_scalar(&format!("{marker}:plain"), &old_plain, &new_plain, changes);
+            } else {
+                for (index, (old, new)) in old.iter().zip(new).enumerate() {
+                    changed_values(old, new, &format!("{marker}:{index}"), changes);
+                }
             }
         }
         (Value::Object(old), Value::Object(new)) => {
@@ -238,6 +260,32 @@ fn changed_values(
         }
         _ => {}
     }
+}
+
+fn rendered_list(values: &[Value]) -> Option<(String, String)> {
+    if values.is_empty() {
+        return None;
+    }
+    let mut quoted = Vec::with_capacity(values.len());
+    let mut plain = Vec::with_capacity(values.len());
+    for value in values {
+        match value {
+            Value::String(value) => {
+                quoted.push(serde_json::to_string(value).ok()?);
+                plain.push(value.clone());
+            }
+            Value::Number(value) => {
+                quoted.push(value.to_string());
+                plain.push(value.to_string());
+            }
+            Value::Bool(value) => {
+                quoted.push(value.to_string());
+                plain.push(value.to_string());
+            }
+            _ => return None,
+        }
+    }
+    Some((quoted.join(", "), plain.join(", ")))
 }
 
 fn add_scalar(marker: &str, old: &str, new: &str, changes: &mut Vec<(String, String, String)>) {

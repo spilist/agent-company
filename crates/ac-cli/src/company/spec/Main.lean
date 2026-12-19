@@ -9,34 +9,42 @@ private def outputSource : String :=
   "// Generated from company/spec/Contract.lean.\n" ++ rules.rust
 
 private partial def normalizeRustAux (chars : List Char) (mode : Nat) (escaped : Bool)
-    (output : List Char) : List Char :=
-  match mode, escaped, chars with
-  | _, _, [] => output
-  | 1, _, '\n' :: rest =>
-    if output.head? == some ' ' then normalizeRustAux rest 0 false output
-    else normalizeRustAux rest 0 false (' ' :: output)
-  | 1, _, _ :: rest => normalizeRustAux rest 1 false output
-  | 2, _, '*' :: '/' :: rest => normalizeRustAux rest 4 false output
-  | 2, _, _ :: rest => normalizeRustAux rest 2 false output
-  | 3, true, char :: rest => normalizeRustAux rest 3 false (char :: output)
-  | 3, false, '\\' :: rest => normalizeRustAux rest 3 true ('\\' :: output)
-  | 3, false, '\"' :: rest => normalizeRustAux rest 0 false ('\"' :: output)
-  | 3, false, char :: rest => normalizeRustAux rest 3 false (char :: output)
-  | 4, _, char :: rest =>
-    let identifier := fun c => c.isDigit || ('a' ≤ c && c ≤ 'z') || ('A' ≤ c && c ≤ 'Z') || c == '_'
-    if output.head?.isSome && output.head?.map identifier == some true && identifier char then
-      normalizeRustAux (char :: rest) 0 false (' ' :: output)
-    else
-      normalizeRustAux (char :: rest) 0 false output
-  | 0, _, '/' :: '/' :: rest => normalizeRustAux rest 1 false output
-  | 0, _, '/' :: '*' :: rest => normalizeRustAux rest 2 false output
-  | 0, _, '\"' :: rest => normalizeRustAux rest 3 false ('\"' :: output)
-  | 0, _, char :: rest =>
-    if char == ' ' || char == '\n' || char == '\t' || char == '\r' then
-      if output.head? == some ' ' then normalizeRustAux rest 0 false output
-      else normalizeRustAux rest 0 false (' ' :: output)
-    else normalizeRustAux rest 0 false (char :: output)
-  | _, _, _ :: rest => normalizeRustAux rest mode false output
+    (blockDepth : Nat) (output : List Char) : List Char :=
+  if blockDepth > 0 then
+    match chars with
+    | [] => output
+    | '/' :: '*' :: rest =>
+      normalizeRustAux rest mode false (blockDepth + 1) output
+    | '*' :: '/' :: rest =>
+      if blockDepth == 1 then normalizeRustAux rest 4 false 0 output
+      else normalizeRustAux rest mode false (blockDepth - 1) output
+    | _ :: rest => normalizeRustAux rest mode false blockDepth output
+  else
+    match mode, escaped, chars with
+    | _, _, [] => output
+    | 1, _, '\n' :: rest =>
+      if output.head? == some ' ' then normalizeRustAux rest 0 false 0 output
+      else normalizeRustAux rest 0 false 0 (' ' :: output)
+    | 1, _, _ :: rest => normalizeRustAux rest 1 false 0 output
+    | 3, true, char :: rest => normalizeRustAux rest 3 false 0 (char :: output)
+    | 3, false, '\\' :: rest => normalizeRustAux rest 3 true 0 ('\\' :: output)
+    | 3, false, '\"' :: rest => normalizeRustAux rest 0 false 0 ('\"' :: output)
+    | 3, false, char :: rest => normalizeRustAux rest 3 false 0 (char :: output)
+    | 4, _, char :: rest =>
+      let identifier := fun c => c.isDigit || ('a' ≤ c && c ≤ 'z') || ('A' ≤ c && c ≤ 'Z') || c == '_'
+      if output.head?.isSome && output.head?.map identifier == some true && identifier char then
+        normalizeRustAux (char :: rest) 0 false 0 (' ' :: output)
+      else
+        normalizeRustAux (char :: rest) 0 false 0 output
+    | 0, _, '/' :: '/' :: rest => normalizeRustAux rest 1 false 0 output
+    | 0, _, '/' :: '*' :: rest => normalizeRustAux rest 2 false 1 output
+    | 0, _, '\"' :: rest => normalizeRustAux rest 3 false 0 ('\"' :: output)
+    | 0, _, char :: rest =>
+      if char == ' ' || char == '\n' || char == '\t' || char == '\r' then
+        if output.head? == some ' ' then normalizeRustAux rest 0 false 0 output
+        else normalizeRustAux rest 0 false 0 (' ' :: output)
+      else normalizeRustAux rest 0 false 0 (char :: output)
+    | _, _, _ :: rest => normalizeRustAux rest mode false 0 output
 
 private partial def afterHelpString (chars : List Char) (escaped : Bool) : List Char :=
   match chars with
@@ -53,11 +61,11 @@ private partial def blankHelpInitializer (chars : List Char) : List Char :=
   | [] => []
   | char :: rest =>
     if char == ' ' || char == '\t' || char == '\n' || char == '\r' then
-      char :: blankHelpInitializer rest
+      blankHelpInitializer rest
     else if char == '"' then
-      '"' :: '"' :: hideHelpStringAux (afterHelpString rest false) false false
+      ' ' :: '"' :: '"' :: hideHelpStringAux (afterHelpString rest false) false false
     else
-      hideHelpStringAux (char :: rest) false false
+      ' ' :: hideHelpStringAux (char :: rest) false false
 
 private partial def copyHelpString (chars : List Char) (escaped : Bool) : List Char :=
   match chars with
@@ -83,7 +91,7 @@ private partial def hideHelpStringAux (chars : List Char) (string escaped : Bool
   | false, _, 'l' :: 'e' :: 't' :: ' ' :: 'h' :: 'e' :: 'l' :: 'p' :: ' ' :: '=' :: rest =>
       "let help =".toList ++ blankHelpInitializer rest
   | false, _, 'l' :: 'e' :: 't' :: ' ' :: 'h' :: 'e' :: 'l' :: 'p' :: '=' :: rest =>
-      "let help=".toList ++ blankHelpInitializer rest
+      "let help =".toList ++ blankHelpInitializer rest
   | false, _, char :: rest => char :: hideHelpStringAux rest false false
 end
 
@@ -91,8 +99,8 @@ private def hideHelpString (source : String) : String :=
   String.ofList (hideHelpStringAux source.toList false false)
 
 private def normalizeRust (source : String) : String :=
-  let normalized := String.ofList (normalizeRustAux source.toList 0 false [] |>.reverse)
-  String.ofList (normalizeRustAux (hideHelpString normalized).toList 0 false [] |>.reverse)
+  let normalized := String.ofList (normalizeRustAux source.toList 0 false 0 [] |>.reverse)
+  String.ofList (normalizeRustAux (hideHelpString normalized).toList 0 false 0 [] |>.reverse)
 
 private def outputCases (consumer generated : String) : Translate.Module := {
   source := ""

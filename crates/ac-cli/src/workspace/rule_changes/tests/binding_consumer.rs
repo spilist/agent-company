@@ -67,14 +67,14 @@ fn a_duty_range_change_cannot_emit_a_different_range() {
     let before = json!([
         [
             "generated-output::duty::manual_hidden",
-            [["matches!(character as u32, 66..=66)\n"]]
+            [["fn hidden(character: char) -> bool { matches!(character as u32, 66..=66) }\n"]]
         ],
         ["duty::hidden_ranges", [[66, 66]]]
     ]);
     let valid = json!([
         [
             "generated-output::duty::manual_hidden",
-            [["matches!(character as u32, 66..=68)\n"]]
+            [["fn hidden(character: char) -> bool { matches!(character as u32, 66..=68) }\n"]]
         ],
         ["duty::hidden_ranges", [[66, 68]]]
     ]);
@@ -82,7 +82,7 @@ fn a_duty_range_change_cannot_emit_a_different_range() {
     let masked = json!([
         [
             "generated-output::duty::manual_hidden",
-            [["matches!(character as u32, 66..=67)\n"]]
+            [["fn hidden(character: char) -> bool { matches!(character as u32, 66..=67) }\n"]]
         ],
         ["duty::hidden_ranges", [[66, 68]]]
     ]);
@@ -95,7 +95,9 @@ fn a_duty_range_change_cannot_emit_a_different_range() {
     let first_arm = json!([
         [
             "generated-output::duty::manual_hidden",
-            [["matches!(character as u32, 66..=66 | 66..=67)\n"]]
+            [[
+                "fn hidden(character: char) -> bool { matches!(character as u32, 66..=66 | 66..=67) }\n"
+            ]]
         ],
         ["duty::hidden_ranges", [[66, 67]]]
     ]);
@@ -108,7 +110,7 @@ fn a_duty_range_change_cannot_emit_a_different_range() {
     let single = json!([
         [
             "generated-output::duty::manual_hidden",
-            [["matches!(character as u32, 66)\n"]]
+            [["fn hidden(character: char) -> bool { matches!(character as u32, 66) }\n"]]
         ],
         ["duty::hidden_ranges", [[66, 68]]]
     ]);
@@ -118,6 +120,15 @@ fn a_duty_range_change_cannot_emit_a_different_range() {
             .to_string()
             .contains("unsampled pattern")
     );
+    let negated = json!([
+        [
+            "generated-output::duty::manual_hidden",
+            [["fn hidden(character: char) -> bool { !matches!(character as u32, 66..=66) }\n"]]
+        ],
+        ["duty::hidden_ranges", [[66, 68]]]
+    ]);
+    let error = render_changes(&before, &negated).unwrap_err().to_string();
+    assert!(error.contains("unsampled pattern"), "{error}");
 }
 
 #[test]
@@ -165,4 +176,63 @@ fn every_changed_direct_generated_consumer_selects_comparison_evidence() {
         .unwrap();
     assert_eq!(found.consumers, vec!["crates/ac-cli/src/slots/use_rule.rs"]);
     assert_eq!(found.specs.unwrap()[0].executable, "journalspec");
+}
+
+#[test]
+fn a_super_reexport_consumer_needs_only_its_own_import() {
+    let temp = tempfile::tempdir().unwrap();
+    let repo = temp.path().join("repo");
+    fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "--quiet"]).unwrap();
+    git(&repo, &["config", "user.name", "Rule check"]).unwrap();
+    git(&repo, &["config", "user.email", "rule-check"]).unwrap();
+    let generated = repo.join("crates/ac-cli/src/slots/generated.rs");
+    let reexport = repo.join("crates/ac-cli/src/docs/mod.rs");
+    let consumer = repo.join("crates/ac-cli/src/docs/styles.rs");
+    let unrelated = repo.join("crates/ac-cli/src/main.rs");
+    fs::create_dir_all(consumer.parent().unwrap()).unwrap();
+    fs::create_dir_all(generated.parent().unwrap()).unwrap();
+    fs::write(
+        &generated,
+        "pub fn valid_count(count: usize) -> bool { count > 0 }\n",
+    )
+    .unwrap();
+    fs::write(
+        &reexport,
+        "pub(crate) use generated::{valid_count};\npub fn run() {}\n",
+    )
+    .unwrap();
+    fs::write(&consumer, "fn count() -> bool { super::valid_count(1) }\n").unwrap();
+    fs::write(
+        &unrelated,
+        "fn main() { let _ = docs::run(); valid_count(1); }\n",
+    )
+    .unwrap();
+    git(&repo, &["add", "."]).unwrap();
+    git(&repo, &["commit", "--quiet", "-m", "Base"]).unwrap();
+    fs::write(
+        &consumer,
+        "fn count() -> bool { super::valid_count(1) && true }\n",
+    )
+    .unwrap();
+    fs::write(
+        &unrelated,
+        "fn main() { let _ = docs::run(); valid_count(1) && true; }\n",
+    )
+    .unwrap();
+    git(
+        &repo,
+        &[
+            "commit",
+            "--quiet",
+            "-am",
+            "Change one consumer and an unrelated name",
+        ],
+    )
+    .unwrap();
+    let head = git(&repo, &["rev-parse", "HEAD"]).unwrap();
+    let found = inputs(&[format!("Install {}", head.trim())], &repo)
+        .unwrap()
+        .unwrap();
+    assert_eq!(found.consumers, vec!["crates/ac-cli/src/docs/styles.rs"]);
 }

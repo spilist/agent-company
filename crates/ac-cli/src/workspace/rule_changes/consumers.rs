@@ -1,5 +1,9 @@
 use regex::Regex;
-use std::{collections::BTreeSet, path::Path, process::Command};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+    process::Command,
+};
 
 use super::{generated_path, git, sampling};
 
@@ -9,10 +13,12 @@ pub(super) fn changed(
     commit: &str,
     changed: &[String],
 ) -> super::super::Result<Vec<String>> {
-    let mut exports = generated_exports(repo, base)?;
-    exports.extend(generated_exports(repo, commit)?);
-    let mut accesses = generated_accesses(repo, base)?;
-    accesses.extend(generated_accesses(repo, commit)?);
+    let base_exports = generated_exports(repo, base)?;
+    let commit_exports = generated_exports(repo, commit)?;
+    let mut accesses = generated_accesses(repo, base, &base_exports)?;
+    for (module, names) in generated_accesses(repo, commit, &commit_exports)? {
+        accesses.entry(module).or_default().extend(names);
+    }
     let mut consumers = Vec::new();
     for path in changed {
         if !path.ends_with(".rs")
@@ -27,12 +33,9 @@ pub(super) fn changed(
                 .is_some_and(|source| {
                     let code = sampling::consumer_code(&source);
                     sampling::references_generated(&source)
-                        || (accesses
+                        || accesses
                             .iter()
-                            .any(|access| code.contains(&format!("{access}::")))
-                            && exports
-                                .iter()
-                                .any(|export| mentions_identifier(&code, export)))
+                            .any(|(module, names)| uses_reexport(&code, path, module, names))
                 })
         });
         if reads_generated {
@@ -42,14 +45,20 @@ pub(super) fn changed(
     Ok(consumers)
 }
 
-fn generated_accesses(repo: &Path, revision: &str) -> super::super::Result<BTreeSet<String>> {
+type GeneratedAccesses = BTreeMap<Vec<String>, BTreeSet<String>>;
+
+fn generated_accesses(
+    repo: &Path,
+    revision: &str,
+    exports: &BTreeSet<String>,
+) -> super::super::Result<GeneratedAccesses> {
     let output = Command::new("git")
         .args(["grep", "-l", "generated", revision, "--", "*.rs"])
         .current_dir(repo)
         .output()
         .map_err(|error| format!("Cannot find generated aliases: {error}"))?;
     if output.status.code() == Some(1) {
-        return Ok(BTreeSet::new());
+        return Ok(BTreeMap::new());
     }
     if !output.status.success() {
         return Err(format!(
@@ -59,10 +68,8 @@ fn generated_accesses(repo: &Path, revision: &str) -> super::super::Result<BTree
         .into());
     }
     let output = String::from_utf8_lossy(&output.stdout);
-    let signature =
-        Regex::new(r"(?s)use\b[^;]*\bgenerated\b(?:\s+as\s+([A-Za-z_][A-Za-z0-9_]*)|::)")
-            .expect("the generated re-export pattern is valid");
-    let mut accesses = BTreeSet::new();
+    let uses = Regex::new(r"(?s)\buse\s+([^;]+);").expect("the Rust use pattern is valid");
+    let mut accesses = GeneratedAccesses::new();
     for path in output
         .lines()
         .filter_map(|line| line.split_once(':').map(|(_, path)| path))
@@ -71,31 +78,132 @@ fn generated_accesses(repo: &Path, revision: &str) -> super::super::Result<BTree
         let Ok(source) = git(repo, &["show", &format!("{revision}:{path}")]) else {
             continue;
         };
-        let captures = signature.captures_iter(&source).collect::<Vec<_>>();
-        if captures.is_empty() {
+        let code = sampling::consumer_code(&source);
+        let mut names = BTreeSet::new();
+        for clause in uses
+            .captures_iter(&code)
+            .filter_map(|capture| capture.get(1).map(|clause| clause.as_str()))
+            .filter(|clause| mentions_identifier(clause, "generated"))
+        {
+            if clause.contains("generated as") || clause.contains("generated::*") {
+                names.extend(exports.iter().cloned());
+            }
+            for export in exports {
+                if mentions_identifier(clause, export) {
+                    names.insert(export.clone());
+                }
+                let alias = Regex::new(&format!(
+                    r"\b{}\s+as\s+([A-Za-z_][A-Za-z0-9_]*)",
+                    regex::escape(export)
+                ))
+                .expect("the generated alias pattern is valid");
+                names.extend(
+                    alias
+                        .captures_iter(clause)
+                        .filter_map(|capture| capture.get(1).map(|name| name.as_str().to_owned())),
+                );
+            }
+        }
+        if names.is_empty() {
             continue;
         }
-        accesses.extend(
-            captures
-                .into_iter()
-                .filter_map(|capture| capture.get(1).map(|name| name.as_str().to_owned())),
-        );
-        if let Some(module) = module_name(path) {
-            accesses.insert(module);
+        if let Some(module) = module_path(path) {
+            accesses.entry(module).or_default().extend(names);
         }
     }
     Ok(accesses)
 }
 
-fn module_name(path: &str) -> Option<String> {
-    let mut parts = path.rsplit('/');
-    let file = parts.next()?;
-    let name = if file == "mod.rs" {
-        parts.next()?
+fn module_path(path: &str) -> Option<Vec<String>> {
+    let relative = path
+        .split_once("/src/")
+        .map_or(path, |(_, relative)| relative);
+    let mut parts = relative.split('/').collect::<Vec<_>>();
+    let file = parts.last()?;
+    if *file == "mod.rs" {
+        parts.pop();
+    } else if *file == "lib.rs" || *file == "main.rs" {
+        parts.pop();
+        return Some(Vec::new());
     } else {
-        file.strip_suffix(".rs")?
-    };
-    Some(name.to_owned())
+        *parts.last_mut()? = file.strip_suffix(".rs")?;
+    }
+    Some(parts.into_iter().map(str::to_owned).collect())
+}
+
+fn uses_reexport(
+    code: &str,
+    consumer_path: &str,
+    module: &[String],
+    names: &BTreeSet<String>,
+) -> bool {
+    let consumer = module_path(consumer_path).unwrap_or_default();
+    let relative = consumer
+        .strip_prefix(module)
+        .map(|tail| tail.len())
+        .unwrap_or(0);
+    for name in names {
+        let module_path = module
+            .iter()
+            .chain([name])
+            .cloned()
+            .collect::<Vec<_>>()
+            .join("::");
+        if !module.is_empty() && code.contains(&module_path) {
+            return true;
+        }
+        if !module.is_empty()
+            && code.contains(&format!("{}::*", module.join("::")))
+            && mentions_identifier(code, name)
+        {
+            return true;
+        }
+        if module_aliases(code, module)
+            .iter()
+            .any(|alias| code.contains(&format!("{alias}::{name}")))
+        {
+            return true;
+        }
+        if module.is_empty() && code.contains(&format!("crate::{name}")) {
+            return true;
+        }
+        if relative > 0 {
+            let path = std::iter::repeat_n("super", relative)
+                .chain([name.as_str()])
+                .collect::<Vec<_>>()
+                .join("::");
+            if code.contains(&path) {
+                return true;
+            }
+        } else if relative == 0 && module == consumer && mentions_identifier(code, name) {
+            return true;
+        }
+        if relative > 0 {
+            let glob = std::iter::repeat_n("super", relative)
+                .collect::<Vec<_>>()
+                .join("::")
+                + "::*";
+            if code.contains(&glob) && mentions_identifier(code, name) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn module_aliases(code: &str, module: &[String]) -> BTreeSet<String> {
+    let module = module.join("::");
+    let uses = Regex::new(r"(?s)\buse\s+([^;]+);").expect("the Rust use pattern is valid");
+    uses.captures_iter(code)
+        .filter_map(|capture| capture.get(1).map(|clause| clause.as_str()))
+        .filter_map(|clause| clause.rsplit_once(" as "))
+        .filter(|(path, alias)| {
+            !module.is_empty()
+                && path.trim_end().ends_with(&module)
+                && mentions_identifier(alias, alias.trim())
+        })
+        .map(|(_, alias)| alias.trim().to_owned())
+        .collect()
 }
 
 fn generated_exports(repo: &Path, revision: &str) -> super::super::Result<BTreeSet<String>> {
