@@ -4,7 +4,7 @@ use crate::storage;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 use serde_json::{Value, json};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 pub(super) fn candidate_key(
@@ -58,22 +58,28 @@ fn current_digest(db: &Connection, comment: &str) -> Result<Option<(String, Stri
 }
 
 fn conversation_valid(
+    db: &Connection,
     root: &Path,
+    archive: Option<&Connection>,
     source: &Source,
     utterance_ref: &str,
     utterance_digest: &str,
+    sources: &mut HashMap<(String, String, String), bool>,
 ) -> bool {
-    let db = match storage::read_database(&root.join("journal.sqlite3")) {
-        Ok(db) => db,
-        Err(_) => return false,
+    let Some(archive) = archive else {
+        return false;
     };
-    if crate::journal::intent::preserved(&db, root, source).is_err() {
+    let key = (
+        source.session.clone(),
+        source.event.clone(),
+        source.snapshot.clone(),
+    );
+    let valid = *sources
+        .entry(key)
+        .or_insert_with(|| crate::journal::intent::streaming_event(db, root, source).is_ok());
+    if !valid {
         return false;
     }
-    let archive = match storage::read_database(&root.join("conversations.sqlite3")) {
-        Ok(db) => db,
-        Err(_) => return false,
-    };
     let event: Option<(i64, String)> = archive
         .query_row(
             "SELECT sequence,event_json FROM events WHERE session_id=?1 AND event_id=?2",
@@ -176,6 +182,8 @@ pub(super) fn project(
     threshold: f64,
 ) -> Result<Vec<PromiseFinding>> {
     let visible: HashSet<&str> = threads.iter().map(|t| t.id.as_str()).collect();
+    let archive = storage::read_database(&root.join("conversations.sqlite3")).ok();
+    let mut verified_sources = HashMap::new();
     let mut stmt = db.prepare(
         "SELECT s.id,s.candidate,s.source_session,s.source_event,s.source_snapshot,s.source_text,s.utterance_kind,s.utterance_ref,s.utterance_digest,s.utterance_text,s.thread,s.evaluator,s.classification,s.probability,s.recorded_at,s.single_utterance,
                 (SELECT reason FROM workspace_promise_finding_dispositions d WHERE d.candidate=s.candidate ORDER BY d.sequence DESC LIMIT 1)
@@ -274,7 +282,15 @@ pub(super) fn project(
                 }
                 None => stale = true,
             }
-        } else if !conversation_valid(root, &source, &utterance_ref, &utterance_digest) {
+        } else if !conversation_valid(
+            db,
+            root,
+            archive.as_ref(),
+            &source,
+            &utterance_ref,
+            &utterance_digest,
+            &mut verified_sources,
+        ) {
             stale = true;
         }
         let probability = probability.unwrap_or(0.0);
@@ -303,6 +319,8 @@ pub(super) fn project(
             "dismissed"
         } else if classification == "suppressed" {
             "suppressed"
+        } else if classification == "error" {
+            "error"
         } else if classification != "promise" || probability < threshold {
             "below_threshold"
         } else {

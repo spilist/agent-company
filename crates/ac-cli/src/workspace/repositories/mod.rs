@@ -7,7 +7,7 @@ use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 // The generated file-component rule is used only by the Linux file browser.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
@@ -52,13 +52,21 @@ struct Areas {
 /// The file that maps slugs to checkouts on this host: `AC_REPOSITORIES`, else
 /// `~/.config/agent-company/repositories.json`, a JSON object of slug to absolute path.
 pub fn host_file() -> Option<PathBuf> {
-    std::env::var_os("AC_REPOSITORIES")
+    let explicit = std::env::var_os("AC_REPOSITORIES")
         .filter(|named| !named.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| {
-            std::env::var_os("HOME")
-                .map(|home| Path::new(&home).join(".config/agent-company/repositories.json"))
+        .map(PathBuf::from);
+    #[cfg(test)]
+    {
+        explicit
+    }
+    #[cfg(not(test))]
+    {
+        explicit.or_else(|| {
+            std::env::var_os("HOME").map(|home| {
+                std::path::Path::new(&home).join(".config/agent-company/repositories.json")
+            })
         })
+    }
 }
 
 /// The checkouts this host knows, by slug; a missing or unreadable file knows none.

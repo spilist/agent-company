@@ -46,6 +46,7 @@ fn schema16_upgrade_adds_promises_without_losing_main_tables() {
         "workspace_promise_screen_cursors",
         "workspace_promise_utterances",
         "workspace_message_outcome_sources",
+        "workspace_promise_sources",
     ] {
         assert_eq!(
             db.query_row(
@@ -225,6 +226,40 @@ fn schema3_migration_and_restore_preserve_original_bytes_and_reconcile_pending_l
             );
         }
     }
+}
+
+#[test]
+fn schema27_upgrade_adds_promise_screening_tables() {
+    let w = migrate_fixture(
+        "DROP TABLE workspace_promise_sources; DROP TABLE workspace_promise_utterances; DROP TABLE workspace_message_outcome_sources; DROP TABLE workspace_promise_screenings; DROP TABLE workspace_promise_finding_dispositions; DROP TABLE workspace_promise_screen_cursors; PRAGMA user_version=27;",
+    );
+    let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    assert_eq!(
+        db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        28
+    );
+    for table in [
+        "workspace_promise_sources",
+        "workspace_promise_utterances",
+        "workspace_message_outcome_sources",
+        "workspace_promise_screenings",
+        "workspace_promise_finding_dispositions",
+        "workspace_promise_screen_cursors",
+        "workspace_tailscale_plans",
+    ] {
+        assert_eq!(
+            db.query_row(
+                "SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?1",
+                [table],
+                |r| r.get::<_, i64>(0)
+            )
+            .unwrap(),
+            1,
+            "{table}"
+        );
+    }
+    assert!(w.show()["promises"].is_array());
 }
 
 #[test]

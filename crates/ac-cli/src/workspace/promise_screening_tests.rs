@@ -268,7 +268,7 @@ fn a_recorded_promise_suppresses_only_the_same_utterance_and_interpretations_sup
 }
 
 #[test]
-fn judge_failure_is_unknown_and_releases_the_pending_reservation() {
+fn judge_failure_is_unknown_and_retains_a_bounded_pending_retry() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     register(root, "worker-a");
@@ -277,14 +277,14 @@ fn judge_failure_is_unknown_and_releases_the_pending_reservation() {
     let failing = Fake::failing();
     assert!(screen(root, &failing, "eval-error").is_err());
     let db = Connection::open(root.join("journal.sqlite3")).unwrap();
-    let count: i64 = db
+    let pending: i64 = db
         .query_row(
-            "SELECT count(*) FROM workspace_promise_screenings",
+            "SELECT count(*) FROM workspace_promise_screenings WHERE status='pending' AND attempts=1",
             [],
             |r| r.get(0),
         )
         .unwrap();
-    assert_eq!(count, 0);
+    assert_eq!(pending, 1);
     drop(db);
     let judge = Fake::new(&[("I will fix it.", Classification::Promise, 0.9)]);
     screen(root, &judge, "eval-error").unwrap();

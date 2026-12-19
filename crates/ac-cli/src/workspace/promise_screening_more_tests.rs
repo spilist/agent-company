@@ -55,7 +55,7 @@ fn a_mid_page_judge_failure_keeps_earlier_results_and_resumes_without_losing_the
             |r| r.get(0),
         )
         .unwrap();
-    assert_eq!((done, pending), (1, 0));
+    assert_eq!((done, pending), (1, 1));
     drop(db);
     let retry = Fake::new(&[
         ("I will fix the first.", Classification::Promise, 0.9),
@@ -375,5 +375,91 @@ fn concurrent_screens_do_not_duplicate_judge_calls_or_cursor_advance_past_work()
             .filter(|f| f["status"] == "open")
             .count(),
         2
+    );
+}
+
+#[test]
+fn a_permanently_failing_candidate_is_marked_error_and_advances_screening() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    register(root, "worker-a");
+    let thread = main_thread(root, "req", "Fix both.");
+    comment(root, "says-a", "worker-a", &thread, "I will fail.");
+    comment(root, "says-b", "worker-a", &thread, "I will succeed.");
+    struct FailsA {
+        calls: RefCell<Vec<String>>,
+    }
+    impl Judge for FailsA {
+        fn assess(&self, text: &str) -> super::Result<Assessment> {
+            self.calls.borrow_mut().push(text.to_owned());
+            if text == "I will fail." {
+                return Err("judge unavailable".into());
+            }
+            Ok(Assessment {
+                classification: Classification::Promise,
+                probability: 0.9,
+            })
+        }
+    }
+    let judge = FailsA {
+        calls: RefCell::new(Vec::new()),
+    };
+    for _ in 0..3 {
+        assert!(screen(root, &judge, "eval-stuck").is_err());
+    }
+    assert_eq!(
+        judge
+            .calls
+            .borrow()
+            .iter()
+            .filter(|text| text.as_str() == "I will fail.")
+            .count(),
+        3
+    );
+    assert_eq!(
+        judge
+            .calls
+            .borrow()
+            .iter()
+            .filter(|text| text.as_str() == "I will succeed.")
+            .count(),
+        1
+    );
+    let view = shown(root);
+    let findings = view["promise_findings"].as_array().unwrap();
+    assert!(
+        findings
+            .iter()
+            .any(|f| f["utterance_text"] == "I will fail." && f["status"] == "error")
+    );
+    assert!(
+        findings
+            .iter()
+            .any(|f| f["utterance_text"] == "I will succeed." && f["status"] == "open")
+    );
+    let db = Connection::open(root.join("journal.sqlite3")).unwrap();
+    let pending: i64 = db
+        .query_row(
+            "SELECT COUNT(*) FROM workspace_promise_screenings WHERE status='pending'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(pending, 0);
+    let cursor: i64 = db
+        .query_row(
+            "SELECT COALESCE(MAX(after_sequence),0) FROM workspace_promise_screen_cursors",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(cursor > 0);
+    drop(db);
+    comment(root, "says-c", "worker-a", &thread, "I will continue.");
+    let judge = Fake::new(&[("I will continue.", Classification::Promise, 0.9)]);
+    screen(root, &judge, "eval-stuck").unwrap();
+    assert_eq!(
+        judge.calls.borrow().as_slice(),
+        ["I will continue.".to_owned()]
     );
 }

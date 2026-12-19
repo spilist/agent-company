@@ -8,6 +8,12 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 pub(crate) const MIGRATION: &str = r#"
+CREATE TABLE IF NOT EXISTS workspace_promise_sources (
+    promise TEXT PRIMARY KEY REFERENCES workspace_promises(id),
+    session TEXT NOT NULL,
+    event TEXT NOT NULL,
+    snapshot TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS workspace_promise_utterances (
     promise TEXT PRIMARY KEY REFERENCES workspace_promises(id),
     utterance TEXT NOT NULL
@@ -33,7 +39,7 @@ CREATE TABLE IF NOT EXISTS workspace_promise_screenings (
     thread TEXT,
     evaluator TEXT NOT NULL,
     status TEXT NOT NULL CHECK (status IN ('pending','done')),
-    classification TEXT CHECK (classification IS NULL OR classification IN ('promise','not_promise','suppressed')),
+    classification TEXT CHECK (classification IS NULL OR classification IN ('promise','not_promise','suppressed','error')),
     probability REAL CHECK (probability IS NULL OR (probability >= 0.0 AND probability <= 1.0)),
     recorded_at TEXT NOT NULL,
     attempts INTEGER NOT NULL DEFAULT 0,
@@ -57,7 +63,9 @@ PRAGMA user_version = 28;
 "#;
 
 pub(crate) const THRESHOLD: f64 = 0.8;
-pub(crate) const EVALUATOR: &str = "unrecorded-promise/gpt-6-luna/v1";
+pub(crate) fn evaluator() -> String {
+    format!("unrecorded-promise/{}/v1", crate::decisions::MODEL)
+}
 const PAGE: i64 = 64;
 static SCREEN_LOCK: Mutex<()> = Mutex::new(());
 
@@ -107,26 +115,17 @@ fn set_cursor(db: &Connection, evaluator: &str, kind: &str, after: i64) -> Resul
     Ok(())
 }
 
-fn persist_results(
-    tx: &Connection,
-    results: &[(String, &str, f64)],
-    at: &str,
-    release: &[String],
-) -> Result<()> {
+fn persist_results(tx: &Connection, results: &[(String, &str, f64)], at: &str) -> Result<()> {
     for (id, classification, probability) in results {
         tx.execute(
             "UPDATE workspace_promise_screenings SET status='done',classification=?2,probability=?3,attempts=attempts+1,recorded_at=?4 WHERE id=?1 AND status='pending'",
             params![id, classification, probability, at],
         )?;
     }
-    for id in release {
-        tx.execute(
-            "DELETE FROM workspace_promise_screenings WHERE id=?1 AND status='pending'",
-            [id],
-        )?;
-    }
     Ok(())
 }
+
+const MAX_ATTEMPTS: i64 = 3;
 
 pub(crate) fn screen(root: &Path, judge: &dyn Judge, evaluator: &str) -> Result<usize> {
     let _guard = SCREEN_LOCK
@@ -169,94 +168,116 @@ pub(crate) fn screen(root: &Path, judge: &dyn Judge, evaluator: &str) -> Result<
         );
         let id = storage::digest(key(&candidate, evaluator).as_bytes());
         let is_suppressed = suppressed(&tx, &candidate, &candidate_id)?;
-        let inserted = if is_suppressed {
-            tx.execute(
-                "INSERT OR IGNORE INTO workspace_promise_screenings(id,candidate,source_session,source_event,source_snapshot,source_text,utterance_kind,utterance_ref,utterance_digest,utterance_text,thread,evaluator,status,classification,probability,recorded_at,single_utterance) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,'done','suppressed',0.0,?13,?14)",
-                params![
-                    id,
-                    candidate_id,
-                    candidate.source.session,
-                    candidate.source.event,
-                    candidate.source.snapshot,
-                    candidate.source_text,
-                    candidate.utterance_kind,
-                    candidate.utterance_ref,
-                    candidate.utterance_digest,
-                    candidate.utterance_text,
-                    candidate.thread,
-                    evaluator,
-                    at,
-                    i64::from(candidate.single_utterance)
-                ],
-            )?
-        } else {
-            tx.execute(
-                "INSERT OR IGNORE INTO workspace_promise_screenings(id,candidate,source_session,source_event,source_snapshot,source_text,utterance_kind,utterance_ref,utterance_digest,utterance_text,thread,evaluator,status,recorded_at,single_utterance) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,'pending',?13,?14)",
-                params![
-                    id,
-                    candidate_id,
-                    candidate.source.session,
-                    candidate.source.event,
-                    candidate.source.snapshot,
-                    candidate.source_text,
-                    candidate.utterance_kind,
-                    candidate.utterance_ref,
-                    candidate.utterance_digest,
-                    candidate.utterance_text,
-                    candidate.thread,
-                    evaluator,
-                    at,
-                    i64::from(candidate.single_utterance)
-                ],
-            )?
-        };
-        if inserted == 1 {
-            if is_suppressed {
+        let existing: Option<String> = tx
+            .query_row(
+                "SELECT status FROM workspace_promise_screenings WHERE id=?1",
+                [&id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        match existing.as_deref() {
+            Some("done") => {}
+            Some("pending") if is_suppressed => {
+                let changed = tx.execute(
+                    "UPDATE workspace_promise_screenings SET status='done',classification='suppressed',probability=0.0,attempts=attempts+1,recorded_at=?2 WHERE id=?1 AND status='pending'",
+                    params![id, at],
+                )?;
+                completed += changed;
+            }
+            Some("pending") => claimed.push((id, candidate_id, candidate)),
+            _ if is_suppressed => {
+                tx.execute(
+                    "INSERT OR IGNORE INTO workspace_promise_screenings(id,candidate,source_session,source_event,source_snapshot,source_text,utterance_kind,utterance_ref,utterance_digest,utterance_text,thread,evaluator,status,classification,probability,recorded_at,single_utterance) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,'done','suppressed',0.0,?13,?14)",
+                    params![
+                        id,
+                        candidate_id,
+                        candidate.source.session,
+                        candidate.source.event,
+                        candidate.source.snapshot,
+                        candidate.source_text,
+                        candidate.utterance_kind,
+                        candidate.utterance_ref,
+                        candidate.utterance_digest,
+                        candidate.utterance_text,
+                        candidate.thread,
+                        evaluator,
+                        at,
+                        i64::from(candidate.single_utterance)
+                    ],
+                )?;
                 completed += 1;
-            } else {
+            }
+            _ => {
+                tx.execute(
+                    "INSERT OR IGNORE INTO workspace_promise_screenings(id,candidate,source_session,source_event,source_snapshot,source_text,utterance_kind,utterance_ref,utterance_digest,utterance_text,thread,evaluator,status,recorded_at,single_utterance) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,'pending',?13,?14)",
+                    params![
+                        id,
+                        candidate_id,
+                        candidate.source.session,
+                        candidate.source.event,
+                        candidate.source.snapshot,
+                        candidate.source_text,
+                        candidate.utterance_kind,
+                        candidate.utterance_ref,
+                        candidate.utterance_digest,
+                        candidate.utterance_text,
+                        candidate.thread,
+                        evaluator,
+                        at,
+                        i64::from(candidate.single_utterance)
+                    ],
+                )?;
                 claimed.push((id, candidate_id, candidate));
             }
         }
     }
     tx.commit()?;
     let mut results = Vec::new();
-    for (index, (id, _, candidate)) in claimed.iter().enumerate() {
-        let assessment = match judge.assess(&candidate.utterance_text) {
+    let mut failures: Vec<String> = Vec::new();
+    let mut first_error: Option<String> = None;
+    for (id, _, candidate) in &claimed {
+        match judge.assess(&candidate.utterance_text) {
             Ok(assessment)
                 if assessment.probability.is_finite()
                     && (0.0..=1.0).contains(&assessment.probability) =>
             {
-                assessment
+                let classification = match assessment.classification {
+                    Classification::Promise => "promise",
+                    Classification::NotPromise => "not_promise",
+                };
+                results.push((id.clone(), classification, assessment.probability));
             }
             Ok(_) => {
-                let tx = crate::journal::store::begin(&mut write)?;
-                let ids: Vec<String> = claimed[index..]
-                    .iter()
-                    .map(|(id, _, _)| id.clone())
-                    .collect();
-                persist_results(&tx, &results, &at, &ids)?;
-                tx.commit()?;
-                return Err("Promise screening probability must be between zero and one".into());
+                first_error.get_or_insert_with(|| {
+                    "Promise screening probability must be between zero and one".to_owned()
+                });
+                failures.push(id.clone());
             }
             Err(error) => {
-                let tx = crate::journal::store::begin(&mut write)?;
-                let ids: Vec<String> = claimed[index..]
-                    .iter()
-                    .map(|(id, _, _)| id.clone())
-                    .collect();
-                persist_results(&tx, &results, &at, &ids)?;
-                tx.commit()?;
-                return Err(error);
+                first_error.get_or_insert_with(|| error.to_string());
+                failures.push(id.clone());
             }
-        };
-        let classification = match assessment.classification {
-            Classification::Promise => "promise",
-            Classification::NotPromise => "not_promise",
-        };
-        results.push((id.clone(), classification, assessment.probability));
+        }
     }
     let tx = crate::journal::store::begin(&mut write)?;
-    persist_results(&tx, &results, &at, &[])?;
+    persist_results(&tx, &results, &at)?;
+    for id in &failures {
+        tx.execute(
+            "UPDATE workspace_promise_screenings SET attempts=attempts+1,recorded_at=?2 WHERE id=?1 AND status='pending'",
+            params![id, at],
+        )?;
+        let attempts: i64 = tx.query_row(
+            "SELECT attempts FROM workspace_promise_screenings WHERE id=?1",
+            [id],
+            |r| r.get(0),
+        )?;
+        if attempts >= MAX_ATTEMPTS {
+            tx.execute(
+                "UPDATE workspace_promise_screenings SET status='done',classification='error',probability=NULL WHERE id=?1 AND status='pending'",
+                [id],
+            )?;
+        }
+    }
     let pending: bool = tx.query_row(
         "SELECT EXISTS(SELECT 1 FROM workspace_promise_screenings WHERE status='pending' AND evaluator=?1)",
         [evaluator],
@@ -274,6 +295,9 @@ pub(crate) fn screen(root: &Path, judge: &dyn Judge, evaluator: &str) -> Result<
         set_cursor(&tx, evaluator, "conversation", conv_page.next)?;
     }
     tx.commit()?;
+    if let Some(error) = first_error {
+        return Err(error.into());
+    }
     Ok(completed + results.len())
 }
 
@@ -283,7 +307,8 @@ fn configured_judge() -> Option<&'static dyn Judge> {
 
 pub(crate) fn tick(root: &Path) -> Result<Option<Duration>> {
     if let Some(judge) = configured_judge() {
-        screen(root, judge, EVALUATOR)?;
+        let evaluator = evaluator();
+        screen(root, judge, &evaluator)?;
     }
     Ok(Some(Duration::from_secs(300)))
 }

@@ -7,8 +7,36 @@ pub(super) struct DecisionsJudge;
 const NAME: &str = "unrecorded_promise";
 const INSTRUCTIONS: &str = "Return the probability that the speaker commits to a future action or outcome that should be tracked as a promise. Explicit future commitments such as 하겠다, 바꾸겠다, 열겠다, or a deferred promise after stated prerequisites are promises even when brief. Status reports, current work, clarifications, refusals and work already completed are not promises.";
 
+fn fitted(text: &str) -> String {
+    if serde_json::to_vec(text)
+        .is_ok_and(|encoded| encoded.len() <= crate::decisions::INPUT_LIMIT - 2048)
+    {
+        return text.to_owned();
+    }
+    let mut budget = 12000usize.min(text.len());
+    loop {
+        let mut head = budget;
+        while head > 0 && !text.is_char_boundary(head) {
+            head -= 1;
+        }
+        let mut tail = text.len().saturating_sub(budget);
+        while tail < text.len() && !text.is_char_boundary(tail) {
+            tail += 1;
+        }
+        let candidate = format!("{}\n...\n{}", &text[..head], &text[tail..]);
+        if serde_json::to_vec(&candidate)
+            .is_ok_and(|encoded| encoded.len() <= crate::decisions::INPUT_LIMIT - 2048)
+            || budget == 0
+        {
+            return candidate;
+        }
+        budget /= 2;
+    }
+}
+
 impl Judge for DecisionsJudge {
     fn assess(&self, text: &str) -> Result<Assessment> {
+        let text = fitted(text);
         let probability = crate::decisions::predicate(&json!(text), NAME, INSTRUCTIONS)?;
         if !probability.is_finite() || !(0.0..=1.0).contains(&probability) {
             return Err("Promise screening probability must be between zero and one".into());
@@ -217,6 +245,17 @@ mod tests {
     }
 
     #[test]
+    fn oversized_text_is_bounded_before_the_shared_adapter() {
+        let text = format!("{}가{}", "a".repeat(40000), "나".repeat(40000));
+        let fitted = super::fitted(&text);
+        assert!(fitted.len() < 30000);
+        assert!(fitted.contains("..."));
+        assert!(fitted.starts_with("aaa"));
+        assert!(fitted.ends_with("나나나"));
+        assert!(serde_json::to_vec(&fitted).unwrap().len() <= crate::decisions::INPUT_LIMIT - 2048);
+    }
+
+    #[test]
     fn decisions_judge_uses_the_shared_adapter_and_maps_the_predicate_probability() {
         let (_vault, home) = with_vault();
         let mock = Mock::start(vec![(200, ok_body(0.91))]);
@@ -235,6 +274,47 @@ mod tests {
         assert_eq!(seen[0].1["questions"][0]["type"], "predicate");
         assert_eq!(seen[0].1["questions"][0]["name"], NAME);
         assert_no_key(&format!("{:?}", seen[0].1));
+    }
+
+    #[test]
+    fn corpus_score_runs_through_the_shared_adapter_at_threshold_0_8() {
+        let (_vault, home) = with_vault();
+        let mock = Mock::start(vec![
+            (200, ok_body(0.97)),
+            (200, ok_body(0.98)),
+            (200, ok_body(0.95)),
+            (200, ok_body(0.0)),
+            (200, ok_body(0.0)),
+            (200, ok_body(0.0)),
+            (200, ok_body(0.0)),
+        ]);
+        let root = tempfile::tempdir().unwrap();
+        let output = spawn_child(&home, &mock.url, "corpus", root.path());
+        let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+        let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+        assert!(output.status.success(), "{stdout}\n{stderr}");
+        assert_no_key(&stdout);
+        assert_no_key(&stderr);
+        let report: Value = stdout
+            .lines()
+            .find_map(|line| line.strip_prefix("REPORT "))
+            .map(|line| serde_json::from_str(line).unwrap())
+            .unwrap();
+        assert_eq!(report["cases"], 8);
+        assert_eq!(report["suppressed"], 1);
+        assert_eq!(report["judged"], 7);
+        let score = &report["scores"][0];
+        assert_eq!(score["threshold"], 0.8);
+        assert_eq!(score["true_promises"], 3);
+        assert_eq!(score["false_positives"], 0);
+        assert_eq!(score["true_negatives"], 4);
+        assert_eq!(score["missed_promises"], 0);
+        assert_eq!(score["precision"], 1.0);
+        assert_eq!(score["recall"], 1.0);
+        let seen = mock.seen();
+        assert_eq!(seen.len(), 7);
+        assert_eq!(seen[0].1["model"], crate::decisions::MODEL);
+        assert_eq!(seen[0].1["input"], "바꾸겠습니다.");
     }
 
     #[test]
@@ -327,6 +407,14 @@ mod tests {
                         .unwrap()
                         .is_some()
                 );
+            }
+            "corpus" => {
+                let report = super::super::promise_evaluation::score(
+                    &DecisionsJudge,
+                    &[super::super::promise_screening::THRESHOLD],
+                )
+                .unwrap();
+                println!("REPORT {}", serde_json::to_string(&report).unwrap());
             }
             _ => panic!("unknown probe"),
         }

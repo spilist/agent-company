@@ -346,11 +346,13 @@ The commander changes the schedule in the company panel (gear button) or with `{
 
 ## Promises and outcomes
 
-When main or a worker tells the commander they will do something, send the promise as the comment itself: prepare `promise.json` with a unique `key`, `operation: "promise"`, `thread`, `body` (the words said), `source` (the commander's comment ID in that conversation), and `deadline` in UTC `YYYY-MM-DDTHH:MM:SSZ`. The authenticated session is the owner. Send it in one line:
+When main or a worker tells the commander they will do something, send the promise as the comment itself in one line:
 
 ```sh
-ac workspace apply "$ENDPOINT" "$CREDENTIAL_FILE" promise.json
+ac workspace promise THREAD 'TEXT' YYYY-MM-DDTHH:MM:SSZ --source COMMENT
 ```
+
+Use `--observation SESSION:EVENT:SNAPSHOT` for a preserved CLI request, `--utterance REF` to link the spoken agent comment, and the outcome flags below. The deadline is UTC and the authenticated session is the owner. `ac workspace apply` with the same fields remains the low-level request form.
 
 This records the words and promise together. On the first page, open promises are ordered by deadline and overdue ones are marked, and closed promises are listed below them with their evidence or reason; the commander's message shows its promises and their outcomes. `ac workspace show` exposes the same records.
 
@@ -366,7 +368,7 @@ Bound promises keep their first overdue write marker.
 `notified_at` does not establish receipt.
 Its owner can fix a wrong condition with `rebind_promise` (`thread`, `promise`, `outcome_kind`, `outcome_reference`, `outcome_phase`); the promise stays open, keeps its first notification, and the next `show` rejudges the new condition. A closed promise cannot be rebound.
 
-On a reply, supply `in_reply_to` with the commander message ID; use `outcome: "declined"` and a nonblank `reason` when it will not be done. On a `work` request, supply `in_reply_to` to link the created task in the same operation. To link a result already recorded, use `message_outcome`, naming `thread`, the message ID as `source`, `kind` (`answered`, `work`, or `declined`), and `reference` to the existing reply comment or task. For `declined`, also supply a nonblank `reason`. Messages without such a link say no outcome is recorded; older messages are not guessed from adjacent text. `ac workspace describe promise resolve_promise rebind_promise message_outcome` gives the operation fields. Unrecorded commitment screening uses the shared Judge interface; its stored assessments appear as `promise_findings` in `show` and as actionable board findings, and a registered session can dismiss a false positive on that conversation with `dismiss_promise_finding` (`thread`, `finding`, `reason`) or the one-line `ac workspace dismiss-finding THREAD FINDING REASON` (also offered on the promises card) without creating a promise; the suggested promise command uses the current time plus seven days as its UTC deadline and carries `--utterance` to link the exact spoken utterance so a paraphrased promise clears only that finding. Recorded promises clear matching findings, and every judge call stays behind the shared Decisions API adapter; live model scoring is unqualified until that adapter is integrated.
+On a reply, supply `in_reply_to` with the commander message ID; use `outcome: "declined"` and a nonblank `reason` when it will not be done. On a `work` request, supply `in_reply_to` to link the created task in the same operation. To link a result already recorded, use `message_outcome`, naming `thread`, the message ID as `source`, `kind` (`answered`, `work`, or `declined`), and `reference` to the existing reply comment or task. For `declined`, also supply a nonblank `reason`. Messages without such a link say no outcome is recorded; older messages are not guessed from adjacent text. `ac workspace describe promise resolve_promise rebind_promise message_outcome` gives the operation fields. Unrecorded commitment screening uses the shared Judge interface; its stored assessments appear as `promise_findings` in `show` and as actionable board findings, and a registered session can dismiss a false positive on that conversation with `dismiss_promise_finding` (`thread`, `finding`, `reason`) or the one-line `ac workspace dismiss-finding THREAD FINDING REASON` (also offered on the promises card) without creating a promise; the suggested promise command uses the current time plus seven days as its UTC deadline and carries `--utterance` to link the exact spoken utterance so a paraphrased promise clears only that finding. Recorded promises clear matching findings, and every judge call uses the shared Decisions API adapter at the corpus-checked threshold 0.8; observe the installed live screening before claiming it.
 
 ## Deliver input through overlord
 
