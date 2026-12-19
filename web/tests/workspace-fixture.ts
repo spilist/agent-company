@@ -159,7 +159,11 @@ export class Fixture {
     await writeFile(path, JSON.stringify({ key: `fixture-${this.serial}`, ...(this.stopServer ? {} : { actor }), command }));
     const credential = join(this.store, actor === 'commander' ? 'commander.key' : `credentials/${actor}.key`);
     const args = this.stopServer ? ['apply', `${this.origin}/agent-company`, credential, path] : ['admin-apply', this.store, path];
-    return JSON.parse(execFileSync(binary, ['workspace', ...args], { encoding: 'utf8' }));
+    const run = () => execFileSync(binary, ['workspace', ...args], { encoding: 'utf8' });
+    try { return JSON.parse(run()); } catch (error) {
+      if (!(error instanceof Error) || !error.message.includes('Workspace response outcome unknown')) throw error;
+      return JSON.parse(run());
+    }
   }
   inbox(session: string): Workspace { return JSON.parse(execFileSync(binary, ['workspace', 'inbox', this.origin + '/agent-company', join(this.store, 'commander.key'), session], { encoding: 'utf8' })); }
   prepareRuleChanges(actor: string, thread: string, options: string[]) {
