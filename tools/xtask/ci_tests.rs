@@ -239,12 +239,13 @@ pub fn cases() -> Result {
         pull(false, &advanced, &mixed, &mixed_merge)?["playwright"],
         "all"
     );
+    spec_import_cases();
     for entry in std::fs::read_dir("web/tests")? {
         let path = entry?.path();
         if path.extension().is_some_and(|e| e == "ts") {
             let text = std::fs::read_to_string(&path)?;
             assert!(
-                !text.contains(".spec"),
+                !imports_spec(&text),
                 "spec dependency in {}",
                 path.display()
             );
@@ -399,4 +400,33 @@ pub fn cases() -> Result {
         [2, 4, 7]
     );
     Ok(())
+}
+
+/// Whether a TypeScript file names a relative module that is a spec file.
+/// The name must end a quoted specifier, so prose and `.special` never match,
+/// and an apostrophe elsewhere in the file cannot hide a real import.
+fn imports_spec(text: &str) -> bool {
+    text.match_indices(".spec").any(|(at, found)| {
+        let rest = &text[at + found.len()..];
+        let rest = rest
+            .strip_prefix(".ts")
+            .or(rest.strip_prefix(".js"))
+            .unwrap_or(rest);
+        let quote = |c: char| matches!(c, '\'' | '"' | '`');
+        rest.starts_with(quote)
+            && text[..at]
+                .rsplit(quote)
+                .next()
+                .is_some_and(|path| path.starts_with('.') && !path.contains(char::is_whitespace))
+    })
+}
+
+fn spec_import_cases() {
+    assert!(imports_spec("import { a } from './b.spec.ts';"));
+    assert!(imports_spec("it's\nimport(\"../tests/b.spec\")"));
+    assert!(!imports_spec(
+        "import { a } from './special-fixture.ts'; // a.spec.ts note"
+    ));
+    assert!(!imports_spec("import { a } from './a.special.ts';"));
+    assert!(!imports_spec("import { a } from '@playwright/test';"));
 }
