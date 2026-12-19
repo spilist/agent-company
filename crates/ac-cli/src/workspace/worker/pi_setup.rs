@@ -33,19 +33,19 @@ const FILES: &[(&str, &str)] = &[
     ),
     (
         "agents/scout.md",
-        include_str!("../../../assets/pi/agents/scout.md"),
+        include_str!("../../../assets/pi/agents/scout.txt"),
     ),
     (
         "agents/planner.md",
-        include_str!("../../../assets/pi/agents/planner.md"),
+        include_str!("../../../assets/pi/agents/planner.txt"),
     ),
     (
         "agents/reviewer.md",
-        include_str!("../../../assets/pi/agents/reviewer.md"),
+        include_str!("../../../assets/pi/agents/reviewer.txt"),
     ),
     (
         "agents/worker.md",
-        include_str!("../../../assets/pi/agents/worker.md"),
+        include_str!("../../../assets/pi/agents/worker.txt"),
     ),
 ];
 
