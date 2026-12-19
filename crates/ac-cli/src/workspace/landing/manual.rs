@@ -280,7 +280,21 @@ pub(super) fn submit(
         match verdict.as_str() {
             "pass" => (),
             "blocker" => return Err(Blocker(detail).into()),
-            _ if integration.is_some() => return Ok(json!({"review_request":detail})),
+            _ if integration.is_some() => {
+                let choice = installation(&view, task, current, &screens, requested, head)?;
+                if generated::serial_review_wait(
+                    !last.internal(),
+                    last.undecided(&view, task, field(current, "id")?),
+                    last.matches(&first_review.evidence),
+                    current == original && same_base && latest["head"]["sha"] == head,
+                    mergeable,
+                    (choice.clear || choice.needs_main) && !choice.open_offer,
+                ) {
+                    return Ok(json!({"review_wait":true,"review":last.evidence,
+                        "head":head,"base":base,"screens":screens,"review_request":detail}));
+                }
+                return Ok(json!({"review_request":detail}));
+            }
             _ => return Err(detail.into()),
         }
     }

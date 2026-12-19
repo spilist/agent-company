@@ -195,6 +195,13 @@ pub fn serial_parked(clear: bool, needs_main: bool, moved: bool, other_awaiting:
     !clear && !((needs_main && moved) && !other_awaiting)
 }
 
+/// Only a completed, stable external review with no main decision may yield its lane.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn serial_review_wait(external: bool, absent: bool, stable: bool, current: bool, mergeable: bool, no_hold: bool) -> bool {
+    ((((external && absent) && stable) && current) && mergeable) && no_hold
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Retirement {
     Close,
@@ -741,6 +748,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "install_clear" => install_clear(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5]), Case::read(&args[6])).show(),
         "needs_main_install" => needs_main_install(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5]), Case::read(&args[6])).show(),
         "serial_parked" => serial_parked(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "serial_review_wait" => serial_review_wait(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "retirement" => retirement(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
         "retirement_due" => retirement_due(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "displaces_commander" => displaces_commander(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),

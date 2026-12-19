@@ -28,6 +28,7 @@ pub(super) fn prepare_turns(db: &Connection) -> Result<()> {
 
 pub(in crate::workspace) fn prepare(db: &Connection) -> Result<()> {
     db.execute_batch("CREATE TABLE IF NOT EXISTS landing_checks(report TEXT PRIMARY KEY, snapshot TEXT NOT NULL) STRICT;
+        CREATE TABLE IF NOT EXISTS landing_publication_bindings(report TEXT NOT NULL, base TEXT NOT NULL, head TEXT NOT NULL, parked INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(report,base)) STRICT;
         DELETE FROM landing_checks WHERE report NOT IN (SELECT report FROM landing_progress WHERE status='active');")?;
     Ok(())
 }
@@ -50,7 +51,7 @@ pub(super) fn snapshot(db: &Connection, work: &Work) -> Result<Value> {
 /// check is dropped because the answer is being checked against a new integration.
 pub(super) fn publish(db: &Connection, work: &Work) -> Result<()> {
     let mut next = snapshot(db, work)?;
-    if next["ready"] != true {
+    if next["ready"] != true && next["publishing"] != true {
         next = serde_json::json!({});
     }
     next["publishing"] = serde_json::json!(true);
@@ -64,6 +65,12 @@ pub(super) fn publish(db: &Connection, work: &Work) -> Result<()> {
 /// Under the supervisor writer transaction, append behind all known deliveries and claims.
 pub(super) fn claim(db: &Connection, work: &Work) -> Result<()> {
     publish(db, work)?;
+    let mut check = snapshot(db, work)?;
+    check["claim_version"] = serde_json::json!(1);
+    db.execute(
+        "UPDATE landing_checks SET snapshot=?2 WHERE report=?1",
+        params![work.report, check.to_string()],
+    )?;
     db.execute(
         "INSERT INTO landing_progress(task,report,status,attempts,after_sequence,turn)
          VALUES(?1,?2,'active',1,(SELECT max(sequence) FROM journal),
@@ -73,6 +80,36 @@ pub(super) fn claim(db: &Connection, work: &Work) -> Result<()> {
            attempts=CASE WHEN landing_progress.report=excluded.report
              THEN landing_progress.attempts+1 ELSE 1 END",
         params![work.task, work.report],
+    )?;
+    Ok(())
+}
+
+/// Persist the exact integration before any publication effect. Existing bindings are immutable.
+pub(super) fn bind(db: &Connection, work: &Work, base: &str, head: &str) -> Result<()> {
+    let mut check = snapshot(db, work)?;
+    if check["publishing"] != true || check["claim_version"] != 1 {
+        return Err("Unbound legacy publication needs reconciliation".into());
+    }
+    let identity = serde_json::json!({"base":base,"head":head});
+    if !check["binding"].is_null() && check["binding"] != identity {
+        return Err("Publication binding differs; reconcile the previous attempt".into());
+    }
+    db.execute(
+        "INSERT OR IGNORE INTO landing_publication_bindings(report,base,head) VALUES(?1,?2,?3)",
+        params![work.report, base, head],
+    )?;
+    let recorded: String = db.query_row(
+        "SELECT head FROM landing_publication_bindings WHERE report=?1 AND base=?2",
+        params![work.report, base],
+        |row| row.get(0),
+    )?;
+    if recorded != head {
+        return Err("Report and base already bind a different integration".into());
+    }
+    check["binding"] = identity;
+    db.execute(
+        "UPDATE landing_checks SET snapshot=?2 WHERE report=?1",
+        params![work.report, check.to_string()],
     )?;
     Ok(())
 }
@@ -89,6 +126,15 @@ pub(super) fn yield_lane(db: &Connection, work: &Work) -> Result<()> {
          WHERE report=?1 AND json_type(snapshot,'$.publishing') IS NOT NULL",
         [&work.report],
     )?;
+    Ok(())
+}
+
+/// A binding or a pre-upgrade holder may have produced an external effect.
+pub(super) fn yield_if_unstarted(db: &Connection, work: &Work) -> Result<()> {
+    let check = snapshot(db, work)?;
+    if check["publishing"] != true || (check["claim_version"] == 1 && check["binding"].is_null()) {
+        yield_lane(db, work)?;
+    }
     Ok(())
 }
 
@@ -137,8 +183,27 @@ pub(super) fn record(db: &Connection, work: &Work, facts: &Value) -> Result<()> 
         let mut check = facts["check"].clone();
         // Final validation keeps the lane through merge and installation. A parked decision
         // check has no lane and waits for its own answer.
-        if check["ready"] == true && snapshot(db, work)?["publishing"] == true {
-            check["publishing"] = serde_json::json!(true);
+        let prior = snapshot(db, work)?;
+        if check["review_wait"] == true {
+            let base = prior["binding"]["base"]
+                .as_str()
+                .ok_or("Missing publication binding")?;
+            let head = prior["binding"]["head"]
+                .as_str()
+                .ok_or("Missing publication binding")?;
+            if check["base"] != base || check["head"] != head || db.execute(
+                "UPDATE landing_publication_bindings SET parked=1 WHERE report=?1 AND base=?2 AND head=?3",
+                params![work.report, base, head],
+            )? != 1 {
+                return Err("Review wait does not match its bound publication".into());
+            }
+        }
+        if check["ready"] == true && prior["publishing"] == true {
+            for field in ["publishing", "claim_version", "binding"] {
+                if !prior[field].is_null() {
+                    check[field] = prior[field].clone();
+                }
+            }
         }
         db.execute(
             "INSERT OR REPLACE INTO landing_checks VALUES(?1,?2)",
@@ -202,6 +267,49 @@ impl Pass {
         if report["id"] != work.report {
             return Ok(None);
         }
+        if check["review_wait"] == true {
+            let receipt = super::external::Receipt {
+                evidence: check["review"].clone(),
+            };
+            let head = check["head"]
+                .as_str()
+                .filter(|v| super::oid(v))
+                .ok_or("Missing review head")?;
+            let base = check["base"]
+                .as_str()
+                .filter(|v| super::oid(v))
+                .ok_or("Missing review base")?;
+            if !receipt.names_external(head, base) {
+                return Err("Unreadable external review receipt".into());
+            }
+            let (verdict, _) = receipt.verdict(view, &work.task, &work.report);
+            let undecided =
+                !receipt.internal() && receipt.undecided(view, &work.task, &work.report);
+            let choice = manual::installation(
+                view,
+                &work.task,
+                report,
+                &check["screens"],
+                serial::mode(report).as_deref() == Some("decision"),
+                check["head"].as_str().ok_or("Missing review head")?,
+            )?;
+            let safe_choice = (choice.clear || choice.needs_main) && !choice.open_offer;
+            let clear = matches!(verdict.as_str(), "pass" | "blocker") && safe_choice;
+            let needs_main = undecided && safe_choice;
+            let base = if needs_main {
+                self.base(check)?
+            } else {
+                Base::Unknown
+            };
+            return Ok(Some(Status {
+                clear,
+                approved: clear,
+                needs_main,
+                open_offer: false,
+                reviewed: true,
+                base,
+            }));
+        }
         let choice = manual::installation(
             view,
             &work.task,
@@ -239,7 +347,7 @@ impl Pass {
             awaiting_of(
                 parked
                     .iter()
-                    .filter(|(_, check)| check["ready"] == false)
+                    .filter(|(_, check)| check["ready"] == false || check["review_wait"] == true)
                     .map(|(work, check)| (&work.report, self.status(view, work, check))),
             )
         });
@@ -259,7 +367,7 @@ impl Pass {
             return Ok(Priority::Parked(None));
         }
         let ordinary = Priority::Eligible(default_rank(check));
-        if check["ready"] != false {
+        if check["ready"] != false && check["review_wait"] != true {
             return Ok(ordinary);
         }
         let view = self
@@ -280,6 +388,7 @@ impl Pass {
         let other = status.base != Base::Moved || other_awaiting(self.awaiting(view), &work.report);
         let parked = status.parked(other);
         if parked
+            && check["review_wait"] != true
             && status.reviewed
             && (status.open_offer || status.needs_main && status.base == Base::Current)
             && let Some(db) = db
@@ -400,7 +509,7 @@ pub(super) fn select(
             .position(|(_, work)| &work.report == report)
         {
             let check = snapshot(db, &candidates[position].1)?;
-            if check["ready"] == false
+            if (check["ready"] == false || check["review_wait"] == true)
                 && matches!(
                     priority(&candidates[position].1, &check),
                     Priority::Parked(_)
