@@ -9,6 +9,8 @@ use serde::Deserialize;
 pub(super) struct Selection {
     session: Option<String>,
     seat: Option<bool>,
+    workers: Option<bool>,
+    omit: Option<String>,
     task: Option<String>,
 }
 
@@ -29,8 +31,36 @@ pub(super) async fn snapshot(
     Query(selection): Query<Selection>,
     headers: axum::http::HeaderMap,
 ) -> std::result::Result<Response, (StatusCode, Json<Value>)> {
+    // `omit` leaves sections out of the whole snapshot and of nothing else, so it is refused
+    // beside any other selection rather than ignored.
+    if let Some(omit) = &selection.omit {
+        let whole = selection.seat != Some(true)
+            && selection.workers != Some(true)
+            && selection.task.is_none()
+            && !headers.contains_key("ac-view");
+        let named = |name: &str| {
+            (1..=40).contains(&name.len())
+                && name.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
+                && !matches!(name, "schema" | "actor" | "journal" | "omitted")
+        };
+        if !whole || !omit.split(',').all(named) {
+            return Err((
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Json(
+                    json!({"error":"omit names top-level sections of the whole snapshot other than schema, actor and journal, and takes no other selection"}),
+                ),
+            ));
+        }
+    }
     if selection.seat == Some(true) {
         return blocking(move || store::seat_view(&app.root, &actor.0))
+            .await
+            .map(IntoResponse::into_response);
+    }
+    // Worker supervision reads tasks, conversations, sessions, grants and conditions from the
+    // store; no comment, wiki or history projection is built for it.
+    if selection.workers == Some(true) {
+        return blocking(move || store::workers_view(&app.root, &actor.0))
             .await
             .map(IntoResponse::into_response);
     }
@@ -47,6 +77,7 @@ pub(super) async fn snapshot(
         _ => "full",
     };
     let board = kind != "full";
+    let omit = selection.omit.clone();
     let known = headers.get("if-none-match").cloned();
     let Json(mut answer) = blocking(move || {
         // The board's statistics follow the clock: this view's tag changes once per refresh
@@ -78,7 +109,7 @@ pub(super) async fn snapshot(
         };
         let chosen = delivery::chosen(&app.root, &panes)?;
         let view = format!(
-            "{:?}{}{session:?}{overlord:?}{chosen:?}{kind}{:?}",
+            "{:?}{}{session:?}{overlord:?}{chosen:?}{kind}{:?}{omit:?}",
             app.started, actor.0, selection.task
         );
         let tag = format!("\"{}\"", store::tag(&app.root, &view, app.revision())?);
@@ -179,6 +210,21 @@ pub(super) async fn snapshot(
         }
         view["read_publications"] = json!(reading::list(&app.root, &actor.0)?);
         view["terminal_openings"] = terminal::all(&app.root, &shown.threads)?;
+        // A reader that cannot hold the whole snapshot names the sections it leaves out; the
+        // answer lists them, so a partial read is never mistaken for the whole.
+        if let Some(omit) = &omit {
+            let object = view.as_object_mut().ok_or("Missing snapshot")?;
+            for name in omit.split(',') {
+                if object.remove(name).is_some() {
+                    object
+                        .entry("omitted")
+                        .or_insert_with(|| json!([]))
+                        .as_array_mut()
+                        .ok_or("Missing omitted list")?
+                        .push(json!(name));
+                }
+            }
+        }
         let mut answer = json!({"tag": tag});
         answer["view"] = view;
         Ok(answer)
