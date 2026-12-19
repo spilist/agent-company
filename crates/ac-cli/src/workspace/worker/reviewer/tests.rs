@@ -469,19 +469,7 @@ fn comment_only_reviewer_merge_shows_failure_and_recovers_only_with_intact_parts
     failed.status = "failed".into();
     failed.reason = Some("second failed".into());
     let failure_body = super::record::failure_body(&failed, "");
-    let entries = [
-        ("reviewer-x", "ws-task", "worker-a", success_body.as_str()),
-        (
-            "reviewer-x-fail-1-1",
-            "ws-task",
-            "worker-a",
-            failure_body.as_str(),
-        ),
-    ];
-    let merged = merge_entries(vec![], &entries, 50);
-    assert_eq!(merged.len(), 1);
-    assert_eq!(merged[0].status, "failed");
-    assert!(!merged[0].verified);
+    let recovered_body = format!("{}\nrecovered", marker(&ready));
     let complete = [
         ("reviewer-x", "ws-task", "worker-a", success_body.as_str()),
         (
@@ -493,6 +481,29 @@ fn comment_only_reviewer_merge_shows_failure_and_recovers_only_with_intact_parts
         ("reviewer-x-p2", "ws-task", "worker-a", part2.as_str()),
     ];
     let merged = merge_entries(vec![], &complete, 50);
+    assert_eq!(merged.len(), 1);
+    assert_eq!(
+        merged[0].status, "failed",
+        "an intact success body must not clear a later failure without a recovery observation"
+    );
+    assert!(!merged[0].verified);
+    let recovered = [
+        ("reviewer-x", "ws-task", "worker-a", success_body.as_str()),
+        (
+            "reviewer-x-fail-1-1",
+            "ws-task",
+            "worker-a",
+            failure_body.as_str(),
+        ),
+        ("reviewer-x-p2", "ws-task", "worker-a", part2.as_str()),
+        (
+            "reviewer-x-recovered-1",
+            "ws-task",
+            "worker-a",
+            recovered_body.as_str(),
+        ),
+    ];
+    let merged = merge_entries(vec![], &recovered, 50);
     assert_eq!(merged.len(), 1);
     assert_eq!(merged[0].status, "succeeded");
     assert!(!merged[0].verified);
@@ -507,6 +518,12 @@ fn comment_only_reviewer_merge_shows_failure_and_recovers_only_with_intact_parts
             failure_body.as_str(),
         ),
         ("reviewer-x-p2", "ws-task", "worker-a", tampered.as_str()),
+        (
+            "reviewer-x-recovered-1",
+            "ws-task",
+            "worker-a",
+            recovered_body.as_str(),
+        ),
     ];
     let merged = merge_entries(vec![], &wrong, 50);
     assert_eq!(merged[0].status, "failed");
@@ -520,6 +537,12 @@ fn comment_only_reviewer_merge_shows_failure_and_recovers_only_with_intact_parts
             failure_body.as_str(),
         ),
         ("reviewer-x-p2", "ws-task", "worker-a", bad_header.as_str()),
+        (
+            "reviewer-x-recovered-1",
+            "ws-task",
+            "worker-a",
+            recovered_body.as_str(),
+        ),
     ];
     let merged = merge_entries(vec![], &header, 50);
     assert_eq!(

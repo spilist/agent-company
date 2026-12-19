@@ -266,11 +266,13 @@ pub(crate) fn merge_entries(
         .map(|(id, _, _, body)| (*id, *body))
         .collect();
     let present: HashSet<String> = entries.iter().map(|(id, ..)| (*id).to_owned()).collect();
-    let mut success_markers: HashMap<String, RunRecord> = HashMap::new();
+    let mut marker_raw: HashMap<String, RunRecord> = HashMap::new();
     for (id, thread, actor, body) in entries {
         if let Some(mut parsed) = parse_marker(body) {
             let raw = parsed.clone();
-            parsed.comment = Some((*id).to_owned());
+            if parsed.comment.is_none() {
+                parsed.comment = Some((*id).to_owned());
+            }
             parsed.thread = (*thread).to_owned();
             parsed.posted_by = Some((*actor).to_owned());
             parsed.verified = false;
@@ -283,16 +285,14 @@ pub(crate) fn merge_entries(
                     }
                     by_id.insert(parsed.id.clone(), merged);
                 }
-            } else if parsed.status == "succeeded" {
-                success_markers.insert(parsed.id.clone(), raw);
-                by_id.insert(parsed.id.clone(), parsed);
             } else {
+                marker_raw.insert(parsed.id.clone(), raw);
                 by_id.insert(parsed.id.clone(), parsed);
             }
         }
     }
-    for (id, success) in success_markers {
-        if from_ledger.contains(&id) {
+    for (id, success) in marker_raw {
+        if from_ledger.contains(&id) || success.status != "succeeded" {
             continue;
         }
         let parts = success.result_parts.unwrap_or(1);
@@ -321,7 +321,7 @@ pub(crate) fn merge_entries(
             }
         }
         let intact = complete
-            && super::record::render_success(&success, &rebuilt)
+            && render_success(&success, &rebuilt)
                 .ok()
                 .is_some_and(|(_, expected)| {
                     expected.len() == parts as usize
@@ -334,22 +334,7 @@ pub(crate) fn merge_entries(
                             bodies.get(key.as_str()) == Some(&body.as_str())
                         })
                 });
-        let current = by_id.get(&id).cloned();
-        if intact {
-            if current
-                .as_ref()
-                .is_some_and(|record| record.status != "succeeded")
-            {
-                let mut recovered = success;
-                if let Some(current) = current {
-                    recovered.posted_by = current.posted_by;
-                }
-                by_id.insert(id, recovered);
-            }
-        } else if current
-            .as_ref()
-            .is_some_and(|record| record.status == "succeeded")
-        {
+        if !intact {
             let mut failed = success;
             failed.status = "failed".into();
             failed.reason = Some("결과 조각 누락 또는 내용 다름".into());
