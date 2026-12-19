@@ -1,4 +1,5 @@
 <script lang="ts">
+  import themeInit from '../../static/theme-init.js?url&no-inline';
   import '../tokens.css';
   import { onMount } from 'svelte';
   onMount(() => {
@@ -10,6 +11,7 @@
   });
   let { children } = $props();
 </script>
+{#if themeInit}<script src={themeInit}></script>{/if}
 {@render children()}
 <style>
   /* The offline journal inlines tokens.css and has no asset directory. */
