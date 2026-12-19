@@ -14,6 +14,7 @@ pub(super) fn read(
     threads: &[Thread],
     interpretations: &[Value],
     comments: &mut [Comment],
+    terminal: Option<super::terminal::Terminal>,
 ) -> Result<History> {
     acknowledgements(tx, comments)?;
     let mut owed_replies = workspace::owed::all(tx)?;
@@ -27,6 +28,7 @@ pub(super) fn read(
         promises,
         message_outcomes,
         message_partitions,
+        terminal,
     })
 }
 

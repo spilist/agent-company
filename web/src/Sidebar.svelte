@@ -8,7 +8,7 @@
   import Machines from './Machines.svelte';
   import QuotaBar from '../../vendor/overlord/web/src/QuotaBar.svelte';
   import { parseQuotas, type Quotas } from '../../vendor/overlord/web/src/quotas';
-  import { addressOf, isFirst, isLandingRecord, threadTitle, placeOf, type First, type Submit, type Target, type Whiteboard, type Workspace } from './workspace.ts';
+  import { addressOf, isFirst, isLandingRecord, threadTitle, placeOf, type First, type Submit, type Target, type TerminalStatement, type Whiteboard, type Workspace } from './workspace.ts';
   // On a first read the messages are not here: Recent and the search of conversations wait for the full board, which `whole` asks for.
   let { whole, disclosure, data, root, wide, zoomed, view, collapsed, menu, theme, cycleTheme, setView, toggle, zoomTo, open, send, disabled, visit, token, companyInfo, mode, setMode, home }: { whole?: () => void; disclosure?: { active: RailPanel | undefined; toggle: (panel: RailPanel) => void }; data: First | Workspace; root: string; token: string; wide: boolean; zoomed: string; view: 'boards' | 'recent' | 'links'; theme: string; cycleTheme: () => void; collapsed: boolean; menu: boolean; setView: (view: 'boards' | 'recent' | 'links') => void; toggle: () => void; zoomTo: (key: string) => void; open: (thread: string) => void; send: Submit; disabled: boolean; visit: (target: Target) => void; companyInfo: () => void; mode: 'boards' | 'terminals'; setMode: (mode: 'boards' | 'terminals') => void; home: () => void } = $props();
   let search = $state('');
@@ -32,6 +32,14 @@
       return [{ thread, message }];
     });
   });
+  // Terminal speech has no thread: each statement stands alone beside the web posts, newest first.
+  const terminalRows = $derived(full?.terminal?.statements ?? []);
+  type Row = { at: string; web?: (typeof recent)[number]; terminal?: TerminalStatement };
+  const merged = $derived(([
+    ...recent.map((r): Row => ({ at: r.message.recorded_at, web: r })),
+    ...terminalRows.map((t): Row => ({ at: t.recorded_at, terminal: t })),
+  ]).toSorted((a, b) => Date.parse(b.at) - Date.parse(a.at)));
+  const treated = (t: TerminalStatement) => t.treatment ? (t.treatment.kind === 'work' ? `Goal opened: ${t.treatment.title ?? t.treatment.reference}` : 'Main commissioned') : 'Not tracked from the terminal';
   const matches = $derived(q && full ? full.threads.flatMap(thread => {
     const matched = full.comments.filter(c => c.thread === thread.id && !isLandingRecord(c)).flatMap(c => [c.body, c.amended?.original ?? '']).find(body => body.toLowerCase().includes(q));
     return matched || threadTitle(full, thread).toLowerCase().includes(q) ? [{ thread, matched }] : [];
@@ -128,7 +136,7 @@
         {#if shown.length}<section aria-label="Matching boards"><h2>Matching boards</h2>{#each shown as board (board.key)}{@render row(board)}{/each}</section>{/if}
         <section aria-label="Matching conversations"><h2>Matching conversations</h2>{#each matches as { thread, matched } (thread.id)}<a class="last" href={addressOf(data, root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}><b>{threadTitle(data, thread)}</b>{#if matched}<span>{excerpt(matched)}</span>{/if}</a>{:else}<p class="muted">{full ? 'Nothing matches.' : 'Loading conversations…'}</p>{/each}</section>
       {:else if view === 'recent'}
-        <section aria-label="Recent conversations"><h2>Recent</h2>{#each recent as { thread, message } (thread.id)}<a class="last" data-recent={thread.id} href={addressOf(data, root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}><b>{message.body.trim().slice(0, 140) || 'Attached image'}</b><span>{thread.done ? '✓ Done · ' : ''}{when.format(new Date(message.recorded_at))}</span></a>{:else}<p class="muted">No messages from you yet.</p>{/each}</section>
+        <section aria-label="Recent conversations"><h2>Recent</h2>{#each merged as item (item.web ? item.web.thread.id : `terminal:${item.terminal?.event}`)}{#if item.web}{@const { thread, message } = item.web}<a class="last" data-recent={thread.id} href={addressOf(data, root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}><b>{message.body.trim().slice(0, 140) || 'Attached image'}</b><span>{thread.done ? '✓ Done · ' : ''}{when.format(new Date(message.recorded_at))}</span></a>{:else}{@const t = item.terminal!}<div class="last" data-recent-terminal={t.event}><b>{t.text.trim().slice(0, 140) || 'Attached image'}</b><span>Terminal · {when.format(new Date(t.recorded_at))} · {treated(t)}</span></div>{/if}{:else}<p class="muted">No messages from you yet.</p>{/each}{#if full?.terminal?.read_through}<p class="muted" data-terminal-fresh>Terminal speech read up to {when.format(new Date(full.terminal.read_through))}{full.terminal.captured_later ? `; ${full.terminal.captured_later} later input${full.terminal.captured_later === 1 ? '' : 's'} captured, not loaded yet` : ''}.</p>{/if}</section>
       {:else}
         {#each [['Goals', 'goal'], ['Areas', 'area'], ['Everything else', 'other']] as [name, kind] (kind)}{@const boards = group(kind as Whiteboard['kind'])}{#if boards.length}<section aria-label={name}><h2>{name}</h2>{#each boards as board (board.key)}{@render row(board)}{/each}</section>{/if}{/each}
         {#if group('goal', true).length}<details><summary>{group('goal', true).length} finished or cancelled</summary>{#each group('goal', true) as board (board.key)}{@render row(board)}{/each}</details>{/if}

@@ -9,6 +9,7 @@ mod replay;
 mod seat_view;
 #[path = "store_task.rs"]
 mod task_view;
+pub(super) mod terminal;
 pub(super) use history::journal as read_journal;
 use replay::replay;
 pub(super) use seat_view::seat_view;
@@ -238,7 +239,11 @@ pub(super) fn snapshot(
         None
     } else {
         let sources = task_view::history_sources(&interpretations, task);
-        let mut history = history::read(&tx, session, &threads, &sources, &mut comments)?;
+        // Only the commander's own whole view carries terminal speech: it is private.
+        let terminal = (viewer == Some("commander") && session.is_none() && task.is_none())
+            .then(|| terminal::read(&tx, root, &mains, &sessions, &journal))
+            .transpose()?;
+        let mut history = history::read(&tx, session, &threads, &sources, &mut comments, terminal)?;
         task_view::owed_replies(&mut history, task_threads.as_deref());
         Some(history)
     };
@@ -394,6 +399,10 @@ pub fn tag(root: &Path, view: &str, revision: Option<i64>) -> Result<String> {
     let overdue = super::promises::overdue_tag(&tx)?;
     let perf = serde_json::to_string(&super::perf::projection(root))?;
     let machines = super::worker::machines::tag(root);
+    // An import into the archive changes the commander's terminal list without a journal revision.
+    let archive = fs::metadata(root.join("conversations.sqlite3"))
+        .map(|m| (m.len(), m.modified().ok()))
+        .ok();
     let devices = super::push::devices::counts_readonly(root);
     let checkouts = super::repositories::checkouts();
     let catalogs: Vec<_> = super::repositories::all(&tx)?
@@ -421,7 +430,7 @@ pub fn tag(root: &Path, view: &str, revision: Option<i64>) -> Result<String> {
         |revision| revision.to_string(),
     );
     Ok(storage::digest(
-        format!("{view}{revision}{conditions}{count}{overdue}{perf}{machines}{devices:?}{catalogs:?}{files:?}")
+        format!("{view}{revision}{conditions}{count}{overdue}{perf}{machines}{archive:?}{devices:?}{catalogs:?}{files:?}")
             .as_bytes(),
     ))
 }
