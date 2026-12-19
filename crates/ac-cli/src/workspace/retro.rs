@@ -433,7 +433,7 @@ pub fn tick(root: &Path) -> Result<Option<Duration>> {
         r.overdue
     );
     let body = format!(
-        "회고 {start} ~ {end} (UTC)\n{}\n{summary}\n{}\n{}\n{}\n{}\n{}\n{}\n레거시에서 옮긴 것\n- 이관 원장이 없어 확인할 수 없습니다.",
+        "회고 {start} ~ {end} (UTC)\n{}\n{summary}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n레거시에서 옮긴 것\n- 이관 원장이 없어 확인할 수 없습니다.",
         r.actions,
         section("끝난 일", &r.completed),
         section("막힌 일", &r.blocked),
@@ -442,6 +442,10 @@ pub fn tick(root: &Path) -> Result<Option<Duration>> {
         section(
             "PR 마찰 (미기록은 미확인) · 반복 원인 하나의 담당자와 다음 작업 결과를 답글로 남기세요",
             &friction::lines(&tx, &start, &end)?
+        ),
+        section(
+            "구조 냄새 · 고칠 항목이면 근거 ID를 작업 또는 회고 행동에 연결하세요",
+            &super::smells::retro_lines(&tx)?,
         ),
         test_review(&tx)?,
     );
