@@ -97,6 +97,9 @@ impl Workspace {
         if let Ok(seconds) = std::fs::read_to_string(self.directory.path().join("stats-refresh")) {
             server.env("AC_STATS_REFRESH_SECONDS", seconds.trim());
         }
+        if self.directory.path().join("login-fast").exists() {
+            server.env("AC_LOGIN_TICK_SECONDS", "1");
+        }
         if self.directory.path().join("repair-provider").exists() {
             server.env(
                 "AC_LANDING_PROVIDER",
