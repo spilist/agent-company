@@ -105,6 +105,8 @@ jobs:
         with:
           lean: 'true'
           node: 'true'
+      - name: Web packages
+        run: cargo xtask web-bootstrap
       - name: Install the pinned Lean toolchain
         run: cargo xtask ci-lean
       - name: Lean proofs for Rust tests
@@ -132,6 +134,8 @@ jobs:
         with:
           lean: 'true'
           node: 'true'
+      - name: Web packages
+        run: cargo xtask web-bootstrap
       - name: Documentation and structural checks
         run: cargo xtask ci-docs
       - name: Rust formatting, context hook and Clippy

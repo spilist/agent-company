@@ -153,7 +153,7 @@ See the [WebKit observations](<design/reviews/Phone Find Focus.md>) for the limi
 
 ## Looking at the installed build
 
-When the [installation check](Landing.md#install-the-held-merge) calls for broad visual coverage, main can photograph the installed build with this command.
+When the [installation check](Landing.md#install-the-held-merge) calls for broad visual coverage, main can photograph the installed build with this command so main sees the screens before the commander does.
 
 ```sh
 ac workspace look "$HOME/.local/share/agent-company" "/tmp/look-$(date +%F)"
@@ -162,8 +162,12 @@ ac workspace look "$HOME/.local/share/agent-company" "/tmp/look-$(date +%F)"
 The command copies the store read-only to a disposable copy outside the store, serves the installed build (`STORE/runtime/current`) on a free loopback port, and captures level 0, repository zoom, goal whiteboard, a post-it, the file explorer and the company links index at 390x844 touch and 1280x800 (12 photographs) plus the machine-checkable product rules into the capture folder (`rules.json` and `rules.md`).
 The service stays running and stored data is preserved.
 SQLite may update reader marks in the shared WAL index (`journal.sqlite3-shm`).
+[copy_store](../crates/ac-cli/src/workspace/look.rs#copy_store) copies the journal from one read snapshot pinned before the backup starts, so a writer that commits between backup steps cannot mix two states.
+[look](../crates/ac-cli/src/workspace/look.rs#look) resolves `runtime/current` once and both serves and reads the key from that release, so an installation that switches the link during a capture does not mix two.
+The [look](../crates/ac-cli/src/workspace/look.rs#look) capture refuses a folder inside the store; its nearest existing ancestor is resolved before anything is created, so an alias such as `/var` for `/private/var` or a linked parent cannot hide one.
 Run it from the ac checkout after `cargo xtask web-bootstrap` (or set `AC_LOOK_WEB_DIR` to its `web` directory), since the capture script is `web/playwright.config.ts`.
 The disposable server uses a private home and runtime directory to keep the caller's [reply routes and pending markers](<design/reviews/Capture Reply Routes.md>) intact.
+An automatic queue comparison in [serve_and_capture](../crates/ac-cli/src/workspace/look.rs#serve_and_capture) keeps the service's standard error and its own rule and capture output quiet, as the browser driver's output is, so only the comparison report reaches its reader.
 
 The [journal view](../web/Journal.md) renders persisted missions, tasks, reports and assessments; use `cargo xtask journal-view /path/to/store` after recording work.
 
@@ -180,6 +184,7 @@ Use `cargo xtask docs-verify` for ordinary prose iteration; it checks document p
 Consumed metadata and executable examples also require their affected checks.
 The files profile limits each handwritten source file to 500 physical lines and refuses growth against the merge-base record read from git, with no committed baseline file to reconcile. Vendored code under `vendor/` is counted in totals but not length-enforced.
 Verification prints physical line totals by category without gating those totals.
+The same step refuses a change that adds or rewords an explanatory comment line; the [document contract](<../crates/ac-cli/src/docs/Document Contract.md>) says what it reads, and `ac docs check --profile files --lengths --base REV docs` names every file holding one that is new since REV.
 Reuse passing evidence while its subject and assumptions remain unchanged, and run full verification once the integrated candidate is ready; further repairs require the affected checks again.
 `cargo xtask test slots` runs one domain, a folder of `crates/ac-cli/src`: its Lean build, generated freshness, TLA+ models, and its Rust unit and process tests.
 A nested domain is named by its path, as in `cargo xtask test workspace/duty`. Focused runs check TLA+ models directly in the selected folder’s `spec/`. Use `cargo xtask verify` for all nested models and shared helpers in `testing/`.
