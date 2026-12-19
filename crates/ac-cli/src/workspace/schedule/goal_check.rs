@@ -176,7 +176,9 @@ pub(in crate::workspace) fn read(
 
 pub(in crate::workspace) fn reading_tag(db: &Connection) -> Result<String> {
     let now = time::OffsetDateTime::now_utc();
-    let sample = premortem::latest(db)?;
+    let Ok(sample) = premortem::latest(db) else {
+        return Ok(String::new());
+    };
     let late = sample
         .as_ref()
         .and_then(|s| crate::workspace::task_time::timestamp(s["at"].as_str()?))
@@ -184,7 +186,10 @@ pub(in crate::workspace) fn reading_tag(db: &Connection) -> Result<String> {
             u64::try_from((now - at).whole_seconds())
                 .is_ok_and(|a| a > generated::period() + LATE_AFTER)
         });
-    Ok(format!("{late}{}", dangling(db, premortem::DEVICE)?))
+    Ok(format!(
+        "{late}{}",
+        dangling(db, premortem::DEVICE).unwrap_or(false)
+    ))
 }
 
 #[cfg(test)]
