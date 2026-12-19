@@ -97,6 +97,7 @@ Finished work threads (accepted or cancelled, with no commander question or deci
 
 Tap **Machines** on the left rail to check [CLI readiness and last work](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#machine-evidence>).
 Choose a status for its reason and reports, a machine for its latest check, or the question mark beside Auto for help.
+A reported missing CLI stays visible even when no host has it installed and it has no work history.
 Machines without a current check or any reports appear below the table.
 Select a machine's heading as the commander to list the agent sessions Overlord shows there that are [not registered with ac](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#every-machine-in-one-reading>), each with what it lacks.
 While the heading stays open [Machines](src/Machines.svelte) reads the list again when the machine's survey or the seat switch changes and every 30 seconds besides, since a machine that stopped sends nothing that would cause a reading.

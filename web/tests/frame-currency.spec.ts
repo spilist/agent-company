@@ -728,7 +728,7 @@ for (const width of [390, 1280]) {
       return route.fulfill({ json: {
         updated_at: checked_at,
         surveys: hosts.map(host => ({ host, checked_at, cli: 'pi', fresh: true, quota: { updated_at: checked_at, positive: true } })),
-        accounts: reading ? [account('google', 'a'), ...['b', 'c', 'd'].map(id => account('codex', id))] : []
+        accounts: reading ? [{ ...account('google', 'a'), source: 'Shared', error: 'Local login required' }, ...['b', 'c', 'd'].map(id => account('codex', id))] : []
       } });
     }, true);
     data.seat!.machines = hosts.map((host, i) => ({
@@ -775,6 +775,9 @@ for (const width of [390, 1280]) {
       await expect(row).toBeInViewport({ ratio: 1 });
       if (name !== 'pi') await expect(row).toContainText('70%');
     }
+    const summary = matrix.getByRole('rowheader', { name: 'agy', exact: true });
+    await expect(summary).toContainText('Shared');
+    await expect(summary).toContainText('Local login required');
     await expect(matrix.getByRole('button', { name: /desktop pi,/ })).toHaveAccessibleDescription(/OK/);
     await page.getByRole('button', { name: 'Machines', exact: true }).click();
     await expect(panel.getByRole('table')).toBeInViewport();
@@ -796,5 +799,14 @@ for (const width of [390, 1280]) {
     await expect(details.getByText(/No quota reading/)).toBeInViewport({ ratio: 1 });
     await page.keyboard.press('Space');
     await expect(details).toHaveCount(0);
+    for (const machine of data.seat!.machines) {
+      machine.checked_at = checked_at + 1;
+      const agent = machine.agents.find(a => a.name === 'pi')!;
+      agent.profile = 'missing';
+      agent.availability = 'CLI not found';
+    }
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await expect(matrix.getByRole('button', { name: /pi, Missing/ })).toHaveCount(3);
+    await expect(matrix.locator('.sample').filter({ hasText: 'OK' })).toHaveCount(0);
   });
 }

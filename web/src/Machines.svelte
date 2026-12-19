@@ -29,7 +29,7 @@
   const hasEvidence = (m: Machine) => m.fresh || m.agents.some(a => a.last || a.test);
   const columns = $derived(machines.filter(hasEvidence));
   const rows = $derived([...new Map(columns.flatMap(m => m.agents
-    .filter(a => a.last || a.test || serviceMissing(a) || (a.profile && a.profile !== 'missing'))
+    .filter(a => a.last || a.test || serviceMissing(a) || a.profile)
     .map(a => [a.name, a.label] as const)))]);
   const priority = (cli: string) => cli === 'pi' ? 0 : cli === 'agy' ? 1 : 2;
   const ordered = $derived(summary ? rows.toSorted(([a], [b]) => priority(a) - priority(b)) : rows);

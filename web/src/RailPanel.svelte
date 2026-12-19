@@ -79,7 +79,7 @@
       onclick={() => showLimits(latest.index)} title="Latest account · lowest remaining window · see all limits">
       {#if latest.error === 'Conflicting local readings'}Conflicting readings{:else if issue}{issue}{:else if low}{low.remaining}% ↻ {resetIn(low.resetsAt, now)}{/if}
       <span>{latest.shared ? 'Shared' : 'Local'} {latest.updatedAt && latest.updatedAt <= now ? Math.floor((now - latest.updatedAt) / 60000) + 'm ago' : '· check time'}</span>
-      {#if latest.error && latest.error !== 'Conflicting local readings'}<span>{latest.error.includes('login required') ? 'Login required' : 'Check failed'}</span>{/if}
+      {#if latest.error && latest.error !== 'Conflicting local readings'}<span>{latest.error}</span>{/if}
       {#if more.length}<span>+{more.length} {more.some(a => a.error || condition(a, now, false)) ? '· check' : 'accounts'}</span>{/if}
     </button></Notice>
   {:else if quotas}
@@ -120,7 +120,7 @@
   {/if}
 {/snippet}
 
-<div bind:this={panel} id="RailPanel" class="rail-row rail-panel" class:inventory={active === 'Machines' || data.seat?.machines?.some(m => m.agents.some(a => a.last || a.test || (m.fresh && a.profile && a.profile !== 'missing')))} hidden={!active}>
+<div bind:this={panel} id="RailPanel" class="rail-row rail-panel" class:inventory={active === 'Machines' || data.seat?.machines?.some(m => m.agents.some(a => a.last || a.test || (m.fresh && a.profile)))} hidden={!active}>
   {#if data.overlord || data.actor === 'commander'}
     <div class="display tokens"><Notice id="sidebar-tokens" tag="div">{@render tokens()}</Notice></div>
   {/if}
@@ -140,7 +140,7 @@
   .tokens :global(.tokens-line) { margin: 0; padding: var(--g2) var(--g4); font: var(--fs-meta)/1.5 var(--mono); color: var(--dim); }
   .inventory .tokens { order: 1; }
   .tokens :global(.refresh), .expired, .brief.expired { color: var(--err); }
-  .brief { display: grid; min-height: var(--tap); align-content: center; background: transparent; color: var(--fg); padding: 0; text-align: left; cursor: pointer; }
+  .brief { display: grid; width: 100%; overflow-wrap: anywhere; min-height: var(--tap); align-content: center; background: transparent; color: var(--fg); padding: 0; text-align: left; cursor: pointer; }
   .brief, .sample { font-size: var(--fs-tag); }
   .legend { margin: 0; padding: var(--g1) var(--g4); font: var(--fs-meta)/1.5 var(--mono); color: var(--dim); }
   .rail-panel :global(.quotas), .rail-panel :global(.machines) { padding-inline: var(--g4); }

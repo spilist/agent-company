@@ -59,3 +59,21 @@ fn conflicting_local_limits_are_unknown_in_either_order() {
     assert_eq!(same.len(), 1);
     assert_eq!(same[0]["current"], true);
 }
+
+#[test]
+fn shared_success_keeps_the_local_login_failure_named() {
+    let at = 90_000_000;
+    let got = accounts(
+        &json!({
+            "accounts":[{"id":"one","provider":"google","updated_at":at,"windows":[],"error":"login required"}],
+            "shared_accounts":[{"id":"one","provider":"google","updated_at":at-1,
+                "windows":[{"label":"5h","remaining":76}]}]
+        }),
+        at,
+        None,
+    );
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[0]["source"], "Shared");
+    assert_eq!(got[0]["error"], "Local login required");
+    assert_eq!(got[0]["current"], true);
+}
