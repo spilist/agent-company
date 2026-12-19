@@ -44,14 +44,13 @@ pub(super) fn load(root: &Path, provider_session: &str) -> (Option<Found>, Reach
     let boundary = |found: &Option<Found>| found.as_ref().and_then(|f| f.archived_through.clone());
     let pending =
         |found: &Option<Found>| captured_after(&hook, provider_session, boundary(found).as_deref());
-    if pending(&found) != Some(0) {
-        if let Some((agent, path)) = log_of(&hook, provider_session)
-            && changed(provider_session, &path)
-        {
-            // A failed import is not an error here: the count below keeps saying what is pending.
-            let _ = conversations::import(&agent, root, std::slice::from_ref(&path));
-            found = read();
-        }
+    if pending(&found) != Some(0)
+        && let Some((agent, path)) = log_of(&hook, provider_session)
+        && changed(provider_session, &path)
+    {
+        // A failed import is not an error here: the count below keeps saying what is pending.
+        let _ = conversations::import(&agent, root, std::slice::from_ref(&path));
+        found = read();
     }
     let reach = Reach {
         session: provider_session.to_owned(),
