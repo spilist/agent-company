@@ -14,6 +14,8 @@ pub(super) fn every(
     std::thread::spawn(move || {
         let mut rest: Option<(_, SystemTime, Option<SystemTime>)> = None;
         let mut last_error = None;
+        // A loop that keeps failing is shown on the board and removed at its first success.
+        let mut failing = super::health::Failing::new(work);
         loop {
             let (revision, now) = (app.revision(), SystemTime::now());
             if revision.is_none()
@@ -24,14 +26,22 @@ pub(super) fn every(
                 rest = match pass(&app.root) {
                     Ok(wait) => {
                         last_error = None;
+                        failing.recovered(&super::health::BOARD, &app.root);
                         wait.map(|wait| (revision, now, now.checked_add(wait)))
                     }
                     Err(error) => {
                         let message = error.to_string();
                         if last_error.as_ref() != Some(&message) {
                             eprintln!("Agent Company could not {work}: {message}");
-                            last_error = Some(message);
+                            last_error = Some(message.clone());
                         }
+                        failing.failed(
+                            &super::health::BOARD,
+                            &app.root,
+                            work,
+                            &message,
+                            std::time::Instant::now(),
+                        );
                         None
                     }
                 };

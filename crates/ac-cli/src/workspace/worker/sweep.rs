@@ -19,7 +19,7 @@ pub(super) fn may_have_worker_rows(view: &Value) -> bool {
 /// Standalone passes and the final resume check take a new snapshot.
 pub(super) fn sweep_ended(endpoint: &str, starter: &Path) {
     let started = Instant::now();
-    if let Ok(view) = client::json_call_timed(endpoint, starter, "state", None, TIMEOUT) {
+    if let Ok(view) = client::json_call_timed(endpoint, starter, client::WORKERS, None, TIMEOUT) {
         from_view(endpoint, starter, &view, started);
     }
 }

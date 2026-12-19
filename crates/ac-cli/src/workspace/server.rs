@@ -26,11 +26,13 @@ use tower_http::{
     services::ServeDir,
 };
 
+mod budget;
 mod clock;
 mod drafts;
 mod first;
 mod fold;
 mod headers;
+pub(super) mod health;
 pub(super) mod identity;
 mod push;
 use clock::every;
@@ -123,6 +125,8 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         direct: std::sync::Mutex::new(None),
     });
     refresh_markers(&state.root, &local, Mark::Startup)?;
+    health::start(&state.root);
+    budget::start(state.root.clone());
     every(
         1,
         state.clone(),

@@ -9,6 +9,8 @@ use serde::Deserialize;
 pub(super) struct Selection {
     session: Option<String>,
     seat: Option<bool>,
+    workers: Option<bool>,
+    omit: Option<String>,
     task: Option<String>,
 }
 
@@ -34,6 +36,13 @@ pub(super) async fn snapshot(
             .await
             .map(IntoResponse::into_response);
     }
+    // Worker supervision reads tasks, conversations, sessions, grants and conditions from the
+    // store; no comment, wiki or history projection is built for it.
+    if selection.workers == Some(true) {
+        return blocking(move || store::workers_view(&app.root, &actor.0))
+            .await
+            .map(IntoResponse::into_response);
+    }
     // The first read is the board's rows cut down to what a phone draws first.
     let kind = match (
         selection.task.is_some(),
@@ -47,6 +56,26 @@ pub(super) async fn snapshot(
         _ => "full",
     };
     let board = kind != "full";
+    // Only whole top-level sections of the full snapshot can be left out; the rest of the
+    // snapshot is what identifies it.
+    let omit = selection
+        .omit
+        .clone()
+        .filter(|_| kind == "full" && selection.task.is_none());
+    if let Some(omit) = &omit
+        && omit.split(',').any(|name| {
+            !(1..=40).contains(&name.len())
+                || !name.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
+                || matches!(name, "schema" | "actor" | "journal" | "omitted")
+        })
+    {
+        return Err((
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Json(
+                json!({"error":"omit names top-level snapshot sections other than schema, actor and journal"}),
+            ),
+        ));
+    }
     let known = headers.get("if-none-match").cloned();
     let Json(mut answer) = blocking(move || {
         // The board's statistics follow the clock: this view's tag changes once per refresh
@@ -78,7 +107,7 @@ pub(super) async fn snapshot(
         };
         let chosen = delivery::chosen(&app.root, &panes)?;
         let view = format!(
-            "{:?}{}{session:?}{overlord:?}{chosen:?}{kind}{:?}",
+            "{:?}{}{session:?}{overlord:?}{chosen:?}{kind}{:?}{omit:?}",
             app.started, actor.0, selection.task
         );
         let tag = format!("\"{}\"", store::tag(&app.root, &view, app.revision())?);
@@ -179,6 +208,21 @@ pub(super) async fn snapshot(
         }
         view["read_publications"] = json!(reading::list(&app.root, &actor.0)?);
         view["terminal_openings"] = terminal::all(&app.root, &shown.threads)?;
+        // A reader that cannot hold the whole snapshot names the sections it leaves out; the
+        // answer lists them, so a partial read is never mistaken for the whole.
+        if let Some(omit) = &omit {
+            let object = view.as_object_mut().ok_or("Missing snapshot")?;
+            for name in omit.split(',') {
+                if object.remove(name).is_some() {
+                    object
+                        .entry("omitted")
+                        .or_insert_with(|| json!([]))
+                        .as_array_mut()
+                        .ok_or("Missing omitted list")?
+                        .push(json!(name));
+                }
+            }
+        }
         let mut answer = json!({"tag": tag});
         answer["view"] = view;
         Ok(answer)

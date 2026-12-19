@@ -97,6 +97,10 @@ impl Workspace {
         if let Ok(seconds) = std::fs::read_to_string(self.directory.path().join("stats-refresh")) {
             server.env("AC_STATS_REFRESH_SECONDS", seconds.trim());
         }
+        if let Ok(limit) = std::fs::read_to_string(self.directory.path().join("budget-limit")) {
+            server.env("AC_BUDGET_LIMIT", limit.trim());
+            server.env("AC_BUDGET_FIRST_SECONDS", "0");
+        }
         if self.directory.path().join("repair-provider").exists() {
             server.env(
                 "AC_LANDING_PROVIDER",

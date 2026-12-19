@@ -17,7 +17,7 @@ impl std::error::Error for Refused {}
 /// Every response is read whole, so each has a finite bound after decoding.
 /// Only the full snapshot may exceed the general one; image, vault and request-body limits are separate.
 const RESPONSE_LIMIT: u64 = 16 << 20;
-const STATE_LIMIT: u64 = 256 << 20;
+pub const STATE_LIMIT: u64 = 256 << 20;
 
 fn gzip_snapshot(
     source: impl std::io::Read,
@@ -80,6 +80,11 @@ pub fn json_call_timed(
 ) -> Result<Value> {
     acting_call_timed(endpoint, credential, None, route, request, seconds)
 }
+
+/// The read of worker supervision: tasks, conversations, sessions, grants, questions and
+/// conditions, never comments, wiki or history. A server that predates it ignores the query and
+/// answers with the whole snapshot, which holds every field a caller reads.
+pub const WORKERS: &str = "state?workers=true";
 
 pub fn task_call(endpoint: &str, credential: &Path, task: &str) -> Result<Value> {
     crate::journal::store::validate_key(task)?;
@@ -247,6 +252,10 @@ fn send(
             .read_to_vec()
     };
     let bytes = body.map_err(|error| match (error, request) {
+            (ureq::Error::BodyExceedsLimit(limit), None) if route == "state" => format!(
+                "Workspace response exceeds the {} MiB limit for this read; ac workspace show ENDPOINT CREDENTIAL_FILE --omit comments,wiki reads the rest",
+                limit >> 20
+            ),
             (ureq::Error::BodyExceedsLimit(limit), None) => {
                 format!("Workspace response exceeds the {} MiB limit for this read", limit >> 20)
             }
@@ -280,7 +289,19 @@ fn send(
         });
     }
     match parsed {
-        Ok(value) => Ok(value),
+        Ok(value) => {
+            // A server that predates the narrow read answers with the whole snapshot, which holds
+            // every field the callers read; say so once, since only the bound then limits them.
+            static WARNED: std::sync::Once = std::sync::Once::new();
+            if route == WORKERS && value["view"] != "workers" {
+                WARNED.call_once(|| {
+                    eprintln!(
+                        "Workspace server predates the narrow worker read; reading the whole snapshot"
+                    );
+                });
+            }
+            Ok(value)
+        }
         Err(_) => Err(
             "Workspace response could not be read; outcome unknown, retry the identical request"
                 .into(),
