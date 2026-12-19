@@ -19,12 +19,14 @@ pub(super) fn meta(args: &[&str]) -> Option<Result> {
         MetaCommand::Plan => super::phase("CI scope", plan),
         MetaCommand::Test => super::phase("CI scope fixtures", || {
             cases()
+                .and_then(|()| super::og_review::cases())
                 .and_then(|()| super::verify::cases())
                 .and_then(|()| super::phase::cases())
         }),
         MetaCommand::Aggregate => aggregate(),
         MetaCommand::Record => record(),
         MetaCommand::SeedRequest => seed_request(),
+        MetaCommand::OgReview => super::og_review::review(),
     })
 }
 

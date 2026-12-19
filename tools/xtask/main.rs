@@ -6,6 +6,7 @@ mod generated;
 mod hook;
 #[path = "../../.agents/skills/relieve/receiver.rs"]
 mod main_receiver;
+mod og_review;
 mod overlord;
 mod phase;
 use phase::phase;
