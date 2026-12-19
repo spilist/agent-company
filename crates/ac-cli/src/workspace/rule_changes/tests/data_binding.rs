@@ -3,6 +3,66 @@ use serde_json::json;
 use super::super::render::render_changes;
 
 #[test]
+fn a_duty_named_fragment_uses_only_its_sampled_rule() {
+    let before = json!([
+        [
+            "generated-output::duty::assembled",
+            [
+                [
+                    "header\nfn hidden(character: char) -> bool { matches!(character as u32, 0..=1) }"
+                ]
+            ]
+        ],
+        [
+            "generated-output::duty::manual_hidden",
+            [["fn hidden(character: char) -> bool { matches!(character as u32, 0..=1) }"]]
+        ],
+        ["duty::duty_key", [["worker", "old key"]]],
+        ["duty::hidden_ranges", [[0, 1]]]
+    ]);
+    let hidden = json!([
+        [
+            "generated-output::duty::assembled",
+            [
+                [
+                    "header\nfn hidden(character: char) -> bool { matches!(character as u32, 0..=2) }"
+                ]
+            ]
+        ],
+        [
+            "generated-output::duty::manual_hidden",
+            [["fn hidden(character: char) -> bool { matches!(character as u32, 0..=2) }"]]
+        ],
+        ["duty::duty_key", [["worker", "new key"]]],
+        ["duty::hidden_ranges", [[0, 1]]]
+    ]);
+    assert!(
+        render_changes(&before, &hidden)
+            .unwrap_err()
+            .to_string()
+            .contains("changed without a changed sampled rule for duty")
+    );
+    let after = json!([
+        [
+            "generated-output::duty::assembled",
+            [
+                [
+                    "header\nfn hidden(character: char) -> bool { matches!(character as u32, 0..=2) }"
+                ]
+            ]
+        ],
+        [
+            "generated-output::duty::manual_hidden",
+            [["fn hidden(character: char) -> bool { matches!(character as u32, 0..=2) }"]]
+        ],
+        ["duty::duty_key", [["worker", "old key"]]],
+        ["duty::hidden_ranges", [[0, 2]]]
+    ]);
+    let table = render_changes(&before, &after).unwrap().unwrap();
+    assert!(table.contains("| duty::hidden_ranges |"), "{table}");
+}
+
+#[test]
 fn an_appended_docs_rule_value_cannot_hide_a_predicate_change() {
     let rule = |suffixes: &[&str]| {
         json!([[

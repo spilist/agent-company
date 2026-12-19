@@ -93,66 +93,6 @@ fn a_schedule_tla_change_cannot_hide_behind_an_unrelated_rule() {
 }
 
 #[test]
-fn a_duty_named_fragment_uses_only_its_sampled_rule() {
-    let before = json!([
-        [
-            "generated-output::duty::assembled",
-            [
-                [
-                    "header\nfn hidden(character: char) -> bool { matches!(character as u32, 0..=1) }"
-                ]
-            ]
-        ],
-        [
-            "generated-output::duty::manual_hidden",
-            [["fn hidden(character: char) -> bool { matches!(character as u32, 0..=1) }"]]
-        ],
-        ["duty::duty_key", [["worker", "old key"]]],
-        ["duty::hidden_ranges", [[0, 1]]]
-    ]);
-    let hidden = json!([
-        [
-            "generated-output::duty::assembled",
-            [
-                [
-                    "header\nfn hidden(character: char) -> bool { matches!(character as u32, 0..=2) }"
-                ]
-            ]
-        ],
-        [
-            "generated-output::duty::manual_hidden",
-            [["fn hidden(character: char) -> bool { matches!(character as u32, 0..=2) }"]]
-        ],
-        ["duty::duty_key", [["worker", "new key"]]],
-        ["duty::hidden_ranges", [[0, 1]]]
-    ]);
-    assert!(
-        render_changes(&before, &hidden)
-            .unwrap_err()
-            .to_string()
-            .contains("changed without a changed sampled rule for duty")
-    );
-    let after = json!([
-        [
-            "generated-output::duty::assembled",
-            [
-                [
-                    "header\nfn hidden(character: char) -> bool { matches!(character as u32, 0..=2) }"
-                ]
-            ]
-        ],
-        [
-            "generated-output::duty::manual_hidden",
-            [["fn hidden(character: char) -> bool { matches!(character as u32, 0..=2) }"]]
-        ],
-        ["duty::duty_key", [["worker", "old key"]]],
-        ["duty::hidden_ranges", [[0, 2]]]
-    ]);
-    let table = render_changes(&before, &after).unwrap().unwrap();
-    assert!(table.contains("| duty::hidden_ranges |"), "{table}");
-}
-
-#[test]
 fn company_visible_output_needs_the_visible_rule_sample() {
     let before = json!([
         [
