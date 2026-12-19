@@ -37,11 +37,11 @@
   };
   const go = (thread: string | null) => thread ? { href: addressOf(data, root, board, thread), run: () => open(thread) } : { href: addressOf(data, root, board), run: () => zoom(board) };
   const visible = $derived(summary ?? null);
-  // The latest premortem sample of this goal, read as recorded: a missing or old sample says so and is never drawn as healthy.
-  const check = $derived(summary?.check ?? null);
+  const check = $derived(summary && !summary.closed ? summary.check ?? null : null);
   const sampled = (c: NonNullable<typeof check>) => c.at ? `sampled ${elapsed(c.at, clock)} ago` : 'no sample';
   const checkText = (c: NonNullable<typeof check>) => {
     const parts = [
+      c.unrouted ? `${c.unrouted} with no main to notify` : '',
       c.stalled ? `${c.stalled} past 3h${c.oldest_since ? ` (oldest ${elapsed(c.oldest_since, clock)})` : ''}` : '',
       c.unconfirmed ? `${c.unconfirmed} not yet checked` : '',
       c.watching ? `${c.watching} within 3h` : '',
