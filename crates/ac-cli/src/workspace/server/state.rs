@@ -31,6 +31,27 @@ pub(super) async fn snapshot(
     Query(selection): Query<Selection>,
     headers: axum::http::HeaderMap,
 ) -> std::result::Result<Response, (StatusCode, Json<Value>)> {
+    // `omit` leaves sections out of the whole snapshot and of nothing else, so it is refused
+    // beside any other selection rather than ignored.
+    if let Some(omit) = &selection.omit {
+        let whole = selection.seat != Some(true)
+            && selection.workers != Some(true)
+            && selection.task.is_none()
+            && !headers.contains_key("ac-view");
+        let named = |name: &str| {
+            (1..=40).contains(&name.len())
+                && name.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
+                && !matches!(name, "schema" | "actor" | "journal" | "omitted")
+        };
+        if !whole || !omit.split(',').all(named) {
+            return Err((
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Json(
+                    json!({"error":"omit names top-level sections of the whole snapshot other than schema, actor and journal, and takes no other selection"}),
+                ),
+            ));
+        }
+    }
     if selection.seat == Some(true) {
         return blocking(move || store::seat_view(&app.root, &actor.0))
             .await
@@ -56,26 +77,7 @@ pub(super) async fn snapshot(
         _ => "full",
     };
     let board = kind != "full";
-    // Only whole top-level sections of the full snapshot can be left out; the rest of the
-    // snapshot is what identifies it.
-    let omit = selection
-        .omit
-        .clone()
-        .filter(|_| kind == "full" && selection.task.is_none());
-    if let Some(omit) = &omit
-        && omit.split(',').any(|name| {
-            !(1..=40).contains(&name.len())
-                || !name.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
-                || matches!(name, "schema" | "actor" | "journal" | "omitted")
-        })
-    {
-        return Err((
-            StatusCode::UNPROCESSABLE_ENTITY,
-            Json(
-                json!({"error":"omit names top-level snapshot sections other than schema, actor and journal"}),
-            ),
-        ));
-    }
+    let omit = selection.omit.clone();
     let known = headers.get("if-none-match").cloned();
     let Json(mut answer) = blocking(move || {
         // The board's statistics follow the clock: this view's tag changes once per refresh

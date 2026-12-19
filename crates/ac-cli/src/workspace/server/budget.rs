@@ -128,7 +128,18 @@ fn judge(
     limit: u64,
     read: impl FnOnce(&Path) -> Result<(u64, Vec<(&'static str, u64)>)>,
 ) -> Result<()> {
-    let (bytes, sections) = read(root)?;
+    // A snapshot that cannot be measured is the case the warning exists for: say so on the board.
+    let (bytes, sections) = match read(root) {
+        Ok(measured) => measured,
+        Err(error) => {
+            board.set(
+                root,
+                SUBJECT,
+                Some(format!("The snapshot could not be measured: {error}")),
+            );
+            return Err(error);
+        }
+    };
     let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
     let per_day = growth(root, now, bytes)?;
     board.set(
@@ -207,7 +218,19 @@ mod tests {
             Vec::<String>::new(),
             "the row goes when the size falls back"
         );
+        // The bound is compared exactly, also for an odd bound.
+        assert_eq!(judged(128, 257), Vec::<String>::new());
+        assert_eq!(judged(129, 257).len(), 1);
+        // A snapshot that cannot be read is shown, and the row goes at the next measure.
         assert!(judge(&board, root.path(), 256, |_| Err("unreadable".into())).is_err());
+        assert!(rows(root.path())[0].starts_with("The snapshot could not be measured: unreadable"));
+        assert_eq!(judged(100, 256), Vec::<String>::new());
+    }
+
+    #[test]
+    fn without_a_test_override_the_bound_is_the_clients_and_the_first_measure_waits_a_minute() {
+        assert!(std::env::var_os("AC_BUDGET_LIMIT").is_none());
+        assert_eq!(settings(), (STATE_LIMIT, Duration::from_secs(60)));
     }
 
     #[test]

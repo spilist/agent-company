@@ -82,18 +82,14 @@ impl Bridge<'_> {
     /// The connected thread's own rows. A task's conversation is read narrowed to that task, so a
     /// tool call does not cost the whole workspace; any other conversation reads the whole snapshot.
     fn state(&self) -> Result<Value> {
-        let narrowed = crate::journal::store::validate_key(self.thread).and_then(|()| {
-            client::session_call(
-                self.endpoint,
-                self.credential,
-                &format!("state?task={}", self.thread),
-                None,
-            )
-        });
-        match narrowed {
-            Err(error) if error.to_string().contains("No task") => {
-                client::session_call(self.endpoint, self.credential, "state", None)
-            }
+        let whole = || client::session_call(self.endpoint, self.credential, "state", None);
+        if crate::journal::store::validate_key(self.thread).is_err() {
+            return whole();
+        }
+        let route = format!("state?task={}", self.thread);
+        match client::session_call(self.endpoint, self.credential, &route, None) {
+            // The server names a thread that is not a task; task_sources reads the same refusal.
+            Err(error) if error.to_string().contains("No task") => whole(),
             other => other,
         }
     }

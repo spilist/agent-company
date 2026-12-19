@@ -58,7 +58,7 @@ Each pattern answers one cause of the stop, in the shape of the [design note tem
 - **Result.** A read of the board's work state costs the work state.
 - **Baseline.** The server projected 10 844 comments, 944 proposals and 4 189 journal entries for each supervisor read, 11.4 s in a debug build.
 - **Change.** The view is SQL over the tables the callers read. `worker pass` read all comments for the ids of its `worker-limit-*` notices; it now reads those ids for its task conversation.
-- **Guarantee.** A notice is found by its key, so the lookup is the same set for the task's own conversation. The existing limit-notice tests still pass.
+- **Guarantee.** A notice is found by its key, which is a request key and so unique in the workspace, so a lookup on the task's own conversation finds the notices the whole-snapshot lookup found. The limit-notice flow tests in `command_test/worker_helpers.rs` run `pass` over posted notices and a refused notice.
 - **Experiment.** On a copy of the live store at 10:44 KST, in a debug build, the view is 11.2 MB, takes 1.95 s and peaks at 90 MB of memory, and the whole snapshot is 69.3 MB, takes 11.4 s and peaks at 205 MB. What remains in the view grows with the tasks: their reports, revisions and assessments are 6 MB of the 11, the missions 0.9 MB, and each thread's message coverage reads that thread's comment ids and digests.
 - **Exit.** Nothing is deleted. The old reads remain for the callers listed as staying.
 
@@ -76,17 +76,17 @@ Each pattern answers one cause of the stop, in the shape of the [design note tem
 - **Result.** The bound is a budget whose half-way point is visible on the board before reads fail.
 - **Baseline.** The bound had no early signal; the service log showed the failure after it began and the board showed nothing.
 - **Change.** The service measures the encoded whole snapshot every 30 minutes and, at half the bound, shows the `snapshot budget` condition with the size, the largest sections, the growth per day from samples at least half a day apart, and the days left. The condition goes when the size falls back.
-- **Guarantee.** The size is exact, counted while encoding without holding the bytes; the growth is an estimate from the retained samples and says so by giving a pace, not a date. The boundary is exactly half, with no rounding.
+- **Guarantee.** The size is counted while encoding the snapshot without holding the bytes, for the board's own rows without the two sections added per viewer afterwards (`read_publications`, `terminal_openings`), so it is a little under what a client reads; the growth is an estimate from the retained samples and says so by giving a pace, not a date. The comparison with half the bound is exact for odd bounds too. A snapshot that cannot be measured shows `The snapshot could not be measured` on the same row until the next measure succeeds.
 - **Experiment.** `budget::tests` run the measure on a real store at limits just above, at and well above half the size.
-- **Exit.** If the board refresh gains a cheap size, the 30-minute build is redundant and goes. The refresh builds the same snapshot, so the build adds no new peak.
+- **Exit.** If the board refresh gains a cheap size, the 30-minute build is redundant and goes. `server/state.rs` builds the same typed snapshot with `store::snapshot` for the `look`, `board`, `first` and whole reads on every refresh, so the build adds no kind of work the server does not already do; the measured peak was 205 MB. Summing column lengths in SQL would be cheaper but cannot see the wiki and history projections, which are 40% of the snapshot.
 
 ### 5. Separation, concurrency and recovery
 
-- **Result.** A loop that keeps failing is shown on the board and removed at its first success, even when the store is the failing part.
+- **Result.** A loop that keeps failing is shown on the board and removed at its first success, even when the store is the failing part. `every` runs every loop of the service, among them the resume tick, worker start, landing and delivery.
 - **Baseline.** `every` logged the first message of a failure to stderr and nothing else; the board stayed green while waiting work stopped.
 - **Change.** After 30 seconds of consecutive failure `every` shows `service loop: WORK` with the error text and the time it began. The first success removes it. The rows live in `health.json` and never in the journal.
-- **Guarantee.** One lock owns the set and every write carries every row, so a loop recovering cannot remove another loop's row. A row that changes text is rewritten at most once a minute and an unchanged row is not rewritten. The file is cleared at start, so no row outlives its process.
-- **Experiment.** `health::tests` run two failing loops with one recovering, any error text, a changing row, a restart with a row present and an unwritable root. `a_condition_the_controller_keeps_reaches_the_board_and_a_restart_clears_it` runs the real service.
+- **Guarantee.** One lock owns the set and every write carries every row, so a loop recovering cannot remove another loop's row. A loop's row that changes text is rewritten at most once a minute, the budget row is written at once, and an unchanged row is not rewritten. The file is cleared at start, so no row outlives its process.
+- **Experiment.** `clock::tests` run `every` with a pass that fails and then succeeds and read the board. `health::tests` run the 30-second boundary, two failing loops with one recovering, any error text, a changing row, a restart with a row present and an unwritable root. `a_condition_the_controller_keeps_reaches_the_board_and_a_restart_clears_it` runs the real service.
 - **Exit.** A reading in the journal would give a duty occurrence an owner; the file shows no occurrence, as the upgrade marker does, and a person reads it on the board. Revisit if main should be woken for it.
 
 ## Full-snapshot callers
@@ -108,7 +108,7 @@ Every client call that reads the route `state`, and what each does now.
 | `workspace/mod.rs` `show` | everything | whole, with `--omit` | It is the whole record by contract; it keeps the bound and gains a way out. |
 | `landing/manual.rs` `land` | report, thread, main brief, review comments | whole | A person's command. The queue runs the same code on `decision_view`. Moving it to a task read needs the missions, questions and waits that code reads; follow-up with its own check. |
 | `task_sources.rs` | the task, else whatever the id names | `state?task=`, else whole | The whole read is the error path of a mistyped id. |
-| `.agents/skills/relieve/receiver.rs` | sessions, commissions, delivery, threads | whole | The recovery of main is pinned to the installed CLI, which may predate `--omit`; use it once the installed `ac` has it. |
+| `.agents/skills/relieve/receiver.rs` | sessions, commissions, delivery, threads, owed replies | whole without comments and wiki | It asks for `show --omit comments,wiki` and, when the installed `ac` predates the option, for the whole. |
 
 ## Forbidden states
 
@@ -120,24 +120,29 @@ Each state the change must never reach, and the check that rules it out.
 | The narrow view reads a comment, wiki body or history row | `the_worker_read_does_not_read_comments_wiki_or_history` damages a comment and the view still answers |
 | Two board rows of the controller erase each other | One lock owns the set and every write carries every row; `one_loop_recovering_leaves_the_other_and_the_budget_row_standing` |
 | A row outlives the process that could remove it | The service clears the file at start; `a_condition_the_controller_keeps_reaches_the_board_and_a_restart_clears_it` |
-| A failing loop adds a record or a revision for each failed pass | The rows are in a file, never in the journal; a changing row is rewritten at most once a minute (`a_row_that_changes_text_every_pass_is_rewritten_at_most_once_a_minute`) |
+| A failing loop adds a record or a revision for each failed pass | The rows are in a file, never in the journal; a changing loop row is rewritten at most once a minute (`a_row_that_changes_text_every_pass_is_rewritten_at_most_once_a_minute`) |
 | An error text the board refuses hides the failure | `any_error_text_is_one_short_line`; a write that fails is logged once and never changes the loop's own error |
 | A failure of the store hides the report of the failure | The rows do not use the store; `an_unwritable_root_never_fails_the_caller` |
 | A partial read is taken for the whole | `omit` lists what it left out as `omitted`; `journal`, `actor` and `schema` cannot be omitted |
-| The warning waits for the bound | `the_warning_appears_at_half_the_bound_and_goes_when_the_size_falls_back` at exactly half |
+| The warning waits for the bound, or the measure fails silently | `the_warning_appears_at_half_the_bound_and_goes_when_the_size_falls_back` at exactly half, for an odd bound, and for a snapshot that cannot be read; `a_snapshot_over_half_its_bound_is_shown_on_the_board_with_its_size_and_sections` through the real service |
+| A narrow thread read goes through the whole snapshot | `a_task_thread_is_read_narrowed_to_the_task_and_not_through_the_whole_snapshot` damages another conversation's comments and the bridge still answers |
+| `omit` is ignored beside another selection or collides with the whole read's tag | The omit test: refused beside `workers`, `seat` and `task`, its own tag |
 
 ## Record growth
 
-The services no longer depend on the record count, so growth costs people reading the whole record, not the company's work.
+The services no longer read the comments and wiki that make up 56% of the snapshot and most of its growth, so that growth costs people reading the whole record, not the company's work.
+What the `workers` view still reads grows with the tasks and conversations themselves: 11 MB of the 69 MB now, about a sixth of the whole, and read every two seconds by the resume tick.
+That remainder is the open part of the measure, and its owner is the commander's retention decision below.
 The warning gives them two days at the measured pace, `--omit comments,wiki` reads on past the bound, and the bound itself stays finite.
 Windowing or retiring settled history would bound the growth, but it changes what `show` returns or deletes records, and which records may go is a retention rule for the commander.
 The numbers for that decision are above: comments 29% of the snapshot, the published wiki 27% (its proposal reviews alone 19%), the journal 20%.
-That decision is raised on the task conversation and is not made here.
+That decision is raised on the task conversation as an open item for the commander, owned by main to turn into a task once chosen; at the measured pace `show` reaches its bound again about 2026-12-25, and the half-bound row appears about two days from the measure.
 
 ## Known limits
 
 - The `look`, `board`, `first` and whole reads still build the whole typed snapshot on the server for every refresh, so server memory for them has not shrunk; supervisors no longer cause that build.
-- The relief receiver and the manual `land` command still read the whole snapshot, for the reasons in the table.
+- The manual `land` command still reads the whole snapshot, for the reason in the table; the relief receiver asks for it without comments and wiki.
+- A pass that hangs instead of failing never reports, because the board row follows failures; the loop's own timeouts are what bound a hang.
 - A server that predates `workers` answers with the whole snapshot; a client notes that once and continues.
 - The `workers` view still grows with the tasks' own records and with each thread's coverage read; slimming task rows to what the callers read is a follow-up that changes row shapes, so it needs its own differential check.
 - The growth pace is two points, then samples; it is an estimate.

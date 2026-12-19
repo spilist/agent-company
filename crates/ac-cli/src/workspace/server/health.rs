@@ -19,6 +19,8 @@ use std::{
 };
 
 const FILE: &str = "health.json";
+/// The subject prefix of a service loop's row.
+const LOOP: &str = "service loop: ";
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 struct Row {
@@ -129,10 +131,17 @@ fn flush(root: &Path, state: &mut State) -> Result<()> {
     let unchanged = state.rows == state.written;
     let appears = state.rows.keys().any(|k| !state.written.contains_key(k));
     let goes = state.written.keys().any(|k| !state.rows.contains_key(k));
+    // Only a loop's row is rewritten at most once a minute, because its loop calls every few
+    // seconds; any other row changes rarely and nothing would call again to flush a held change.
+    let hurried = state
+        .rows
+        .iter()
+        .any(|(k, v)| state.written.get(k) != Some(v) && !k.starts_with(LOOP));
     if state.cleared
         && (unchanged
             || (!appears
                 && !goes
+                && !hurried
                 && state
                     .at
                     .is_some_and(|at| at.elapsed() < Duration::from_secs(60))))
@@ -185,30 +194,28 @@ pub(super) const REPORT_AFTER: Duration = Duration::from_secs(30);
 /// One loop's run of failures. It shows the loop on the board after `REPORT_AFTER` and removes the
 /// row at the first success, however many passes failed in between.
 pub(super) struct Failing {
+    work: String,
     subject: String,
+    after: Duration,
     since: Option<(Instant, String)>,
     shown: bool,
 }
 
 impl Failing {
-    pub(super) fn new(work: &str) -> Self {
+    pub(super) fn new(work: &str, after: Duration) -> Self {
         Self {
-            subject: format!("service loop: {work}"),
+            work: work.to_owned(),
+            after,
+            subject: format!("{LOOP}{work}"),
             since: None,
             shown: false,
         }
     }
 
-    pub(super) fn failed(
-        &mut self,
-        board: &Board,
-        root: &Path,
-        work: &str,
-        message: &str,
-        at: Instant,
-    ) {
+    pub(super) fn failed(&mut self, board: &Board, root: &Path, message: &str, at: Instant) {
+        let work = &self.work;
         let (since, first) = self.since.get_or_insert_with(|| (at, now()));
-        if at.saturating_duration_since(*since) >= REPORT_AFTER {
+        if at.saturating_duration_since(*since) >= self.after {
             self.shown = true;
             board.set(
                 root,
@@ -239,45 +246,46 @@ mod tests {
             .collect()
     }
 
-    /// Writes by this process, counted from the file's inode changes: each write replaces it.
+    /// Each write replaces the file, so its inode changes with every write by this process.
     fn generation(root: &Path) -> Option<u64> {
         use std::os::unix::fs::MetadataExt;
         fs::metadata(root.join(FILE)).ok().map(|m| m.ino())
     }
 
+    const WORK: &str = "resume waiting workers";
+
     #[test]
     fn a_loop_that_keeps_failing_is_shown_once_and_removed_at_its_first_success() {
         let (root, board) = (tempfile::tempdir().unwrap(), Board::new());
-        let (mut resume, start) = (Failing::new("resume waiting workers"), Instant::now());
+        let (mut resume, start) = (Failing::new(WORK, REPORT_AFTER), Instant::now());
         let error = "Workspace response exceeds the 64 MiB limit for this read";
-        resume.failed(&board, root.path(), "resume waiting workers", error, start);
-        resume.failed(
-            &board,
-            root.path(),
-            "resume waiting workers",
-            error,
-            start + Duration::from_secs(29),
+        resume.failed(&board, root.path(), error, start);
+        let nearly = start + REPORT_AFTER - Duration::from_millis(1);
+        resume.failed(&board, root.path(), error, nearly);
+        assert_eq!(
+            shown(root.path()),
+            vec![],
+            "not before the thirtieth second"
         );
-        assert_eq!(shown(root.path()), vec![]);
-        for second in 30..230 {
-            let at = start + Duration::from_secs(second);
-            resume.failed(&board, root.path(), "resume waiting workers", error, at);
-        }
+        resume.failed(&board, root.path(), error, start + REPORT_AFTER);
         let rows = shown(root.path());
-        assert_eq!(rows.len(), 1);
+        assert_eq!(rows.len(), 1, "at the thirtieth second");
         assert_eq!(rows[0].0, "service loop: resume waiting workers");
+        let since = rows[0].1.split(" since ").nth(1).unwrap();
         assert!(
-            rows[0].1.contains(error) && rows[0].1.contains("since 20"),
+            time::OffsetDateTime::parse(
+                since.split(';').next().unwrap(),
+                &time::format_description::well_known::Rfc3339
+            )
+            .is_ok(),
             "{rows:?}"
         );
+        assert!(rows[0].1.ends_with(error), "{rows:?}");
         let written = generation(root.path());
-        resume.failed(
-            &board,
-            root.path(),
-            "resume waiting workers",
-            error,
-            start + Duration::from_secs(231),
-        );
+        for second in 31..230 {
+            let at = start + Duration::from_secs(second);
+            resume.failed(&board, root.path(), error, at);
+        }
         assert_eq!(
             generation(root.path()),
             written,
@@ -297,22 +305,11 @@ mod tests {
     fn one_loop_recovering_leaves_the_other_and_the_budget_row_standing() {
         let (root, board) = (tempfile::tempdir().unwrap(), Board::new());
         let start = Instant::now();
-        let (mut a, mut b) = (
-            Failing::new("resume waiting workers"),
-            Failing::new("deliver main input"),
-        );
-        for (loop_, work) in [
-            (&mut a, "resume waiting workers"),
-            (&mut b, "deliver main input"),
-        ] {
-            loop_.failed(&board, root.path(), work, "down", start);
-            loop_.failed(
-                &board,
-                root.path(),
-                work,
-                "down",
-                start + Duration::from_secs(31),
-            );
+        let mut a = Failing::new(WORK, REPORT_AFTER);
+        let mut b = Failing::new("deliver main input", REPORT_AFTER);
+        for loop_ in [&mut a, &mut b] {
+            loop_.failed(&board, root.path(), "down", start);
+            loop_.failed(&board, root.path(), "down", start + Duration::from_secs(31));
         }
         board.set(root.path(), "snapshot budget", Some("half".into()));
         assert_eq!(shown(root.path()).len(), 3);
@@ -332,22 +329,10 @@ mod tests {
     fn any_error_text_is_one_short_line() {
         let (root, board) = (tempfile::tempdir().unwrap(), Board::new());
         let start = Instant::now();
-        let mut failing = Failing::new("start workers for fresh work");
+        let mut failing = Failing::new("start workers for fresh work", REPORT_AFTER);
         let long = format!("first line\n\tsecond\r\n{}\u{202e}\u{0}", "x".repeat(2000));
-        failing.failed(
-            &board,
-            root.path(),
-            "start workers for fresh work",
-            &long,
-            start,
-        );
-        failing.failed(
-            &board,
-            root.path(),
-            "start workers for fresh work",
-            &long,
-            start + Duration::from_secs(31),
-        );
+        failing.failed(&board, root.path(), &long, start);
+        failing.failed(&board, root.path(), &long, start + Duration::from_secs(31));
         let rows = shown(root.path());
         assert_eq!(rows.len(), 1, "{rows:?}");
         assert!(rows[0].1.chars().count() <= 300 && !rows[0].1.contains('\n'));

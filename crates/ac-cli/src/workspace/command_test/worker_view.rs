@@ -57,6 +57,12 @@ fn the_worker_read_holds_every_field_supervision_reads_exactly_as_the_snapshot_d
         "worker-a",
         json!({"operation":"observe","valid_seconds":3600,"readings":[{"subject":"Worker w exit blocked","level":"attention","summary":"A reading the supervisors compare"}]}),
     );
+    // The controller's own condition reaches both reads the same way.
+    fs::write(
+        w.store.join("health.json"),
+        json!({"service loop: x":{"summary":"down","since":"2026-12-19T00:00:00Z"}}).to_string(),
+    )
+    .unwrap();
     let mut sized = (0, 0);
     for actor in ["commander", "worker-a", "worker-b"] {
         let (status, full) = read(&w, actor, "state");
@@ -94,7 +100,43 @@ fn the_worker_read_holds_every_field_supervision_reads_exactly_as_the_snapshot_d
         assert_eq!(revoked(&narrow), Some(true), "{actor}");
         assert_eq!(narrow["journal"]["tasks"], full["journal"]["tasks"]);
         assert_eq!(narrow["journal"]["missions"], full["journal"]["missions"]);
+        assert!(
+            narrow["conditions"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|c| c["session"] == "controller")
+        );
         let narrow_threads = narrow["threads"].as_array().unwrap();
+        // The keys supervision reads from a conversation, and the order the snapshot lists them in.
+        for key in [
+            "id",
+            "target",
+            "session",
+            "route_role",
+            "hold_seconds",
+            "generation",
+            "revision",
+            "basis",
+        ] {
+            assert!(
+                narrow_threads.iter().all(|t| t.get(key).is_some()),
+                "{actor} {key}"
+            );
+        }
+        let ids = |threads: &Value| -> Vec<Value> {
+            threads
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|t| t["id"].clone())
+                .collect()
+        };
+        assert_eq!(
+            ids(&narrow["threads"]),
+            ids(&full["threads"]),
+            "{actor} order"
+        );
         assert_eq!(
             narrow_threads.len(),
             full["threads"].as_array().unwrap().len()
@@ -157,6 +199,37 @@ fn a_reader_over_the_bound_can_leave_sections_out_and_the_answer_names_them() {
             "{refused}"
         );
     }
+    // Beside another selection `omit` is refused, not ignored.
+    for other in ["workers=true", "seat=true", "task=ws-request-task"] {
+        assert_eq!(
+            read(&w, "commander", &format!("state?{other}&omit=comments")).0,
+            422,
+            "{other}"
+        );
+    }
+    // An omitted read has its own tag: the tag of the whole read never answers it.
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .build()
+        .into();
+    let key = fs::read_to_string(w.credential("commander")).unwrap();
+    let ask = |route: &str, tag: &str| {
+        let response = agent
+            .get(format!("{}/api/{route}", w.endpoint))
+            .header("authorization", format!("Bearer {}", key.trim()))
+            .header("if-none-match", tag)
+            .call()
+            .unwrap();
+        (
+            response.status().as_u16(),
+            response.headers()["etag"].to_str().unwrap().to_owned(),
+        )
+    };
+    let (_, whole_tag) = ask("state", "none");
+    let (status, omit_tag) = ask("state?omit=comments", &whole_tag);
+    assert_eq!(status, 200);
+    assert_ne!(whole_tag, omit_tag);
+    assert_eq!(ask("state?omit=comments", &omit_tag).0, 304);
     let cli = |args: &[&str]| {
         Command::new(env!("CARGO_BIN_EXE_ac"))
             .args(["workspace", "show", &w.endpoint])
