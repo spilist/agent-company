@@ -8,6 +8,7 @@
   const pickup = { off: 'Auto off', unobserved: 'Auto unconfirmed', test_only: 'Auto tested', in_use: 'Auto in use' };
   const reason: Record<string, [string, string]> = {
     Fit: ['Ready', 'Login, model, monitoring and quota checks passed.'],
+    Off: ['Off', 'Not enabled on this machine by its worker configuration or allowlist.'],
     Skipped: ['Skipped', 'Excluded for this machine or for every machine in Settings → Seat loop.'],
     'Unreadable configuration': ['Config', 'Could not read the worker configuration.'],
     'Disabled, account mismatch or invalid model': ['Config', 'Check the enabled CLI, account and model.'],
@@ -29,12 +30,12 @@
   const hasEvidence = (m: Machine) => m.fresh || m.agents.some(a => a.last || a.test);
   const columns = $derived(machines.filter(hasEvidence));
   const rows = $derived([...new Map(columns.flatMap(m => m.agents
-    .filter(a => a.last || a.test || serviceMissing(a) || (a.profile && a.profile !== 'missing'))
+    .filter(a => a.last || a.test || serviceMissing(a) || a.off || a.skipped || (a.profile && a.profile !== 'missing'))
     .map(a => [a.name, a.label] as const)))]);
   let selected = $state<{ host: string; cli?: string } | 'help'>();
   const selection = $derived(selected === 'help' ? undefined : selected);
   const host = $derived(machines.find(m => m.host === selection?.host));
-  const cell = (m: Machine, cli: string) => m.agents.find(a => a.name === cli && (a.profile || a.last || a.test || serviceMissing(a)));
+  const cell = (m: Machine, cli: string) => m.agents.find(a => a.name === cli && (a.profile || a.last || a.test || serviceMissing(a) || a.off || a.skipped));
   const cliName = $derived(selection?.cli);
   const agent = $derived(host && cliName && rows.some(([cli]) => cli === cliName) ? cell(host, cliName) : undefined);
   $effect(() => {
@@ -107,6 +108,9 @@
   }
 
   function status(a: Agent): [string, string] {
+    if (a.availability === 'Off') return reason.Off;
+    if (a.availability === 'Skipped') return reason.Skipped;
+    if (a.availability === 'Unreadable configuration') return reason['Unreadable configuration'];
     if (serviceMissing(a)) return ['CLI error', 'The service could not find ' + a.name + '. Check the Overlord service PATH.'];
     if (a.profile === 'missing') return ['Missing', 'The worker could not find ' + a.name + ' on its PATH, nor through the login shell, which is asked only when SHELL names sh, bash, zsh, dash or ksh.'];
     if (a.profile === 'unresolved') return ['Profile?', 'The profile set for ' + a.name + ' on that machine cannot be read: it needs a NAME.config.toml or a [profiles] entry of that name. Nothing starts on the default sign-in instead.'];
@@ -207,7 +211,7 @@
         {:else if !host.fresh}
           <Notice id="machines-stale" class="machine-line line-stale">The last check expired or the machine clocks disagree.</Notice>
         {:else}
-          {@const missing = host.agents.filter(a => a.profile === 'missing').map(a => a.label)}
+          {@const missing = host.agents.filter(a => a.profile === 'missing' && a.availability !== 'Off' && a.availability !== 'Skipped').map(a => a.label)}
           {#if missing.length}<Notice id="machines-pane-problem" class="machine-line">Missing from PATH and login shell · {missing.join(', ')}</Notice>{/if}
         {/if}
         {#if !agent && host.facts}

@@ -488,8 +488,9 @@ Select **Machines** on the left rail below Tokens, or read `.seat.machines` in `
 The controller samples its own CLI environment and the Overlord peer roster at startup and every five minutes when `AC_OVERLORD` is set.
 It replaces `STORE/worker-local.json` atomically on success.
 A failed roster read leaves the previous check time intact.
+A survey from a machine with `worker-agents.json` records `off` when that CLI has no enabled entry there; an older peer omits it and is read as not off, so upgrade the controller before peers that send it.
 Missing or stale readings leave recognition unknown.
-The table includes a CLI when at least one machine has an installed profile observation, a current service lookup failure or a recorded delivery.
+The table includes a CLI when at least one machine has an installed profile observation, a current service lookup failure, a recorded delivery, or is Off or Skipped there.
 **CLI error** (the API's **CLI not found by the service**) means the local quota collector could identify the profile but could not locate that executable.
 The survey matches the named error to a unique local provider and account, even when the starter also lacks the executable.
 It records only the collection time in `missing_cli_at`, without copying error text, account identifiers or paths.
@@ -499,6 +500,7 @@ When upgrading, update the controller before importing surveys with this optiona
 Blank cells have neither a current profile observation nor a delivery.
 A machine heading opens its check time and missing executables, including CLIs absent everywhere.
 **Missing** means the worker could not find the CLI on its PATH or in the login shell.
+**Off** means `worker-agents.json` on that machine has no enabled entry for the CLI; a central skip shows **Skipped** ahead of it.
 **Profile?** means the [CLI profile](#cli-profile) set on that machine cannot be read, uses an authentication method other than `env_key` or another provider, endpoint or credential setting, or its own login route is overridden by `config.toml`, or that the machine has profiles and names none, and **Key?** that its provider key is not readable in that machine's vault.
 **Not allowed** means another provider bills the profile, so ac cannot read its usage, and no enabled entry of that machine's allowlist names its account.
 The API's `availability` names each of these states instead of one `Unavailable`.

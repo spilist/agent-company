@@ -160,3 +160,70 @@ fn machine_facts_survive_restart_reach_the_team_and_pass_nothing_to_a_new_host()
         (json!("portable"), json!(true), json!(true), json!(false))
     );
 }
+
+#[test]
+fn omitted_workers_are_quiet_and_follow_the_machine_switch() {
+    let mut w = Workspace::empty();
+    let at = now();
+    let quota = json!({"positive":true,"updated_at":at,"reset_at":null});
+    w.start();
+    fs::write(
+        w.store.join("worker-local.json"),
+        json!([{"host":"fixture","checked_at":at,"agents":{
+            "codex":{"profile":"recognized","observer":true,"configured":true,"off":true,"quota":quota},
+            "claude":{"profile":"unverified","observer":false,"configured":false,"off":false,"quota":null},
+            "muse":{"profile":"missing","observer":false,"configured":false,"quota":null},
+            "pi":{"profile":"recognized","observer":true,"configured":true,"off":false,"quota":quota}
+        }},["peer"]]).to_string(),
+    )
+    .unwrap();
+    fs::write(
+        w.store.join("worker-peers.json"),
+        json!({"peer":{"host":"peer","checked_at":at,"agents":{
+            "codex":{"profile":"recognized","observer":false,"configured":false,"quota":null}
+        }}})
+        .to_string(),
+    )
+    .unwrap();
+    w.apply("skip","commander",json!({"operation":"seat_loop","enabled":false,"skip":["muse@fixture"],"reason":"Fixture","expected":0}));
+    let machines = w.show()["seat"]["machines"].clone();
+    let agent = |host: &str, cli: &str| {
+        machines
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["host"] == host)
+            .unwrap()["agents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["name"] == cli)
+            .unwrap()
+            .clone()
+    };
+    let codex = agent("fixture", "codex");
+    assert_eq!(
+        (codex["availability"].clone(), codex["off"].clone()),
+        (json!("Off"), json!(true))
+    );
+    assert_eq!(codex["pickup"], "off");
+    let claude = agent("fixture", "claude");
+    assert_eq!(
+        (claude["availability"].clone(), claude["off"].clone()),
+        (json!("Login unverified"), json!(false))
+    );
+    let muse = agent("fixture", "muse");
+    assert_eq!(
+        (muse["availability"].clone(), muse["skipped"].clone()),
+        (json!("Skipped"), json!(true))
+    );
+    assert_eq!(agent("fixture", "pi")["availability"], "Fit");
+    let old = agent("peer", "codex");
+    assert_eq!(
+        (old["off"].clone(), old["availability"].clone()),
+        (
+            json!(false),
+            json!("Disabled, account mismatch or invalid model")
+        )
+    );
+}

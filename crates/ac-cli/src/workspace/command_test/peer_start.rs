@@ -27,6 +27,8 @@ mod retire;
 
 #[path = "peer_exit_draft.rs"]
 mod exit_draft;
+#[path = "peer_five.rs"]
+mod five;
 #[path = "peer_network.rs"]
 mod network;
 
@@ -149,7 +151,6 @@ fn two_hosts_reserve_one_task_once_and_only_the_owner_finishes_it() {
     assert_eq!(phase(), "reserved");
     let name = won["name"].as_str().unwrap().to_owned();
     assert_eq!(answer(&w, other, discover(other))["act"], "idle", "the loser asks again and stays idle");
-    // A lost reply is recovered by asking again: the same reservation comes back.
     assert_eq!(answer(&w, winner, discover(winner))["name"], name);
     // Nothing on the controller can start the reserved task.
     let hand = Command::new(env!("CARGO_BIN_EXE_ac"))
@@ -402,7 +403,6 @@ fn a_peer_starts_codex_and_then_opencode_through_report_and_release() {
     assert!(registered["last"].is_null());
     let working = peer.step(&w);
     assert_eq!((working["workers"][0]["act"].clone(), working["reserve"]["act"].clone()), (json!("wait"), json!("busy")), "an unreported worker occupies its host: {working}");
-    // Use the snapshot the peer can actually read before take.
     let view = success(Command::new(env!("CARGO_BIN_EXE_ac")).args(["workspace","show",&w.endpoint]).arg(&kept).output().unwrap());
     let assigned = thread(&view, TASK);
     assert_eq!(assigned["session"], name);

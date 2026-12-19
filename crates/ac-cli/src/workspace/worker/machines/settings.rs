@@ -30,6 +30,7 @@ pub(crate) fn settings(
                         .and_then(|s| s.agents.get(spec.name));
                     serde_json::json!({"name":spec.name,"profile":read.map(|r| r.profile),
                         "configured":read.and_then(|r| r.configured),
+                        "off":read.and_then(|r| r.off),
                         "skipped":skips.iter().any(|s| s == spec.name)})
                 })
                 .collect();

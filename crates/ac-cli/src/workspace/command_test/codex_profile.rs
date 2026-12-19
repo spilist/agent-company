@@ -109,6 +109,7 @@ fn a_profile_only_codex_is_found_bound_to_its_provider_and_entered_with_its_key(
 
     let found = row(&root, |_| {});
     assert_eq!(found["recognized"], true, "{found}");
+    assert_eq!(found["off"], Value::Null);
     assert_eq!(
         found["route"],
         json!({"profile":"og","provider":"gate","readable":false,"key":"GATE_KEY"})
@@ -449,6 +450,8 @@ fn a_named_start_of_an_unreadable_profile_needs_this_hosts_enabled_entry() {
     assert_eq!(unmapped, said, "the refusal precedes the checkout lookup");
 
     allowlist(json!([{"agent":"codex","account":account,"enabled":false}]));
+    assert_eq!(row(&root, |_| {})["off"], true);
+    assert_eq!(reading(&root)["off"], true);
     let (started, said) = named(&|_| {});
     assert!(!started && said.contains(refusal), "disabled: {said}");
     nothing_started("the entry is disabled, as Skip leaves it");
@@ -474,6 +477,7 @@ fn a_named_start_of_an_unreadable_profile_needs_this_hosts_enabled_entry() {
     nothing_started("the probe has no checkout");
 
     allowlist(json!([{"agent":"codex","account":account,"enabled":true}]));
+    assert_eq!(reading(&root)["off"], false);
     stand.set(vec![pane(
         "%5",
         "shell",

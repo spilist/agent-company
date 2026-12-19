@@ -26,7 +26,6 @@ impl std::fmt::Display for StartFailure {
 }
 
 impl std::error::Error for StartFailure {}
-
 impl From<String> for StartFailure {
     fn from(message: String) -> Self {
         Self::pre(message)
@@ -57,6 +56,7 @@ impl From<Box<dyn std::error::Error>> for StartFailure {
     }
 }
 
+mod allowlist;
 mod commands;
 mod exit_summary;
 pub use commands::{check, run};

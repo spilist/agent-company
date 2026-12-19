@@ -635,3 +635,63 @@ test('local usage without a quota connection on a phone', async ({ page }, info)
     await expect(page.getByText('Ruled out by opening the page.', { exact: false })).toBeVisible();
   } finally { await f.close(); }
 });
+
+test('omitted and skipped CLIs stay quiet beside other readiness states', async ({ page }) => {
+  const f = new Fixture();
+  try {
+    await f.start();
+    const checked_at = Date.now();
+    const ready = { profile: 'recognized', observer: true, configured: true, quota: { positive: true, updated_at: checked_at, reset_at: null } };
+    const agents = {
+      pi: { profile: 'missing', observer: false, configured: false, off: true, quota: null },
+      codex: ready,
+      claude: { profile: 'unverified', observer: false, configured: false, off: false, quota: null },
+      muse: { profile: 'missing', observer: false, configured: false, quota: null },
+      opencode: { ...ready, free: true, quota: { positive: false, updated_at: checked_at, reset_at: null } },
+      agy: ready,
+    };
+    writeFileSync(join(f.store, 'worker-local.json'), JSON.stringify([{ host: 'dev', checked_at, agents }, ['peer', 'limit', 'unknown']]));
+    writeFileSync(join(f.store, 'worker-peers.json'), JSON.stringify({
+      peer: { host: 'peer', checked_at, agents: {
+        pi: { profile: 'missing', observer: false, configured: false, off: true, quota: null },
+        codex: { profile: 'unverified', observer: false, configured: null, quota: null },
+        claude: { profile: 'recognized', observer: true, configured: true, off: false, quota: null },
+      } },
+      limit: { host: 'limit', checked_at, agents: {
+        claude: { ...ready, quota: { positive: false, updated_at: checked_at, reset_at: null } },
+      } },
+      unknown: { host: 'unknown', checked_at, agents: {
+        claude: { ...ready, quota: null },
+      } },
+    }));
+    await f.connect(page);
+    await f.apply('commander', { operation: 'seat_loop', enabled: true, skip: ['muse@dev', 'agy@dev'], reason: 'Fixture', expected: 0 });
+    await page.getByRole('button', { name: 'Machines', exact: true }).click();
+    const table = page.getByRole('table', { name: 'Machines and CLIs' });
+    const cell = (name: string) => table.getByRole('button', { name: new RegExp('^' + name + ',') });
+    await expect(cell('dev Pi')).toHaveText('Off');
+    await expect(cell('dev Pi')).not.toHaveClass(/warn|ready/);
+    await expect(cell('dev Muse')).toHaveText('Skipped');
+    await expect(cell('dev Muse')).not.toHaveClass(/warn|ready/);
+    await expect(cell('dev agy')).toHaveText('Skipped');
+    await expect(cell('dev agy')).not.toHaveClass(/warn|ready/);
+    await expect(cell('dev Codex')).toHaveText('Ready');
+    await expect(cell('dev Claude')).toHaveText('Login?');
+    await expect(cell('dev OpenCode')).toHaveText('Ready');
+    await expect(cell('peer Pi')).toHaveText('Off');
+    await expect(cell('peer Codex')).toHaveText('Config');
+    await expect(cell('peer Codex')).toHaveAttribute('title', 'Could not read the worker configuration.');
+    await expect(cell('peer Claude')).toHaveText('No data');
+    await expect(cell('limit Claude')).toHaveText('At limit');
+    await expect(cell('unknown Claude')).toHaveText('No data');
+    await cell('dev Pi').click();
+    const detail = page.getByRole('region', { name: 'CLI details' });
+    await expect(detail).toContainText('dev · Pi · Off');
+    await expect(detail).toContainText('Not enabled on this machine by its worker configuration or allowlist.');
+    await table.getByRole('button', { name: /^dev Checked/ }).click();
+    const machine = page.getByRole('region', { name: 'Machine details' });
+    await expect(machine).not.toContainText('Missing from PATH and login shell');
+  } finally {
+    await f.close();
+  }
+});
