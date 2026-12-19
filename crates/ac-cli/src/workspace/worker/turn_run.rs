@@ -1,4 +1,7 @@
-use super::{Result, client, credentials, reclaim, turn, turn_exec, turn_finish::finish};
+use super::{
+    Result, client, credentials, reclaim, turn, turn_exec,
+    turn_finish::{cleanup_authority, finish},
+};
 use serde_json::{Value, json};
 use std::fs::File;
 use std::{fs, path::Path};
@@ -208,6 +211,9 @@ pub(super) fn drive(
     let (phase, owner) = task_phase(&view, &task, ctx.name);
     let first = record["turn"].as_u64().unwrap_or(0) == 0;
     if record["status"] == "failed" && pending.is_empty() && phase == "ready" {
+        cleanup_authority(ctx, &task)?;
+        turn::release_clean_slot(ctx, record)?;
+        turn::save(ctx.store, ctx.name, record)?;
         return Ok(output(
             "failed",
             "look",
@@ -374,6 +380,7 @@ pub(super) fn drive(
     if start_failed {
         record["status"] = json!("failed");
         turn::save(ctx.store, ctx.name, record)?;
+        cleanup_authority(ctx, &task)?;
         let released = turn::release_clean_slot(ctx, record)?;
         return Ok(output(
             "failed",

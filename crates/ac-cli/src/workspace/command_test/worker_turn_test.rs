@@ -369,6 +369,11 @@ fn a_failure_after_the_session_event_keeps_the_failed_record() {
     assert_eq!(record["status"], "failed");
     assert_eq!(record["provider_session"], "thread-fail-1");
     assert!(record["error"].as_str().is_some_and(|e| e.contains("status 3")));
+    let view = f.w.show();
+    let thread = &view["threads"][0];
+    assert_ne!(thread["session"], "w-turn", "{thread}");
+    assert!(view["grants"].as_array().unwrap().iter().filter(|g| g["id"] == "w-turn-grant").all(|g| !g["revoked_at"].is_null()));
+    assert!(!f.w.credential("w-turn").exists());
 }
 
 #[test]

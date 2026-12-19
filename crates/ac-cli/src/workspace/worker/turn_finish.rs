@@ -2,24 +2,8 @@ use super::{Result, client, credentials, reclaim, slots, turn, turn_run::output}
 use serde_json::{Value, json};
 use std::fs;
 
-pub(super) fn finish(ctx: &turn::Ctx<'_>, task: &str, record: &mut Value) -> Result<Value> {
+pub(super) fn cleanup_authority(ctx: &turn::Ctx<'_>, task: &str) -> Result<()> {
     let view = ctx.view(task)?;
-    let held = reclaim::held(ctx.name).ok();
-    if let Some((_, ref tree, _, _)) = held
-        && !slots::uncommitted(tree)?.is_empty()
-    {
-        record["status"] = json!("left_work");
-        turn::save(ctx.store, ctx.name, record)?;
-        return Ok(output(
-            "left_work",
-            "look",
-            format!(
-                "Look: worker {} reported with uncommitted work in its slot",
-                ctx.name
-            ),
-            record,
-        ));
-    }
     for thread in view["threads"].as_array().into_iter().flatten() {
         if thread["session"] != json!(ctx.name) {
             continue;
@@ -60,6 +44,31 @@ pub(super) fn finish(ctx: &turn::Ctx<'_>, task: &str, record: &mut Value) -> Res
                 "reason":"The turn worker session ended"}),
         )?;
     }
+    if let Ok(path) = credentials::path(ctx.store, Some(ctx.name)) {
+        let _ = fs::remove_file(path);
+    }
+    Ok(())
+}
+
+pub(super) fn finish(ctx: &turn::Ctx<'_>, task: &str, record: &mut Value) -> Result<Value> {
+    let held = reclaim::held(ctx.name).ok();
+    if let Some((_, ref tree, _, _)) = held
+        && !slots::uncommitted(tree)?.is_empty()
+    {
+        record["status"] = json!("left_work");
+        turn::save(ctx.store, ctx.name, record)?;
+        return Ok(output(
+            "left_work",
+            "look",
+            format!(
+                "Look: worker {} reported with uncommitted work in its slot",
+                ctx.name
+            ),
+            record,
+        ));
+    }
+    cleanup_authority(ctx, task)?;
+    let fresh = ctx.view(task)?;
     let held = reclaim::held(ctx.name).ok();
     if let Some((token, tree, _, _)) = &held {
         turn::update_branch(record, tree)?;
@@ -75,9 +84,6 @@ pub(super) fn finish(ctx: &turn::Ctx<'_>, task: &str, record: &mut Value) -> Res
                 super::reclaim::live_subject(ctx.name),
             ],
         );
-    }
-    if let Ok(path) = credentials::path(ctx.store, Some(ctx.name)) {
-        let _ = fs::remove_file(path);
     }
     if let Some((token, _, _, _)) = held {
         slots::release(&token, false)?;
