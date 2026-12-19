@@ -268,12 +268,14 @@ function displayParallelAgent(agent: string, index: number): string {
 	return `${shortened} (#${index + 1})`;
 }
 
-function truncateParallelOutput(output: string): string {
-	const byteLength = Buffer.byteLength(output, "utf8");
-	if (byteLength <= CHILD_OUTPUT_CAP) return output;
-
-	const truncated = truncateUtf8Prefix(output, CHILD_OUTPUT_CAP);
-	return `${truncated.text}\n\n[Output truncated: ${byteLength - truncated.bytes} bytes omitted. Full output preserved in tool details.]`;
+function displayParallelStatus(result: SingleResult): string {
+	const status =
+		isFailedResult(result) && result.stopReason && result.stopReason !== "end"
+			? `${result.status} (${result.stopReason})`
+			: result.status;
+	const normalized = status.replace(/\s+/g, " ");
+	const prefix = truncateUtf8Prefix(normalized, 96);
+	return prefix.bytes < Buffer.byteLength(normalized, "utf8") ? `${prefix.text}…` : prefix.text;
 }
 
 function truncateModelOutput(output: string): string {
@@ -299,17 +301,20 @@ function truncateModelOutput(output: string): string {
 
 function formatParallelText(results: SingleResult[]): string {
 	const successCount = results.filter((r) => !isFailedResult(r)).length;
-	const headings = results.map((r, index) => {
-		const status =
-			isFailedResult(r) && r.stopReason && r.stopReason !== "end"
-				? `${r.status} (${r.stopReason})`
-				: r.status;
-		return `### [${displayParallelAgent(r.agent, index)}] ${status}`;
-	});
-	const summaries = results.map((r) => truncateParallelOutput(getResultOutput(r)));
-	return truncateModelOutput(
-		`Parallel: ${successCount}/${results.length} succeeded\n\n${headings.join("\n")}\n\n${summaries.join("\n\n---\n\n")}`,
+	const headings = results.map(
+		(r, index) => `### [${displayParallelAgent(r.agent, index)}] ${displayParallelStatus(r)}`,
 	);
+	const statusBlock = `Parallel: ${successCount}/${results.length} succeeded\n\n${headings.join("\n")}`;
+	const prefix = `${statusBlock}\n\n`;
+	const body = results.map((r) => getResultOutput(r)).join("\n\n---\n\n");
+	const output = `${prefix}${body}`;
+	if (Buffer.byteLength(output, "utf8") <= CHILD_OUTPUT_CAP) return output;
+
+	const bodyBytes = Buffer.byteLength(body, "utf8");
+	const remainingBytes = CHILD_OUTPUT_CAP - Buffer.byteLength(prefix, "utf8") - TRUNCATION_NOTICE_RESERVE;
+	const truncated = truncateUtf8Prefix(body, Math.max(0, remainingBytes));
+	const notice = `[Output truncated: ${bodyBytes - truncated.bytes} bytes omitted. Full output preserved in tool details.]`;
+	return `${prefix}${truncated.text}\n\n${notice}`;
 }
 
 type DisplayItem = { type: "text"; text: string } | { type: "toolCall"; name: string; args: Record<string, any> };

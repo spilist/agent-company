@@ -143,11 +143,20 @@ fn subagent_results_are_bounded_before_they_reach_parent_context() {
     assert!(extension.contains("const CHILD_OUTPUT_CAP = 16 * 1024;"));
     assert!(extension.contains("function truncateUtf8Prefix"));
     assert!(extension.contains("function displayParallelAgent"));
+    assert!(extension.contains("function displayParallelStatus"));
     assert!(extension.contains("displayParallelAgent(r.agent, index)"));
+    assert!(extension.contains("displayParallelStatus(r)"));
     assert!(extension.contains("truncateHead(output, {"));
     assert!(extension.contains("maxBytes: CHILD_OUTPUT_CAP"));
     assert!(extension.contains("const fallback = body.content"));
     assert!(extension.contains("formatParallelText(results)"));
-    assert!(extension.contains("return truncateModelOutput("));
+    assert!(extension.contains("const statusBlock ="));
+    assert!(
+        extension.contains(
+            "const remainingBytes = CHILD_OUTPUT_CAP - Buffer.byteLength(prefix, \"utf8\")"
+        )
+    );
+    assert!(extension.contains("truncateUtf8Prefix(body, Math.max(0, remainingBytes))"));
+    assert!(extension.contains("`${prefix}${truncated.text}\\n\\n${notice}`"));
     assert!(!extension.contains("PER_TASK_OUTPUT_CAP"));
 }
