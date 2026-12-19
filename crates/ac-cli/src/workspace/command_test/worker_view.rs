@@ -19,6 +19,71 @@ fn read(w: &Workspace, actor: &str, route: &str) -> (u16, Value) {
     (status, serde_json::from_slice(&body).unwrap_or(Value::Null))
 }
 
+fn raw_read(w: &Workspace, actor: &str, route: &str) -> (u16, Vec<u8>) {
+    let key = fs::read_to_string(w.credential(actor)).unwrap();
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .build()
+        .into();
+    let mut response = agent
+        .get(format!("{}/api/{route}", w.endpoint))
+        .header("authorization", format!("Bearer {}", key.trim()))
+        .header("accept-encoding", "identity")
+        .call()
+        .unwrap();
+    let status = response.status().as_u16();
+    let body = response.body_mut().read_to_vec().unwrap();
+    (status, body)
+}
+
+fn admin_apply(w: &Workspace, key: &str, actor: &str, command: Value) {
+    let path = w.directory.path().join(format!("admin-{key}.json"));
+    fs::write(
+        &path,
+        json!({"key": key, "actor": actor, "command": command}).to_string(),
+    )
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .args(["workspace", "admin-apply"])
+        .arg(&w.store)
+        .arg(path)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+fn seed_budget_records(w: &Workspace, body: usize) {
+    admin_apply(
+        w,
+        "budget-register",
+        "commander",
+        json!({
+            "operation": "register",
+            "session": "worker-a",
+            "engine": "codex",
+            "provider_session": "fixture-worker-a",
+            "label": "worker-a",
+        }),
+    );
+    admin_apply(
+        w,
+        "budget-open",
+        "commander",
+        json!({
+            "operation": "open",
+            "title": "Budget fixture",
+            "body": "x".repeat(body),
+            "requirements": "Stored records cross a small read bound.",
+            "session": "worker-a",
+            "consumer": "commander",
+        }),
+    );
+}
+
 /// Every key the supervisors read, with the callers in Snapshot Reads. A key added or dropped here
 /// is a decision about what they can see, so the set is exact.
 const KEYS: [&str; 10] = [
@@ -280,12 +345,14 @@ fn a_condition_the_controller_keeps_reaches_the_board_and_a_restart_clears_it() 
 #[test]
 fn a_snapshot_over_half_its_bound_is_shown_on_the_board_with_its_size_and_sections() {
     let mut w = Workspace::empty();
-    // Any snapshot is over half of a 1000-byte bound.
+    seed_budget_records(&w, 2000);
     fs::write(w.directory.path().join("budget-limit"), "1000").unwrap();
     w.start();
     let mut row = None;
     for _ in 0..50 {
-        row = w.show()["conditions"]
+        let (status, view) = read(&w, "commander", "state?workers=true");
+        assert_eq!(status, 200);
+        row = view["conditions"]
             .as_array()
             .unwrap()
             .iter()
@@ -301,8 +368,119 @@ fn a_snapshot_over_half_its_bound_is_shown_on_the_board_with_its_size_and_sectio
     assert_eq!(row["level"], "attention");
     let summary = row["summary"].as_str().unwrap();
     assert!(
-        summary.contains("bound") && summary.contains("comments") && summary.contains("wiki"),
+        summary.starts_with("Estimated from stored records:"),
+        "{summary}"
+    );
+    assert!(
+        summary.contains("bound") && summary.contains("stored bytes") && !summary.contains("grows"),
         "{summary}"
     );
     assert!(summary.chars().count() <= 300);
+    assert!(!w.store.join("snapshot-budget.log").exists());
+}
+
+#[test]
+fn the_exact_sample_is_the_raw_whole_response_length() {
+    let mut w = Workspace::empty();
+    seed_budget_records(&w, 2000);
+    fs::write(w.directory.path().join("budget-limit"), "1000").unwrap();
+    w.start();
+    let (status, body) = raw_read(&w, "commander", "state");
+    assert_eq!(status, 200);
+    let samples = fs::read_to_string(w.store.join("snapshot-budget.log")).unwrap();
+    let (_, size) = samples.lines().last().unwrap().split_once(' ').unwrap();
+    assert_eq!(size.parse::<usize>().unwrap(), body.len());
+    let (status, view) = read(&w, "commander", "state?workers=true");
+    assert_eq!(status, 200);
+    let row = view["conditions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|condition| condition["subject"] == "snapshot budget")
+        .expect("the exact budget row");
+    let summary = row["summary"].as_str().unwrap();
+    assert!(summary.starts_with("The whole snapshot is"), "{summary}");
+    assert!(
+        summary.contains("comments") && summary.contains("wiki"),
+        "{summary}"
+    );
+    assert!(summary.chars().count() <= 300);
+}
+
+#[test]
+fn a_damaged_comment_still_allows_the_bounded_estimate_without_an_exact_read() {
+    let mut w = Workspace::empty();
+    seed_budget_records(&w, 2000);
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.execute(
+        "UPDATE workspace_comments SET source='{}' WHERE id='budget-open'",
+        [],
+    )
+    .unwrap();
+    drop(db);
+    fs::write(w.directory.path().join("budget-limit"), "1000").unwrap();
+    w.start();
+    let full = raw_read(&w, "commander", "state");
+    assert_ne!(full.0, 200, "the damaged comment must stop the snapshot");
+    let mut row = None;
+    for _ in 0..50 {
+        let (status, view) = read(&w, "commander", "state?workers=true");
+        assert_eq!(status, 200);
+        row = view["conditions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|condition| condition["subject"] == "snapshot budget")
+            .cloned();
+        if row.is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+    let row = row.expect("the estimated budget row");
+    let summary = row["summary"].as_str().unwrap();
+    assert!(
+        summary.starts_with("Estimated from stored records:"),
+        "{summary}"
+    );
+    assert!(
+        summary.contains("comments") && summary.contains("wiki"),
+        "{summary}"
+    );
+    assert!(!w.store.join("snapshot-budget.log").exists());
+}
+
+#[test]
+fn a_missing_estimate_table_is_reported_as_an_estimate_error() {
+    let mut w = Workspace::empty();
+    seed_budget_records(&w, 2000);
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.execute_batch("PRAGMA foreign_keys=OFF; DROP TABLE workspace_frames;")
+        .unwrap();
+    drop(db);
+    fs::write(w.directory.path().join("budget-limit"), "1000").unwrap();
+    w.start();
+    let mut row = None;
+    for _ in 0..50 {
+        let (status, view) = read(&w, "commander", "state?workers=true");
+        assert_eq!(status, 200);
+        row = view["conditions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|condition| condition["subject"] == "snapshot budget")
+            .cloned();
+        if row.is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+    let row = row.expect("the estimate error row");
+    let summary = row["summary"].as_str().unwrap();
+    assert!(
+        summary.starts_with("The snapshot could not be estimated:"),
+        "{summary}"
+    );
+    assert!(summary.contains("workspace_frames"), "{summary}");
+    assert!(!w.store.join("snapshot-budget.log").exists());
 }

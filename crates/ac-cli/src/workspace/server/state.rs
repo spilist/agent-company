@@ -1,6 +1,6 @@
 use super::{
     Actor, App, Arc, Extension, IntoResponse, Json, Query, Response, State, StatusCode, Value,
-    blocking, first, fold, json, reading, store, terminal,
+    blocking, blocking_value, budget, first, fold, json, reading, store, terminal,
 };
 use crate::workspace::delivery;
 use serde::Deserialize;
@@ -12,6 +12,12 @@ pub(super) struct Selection {
     workers: Option<bool>,
     omit: Option<String>,
     task: Option<String>,
+}
+
+enum Prepared {
+    Json { tag: String, value: Value },
+    Bytes { tag: String, body: Vec<u8> },
+    NotModified { tag: String },
 }
 
 /// How long the stats view keeps one answer: the waits are shown to the minute.
@@ -78,8 +84,10 @@ pub(super) async fn snapshot(
     };
     let board = kind != "full";
     let omit = selection.omit.clone();
+    let whole =
+        kind == "full" && selection.task.is_none() && selection.session.is_none() && omit.is_none();
     let known = headers.get("if-none-match").cloned();
-    let Json(mut answer) = blocking(move || {
+    let prepared = blocking_value(move || {
         // The board's statistics follow the clock: this view's tag changes once per refresh
         // interval and with nothing else, so an unchanged interval answers 304 without reading
         // the store, and a store change still reaches the page through the board's own tag.
@@ -89,10 +97,13 @@ pub(super) async fn snapshot(
             let view = format!("{:?}{}{kind}{bucket}", app.started, actor.0);
             let tag = format!("\"{}\"", crate::storage::digest(view.as_bytes()));
             if known.is_some_and(|known| known.to_str().is_ok_and(|known| known.contains(&tag))) {
-                return Ok(json!({"tag": tag}));
+                return Ok(Prepared::NotModified { tag });
             }
             let stats = crate::workspace::stats::read(&app.root, Some(&actor.0))?;
-            return Ok(json!({"tag": tag, "view": {"stats": stats}}));
+            return Ok(Prepared::Json {
+                tag,
+                value: json!({"stats": stats}),
+            });
         }
         if let Some((base, _)) = &app.overlord
             && app.host.get().is_none()
@@ -114,7 +125,7 @@ pub(super) async fn snapshot(
         );
         let tag = format!("\"{}\"", store::tag(&app.root, &view, app.revision())?);
         if known.is_some_and(|known| known.to_str().is_ok_and(|known| known.contains(&tag))) {
-            return Ok(json!({"tag": tag}));
+            return Ok(Prepared::NotModified { tag });
         }
         let first = kind == "first";
         let mut shown = store::snapshot(
@@ -159,7 +170,7 @@ pub(super) async fn snapshot(
                 }
             }
             view["terminal_openings"] = json!(terminal::all(&app.root, &shown.threads)?);
-            return Ok(json!({"tag": tag, "view": view}));
+            return Ok(Prepared::Json { tag, value: view });
         }
         // Select titles and opening messages from the typed rows without allocating
         // JSON for every task report, revision body and comment in the workspace.
@@ -206,7 +217,10 @@ pub(super) async fn snapshot(
         }
         fold::annotate(&app.root, &actor.0, &mut view)?;
         if let Some((tasks, comments)) = rows {
-            return Ok(json!({"tag": tag, "view": first::project(&view, &tasks, &comments)?}));
+            return Ok(Prepared::Json {
+                tag,
+                value: first::project(&view, &tasks, &comments)?,
+            });
         }
         view["read_publications"] = json!(reading::list(&app.root, &actor.0)?);
         view["terminal_openings"] = terminal::all(&app.root, &shown.threads)?;
@@ -225,15 +239,32 @@ pub(super) async fn snapshot(
                 }
             }
         }
-        let mut answer = json!({"tag": tag});
-        answer["view"] = view;
-        Ok(answer)
+        if whole {
+            let body = serde_json::to_vec(&view)?;
+            budget::record(&app.root, &view, body.len() as u64);
+            Ok(Prepared::Bytes { tag, body })
+        } else {
+            Ok(Prepared::Json { tag, value: view })
+        }
     })
     .await?;
-    let etag = answer["tag"].as_str().unwrap_or_default().to_owned();
-    let tag = [("etag", etag), ("vary", "AC-View".into())];
-    Ok(match answer.get_mut("view") {
-        Some(view) => (tag, Json(view.take())).into_response(),
-        None => (StatusCode::NOT_MODIFIED, tag).into_response(),
+    Ok(match prepared {
+        Prepared::Json { tag, value } => {
+            ([("etag", tag), ("vary", "AC-View".into())], Json(value)).into_response()
+        }
+        Prepared::Bytes { tag, body } => (
+            [
+                ("content-type", "application/json".into()),
+                ("etag", tag),
+                ("vary", "AC-View".into()),
+            ],
+            body,
+        )
+            .into_response(),
+        Prepared::NotModified { tag } => (
+            StatusCode::NOT_MODIFIED,
+            [("etag", tag), ("vary", "AC-View".into())],
+        )
+            .into_response(),
     })
 }

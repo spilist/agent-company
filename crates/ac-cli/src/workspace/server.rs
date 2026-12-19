@@ -384,34 +384,39 @@ async fn source_observation(
     }).await
 }
 
-pub(super) async fn blocking(action: impl FnOnce() -> Result<Value> + Send + 'static) -> ApiResult {
-    tokio::task::spawn_blocking(move || {
-        action().map(Json).map_err(|e| {
+fn failure(error: Box<dyn std::error::Error>) -> (StatusCode, Json<Value>) {
+    (
+        if error.is::<store::ReceiptUncertain>()
+            || matches!(
+                error
+                    .downcast_ref::<rusqlite::Error>()
+                    .and_then(rusqlite::Error::sqlite_error_code),
+                Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked)
+            )
+        {
+            StatusCode::SERVICE_UNAVAILABLE
+        } else {
+            StatusCode::CONFLICT
+        },
+        Json(json!({"error":error.to_string()})),
+    )
+}
+
+pub(super) async fn blocking_value<T: Send + 'static>(
+    action: impl FnOnce() -> Result<T> + Send + 'static,
+) -> std::result::Result<T, (StatusCode, Json<Value>)> {
+    tokio::task::spawn_blocking(move || action().map_err(failure))
+        .await
+        .map_err(|e| {
             (
-                if e.is::<store::ReceiptUncertain>()
-                    || matches!(
-                        e.downcast_ref::<rusqlite::Error>()
-                            .and_then(rusqlite::Error::sqlite_error_code),
-                        Some(
-                            rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked
-                        )
-                    )
-                {
-                    StatusCode::SERVICE_UNAVAILABLE
-                } else {
-                    StatusCode::CONFLICT
-                },
+                StatusCode::INTERNAL_SERVER_ERROR,
                 Json(json!({"error":e.to_string()})),
             )
-        })
-    })
-    .await
-    .map_err(|e| {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({"error":e.to_string()})),
-        )
-    })?
+        })?
+}
+
+pub(super) async fn blocking(action: impl FnOnce() -> Result<Value> + Send + 'static) -> ApiResult {
+    blocking_value(move || action().map(Json)).await
 }
 
 async fn image_upload(
