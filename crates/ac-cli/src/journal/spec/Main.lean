@@ -63,7 +63,7 @@ private def providerCases : Translate.Module := {
   ]
 }
 
-private def providerOutputCases : Translate.Module := {
+private def providerOutputCases (generated : String) : Translate.Module := {
   source := ""
   tests := ""
   cases := fun () => [
@@ -77,7 +77,7 @@ private def providerOutputCases : Translate.Module := {
     ("shell", pure [[toJson (AcProvider.tableShell ++ AcProvider.wrapperShell)]]),
     ("table", pure [[toJson AcProvider.tableSource]]),
     ("wrapper", pure [[toJson AcProvider.wrapperSource]]),
-    ("assembled", pure [[toJson AcProvider.rustSource]])
+    ("assembled", pure [[toJson AcProvider.rustSource]]), ("artifact", pure [[toJson generated]])
   ]
 }
 
@@ -201,73 +201,83 @@ private def composeOutputCases : Translate.Module := {
   ]
 }
 
-private def publicationModelCases : Translate.Module := {
+private def publicationModelCases (generated : String) : Translate.Module := {
   source := ""
   tests := ""
   cases := fun () => ("assembled", pure [[toJson AcPublication.rustSource]]) ::
+    ("artifact", pure [[toJson generated]]) ::
     ("tla", pure [[toJson AcPublication.tlaSource]]) :: AcPublication.rules.rustCases
 }
 
-private def originOutputCases : Translate.Module := {
+private def originOutputCases (generated : String) : Translate.Module := {
   source := ""
   tests := ""
   cases := fun () => ("assembled", pure [[toJson AcSourceOrigin.rustSource]]) ::
+    ("artifact", pure [[toJson generated]]) ::
     AcSourceOrigin.rules.rustCases
 }
 
-private def composeRustOutputCases : Translate.Module := {
+private def composeRustOutputCases (generated : String) : Translate.Module := {
   source := ""
   tests := ""
   cases := fun () => ("assembled", pure [[toJson AcCompose.rustSource]]) ::
+    ("artifact", pure [[toJson generated]]) ::
     AcCompose.rules.rustCases
 }
 
-private def repositoryRustOutputCases : Translate.Module := {
+private def repositoryRustOutputCases (generated : String) : Translate.Module := {
   source := ""
   tests := ""
   cases := fun () => ("assembled", pure [[toJson AcRepository.rustSource]]) ::
+    ("artifact", pure [[toJson generated]]) ::
     AcRepository.rules.rustCases
 }
 
-private def boardRustOutputCases : Translate.Module := {
+private def boardRustOutputCases (generated : String) : Translate.Module := {
   source := ""
   tests := ""
   cases := fun () => ("assembled", pure [[toJson AcBoard.rustSource]]) ::
+    ("artifact", pure [[toJson generated]]) ::
     AcBoard.rules.rustCases
 }
 
-private def deliveryRustOutputCases : Translate.Module := {
+private def deliveryRustOutputCases (generated : String) : Translate.Module := {
   source := ""
   tests := ""
   cases := fun () => ("assembled", pure [[toJson AcDelivery.rustSource]]) ::
+    ("artifact", pure [[toJson generated]]) ::
     AcDelivery.rules.rustCases
 }
 
-private def promiseOutputCases : Translate.Module := {
+private def promiseOutputCases (generated : String) : Translate.Module := {
   source := ""
   tests := ""
   cases := fun () => ("assembled", pure [[toJson AcPromise.rustSource]]) ::
+    ("artifact", pure [[toJson generated]]) ::
     AcPromise.rules.rustCases
 }
 
-private def workerOutputCases : Translate.Module := {
+private def workerOutputCases (generated : String) : Translate.Module := {
   source := ""
   tests := ""
   cases := fun () => ("assembled", pure [[toJson AcWorker.rustSource]]) ::
+    ("artifact", pure [[toJson generated]]) ::
     AcWorker.rules.rustCases
 }
 
-private def landingOutputCases : Translate.Module := {
+private def landingOutputCases (generated : String) : Translate.Module := {
   source := ""
   tests := ""
   cases := fun () => ("assembled", pure [[toJson AcLanding.rustSource]]) ::
+    ("artifact", pure [[toJson generated]]) ::
     AcLanding.rules.rustCases
 }
 
-private def rotationOutputCases : Translate.Module := {
+private def rotationOutputCases (generated : String) : Translate.Module := {
   source := ""
   tests := ""
   cases := fun () => ("assembled", pure [[toJson AcRotation.rustSource]]) ::
+    ("artifact", pure [[toJson generated]]) ::
     AcRotation.rules.rustCases
 }
 
@@ -280,7 +290,8 @@ private def receiptModelCases : Translate.Module := {
 private def journalModelCases (generated : String) : Translate.Module := {
   source := ""
   tests := ""
-  cases := fun () => ("assembled", pure [[toJson generated]]) ::
+  cases := fun () => ("assembled", pure [[toJson journalRustOutput]]) ::
+    ("artifact", pure [[toJson generated]]) ::
     AcJournal.translated.rustCases ++ [("tla", pure [[toJson tlaSource]])]
 }
 
@@ -324,12 +335,17 @@ private def deliveryOutputCases : Translate.Module := {
   ]
 }
 
-private def workspaceOutputCases : Translate.Module := {
+private def workspaceOutputCases (generated : String) : Translate.Module := {
   source := ""
   tests := ""
   cases := fun () => ("source", pure [[toJson AcWorkspace.rustCommands]]) ::
-    ("assembled", pure [[toJson AcWorkspace.rustSource]]) :: AcWorkspace.rules.rustCases
+    ("assembled", pure [[toJson AcWorkspace.rustSource]]) ::
+    ("artifact", pure [[toJson generated]]) :: AcWorkspace.rules.rustCases
 }
+
+private def artifactPath (here relative : String) : String :=
+  if here.endsWith "/journal/spec" then "../../../../../" ++ relative else
+    if here.endsWith "/crates/ac-cli" then "../../" ++ relative else relative
 
 def main (args : List String) : IO UInt32 := do
   match args with
@@ -342,6 +358,19 @@ def main (args : List String) : IO UInt32 := do
     let generatedPath := if here.endsWith "/journal/spec" then "../generated.rs" else
       if here.endsWith "/crates/ac-cli" then "src/journal/generated.rs" else "crates/ac-cli/src/journal/generated.rs"
     let generated ← IO.FS.readFile generatedPath
+    let readArtifact := fun relative => IO.FS.readFile (artifactPath here relative)
+    let provider ← readArtifact "crates/ac-cli/src/workspace/provider/generated.rs"
+    let publication ← readArtifact "crates/ac-cli/src/workspace/wiki/generated.rs"
+    let origin ← readArtifact "crates/ac-cli/src/workspace/source_inventory/generated.rs"
+    let compose ← readArtifact "crates/ac-cli/src/workspace/drafts/generated.rs"
+    let repository ← readArtifact "crates/ac-cli/src/workspace/repositories/generated.rs"
+    let board ← readArtifact "crates/ac-cli/src/workspace/board/generated.rs"
+    let delivery ← readArtifact "crates/ac-cli/src/workspace/delivery/generated.rs"
+    let promise ← readArtifact "crates/ac-cli/src/workspace/promise_generated.rs"
+    let worker ← readArtifact "crates/ac-cli/src/workspace/worker/generated.rs"
+    let landing ← readArtifact "crates/ac-cli/src/workspace/landing/generated.rs"
+    let rotation ← readArtifact "crates/ac-cli/src/workspace/worker/rotation_generated.rs"
+    let workspace ← readArtifact "crates/ac-cli/src/workspace/generated.rs"
     (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJsonFor wanted [
       ("journal", translated), ("origin", AcSourceOrigin.rules), ("board", AcBoard.rules),
       ("workspace", AcWorkspace.rules), ("promise", AcPromise.rules), ("delivery", AcDelivery.rules),
@@ -349,15 +378,15 @@ def main (args : List String) : IO UInt32 := do
       ("rotation", AcRotation.rules), ("compose", AcCompose.rules), ("repository", AcRepository.rules),
       ("provider", providerCases), ("delivery-manual", deliveryManualCases), ("workspace-manual", workspaceManualCases),
       ("board-source", boardSourceCases), ("repository-source", repositorySourceCases), ("compose-source", composeSourceCases),
-      ("generated-output::provider", providerOutputCases), ("generated-output::compose", composeOutputCases),
+      ("generated-output::provider", providerOutputCases provider), ("generated-output::compose", composeOutputCases),
       ("generated-output::repository", repositoryOutputCases), ("generated-output::board", boardOutputCases),
-      ("generated-output::delivery", deliveryOutputCases), ("generated-output::workspace", workspaceOutputCases),
-      ("generated-output::receipt", receiptModelCases), ("generated-output::publication", publicationModelCases),
-      ("generated-output::journal", journalModelCases generated), ("generated-output::origin", originOutputCases),
-      ("generated-output::promise", promiseOutputCases), ("generated-output::worker", workerOutputCases),
-      ("generated-output::landing", landingOutputCases), ("generated-output::rotation", rotationOutputCases),
-      ("generated-output::compose-rust", composeRustOutputCases), ("generated-output::repository-rust", repositoryRustOutputCases),
-      ("generated-output::board-rust", boardRustOutputCases), ("generated-output::delivery-rust", deliveryRustOutputCases)
+      ("generated-output::delivery", deliveryOutputCases), ("generated-output::workspace", workspaceOutputCases workspace),
+      ("generated-output::receipt", receiptModelCases), ("generated-output::publication", publicationModelCases publication),
+      ("generated-output::journal", journalModelCases generated), ("generated-output::origin", originOutputCases origin),
+      ("generated-output::promise", promiseOutputCases promise), ("generated-output::worker", workerOutputCases worker),
+      ("generated-output::landing", landingOutputCases landing), ("generated-output::rotation", rotationOutputCases rotation),
+      ("generated-output::compose-rust", composeRustOutputCases compose), ("generated-output::repository-rust", repositoryRustOutputCases repository),
+      ("generated-output::board-rust", boardRustOutputCases board), ("generated-output::delivery-rust", deliveryRustOutputCases delivery)
     ])).compress
     return 0
   | ["receipt-cases"] =>

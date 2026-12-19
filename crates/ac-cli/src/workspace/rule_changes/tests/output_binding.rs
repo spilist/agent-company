@@ -237,6 +237,63 @@ fn journal_generated_rust_needs_its_sampled_rule() {
 }
 
 #[test]
+fn a_committed_artifact_needs_the_computed_output_and_rule_change() {
+    let before = json!([
+        [
+            "generated-output::promise::assembled",
+            [["computed\nold deadline check"]]
+        ],
+        [
+            "generated-output::promise::artifact",
+            [["committed\nold deadline check"]]
+        ],
+        [
+            "generated-output::promise::rule_promise_overdue",
+            [["old deadline check"]]
+        ],
+        ["promise::promise_overdue", [[0, 1]]]
+    ]);
+    let transformed = json!([
+        [
+            "generated-output::promise::assembled",
+            [["computed\nold deadline check"]]
+        ],
+        [
+            "generated-output::promise::artifact",
+            [["committed\nchanged by artifact expression\nold deadline check"]]
+        ],
+        [
+            "generated-output::promise::rule_promise_overdue",
+            [["old deadline check"]]
+        ],
+        ["promise::promise_overdue", [[0, 1]]]
+    ]);
+    assert!(
+        render_changes(&before, &transformed)
+            .unwrap_err()
+            .to_string()
+            .contains("changed without a changed sampled rule for promise")
+    );
+    let explained = json!([
+        [
+            "generated-output::promise::assembled",
+            [["computed\nnew deadline check"]]
+        ],
+        [
+            "generated-output::promise::artifact",
+            [["committed\nnew deadline check"]]
+        ],
+        [
+            "generated-output::promise::rule_promise_overdue",
+            [["new deadline check"]]
+        ],
+        ["promise::promise_overdue", [[1, 1]]]
+    ]);
+    let table = render_changes(&before, &explained).unwrap().unwrap();
+    assert!(table.contains("| promise::promise_overdue |"), "{table}");
+}
+
+#[test]
 fn a_handwritten_consumer_change_is_refused() {
     let before = json!([
         [

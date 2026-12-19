@@ -87,7 +87,8 @@ private def buildOutputSource : String := buildRules.rust
 private def outputCases (generated : String) : Translate.Module := {
   source := ""
   tests := ""
-  cases := fun () => ("assembled", pure [[toJson generated]]) ::
+  cases := fun () => ("assembled", pure [[toJson docsOutputSource]]) ::
+    ("artifact", pure [[toJson generated]]) ::
     ("document", pure [[toJson formatDocument]]) ::
     translated.rustCases ++ manualRustParts.map (fun (name, source) => (name, pure [[toJson source]]))
 }
@@ -95,7 +96,8 @@ private def outputCases (generated : String) : Translate.Module := {
 private def buildOutputCases (generated : String) : Translate.Module := {
   source := ""
   tests := ""
-  cases := fun () => ("assembled", pure [[toJson generated]]) :: buildRules.rustCases
+  cases := fun () => ("assembled", pure [[toJson buildOutputSource]]) ::
+    ("artifact", pure [[toJson generated]]) :: buildRules.rustCases
 }
 
 def buildPath := "tools/xtask/generated.rs"

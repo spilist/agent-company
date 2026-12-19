@@ -36,7 +36,8 @@ def artifacts : List (String × String) := [
 private def outputCases (generated : String) : Translate.Module := {
   source := ""
   tests := ""
-  cases := fun () => ("assembled", pure [[toJson generated]]) ::
+  cases := fun () => ("assembled", pure [[toJson outputSource]]) ::
+    ("artifact", pure [[toJson generated]]) ::
     ("tla", pure [[toJson containerTla]]) :: rules.rustCases
 }
 

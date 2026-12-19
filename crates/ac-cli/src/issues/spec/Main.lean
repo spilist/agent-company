@@ -34,7 +34,8 @@ private def outputSource : String := rustSource ++ rules.rust
 private def outputCases (generated : String) : Translate.Module := {
   source := ""
   tests := ""
-  cases := fun () => ("assembled", pure [[Lean.toJson generated]]) :: rules.rustCases ++ [
+  cases := fun () => ("assembled", pure [[Lean.toJson outputSource]]) ::
+    ("artifact", pure [[Lean.toJson generated]]) :: rules.rustCases ++ [
     ("minimum", pure [[Lean.toJson minimumAlternatives]]),
     ("note_encoded", pure [[Lean.toJson ((Lean.toJson noteTemplate).compress)]]),
     ("design", pure [[Lean.toJson designTemplate]]),

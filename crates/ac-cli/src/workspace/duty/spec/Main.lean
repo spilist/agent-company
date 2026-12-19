@@ -95,7 +95,8 @@ private def outputSource : String :=
 private def outputCases (generated : String) : Translate.Module := {
   source := ""
   tests := ""
-  cases := fun () => ("assembled", pure [[toJson generated]]) :: rules.rustCases ++ [
+  cases := fun () => ("assembled", pure [[toJson outputSource]]) ::
+    ("artifact", pure [[toJson generated]]) :: rules.rustCases ++ [
     ("manual_duty_key", pure [[toJson dutyKeyRust]]),
     ("manual_key_allowed", pure [[toJson keyAllowedRust]]),
     ("manual_hidden", pure [[toJson hiddenRust]]),

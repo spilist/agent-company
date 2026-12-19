@@ -1,4 +1,12 @@
 pub(super) fn covered(changed_names: &[String], suite: &str, specific: &str) -> Option<bool> {
+    if specific == "artifact" {
+        return Some(
+            changed_names
+                .iter()
+                .any(|changed| changed == &format!("generated-output::{suite}::assembled"))
+                && fragment_changed(changed_names, suite),
+        );
+    }
     if let Some(covered) = manual_covered(changed_names, suite, specific) {
         return Some(covered);
     }

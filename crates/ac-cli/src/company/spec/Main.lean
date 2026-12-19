@@ -8,19 +8,36 @@ rust_module rules where
 private def outputSource : String :=
   "// Generated from company/spec/Contract.lean.\n" ++ rules.rust
 
-private def consumerFunction (source : String) : String :=
-  match source.splitOn "fn project<'a>" with
-  | [] => ""
-  | _ :: rest =>
-    let body := "fn project<'a>" ++ String.intercalate "fn project<'a>" rest
-    match body.splitOn "\npub fn run" with
-    | part :: _ => part
-    | [] => ""
+private partial def normalizeRustAux (chars : List Char) (mode : Nat) (escaped : Bool)
+    (output : List Char) : List Char :=
+  match mode, escaped, chars with
+  | _, _, [] => output
+  | 1, _, '\n' :: rest => normalizeRustAux rest 0 false (' ' :: output)
+  | 1, _, _ :: rest => normalizeRustAux rest 1 false output
+  | 2, _, '*' :: '/' :: rest => normalizeRustAux rest 0 false output
+  | 2, _, _ :: rest => normalizeRustAux rest 2 false output
+  | 3, true, _ :: rest => normalizeRustAux rest 3 false output
+  | 3, false, '\\' :: rest => normalizeRustAux rest 3 true output
+  | 3, false, '\"' :: rest => normalizeRustAux rest 0 false ('\"' :: output)
+  | 3, false, _ :: rest => normalizeRustAux rest 3 false output
+  | 0, _, '/' :: '/' :: rest => normalizeRustAux rest 1 false output
+  | 0, _, '/' :: '*' :: rest => normalizeRustAux rest 2 false output
+  | 0, _, '\"' :: rest => normalizeRustAux rest 3 false ('\"' :: output)
+  | 0, _, char :: rest =>
+    if char == ' ' || char == '\n' || char == '\t' || char == '\r' then
+      if output.head? == some ' ' then normalizeRustAux rest 0 false output
+      else normalizeRustAux rest 0 false (' ' :: output)
+    else normalizeRustAux rest 0 false (char :: output)
+  | _, _, _ :: rest => normalizeRustAux rest mode false output
+
+private def normalizeRust (source : String) : String :=
+  String.ofList (normalizeRustAux source.toList 0 false [] |>.reverse)
 
 private def outputCases (consumer generated : String) : Translate.Module := {
   source := ""
   tests := ""
-  cases := fun () => ("assembled", pure [[Lean.toJson generated]]) ::
+  cases := fun () => ("assembled", pure [[Lean.toJson outputSource]]) ::
+    ("artifact", pure [[Lean.toJson generated]]) ::
     ("consumer_source", pure [[Lean.toJson consumer]]) :: rules.rustCases
 }
 
@@ -35,7 +52,7 @@ def main (args : List String) : IO UInt32 := do
     let here := cwd.toString
     let path := if here.endsWith "/company/spec" then "../mod.rs" else
       if here.endsWith "/crates/ac-cli" then "src/company/mod.rs" else "crates/ac-cli/src/company/mod.rs"
-    let consumer ← consumerFunction <$> IO.FS.readFile path
+    let consumer ← normalizeRust <$> IO.FS.readFile path
     let generatedPath := if here.endsWith "/company/spec" then "../generated.rs" else
       if here.endsWith "/crates/ac-cli" then "src/company/generated.rs" else "crates/ac-cli/src/company/generated.rs"
     let generated ← IO.FS.readFile generatedPath

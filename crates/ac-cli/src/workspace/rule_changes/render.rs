@@ -414,7 +414,10 @@ fn validate_assemblies(samples: &Value) -> Result<()> {
 fn assembly_fragment(suite: &str, specific: &str) -> bool {
     !matches!(
         (suite, specific),
-        ("docs", "document") | ("issues", "design" | "note") | ("company", "consumer_source")
+        ("docs", "document")
+            | ("issues", "design" | "note")
+            | ("company", "consumer_source")
+            | (_, "artifact")
     ) && specific != "tla"
         && !specific.starts_with("tla_")
 }
