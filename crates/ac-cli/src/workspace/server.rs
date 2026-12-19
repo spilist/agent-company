@@ -32,6 +32,7 @@ mod first;
 mod fold;
 mod headers;
 pub(super) mod identity;
+mod login;
 mod push;
 use clock::every;
 mod reading;
@@ -147,7 +148,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         login_seconds,
         state.clone(),
         "resolve login decisions",
-        move |store| super::login::tick(store, login_base.as_deref(), login_page.as_deref()),
+        move |store| login::tick(store, login_base.as_deref(), login_page.as_deref()),
     );
     if let Some((base, _)) = state.overlord.clone() {
         let app = state.clone();
