@@ -5,6 +5,7 @@ use aes_gcm::{
     aead::{Aead, Payload},
 };
 use std::{
+    collections::{BTreeMap, BTreeSet},
     env,
     fs::{self, File, OpenOptions},
     io::{ErrorKind, Read, Write},
@@ -79,6 +80,10 @@ impl Vault {
         self.keys.join(format!("{}.{}", self.id, slot))
     }
 
+    fn scope_path(&self) -> PathBuf {
+        self.data.join(format!("{}.scope", self.id))
+    }
+
     fn current(&self) -> Result<(u8, Vec<u8>)> {
         let body = read(&self.data.join(&self.id), LIMIT + 29)?;
         let [slot @ 0..=1, rest @ ..] = body.as_slice() else {
@@ -115,9 +120,11 @@ impl Vault {
                 (1 - active, plain)
             }
             Err(e) if e.kind() == ErrorKind::NotFound && input.is_some() => {
-                if fs::read_dir(&self.data)?.take(256).count() == 256
-                    || fs::read_dir(&self.keys)?.take(512).count() == 512
-                {
+                let entries = fs::read_dir(&self.data)?
+                    .filter_map(|entry| entry.ok())
+                    .filter(|entry| entry.file_name().to_str().is_some_and(is_id))
+                    .count();
+                if entries >= 256 || fs::read_dir(&self.keys)?.take(512).count() == 512 {
                     return Err("Vault full, remove an unused destination first".into());
                 }
                 (0, Vec::new())
@@ -142,6 +149,7 @@ impl Vault {
         let body = [&[slot][..], &nonce, &encrypted].concat();
         atomic(&self.key(slot), &key)?;
         atomic(&path, &body)?;
+        atomic(&self.scope_path(), self.scope.as_bytes())?;
         let checked = self.read()?;
         if checked != msg {
             return Err("Vault read-back failed".into());
@@ -153,6 +161,7 @@ impl Vault {
 
     pub fn delete(&self) -> Result<()> {
         remove(&self.data.join(&self.id))?;
+        remove(&self.scope_path())?;
         File::open(&self.data)?.sync_all()?;
         for slot in 0..=1 {
             remove(&self.key(slot))?;
@@ -160,6 +169,96 @@ impl Vault {
         File::open(&self.keys)?.sync_all()?;
         Ok(())
     }
+}
+
+pub fn secret_value_with_inventory_at(
+    home: &Path,
+    slug: &str,
+    destination: &str,
+    name: &str,
+) -> Result<(String, Vec<String>)> {
+    super::validate_target(slug, destination)?;
+    if !super::valid_name(name) {
+        return Err("Invalid .env name".into());
+    }
+    let vault = Vault::open_for_reading(home, slug, destination)?;
+    let bytes = vault.read()?;
+    let parsed = super::settings(&bytes)?;
+    let setting = parsed
+        .get(name)
+        .ok_or("Vault entry lacks the requested setting")?;
+    if !setting.ready {
+        return Err("Vault setting is empty".into());
+    }
+    let value = super::decode(&bytes, name)?.ok_or("Vault setting is not a readable value")?;
+    let inventory = all_values_under_shared_lock(home)?;
+    Ok((value, inventory))
+}
+
+pub(super) fn all_values_under_shared_lock(home: &Path) -> Result<Vec<String>> {
+    let keys = home.join(".config/agent-company/vault");
+    let data = home.join(".local/share/ac-vault");
+    if !keys.exists() && !data.exists() {
+        return Ok(Vec::new());
+    }
+    private(&keys, true)?;
+    private(&data, true)?;
+    let lock = File::open(&keys)?;
+    lock.lock_shared()?;
+
+    let mut encrypted = BTreeSet::new();
+    let mut scopes = BTreeMap::new();
+    for entry in fs::read_dir(&data)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            return Err("Invalid vault inventory name".into());
+        };
+        if name == ".pending" {
+            continue;
+        }
+        if let Some(id) = name.strip_suffix(".scope") {
+            if !is_id(id) {
+                return Err("Invalid vault inventory scope".into());
+            }
+            let scope = String::from_utf8(read(&entry.path(), 256)?)
+                .map_err(|_| "Invalid vault inventory scope")?;
+            if storage::digest(scope.as_bytes()) != id {
+                return Err("Vault inventory scope does not match its entry".into());
+            }
+            scopes.insert(id.to_owned(), scope);
+        } else if is_id(name) {
+            encrypted.insert(name.to_owned());
+        } else {
+            return Err("Unknown file in vault data store".into());
+        }
+    }
+    if encrypted != scopes.keys().cloned().collect() {
+        return Err("Vault inventory is incomplete; import or rotate each legacy vault entry before external use".into());
+    }
+
+    let mut values = Vec::new();
+    for (id, scope) in scopes {
+        let vault = Vault {
+            scope,
+            id,
+            keys: keys.clone(),
+            data: data.clone(),
+            _lock: lock.try_clone()?,
+        };
+        let document = vault.read()?;
+        let settings = super::settings(&document)?;
+        for name in settings.keys() {
+            if let Some(value) = super::decode(&document, name)? {
+                values.push(value);
+            }
+        }
+    }
+    Ok(values)
+}
+
+fn is_id(name: &str) -> bool {
+    name.len() == 64 && name.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
 fn private(path: &Path, dir: bool) -> Result<()> {

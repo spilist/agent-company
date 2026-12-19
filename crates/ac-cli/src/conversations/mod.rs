@@ -1,5 +1,6 @@
 mod context_hook;
 mod generated;
+mod last;
 mod launcher;
 mod lineage;
 mod migrate;
@@ -20,6 +21,7 @@ use std::{
 pub use ac_agents::Event;
 pub(crate) use ac_agents::{citable, record as decode_record};
 pub(crate) use context_hook::input_db_path;
+pub(crate) use last::last_turn;
 pub(crate) use launcher::retire_slot_hooks;
 pub(crate) use reader::{exact_index, snapshot_agent};
 pub use reader::{history, read};

@@ -192,6 +192,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         .route("/repo-files", get(repo_files::list))
         .route("/repo-file", get(repo_files::read))
         .route("/question-context", get(question_context))
+        .route("/secret-reveal", post(secret_reveal))
         .route("/commands", post(command))
         .route("/push/vapid", get(push::vapid))
         .route(
@@ -329,7 +330,41 @@ async fn hook_replies(
 ) -> ApiResult {
     let provider = claim["session"].as_str().unwrap_or_default().to_owned();
     let peer_replies = claim["peer_replies"] == true;
-    blocking(move || app.replies(actor.0, provider, peer_replies)).await
+    let text = claim["text"].as_str().map(str::to_owned);
+    blocking(move || {
+        let mut answer = app.replies(actor.0.clone(), provider, peer_replies)?;
+        if let Some(text) = text
+            && answer["owed"].as_array().is_some_and(Vec::is_empty)
+        {
+            answer["commander_action"] =
+                match super::delivery::commander_action(&app.root, &actor.0, &text) {
+                    Ok(action) => action,
+                    Err(error) => json!({"required": false, "error": error.to_string()}),
+                };
+        }
+        Ok(answer)
+    })
+    .await
+}
+
+#[derive(serde::Deserialize)]
+struct SecretReveal {
+    question: String,
+}
+
+async fn secret_reveal(
+    State(app): State<Arc<App>>,
+    Extension(actor): Extension<Actor>,
+    Json(input): Json<SecretReveal>,
+) -> ApiResult {
+    if actor.0 != "commander" {
+        return Err((
+            StatusCode::FORBIDDEN,
+            Json(json!({"error":"Only the commander can reveal a secret"})),
+        ));
+    }
+    blocking(move || super::vault::question_secret::reveal(&app.root, &actor.0, &input.question))
+        .await
 }
 
 #[derive(serde::Deserialize)]
@@ -349,12 +384,27 @@ async fn question_context(
         let tx = db.transaction()?;
         store::schema(&tx)?;
         let basis = super::threads::basis(&tx, &thread)?;
-        // Any earlier unanswered, unwithdrawn question has a successor.
-        let id = latest_question(&tx, &thread)?;
-        let state = id
+        let mut id = latest_question(&tx, &thread)?;
+        let mut state = id
             .as_deref()
             .map(|k| question(&tx, k, Some(&actor.0)).map(|q| q.state))
             .transpose()?;
+        if state != Some(super::board::generated::Asking::Stale) {
+            let ids = tx
+                .prepare(
+                    "SELECT id FROM workspace_questions WHERE thread=?1 ORDER BY sequence DESC",
+                )?
+                .query_map([&thread], |row| row.get::<_, String>(0))?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            for candidate in ids {
+                let view = question(&tx, &candidate, Some(&actor.0))?;
+                if view.state == super::board::generated::Asking::Stale {
+                    id = Some(candidate);
+                    state = Some(view.state);
+                    break;
+                }
+            }
+        }
         Ok(json!({"basis":basis, "id":id, "state":state}))
     })
     .await
