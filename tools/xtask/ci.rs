@@ -6,6 +6,10 @@ use std::{collections::BTreeMap, io::Write, path::Path, process::Stdio};
 mod verify_job;
 use verify_job::{complete_list, recorded_pair, successful_job, unique_step, verified_tree};
 
+#[path = "ci_reuse.rs"]
+mod ci_reuse;
+use ci_reuse::{apply_reuse, base_move_reusable, reuse};
+
 #[path = "meta_command.rs"]
 mod meta_command;
 use meta_command::MetaCommand;
@@ -107,104 +111,6 @@ fn proof(head: &str, base: &str, tree: &str, get: impl Fn(&str) -> Result<Value>
     let same = verified_tree(steps, sha) == Some(tree)
         && recorded_pair(steps, number, sha).is_some_and(|(tested_base, _)| tested_base == base);
     Ok(ci_reusable(green, same))
-}
-
-/// Run id and base `B_old` of the latest earlier green Verify run for the same
-/// PR head. The current run is excluded. The run needs both receipt steps, so a
-/// draft run ("Verified tree none") never qualifies.
-fn prior_base(
-    head: &str,
-    number: u64,
-    current: u64,
-    get: &impl Fn(&str) -> Result<Value>,
-) -> Result<(u64, String)> {
-    let runs = get(&format!(
-        "actions/workflows/verify.yml/runs?head_sha={head}&event=pull_request&per_page=100"
-    ))?;
-    let (id, latest) = latest_verify(&runs, head, number, current)?;
-    if latest["status"] != "completed" || latest["conclusion"] != "success" {
-        return Err("Latest earlier run is not green".into());
-    }
-    let attempt = latest["run_attempt"]
-        .as_u64()
-        .filter(|n| *n > 0)
-        .ok_or("Invalid Verify attempt")?;
-    let jobs = get(&format!("actions/runs/{id}/jobs?per_page=100"))?;
-    let steps = successful_steps(&jobs, "verify", id, attempt, head)?;
-    verified_tree(steps, head).ok_or("Earlier run verified no tree")?;
-    let (base, _) = recorded_pair(steps, number, head).ok_or("Earlier run has no receipt")?;
-    Ok((id, base.to_owned()))
-}
-
-fn git_ok(dir: &Path, args: &[&str]) -> bool {
-    command("git")
-        .current_dir(dir)
-        .args(args)
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|s| s.success())
-}
-
-/// A base-only move keeps an earlier pass for the same head when every file
-/// main changed since is review prose (the one path class the suites never
-/// read), still exists and is not changed by the pull request. `checkout` is
-/// the merge of `new` and the head. Fail-closed: any unknown is `false`.
-fn base_move_reusable(dir: &Path, old: &str, new: &str, checkout: &str) -> bool {
-    if !oid(old) || !oid(new) || !oid(checkout) {
-        return false;
-    }
-    if old == new {
-        return true;
-    }
-    if !git_ok(dir, &["merge-base", "--is-ancestor", old, new]) {
-        return false;
-    }
-    let (Ok(moved), Ok(own)) = (changed(dir, old, new), changed(dir, new, checkout)) else {
-        return false;
-    };
-    !moved.is_empty()
-        && review_prose_only(&moved)
-        && moved
-            .iter()
-            .all(|p| !own.contains(p) && git_ok(dir, &["cat-file", "-e", &format!("{new}:{p}")]))
-}
-
-/// The reason line printed and summarised when suites are reused.
-fn reuse(
-    dir: &Path,
-    (head, base, checkout): (&str, &str, &str),
-    (number, current): (u64, u64),
-    get: &impl Fn(&str) -> Result<Value>,
-) -> Option<String> {
-    let (run, old) = prior_base(head, number, current, get)
-        .inspect_err(|e| eprintln!("No reusable pass ({e}). Running full CI."))
-        .ok()?;
-    // The plan checkout is shallow; the old base and its history are needed
-    // for the ancestor and diff checks. Trees suffice, so skip blobs.
-    if old != base
-        && !git_ok(dir, &["cat-file", "-e", &format!("{old}^{{commit}}")])
-        && !git_ok(
-            dir,
-            &[
-                "fetch",
-                "-q",
-                "--no-tags",
-                "--filter=blob:none",
-                "--depth=2147483647",
-                "origin",
-                &old,
-            ],
-        )
-    {
-        eprintln!("Cannot fetch the earlier base {old}. Running full CI.");
-        return None;
-    }
-    base_move_reusable(dir, &old, base, checkout).then(|| {
-        format!(
-            "Reusing the passing run {run} of head {head}: base moved {old} -> {base} by review prose only"
-        )
-    })
 }
 
 fn successful_steps<'a>(
@@ -331,15 +237,6 @@ fn classify(
     );
     let seed = ci_seed(skip, paths.is_none() || files.iter().any(|p| lean(p)));
     Ok(json!({"profile":if docs {"docs-only"} else {"full"}, "run":run, "skip":skip, "seed":seed}))
-}
-
-/// A running plan with reusable evidence keeps the documentation job only.
-fn apply_reuse(result: &mut Value) -> bool {
-    let run = result["run"] == true && result["skip"] == false;
-    if run {
-        result["profile"] = json!("docs-only");
-    }
-    run
 }
 
 pub fn plan() -> Result {
