@@ -23,7 +23,7 @@ impl Workspace {
         let mut fixture = Self::empty();
         fixture.start();
         for (id, engine) in [("worker-a", "codex"), ("worker-b", "claude")] {
-            fixture.seed(id,"commander",json!({"operation":"register","session":id,"engine":engine,"provider_session":format!("fixture-{id}"),"label":id}));
+            fixture.apply(id,"commander",json!({"operation":"register","session":id,"engine":engine,"provider_session":format!("fixture-{id}"),"label":id}));
             assert!(
                 Command::new(env!("CARGO_BIN_EXE_ac"))
                     .args(["workspace", "key"])
@@ -61,36 +61,38 @@ impl Workspace {
             .arg(path);
         process
     }
-    pub(super) fn apply(&self, key: &str, actor: &str, command: Value) -> Value {
-        success(self.command(key, actor, command).output().unwrap())
-    }
-    pub(super) fn seed(&self, key: &str, actor: &str, command: Value) -> Value {
+    fn authorization(&self, actor: &str) -> String {
         let credential = std::fs::read_to_string(self.credential(actor)).unwrap();
-        let mut response = self
+        format!("Bearer {}", credential.trim())
+    }
+
+    pub(super) fn apply(&self, key: &str, actor: &str, command: Value) -> Value {
+        let response = self
             .http
             .post(format!("{}/api/commands", self.endpoint))
-            .header("Authorization", &format!("Bearer {}", credential.trim()))
+            .header("Authorization", self.authorization(actor))
             .send_json(json!({"key": key, "command": command}))
             .unwrap();
-        let status = response.status();
-        let body = response.body_mut().read_to_string().unwrap();
-        assert!(status.is_success(), "{key}: {status} {body}");
-        serde_json::from_str(&body).unwrap()
+        workspace_json(response, key)
     }
     pub(super) fn open(&self) {
-        self.seed("request","commander",json!({"operation":"open","title":"Recover browser intent","body":"  Original <script>alert(1)</script>\nKeep whitespace.  ","requirements":"A consumer can read the exact original after restart.","session":"worker-a","consumer":"commander"}));
+        self.apply("request","commander",json!({"operation":"open","title":"Recover browser intent","body":"  Original <script>alert(1)</script>\nKeep whitespace.  ","requirements":"A consumer can read the exact original after restart.","session":"worker-a","consumer":"commander"}));
         let source = self.show()["comments"][0]["source"].clone();
         for id in ["worker-a", "worker-b"] {
-            self.seed(&format!("grant-{id}"),"commander",json!({"operation":"grant","session":id,"scope":{"kind":"company"},"capabilities":["work"],"source":source,"reason":"Fixture execution authority"}));
+            self.apply(&format!("grant-{id}"),"commander",json!({"operation":"grant","session":id,"scope":{"kind":"company"},"capabilities":["work"],"source":source,"reason":"Fixture execution authority"}));
         }
     }
     pub(super) fn show(&self) -> Value {
         self.show_as("commander")
     }
     pub(super) fn show_as(&self, actor: &str) -> Value {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_ac"));
-        command.args(["workspace", "show", &self.endpoint]);
-        success(command.arg(self.credential(actor)).output().unwrap())
+        let response = self
+            .http
+            .get(format!("{}/api/state", self.endpoint))
+            .header("Authorization", self.authorization(actor))
+            .call()
+            .unwrap();
+        workspace_json(response, actor)
     }
     pub(super) fn stored_proposal(&self, id: &str) -> Value {
         self.show()["wiki"]["proposals"]
@@ -124,13 +126,39 @@ impl Workspace {
     }
 }
 
+fn workspace_json(mut response: ureq::http::Response<ureq::Body>, label: &str) -> Value {
+    let status = response.status();
+    let body = response.body_mut().read_to_string().unwrap();
+    assert!(status.is_success(), "{label}: {status} {body}");
+    serde_json::from_str(&body).unwrap()
+}
+
 #[test]
-fn fixture_seed_replays_the_same_receipt_through_the_cli() {
+fn http_fixture_and_cli_observe_the_same_receipt_and_actor_state() {
     let workspace = Workspace::new();
     let command = json!({"operation":"discuss","target":{"kind":"main"},"body":"Fixture bootstrap","session":"worker-a"});
-    let receipt = workspace.seed("bootstrap-parity", "commander", command.clone());
+    let receipt = workspace.apply("bootstrap-parity", "commander", command.clone());
     assert_eq!(
-        workspace.apply("bootstrap-parity", "commander", command),
+        success(
+            workspace
+                .command("bootstrap-parity", "commander", command)
+                .output()
+                .unwrap()
+        ),
         receipt
     );
+    for actor in ["commander", "worker-a", "worker-b"] {
+        let cli = success(
+            Command::new(env!("CARGO_BIN_EXE_ac"))
+                .args(["workspace", "show", &workspace.endpoint])
+                .arg(workspace.credential(actor))
+                .output()
+                .unwrap(),
+        );
+        let http = workspace.show_as(actor);
+        for field in ["actor", "sessions", "comments", "threads", "grants"] {
+            assert_eq!(cli[field], http[field], "{actor} {field}");
+        }
+        assert_eq!(http["actor"], actor);
+    }
 }

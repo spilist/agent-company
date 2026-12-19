@@ -47,7 +47,7 @@ test('writing keeps its text while the board refreshes', async ({ browser }) => 
     await kbd.getByRole('button', { name: 'ㅎ', exact: true }).tap();
     await kbd.getByRole('button', { name: 'ㅏ', exact: true }).tap();
     await kbd.getByRole('button', { name: 'ㄴ', exact: true }).tap();
-    await f.apply('fixture-codex', { operation: 'comment', thread: f.show().comments[0].thread, body: 'Main arrives while you type.' });
+    await f.apply('fixture-codex', { operation: 'comment', thread: (await f.state()).comments[0].thread, body: 'Main arrives while you type.' });
     await nextPoll(page);
     await expect(pane(page).getByText('Main arrives while you type.')).toBeVisible();
     await expect(message(page)).toHaveValue('한');
@@ -252,11 +252,11 @@ test.describe('phone workspace', () => {
   test('a decision answer shares one keyboard below the scrolling conversation', async ({ page, browserName }, info) => {
     const f = await started(page);
     try {
-      const thread = f.show().comments[0].thread;
+      const thread = (await f.state()).comments[0].thread;
       await f.enroll();
       await f.frame(thread);
       await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Earlier discussion.\n'.repeat(45) });
-      await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'When should we move the board?', options: ['Move now', 'Wait until tomorrow'], respondent: 'commander', affects: [], supersedes: null });
+      await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'When should we move the board?', options: ['Move now', 'Wait until tomorrow'], respondent: 'commander', affects: [], supersedes: null });
       await page.reload();
       await open(page, 'First use, without the friction');
       const answer = pane(page).getByLabel('Your answer', { exact: true });
@@ -383,7 +383,7 @@ test.describe('phone workspace', () => {
   test('only the conversation scrolls while typing, including at both ends', async ({ page, browserName }, info) => {
     const f = await started(page, longBoard);
     try {
-      const thread = f.show().comments[0].thread;
+      const thread = (await f.state()).comments[0].thread;
       const lines = Array.from({ length: 50 }, (_, i) => 'Message line ' + (i + 1) + ' · Read the earlier discussion.');
       await f.apply('fixture-codex', { operation: 'comment', thread, body: '사령관이 터미널에서 할 일: printf "Check the project status"\n' + lines.join('\n') });
       await page.route('**/api/state', async route => {
@@ -709,7 +709,7 @@ test.describe('phone notice lifetimes', () => {
       await f.start();
       const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Alpha plan', session: 'fixture-codex' })).result.thread as string;
       await f.enroll();
-      await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Which path?', options: [], respondent: 'commander', affects: [], supersedes: null });
+      await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Which path?', options: [], respondent: 'commander', affects: [], supersedes: null });
       await page.addInitScript(() => localStorage.setItem('overlord:vkb:lang', 'ko'));
       await pauseClock(page);
       await f.connect(page);
@@ -813,11 +813,13 @@ test.describe('phone notice lifetimes', () => {
       await page.unroute('**/api/commands');
       await retry.tap();
       await expect(pending).toHaveCount(0);
-      await expect.poll(() => f.show().comments.some(c => c.body === 'Keep this request')).toBe(true);
+      await expect.poll(async () => (await f.state()).comments.some(c => c.body === 'Keep this request')).toBe(true);
       await page.route('**/api/state', route => route.fulfill({ status: 401, json: { error: 'The access key was not accepted.' } }));
-      await page.clock.fastForward(3000);
       const welcome = page.getByRole('heading', { name: 'Connect to the workspace', exact: true });
-      await expect(welcome).toBeVisible();
+      await expect(async () => {
+        await nextPoll(page);
+        await expect(welcome).toBeVisible({ timeout: 500 });
+      }).toPass({ timeout: 10000 });
       await shot(page, info, 'login-required-390');
       await page.clock.fastForward(60000);
       await expect(welcome).toBeVisible();

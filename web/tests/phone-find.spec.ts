@@ -277,7 +277,7 @@ for (const [width, reading] of [[390, 'scrolling'], [1280, 'near-bottom']] as co
     try {
       const before = (await (await page.request.get(f.origin + '/agent-company/_app/version.json')).json()).version;
       expect(before).toMatch(/^[a-f0-9]{40}$/);
-      const thread = f.show().comments[0].thread;
+      const thread = (await f.state()).comments[0].thread;
       await f.apply('commander', { operation: 'comment', thread, body: 'Reading\n'.repeat(100) });
       await page.evaluate(() => window.dispatchEvent(new Event('online')));
       await open(page, 'Alpha plan');
@@ -341,7 +341,7 @@ for (const [width, reading] of [[390, 'scrolling'], [1280, 'near-bottom']] as co
       if (phone) await send.tap(); else await send.click();
       await expect.poll(() => navigations).toBe(2);
       await expect(field).toHaveValue('');
-      expect(f.show().comments.filter(c => c.body === 'Send once').map(c => c.images[0].client_release)).toEqual([before]);
+      expect((await f.state()).comments.filter(c => c.body === 'Send once').map(c => c.images[0].client_release)).toEqual([before]);
     } finally { await f.close(); }
   });
 });

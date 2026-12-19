@@ -129,7 +129,7 @@ fn docs() -> Result<String> {
     for args in [
         "sources",
         "check docs .github .agents AGENTS.md README.md crates/ac-cli/src",
-        "check --profile adr docs/adr",
+        "check --profile adr",
         "check --profile design docs/design",
         "check --profile files --lengths docs",
         "graph docs .github AGENTS.md README.md crates/ac-cli/src",
@@ -388,6 +388,9 @@ fn main() -> Result {
         return hook::guard();
     }
     let args: Vec<_> = argv[1..].iter().map(String::as_str).collect();
+    if let Some(result) = ci::meta(&args) {
+        return result;
+    }
     match args.as_slice() {
         [] | ["verify"] => verify::run(),
         ["test", domain] => formal::focused(domain.strip_prefix("D=").unwrap_or(domain)),
@@ -462,17 +465,12 @@ fn main() -> Result {
         ["format-docs"] => run(command("awiki").args(["format", "-root", ".", "-recursive"])),
         ["docs-verify"] => docs().map(drop),
         ["mutation"] => run(command(&ac()?).args(["mutation", "daily", ".worker"])),
-        ["ci-seed-request"] => ci::seed_request(),
-        ["ci-plan"] => ci::plan(),
-        ["ci-test"] => ci::cases().and_then(|()| verify::cases()),
         ["verify-lanes-test"] => verify::cases(),
         ["verify-reservation-probe", millis] => verify::reservation_probe(millis),
         ["verify-lock-probe", args @ ..] => verify::fixture(&[&["lock"][..], args].concat()),
         ["verify-affinity-probe", cpu] => verify::fixture(&["affinity", cpu]),
         ["verify-affinity-mask"] => verify::fixture(&["mask"]),
         ["ci-lean"] => pins::lean(),
-        ["ci-aggregate"] => ci::aggregate(),
-        ["ci-record"] => ci::record(),
         ["ci-prune"] => ci::prune(),
         ["ci-rust"] => {
             isolation(true)?;
@@ -481,10 +479,7 @@ fn main() -> Result {
         ["ci-static"] => phase("Rust format", format_rust)
             .and_then(|()| phase("Context hook", context))
             .and_then(|()| phase("Clippy", clippy)),
-        ["ci-docs"] => {
-            pins::bootstrap()?;
-            verify_docs()
-        }
+        ["ci-docs"] => pins::ci_docs().and_then(|()| verify_docs()),
         ["ci-web"] => web::verify(true),
         ["--help" | "-h"] => {
             println!(

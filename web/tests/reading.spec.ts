@@ -38,7 +38,7 @@ async function losePostReceipt(page: Page, f: Fixture) {
   await form.getByRole('textbox').fill('Lost post');
   await form.locator('button.send').click();
   await expect(page.getByRole('button', { name: 'Retry saved submission' })).toBeEnabled();
-  expect(f.show().comments.filter(c => c.body === 'Lost post')).toHaveLength(1);
+  expect((await f.state()).comments.filter(c => c.body === 'Lost post')).toHaveLength(1);
   return sent;
 }
 
@@ -57,7 +57,7 @@ test('retrying from a different board leaves that board open', async ({ page }) 
     await expect(pane(page)).toHaveCount(0);
     await expect(request).toHaveValue('New request in progress');
     expect(sent).toEqual([sent[0], sent[0]]);
-    expect(f.show().comments.filter(c => c.body === 'Lost post')).toHaveLength(1);
+    expect((await f.state()).comments.filter(c => c.body === 'Lost post')).toHaveLength(1);
   } finally { await f.close(); }
 });
 
@@ -115,7 +115,7 @@ test.describe('on a phone', () => {
     const f = await started(page);
     const image = gate(), post = gate();
     try {
-      const snapshot = f.show();
+      const snapshot = await f.state();
       const first = snapshot.comments[0];
       const photo = await page.screenshot({ clip: { x: 0, y: 0, width: 320, height: 260 } });
       const requested = page.waitForRequest('**/api/images/delayed');
@@ -123,7 +123,7 @@ test.describe('on a phone', () => {
       first.images = [{ id: 'delayed', mime: 'image/png', size: photo.length }];
       const append = (body: string) => snapshot.comments.push({ ...first, images: [], actor: 'fixture-codex', body, id: crypto.randomUUID(), recorded_at: new Date().toISOString() });
       for (let i = 0; i < 22; i++) append(`History ${i}`);
-      await page.route('**/api/state', route => route.fulfill({ json: { ...snapshot, drafts: f.show().drafts } }));
+      await page.route('**/api/state', async route => route.fulfill({ json: { ...snapshot, drafts: (await f.state()).drafts } }));
       await open(page, 'Alpha plan');
       await refresh(page);
       const box = pane(page).locator('.pane-body');
@@ -195,7 +195,7 @@ test.describe('on a phone', () => {
       const address = page.url();
       await retry.click();
       await expect(retry).toBeHidden();
-      await expect.poll(() => f.show().comments.filter(c => c.body === 'Recover this post')).toHaveLength(1);
+      await expect.poll(async () => (await f.state()).comments.filter(c => c.body === 'Recover this post')).toHaveLength(1);
       await refresh(page);
       await expect(page).toHaveURL(address);
       await expect(message(page)).toHaveValue('Keep this draft');
@@ -260,7 +260,7 @@ test.describe('on a phone', () => {
       await expect(message(page)).toHaveValue('Later draft');
       await stable();
       expect(keys).toEqual([keys[0], keys[0]]);
-      expect(f.show().comments.filter(c => c.body === 'Recoverable')).toHaveLength(1);
+      expect((await f.state()).comments.filter(c => c.body === 'Recoverable')).toHaveLength(1);
     } finally { await f.close(); }
   });
 
@@ -282,7 +282,7 @@ test.describe('on a phone', () => {
       expect(await y(original)).toBeCloseTo(position, 0);
       await expect(message(page)).toHaveValue('Still reading here');
       expect(sent).toEqual([sent[0], sent[0]]);
-      expect(f.show().comments.filter(c => c.body === 'Lost post')).toHaveLength(1);
+      expect((await f.state()).comments.filter(c => c.body === 'Lost post')).toHaveLength(1);
       await shot(page, info, 'after-retry');
     } finally { await f.close(); }
   });
@@ -290,7 +290,7 @@ test.describe('on a phone', () => {
   test('clearing recovery does not resume following near the bottom', async ({ page }) => {
     const f = await started(page);
     try {
-      const thread = f.show().comments[0].thread;
+      const thread = (await f.state()).comments[0].thread;
       for (let i = 0; i < 10; i++) await f.apply('fixture-codex', { operation: 'comment', thread, body: `History ${i}` });
       await losePostReceipt(page, f);
       await open(page, 'Alpha plan');
@@ -339,7 +339,7 @@ test.describe('on a phone', () => {
       await send(page).click();
       await expect(pane(page).getByRole('alert')).toHaveCount(0);
       await expect(pane(page).locator('.conversation .message').last()).toContainText('Still here');
-      await expect.poll(() => f.show().comments.filter(c => c.body === 'Still here')).toHaveLength(1);
+      await expect.poll(async () => (await f.state()).comments.filter(c => c.body === 'Still here')).toHaveLength(1);
     } finally { held.release(); await f.close(); }
   });
 });
@@ -348,11 +348,11 @@ test('identical comments survive a stale poll and each reconcile by request key'
   const f = await started(page);
   const stale = gate(), first = gate(), receipt = gate();
   try {
-    const thread = f.show().comments[0].thread;
+    const thread = (await f.state()).comments[0].thread;
     for (const id of ['one', 'two']) await f.keep('commander', id, 0, { operation: 'comment', thread, body: 'Same text' });
     await open(page, 'Alpha plan');
     await expect(pane(page).getByRole('group', { name: 'Written message' })).toHaveCount(2);
-    const unchanged = browserName === 'webkit' ? { json: f.show() } : { status: 304 };
+    const unchanged = browserName === 'webkit' ? { json: (await f.state()) } : { status: 304 };
     const poll = page.waitForRequest('**/api/state');
     await page.route('**/api/state', async route => { await stale.wait; await route.fulfill(unchanged); }, { times: 1 });
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
@@ -372,7 +372,7 @@ test('identical comments survive a stale poll and each reconcile by request key'
     const log = pane(page).locator('.conversation');
     await expect(log.getByRole('status')).toHaveText([sending, queued]);
     first.release();
-    await expect.poll(() => f.show().comments.filter(c => c.body === 'Same text')).toHaveLength(2);
+    await expect.poll(async () => (await f.state()).comments.filter(c => c.body === 'Same text')).toHaveLength(2);
     await expect(log.getByText('Same text')).toHaveCount(2);
     await expect(log.getByRole('status')).toHaveText([saved, sending]);
     stale.release();
@@ -456,7 +456,7 @@ test.describe('touch composer during delivery', () => {
     const f = await started(page, ['Alpha plan']);
     const delivery = gate();
     try {
-      const thread = f.show().comments[0].thread;
+      const thread = (await f.state()).comments[0].thread;
       for (let i = 0; i < 16; i++) await f.apply('fixture-codex', { operation: 'comment', thread, body: `Observation ${i}` });
       await refresh(page);
       await open(page, 'Alpha plan');

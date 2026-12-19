@@ -19,8 +19,8 @@ export async function started(page: Page, bodies = ['Alpha plan', 'Beta plan']) 
   try {
     await f.start();
     for (const body of bodies) await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body, session: 'fixture-codex' });
-    await f.connect(page);
-    await f.zoom(page);
+    await f.openAuthenticated(page, '/agent-company/other');
+    await expect(page.getByRole('region', { name: 'Everything else zoomed in', exact: true })).toBeVisible();
     return f;
   } catch (error) {
     await f.close();
@@ -60,11 +60,11 @@ export async function standalone(page: Page, f: Fixture, theme: 'light' | 'dark'
   });
   await f.start();
   for (let i = 1; i <= 8; i++) await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Review the next change on the board · ' + i, session: 'fixture-codex' });
-  const thread = f.show().comments[0].thread;
+  const thread = (await f.state()).comments[0].thread;
   await f.enroll();
   await f.frame(thread);
   await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Earlier discussion.\n'.repeat(35) });
-  await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Review the whole page?', options: ['Review now', 'Later'], respondent: 'commander', affects: [], supersedes: null });
+  await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Review the whole page?', options: ['Review now', 'Later'], respondent: 'commander', affects: [], supersedes: null });
   await page.route('**/api/quotas', route => route.fulfill({ json: {
     updated_at: Date.now(),
     accounts: ['codex', 'codex', 'claude'].map((provider, i) => ({

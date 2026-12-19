@@ -8,9 +8,9 @@ async function company(f: Fixture, page: Page) {
   await f.connect(page);
   const thread = await f.say(page, 'Make first use work without my help.');
   await f.enroll();
-  const source = f.show().comments[0].source;
-  const goal = (await f.apply('fixture-codex', { operation: 'interpret', thread, basis: f.thread(thread).basis, mission: null, mission_revision: null, title: 'First use works', intent: 'Own installation failures.', source, reason: 'Interpret the original request.' })).result.object;
-  const work = (title: string, requirements: string) => f.apply('fixture-codex', { operation: 'work', thread, basis: f.thread(thread).basis, mission: goal, mission_revision: 1, title, requirements, consumer: 'fixture-claude', session: null });
+  const source = (await f.state()).comments[0].source;
+  const goal = (await f.apply('fixture-codex', { operation: 'interpret', thread, basis: (await f.thread(thread)).basis, mission: null, mission_revision: null, title: 'First use works', intent: 'Own installation failures.', source, reason: 'Interpret the original request.' })).result.object;
+  const work = async (title: string, requirements: string) => f.apply('fixture-codex', { operation: 'work', thread, basis: (await f.thread(thread)).basis, mission: goal, mission_revision: 1, title, requirements, consumer: 'fixture-claude', session: null });
   const first = (await work('Observe the journey', '1. The failed caller is kept.\n2. The cause is named.')).result.object;
   const second = (await work('Repair the cause on a clean machine', 'The repair is verified.')).result.object;
   await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
@@ -59,7 +59,7 @@ test('boards retain their layout, conditions and conversations through zoom and 
     await page.setViewportSize({ width: 1280, height: 800 });
     await plot.getByRole('link', { name: 'First use works', exact: true }).click();
     const drawn = page.getByRole('region', { name: 'First use works whiteboard', exact: true });
-    for (const task of [first, second]) await expect(drawn.locator(`[data-thread="${f.show().threads.find(t => t.target.kind === 'task' && t.target.id === task)!.id}"]`)).toHaveCount(1);
+    for (const task of [first, second]) await expect(drawn.locator(`[data-thread="${(await f.state()).threads.find(t => t.target.kind === 'task' && t.target.id === task)!.id}"]`)).toHaveCount(1);
     const clipping = await drawn.locator('.note').evaluateAll(notes => notes.map(note => {
       const content = note.querySelector('.note-content')!.getBoundingClientRect();
       const footer = note.querySelector('.note-foot')!.getBoundingClientRect();
@@ -75,7 +75,7 @@ test('boards retain their layout, conditions and conversations through zoom and 
     await expect(page.locator('.conds li').nth(1)).toContainText('The cause is named.');
     await expect(page.locator('.doing').first()).toContainText('Observe the journey');
     await expect(page.getByRole('button', { name: /^Open conversation:/ }).first()).toBeVisible();
-    const thread = f.show().threads.find(t => t.target.kind === 'task' && t.target.id === first)!.id;
+    const thread = (await f.state()).threads.find(t => t.target.kind === 'task' && t.target.id === first)!.id;
     await page.locator(`article[data-thread="${thread}"] .note-content`).click();
     await expect(page).toHaveURL(`${root}ac/mission:${goal}/${thread}`);
     await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true })).toBeVisible();
@@ -132,7 +132,7 @@ test('a decision is answered with a pasted image from its conversation in one go
     const { id: prior } = await old.json();
     await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Same screen twice', images: [prior, prior] });
     await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Additional context.\n'.repeat(120) });
-    const asked = await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Does this screen look right?', images: [id, id], options: [], respondent: 'commander', affects: [], supersedes: null });
+    const asked = await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Does this screen look right?', images: [id, id], options: [], respondent: 'commander', affects: [], supersedes: null });
     await page.goto(`${f.origin}/agent-company/`);
     const card = page.locator(`[data-decision="${asked.key}"]`);
     await expect(card).toBeVisible();
@@ -151,7 +151,7 @@ test('a decision is answered with a pasted image from its conversation in one go
     await pane.getByRole('textbox', { name: 'Your answer', exact: true }).fill('This one.');
     await pane.getByRole('button', { name: 'Send answer ↗', exact: true }).click();
     await expect(card).toHaveCount(0);
-    const answer = f.show().comments.at(-1)!;
+    const answer = (await f.state()).comments.at(-1)!;
     expect([answer.actor, answer.body, answer.images.length]).toEqual(['commander', 'This one.', 1]);
     const attached = pane.getByAltText('Attached to this message');
     await pane.getByText('This one.', { exact: true }).last().scrollIntoViewIfNeeded();
@@ -190,9 +190,9 @@ test('area cards count placed goals and zoom keeps closed goals behind their own
     const home = f.origin + '/agent-company/ac';
     const place = async (title: string, closed: boolean) => {
       const task = (await f.apply('commander', { operation: 'open', title, body: title, requirements: 'Inspect the board.', consumer: 'commander', session: null })).result.object;
-      const mission = f.show().goals.find(g => g.work.some(w => w.task === task))!.mission;
+      const mission = (await f.state()).goals.find(g => g.work.some(w => w.task === task))!.mission;
       await f.apply('commander', { operation: 'place_goal', mission, area: 'board', previous: null, reason: 'This goal concerns the board.' });
-      if (closed) await f.apply('commander', { operation: 'cancel', task, expected: f.thread(task).basis.task!.expected, reason: 'Retired design.' });
+      if (closed) await f.apply('commander', { operation: 'cancel', task, expected: (await f.thread(task)).basis.task!.expected, reason: 'Retired design.' });
       return mission;
     };
     const closed = await place('Earlier layout', true);
