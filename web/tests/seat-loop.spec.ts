@@ -198,7 +198,7 @@ for (const width of [390, 1280]) {
       await shot(page, info, `missing-${width}`);
       await cell('server Codex').click();
       await expect(detail).toContainText("It starts without a usage reading because that machine's allowlist names the profile's account.");
-      await expect(detail).toContainText('Profile og · provider gate bills it, so ac cannot read its usage');
+      await expect(detail).toContainText('Profile work · provider gate bills it, so ac cannot read its usage');
       await shot(page, info, `profile-${width}`);
       await expect(cell('server Claude')).toHaveText('No data');
       await expect(cell('laptop Muse')).toHaveAttribute('title', /^That machine has muse profiles, or a config\.toml that cannot be read, and ac is told none\. Set AC_WORKER_PROFILE_MUSE /);
