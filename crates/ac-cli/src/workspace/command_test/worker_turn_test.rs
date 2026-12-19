@@ -352,3 +352,38 @@ fn a_dirty_turn_slot_stays_held_until_the_tree_is_clean() {
     assert!(second.status.success(), "{}", String::from_utf8_lossy(&second.stderr));
     assert_zero_slot(&f);
 }
+
+const FAIL_AFTER_SESSION: &str = "/usr/bin/python3\nimport json, sys\nprint(json.dumps({'thread_id':'thread-fail-1'}), flush=True)\nsys.exit(3)\n";
+
+#[test]
+fn a_failure_after_the_session_event_keeps_the_failed_record() {
+    let f = setup("Failed after session.");
+    fs::write(f.root.join("bin/codex"), format!("#!{FAIL_AFTER_SESSION}")).unwrap();
+    let out = command(&f, &[]).output().unwrap();
+    assert!(!out.status.success(), "out={} err={}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    let result: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(result["standing"], "failed");
+    assert_eq!(result["session"], "thread-fail-1");
+    assert_zero_slot(&f);
+    let record: Value = serde_json::from_slice(&fs::read(f.w.store.join("worker-turns/w-turn.json")).unwrap()).unwrap();
+    assert_eq!(record["status"], "failed");
+    assert_eq!(record["provider_session"], "thread-fail-1");
+    assert!(record["error"].as_str().is_some_and(|e| e.contains("status 3")));
+}
+
+#[test]
+fn a_message_the_worker_already_acknowledged_mid_turn_is_not_redelivered() {
+    let f = setup("Ack in turn.");
+    let first = command(&f, &[]).output().unwrap();
+    assert!(first.status.success());
+    f.w.apply("correction", "commander", json!({"operation":"comment","thread":TASK,"body":"already acked"}));
+    let view = f.w.show();
+    let digest = view["comments"].as_array().unwrap().iter().find(|c| c["id"] == "correction").unwrap()["source"]["snapshot"].as_str().unwrap().to_owned();
+    f.w.apply("ack-mid", "w-turn", json!({"operation":"acknowledge","thread":TASK,"comment":"correction","digest":digest}));
+    let second = pass_command(&f).output().unwrap();
+    assert!(second.status.success(), "{}", String::from_utf8_lossy(&second.stderr));
+    let result: Value = serde_json::from_slice(&second.stdout).unwrap();
+    assert_eq!(result["standing"], "between");
+    assert_eq!(result["turn"], 1);
+    assert_eq!(pids(&f).len(), 1, "no redundant turn for an acknowledged message");
+}

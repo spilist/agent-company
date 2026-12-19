@@ -37,6 +37,9 @@ pub(super) fn held_tasks(store: &Path) -> Vec<(String, Option<String>)> {
         .into_iter()
         .filter_map(|name| {
             let record = turn::load(store, &name).ok()?;
+            if record["status"] == "failed" {
+                return None;
+            }
             let task = record["task"].as_str().map(str::to_owned);
             Some((name, task))
         })
@@ -50,9 +53,6 @@ fn wake_one(store: &Path, endpoint: &str, name: &str) -> Result<()> {
     let Ok(mut record) = turn::load(store, name) else {
         return Ok(());
     };
-    if record["status"] == "failed" {
-        return Ok(());
-    }
     let Some(starter) = record["starter"].as_str().map(str::to_owned) else {
         return Ok(());
     };

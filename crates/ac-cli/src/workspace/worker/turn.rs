@@ -202,6 +202,12 @@ pub(super) fn pending_comments(view: &Value, task: &str, name: &str, seen: &Valu
         if seen[id].as_str() == Some(digest.as_str()) {
             continue;
         }
+        if comment["acknowledged_by"]
+            .as_array()
+            .is_some_and(|list| list.iter().any(|v| v == name))
+        {
+            continue;
+        }
         pending.push(json!({
             "id": id, "actor": actor, "digest": digest,
             "body": comment["body"].as_str().unwrap_or_default()

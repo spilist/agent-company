@@ -322,17 +322,17 @@ pub(super) fn drive(
     let log_path = record["log"].as_str().unwrap_or_default().to_owned();
     let mut observed = record["provider_session"].as_str().map(str::to_owned);
     let mut on_session = |session: &str| -> Result<()> {
-        if let Some(old) = &observed {
-            if old != session {
-                return Err(format!("The turn resumed a different session {session}").into());
-            }
-            credentials::key(ctx.store, Some(ctx.name))?;
-            return Ok(());
+        if let Some(old) = &observed
+            && old != session
+        {
+            return Err(format!("The turn resumed a different session {session}").into());
+        }
+        if record["provider_session"].is_null() {
+            record["provider_session"] = json!(session);
+            turn::save(ctx.store, ctx.name, record)?;
         }
         ensure_worker(ctx, &task, &agent, session)?;
         observed = Some(session.to_owned());
-        record["provider_session"] = json!(session);
-        turn::save(ctx.store, ctx.name, record)?;
         Ok(())
     };
     let exec = turn_exec::collect(
@@ -370,10 +370,7 @@ pub(super) fn drive(
     turn::commit_acks(record, &view, ctx.name);
     record["in_flight"] = json!([]);
     let (phase, owner) = task_phase(&view, &task, ctx.name);
-    let start_failed = phase == "ready"
-        && !owner
-        && record["provider_session"].is_null()
-        && !record["error"].is_null();
+    let start_failed = phase == "ready" && !owner && !record["error"].is_null();
     if start_failed {
         record["status"] = json!("failed");
         turn::save(ctx.store, ctx.name, record)?;
