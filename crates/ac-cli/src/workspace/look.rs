@@ -471,7 +471,11 @@ fn automatic_capture_rejects_a_failed_fixed_rule_and_keeps_the_rule_evidence() {
     let mut readings = Vec::new();
     for screen in rules::SCREEN_PAGES {
         for (size, _, _) in rules::SCREEN_SIZES {
-            readings.push(reading(screen, size, if screen == "level0" { 3 } else { 0 }));
+            readings.push(reading(
+                screen,
+                size,
+                if screen == "level0" { 3 } else { 0 },
+            ));
         }
     }
     std::fs::write(&input, json!(readings).to_string()).unwrap();
