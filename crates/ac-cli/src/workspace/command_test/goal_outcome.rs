@@ -117,6 +117,17 @@ fn empty_goal(w: &Workspace, main: &str, key: &str, title: &str) -> String {
         .to_owned()
 }
 
+fn documents(db: &Connection, table: &str) -> Vec<(String, String)> {
+    let mut statement = db
+        .prepare(&format!("SELECT id,document FROM {table} ORDER BY id"))
+        .unwrap();
+    statement
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect()
+}
+
 fn conclude(w: &Workspace, key: &str, mission: &str, outcome: &str) -> Value {
     w.apply(
         key,
@@ -147,6 +158,12 @@ fn finished_work_without_a_recorded_outcome_is_remaining_on_the_board_and_premor
         let row = goal(&view, mission);
         assert_eq!(row["closed"], false, "{row}");
         assert!(row.get("outcome").is_none(), "{row}");
+    }
+    for mission in [&accepted, &cancelled, &mixed] {
+        assert_eq!(goal(&view, mission)["awaiting_outcome"], true);
+    }
+    for mission in [&empty, &unfinished] {
+        assert!(goal(&view, mission).get("awaiting_outcome").is_none());
     }
     let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
     until("premortem registration", || {
@@ -191,6 +208,11 @@ fn intention_outcomes_close_empty_and_finished_goals_and_reject_invalid_requests
         "conclude-non-manager",
         "worker-b",
         json!({"operation":"conclude_goal","mission":empty,"mission_revision":1,"outcome":"stopped","reason":"Stop.","evidence":[{"reference":"fixture","observation":"Checked."}]}),
+    );
+    w.reject(
+        "conclude-legacy",
+        "commander",
+        json!({"operation":"conclude_goal","mission":empty,"mission_revision":1,"outcome":"legacy","reason":"Stop.","evidence":[{"reference":"fixture","observation":"Checked."}]}),
     );
     conclude(&w, "achieve-accepted", &accepted, "achieved");
     conclude(&w, "stop-cancelled", &cancelled, "stopped");
@@ -263,12 +285,19 @@ fn migration_preserves_closed_goals_as_legacy_and_never_rewrites_old_documents()
     let before = w.show();
     let old_missions = before["journal"]["missions"].as_array().unwrap().clone();
     let old_tasks = before["journal"]["tasks"].as_array().unwrap().clone();
+    let raw_db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    let old_mission_bytes = documents(&raw_db, "missions");
+    let old_task_bytes = documents(&raw_db, "tasks");
     w.stop();
     let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
     db.execute_batch("DROP TABLE mission_outcomes; PRAGMA user_version=27;")
         .unwrap();
     drop(db);
     w.start();
+    let raw_db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    assert_eq!(documents(&raw_db, "missions"), old_mission_bytes);
+    assert_eq!(documents(&raw_db, "tasks"), old_task_bytes);
+    drop(raw_db);
     let view = w.show();
     for mission in [&accepted, &cancelled] {
         let row = goal(&view, mission);
@@ -282,6 +311,14 @@ fn migration_preserves_closed_goals_as_legacy_and_never_rewrites_old_documents()
     }
     assert_eq!(view["journal"]["missions"], Value::Array(old_missions));
     assert_eq!(view["journal"]["tasks"], Value::Array(old_tasks));
+    w.apply(
+        "legacy-note",
+        "commander",
+        json!({"operation":"comment","thread":accepted_task,"body":"A note that does not reopen the accepted work."}),
+    );
+    let after_note = w.show();
+    assert_eq!(goal(&after_note, &accepted)["closed"], true);
+    assert_eq!(goal(&after_note, &accepted)["outcome"], "legacy");
     let mut next = work(&w, &main, &accepted);
     next["title"] = json!("New work under legacy goal");
     next["consumer"] = json!("commander");
@@ -297,6 +334,24 @@ fn migration_preserves_closed_goals_as_legacy_and_never_rewrites_old_documents()
     let view = w.show();
     assert_eq!(goal(&view, &accepted)["closed"], true, "{view}");
     assert_eq!(goal(&view, &accepted)["outcome"], "stopped");
+}
+
+#[test]
+fn revising_an_empty_stopped_goal_supersedes_its_outcome() {
+    let w = Workspace::new();
+    let main = start(&w);
+    let empty = empty_goal(&w, &main, "empty-revised", "Empty stopped goal");
+    conclude(&w, "stop-empty-revised", &empty, "stopped");
+    assert_eq!(goal(&w.show(), &empty)["outcome"], "stopped");
+    let mut revise = interpret(&w, &main);
+    revise["mission"] = json!(empty);
+    revise["mission_revision"] = json!(revision_of(&w, &empty));
+    revise["title"] = json!("Empty goal with new intent");
+    revise["intent"] = json!("A new unmet goal intent.");
+    w.apply("revise-empty", "worker-a", revise);
+    let view = w.show();
+    assert_eq!(goal(&view, &empty)["closed"], false, "{view}");
+    assert!(goal(&view, &empty).get("outcome").is_none());
 }
 
 #[test]

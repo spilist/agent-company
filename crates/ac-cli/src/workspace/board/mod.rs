@@ -460,6 +460,8 @@ pub fn goals<C>(
                 .flatten()
                 .map(|row| row.outcome);
             let closed = generated::goal_closed(outcome, &phases);
+            let awaiting_outcome =
+                !closed && !phases.is_empty() && generated::work_finished(&phases);
             let area = placements.remove(&mission.id);
             Goal {
                 title: placement::title(area.as_ref(), mission),
@@ -468,6 +470,7 @@ pub fn goals<C>(
                 mission: mission.id.clone(),
                 closed,
                 outcome: if closed { outcome } else { None },
+                awaiting_outcome,
                 met: generated::met(&phases),
                 dropped: generated::dropped(&phases),
                 untouched: generated::untouched(work.iter().any(|w| w.undecided), &phases),

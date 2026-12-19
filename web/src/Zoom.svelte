@@ -21,7 +21,7 @@
 </script>
 
 <section class="zoom" data-zoom={board.key} aria-label={`${board.title} zoomed in`}>
-  <div class="crumb-head"><nav class="crumbs" aria-label="Breadcrumb"><a href={board.repository ? repositoryAddress(root, board.repository) : root} onclick={e => inside(e, up)}>{board.repository ?? 'Company'}</a><span aria-hidden="true" class="sep">›</span></nav><h1>{board.title}{#if goal?.closed} <span class="outcome" data-goal-outcome>{goalOutcomeLabel(goal.outcome)}</span>{/if}</h1></div>
+  <div class="crumb-head"><nav class="crumbs" aria-label="Breadcrumb"><a href={board.repository ? repositoryAddress(root, board.repository) : root} onclick={e => inside(e, up)}>{board.repository ?? 'Company'}</a><span aria-hidden="true" class="sep">›</span></nav><h1>{board.title}{#if goal?.closed} <span class="outcome" data-goal-outcome>{goalOutcomeLabel(goal.outcome)}</span>{:else if goal?.awaiting_outcome} <span class="outcome" data-awaiting-outcome>Awaiting goal outcome</span>{/if}</h1></div>
   {#snippet details()}
   {#if goal}
     {#each goal.work as work, index (work.task)}
@@ -48,7 +48,7 @@
     {#if members.open.length}<h2 class="secondary">Open goals</h2>{@render links(members.open)}{/if}
     {@const pendingReview = members.closed.filter(g => !isSettled(g))}
     {@const archived = members.closed.filter(isSettled)}
-    {#if pendingReview.length}<h2 class="secondary">Closed goals awaiting a decision</h2>{@render links(pendingReview)}{/if}
+    {#if pendingReview.length}<h2 class="secondary">Closed goals with open questions</h2>{@render links(pendingReview)}{/if}
     {#if archived.length}<details><summary>Closed goals ({archived.length})</summary>{@render links(archived)}</details>{/if}
     {#if board.readings.length}<h2 class="secondary">Standing checks</h2><Conditions {data} subjects={board.readings} />{/if}
   {/if}

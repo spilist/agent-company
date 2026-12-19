@@ -66,10 +66,10 @@
   {/if}
   {#if home.goals.length}
     <section class="goals board-section" aria-label="Goals" data-destination="goals">
-      <p class="head section-title"><strong>Goals</strong><span class="count">{home.goals.filter(g => !g.closed).length}{#if home.goals.some(g => g.closed)}{` open · ${home.goals.filter(g => g.closed).length} closed awaiting a decision`}{/if}</span></p>
+      <p class="head section-title"><strong>Goals</strong><span class="count">{home.goals.filter(g => !g.closed).length}{#if home.goals.some(g => g.closed)}{` open · ${home.goals.filter(g => g.closed).length} closed with open questions`}{/if}</span></p>
       {#each home.goals as goal (goal.mission)}
         <div class="goal board-card" data-goal={goal.mission}>
-          <p class="goal-head"><a href={addressOf(data, root, `mission:${goal.mission}`)} onclick={e => inside(e, () => zoom(`mission:${goal.mission}`))}>{goal.title}</a>{#if goal.closed}<span class="repo">{goalOutcomeLabel(goal.outcome)} · awaiting a decision</span>{/if}</p>
+          <p class="goal-head"><a href={addressOf(data, root, `mission:${goal.mission}`)} onclick={e => inside(e, () => zoom(`mission:${goal.mission}`))}>{goal.title}</a>{#if goal.closed}<span class="repo">{goalOutcomeLabel(goal.outcome)}</span>{:else if goal.awaiting_outcome}<span class="repo">Awaiting goal outcome</span>{/if}</p>
           <GoalPulse pulse={pulseOf(goal)} summary={goal} mission={goal.mission} repository={goal.repository} {data} {root} {open} {zoom} />
         </div>
       {/each}
@@ -83,11 +83,11 @@
   {/if}
 {:else if cards.length}
   <section class="goals board-section" aria-label="Goals" data-destination="goals">
-    <p class="head section-title"><strong>Goals</strong><span class="count">{cards.filter(g => !g.closed).length}{#if cards.some(g => g.closed)}{` open · ${cards.filter(g => g.closed).length} closed awaiting a decision`}{/if}</span></p>
+    <p class="head section-title"><strong>Goals</strong><span class="count">{cards.filter(g => !g.closed).length}{#if cards.some(g => g.closed)}{` open · ${cards.filter(g => g.closed).length} closed with open questions`}{/if}</span></p>
     {#if built}<p class="installed" data-installed>Accepted does not mean installed. ac's installed build: {built.rev.slice(0, 8)}{built.confirmed ? ' (confirmed by its measured start)' : ' (start not confirmed)'}</p>{/if}
     {#each cards as goal (goal.mission)}
       <div class="goal board-card" data-goal={goal.mission}>
-        <p class="goal-head"><a href={addressOf(data, root, `mission:${goal.mission}`)} onclick={e => inside(e, () => zoom(`mission:${goal.mission}`))}>{goal.title}</a>{#if goal.closed}<span class="repo">{goalOutcomeLabel(goal.outcome)} · awaiting a decision</span>{/if}{#if goal.repository}<span class="repo">{goal.repository}</span>{/if}</p>
+        <p class="goal-head"><a href={addressOf(data, root, `mission:${goal.mission}`)} onclick={e => inside(e, () => zoom(`mission:${goal.mission}`))}>{goal.title}</a>{#if goal.closed}<span class="repo">{goalOutcomeLabel(goal.outcome)}</span>{:else if goal.awaiting_outcome}<span class="repo">Awaiting goal outcome</span>{/if}{#if goal.repository}<span class="repo">{goal.repository}</span>{/if}</p>
         <GoalPulse pulse={goal.pulse!} mission={goal.mission} repository={goal.repository} {data} {root} {open} {zoom} />
       </div>
     {/each}

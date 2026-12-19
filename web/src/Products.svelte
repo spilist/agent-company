@@ -47,7 +47,7 @@
     {:else}
       <section class="product plot" data-repository={product.slug} aria-label={name}>
         <h2><a href={repositoryAddress(root, product.slug)} onclick={e => inside(e, () => enter(product.slug))}>{product.slug}</a></h2>
-        <p class="line">{#if product.open.length || product.closing.length}<button class="jump" onclick={() => toGoals((product.open[0] ?? product.closing[0]).mission)}>{plural(product.open.length, 'open goal')}{product.closing.length ? ` · ${product.closing.length} closed awaiting a decision` : ''} ↑</button>{:else}0 open goals{/if} · {plural(product.conversations, 'conversation')}{#if repository.areas.length}{' · '}{plural(repository.areas.length, 'area')}{/if}</p>
+        <p class="line">{#if product.open.length || product.closing.length}<button class="jump" onclick={() => toGoals((product.open[0] ?? product.closing[0]).mission)}>{plural(product.open.length, 'open goal')}{product.closing.length ? ` · ${product.closing.length} closed with open questions` : ''} ↑</button>{:else}0 open goals{/if} · {plural(product.conversations, 'conversation')}{#if repository.areas.length}{' · '}{plural(repository.areas.length, 'area')}{/if}</p>
         {#if !repository.checkout}<p class="line">No checkout on this server.</p>{/if}
         {#if product.owners.length && productDetail(product.open.length > 0)}<p class="next" data-next>Waiting on {product.owners.map(o => `${o.who} ${o.count}`).join(' · ')}</p>{/if}
         {#if product.held}<p class="next">On hold {product.held}</p>{/if}

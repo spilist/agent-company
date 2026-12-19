@@ -134,6 +134,12 @@ fn execute(
             reason,
             evidence,
         } => {
+            if matches!(outcome, GoalOutcome::Legacy) {
+                return Err(
+                    "Goal outcomes can be recorded only as achieved or stopped; legacy is reserved for migrated goals."
+                        .into(),
+                );
+            }
             let mission: Mission = load(db, "SELECT document FROM missions WHERE id = ?1", id)?;
             if mission.current().revision != *mission_revision {
                 return Err(
@@ -206,6 +212,10 @@ fn execute(
             db.execute(
                 "UPDATE missions SET document = ?2 WHERE id = ?1",
                 params![id, serde_json::to_string(&mission)?],
+            )?;
+            db.execute(
+                "UPDATE mission_outcomes SET superseded_at=?1 WHERE mission=?2 AND superseded_at IS NULL",
+                params![at, id],
             )?;
             Ok(receipt(request, id, revision, None, at))
         }
