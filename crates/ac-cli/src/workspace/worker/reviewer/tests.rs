@@ -311,6 +311,7 @@ fn ledger_keeps_state_and_reconciles_stale_started_rows() {
     assert!(tampered.integrity_failed);
     assert_eq!(tampered.result, None);
     assert_eq!(tampered.record.status, "failed");
+    assert!(!tampered.record.verified);
     assert_eq!(
         tampered.record.reason.as_deref(),
         Some(record::INTEGRITY_REASON)
@@ -318,7 +319,14 @@ fn ledger_keeps_state_and_reconciles_stale_started_rows() {
     let listed = ledger::list(root);
     let row = listed.iter().find(|r| r.id == record.id).unwrap();
     assert_eq!(row.status, "failed");
+    assert!(!row.verified);
     assert_eq!(row.reason.as_deref(), Some(record::INTEGRITY_REASON));
+    let usage = usage_records(root, 0, u64::MAX);
+    let used = usage
+        .iter()
+        .find(|r| r["id"] == record.id.as_str())
+        .unwrap();
+    assert_eq!(used["verified"], false);
 }
 
 #[test]
@@ -389,4 +397,17 @@ fn settings_file_fallback_is_used_only_when_environment_is_absent() {
         Some("file-model")
     );
     assert_eq!(old.as_deref(), std::env::var_os("HOME").as_deref());
+}
+
+#[test]
+fn oversized_last_message_file_is_rejected_without_unbounded_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("last");
+    std::fs::write(&path, vec![b'x'; output::RESULT_CAP + 1]).unwrap();
+    let events = concat!(
+        "{\"type\":\"thread.started\",\"thread_id\":\"t-1\"}\n",
+        "{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":1,\"cached_input_tokens\":0,\"output_tokens\":1}}\n"
+    );
+    let error = output::parse("codex", events.as_bytes(), Some(&path), None).unwrap_err();
+    assert!(error.contains("1MiB"), "{error}");
 }

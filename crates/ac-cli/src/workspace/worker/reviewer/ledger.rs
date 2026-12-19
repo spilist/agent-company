@@ -134,6 +134,8 @@ fn read_record(row: &rusqlite::Row<'_>) -> rusqlite::Result<RunRecord> {
             .get::<_, Option<i64>>(16)?
             .and_then(|n| i32::try_from(n).ok()),
         status: row.get(17)?,
+        verified: row.get::<_, Option<String>>(18)?.as_deref()
+            != Some(super::record::INTEGRITY_REASON),
         reason: row.get(18)?,
         tokens: Tokens {
             input: t(19)?,
@@ -146,7 +148,6 @@ fn read_record(row: &rusqlite::Row<'_>) -> rusqlite::Result<RunRecord> {
         result_parts: t(26)?,
         comment: row.get(28)?,
         posted_by: row.get(29)?,
-        verified: true,
     })
 }
 

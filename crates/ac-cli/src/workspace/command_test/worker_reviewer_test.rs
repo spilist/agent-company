@@ -427,6 +427,7 @@ fn a_tampered_stored_result_is_not_resumed_or_shown_verified() {
     assert!(!again.status.success());
     let failed = success_json(&again);
     assert_eq!(failed["status"], "failed");
+    assert_eq!(failed["verified"], false);
     assert_eq!(failed["receipt"], Value::Null);
     assert_eq!(std::fs::read_to_string(f.root.join("run-count")).unwrap().lines().count(), 1);
     let stored: Option<String> = db

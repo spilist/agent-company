@@ -195,6 +195,20 @@ fn add_tokens(total: &mut Tokens, input: u64, read: u64, write: u64, output: u64
     bump(&mut total.output, output);
 }
 
+fn read_last_message(path: &Path) -> Result<String, String> {
+    let Ok(file) = std::fs::File::open(path) else {
+        return Ok(String::new());
+    };
+    let mut bytes = Vec::new();
+    file.take((RESULT_CAP + 1) as u64)
+        .read_to_end(&mut bytes)
+        .map_err(|e| format!("마지막 메시지 읽기 실패: {e}"))?;
+    if bytes.len() > RESULT_CAP {
+        return Err("검토자 결과가 1MiB 한도를 넘음".into());
+    }
+    String::from_utf8(bytes).map_err(|_| "마지막 메시지가 UTF-8이 아님".into())
+}
+
 fn parse_events(
     stdout: &str,
     last_message: Option<&Path>,
@@ -247,10 +261,13 @@ fn parse_events(
     if !usage {
         return Err("완료 토큰 usage 없음".into());
     }
-    let mut result = last_message
-        .and_then(|path| std::fs::read_to_string(path).ok())
-        .filter(|text| !text.trim().is_empty())
-        .unwrap_or_else(|| texts.join("\n"));
+    let mut result = match last_message {
+        Some(path) => read_last_message(path)?,
+        None => String::new(),
+    };
+    if result.trim().is_empty() {
+        result = texts.join("\n");
+    }
     if result.trim().is_empty() {
         return Err("이벤트 스트림 결과 원문 누락".into());
     }
