@@ -1,5 +1,5 @@
 use super::{Result, Work, checks};
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 
 fn now_seconds() -> u64 {
@@ -21,12 +21,23 @@ pub(super) fn block(db: &Connection, work: &Work, reason: &str) -> Result<()> {
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs())
         + 300;
+    let prior: Option<String> = db
+        .query_row(
+            "SELECT snapshot FROM landing_checks WHERE report=?1",
+            [&work.report],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let mut snapshot = prior
+        .as_deref()
+        .and_then(|s| serde_json::from_str::<Value>(s).ok())
+        .filter(|value| value.is_object())
+        .unwrap_or_else(|| serde_json::json!({}));
+    snapshot["blocked"] = serde_json::json!(reason);
+    snapshot["blocked_until"] = serde_json::json!(until);
     db.execute(
         "INSERT OR REPLACE INTO landing_checks VALUES(?1,?2)",
-        params![
-            work.report,
-            serde_json::json!({"blocked": reason, "blocked_until": until}).to_string()
-        ],
+        params![work.report, snapshot.to_string()],
     )?;
     Ok(())
 }

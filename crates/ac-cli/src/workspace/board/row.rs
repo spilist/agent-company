@@ -56,14 +56,15 @@ pub(in crate::workspace) fn work_row<C>(
         && let Some(gate) = report.gate.as_ref()
     {
         let reason: String = gate.observation.chars().take(120).collect();
+        let queued = report.evidence.iter().any(|e| e.reference == "ac:queue");
         match gate.status {
             GateStatus::Fail => {
                 standing = format!("Gate failed · not queued · verify again · {reason}")
             }
-            GateStatus::NotRun => {
+            GateStatus::NotRun if queued => {
                 standing = format!("Gate not run · not queued · supply a passing gate · {reason}")
             }
-            GateStatus::Pass => {}
+            _ => {}
         }
     }
     let mut row = GoalWork {

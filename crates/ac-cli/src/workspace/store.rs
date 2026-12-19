@@ -82,6 +82,14 @@ pub(super) fn apply(root: &Path, request: &Request, boundary: &str) -> Result<Va
     journal::store::validate_key(&request.key)?;
     storage::create_directory(root)?;
     let mut db = storage::database(&root.join("journal.sqlite3"))?;
+    if let Command::Report {
+        task,
+        commit: Some(commit),
+        ..
+    } = &request.command
+    {
+        super::report_commit::validate(root, &db, &request.actor, task, Some(commit))?;
+    }
     let tx = journal::store::begin(&mut db)?;
     tx.execute_batch(super::push::outbox::SCHEMA)?;
     tx.execute_batch(include_str!("conversation_fold.sql"))?;
