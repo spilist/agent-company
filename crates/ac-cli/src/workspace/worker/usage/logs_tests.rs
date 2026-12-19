@@ -49,6 +49,72 @@ fn an_open_subagent_call_is_cleared_only_by_its_reported_result() -> Result<()> 
 }
 
 #[test]
+fn a_pi_subagent_result_is_charged_as_a_subagent_of_the_parent_role() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let db = database(dir.path())?;
+    let parent = "parent-source";
+    let child = subagent_source(parent);
+    db.execute("INSERT INTO sources VALUES(?1,'pi',NULL)", [parent])?;
+    let mut cursor = Cursor::default();
+    let mut reader = Reader {
+        db: &db,
+        source: parent,
+        since: 0,
+        cursor: &mut cursor,
+    };
+    reader.observe(
+        100,
+        Record::Messages {
+            call: Some("call".into()),
+            rows: vec![(
+                "response".into(),
+                "model".into(),
+                "provider".into(),
+                [Some(1), Some(0), Some(0), Some(2)],
+                Some(90),
+            )],
+            gap: false,
+            result: None,
+        },
+    )?;
+    let mut holders = Holders::new();
+    holders.insert(
+        parent.into(),
+        (
+            usage::Session {
+                work: vec![(50, None)],
+                ..Default::default()
+            },
+            true,
+        ),
+    );
+    holders.insert(
+        child.clone(),
+        (
+            usage::Session {
+                child: true,
+                starter: Some(parent.into()),
+                ..Default::default()
+            },
+            true,
+        ),
+    );
+    classify(&db, holders)?;
+    let role: String = db.query_row("SELECT usage_role(?1,90)", [&child], |r| r.get(0))?;
+    let owner: String = db.query_row("SELECT usage_owner(?1,90)", [&child], |r| r.get(0))?;
+    assert_eq!((role.as_str(), owner.as_str()), ("subagent", "worker"));
+    let count = |source: &str| -> Result<i64> {
+        Ok(db.query_row(
+            "SELECT count(*) FROM events WHERE source=?1",
+            [source],
+            |r| r.get(0),
+        )?)
+    };
+    assert_eq!((count(parent)?, count(&child)?), (0, 1));
+    Ok(())
+}
+
+#[test]
 fn an_incomplete_parallel_result_does_not_close_its_call() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let db = database(dir.path())?;

@@ -59,6 +59,10 @@ fn registered(root: &Path) -> Result<Sessions> {
 
 type Holders = BTreeMap<String, (usage::Session, bool)>;
 
+fn subagent_source(source: &str) -> String {
+    storage::digest(format!("{source}\0subagent").as_bytes())
+}
+
 fn holds(spans: &Spans, at: u64) -> bool {
     spans
         .iter()
@@ -143,7 +147,21 @@ pub(super) fn collect(
         let source = digest(&id);
         let path = session.path.take();
         session.starter = session.starter.as_deref().map(digest);
-        holders.insert(source.clone(), (session, discovery.complete(&cli)));
+        let complete = discovery.complete(&cli);
+        holders.insert(source.clone(), (session, complete));
+        if cli == "pi" {
+            holders.insert(
+                subagent_source(&source),
+                (
+                    usage::Session {
+                        child: true,
+                        starter: Some(source.clone()),
+                        ..Default::default()
+                    },
+                    complete,
+                ),
+            );
+        }
         let count = counts.entry(cli.clone()).or_default();
         count[0] += 1;
         if !refresh {
@@ -215,6 +233,38 @@ impl Reader<'_> {
         counts: [Option<u64>; 4],
         noncached: Option<u64>,
     ) -> Result<()> {
+        self.save_on(self.source, event, at, counts, noncached)
+    }
+
+    fn save_subagent(
+        &self,
+        event: &str,
+        at: u64,
+        counts: [Option<u64>; 4],
+        noncached: Option<u64>,
+    ) -> Result<()> {
+        if at < self.since {
+            return Ok(());
+        }
+        let child = subagent_source(self.source);
+        self.db
+            .prepare_cached(
+                "INSERT INTO sources(source,cli,cursor)
+                 SELECT ?1,cli,NULL FROM sources WHERE source=?2
+                 ON CONFLICT(source) DO NOTHING",
+            )?
+            .execute(params![child, self.source])?;
+        self.save_on(&child, event, at, counts, noncached)
+    }
+
+    fn save_on(
+        &self,
+        source: &str,
+        event: &str,
+        at: u64,
+        counts: [Option<u64>; 4],
+        noncached: Option<u64>,
+    ) -> Result<()> {
         if at < self.since {
             return Ok(());
         }
@@ -232,7 +282,7 @@ impl Reader<'_> {
         self.db.prepare_cached("INSERT INTO events VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(source,event) DO UPDATE SET
             at=excluded.at,provider=excluded.provider,model=excluded.model,input=excluded.input,read=excluded.read,
             write=excluded.write,output=excluded.output,noncached=excluded.noncached WHERE excluded.at>=events.at")?
-            .execute(params![self.source,event,at as i64,self.cursor.provider,self.cursor.model,input.map(sql),read.map(sql),write.map(sql),output.map(sql),noncached.map(sql)])?;
+            .execute(params![source,event,at as i64,self.cursor.provider,self.cursor.model,input.map(sql),read.map(sql),write.map(sql),output.map(sql),noncached.map(sql)])?;
         Ok(())
     }
 
@@ -334,7 +384,7 @@ impl Reader<'_> {
                 for (key, model, provider, counts, row_at) in rows {
                     self.cursor.provider = provider;
                     self.cursor.model = model;
-                    self.save(
+                    self.save_subagent(
                         &storage::digest(key.as_bytes()),
                         row_at.unwrap_or(at),
                         counts,
