@@ -16,17 +16,52 @@ impl Watch {
         self.seen.lock().unwrap().clone()
     }
     pub fn observe(&self, base: &str) {
-        let asked = *self.asked.lock().unwrap();
-        let panes = if asked.is_some_and(|at| generated::watched(at.elapsed().as_secs())) {
+        self.observe_at(Instant::now(), || {
             overlord::sessions(base)
                 .unwrap_or_default()
                 .into_iter()
                 .filter_map(|pane| Some((pane.session_id?, pane.pane, pane.state_approx)))
                 .collect()
+        });
+    }
+    /// One watch pass at `now`: the panes are read only while someone asked within the
+    /// watched window. A test supplies the clock and the read; the daemon passes the real ones.
+    fn observe_at(&self, now: Instant, read: impl FnOnce() -> Panes) {
+        let asked = *self.asked.lock().unwrap();
+        let panes = if asked.is_some_and(|at| {
+            generated::watched(now.saturating_duration_since(at).as_secs())
+        }) {
+            read()
         } else {
             vec![]
         };
         *self.seen.lock().unwrap() = panes;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn panes_are_read_only_while_someone_has_asked_within_the_window() {
+        let watch = Watch::default();
+        let pane = || vec![("session".to_owned(), "%1".to_owned(), false)];
+        let asked = Instant::now();
+        *watch.asked.lock().unwrap() = Some(asked);
+        let at = |seconds| asked + Duration::from_secs(seconds);
+        watch.observe_at(at(9), pane);
+        assert_eq!(watch.panes(), pane(), "asked 9 seconds ago is watched");
+        *watch.asked.lock().unwrap() = Some(asked);
+        watch.observe_at(at(10), || panic!("the window has lapsed"));
+        *watch.asked.lock().unwrap() = Some(asked);
+        assert!(watch.seen.lock().unwrap().is_empty());
+        // Asking again opens the window for the next pass.
+        let again = at(30);
+        *watch.asked.lock().unwrap() = Some(again);
+        watch.observe_at(again, pane);
+        assert_eq!(watch.seen.lock().unwrap().clone(), pane());
     }
 }
 

@@ -151,7 +151,7 @@ test('an old controller notice in a commander-opened conversation is absent from
   try {
     await f.start();
     const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'A commander-opened thread', session: 'fixture-codex' })).result.thread as string;
-    const db = new DatabaseSync(join(f.store, 'journal.sqlite3'));
+    const db = new DatabaseSync(join(f.store, 'journal.sqlite3'), { timeout: 10000 });
     db.exec(`INSERT INTO workspace_comments(id,thread,actor,body,recorded_at,source,digest) SELECT 'premortem-hidden', '${thread}', 'controller', 'Goal premortem hidden notice', '2026-12-18T00:00:00.000Z', source, digest FROM workspace_comments WHERE thread='${thread}' LIMIT 1`);
     db.close();
     await page.setViewportSize({ width: 1280, height: 800 });
