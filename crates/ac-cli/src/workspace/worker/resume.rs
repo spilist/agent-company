@@ -404,6 +404,13 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
                 }
             }
         }
+    } else {
+        if let Err(error) = held_all(store) {
+            problems.push(format!("held workers: {error}"));
+        }
+        if let Err(error) = super::machines::pull::policy(store) {
+            problems.push(format!("worker-pull policy: {error}"));
+        }
     }
     if !problems.is_empty() {
         return Err(format!("Worker supervisor needs attention: {}", problems.join("; ")).into());

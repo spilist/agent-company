@@ -285,18 +285,16 @@ impl Controller<'_> {
                 json!({"operation":"assign","thread":thread["id"],"generation":row.generation,"expected":row.expected,"session":name,"seat_ready":true,"reason":format!("Started as a worker for this task on {}", self.host)}),
             )?;
         }
-        db.execute(
-            "UPDATE peer_starts SET state='registered', agent=?2 WHERE name=?1 AND state='reserved'",
-            params![name, agent],
-        )?;
-        if let Err(error) = history::save(
+        history::save(
             self.root,
             name,
             &json!({"task":row.task,"agent":agent}),
             self.host,
-        ) {
-            eprintln!("Registered, but machine attribution failed: {error}");
-        }
+        )?;
+        db.execute(
+            "UPDATE peer_starts SET state='registered', agent=?2 WHERE name=?1 AND state='reserved'",
+            params![name, agent],
+        )?;
         let key = credentials::key(self.root, Some(name))?;
         Ok(json!({"act":"registered","name":name,"task":row.task,"key":key}))
     }
