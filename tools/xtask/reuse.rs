@@ -107,6 +107,7 @@ pub(super) fn fingerprint(slot: bool) -> Option<String> {
         hash.update([0]);
     };
     add("scope", scope().to_owned());
+    add("playwright-scope", super::ci::local_playwright_scope());
     add(
         "worktree",
         super::git(&["rev-parse", "--show-toplevel"]).unwrap_or_default(),
