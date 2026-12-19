@@ -347,6 +347,29 @@ fn a_profile_auth_must_be_bound_to_an_env_key() {
 }
 
 #[test]
+fn opengateway_codex_profiles_are_retired_before_key_lookup() {
+    let dir = home();
+    let codex = dir.path().join(".codex");
+    write(
+        dir.path(),
+        "og.config.toml",
+        "model_provider = \"gate\"\n[model_providers.gate]\nbase_url = \"https://apis.opengateway.ai/v1\"\nenv_key = \"OPENGATEWAY_API_KEY\"\n",
+    );
+    let looked_up = std::cell::Cell::new(false);
+    let error = route::evaluate(&codex, Some("og"), &|_| {
+        looked_up.set(true);
+        None
+    })
+    .err()
+    .unwrap();
+    assert_eq!(
+        error.downcast_ref::<RouteProblem>(),
+        Some(&RouteProblem::Opengateway)
+    );
+    assert!(!looked_up.get());
+}
+
+#[test]
 fn a_login_shell_supplies_the_path_the_service_lacks() {
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path();

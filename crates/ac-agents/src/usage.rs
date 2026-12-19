@@ -5,6 +5,7 @@ use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
+    io::{BufRead, BufReader, Read},
     path::{Path, PathBuf},
 };
 
@@ -150,6 +151,49 @@ fn claude(sessions: &mut Sessions, home: &Path) -> Result<()> {
     Ok(())
 }
 
+fn pi(sessions: &mut Sessions, home: &Path) -> Result<()> {
+    let root = std::env::var_os("PI_CODING_AGENT_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home.join(".pi/agent"))
+        .join("sessions");
+    let mut files = Vec::new();
+    let mut folders = vec![root];
+    while let Some(folder) = folders.pop() {
+        let entries = match fs::read_dir(folder) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error.into()),
+        };
+        for entry in entries {
+            let path = entry?.path();
+            if path.is_dir() {
+                folders.push(path);
+            } else if path.extension().is_some_and(|ext| ext == "jsonl") {
+                files.push(path);
+            }
+        }
+    }
+    for path in files {
+        let mut first = Vec::new();
+        BufReader::new(fs::File::open(&path)?)
+            .take(64 * 1024)
+            .read_until(b'\n', &mut first)?;
+        let Ok(header) = serde_json::from_slice::<Value>(&first) else {
+            continue;
+        };
+        if header["type"] != "session" {
+            continue;
+        }
+        let Some(id) = header["id"].as_str() else {
+            continue;
+        };
+        if let Some(session) = sessions.get_mut(&("pi".into(), id.into())) {
+            session.path = Some(path);
+        }
+    }
+    Ok(())
+}
+
 pub struct Discovery {
     messages: Option<Connection>,
     complete: BTreeMap<&'static str, bool>,
@@ -167,6 +211,7 @@ impl Discovery {
 pub fn discover(sessions: &mut Sessions, home: &Path) -> Discovery {
     let codex_ok = codex(sessions, home).is_ok();
     let claude_ok = claude(sessions, home).is_ok();
+    let pi_ok = pi(sessions, home).is_ok();
     let path = std::env::var_os("OPENCODE_DB")
         .map(PathBuf::from)
         .unwrap_or_else(|| home.join(".local/share/opencode/opencode.db"));
@@ -187,6 +232,7 @@ pub fn discover(sessions: &mut Sessions, home: &Path) -> Discovery {
             ("codex", codex_ok),
             ("claude", claude_ok),
             ("opencode", open_ok),
+            ("pi", pi_ok),
         ]),
     }
 }
@@ -215,6 +261,7 @@ pub enum Record {
         provider: String,
         counts: Counts,
     },
+    Messages(Vec<(String, String, String, Counts)>),
     Gap,
     Skip,
 }
@@ -222,6 +269,61 @@ pub enum Record {
 pub fn record(cli: &str, id: &str, v: &Value) -> Result<Record> {
     let p = &v["payload"];
     Ok(match (cli, v["type"].as_str()) {
+        ("pi", Some("message")) if v["message"]["role"] == "assistant" => {
+            let message = &v["message"];
+            let usage = &message["usage"];
+            let key = message["responseId"]
+                .as_str()
+                .filter(|key| !key.is_empty())
+                .or_else(|| v["id"].as_str())
+                .unwrap_or_default();
+            if key.is_empty() || usage["input"].as_u64().is_none() {
+                return Ok(Record::Gap);
+            }
+            Record::Message {
+                key: key.into(),
+                model: label(&message["model"]),
+                provider: label(&message["provider"]),
+                counts: ["input", "cacheRead", "cacheWrite", "output"].map(|k| usage[k].as_u64()),
+            }
+        }
+        ("pi", Some("message")) if v["message"]["role"] == "toolResult" => {
+            let message = &v["message"];
+            if message["toolName"] != "subagent" {
+                return Ok(Record::Skip);
+            }
+            let Some(results) = message["details"]["results"].as_array() else {
+                return Ok(Record::Gap);
+            };
+            let call = message["toolCallId"]
+                .as_str()
+                .or_else(|| v["id"].as_str())
+                .unwrap_or_default();
+            let mut messages = Vec::new();
+            for (index, result) in results.iter().enumerate() {
+                let Some(model) = result["model"].as_str() else {
+                    return Ok(Record::Gap);
+                };
+                let Some(provider) = result["provider"].as_str() else {
+                    return Ok(Record::Gap);
+                };
+                let model = model.strip_prefix(&format!("{provider}/")).unwrap_or(model);
+                let usage = &result["usage"];
+                let counts =
+                    ["input", "cacheRead", "cacheWrite", "output"].map(|key| usage[key].as_u64());
+                if counts.iter().all(Option::is_none) || call.is_empty() {
+                    return Ok(Record::Gap);
+                }
+                let step = result["step"].as_u64().unwrap_or(index as u64);
+                messages.push((
+                    format!("{call}:{step}:{index}"),
+                    label(&Value::String(model.into())),
+                    label(&Value::String(provider.into())),
+                    counts,
+                ));
+            }
+            Record::Messages(messages)
+        }
         ("codex", Some("session_meta")) => {
             if p["id"] != id {
                 return Err("session mismatch".into());
@@ -308,4 +410,91 @@ pub fn messages(
         last = updated;
     }
     Ok(last)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn pi_discovery_accepts_no_sessions_and_reads_only_the_header() {
+        let home = tempfile::tempdir().unwrap();
+        let mut sessions = Sessions::new();
+        pi(&mut sessions, home.path()).unwrap();
+
+        let folder = home.path().join(".pi/agent/sessions/project");
+        fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("one.jsonl");
+        let header = json!({"type":"session","id":"one"}).to_string();
+        let mut bytes = header.into_bytes();
+        bytes.push(b'\n');
+        bytes.extend(std::iter::repeat_n(b'x', 2 * 1024 * 1024));
+        fs::write(&path, bytes).unwrap();
+        sessions.insert(("pi".into(), "one".into()), Session::default());
+        pi(&mut sessions, home.path()).unwrap();
+        assert_eq!(sessions[&("pi".into(), "one".into())].path, Some(path));
+    }
+
+    #[test]
+    fn pi_parent_and_child_usage_keep_distinct_identities() {
+        let parent = json!({
+            "id": "event-parent",
+            "type": "message",
+            "message": {
+                "role": "assistant",
+                "provider": "opengateway",
+                "model": "deepseek/deepseek-v4.1-flash-eco",
+                "responseId": "response-parent",
+                "usage": {"input": 10, "cacheRead": 4, "cacheWrite": 2, "output": 3}
+            }
+        });
+        match record("pi", "session", &parent).unwrap() {
+            Record::Message {
+                key,
+                model,
+                provider,
+                counts,
+            } => {
+                assert_eq!(key, "response-parent");
+                assert_eq!(provider, "opengateway");
+                assert_eq!(model, "deepseek/deepseek-v4.1-flash-eco");
+                assert_eq!(counts, [Some(10), Some(4), Some(2), Some(3)]);
+            }
+            _ => panic!("parent usage was not a message"),
+        }
+        let child = json!({
+            "id": "event-tool",
+            "type": "message",
+            "message": {
+                "role": "toolResult",
+                "toolName": "subagent",
+                "toolCallId": "call-review",
+                "details": {"results": [{
+                    "agent": "reviewer",
+                    "provider": "opengateway",
+                    "model": "opengateway/deepseek/deepseek-v4.1-flash-eco",
+                    "usage": {"input": 7, "cacheRead": 5, "cacheWrite": 1, "output": 6}
+                }]}
+            }
+        });
+        match record("pi", "session", &child).unwrap() {
+            Record::Messages(rows) => {
+                assert_eq!(rows.len(), 1);
+                assert_eq!(rows[0].0, "call-review:0:0");
+                assert_eq!(rows[0].1, "deepseek/deepseek-v4.1-flash-eco");
+                assert_eq!(rows[0].3, [Some(7), Some(5), Some(1), Some(6)]);
+            }
+            _ => panic!("child usage was not a batch"),
+        }
+    }
+
+    #[test]
+    fn pi_tool_result_without_usage_is_a_gap() {
+        let child = json!({"type":"message","id":"e","message":{"role":"toolResult","toolName":"subagent","details":{}}});
+        assert!(matches!(
+            record("pi", "session", &child).unwrap(),
+            Record::Gap
+        ));
+    }
 }

@@ -24,6 +24,7 @@ pub enum RouteProblem {
     Own,
     Key,
     Unchosen,
+    Opengateway,
 }
 
 impl std::fmt::Display for RouteProblem {
@@ -41,6 +42,9 @@ impl std::fmt::Display for RouteProblem {
             }
             Self::Unchosen => {
                 "This CLI has profiles on this machine and AC_WORKER_PROFILE_<CLI> names none; set it in the service or tick environment to the profile to run, or to - for the CLI's own sign-in"
+            }
+            Self::Opengateway => {
+                "Opengateway profiles are retired for this CLI; run opengateway as Pi and keep this CLI on its own login or another provider"
             }
         })
     }
@@ -298,6 +302,13 @@ pub(super) fn evaluate(
     let address = text(field("base_url"))
         .map_err(|_| provider_error)?
         .unwrap_or_default();
+    let normalized = address.trim().trim_end_matches('/').to_ascii_lowercase();
+    if matches!(
+        normalized.as_str(),
+        "https://apis.opengateway.ai/v1" | "https://apis.opengateway.ai"
+    ) {
+        return Err(RouteProblem::Opengateway.into());
+    }
     let mut billed = format!("profile\0{provider}\0{address}\0").into_bytes();
     let variable = text(field("env_key"))
         .map_err(|_| provider_error)?

@@ -20,7 +20,7 @@ use row::row_cells;
 
 /// Whether this built-in adapter has a screen-based composer check for guarded typing.
 pub(crate) fn typed_input(agent: Agent) -> bool {
-    prompt(agent).is_some()
+    prompt(agent).is_some() || agent == Agent::Pi
 }
 
 /// Whether `agent`'s input is clear on `screen`, an ANSI capture of its pane: the cursor
@@ -28,6 +28,20 @@ pub(crate) fn typed_input(agent: Agent) -> bool {
 /// dim placeholder. Anything else is not clear: text typed there joins an unsent draft
 /// or goes to a menu or a dialog. `None` when the agent's input row is not known.
 pub(crate) fn input_clear(agent: Agent, screen: &Screen) -> Option<bool> {
+    if agent == Agent::Pi {
+        if screen.cursor.x != 0 || screen.cursor.y == 0 {
+            return Some(false);
+        }
+        let current = row_cells(&screen.text, screen.cursor.y);
+        if !current.iter().all(|(c, dim)| *dim || c.is_whitespace()) {
+            return Some(false);
+        }
+        let edge = |y: u32| {
+            let row = row_cells(&screen.text, y);
+            row.len() >= 8 && row.iter().all(|(c, _)| *c == '─')
+        };
+        return Some(edge(screen.cursor.y - 1) && edge(screen.cursor.y + 1));
+    }
     let prompt = prompt(agent)?;
     let cells = row_cells(&screen.text, screen.cursor.y);
     let [(marker, _), (gap, _), rest @ ..] = cells.as_slice() else {
@@ -109,8 +123,18 @@ mod tests {
 
     #[test]
     fn an_agent_whose_input_row_is_not_known_reports_nothing() {
-        for agent in [Agent::Agy, Agent::Pi] {
+        for agent in [Agent::Agy] {
             assert_eq!(input_clear(agent, &screen(&["", CODEX_EMPTY, ""], 2, 1)), None);
         }
+    }
+
+    #[test]
+    fn pi_requires_an_empty_composer_between_equal_rules() {
+        let rows = [RULE, "", RULE, "0.0%/1M model"];
+        assert_eq!(input_clear(Agent::Pi, &screen(&rows, 0, 1)), Some(true));
+        assert_eq!(input_clear(Agent::Pi, &screen(&rows, 1, 1)), Some(false));
+        assert_eq!(input_clear(Agent::Pi, &screen(&[RULE, "draft", RULE], 0, 1)), Some(false));
+        assert_eq!(input_clear(Agent::Pi, &screen(&["menu", "", RULE], 0, 1)), Some(false));
+        assert_eq!(input_clear(Agent::Pi, &screen(&[RULE, "draft", RULE], 5, 1)), Some(false));
     }
 }

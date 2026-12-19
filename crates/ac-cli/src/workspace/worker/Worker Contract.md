@@ -189,6 +189,14 @@ Registration cannot be the guard, because a peer registers only after its CLI ha
 Upgrade the controller before its peers, because an older controller refuses a peer reading that carries a free route.
 Running out of the free allowance during a session is a separate observation task; ac does not detect it.
 
+### Pi and opengateway
+
+Opengateway workers use the `pi` CLI, not a Codex profile. `ac worker list` recognizes Pi only when its effective `models.json` names exactly `opengateway`, `openai-completions`, `https://apis.opengateway.ai/v1`, `$OPENGATEWAY_API_KEY` and `deepseek/deepseek-v4.1-flash-eco`; a stored opengateway credential in Pi `auth.json` is refused because it would take precedence over the vault. The account identity names the provider and existing vault scope `ac worker-codex`, so rotating that value changes no configured identity and never exposes the value to inventory.
+An existing Codex profile whose provider or endpoint resolves to opengateway is reported as retired before its key is read; another provider's Codex profile still takes the ordinary external-route path.
+Run `ac worker install-pi` on a machine with Pi 1.10.0. It installs the reviewed model manifest, four model-inheriting agents, the subagent extension, the request-capacity policy and Overlord's request bridge by atomic replacement. Its private manifest permits repair of files ac owns and refuses modified foreign files. It neither reads nor writes `auth.json` or `sessions/`.
+The started child receives `OPENGATEWAY_API_KEY` only after the same effective configuration is re-read and verified. Project Pi resources and extension discovery are disabled; the three installed extensions are named explicitly. Named, automatic and resumed starts therefore all use Eco, and child agents inherit that model rather than a file override.
+Pi's empty composer is a cursor at column zero on an otherwise blank row between equal rules; a draft or any other dialog makes guarded typing refuse. Overlord advertises that observed channel, so ac messages and Ctrl-D exit use the same checks as other typed workers. Pi's `--no-session` subagents report usage in their parent tool result. Tokens reads those records with a stable call/result identity and keeps a missing or interrupted report as a coverage gap instead of estimating it. Opengateway reports tokens but no provider cost, so Tokens retains the same token basis without inventing a price. `AC_WORKER_CONCURRENCY_PI` limits simultaneous opengateway model attempts on one host (default one); a 429 records its response's Retry-After before another process may acquire a request lease. The installed policy is inactive outside an ac worker, which selects it with an environment marker inherited only by that worker's managed children.
+
 ### CLI profile
 
 Set `AC_WORKER_PROFILE_CODEX=NAME` when Codex is used on that machine through `codex --profile NAME`.
@@ -247,7 +255,7 @@ The board's profile line says why in every state that shows the profile: the pro
 A changed key or address is another account, so the entry stops matching and the board shows **Not allowed**.
 The listing is read when a start is chosen; the pane's entry reads the account, the profile and the key again, and a later change to the file applies to the next start.
 
-To move a machine to a profile, set the variable, import the provider key into that machine's vault, run `ac worker list` in that environment, replace the Codex entry of its `worker-agents.json` with the printed `account`, and only then rely on automatic starts.
+To move a machine to a Codex profile, set the variable, import the provider key into that machine's vault, run `ac worker list` in that environment, replace the Codex entry of its `worker-agents.json` with the printed `account`, and only then rely on automatic starts. Do not do this for opengateway: that provider uses the Pi worker above, and a stale `AC_WORKER_PROFILE_CODEX=opengateway` setting or Codex account row is operator-owned migration debt to remove.
 
 The provider key lives in that machine's [ac vault](../vault/mod.rs), in the scope `ac worker-codex`: SLUG is the home repository and DESTINATION is `worker-` and the CLI's name.
 Import a `.env` that sets the profile's `env_key` variable, for example `grep '^export NAME=' FILE | ac vault import ac worker-codex`; an import replaces the whole scope, so one file holds every variable that CLI's profiles name.

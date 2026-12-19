@@ -297,6 +297,19 @@ impl Reader<'_> {
                     subtotal(counts),
                 )
             }
+            Record::Messages(messages) => {
+                for (key, model, provider, counts) in messages {
+                    self.cursor.provider = provider;
+                    self.cursor.model = model;
+                    self.save(
+                        &storage::digest(key.as_bytes()),
+                        at,
+                        counts,
+                        subtotal(counts),
+                    )?;
+                }
+                Ok(())
+            }
             _ => Err("expected usage".into()),
         }
     }

@@ -20,6 +20,7 @@ pub(super) const KEPT: [&str; 11] = [
 const GO_MODEL: &str = "AC_WORKER_MODEL_OPENCODE";
 /// The free model of the same pair, tried first.
 const FREE_MODEL: &str = "AC_WORKER_FREE_MODEL_OPENCODE";
+const PI_MODEL: &str = "deepseek/deepseek-v4.1-flash-eco";
 
 fn setting(key: &str) -> Result<Option<String>> {
     std::env::var_os(key)
@@ -48,6 +49,10 @@ pub(super) fn model(
         None => setting(&key)?,
     };
     match value {
+        Some(value) if worker.name == "pi" && value != PI_MODEL => {
+            Err(format!("Pi is pinned to {PI_MODEL}; refusing model {value}").into())
+        }
+        None if worker.name == "pi" => Ok(Some(PI_MODEL.into())),
         Some(value) if !plain(&value) => Err(format!("Invalid model for {}", worker.name).into()),
         value => Ok(value),
     }
@@ -143,6 +148,9 @@ pub(super) fn begin(
     let worker = ac_agents::worker::worker(record["agent"].as_str().unwrap_or_default())
         .ok_or("AGENT is not a known agent")?;
     let model = record["model"].as_str();
+    if worker.name == "pi" && model != Some(PI_MODEL) {
+        return Err(format!("Pi starts only the recorded {PI_MODEL} model").into());
+    }
     let profile = record["account_binding"]["route"]["profile"].as_str();
     let prompt = files.join("prompt.txt");
     if worker.name == "opencode" && !record["account_binding"].is_null() {
@@ -157,12 +165,35 @@ pub(super) fn begin(
             (record["account_binding"]["opencode_db"] != true).then_some(pair.free.as_str());
         return Ok((worker.start(tree, &prompt, argument, None), Some(pair)));
     }
-    Ok((worker.start(tree, &prompt, model, profile), None))
+    let mut start = worker.start(tree, &prompt, model, profile);
+    if worker.name == "pi" {
+        let home = std::env::var_os("HOME")
+            .map(std::path::PathBuf::from)
+            .ok_or("HOME is required to start Pi")?;
+        let root = std::env::var_os("PI_CODING_AGENT_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| home.join(".pi/agent"));
+        let prompt_at = start.argv.len().saturating_sub(1);
+        for extension in [
+            "extensions/subagent/index.ts",
+            "extensions/ac-policy.ts",
+            "extensions/overlord-request-preview.ts",
+        ] {
+            start.argv.splice(
+                prompt_at..prompt_at,
+                ["--extension".into(), root.join(extension).into()],
+            );
+        }
+    }
+    Ok((start, None))
 }
 
 #[test]
 fn model_is_one_argument_even_when_the_cli_has_a_default() {
     for worker in ac_agents::worker::WORKERS {
+        if worker.name == "pi" {
+            continue;
+        }
         for value in ["first", "second model"] {
             let chosen = model(worker, Some(value)).unwrap();
             let (tree, prompt) = (Path::new("/tree"), Path::new("/prompt"));
@@ -179,6 +210,26 @@ fn model_is_one_argument_even_when_the_cli_has_a_default() {
     let named = opencode.start(Path::new("/tree"), Path::new("/prompt"), None, None);
     assert_eq!(&named.argv[1..4], ["--auto", "--standalone", "--prompt"]);
     assert!(model(opencode, Some("-x")).is_err());
+    let pi = ac_agents::worker::worker("pi").unwrap();
+    assert_eq!(model(pi, None).unwrap().as_deref(), Some(PI_MODEL));
+    assert_eq!(
+        model(pi, Some(PI_MODEL)).unwrap().as_deref(),
+        Some(PI_MODEL)
+    );
+    assert!(model(pi, Some("another/model")).is_err());
+    let start = pi.start(
+        Path::new("/tree"),
+        Path::new("/prompt"),
+        Some(PI_MODEL),
+        None,
+    );
+    assert_eq!(start.argv.iter().filter(|arg| *arg == "--model").count(), 1);
+    assert!(
+        start
+            .argv
+            .windows(2)
+            .any(|pair| pair == ["--provider", "opengateway"])
+    );
 }
 
 #[test]

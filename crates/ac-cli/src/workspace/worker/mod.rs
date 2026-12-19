@@ -68,6 +68,7 @@ mod lost_restart;
 mod lost_seat;
 pub(crate) mod machines;
 pub(super) mod outcome;
+mod pi_setup;
 mod reclaim;
 mod shortcut;
 mod sweep;
@@ -353,6 +354,9 @@ fn enter(name: &str) -> Result<()> {
     command.current_dir(&start.cwd);
     command.args(&start.argv[1..]).env_clear();
     command.envs(std::env::vars_os().filter(|(name, _)| name.to_str().is_some_and(kept)));
+    if record["agent"] == "pi" {
+        command.env("AC_WORKER_PI", "1");
+    }
     if let Some((variable, value)) = provider_key {
         command.env(variable, value);
     }
@@ -406,6 +410,7 @@ pub fn run(args: &[String]) -> Result<()> {
     let args: Vec<_> = args.iter().map(String::as_str).collect();
     let standing = match args.as_slice() {
         ["list"] => rotation::inventory(),
+        ["install-pi"] => pi_setup::install()?,
         ["shortcut", host, cwd, session, intent @ ("queue" | "steer")] => {
             shortcut::run(host, cwd, session, intent)?
         }
