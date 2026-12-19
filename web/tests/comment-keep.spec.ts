@@ -358,3 +358,28 @@ test('long hashes, paths, code and tables in a 390px conversation never create h
   } finally { await f.closeRouted(page); }
 });
 
+for (const width of [390, 1280]) {
+  test(`the conversation header keeps only Close and an attached receiver's Terminal link at ${width}px`, async ({ page }) => {
+    const f = new Fixture();
+    try {
+      await page.setViewportSize({ width, height: width === 390 ? 844 : 800 });
+      await f.start(); await f.connect(page);
+      const thread = await f.say(page, 'Open this conversation header.');
+      const owner = pane(page).locator('.owner');
+      const controls = () => owner.locator('button, a').evaluateAll(els => els.map(el => el.getAttribute('aria-label') ?? el.textContent?.trim() ?? ''));
+      expect(await controls()).toEqual(['Close conversation']);
+      await expect(owner.getByRole('link', { name: 'Open the terminal', exact: true })).toHaveCount(0);
+      let linked = false;
+      await page.route('**/api/state*', async route => {
+        const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '' } });
+        const panes = linked ? { [thread]: { host: 'fixture', pane: '%1' } } : {};
+        await route.fulfill({ response, json: { ...await response.json(), overlord: 'https://overlord.test', panes } });
+      });
+      linked = true;
+      await page.evaluate(() => window.dispatchEvent(new Event('online')));
+      await expect(owner.getByRole('link', { name: 'Open the terminal', exact: true })).toBeVisible();
+      expect((await controls()).sort()).toEqual(['Close conversation', 'Open the terminal']);
+      await expect(pane(page).getByRole('button', { name: /Show quota panel|Show host panel|Home|Done/ })).toHaveCount(0);
+    } finally { await f.closeRouted(page); }
+  });
+}

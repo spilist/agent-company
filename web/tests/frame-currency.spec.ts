@@ -633,9 +633,8 @@ async function overlay(page: Page) {
   });
 }
 
-async function openPanel(page: Page, name: 'Tokens' | 'Machines', from: 'rail' | 'pane' = 'rail') {
-  const button = from === 'pane' ? page.getByRole('button', { name: name === 'Tokens' ? 'Show quota panel' : 'Show host panel', exact: true }) : page.getByRole('button', { name, exact: true });
-  await button.click();
+async function openPanel(page: Page, name: 'Tokens' | 'Machines') {
+  await page.getByRole('button', { name, exact: true }).click();
   const panel = page.locator('.rail-panel');
   await expect(panel).toBeVisible();
   return await panel.evaluate(el => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el); return { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height), position: s.position, overlaying: el.matches(':popover-open'), dialogs: document.querySelectorAll('[role=dialog]').length }; });
@@ -655,8 +654,8 @@ test('Tokens and Machines use one non-modal panel in the same place on Home, Rec
       if (width === 390) await expect(page.getByRole('button', { name: 'Open goals and conversations', exact: true })).toBeVisible();
       const boxes: Record<string, Awaited<ReturnType<typeof openPanel>>> = {};
       const close = () => page.keyboard.press('Escape');
-      const check = async (key: string, name: 'Tokens' | 'Machines', from: 'rail' | 'pane' = 'rail') => {
-        const box = await openPanel(page, name, from);
+      const check = async (key: string, name: 'Tokens' | 'Machines') => {
+        const box = await openPanel(page, name);
         expect(box.position === 'fixed' || box.position === 'absolute').toBe(false);
         expect(box.overlaying).toBe(false);
         expect(box.dialogs).toBe(0);
@@ -686,8 +685,8 @@ test('Tokens and Machines use one non-modal panel in the same place on Home, Rec
       // Conversation
       await page.goto('https://overlay.test/agent-company/other/main-thread');
       await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true })).toBeVisible();
-      await check('conversation-tokens', 'Tokens', width === 390 ? 'pane' : 'rail');
-      await check('conversation-machines', 'Machines', width === 390 ? 'pane' : 'rail');
+      await check('conversation-tokens', 'Tokens');
+      await check('conversation-machines', 'Machines');
       const home = boxes['home-tokens']!;
       for (const [key, box] of Object.entries(boxes)) {
         expect(box.x, `${label} ${key} x`).toBe(home.x);
@@ -715,7 +714,7 @@ test('Escape leaves an open edit before closing the open Tokens panel', async ({
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
   const editor = page.getByRole('textbox', { name: 'Edit message', exact: true });
   await editor.fill('Changed by mistake');
-  await page.getByRole('button', { name: 'Show quota panel', exact: true }).click();
+  await page.getByRole('button', { name: 'Tokens', exact: true }).click();
   await expect(page.locator('.rail-panel')).toBeVisible();
   await editor.press('Escape');
   await expect(editor).toHaveCount(0);
