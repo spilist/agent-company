@@ -134,7 +134,7 @@ for (const width of [390, 1280]) {
       const opencode = { ...codex, quota: null };
       write('worker-local.json', [{ host: 'local', checked_at, agents: { codex, claude, muse: codex, agy: missing } }, ['laptop', 'server']]);
       const laptop = { host: 'laptop', checked_at, agents: { codex, opencode, muse: { ...missing, profile: 'unchosen' }, claude: { ...missing, profile: 'keyless' } } };
-      const route = { profile: 'og', provider: 'gate', readable: false, listed: true };
+      const route = { profile: 'work', provider: 'gate', readable: false, listed: true };
       const server = { host: 'server', checked_at, agents: { codex: { ...codex, quota: null, route }, claude: { ...codex, quota: null, route }, opencode: missing, muse: { ...missing, profile: 'auth' } } };
       write('worker-peers.json', { laptop, server });
       await page.clock.install();
@@ -198,7 +198,7 @@ for (const width of [390, 1280]) {
       await shot(page, info, `missing-${width}`);
       await cell('server Codex').click();
       await expect(detail).toContainText("It starts without a usage reading because that machine's allowlist names the profile's account.");
-      await expect(detail).toContainText('Profile og · provider gate bills it, so ac cannot read its usage');
+      await expect(detail).toContainText('Profile work · provider gate bills it, so ac cannot read its usage');
       await shot(page, info, `profile-${width}`);
       await expect(cell('server Claude')).toHaveText('No data');
       await expect(cell('laptop Muse')).toHaveAttribute('title', /^That machine has muse profiles, or a config\.toml that cannot be read, and ac is told none\. Set AC_WORKER_PROFILE_MUSE /);
@@ -634,4 +634,32 @@ test('local usage without a quota connection on a phone', async ({ page }, info)
     await panel.getByRole('link', { name: 'Search the guide' }).click();
     await expect(page.getByText('Ruled out by opening the page.', { exact: false })).toBeVisible();
   } finally { await f.close(); }
+});
+
+test('Machines shows disabled unused workers as Off and changed external accounts as Not allowed', async ({ browser }) => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const f = new Fixture();
+  try {
+    await f.start();
+    const checked_at = Date.now();
+    const disabledMissing = { agent: 'muse', profile: 'missing', observer: false, configured: false, off: true, quota: null, missing_cli_at: checked_at };
+    const changed = { agent: 'codex', profile: 'recognized', observer: true, configured: true, off: false, explicit_profile: 'work', quota: null, route: { profile: 'work', provider: 'gate', readable: false, listed: false } };
+    const ready = { agent: 'codex', profile: 'recognized', observer: true, configured: true, off: false, explicit_profile: 'work2', quota: { positive: true, updated_at: checked_at, reset_at: null }, route: { profile: 'work2', provider: 'gate', readable: false, listed: true } };
+    writeFileSync(join(f.store, 'worker-local.json'), JSON.stringify([{ host: 'desk', checked_at, agents: {}, workers: { codex: changed, 'codex-work': ready, muse: disabledMissing } }, []]));
+    await page.clock.install();
+    await f.connect(page);
+    await page.getByRole('button', { name: 'Machines', exact: true }).click();
+    const panel = page.locator('.machines');
+    const off = panel.getByRole('button', { name: /Muse, Off/ }).first();
+    await expect(off).toContainText('Off');
+    await expect(off).toHaveAttribute('title', /disabled on that machine/);
+    await expect(off).not.toHaveClass(/warn/);
+    const changedCell = panel.getByRole('button', { name: /Codex, Not allowed/ }).first();
+    await expect(changedCell).toContainText('Not allowed');
+    const readyCell = panel.getByRole('button', { name: /codex-work, Ready/ }).first();
+    await expect(readyCell).toContainText('Ready');
+    const namedHeader = panel.locator('th[scope="row"][aria-label="codex-work"]');
+    await expect(namedHeader).toHaveCount(1);
+    await expect(namedHeader).toContainText('codex-work');
+  } finally { await f.close(); await page.close(); }
 });

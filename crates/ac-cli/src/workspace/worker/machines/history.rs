@@ -1,5 +1,6 @@
-use super::{Journal, Path, Result, Session, load, rules, seat, storage};
+use super::{Path, Result, load, rules, seat, storage};
 use crate::journal::types::Outcome;
+use crate::{journal::Journal, workspace::types::Session};
 use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -11,6 +12,10 @@ const DB: &str = "worker-rotation.sqlite";
 pub(super) struct Run {
     host: String,
     agent: String,
+    #[serde(default)]
+    worker: String,
+    #[serde(default)]
+    profile: String,
     session: String,
     task: String,
     test: bool,
@@ -59,14 +64,32 @@ pub(super) fn host_of(root: &Path, session: &str) -> Result<Option<String>> {
 
 pub(super) fn save(root: &Path, name: &str, record: &serde_json::Value, host: &str) -> Result<()> {
     let db = storage::database(&root.join(DB))?;
-    db.execute_batch("CREATE TABLE IF NOT EXISTS worker_runs(session TEXT PRIMARY KEY, task TEXT NOT NULL, agent TEXT NOT NULL, host TEXT NOT NULL) STRICT;")?;
+    db.execute_batch("CREATE TABLE IF NOT EXISTS worker_runs(session TEXT PRIMARY KEY, task TEXT NOT NULL, agent TEXT NOT NULL, worker TEXT NOT NULL DEFAULT '', worker_profile TEXT NOT NULL DEFAULT '', host TEXT NOT NULL) STRICT;")?;
+    let _ = db.execute(
+        "ALTER TABLE worker_runs ADD COLUMN worker TEXT NOT NULL DEFAULT ''",
+        [],
+    );
+    let _ = db.execute(
+        "ALTER TABLE worker_runs ADD COLUMN worker_profile TEXT NOT NULL DEFAULT ''",
+        [],
+    );
+    let worker = record["worker"]
+        .as_str()
+        .or_else(|| record["agent"].as_str())
+        .unwrap_or_default();
+    let profile = record["worker_profile"]
+        .as_str()
+        .or_else(|| record["account_binding"]["route"]["profile"].as_str())
+        .unwrap_or_default();
     db.execute(
-        "INSERT INTO worker_runs(session,task,agent,host) VALUES(?1,?2,?3,?4)
-         ON CONFLICT(session) DO UPDATE SET task=excluded.task,agent=excluded.agent,host=excluded.host",
+        "INSERT INTO worker_runs(session,task,agent,worker,worker_profile,host) VALUES(?1,?2,?3,?4,?5,?6)
+         ON CONFLICT(session) DO UPDATE SET task=excluded.task,agent=excluded.agent,worker=excluded.worker,worker_profile=excluded.worker_profile,host=excluded.host",
         rusqlite::params![
             name,
             record["task"].as_str(),
             record["agent"].as_str(),
+            worker,
+            profile,
             host
         ],
     )?;
@@ -75,14 +98,32 @@ pub(super) fn save(root: &Path, name: &str, record: &serde_json::Value, host: &s
 
 fn local_runs(root: &Path) -> Result<Vec<Run>> {
     let db = storage::read_database(&root.join(DB))?;
-    let mut stmt = db.prepare("SELECT session,task,agent,host FROM worker_runs")?;
+    let columns: Vec<String> = db
+        .prepare("PRAGMA table_info(worker_runs)")?
+        .query_map([], |r| r.get::<_, String>(1))?
+        .filter_map(std::result::Result::ok)
+        .collect();
+    let worker = if columns.iter().any(|name| name == "worker") {
+        "worker"
+    } else {
+        "agent"
+    };
+    let profile = if columns.iter().any(|name| name == "worker_profile") {
+        "worker_profile"
+    } else {
+        "''"
+    };
+    let sql = format!("SELECT session,task,agent,{worker},{profile},host FROM worker_runs");
+    let mut stmt = db.prepare(&sql)?;
     Ok(stmt
         .query_map([], |r| {
             Ok(Run {
-                host: r.get(3)?,
+                host: r.get(5)?,
                 session: r.get(0)?,
                 task: r.get(1)?,
                 agent: r.get(2)?,
+                worker: r.get(3)?,
+                profile: r.get(4)?,
                 test: false,
                 peer: false,
             })
@@ -148,7 +189,7 @@ pub(super) struct Records {
     pub automatic_test: bool,
 }
 
-type History = HashMap<(String, String), Records>;
+type History = HashMap<(String, String, String, String), Records>;
 
 pub(super) fn collect(
     root: &Path,
@@ -161,14 +202,44 @@ pub(super) fn collect(
         return History::new();
     };
     let mut runs = HashMap::new();
-    let mut locations = HashMap::new();
+    let mut locations: HashMap<String, (String, String, String, String, bool, bool)> =
+        HashMap::new();
     let mut conflicts = HashSet::new();
-    let mut record = |run: Run| {
-        let location = locations
-            .entry(run.session.clone())
-            .or_insert_with(|| (run.host.clone(), run.agent.clone()));
-        if location.0 != run.host || location.1 != run.agent {
+    let mut record = |mut run: Run| {
+        let worker_given = !run.worker.is_empty();
+        let profile_given = !run.profile.is_empty();
+        let location = locations.entry(run.session.clone()).or_insert_with(|| {
+            (
+                run.host.clone(),
+                run.worker.clone(),
+                run.agent.clone(),
+                run.profile.clone(),
+                worker_given,
+                profile_given,
+            )
+        });
+        let worker_differs = worker_given && location.4 && location.1 != run.worker;
+        let profile_differs = profile_given && location.5 && location.3 != run.profile;
+        if location.0 != run.host || location.2 != run.agent || worker_differs || profile_differs {
             conflicts.insert(run.session.clone());
+        }
+        if location.1.is_empty() || (!location.4 && worker_given) {
+            location.1 = run.worker.clone();
+            location.4 = worker_given;
+        }
+        if location.3.is_empty() || (!location.5 && profile_given) {
+            location.3 = run.profile.clone();
+            location.5 = profile_given;
+        }
+        if run.worker.is_empty() {
+            run.worker = if location.1.is_empty() {
+                run.agent.clone()
+            } else {
+                location.1.clone()
+            };
+        }
+        if run.profile.is_empty() {
+            run.profile = location.3.clone();
         }
         let id = (run.session.clone(), run.task.clone());
         runs.entry(id)
@@ -194,6 +265,8 @@ pub(super) fn collect(
             (Some(agent), true) => record(Run {
                 host: start.host.clone(),
                 agent: agent.clone(),
+                worker: agent.clone(),
+                profile: String::new(),
                 session: start.name.clone(),
                 task: start.task.clone(),
                 test: false,
@@ -218,7 +291,12 @@ pub(super) fn collect(
         let Some(run) = runs.get(&(report.actor.clone(), task.id.clone())) else {
             continue;
         };
-        let key = (run.host.clone(), run.agent.clone());
+        let key = (
+            run.host.clone(),
+            run.worker.clone(),
+            run.agent.clone(),
+            run.profile.clone(),
+        );
         let sortie = task.sorties.iter().find(|s| s.id == report.sortie);
         let delivery = rules::Delivery {
             unique_host: !conflicts.contains(&report.actor),
