@@ -372,7 +372,7 @@ pub(super) fn snapshot(
         &wip,
         installed.as_ref(),
     );
-    if session.is_none() {
+    if session.is_none() && viewer == Some("commander") {
         let ids: Vec<&str> = home.goals.iter().map(|g| g.mission.as_str()).collect();
         let mut checks = super::schedule::goal_check::read(&tx, &journal.observed_at, &ids)?;
         for goal in &mut home.goals {
@@ -441,6 +441,7 @@ pub fn tag(root: &Path, view: &str, revision: Option<i64>) -> Result<String> {
     let conditions = serde_json::to_string(&standing(&tx, root)?)?;
     let count = serde_json::to_string(&super::duty::count(&tx)?)?;
     let overdue = super::promises::overdue_tag(&tx)?;
+    let late = super::schedule::goal_check::reading_tag(&tx)?;
     let perf = serde_json::to_string(&super::perf::projection(root))?;
     let machines = super::worker::machines::tag(root);
     let devices = super::push::devices::counts_readonly(root);
@@ -470,7 +471,7 @@ pub fn tag(root: &Path, view: &str, revision: Option<i64>) -> Result<String> {
         |revision| revision.to_string(),
     );
     Ok(storage::digest(
-        format!("{view}{revision}{conditions}{count}{overdue}{perf}{machines}{devices:?}{catalogs:?}{files:?}")
+        format!("{view}{revision}{conditions}{count}{overdue}{late}{perf}{machines}{devices:?}{catalogs:?}{files:?}")
             .as_bytes(),
     ))
 }

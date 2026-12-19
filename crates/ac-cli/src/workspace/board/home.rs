@@ -48,7 +48,6 @@ pub struct HomeGoal {
     pub held: u64,
     pub queued: u64,
     pub more: u64,
-    /// The latest premortem reading of this goal; only the full commander view carries it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub check: Option<crate::workspace::schedule::GoalCheck>,
 }

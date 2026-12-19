@@ -1,12 +1,9 @@
-//! What the latest goal premortem sample says about one goal, read for the commander's goal
-//! screen. It reads the stored sample only: no new period, no notice, no second judgment.
 use super::{Result, dangling, generated, premortem};
 use rusqlite::{Connection, OptionalExtension};
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::HashMap;
 
-/// The last main response recorded after an item's check began, when one exists.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Move {
     pub thread: String,
@@ -14,29 +11,24 @@ pub struct Move {
     pub at: String,
 }
 
-/// A goal's own reading of the latest sample. `state` is one of `uncertain` (a run started and
-/// never finished), `unobserved` (no sample names this goal), `stale` (the sample is older than
-/// one missed period), `stalled`, `unconfirmed`, `watching`, `paused`, `recovered` or `clear`.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct GoalCheck {
     pub state: &'static str,
     pub at: Option<String>,
     pub age_seconds: Option<u64>,
-    /// Open items still inside their first period.
     pub watching: u64,
-    /// Items past the period: noticed or waiting for a route.
     pub stalled: u64,
+    pub unrouted: u64,
     pub paused: u64,
-    /// Open work the sample holds no check for yet.
     pub unconfirmed: u64,
-    /// Items that left the sample because their report was assessed.
     pub recovered: u64,
-    /// Stalled items main has since answered, and those it has not.
     pub acted: u64,
     pub unanswered: u64,
     pub oldest_since: Option<String>,
     pub moved: Option<Move>,
 }
+
+const LATE_AFTER: u64 = 1800;
 
 fn unobserved(at: Option<String>, age: Option<u64>, uncertain: bool) -> GoalCheck {
     GoalCheck {
@@ -45,6 +37,7 @@ fn unobserved(at: Option<String>, age: Option<u64>, uncertain: bool) -> GoalChec
         age_seconds: age,
         watching: 0,
         stalled: 0,
+        unrouted: 0,
         paused: 0,
         unconfirmed: 0,
         recovered: 0,
@@ -55,7 +48,6 @@ fn unobserved(at: Option<String>, age: Option<u64>, uncertain: bool) -> GoalChec
     }
 }
 
-/// The reading of one goal in `sample`, or what the lack of one means.
 pub(super) fn read_goal(
     db: &Connection,
     sample: Option<&Value>,
@@ -96,8 +88,11 @@ pub(super) fn read_goal(
             match row["state"].as_str().unwrap_or_default() {
                 "watching" => check.watching += 1,
                 "paused" => check.paused += 1,
-                _ => {
+                state => {
                     check.stalled += 1;
+                    if state == "awaiting route" {
+                        check.unrouted += 1;
+                    }
                     if let Some(since) = row["since"].as_str()
                         && check.oldest_since.as_deref().is_none_or(|old| since < old)
                     {
@@ -110,7 +105,8 @@ pub(super) fn read_goal(
                     }
                 }
             }
-            if let Some(id) = row["latest_main_comment"].as_str() {
+            let stalled_row = !matches!(row["state"].as_str(), Some("watching" | "paused"));
+            if stalled_row && let Some(id) = row["latest_main_comment"].as_str() {
                 let found: Option<(String, String, String)> = db
                     .query_row(
                         "SELECT thread,actor,recorded_at FROM workspace_comments WHERE id=?1",
@@ -135,9 +131,11 @@ pub(super) fn read_goal(
         .as_object()
         .into_iter()
         .flatten()
-        .filter(|(_, d)| d["goal"] == goal && d["state"] == "assessed")
+        .filter(|(_, d)| {
+            d["goal"] == goal && d["state"] == "assessed" && d["assessment"]["verdict"] == "accept"
+        })
         .count() as u64;
-    let stale = age.is_none_or(|a| a > 2 * generated::period());
+    let stale = age.is_none_or(|a| a > generated::period() + LATE_AFTER);
     check.state = if uncertain {
         "uncertain"
     } else if stale {
@@ -158,7 +156,6 @@ pub(super) fn read_goal(
     Ok(check)
 }
 
-/// One reading for each of `goals`, from the stored sample and the device's own run record.
 pub(in crate::workspace) fn read(
     db: &Connection,
     observed_at: &str,
@@ -175,6 +172,19 @@ pub(in crate::workspace) fn read(
             ))
         })
         .collect()
+}
+
+pub(in crate::workspace) fn reading_tag(db: &Connection) -> Result<String> {
+    let now = time::OffsetDateTime::now_utc();
+    let sample = premortem::latest(db)?;
+    let late = sample
+        .as_ref()
+        .and_then(|s| crate::workspace::task_time::timestamp(s["at"].as_str()?))
+        .is_none_or(|at| {
+            u64::try_from((now - at).whole_seconds())
+                .is_ok_and(|a| a > generated::period() + LATE_AFTER)
+        });
+    Ok(format!("{late}{}", dangling(db, premortem::DEVICE)?))
 }
 
 #[cfg(test)]
@@ -196,7 +206,7 @@ mod tests {
         json!({"at":"2026-12-19T10:00:00Z","goals":{"g":{"open":{"a":{},"b":{},"c":{}}},"quiet":{"open":{}}},
           "checks":{"s1":{"goal":"g","state":"outstanding","since":"2026-12-19T01:00:00Z","latest_main_comment":null},
                     "s2":{"goal":"g","state":"watching","since":"2026-12-19T09:00:00Z","latest_main_comment":null}},
-          "reports":{}, "departures":{"r0":{"goal":"quiet","state":"assessed"}}})
+          "reports":{}, "departures":{"r0":{"goal":"quiet","state":"assessed","assessment":{"verdict":"accept"}},"r1":{"goal":"g","state":"assessed","assessment":{"verdict":"reject"}}}})
     }
 
     #[test]
@@ -227,7 +237,7 @@ mod tests {
     #[test]
     fn a_missing_next_sample_or_a_dangling_run_overrides_the_last_good_one() {
         let db = db();
-        let late = "2026-12-19T17:00:00Z";
+        let late = "2026-12-19T14:00:00Z";
         assert_eq!(
             read_goal(&db, Some(&sample()), "g", late, false)
                 .unwrap()
@@ -261,5 +271,28 @@ mod tests {
         assert_eq!(c.moved.unwrap().by, "main");
         let q = read_goal(&db, Some(&s), "quiet", NOW, false).unwrap();
         assert_eq!((q.state, q.recovered), ("recovered", 1));
+    }
+
+    #[test]
+    fn a_rejection_is_not_recovery_and_a_watched_item_reply_is_not_a_move() {
+        let db = db();
+        db.execute(
+            "INSERT INTO workspace_comments VALUES('m2','t','main','2026-12-19T09:30:00Z')",
+            [],
+        )
+        .unwrap();
+        let mut s = sample();
+        s["checks"]["s2"]["latest_main_comment"] = json!("m2");
+        let c = read_goal(&db, Some(&s), "g", NOW, false).unwrap();
+        assert_eq!((c.recovered, c.moved, c.unanswered), (0, None, 1));
+    }
+
+    #[test]
+    fn items_with_no_main_to_notify_are_counted_apart_from_noticed_ones() {
+        let db = db();
+        let mut s = sample();
+        s["checks"]["s1"]["state"] = json!("awaiting route");
+        let c = read_goal(&db, Some(&s), "g", NOW, false).unwrap();
+        assert_eq!((c.stalled, c.unrouted), (1, 1));
     }
 }
