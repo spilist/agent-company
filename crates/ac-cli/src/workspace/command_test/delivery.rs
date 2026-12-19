@@ -29,6 +29,7 @@ struct Stand {
     waiting: usize,
     observations: usize,
     draft: String,
+    unreadable: bool,
     screen: String,
     quota_exhausted: bool,
     on_create: Option<Box<dyn FnOnce() + Send>>,
@@ -157,7 +158,9 @@ impl Overlord {
             assert!(head.starts_with("post /api/keys "), "{head}");
             let marked = head.contains("\r\nx-overlord: ") && !head.contains("\r\norigin: ");
             let sent: Value = serde_json::from_slice(&request[body..]).unwrap();
-            let (status, error) = if !stand.draft.is_empty() && sent["expect_idle"] == true {
+            let (status, error) = if stand.unreadable && sent["expect_idle"] == true {
+                (409, "agent does not report whether its input is clear")
+            } else if !stand.draft.is_empty() && sent["expect_idle"] == true {
                 (409, "input box is not empty")
             } else {
                 stand.answer.unwrap_or((200, ""))
@@ -186,6 +189,9 @@ impl Overlord {
     }
     pub(super) fn answers(&self, answer: Option<(u16, &'static str)>) {
         self.0.lock().unwrap().answer = answer;
+    }
+    pub(super) fn unreadable(&self) {
+        self.0.lock().unwrap().unreadable = true;
     }
     pub(super) fn draft(&self, value: &str) {
         self.0.lock().unwrap().draft = value.to_owned();
