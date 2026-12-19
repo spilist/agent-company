@@ -82,7 +82,7 @@ pub(super) fn fetch_ref(repo: &Path, reference: &str) -> Result<()> {
     Ok(())
 }
 
-fn fetch(repo: &Path) -> Result<String> {
+pub(super) fn fetch(repo: &Path) -> Result<String> {
     fetch_ref(repo, "refs/heads/main:refs/remotes/origin/main")?;
     line(repo, &["rev-parse", "--verify", "refs/remotes/origin/main"])
 }
@@ -170,6 +170,9 @@ fn publish(
     let Some((head, tree)) = integrate(repo, &base, &work.commit)? else {
         return Ok(json!({"conflict":true,"base":base}));
     };
+    if let Some(stop) = super::arrival::guard(root, work, &base, &head)? {
+        return Ok(stop);
+    }
     let identity = storage::digest(format!("{}:{base}", work.report).as_bytes());
     let published = github_publish::publish(
         REPO,
