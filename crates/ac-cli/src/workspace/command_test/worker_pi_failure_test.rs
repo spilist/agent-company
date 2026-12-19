@@ -250,41 +250,21 @@ fn a_refused_pi_entry_records_status_and_releases_its_window_and_slot() {
     let status = std::fs::read_to_string(Path::new(&files).join("status")).unwrap();
     assert!(status.starts_with("not started: "), "{status}");
     assert!(status.contains("Not a directory"), "{status}");
-    let shell = pane(
-        "%5",
-        "shell",
-        "thread-9",
-        "running",
-        json!({"session_id":null,"pid":79,"started":7,"cwd":tree}),
-    );
-    stand.set(vec![shell]);
-    let before_close = stand.posts(200).len();
-    assert_eq!(pass_named(&w, "w8"), "ended");
-    assert_eq!(
-        &stand.posts(200)[before_close..],
-        &[
-            json!({"pane":"%5","key":"C-b"}),
-            json!({"pane":"%5","text":"x"}),
-        ]
-    );
-    stand.set(vec![]);
-    assert_eq!(pass_named(&w, "w8"), "released");
-    assert!(!Path::new(&files).exists());
-
-    stand.set(vec![pane(
-        "%5",
-        "shell",
-        "thread-9",
-        "running",
-        json!({"session_id":null,"pid":80,"started":8,"cwd":tree}),
-    )]);
-    let next = begin(&w, "w9", "pi", "%1").output().unwrap();
-    assert!(
-        next.status.success(),
-        "{}",
-        String::from_utf8_lossy(&next.stderr)
-    );
-    let entered = worker(&w, "%5", &["enter", "w9"]).output().unwrap();
+    assert!(!Path::new(&files).join("entered").exists());
+    let pi_wait = bin.join("pi.wait");
+    std::fs::write(&pi_wait, b"").unwrap();
+    let entered = worker(&w, "%5", &["enter", "w8"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    super::super::until("the retried Pi entry", || {
+        Path::new(&files).join("entered").exists().then_some(())
+    });
+    assert!(!Path::new(&files).join("status").exists());
+    assert!(!Path::new(&files).join("exit").exists());
+    std::fs::remove_file(pi_wait).unwrap();
+    let entered = entered.wait_with_output().unwrap();
     assert!(
         entered.status.success(),
         "{}",

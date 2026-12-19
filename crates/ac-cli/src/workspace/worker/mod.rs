@@ -320,15 +320,19 @@ fn enter(name: &str) -> Result<()> {
     if std::env::var("TMUX_PANE").ok().map(Value::from) != Some(record["pane"].clone()) {
         return Err(format!("Refused: this is not the pane recorded for worker {name}").into());
     }
-    let mut mark = slots::with_claim(&token, |_| fs::File::create_new(files.join("entered")))?
-        .map_err(|error| format!("Refused: worker {name} was entered before ({error})"))?;
-    for file in ["status", "exit"] {
-        match fs::remove_file(files.join(file)) {
-            Ok(()) => (),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
-            Err(error) => return Err(error.into()),
+    let opened = slots::with_claim(&token, |_| {
+        let mark = fs::File::create_new(files.join("entered"))?;
+        for file in ["status", "exit"] {
+            match fs::remove_file(files.join(file)) {
+                Ok(()) => (),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
+                Err(error) => return Err(error),
+            }
         }
-    }
+        Ok::<_, std::io::Error>(mark)
+    })?;
+    let mut mark =
+        opened.map_err(|error| format!("Refused: worker {name} was entered before ({error})"))?;
     let record_not_started = |error: String| -> Result<()> {
         write("status", format!("not started: {error}"))?;
         write("exit", String::new())?;
