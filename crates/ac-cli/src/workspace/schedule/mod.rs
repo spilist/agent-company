@@ -1,5 +1,7 @@
 pub mod generated;
+pub(super) mod goal_check;
 pub(super) mod premortem;
+pub use goal_check::GoalCheck;
 use premortem::DEVICE;
 #[test]
 fn every_translated_rule_matches_its_lean_definition_on_every_sample() {

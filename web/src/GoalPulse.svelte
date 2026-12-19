@@ -37,12 +37,30 @@
   };
   const go = (thread: string | null) => thread ? { href: addressOf(data, root, board, thread), run: () => open(thread) } : { href: addressOf(data, root, board), run: () => zoom(board) };
   const visible = $derived(summary ?? null);
+  // The latest premortem sample of this goal, read as recorded: a missing or old sample says so and is never drawn as healthy.
+  const check = $derived(summary?.check ?? null);
+  const sampled = (c: NonNullable<typeof check>) => c.at ? `sampled ${elapsed(c.at, clock)} ago` : 'no sample';
+  const checkText = (c: NonNullable<typeof check>) => {
+    const parts = [
+      c.stalled ? `${c.stalled} past 3h${c.oldest_since ? ` (oldest ${elapsed(c.oldest_since, clock)})` : ''}` : '',
+      c.unconfirmed ? `${c.unconfirmed} not yet checked` : '',
+      c.watching ? `${c.watching} within 3h` : '',
+      c.paused ? `${c.paused} paused on a recorded wait` : '',
+      c.recovered ? `${c.recovered} recovered` : '',
+    ].filter(Boolean).join(' · ');
+    const lead = c.state === 'uncertain' ? 'Last check run unfinished' : c.state === 'unobserved' ? 'Not checked yet' : c.state === 'stale' ? 'Check is late' : c.state === 'clear' ? 'Nothing unfinished' : c.state === 'stalled' ? 'Stalled' : c.state === 'unconfirmed' ? 'Unconfirmed' : c.state === 'watching' ? 'Watching' : c.state === 'paused' ? 'Paused' : 'Recovered';
+    return { lead, parts, sample: sampled(c) };
+  };
 </script>
 
 <div class="pulse" data-pulse={mission}>
   {#if visible}
     <p class="last" data-last><span class="state">{visible.met} of {visible.total} accepted</span>{#if visible.last}{@const link = go(visible.last.thread)}{' · '}<a href={link.href} onclick={e => inside(e, link.run)}>{visible.latest_known ? 'last accepted' : 'accepted'} {#if visible.last.at}<time datetime={visible.last.at} title={new Date(visible.last.at).toLocaleString()}>{elapsed(visible.last.at, clock)} ago</time>{:else}(time not recorded){/if}{#if visible.last.by}{` by ${named(visible.last.by)}`}{/if} — {visible.last.title} ↗</a>{:else}{' · No accepted result yet'}{/if}</p>
     <p class="status" data-status>{status(visible)}</p>
+    {#if check}
+      {@const text = checkText(check)}
+      <p class="check" data-check={check.state}><b>{text.lead}</b>{text.parts ? ` · ${text.parts}` : ''} · {#if check.at}<time datetime={check.at} title={new Date(check.at).toLocaleString()}>{text.sample}</time>{:else}{text.sample}{/if}{#if check.stalled}{#if check.moved}{@const link = go(check.moved.thread)}{' · '}<a href={link.href} onclick={e => inside(e, link.run)}>main replied {check.acted} of {check.stalled}, last {elapsed(check.moved.at, clock)} ago by {named(check.moved.by)} ↗</a>{:else}{` · no main reply on ${check.unanswered} of ${check.stalled}`}{/if}{/if}</p>
+    {/if}
   {:else}
     <p class="last" data-last><span class="state">{pulse.met} of {pulse.total} accepted</span>{#if pulse.last}{@const link = go(pulse.last.thread)}{' · '}<a href={link.href} onclick={e => inside(e, link.run)}>{pulse.latest_known ? 'last accepted' : 'accepted'} {#if pulse.last.at}<time datetime={pulse.last.at} title={new Date(pulse.last.at).toLocaleString()}>{elapsed(pulse.last.at, clock)} ago</time>{:else}(time not recorded){/if}{#if pulse.last.by}{` by ${named(pulse.last.by)}`}{/if} — {pulse.last.title} ↗</a>{:else}{' · No accepted result yet'}{/if}</p>
   {/if}
@@ -66,6 +84,9 @@
   .state { font-weight: 600; }
   .last { color: var(--fg); }
   .status { color: var(--dim); }
+  .check { color: var(--dim); }
+  .check b { color: var(--fg); }
+  .check[data-check='stalled'] b, .check[data-check='stale'] b, .check[data-check='uncertain'] b { color: var(--need); }
   .turn { color: var(--dim); }
   .turn[data-former] .who { color: var(--need); }
   a { color: inherit; text-decoration: underline; text-underline-offset: .15em; }
