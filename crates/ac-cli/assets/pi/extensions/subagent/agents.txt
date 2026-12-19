@@ -131,11 +131,12 @@ export function discoverAgents(cwd: string, scope: AgentScope): AgentDiscoveryRe
 	const userDir = path.join(getAgentDir(), "agents");
 	// Worker agents come only from the ac-managed directory. A checkout cannot
 	// introduce or override an agent, its tools or its model.
-	const projectAgentsDir = null;
+	const worker = process.env.AC_WORKER_PI === "1";
+	const projectAgentsDir = worker ? null : findNearestProjectAgentsDir(cwd);
 
 	const loaded = scope === "project" ? [] : loadAgentsFromDir(userDir, "user");
 	const userAgents =
-		process.env.AC_WORKER_PI === "1"
+		worker
 			? loaded
 					.filter(
 						(agent) =>
@@ -144,7 +145,10 @@ export function discoverAgents(cwd: string, scope: AgentScope): AgentDiscoveryRe
 					)
 					.map((agent) => ({ ...agent, model: undefined }))
 			: loaded;
-	const projectAgents: AgentConfig[] = [];
+	const projectAgents =
+		worker || scope === "user" || !projectAgentsDir
+			? []
+			: loadAgentsFromDir(projectAgentsDir, "project");
 
 	const agentMap = new Map<string, AgentConfig>();
 

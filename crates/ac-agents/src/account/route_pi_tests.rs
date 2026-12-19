@@ -23,4 +23,17 @@ fn opengateway_codex_profiles_are_retired_before_key_lookup() {
         Some(&RouteProblem::Opengateway)
     );
     assert!(!looked_up.get());
+
+    std::fs::write(
+        codex.join("og.config.toml"),
+        "model_provider = \"gate\"\n[model_providers.gate]\nbase_url = \"https://apis.opengateway.ai./v1\"\nenv_key = \"OPENGATEWAY_API_KEY\"\n",
+    )
+    .unwrap();
+    let error = route::evaluate(&codex, Some("og"), &|_| None)
+        .err()
+        .unwrap();
+    assert_eq!(
+        error.downcast_ref::<RouteProblem>(),
+        Some(&RouteProblem::Opengateway)
+    );
 }

@@ -37,11 +37,53 @@ fn validate_pi_concurrency(value: &str) -> Result<String> {
     Ok(value.into())
 }
 
-pub(super) fn configure_pi_environment(command: &mut std::process::Command, limit: Option<&str>) {
+pub(super) fn configure_pi_environment(
+    command: &mut std::process::Command,
+    limit: Option<&str>,
+    root: &Path,
+    overlord_socket: Option<&std::ffi::OsStr>,
+) {
     command.env("AC_WORKER_PI", "1");
+    command.env(
+        "NODE_OPTIONS",
+        format!(
+            "--import={:?}",
+            root.join("extensions/ac-credential.mjs").to_string_lossy()
+        ),
+    );
     if let Some(limit) = limit {
         command.env("AC_WORKER_CONCURRENCY_PI", limit);
     }
+    if let Some(socket) = overlord_socket.filter(|socket| Path::new(socket).is_absolute()) {
+        command.env("OVERLORD_SOCK", socket);
+    }
+}
+
+pub(super) struct PiCredential {
+    path: std::path::PathBuf,
+}
+
+impl Drop for PiCredential {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+pub(super) fn configure_pi_credential(
+    command: &mut std::process::Command,
+    key: &str,
+) -> Result<PiCredential> {
+    use std::io::Write;
+
+    let mut file = tempfile::Builder::new()
+        .prefix("ac-pi-credential-")
+        .tempfile()?;
+    file.write_all(key.as_bytes())?;
+    file.flush()?;
+    let (file, path) = file.keep()?;
+    drop(file);
+    command.env("AC_PI_CREDENTIAL_FILE", &path);
+    Ok(PiCredential { path })
 }
 
 /// The paid Go model of the installation's OpenCode pair.
@@ -294,7 +336,12 @@ fn pi_concurrency_accepts_only_the_bounded_integer() {
 fn pi_worker_marker_and_concurrency_reach_the_spawned_environment() {
     let mut command = std::process::Command::new("/usr/bin/env");
     command.env_clear();
-    configure_pi_environment(&mut command, Some("2"));
+    configure_pi_environment(
+        &mut command,
+        Some("2"),
+        Path::new("/managed/pi"),
+        Some(std::ffi::OsStr::new("/custom/overlord.sock")),
+    );
     let output = command.output().unwrap();
     assert!(output.status.success());
     let environment = String::from_utf8(output.stdout).unwrap();
@@ -304,4 +351,39 @@ fn pi_worker_marker_and_concurrency_reach_the_spawned_environment() {
             .lines()
             .any(|line| line == "AC_WORKER_CONCURRENCY_PI=2")
     );
+    assert!(environment.lines().any(|line| {
+        line == "NODE_OPTIONS=--import=\"/managed/pi/extensions/ac-credential.mjs\""
+    }));
+    assert!(
+        environment
+            .lines()
+            .any(|line| line == "OVERLORD_SOCK=/custom/overlord.sock")
+    );
+}
+
+#[test]
+fn pi_credential_uses_a_private_file_instead_of_environment() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let mut command = std::process::Command::new("/usr/bin/env");
+    command.env_clear();
+    let credential = configure_pi_credential(&mut command, "synthetic-key").unwrap();
+    let mode = std::fs::metadata(&credential.path)
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o077, 0);
+    assert_eq!(std::fs::read(&credential.path).unwrap(), b"synthetic-key");
+    assert!(command.get_envs().any(|(name, value)| {
+        name == "AC_PI_CREDENTIAL_FILE"
+            && value.and_then(|value| value.to_str()) == credential.path.to_str()
+    }));
+    assert!(
+        command
+            .get_envs()
+            .all(|(name, _)| name != "OPENGATEWAY_API_KEY")
+    );
+    let path = credential.path.clone();
+    drop(credential);
+    assert!(!path.exists());
 }

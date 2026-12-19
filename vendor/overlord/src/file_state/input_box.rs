@@ -47,8 +47,13 @@ pub(crate) fn input_clear(agent: Agent, screen: &Screen) -> Option<bool> {
             .into_iter()
             .map(|(c, _)| c)
             .collect();
+        let directory: String = row_cells(&screen.text, screen.cursor.y + 2)
+            .into_iter()
+            .map(|(c, _)| c)
+            .collect();
         return Some(
             matches
+                && (directory.starts_with('~') || directory.starts_with('/'))
                 && footer.contains("deepseek/deepseek-v4.1-flash-eco")
                 && footer.contains("/1.0M"),
         );
@@ -150,6 +155,7 @@ mod tests {
         assert_eq!(input_clear(Agent::Pi, &screen(&["menu", "", RULE, directory, footer], 0, 1)), Some(false));
         assert_eq!(input_clear(Agent::Pi, &screen(&[RULE, "draft", RULE, directory, footer], 5, 1)), Some(false));
         assert_eq!(input_clear(Agent::Pi, &screen(&["───", "", "────", directory, footer], 0, 1)), Some(false));
+        assert_eq!(input_clear(Agent::Pi, &screen(&[RULE, "", RULE, "not a directory", footer], 0, 1)), Some(false));
         assert_eq!(input_clear(Agent::Pi, &screen(&[RULE, "", RULE, "dialog controls"], 0, 1)), Some(false));
         let dim = [RULE, "draft", RULE, directory, footer];
         assert_eq!(input_clear(Agent::Pi, &screen(&dim, 0, 1)), Some(false));

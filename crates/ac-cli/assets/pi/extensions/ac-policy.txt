@@ -1,13 +1,13 @@
 import { randomBytes } from "node:crypto";
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { getAgentDir, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 const PROVIDER = "opengateway";
 const MODEL = "deepseek/deepseek-v4.1-flash-eco";
 const KEY_SLOT = Symbol.for("ac.pi.opengatewayKey");
-const SECRET_ENV = "OPENGATEWAY_API_KEY";
 
 function limit(): number {
 	const parsed = Number.parseInt(process.env.AC_WORKER_CONCURRENCY_PI ?? "1", 10);
@@ -40,20 +40,28 @@ function fail(reason: string): never {
 
 export default function (pi: ExtensionAPI) {
 	if (process.env.AC_WORKER_PI !== "1") return;
-	const key = process.env[SECRET_ENV];
-	if (!key) fail("the worker did not receive its provider credential");
+	const key = (globalThis as typeof globalThis & { [KEY_SLOT]?: string })[KEY_SLOT];
+	if (typeof key !== "string") fail("the credential preload did not establish the provider credential");
 	try {
 		pi.registerProvider(PROVIDER, { apiKey: key });
-		(globalThis as typeof globalThis & { [KEY_SLOT]?: string })[KEY_SLOT] = key;
-		delete process.env[SECRET_ENV];
 	} catch {
 		fail("cannot confine the provider credential");
 	}
-	const dir = path.join(getAgentDir(), ".ac-pi-policy");
+	const uid = typeof process.getuid === "function" ? process.getuid() : "user";
+	const dir = path.join(os.tmpdir(), `ac-pi-policy-${uid}`);
 	fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-	const db = new DatabaseSync(path.join(dir, "policy.sqlite3"));
+	const directory = fs.lstatSync(dir);
+	if (
+		!directory.isDirectory() ||
+		directory.isSymbolicLink() ||
+		(directory.mode & 0o077) !== 0 ||
+		(typeof process.getuid === "function" && directory.uid !== process.getuid())
+	) {
+		fail("the shared request policy directory is not owned by this user");
+	}
+	const db = new DatabaseSync(path.join(dir, "policy-v2.sqlite3"));
 	db.exec("PRAGMA busy_timeout = 5000");
-	db.exec("CREATE TABLE IF NOT EXISTS claims (token TEXT PRIMARY KEY, pid INTEGER NOT NULL, at INTEGER NOT NULL)");
+	db.exec("CREATE TABLE IF NOT EXISTS claims (token TEXT PRIMARY KEY, pid INTEGER NOT NULL, at INTEGER NOT NULL, configured_limit INTEGER NOT NULL)");
 	db.exec("CREATE TABLE IF NOT EXISTS cooldowns (token TEXT PRIMARY KEY, until_ms INTEGER NOT NULL)");
 	let held: string | null = null;
 
@@ -92,12 +100,17 @@ export default function (pi: ExtensionAPI) {
 					const deadline = db
 						.prepare("SELECT COALESCE(MAX(until_ms), 0) AS until_ms FROM cooldowns")
 						.get() as { until_ms: number };
-					for (const claim of db.prepare("SELECT token, pid FROM claims").all() as {
+					const configured = limit();
+					const participants = db.prepare("SELECT token, pid, configured_limit FROM claims").all() as {
 						token: string;
 						pid: number;
-					}[]) {
+						configured_limit: number;
+					}[];
+					for (const claim of participants) {
 						if (!alive(claim.pid)) {
 							db.prepare("DELETE FROM claims WHERE token = ?").run(claim.token);
+						} else if (claim.configured_limit !== configured) {
+							fail("participating Pi workers have inconsistent concurrency limits");
 						}
 					}
 					if (deadline.until_ms > now) {
@@ -105,8 +118,13 @@ export default function (pi: ExtensionAPI) {
 						return;
 					}
 					const count = db.prepare("SELECT COUNT(*) AS count FROM claims").get() as { count: number };
-					if (count.count >= limit()) return;
-					db.prepare("INSERT INTO claims (token, pid, at) VALUES (?, ?, ?)").run(token, process.pid, now);
+					if (count.count >= configured) return;
+					db.prepare("INSERT INTO claims (token, pid, at, configured_limit) VALUES (?, ?, ?, ?)").run(
+						token,
+						process.pid,
+						now,
+						configured,
+					);
 					admitted = true;
 				});
 			} catch {
@@ -149,5 +167,6 @@ export default function (pi: ExtensionAPI) {
 		if (event.message.role === "assistant") release();
 	});
 	pi.on("agent_end", release);
+	pi.on("session_before_compact", () => ({ cancel: true }));
 	pi.on("session_shutdown", release);
 }

@@ -28,6 +28,10 @@ const FILES: &[(&str, &str)] = &[
         include_str!("../../../assets/pi/extensions/ac-policy.txt"),
     ),
     (
+        "extensions/ac-credential.mjs",
+        include_str!("../../../assets/pi/extensions/ac-credential.txt"),
+    ),
+    (
         "extensions/overlord-request-preview.ts",
         include_str!("../../../../../vendor/overlord/assets/pi-request-preview.ts"),
     ),
@@ -112,17 +116,19 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
         .and_then(|name| name.to_str())
         .unwrap_or("file");
     let temp = parent.join(format!(".{name}.ac-pi-{}.tmp", std::process::id()));
+    let mut created = false;
     let outcome = (|| -> Result<()> {
         let mut file = fs::OpenOptions::new()
             .write(true)
             .create_new(true)
             .open(&temp)?;
+        created = true;
         file.write_all(bytes)?;
         file.sync_all()?;
         fs::rename(&temp, path)?;
         Ok(())
     })();
-    if outcome.is_err() {
+    if outcome.is_err() && created {
         let _ = fs::remove_file(&temp);
     }
     outcome
@@ -137,7 +143,13 @@ fn install_at(root: &Path) -> Result<BTreeMap<&'static str, &'static str>> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Owned::default(),
         Err(error) => return Err(error.into()),
     };
-    let mut pending: Vec<(&'static str, PathBuf, &'static str, &'static str)> = Vec::new();
+    let mut pending: Vec<(
+        &'static str,
+        PathBuf,
+        &'static str,
+        &'static str,
+        Option<String>,
+    )> = Vec::new();
     for &(relative, text) in FILES {
         let path = root.join(relative);
         let wanted = digest(text.as_bytes());
@@ -156,16 +168,28 @@ fn install_at(root: &Path) -> Result<BTreeMap<&'static str, &'static str>> {
                     )
                     .into());
                 }
-                pending.push((relative, path, text, "replaced"));
+                pending.push((relative, path, text, "replaced", Some(current)));
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                pending.push((relative, path, text, "installed"));
+                pending.push((relative, path, text, "installed", None));
             }
             Err(error) => return Err(error.into()),
         }
     }
     let mut changed = BTreeMap::new();
-    for (relative, path, text, action) in pending {
+    for (relative, path, text, action, inspected) in pending {
+        let current = match fs::read(&path) {
+            Ok(bytes) => Some(digest(&bytes)),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) => return Err(error.into()),
+        };
+        if current != inspected {
+            return Err(format!(
+                "Refused Pi file {} because it changed during installation; retry after the edit finishes",
+                path.display()
+            )
+            .into());
+        }
         write_atomic(&path, text.as_bytes())?;
         changed.insert(relative, action);
     }
@@ -272,6 +296,22 @@ mod tests {
         assert!(!root.path().join(MANIFEST).exists());
     }
 
+    #[test]
+    fn a_preexisting_temporary_file_is_never_removed() {
+        let root = tempfile::tempdir().unwrap();
+        let target = root.path().join("asset");
+        let temporary = root
+            .path()
+            .join(format!(".asset.ac-pi-{}.tmp", std::process::id()));
+        fs::write(&temporary, "someone else's file").unwrap();
+        assert!(write_atomic(&target, b"reviewed").is_err());
+        assert_eq!(
+            fs::read_to_string(&temporary).unwrap(),
+            "someone else's file"
+        );
+        assert!(!target.exists());
+    }
+
     #[cfg(unix)]
     #[test]
     fn verification_uses_the_bound_executable() {
@@ -280,13 +320,14 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         install_at(root.path()).unwrap();
         let executable = root.path().join("bound-pi");
-        fs::write(&executable, "#!/bin/sh\nprintf '1.10.0\\n'\n").unwrap();
+        let fixture = |version: &str| ["#!", "/bin/sh\nprintf '", version, "\\n'\n"].concat();
+        fs::write(&executable, fixture("1.10.0")).unwrap();
         let mut permissions = fs::metadata(&executable).unwrap().permissions();
         permissions.set_mode(0o755);
         fs::set_permissions(&executable, permissions).unwrap();
 
         verify(root.path(), &executable).unwrap();
-        fs::write(&executable, "#!/bin/sh\nprintf '1.11.0\\n'\n").unwrap();
+        fs::write(&executable, fixture("1.11.0")).unwrap();
         assert!(
             verify(root.path(), &executable)
                 .unwrap_err()

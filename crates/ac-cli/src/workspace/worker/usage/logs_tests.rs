@@ -1,0 +1,150 @@
+use super::*;
+use crate::workspace::worker::usage::database;
+
+#[test]
+fn an_open_subagent_call_is_cleared_only_by_its_reported_result() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let db = database(dir.path())?;
+    db.execute("INSERT INTO sources VALUES('test','cli',NULL)", [])?;
+    let mut cursor = Cursor::default();
+    let mut reader = Reader {
+        db: &db,
+        source: "test",
+        since: 0,
+        cursor: &mut cursor,
+    };
+    reader.observe(100, Record::SubagentStarted("call-one".into()))?;
+    assert!(reader.cursor.open_calls.contains("call-one"));
+    reader.observe(
+        101,
+        Record::Messages {
+            call: Some("call-one".into()),
+            rows: vec![(
+                "response".into(),
+                "model".into(),
+                "provider".into(),
+                [Some(1), Some(0), Some(0), Some(1)],
+            )],
+            gap: false,
+        },
+    )?;
+    assert!(reader.cursor.open_calls.is_empty());
+    Ok(())
+}
+
+#[test]
+fn a_persisted_assistant_call_is_open_until_its_persisted_result() -> Result<()> {
+    use std::io::Write;
+
+    let dir = tempfile::tempdir()?;
+    let db = database(dir.path())?;
+    db.execute("INSERT INTO sources VALUES('test','cli',NULL)", [])?;
+    let path = dir.path().join("session.jsonl");
+    std::fs::write(
+        &path,
+        concat!(
+            r#"{"id":"event-assistant","type":"message","timestamp":"2026-12-19T00:00:01Z","message":{"role":"assistant","provider":"opengateway","model":"deepseek/deepseek-v4.1-flash-eco","responseId":"response-assistant","usage":{"input":10,"cacheRead":4,"cacheWrite":2,"output":3},"content":[{"type":"toolCall","id":"call-persisted","name":"subagent"}]}}"#,
+            "\n"
+        ),
+    )?;
+    let mut cursor = Cursor::default();
+    let mut reader = Reader {
+        db: &db,
+        source: "test",
+        since: 0,
+        cursor: &mut cursor,
+    };
+    reader.file(&path, "pi", "session")?;
+    assert!(reader.cursor.open_calls.contains("call-persisted"));
+
+    let mut file = std::fs::OpenOptions::new().append(true).open(&path)?;
+    writeln!(
+        file,
+        "{}",
+        json!({
+            "id": "event-result",
+            "type": "message",
+            "timestamp": "2026-12-19T00:00:02Z",
+            "message": {
+                "role": "toolResult",
+                "toolName": "subagent",
+                "toolCallId": "call-persisted",
+                "details": {"results": [{
+                    "model": "opengateway/deepseek/deepseek-v4.1-flash-eco",
+                    "provider": "opengateway",
+                    "usage": {"input": 1, "cacheRead": 0, "cacheWrite": 0, "output": 1}
+                }]}
+            }
+        })
+    )?;
+    reader.file(&path, "pi", "session")?;
+    assert!(reader.cursor.open_calls.is_empty());
+    Ok(())
+}
+
+#[test]
+fn a_cursor_written_before_open_calls_existed_still_deserializes() -> Result<()> {
+    let cursor: Cursor = serde_json::from_str(
+        r#"{"offset":12,"high":[0,0,0,0],"missing":[false,false,false,false],"model":"m","provider":"p","gaps":false}"#,
+    )?;
+    assert!(cursor.open_calls.is_empty());
+    Ok(())
+}
+
+#[test]
+fn missing_read_at_period_boundary_cannot_charge_old_input() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let db = database(dir.path())?;
+    db.execute("INSERT INTO sources VALUES('test','cli',NULL)", [])?;
+    let mut cursor = Cursor::default();
+    let mut reader = Reader {
+        db: &db,
+        source: "test",
+        since: 100,
+        cursor: &mut cursor,
+    };
+    reader.cumulative(50, [Some(100), None, None, Some(7)])?;
+    reader.cumulative(101, [Some(140), Some(60), None, Some(9)])?;
+    let row = db.query_row("SELECT noncached,output FROM events", [], |r| {
+        Ok((r.get::<_, Option<i64>>(0)?, r.get::<_, i64>(1)?))
+    })?;
+    assert_eq!(row, (None, 2));
+    reader.since = 102;
+    let path = dir.path().join("usage");
+    let sample = |timestamp: &str, output| json!({"timestamp": timestamp, "type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"output_tokens":output}}}});
+    let at = "1970-01-01T00:00:00.102Z";
+    std::fs::write(
+        &path,
+        format!(
+            "{}\n{}\n{}\n",
+            sample("invalid", 15),
+            sample(at, 39),
+            sample(at, 42)
+        ),
+    )?;
+    let cumulative = |id: &&str| {
+        matches!(
+            usage::record(id, "test", &sample(at, 1)),
+            Ok(Record::Cumulative(_))
+        )
+    };
+    let cli = ac_agents::ids()
+        .find(cumulative)
+        .ok_or("no cumulative adapter")?;
+    reader.file(&path, cli, "test")?;
+    let sum: i64 = db.query_row("SELECT sum(output) FROM events WHERE at >= 102", [], |r| {
+        r.get(0)
+    })?;
+    assert_eq!(sum, 3);
+    use std::io::Write;
+    let mut log = std::fs::OpenOptions::new().append(true).open(&path)?;
+    let later = "1970-01-01T00:00:00.103Z";
+    let replay = [sample("invalid", 60), sample(at, 42), sample(later, 70)];
+    writeln!(log, "{}\n{}\n{}", replay[0], replay[1], replay[2])?;
+    reader.file(&path, cli, "test")?;
+    let sum: i64 = db.query_row("SELECT sum(output) FROM events WHERE at >= 102", [], |r| {
+        r.get(0)
+    })?;
+    assert_eq!(sum, 3);
+    Ok(())
+}

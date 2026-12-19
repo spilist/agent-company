@@ -319,7 +319,7 @@ pub(super) fn evaluate(
         .map(|(_, rest)| rest)
         .and_then(|rest| rest.split(['/', '?', '#']).next())
         .and_then(|authority| authority.split(':').next());
-    if host == Some("apis.opengateway.ai") {
+    if host.is_some_and(|host| host.trim_end_matches('.') == "apis.opengateway.ai") {
         return Err(RouteProblem::Opengateway.into());
     }
     let mut billed = format!("profile\0{provider}\0{address}\0").into_bytes();

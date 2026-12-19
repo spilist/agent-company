@@ -111,6 +111,7 @@ struct Cursor {
     model: String,
     provider: String,
     gaps: bool,
+    #[serde(default)]
     open_calls: BTreeSet<String>,
     #[serde(skip)]
     pending: bool,
@@ -293,8 +294,10 @@ impl Reader<'_> {
                 provider,
                 counts,
                 gap,
+                opens,
             } => {
                 self.cursor.gaps |= gap;
+                self.cursor.open_calls.extend(opens);
                 self.cursor.provider = provider;
                 self.cursor.model = model;
                 self.save(
@@ -380,91 +383,6 @@ fn subtotal([input, _, write, _]: [Option<u64>; 4]) -> Option<u64> {
     }
 }
 
-#[test]
-fn an_open_subagent_call_is_cleared_only_by_its_reported_result() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    let db = super::database(dir.path())?;
-    db.execute("INSERT INTO sources VALUES('test','cli',NULL)", [])?;
-    let mut cursor = Cursor::default();
-    let mut reader = Reader {
-        db: &db,
-        source: "test",
-        since: 0,
-        cursor: &mut cursor,
-    };
-    reader.observe(100, Record::SubagentStarted("call-one".into()))?;
-    assert!(reader.cursor.open_calls.contains("call-one"));
-    reader.observe(
-        101,
-        Record::Messages {
-            call: Some("call-one".into()),
-            rows: vec![(
-                "response".into(),
-                "model".into(),
-                "provider".into(),
-                [Some(1), Some(0), Some(0), Some(1)],
-            )],
-            gap: false,
-        },
-    )?;
-    assert!(reader.cursor.open_calls.is_empty());
-    Ok(())
-}
-
-#[test]
-fn missing_read_at_period_boundary_cannot_charge_old_input() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    let db = super::database(dir.path())?;
-    db.execute("INSERT INTO sources VALUES('test','cli',NULL)", [])?;
-    let mut cursor = Cursor::default();
-    let mut reader = Reader {
-        db: &db,
-        source: "test",
-        since: 100,
-        cursor: &mut cursor,
-    };
-    reader.cumulative(50, [Some(100), None, None, Some(7)])?;
-    reader.cumulative(101, [Some(140), Some(60), None, Some(9)])?;
-    let row = db.query_row("SELECT noncached,output FROM events", [], |r| {
-        Ok((r.get::<_, Option<i64>>(0)?, r.get::<_, i64>(1)?))
-    })?;
-    assert_eq!(row, (None, 2));
-    reader.since = 102;
-    let path = dir.path().join("usage");
-    let sample = |timestamp: &str, output| json!({"timestamp": timestamp, "type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"output_tokens":output}}}});
-    let at = "1970-01-01T00:00:00.102Z";
-    std::fs::write(
-        &path,
-        format!(
-            "{}\n{}\n{}\n",
-            sample("invalid", 15),
-            sample(at, 39),
-            sample(at, 42)
-        ),
-    )?;
-    let cumulative = |id: &&str| {
-        matches!(
-            usage::record(id, "test", &sample(at, 1)),
-            Ok(Record::Cumulative(_))
-        )
-    };
-    let cli = ac_agents::ids()
-        .find(cumulative)
-        .ok_or("no cumulative adapter")?;
-    reader.file(&path, cli, "test")?;
-    let sum: i64 = db.query_row("SELECT sum(output) FROM events WHERE at >= 102", [], |r| {
-        r.get(0)
-    })?;
-    assert_eq!(sum, 3);
-    use std::io::Write;
-    let mut log = std::fs::OpenOptions::new().append(true).open(&path)?;
-    let later = "1970-01-01T00:00:00.103Z";
-    let replay = [sample("invalid", 60), sample(at, 42), sample(later, 70)];
-    writeln!(log, "{}\n{}\n{}", replay[0], replay[1], replay[2])?;
-    reader.file(&path, cli, "test")?;
-    let sum: i64 = db.query_row("SELECT sum(output) FROM events WHERE at >= 102", [], |r| {
-        r.get(0)
-    })?;
-    assert_eq!(sum, 3);
-    Ok(())
-}
+#[cfg(test)]
+#[path = "logs_tests.rs"]
+mod tests;

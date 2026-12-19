@@ -195,10 +195,11 @@ function getTerminalOutput(messages: Message[]): string {
 		const message = messages[i];
 		if (message.role !== "assistant") continue;
 		if (message.stopReason !== "stop") return "";
+		const text: string[] = [];
 		for (const part of message.content) {
-			if (part.type === "text" && part.text.trim()) return part.text;
+			if (part.type === "text" && part.text.trim()) text.push(part.text);
 		}
-		return "";
+		return text.join("\n");
 	}
 	return "";
 }
@@ -235,7 +236,7 @@ function getFailureSummary(result: SingleResult): string {
 }
 
 function getResultOutput(result: SingleResult): string {
-	return isFailedResult(result) ? getFailureEvidence(result) : getFinalOutput(result.messages) || "(no output)";
+	return isFailedResult(result) ? getFailureEvidence(result) : getTerminalOutput(result.messages);
 }
 
 function truncateParallelOutput(output: string): string {
@@ -444,7 +445,7 @@ async function runSingleAgent(
 
 	const emitUpdate = () => {
 		onUpdate?.({
-			content: [{ type: "text", text: getFinalOutput(currentResult.messages) || "(running...)" }],
+			content: [{ type: "text", text: getTerminalOutput(currentResult.messages) || "(running...)" }],
 			details: makeDetails([currentResult]),
 		});
 	};
@@ -510,6 +511,7 @@ async function runSingleAgent(
 			};
 
 			let proc: ReturnType<typeof spawn>;
+			let credentialDirectory: string | undefined;
 			const finish = (result: ProcessOutcome) => {
 				if (settled) return;
 				settled = true;
@@ -531,13 +533,23 @@ async function runSingleAgent(
 				const key = (
 					globalThis as typeof globalThis & { [key: symbol]: unknown }
 				)[Symbol.for("ac.pi.opengatewayKey")];
+				const carriesCredential = typeof key === "string";
+				const environment = { ...process.env };
+				if (carriesCredential) {
+					delete environment.OPENGATEWAY_API_KEY;
+					credentialDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "ac-pi-child-"));
+					const credential = path.join(credentialDirectory, "credential");
+					fs.writeFileSync(credential, key, { mode: 0o600, flag: "wx" });
+					environment.AC_PI_CREDENTIAL_FILE = credential;
+				}
 				proc = spawn(invocation.command, invocation.args, {
 					cwd: effectiveCwd,
 					shell: false,
 					stdio: ["ignore", "pipe", "pipe"],
-					env: typeof key === "string" ? { ...process.env, OPENGATEWAY_API_KEY: key } : process.env,
+					env: carriesCredential ? environment : process.env,
 				});
 			} catch (error) {
+				if (credentialDirectory) fs.rmSync(credentialDirectory, { recursive: true, force: true });
 				finish({
 					code: null,
 					signal: null,
@@ -561,9 +573,11 @@ async function runSingleAgent(
 			});
 			proc.on("close", (code, terminationSignal) => {
 				if (buffer.trim()) processLine(buffer);
+				if (credentialDirectory) fs.rmSync(credentialDirectory, { recursive: true, force: true });
 				finish({ code, signal: terminationSignal });
 			});
 			proc.on("error", (error) => {
+				if (credentialDirectory) fs.rmSync(credentialDirectory, { recursive: true, force: true });
 				finish({ code: null, signal: null, spawnError: error });
 			});
 
@@ -661,7 +675,9 @@ export default function (pi: ExtensionAPI) {
 			"Delegate tasks to specialized subagents with isolated context.",
 			"Modes: single (agent + task), parallel (tasks array), chain (sequential with {previous} placeholder).",
 			`Default agent scope is "user" (from ${path.join(getAgentDir(), "agents")}).`,
-			`To enable project-local agents in ${CONFIG_DIR_NAME}/agents, set agentScope: "both" (or "project").`,
+			process.env.AC_WORKER_PI === "1"
+				? "Managed workers admit only the four ac-installed user agents."
+				: `To enable project-local agents in ${CONFIG_DIR_NAME}/agents, set agentScope: "both" (or "project").`,
 		].join(" "),
 		parameters: SubagentParams,
 
@@ -803,7 +819,7 @@ export default function (pi: ExtensionAPI) {
 					content: [
 						{
 							type: "text",
-							text: truncateModelOutput(getFinalOutput(results[results.length - 1].messages) || "(no output)"),
+							text: truncateModelOutput(getTerminalOutput(results[results.length - 1].messages)),
 						},
 					],
 					details: makeDetails("chain")(results),
@@ -1023,7 +1039,7 @@ export default function (pi: ExtensionAPI) {
 				const isRunning = r.status === "pending" || r.status === "running";
 				const icon = resultIcon(r);
 				const displayItems = getDisplayItems(r.messages);
-				const finalOutput = getFinalOutput(r.messages);
+				const finalOutput = getTerminalOutput(r.messages);
 
 				if (expanded) {
 					const container = new Container();
@@ -1127,7 +1143,7 @@ export default function (pi: ExtensionAPI) {
 					for (const r of details.results) {
 						const rIcon = resultIcon(r);
 						const displayItems = getDisplayItems(r.messages);
-						const finalOutput = getFinalOutput(r.messages);
+						const finalOutput = getTerminalOutput(r.messages);
 
 						container.addChild(new Spacer(1));
 						container.addChild(
@@ -1226,7 +1242,7 @@ export default function (pi: ExtensionAPI) {
 					for (const r of details.results) {
 						const rIcon = resultIcon(r);
 						const displayItems = getDisplayItems(r.messages);
-						const finalOutput = getFinalOutput(r.messages);
+						const finalOutput = getTerminalOutput(r.messages);
 
 						container.addChild(new Spacer(1));
 						container.addChild(
