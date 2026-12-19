@@ -211,6 +211,7 @@ fn enabled_unreadable_pi_rotates_without_quota_but_a_mismatched_account_does_not
                 listed: agent == "pi",
                 ..UsageAdmitsInputs::default()
             },
+            |_| None,
             |agent| (agent == "pi").then(|| "opengateway:listed".into()),
         )
     };
