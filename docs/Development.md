@@ -39,6 +39,7 @@ Cargo-deny has no upstream Intel macOS archive for the selected release, so that
 Rust and Lean versions come from their repository toolchain files.
 Linux and macOS archive recipes cover x86_64 and ARM64; the verified host and CI runner are Linux x86_64.
 The [CI workflow](../.github/workflows/verify.yml) classifies changes before running formal proofs, Rust with native observers, documentation and web in parallel. The `verify` job checks their results.
+The Formal job restores only the pinned Lean and TLC tools, Cargo registry and xtask build directory, separately from the Lean build cache. It never falls back to the shared workspace archive; only a successful Formal job on main seeds its tool cache. A miss still runs proofs, generated freshness and both successful and intentionally broken TLC cases.
 Draft pull requests skip the suites. Documentation-only pull requests run the documentation job.
 A push to main still runs the plan and aggregate. It skips the four suites only when the successful pull request run identifies the same merged tree and base. Missing or inconsistent evidence runs full CI.
 The [CI speed design](<design/CI Speed.md>) records the timing baseline behind this split.
