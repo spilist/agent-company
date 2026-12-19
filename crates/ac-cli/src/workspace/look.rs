@@ -1,12 +1,3 @@
-//! `ac workspace look`: photograph the installed build so main sees the screens
-//! before the commander does.
-//!
-//! The production store is copied read-only to a disposable directory outside the
-//! store, the installed build (`STORE/runtime/current`) serves the copy on a free
-//! loopback port, and `web/playwright.config.ts` captures six screens at phone and desktop
-//! widths plus the machine-checkable product rules. SQLite may update reader marks in the
-//! shared WAL index. Stored data and the running service are left alone.
-
 pub(in crate::workspace) mod png;
 pub(in crate::workspace) mod rules;
 use super::Result;
@@ -324,8 +315,6 @@ pub(super) fn serve_and_capture_evidence(
     let origin = format!("http://127.0.0.1:{port}");
     let this = std::env::current_exe().map_err(CaptureFailure::unavailable)?;
     let direct = ac.canonicalize().map_err(CaptureFailure::unavailable)? == this;
-    // An upgrade can replace the caller's PATH entry while we copy the store.
-    // Reopen the running image even after its old name has been unlinked.
     let mut command = Command::new(if cfg!(target_os = "linux") {
         Path::new("/proc/self/exe")
     } else {
@@ -363,7 +352,6 @@ pub(super) fn serve_and_capture_evidence(
     } else if let Some(file) = super::repositories::host_file() {
         command.env("AC_REPOSITORIES", file);
     }
-    // The parent death signal follows this thread, so it must outlive the child.
     command.process_group(0);
     let mut child = command.spawn().map_err(CaptureFailure::unavailable)?;
     let stdout = child.stdout.take().expect("stdout is piped above");
@@ -426,7 +414,6 @@ pub(super) fn serve_and_capture_evidence(
             .into());
         }
         let failed = finish_capture(&origin, out, &measurements, landing, enforce)?;
-        // The queue's comparison keeps the service output quiet, as the driver's own output is.
         if !automatic {
             for line in failed {
                 println!("{line}");
@@ -435,8 +422,6 @@ pub(super) fn serve_and_capture_evidence(
         }
         Ok(())
     })();
-    // On Linux the other build replaces the launcher and has the same PID.
-    // Elsewhere wait closes the sole writer so the launcher can reap its child.
     stop_child(&mut child);
     match outcome {
         Ok(()) => Ok(()),
@@ -459,35 +444,8 @@ fn finish_capture(
     Ok(failed)
 }
 
-#[test]
-fn automatic_capture_rejects_a_failed_fixed_rule_and_keeps_the_rule_evidence() {
-    use serde_json::json;
-    let dir = tempfile::tempdir().unwrap();
-    let input = dir.path().join("measurements.json");
-    let reading = |screen: &str, size: &str, overflow: i64| {
-        json!({"screen":screen,"size":size,"file":format!("{screen}-{size}.png"),"overflow":overflow,
-            "chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[],"shortcuts":[]})
-    };
-    let mut readings = Vec::new();
-    for screen in rules::SCREEN_PAGES {
-        for (size, _, _) in rules::SCREEN_SIZES {
-            readings.push(reading(
-                screen,
-                size,
-                if screen == "level0" { 3 } else { 0 },
-            ));
-        }
-    }
-    std::fs::write(&input, json!(readings).to_string()).unwrap();
-    let error = finish_capture("http://127.0.0.1:1", dir.path(), &input, true, true)
-        .unwrap_err()
-        .to_string();
-    assert!(error.contains("no-horizontal-overflow"), "{error}");
-    assert!(dir.path().join("rules.json").is_file());
-    let failed = finish_capture("http://127.0.0.1:1", dir.path(), &input, true, false).unwrap();
-    assert_eq!(failed.len(), 1);
-    assert!(failed[0].contains("no-horizontal-overflow"));
-}
+#[cfg(test)]
+mod tests;
 #[cfg(target_os = "linux")]
 pub(super) fn serve(parent: &str, ac: &str, args: [&str; 4]) -> Result<()> {
     use rustix::process::{
@@ -520,21 +478,4 @@ pub(super) fn serve(_parent: &str, ac: &str, args: [&str; 4]) -> Result<()> {
     super::landing::stop_child_now(&mut server);
     read?;
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::scan_listening;
-
-    #[test]
-    fn readiness_discards_overlong_and_high_rate_prior_output() {
-        let mut input = vec![b'x'; 1_048_576];
-        input.push(b'\n');
-        input.extend("noise\n".repeat(100_000).bytes());
-        input.extend(b"Workspace listening on 127.0.0.1:1\n");
-        input.extend(vec![b'z'; 1_048_576]);
-        let mut ready = false;
-        assert!(scan_listening(std::io::Cursor::new(input), || ready = true));
-        assert!(ready);
-    }
 }

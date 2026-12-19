@@ -121,7 +121,6 @@ fn exercise_queue(close_first: bool, capture_case: Option<u8>) {
     let hold = repo.join(".git/ac-landing-pending");
     // One publication lane: at most one recorded publisher, however many reports wait.
     let branches = || git(&["ls-remote", "--heads", "origin", "ac-report-*"]);
-    // Publications follow the lane: one branch per turn; main's move rebuilds a waiting report.
 
     let store = w.store.clone();
     let lane = move || -> Vec<String> {
@@ -134,7 +133,6 @@ fn exercise_queue(close_first: bool, capture_case: Option<u8>) {
             .unwrap()
     };
     // The second integration cannot capture its screen. The third can land while it yields.
-    // Main has moved past decision-a's base, so it is rebuilt and parks before the second needs it.
     let mut failed_screen_head = None;
     let mut failed_screen_install = None;
     for (turn, position) in [0usize, 1, 2, 3, 4, 0, 3].into_iter().enumerate() {

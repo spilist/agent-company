@@ -160,8 +160,6 @@ pub(crate) fn stop_child(child: &mut Child) {
     if matches!(child.try_wait(), Ok(Some(_)) | Err(_)) {
         return;
     }
-    // A wrapper may own a server in another process group. Closing its input
-    // lets that wrapper stop the server before escalation can kill only the wrapper.
     drop(child.stdin.take());
     let graceful = std::time::Instant::now() + std::time::Duration::from_millis(500);
     while std::time::Instant::now() < graceful {
