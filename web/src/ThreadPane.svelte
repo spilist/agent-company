@@ -14,7 +14,7 @@
   import LandingRecord from './LandingRecord.svelte';
   import Notice from './Notice.svelte';
   import { actorName, frameOf, fileLink, isLandingRecord, parentTitle, threadTitle, reviewLine, type Comment, type ImageRef, type Outbox, type SavedSubmission, type Submit, type Target, type Thread, type Workspace } from './workspace.ts';
-  let { recovery, reading, refresh, data, thread, connected, pending, busy, send, disabled, outbox, upload, download, loadImage, loadEvidence, close, open, visit, here, root, token, home, panels }: { recovery?: Snippet; reading?: { id: string }; refresh: () => Promise<void>; data: Workspace; thread: Thread; connected: boolean; pending: SavedSubmission | null; busy: boolean; send: Submit; disabled: boolean; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; download: (id: string, title: string) => Promise<void>; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string>; close: () => void; open: (id: string) => void; visit: (target: Target) => void; here: string; root: string; token: string; home: () => void; panels?: { active: 'Tokens' | 'Machines' | undefined; toggle: (panel: 'Tokens' | 'Machines') => void; tokens: boolean; machines: boolean } } = $props();
+  let { recovery, reading, refresh, data, thread, connected, pending, busy, send, disabled, outbox, upload, download, loadImage, loadEvidence, close, open, visit, here, root, token }: { recovery?: Snippet; reading?: { id: string }; refresh: () => Promise<void>; data: Workspace; thread: Thread; connected: boolean; pending: SavedSubmission | null; busy: boolean; send: Submit; disabled: boolean; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; download: (id: string, title: string) => Promise<void>; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string>; close: () => void; open: (id: string) => void; visit: (target: Target) => void; here: string; root: string; token: string } = $props();
   const dock = keyboardDock();
   let reader: ReturnType<typeof followConversation>;
   let live = $state(true);
@@ -32,21 +32,31 @@
     };
   }
   let mode = $state('conversation');
-  let saving = $state(false);
-  let foldError = $state('');
-  async function toggleDone() {
-    saving = true;
-    foldError = '';
+  let opened = $state(false), firstOpen = true, marked = '';
+  async function markSeen(force = false) {
+    if (!opened || data.actor !== 'commander' || !thread.finished || thread.done) return;
+    const key = `${thread.coverage.digest}:${thread.fold_revision ?? 0}`;
+    if (marked === key) return;
+    if (!force) {
+      const latest = data.comments.filter(c => c.thread === thread.id && !c.report && !isLandingRecord(c)).at(-1);
+      if (!latest || latest.actor === data.actor) return;
+    }
+    marked = key;
     try {
       const response = await fetch(`${root.replace(/\/$/, '')}/api/conversation-fold`, {
         method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ thread: thread.id, digest: thread.coverage.digest, revision: thread.fold_revision ?? 0, done: !thread.done }),
+        body: JSON.stringify({ thread: thread.id, digest: thread.coverage.digest, revision: thread.fold_revision ?? 0 }),
         signal: AbortSignal.timeout(15000)
       });
-      if (!response.ok) foldError = (await response.json()).error ?? 'Could not change conversation status.';
-    } catch { foldError = 'Status unconfirmed. Check this conversation before trying again.'; }
-    finally { await refresh(); saving = false; }
+      if (response.ok) await refresh();
+      else if (response.status === 409) marked = '';
+    } catch { marked = ''; }
   }
+  $effect(() => {
+    if (!opened) return;
+    void markSeen(firstOpen);
+    firstOpen = false;
+  });
   let loaded = $state(false);
   let heading: HTMLHeadingElement;
   let pane: HTMLElement;
@@ -65,6 +75,7 @@
   onMount(() => { mode = new URLSearchParams(location.search).has('conversation') ? 'conversation' : localStorage.getItem(`ac.thread.mode.${thread.id}`) ?? 'conversation'; loaded = true;
     // Opening a conversation is ready to type on a keyboard device; on a touch screen focusing the input would raise the keyboard unasked, so the title takes focus there.
     (matchMedia('(pointer: coarse)').matches ? heading : pane.querySelector<HTMLElement>('textarea[aria-label="Message"]') ?? heading)?.focus({ preventScroll: true });
+    opened = true;
   });
   $effect(() => { if (reading) mode = 'conversation'; });
   $effect(() => { if (loaded) localStorage.setItem(`ac.thread.mode.${thread.id}`, mode); });
@@ -76,16 +87,9 @@
 {/snippet}
 <aside class="pane" aria-label="Selected conversation" bind:this={pane!}>
   <header class="owner"><p class="parent">{thread.target.kind === 'mission' ? 'GOAL' : thread.target.kind.toUpperCase()} / {parentTitle(data, thread.target)}</p>
-    <TerminalAction {data} {thread} {here} {root} {token} {disabled} />
-    <div class="head-actions">
-      {#if panels}
-        {#if panels.tokens}<button class="panel-toggle" aria-label="Show quota panel" title="Tokens" aria-expanded={panels.active === 'Tokens'} onmousedown={e => e.preventDefault()} onclick={() => panels.toggle('Tokens')}><span aria-hidden="true">%</span></button>{/if}
-        {#if panels.machines}<button class="panel-toggle" aria-label="Show host panel" title="Machines" aria-expanded={panels.active === 'Machines'} onmousedown={e => e.preventDefault()} onclick={() => panels.toggle('Machines')}><span aria-hidden="true">▣</span></button>{/if}
-      {/if}
-      {#if data.actor === 'commander'}<button class="done" aria-busy={saving} disabled={saving || disabled} title={thread.done ? 'Reopen this conversation' : 'Mark this conversation done'} onclick={toggleDone}>{thread.done ? 'Reopen' : 'Done'}</button>{/if}
-      <button aria-label="Home" title="Home" onclick={home}><span aria-hidden="true">⌂</span></button><button class="close" aria-label="Close conversation" onclick={close}>×</button></div></header>
+    <TerminalAction {data} {thread} {here} />
+    <div class="head-actions"><button class="close" aria-label="Close conversation" onclick={close}>×</button></div></header>
   <h2 bind:this={heading!} tabindex="-1">{threadTitle(data, thread)}</h2>
-  {#if foldError}<Notice id="thread-fold-error" class="thread-fold-error">{foldError}</Notice>{/if}
   <nav aria-label="Conversation views">{#each [['conversation','Conversation'],['knowledge','Knowledge']] as [key,label]}<button class:active={mode === key} aria-pressed={mode === key} onclick={() => mode = key}>{label}</button>{/each}</nav>
   <div class="reader">
   <div class="pane-body">
@@ -151,19 +155,17 @@
   .report-card .preview { font-size: var(--fs-ui); margin: var(--g2) 0; }.report-card .preview a { text-decoration: underline; }.report-card :global(.thread-preview-failed) { font-size: var(--fs-ui); font-weight: 600; margin: var(--g2) 0; color: var(--need); }
   .report-card .reply { border-top: 1px solid var(--line); padding-top: var(--g2); margin: var(--g2) 0; font-size: var(--fs-ui); line-height: 1.5; overflow-wrap: anywhere; }
   .report-card :global(.composer) { margin-top: var(--g3); }
-  .pane { position: absolute; inset: 0 0 0 auto; width: var(--width-pane); max-width: 100vw; z-index: 20; background: var(--bg); border-left: 1px solid var(--line-strong); display: flex; flex-direction: column; color: var(--fg); }
+  .pane { position: absolute; inset: 0 0 0 auto; width: var(--width-pane); max-width: 100vw; min-width: 0; z-index: 20; background: var(--bg); border-left: 1px solid var(--line-strong); display: flex; flex-direction: column; color: var(--fg); }
   header { padding: var(--g1) var(--g5) 0; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: var(--g1); }
-  :global(.thread-fold-error) { margin: 0 var(--g5); color: var(--need); }
-  .done { font-size: var(--fs-ui); padding: var(--g0) var(--g3); }.panel-toggle { background: none; padding: 0 var(--g2); }
   .parent { margin: 0; font-size: var(--fs-tag); letter-spacing: .05em; color: var(--dim); min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }.head-actions { grid-column: 3; grid-row: 1; display: flex; align-items: center; gap: var(--g0); }.close { background: none; font-size: var(--fs-title); padding: 0 var(--g2); }
   h2 { font-size: var(--fs-read); font-weight: 700; line-height: 1.4; margin: var(--g0) var(--g5); overflow-wrap: anywhere; }
   nav { display: flex; margin: 0; padding: 0; border-bottom: 1px solid var(--line); }nav button { background: none; border-radius: 0; padding: 0 var(--g6); min-height: var(--tap); font-size: var(--fs-body); color: var(--dim); border-bottom: 2px solid transparent; }nav button.active { color: var(--fg); font-weight: 700; border-bottom-color: var(--fg); }
   .reader { position: relative; flex: 1; min-height: 30px; }
   .jump { position: absolute; bottom: 6px; right: 12px; z-index: 2; }
   .jump button { min-height: var(--tap); background: var(--fg); color: var(--bg); padding: 0 var(--g5); }
-  .pane-body { height: 100%; padding: var(--g3) var(--g5); overflow: auto; overflow-anchor: none; overscroll-behavior: contain; }.pane > :global(.composer) { flex-shrink: 1; min-height: 60px; background: var(--bg); padding-bottom: var(--space-dock); }.interpretation { border-left: 3px solid var(--line-strong); padding: var(--g2) var(--g4); margin-bottom: var(--g6); font-size: var(--fs-body); line-height: 1.5; background: var(--row); }.interpretation p { margin: var(--g1) 0; }.interpretation.earlier { border-color: var(--need); background: var(--need-bg); }.eyebrow { font-size: var(--fs-tag); letter-spacing: .05em; color: var(--dim); }.earlier .eyebrow { color: var(--need); }.next { color: var(--fg-muted); }
+  .pane-body { height: 100%; min-width: 0; padding: var(--g3) var(--g5); overflow-x: hidden; overflow-y: auto; overflow-wrap: anywhere; overflow-anchor: none; overscroll-behavior: contain; scroll-padding-block: var(--g1); }.pane > :global(.composer) { flex-shrink: 1; min-height: 60px; background: var(--bg); padding-bottom: var(--space-dock); }.interpretation { border-left: 3px solid var(--line-strong); padding: var(--g2) var(--g4); margin-bottom: var(--g6); font-size: var(--fs-body); line-height: 1.5; background: var(--row); }.interpretation p { margin: var(--g1) 0; }.interpretation.earlier { border-color: var(--need); background: var(--need-bg); }.eyebrow { font-size: var(--fs-tag); letter-spacing: .05em; color: var(--dim); }.earlier .eyebrow { color: var(--need); }.next { color: var(--fg-muted); }
   details { font-size: var(--fs-ui); margin: var(--g4) 0; }summary { cursor: pointer; line-height: 1.5; }.prose { font-size: var(--fs-body); }code { font-size: var(--fs-ui); overflow-wrap: anywhere; }.assessment { padding: var(--g3); background: var(--row); font-size: var(--fs-ui); margin-top: var(--g4); }.evidence { line-height: 1.5; overflow-wrap: anywhere; }.review-status { font-size: var(--fs-ui); line-height: 1.5; overflow-wrap: anywhere; margin: var(--g2) 0; color: var(--fg-muted); }
-  @media (max-width: 650px) { .pane-body { padding: var(--g4) var(--g5); }header { padding: var(--space-top) var(--g5) 0; }h2 { margin: var(--g1) var(--g5); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }nav button { padding: 0 var(--g4); font-size: var(--fs-ui); } }
+  @media (max-width: 650px) { .pane-body { padding: var(--g4) var(--g4); } .pane-body :global(.report-card), .pane-body :global(.interpretation) { margin-left: 0; margin-right: 0; padding-inline: var(--g3); } header { padding: var(--space-top) var(--g5) 0; }h2 { margin: var(--g1) var(--g5); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }nav button { padding: 0 var(--g4); font-size: var(--fs-ui); } }
   @media (max-width: 650px), (pointer: coarse) { .close, .head-actions button { min-width: var(--tap); min-height: var(--tap); } }
   @media (max-width: 899px) {
     .pane { width: 100%; }

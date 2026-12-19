@@ -14,6 +14,7 @@
   let mendInput = $state<AnswerInput>();
   let images = $state<ImageRef[]>([]);
   let uploading = $state(false);
+  let uploadTotal = $state(0), uploadIndex = $state(0);
   let problem = $state('');
   let lastQuestion: string | undefined;
   $effect(() => {
@@ -96,10 +97,10 @@
   const replacement = $derived(data.questions.find(q => q.id === question.superseded_by));
   const redoReason = $derived(data.questions.find(q => q.id === question.supersedes)?.mend_reason);
   async function attach(files: File[]) {
-    uploading = true; problem = '';
-    try { for (const file of files) { if (images.length >= 8) throw new Error('An answer can include up to eight images.'); const image = await upload(file); images = [...images, image]; } }
+    uploading = true; problem = ''; uploadTotal = files.length; uploadIndex = 0;
+    try { for (const file of files) { uploadIndex += 1; if (images.length >= 8) throw new Error('An answer can include up to eight images.'); const image = await upload(file); images = [...images, image]; } }
     catch (e) { problem = e instanceof Error ? e.message : String(e); }
-    finally { uploading = false; }
+    finally { uploading = false; uploadTotal = 0; uploadIndex = 0; }
   }
   function paste(e: ClipboardEvent) { const files = [...(e.clipboardData?.files ?? [])].filter(f => f.type.startsWith('image/')); if (files.length) { e.preventDefault(); void attach(files); } }
 </script>
@@ -150,7 +151,7 @@
       <AnswerInput bind:this={answerInput!} bind:value={answer} bind:composing bind:draft placeholder="Your opinion (optional)" onpaste={paste}>
         {#if images.length}<div class="thumbs">{#each images as image, index}<span class="thumb">{#await loadImage(image.id)}…{:then url}<img src={url} alt="Attached" />{:catch}<Notice id="image-unavailable-inline" tag="span" class="muted">Image unavailable</Notice>{/await}<button type="button" aria-label="Remove attached image" onclick={() => images = images.filter((_, i) => i !== index)}>×</button></span>{/each}</div>{/if}
         <input bind:this={input} type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple tabindex="-1" aria-label="Attach images to the answer" onchange={() => { void attach([...input?.files ?? []]); if (input) input.value = ''; }} />
-        <div class="actions"><button type="button" class="attach" aria-label="Attach an image to the answer" disabled={uploading} onclick={() => input?.click()}>{#if uploading}…{:else}+<span> Image</span>{/if}</button>
+        <div class="actions">{#if uploading}<Notice id="composer-uploading" tag="span" class="question-uploading">Uploading image {uploadIndex} of {uploadTotal}…</Notice>{/if}<button type="button" class="attach" aria-label="Attach an image to the answer" disabled={uploading} onclick={() => input?.click()}>{#if uploading}…{:else}+<span> Image</span>{/if}</button>
           <button type="button" class="opinion" disabled={cannotPost} onclick={() => void postComment(true)}>Note only</button>
           {#if !images.length}<button type="button" disabled={cannotPost} onclick={() => void postComment(false)}>Comment</button>{/if}
           <button type="submit" aria-label="Send answer ↗" disabled={cannotPost}>Answer ↗</button>
@@ -178,16 +179,20 @@
   .grounds-toggle { margin-top: var(--g4); font-size: var(--fs-body); padding: var(--g2) var(--g5); color: var(--fg); text-decoration: underline; box-shadow: inset 0 0 0 1px var(--fg); }
   .grounds { margin-top: var(--g4); padding: var(--g5) var(--g7); background: var(--surface); border-left: 3px solid var(--line-strong); overflow-wrap: anywhere; font-size: var(--fs-read); line-height: 1.7; }
   .grounds-html :global(p) { margin: var(--g3) 0; }
-  .grounds-html :global(table) { border-collapse: collapse; display: block; overflow-x: auto; }
+  .grounds-html :global(table) { border-collapse: collapse; display: block; max-width: 100%; overflow-x: auto; }
   .grounds-html :global(td), .grounds-html :global(th) { border: 1px solid var(--line-strong); padding: var(--g1) var(--g3); }
-  .grounds-html :global(pre) { overflow-x: auto; white-space: pre-wrap; }
+  .grounds-html :global(pre) { max-width: 100%; overflow-x: auto; white-space: pre-wrap; }
   .evidence-frame { display: block; width: 100%; height: 70vh; border: 1px solid var(--line-strong); background: var(--surface); margin-bottom: var(--g4); }
   .grounds-pic { display: block; width: 100%; margin-top: var(--g4); }
   .mend { margin-top: var(--g4); }
   .mend button { font-size: var(--fs-ui); padding: var(--g2) var(--g5); color: var(--fg); text-decoration: underline; box-shadow: inset 0 0 0 1px var(--fg); }
   .attach { margin-right: auto; }
+  :global(.question-uploading) { margin-right: auto; font-size: var(--fs-ui); color: var(--fg-muted); }
   .actions { display: flex; justify-content: flex-end; gap: var(--g4); flex-wrap: wrap; }
   @media (max-width: 650px), (pointer: coarse) {
+    .question.board-card { padding: var(--g2) 0 var(--g2) var(--g3); border-top: 0; border-right: 0; border-bottom: 0; border-left-width: 3px; border-radius: 0; }
+    .grounds { margin-top: var(--g3); padding: var(--g2) 0; border-left: 0; background: transparent; }
+    .grounds-html :global(ol), .grounds-html :global(ul) { padding-inline-start: var(--g6); margin-block: var(--g2); }
     .attach { min-width: var(--tap); font-size: var(--fs-title); }
     .attach span { display: none; }
     .question:has(:global(.keyboard-open)) form { gap: var(--g1); }

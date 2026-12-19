@@ -1,41 +1,10 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
   import { isLandingRecord, terminalLink, type Thread, type Workspace } from './workspace.ts';
   import { terminals } from './terminal.svelte.ts';
   import Notice from './Notice.svelte';
-  let { data, thread, here, root, token, disabled }: { data: Workspace; thread: Thread; here: string; root: string; token: string; disabled: boolean } = $props();
+  let { data, thread, here }: { data: Workspace; thread: Thread; here: string } = $props();
   const receiver = $derived(terminalLink(data, thread, here));
   const shown = $derived(data.panes?.[thread.id]);
-  let opening = $state(false);
-  let uncertain = $state(false);
-  let openingError = $state('');
-  const storageKey = $derived(`ac.terminal.uncertain.${thread.id}`);
-  let active = false;
-  onMount(() => { active = true; try { uncertain = !!localStorage.getItem(storageKey); } catch { uncertain = true; } return () => { active = false; }; });
-  async function openTerminal() {
-    if (opening || disabled || !data.overlord) return;
-    const key = crypto.randomUUID();
-    // Save before sending so a lost browser response or reload cannot conceal an uncertain creation.
-    try { localStorage.setItem(storageKey, key); } catch { openingError = 'Cannot save the opening request on this device.'; return; }
-    opening = true; uncertain = true; openingError = '';
-    try {
-      const response = await fetch(`${root.replace(/\/$/, '')}/api/terminal-open`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ key, thread: thread.id }), signal: AbortSignal.timeout(15000) });
-      if (response.status === 409) {
-        const refusal = await response.json().catch(() => ({}));
-        localStorage.removeItem(storageKey); uncertain = false;
-        openingError = typeof refusal.error === 'string' ? refusal.error : 'This conversation cannot open a terminal here.';
-        return;
-      }
-      if (!response.ok) throw new Error('unavailable');
-      const result = await response.json();
-      if (result.status !== 'opened' || typeof result.host !== 'string' || !result.host || typeof result.pane !== 'string' || !/^%[0-9]+$/.test(result.pane)) throw new Error('uncertain');
-      // A closed or replaced conversation must not open a terminal when a late answer arrives.
-      if (!active) return;
-      localStorage.removeItem(storageKey);
-      uncertain = false;
-      terminals.open({ host: result.host, pane: result.pane, label: 'Temporary terminal' });
-    } catch { uncertain = true; } finally { opening = false; }
-  }
   let error = $state('');
   let copiedCommand = $state('');
   let copiedRevision = $state(0);
@@ -65,16 +34,12 @@
 </script>
 {#if receiver}
   <a class="terminal" aria-label="Open the terminal" title="Open the receiver’s terminal" href={receiver} onclick={e => { if (shown && !(e.metaKey || e.ctrlKey || e.shiftKey)) { e.preventDefault(); terminals.open({ host: shown.host, pane: shown.pane, label: '' }); } }}>Terminal</a>
-{:else if data.actor === 'commander' && data.overlord}
-  <button class="terminal" aria-label="Open terminal" title="Open a temporary terminal on this machine" onclick={openTerminal} aria-busy={opening} disabled={disabled || opening}>{opening ? 'Opening…' : 'Terminal'}</button>
 {/if}
 {#if command}<div class="command"><span>Terminal command</span><code>{command}</code><button onclick={copy}>{copiedCommand === command ? 'Copied' : 'Copy'}</button>{#if copiedCommand === command}<Notice id="terminal-command-copied" tag="span" class="terminal-command-status" revision={copiedRevision} onclear={() => copiedCommand = ''}>Copied</Notice>{/if}</div>{/if}
-{#if uncertain}<Notice id="terminal-open-uncertain" class="terminal-command-notice">A window may have opened. <button type="button" onclick={() => terminals.list()}>Check Terminals</button> before opening another.</Notice>{/if}
-{#if openingError}<Notice id="terminal-open-error" class="terminal-command-notice">{openingError}</Notice>{/if}
 {#if error && errorCommand === command}<Notice id="terminal-command-copy-failed" class="terminal-command-notice">{error}</Notice>{/if}
 <style>
   .terminal { grid-column: 2; grid-row: 1; display: inline-flex; align-items: center; text-decoration: none; background: var(--row); border-radius: var(--r); color: var(--fg); }
-  button, .terminal { min-height: var(--tap); padding: var(--g1) var(--g3); font-size: var(--fs-ui); }
+  .terminal { min-height: var(--tap); padding: var(--g1) var(--g3); font-size: var(--fs-ui); }
   .command { grid-column: 1 / -1; font-size: var(--fs-ui); }
   :global(.terminal-command-notice) { grid-column: 1 / -1; flex-basis: 100%; margin: 0; font-size: var(--fs-ui); color: var(--need); overflow-wrap: anywhere; }
   :global(.terminal-command-status) { position: absolute; inset: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; pointer-events: none; }

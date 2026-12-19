@@ -5,6 +5,21 @@ import type { Basis, Journal, Task, TaskRevision } from './journal.ts';
 
 export interface Session { id: string; engine: string; provider_session: string; label: string; registered_at: string }
 export interface ImageRef { id: string; mime: string; size: number; client_release?: string }
+export type OutcomeLabel = 'Answered' | 'Work' | 'Declined' | 'Resolved' | 'No outcome yet';
+export function outcomeLabel(kind: string): OutcomeLabel {
+  return kind === 'answered' ? 'Answered' : kind === 'work' ? 'Work' : kind === 'declined' ? 'Declined' : kind === 'resolved' ? 'Resolved' : 'No outcome yet';
+}
+export function messageOutcomes(data: Pick<Workspace, 'message_outcomes'>, id: string) {
+  return (data.message_outcomes ?? []).filter(o => o.source === id);
+}
+export function outcomeSummary(data: Pick<Workspace, 'message_outcomes'>, id: string) {
+  const outcomes = messageOutcomes(data, id);
+  return outcomes.length ? [...new Set(outcomes.map(o => outcomeLabel(o.kind)))].join(' · ') : outcomeLabel('none');
+}
+export function outcomeText(data: Workspace, kind: string, reference: string) {
+  return kind === 'work' ? data.journal.tasks.find(t => t.id === reference)?.revisions.at(-1)?.title ?? reference : kind === 'resolved' ? actorName(data, reference) : data.comments.find(c => c.id === reference)?.body ?? reference;
+}
+export const isControllerNotice = (comment: Pick<Comment, 'actor' | 'id'>) => comment.actor === 'controller' && (comment.id.startsWith('premortem-') || comment.id.startsWith('duty-occurrence-'));
 export const attachments = (images: ImageRef[]) => images.length ? {
   images: images.map(i => i.id),
   image_releases: images.map(i => i.client_release ?? null),
@@ -14,7 +29,7 @@ export interface Comment { sequence: number; id: string; thread: string; actor: 
 export type Target = { kind: 'task' | 'mission' | 'session'; id: string } | { kind: 'main' } | { kind: 'document'; id: string; reference: string; version: string; anchor: string | null };
 export interface Coverage { last_message: string | null; count: number; digest: string }
 export interface KnowledgeBasis { context_revision: number; coverage: Coverage; previous: string | null; task: { expected: Basis; report: string | null } | null; mission_revision: number | null }
-export interface Thread { done?: boolean; fold_revision?: number; id: string; target: Target; revision: number; generation: number; session: string | null; route_role: string | null; coverage: Coverage; basis: KnowledgeBasis; status: { state: string; label: string; needs_me: boolean; also_needs_me: boolean }; interpretation: { frame: string; current: boolean } | null }
+export interface Thread { done?: boolean; fold_revision?: number; opened_by_commander?: boolean; finished?: boolean; commander_share?: boolean; id: string; target: Target; revision: number; generation: number; session: string | null; route_role: string | null; coverage: Coverage; basis: KnowledgeBasis; status: { state: string; label: string; needs_me: boolean; also_needs_me: boolean }; interpretation: { frame: string; current: boolean } | null }
 export type Capability = 'create' | 'work' | 'manage' | 'assess' | 'publish';
 export interface Grant { id: string; issuer: string; session: string; scope: { kind: 'company' } | { kind: 'target'; key: string }; capabilities: Capability[]; source: Source; reason: string; recorded_at: string; revoked_at: string | null; revocation_reason: string | null }
 export interface Commission { id: string; role: 'main'; sessions: string[]; scope: Grant['scope']; capabilities: Capability[]; source: Source; reason: string; generation: number; session: string | null; revoked_at: string | null; revocation_reason: string | null }

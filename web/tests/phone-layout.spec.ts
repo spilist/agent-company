@@ -406,7 +406,7 @@ test.describe('phone workspace', () => {
         document.documentElement.style.setProperty('--sb', '34px');
       });
       await open(page, 'Alpha plan');
-      await expect(pane(page).getByRole('button', { name: 'Open terminal' })).toBeVisible();
+      await expect(pane(page).getByRole('button', { name: 'Open terminal' })).toHaveCount(0);
       await expect(pane(page).locator('.command')).toBeVisible();
       const stage = page.locator('.stage');
       const behind = await scroll(stage);

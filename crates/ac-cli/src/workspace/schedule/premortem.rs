@@ -119,7 +119,7 @@ pub(super) fn sample(db: &Connection, root: &Path, now: u64) -> Result<(String, 
         &mut goals,
         Some(&mut hints),
     )?;
-    let main = duty::main_conversation(db)?;
+    let main = duty::ensure_main_conversation(db)?;
     let prior = latest(db)?.unwrap_or_default();
     let mut sample = json!({"at":journal.observed_at,"previous_at":prior["at"],"goals":{},"reports":{},"checks":{},"departures":{}});
     let mut risks = 0;

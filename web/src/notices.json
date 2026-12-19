@@ -11,6 +11,12 @@
     "where": "routes/+page.svelte: statusNotice Disconnected banner and Reconnect",
     "disappears": "Cause: a later workspace observation succeeds and connected becomes true"
   },
+  "workspace-stale": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "routes/+page.svelte: Last updated Ns ago while a brief disconnection is still inside the grace period",
+    "disappears": "Cause: a later workspace observation succeeds, or the disconnection outlasts the grace period and the Disconnected banner replaces it"
+  },
   "workspace-error": {
     "role": "status",
     "lifetime": { "kind": "cause" },
@@ -76,6 +82,12 @@
     "lifetime": { "kind": "cause" },
     "where": "Composer.svelte: image upload failure",
     "disappears": "Cause: a later attach attempt succeeds"
+  },
+  "composer-uploading": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "Composer.svelte and QuestionCard.svelte: image upload progress",
+    "disappears": "Cause: the upload finishes or fails"
   },
   "composer-draft-unreadable": {
     "role": "alert",
@@ -178,18 +190,6 @@
     "lifetime": { "kind": "cause" },
     "where": "TerminalAction.svelte: command copy failure",
     "disappears": "Cause: a later copy succeeds or the command changes"
-  },
-  "terminal-open-uncertain": {
-    "role": "alert",
-    "lifetime": { "kind": "cause" },
-    "where": "TerminalAction.svelte: terminal may have opened; check Terminals",
-    "disappears": "Cause: a terminal opens and the browser clears the saved key, or the commander resolves it in Terminals"
-  },
-  "terminal-open-error": {
-    "role": "alert",
-    "lifetime": { "kind": "cause" },
-    "where": "TerminalAction.svelte: terminal opening refusal or storage failure",
-    "disappears": "Cause: a later opening succeeds or changes the error"
   },
   "terminal-opening": {
     "role": "status",
@@ -346,12 +346,6 @@
     "lifetime": { "kind": "cause" },
     "where": "Conversation.svelte: outgoing message state label",
     "disappears": "Cause: the message posts or is replaced by its recorded comment"
-  },
-  "thread-fold-error": {
-    "role": "alert",
-    "lifetime": { "kind": "cause" },
-    "where": "ThreadPane.svelte: conversation fold action error",
-    "disappears": "Cause: a later fold succeeds or the conversation changes"
   },
   "thread-preview-failed": {
     "role": "alert",

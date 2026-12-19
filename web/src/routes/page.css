@@ -53,6 +53,7 @@ html:has(.shell), body:has(.shell) { overflow: hidden; overscroll-behavior: none
 .shell .target-skeleton .sk-short { width: var(--width-skeleton-short); }
 @keyframes target-skeleton-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
 @media (prefers-reduced-motion: reduce) { .shell .target-skeleton .sk-line { animation: none; } .shell .target-skeleton { transition: none; } }
+.shell .stale-bar { margin: 0; padding: var(--g1) var(--g4); font-size: var(--fs-meta); color: var(--dim); text-align: center; }
 .shell .send-written { position: fixed; bottom: var(--g5); left: calc(var(--side-w, var(--width-sidebar)) + var(--g7)); z-index: 10; }
 .shell .detached-notice { position: fixed; bottom: var(--g3); left: var(--g5); right: var(--g5); z-index: 35; }
 @media (max-width: 650px) { .shell .send-written { display: none; } .shell .notice, .shell .connect { flex-wrap: wrap; } }

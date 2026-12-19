@@ -271,7 +271,10 @@ test('a new comment on accepted work is tracked separately from completion', asy
     await f.apply('commander', { operation: 'assess', task: thread, expected: f.thread(thread).basis.task!.expected, report: reported.result.key, verdict: 'accept', summary: 'Accepted earlier work.', evidence: [{ reference: 'fixture', observation: 'Counterexample: The earlier message is missing.\nRuled out by reading its source event.' }] });
     const card = page.locator(`article[data-thread="${thread}"]`);
     await page.getByRole('button', { name: 'Close conversation' }).click();
-    await f.zoom(page, 'Completed earlier work', thread);
+    await f.zoom(page, 'Completed earlier work');
+    // The finished task is folded by fact; open it to add a new question.
+    await expect(page.getByRole('button', { name: '✓ Done · Completed earlier work', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: '✓ Done · Completed earlier work', exact: true }).click();
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('A new question after completion');
     await page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByRole('button', { name: 'Send', exact: true }).click();
     await expect(card.locator('.status')).toHaveText('Work · Complete');
@@ -282,7 +285,9 @@ test('a new comment on accepted work is tracked separately from completion', asy
     await check('Seen by fixture-codex');
     await f.apply('fixture-codex', { operation: 'comment', thread, body: 'A separate answer to the new question' });
     await expect(pane.getByText('A separate answer to the new question')).toBeVisible();
-    await expect(card.locator('.status')).toHaveText('Work · Complete');
+    // The answer is read while the completed conversation is open, so it refolds without changing completion.
+    expect(f.thread(thread).status.label).toBe('Work · Complete');
+    await expect.poll(() => f.thread(thread).done).toBe(true);
   } finally { await f.close(); }
 });
 

@@ -7,11 +7,11 @@
   import Notice from './Notice.svelte';
   import type { Snippet } from 'svelte';
   import { amending } from './compose.generated.ts';
-  import { actorName, isLandingRecord, pressed, type Comment, type ImageRef, type Outgoing, type Workspace, type Thread, type Submit, type Target } from './workspace.ts';
+  import { actorName, isControllerNotice, isLandingRecord, messageOutcomes, outcomeText, outcomeSummary, pressed, type Comment, type ImageRef, type Outgoing, type Workspace, type Thread, type Submit, type Target } from './workspace.ts';
   let { root, receipt, reading, data, thread, outgoing = [], arrived = () => {}, send, disabled, upload, loadImage, loadEvidence, visit }: { receipt?: Snippet<[Comment]>; reading?: { id: string }; root: string; data: Workspace; thread: Thread; outgoing?: Outgoing[]; arrived?: () => void; send: Submit; disabled: boolean; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string>; visit: (target: Target) => void } = $props();
   // A reply written on a report card shows on that card, not here: the same
   // words are drawn once.
-  const comments = $derived(data.comments.filter(c => c.thread === thread.id && !c.report));
+  const comments = $derived(data.comments.filter(c => c.thread === thread.id && !c.report && !(data.actor === 'commander' && thread.opened_by_commander && isControllerNotice(c))));
   const recorded = $derived([
     ...comments.map(value => ({ kind: 'message' as const, key: `message:${value.id}`, at: value.recorded_at, value })),
     ...(data.terminal_openings ?? []).filter(o => o.thread === thread.id).map(value => ({ kind: 'opening' as const, key: `opening:${value.key}`, at: value.recorded_at, value })),
@@ -25,7 +25,7 @@
 
   const partitionFor = (message: Comment) => message.actor === 'commander' && (data.message_partitions ?? []).find(p => p.source === message.id && p.current);
   const answers = (id: string) => data.questions.some(q => q.answer === id || q.recognition?.reviewed?.includes(id) || (q.id === id && q.recognition));
-  const outcomeText = (kind: string, reference: string) => kind === 'work' ? data.journal.tasks.find(t => t.id === reference)?.revisions.at(-1)?.title ?? reference : kind === 'resolved' ? actorName(data, reference) : data.comments.find(c => c.id === reference)?.body ?? reference;
+  const outcomeTextFor = (kind: string, reference: string) => outcomeText(data, kind, reference);
   const spanText = (body: string, start: number, end: number) => new TextDecoder().decode(new TextEncoder().encode(body).slice(start, end));
   // An amendment is sent at once: the message is already with the workspace, and only its author may change it. An unchanged text closes the editor and a blank one keeps it open; neither is sent.
   async function amend(body: string) {
@@ -47,7 +47,7 @@
 </script>
 {#snippet controls(message: Comment)}
   <div class="meta">
-    {#if !isLandingRecord(message)}<strong>{actorName(data, message.actor)}</strong><time datetime={message.recorded_at}>{clock(message.recorded_at)}</time>{#if message.amended}<span class="edited">Edited</span>{/if}{/if}
+    {#if !isLandingRecord(message)}<strong>{actorName(data, message.actor)}</strong><time datetime={message.recorded_at}>{clock(message.recorded_at)}</time>{#if message.amended}<span class="edited">Edited</span>{/if}{#if message.actor === 'commander'}<span class="outcome-badge" data-outcome={messageOutcomes(data, message.id).map(o => o.kind).join(' ') || 'none'}>{outcomeSummary(data, message.id)}</span>{/if}{/if}
     {#if message.actor === data.actor && editing !== message.id && !answers(message.id)}<button class="edit" onclick={() => { editInput?.flush(); editing = message.id; revision = message.body; }}>Edit</button>{/if}
     <details class="message-menu" class:record={isLandingRecord(message)}><summary aria-label="Message options">⋯</summary><div class="source"><strong>Source & receipt</strong><code>{message.id}</code><p class="muted">{message.actor === 'commander' ? 'Original human message' : 'Agent-authored message'} · {message.acknowledged_by.length ? `Recorded for ${message.acknowledged_by.map(a => actorName(data, a)).join(', ')}` : 'No recipient recorded yet'}</p>{#if message.actor === 'commander' && !partitionFor(message)}<p class="muted">No record shows how each part of this message was handled.</p>{/if}<code>{message.source.snapshot}</code></div></details>
   </div>
@@ -79,10 +79,10 @@
       {#each message.images ?? [] as image}<MessageImage {image} load={loadImage} />{/each}
       {#if message.actor === 'commander'}
         {#if partition}
-          <div class="outcome"><strong>Proposed interpretation · {actorName(data, partition.actor)}</strong>{#each partition.spans as span}<p>“{spanText(message.body, span.start, span.end)}” · {span.kind}{#if span.reference} · {outcomeText(span.kind, span.reference)}{/if}{#if span.reason} · {span.reason}{/if}</p>{/each}</div>
+          <div class="outcome"><strong>Proposed interpretation · {actorName(data, partition.actor)}</strong>{#each partition.spans as span}<p>“{spanText(message.body, span.start, span.end)}” · {span.kind}{#if span.reference} · {outcomeTextFor(span.kind, span.reference)}{/if}{#if span.reason} · {span.reason}{/if}</p>{/each}</div>
         {/if}
-        {@const outcomes = (data.message_outcomes ?? []).filter(o => o.source === message.id)}
-        {#if outcomes.length}<p class="outcome">These links reference the message.{#if message.amended} Their applicability to the edited text is unverified.{/if}</p>{#each outcomes as outcome}<p class="outcome"><strong>{outcome.kind === 'answered' ? 'Answered' : outcome.kind === 'work' ? 'Work created' : outcome.kind === 'resolved' ? 'Reply obligation resolved' : 'Not doing'}</strong> · {outcomeText(outcome.kind, outcome.reference)}{#if outcome.reason}<br />Reason: {outcome.reason}{/if}</p>{/each}{:else}<p class="outcome">No outcome recorded yet</p>{/if}
+        {@const outcomes = messageOutcomes(data, message.id)}
+        {#if outcomes.length}{#if message.amended}<p class="outcome">These links reference the message; their applicability to the edited text is unverified.</p>{/if}{#each outcomes as outcome}<p class="outcome" data-outcome-detail={outcome.kind}>→ {outcomeTextFor(outcome.kind, outcome.reference)}{#if outcome.reason}<br />Reason: {outcome.reason}{/if}</p>{/each}{/if}
         {#each (data.promises ?? []).filter(p => p.source === message.id) as promise (promise.id)}
           <p class="promise">{actorName(data, promise.actor)} · {promise.status === 'open' ? 'Open' : promise.status === 'fulfilled' ? 'Fulfilled' : 'Withdrawn'} · due {clock(promise.deadline)}{promise.status === 'open' && !promise.checkable ? ' · 확인 불가' : ''}<br />{promise.body}{#if promise.source_digest !== (message.amended?.digest ?? message.source.snapshot)}<br />Source message was edited after this promise.{/if}{#if promise.outcome_reference}<br />Outcome: {promise.outcome_kind} {promise.outcome_reference}{promise.outcome_phase ? ` (${promise.outcome_phase})` : ''}{promise.outcome_holds ? ' · 조건 충족' : ''}{/if}{#if promise.evidence}<br />Evidence: {promise.evidence}{/if}{#if promise.reason}<br />Reason: {promise.reason}{/if}</p>
         {/each}
@@ -108,11 +108,15 @@
 <style>
   .preview { width: var(--width-thumb); height: 56px; object-fit: cover; margin: var(--g1); }
   .outcome { color: var(--fg-muted); font-size: var(--fs-ui); overflow-wrap: anywhere; margin: var(--g1) 0; }
+  .outcome-badge { margin-left: auto; padding: 0 var(--g2); border-radius: var(--r-l); background: var(--row); font-size: var(--fs-meta); font-weight: 700; color: var(--fg); white-space: nowrap; }
+  .outcome-badge[data-outcome='none'] { color: var(--dim); font-weight: 400; background: transparent; }
+  .outcome-badge[data-outcome='declined'] { color: var(--need); background: var(--need-bg); }
   .promise { border-left: 2px solid var(--line-strong); padding-left: var(--g3); font-size: var(--fs-ui); overflow-wrap: anywhere; }
   .body-html :global(p) { margin: var(--g3) 0; }
-  .body-html :global(table) { border-collapse: collapse; display: block; overflow-x: auto; }
+  .body-html :global(ol), .body-html :global(ul) { padding-inline-start: var(--g6); margin-block: var(--g2); }
+  .body-html :global(table) { border-collapse: collapse; display: block; max-width: 100%; overflow-x: auto; }
   .body-html :global(td), .body-html :global(th) { border: 1px solid var(--line-strong); padding: var(--g1) var(--g3); }
-  .message { margin: 0; padding: var(--g2) 0; border-bottom: 1px solid var(--line); }.human { border-left: 3px solid var(--fg-muted); padding-left: var(--g3); }.uncovered { border-left: 3px solid var(--line-strong); padding-left: var(--g3); }.meta { display: flex; justify-content: flex-start; align-items: baseline; flex-wrap: wrap; gap: var(--g4); font-size: var(--fs-ui); color: var(--fg-muted); }.human .meta { color: var(--fg); }time { order: -1; font-size: var(--fs-ui); color: var(--dim); font-variant-numeric: tabular-nums; }.prose { font-size: var(--fs-read); line-height: 1.5; margin: 0; }.unread { color: var(--fg); text-decoration: underline; font-size: var(--fs-ui); margin: var(--g2) 0 0; }details { margin-top: 0; font-size: var(--fs-meta); color: var(--dim); }summary { cursor: pointer; }code { display: block; font-size: var(--fs-ui); overflow-wrap: anywhere; margin-top: var(--g2); }
+  .message { margin: 0; padding: var(--g2) 0; border-bottom: 1px solid var(--line); }.human { border-left: 3px solid var(--fg-muted); padding-left: var(--g3); }.uncovered { border-left: 3px solid var(--line-strong); padding-left: var(--g3); }.meta { display: flex; justify-content: flex-start; align-items: baseline; flex-wrap: wrap; gap: var(--g4); font-size: var(--fs-ui); color: var(--fg-muted); }.human .meta { color: var(--fg); }time { order: -1; font-size: var(--fs-ui); color: var(--dim); font-variant-numeric: tabular-nums; }.prose { font-size: var(--fs-read); line-height: 1.5; margin: 0; overflow-wrap: anywhere; }.unread { color: var(--fg); text-decoration: underline; font-size: var(--fs-ui); margin: var(--g2) 0 0; }details { margin-top: 0; font-size: var(--fs-meta); color: var(--dim); }summary { cursor: pointer; }code { display: block; font-size: var(--fs-ui); overflow-wrap: anywhere; margin-top: var(--g2); }
   .message-menu { position: relative; margin-left: auto; }.message-menu summary { display: block; list-style: none; cursor: pointer; font-size: var(--fs-read); padding: 0 var(--g3); }.message-menu summary::-webkit-details-marker { display: none; }.message-menu > summary::before { content: none; }.source { position: absolute; right: 0; z-index: 5; width: var(--width-source); padding: var(--g4); background: var(--bg); border: 1px solid var(--line-strong); box-shadow: var(--popover-shadow); overflow-wrap: anywhere; }.source p { margin: var(--g2) 0; }
   .record .source { position: static; max-width: 100%; }.record summary { width: var(--tap); margin-left: auto; }
   .edited { color: var(--fg-muted); font-weight: 600; }.edit { background: none; color: var(--fg); text-decoration: underline; font-size: var(--fs-ui); padding: 0 var(--g1); }.amend :global(textarea) { min-height: 72px; font-size: var(--fs-read); margin: var(--g1) 0; }.acts { display: flex; gap: var(--g2); }.acts button { font-size: var(--fs-ui); padding: var(--space-hairline) var(--g3); }.original { font-size: var(--fs-ui); color: var(--dim); }.original .prose { font-size: var(--fs-body); color: var(--fg-muted); border-left: 2px solid var(--line-strong); padding-left: var(--g3); margin: var(--g0) 0 var(--g1); }
