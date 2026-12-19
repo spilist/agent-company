@@ -1,5 +1,4 @@
 use super::{Result, client};
-use crate::workspace::types::Comment;
 use check::{Args, now_ms};
 use record::record_json;
 use seen::{Reader, Seen};
@@ -13,6 +12,8 @@ mod output;
 mod prepare;
 mod record;
 mod seen;
+mod snapshot;
+pub(crate) use snapshot::{snapshot_for, usage_records, worker_tag};
 #[cfg(test)]
 mod tests;
 pub(crate) use execute::run;
@@ -111,8 +112,6 @@ fn publish_failed(
     Err(failed.reason.unwrap_or(detail).into())
 }
 
-/// After claim_resume, an unreadable read-back must leave a retryable row instead of
-/// holding a fresh posting lease that refuses the next retry until its deadline.
 #[allow(clippy::too_many_arguments)]
 fn release_unconfirmed(
     args: &Args,
@@ -463,79 +462,4 @@ fn existing_id(
         .clone()
         .unwrap_or_else(|| "이전 실행이 실패 상태임".into())
         .into())
-}
-
-pub(crate) fn snapshot_for(
-    root: &Path,
-    comments: &[Comment],
-    threads: &[super::super::board::ThreadView],
-) -> Vec<RunRecord> {
-    let visible: Vec<&str> = threads.iter().map(|t| t.thread.id.as_str()).collect();
-    snapshot_records(root, comments, &visible)
-}
-
-pub(crate) fn snapshot_records(
-    root: &Path,
-    comments: &[Comment],
-    visible_threads: &[&str],
-) -> Vec<RunRecord> {
-    let bodies: std::collections::HashMap<&str, &str> = comments
-        .iter()
-        .map(|comment| (comment.id.as_str(), comment.body.as_str()))
-        .collect();
-    let mut ledger: Vec<RunRecord> = ledger::list(root)
-        .into_iter()
-        .filter(|record| {
-            visible_threads
-                .iter()
-                .any(|thread| *thread == record.thread)
-        })
-        .collect();
-    for record in &mut ledger {
-        if record.status != "succeeded" {
-            continue;
-        }
-        let intact = ledger::get(root, &record.id)
-            .ok()
-            .flatten()
-            .and_then(|stored| stored.result)
-            .and_then(|result| {
-                record::render_success(record, &result)
-                    .ok()
-                    .map(|(_, expected)| {
-                        expected.iter().enumerate().all(|(index, body)| {
-                            let key = if index == 0 {
-                                record.id.clone()
-                            } else {
-                                format!("{}-p{}", record.id, index + 1)
-                            };
-                            bodies.get(key.as_str()) == Some(&body.as_str())
-                        })
-                    })
-            })
-            .unwrap_or(false);
-        if !intact {
-            record.status = "failed".into();
-            record.reason = Some(record::INTEGRITY_REASON.into());
-            record.comment = None;
-        }
-    }
-    record::merge_records(ledger, comments, 50)
-}
-
-pub(crate) fn usage_records(root: &Path, since: u64, now: u64) -> Vec<Value> {
-    ledger::list(root)
-        .into_iter()
-        .filter(|record| record.at >= since && record.at <= now)
-        .take(100)
-        .map(|record| serde_json::to_value(record).unwrap_or(Value::Null))
-        .collect()
-}
-
-pub(crate) fn ledger_tag(root: &Path) -> String {
-    ledger::tag(root)
-}
-
-pub(crate) fn worker_tag(root: &Path) -> String {
-    format!("{}{}", super::machines::tag(root), ledger_tag(root))
 }

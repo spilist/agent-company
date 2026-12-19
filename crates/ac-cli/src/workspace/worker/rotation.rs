@@ -1,4 +1,3 @@
-use super::super::client;
 use super::Result;
 use super::{launch, overlord, pi_setup, rotation_generated, seat, seat_settings};
 use ac_agents::{
@@ -201,22 +200,8 @@ pub(super) fn select_with(
     select_impl(store, base, skips, setting(), |_| true)
 }
 
-pub(super) fn select_reviewer(
-    store: &Path,
-    base: &str,
-    endpoint: &str,
-    key: &Path,
-) -> Result<Selected> {
-    let view = client::call(endpoint, key, "state", None)?;
-    let entries: Vec<String> = serde_json::from_value(view["seat"]["skip"].clone())
-        .ok()
-        .ok_or("Workspace state did not carry the seat skip list")?;
-    let skip = seat_settings::Settings::from_entries(entries)
-        .skipped_here(|| seat_settings::here(base))?;
-    select_impl(store, base, &|| Ok(skip.clone()), setting(), |agent| {
-        worker(agent).is_some_and(|spec| spec.reviewer())
-    })
-}
+mod review;
+pub(super) use review::select_reviewer;
 
 fn select_impl(
     store: &Path,
