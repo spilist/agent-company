@@ -13,6 +13,11 @@ unsafe extern "C" {
     fn close(fd: i32) -> i32;
 }
 
+#[path = "isolated/portable.rs"]
+mod portable;
+#[cfg(test)]
+#[path = "isolated/portable_tests.rs"]
+mod portable_tests;
 #[cfg(test)]
 #[path = "isolated/tests.rs"]
 mod tests;
@@ -418,6 +423,12 @@ fn audit(trace: impl BufRead, targets: Targets, exited: mpsc::Sender<()>) -> io:
 
 fn run() -> io::Result<()> {
     let mut args = env::args_os().skip(1).peekable();
+    let explicit = args
+        .peek()
+        .is_some_and(|arg| arg == std::ffi::OsStr::new("--portable"));
+    if explicit {
+        args.next();
+    }
     if args.peek().is_none() {
         return Err(io::Error::other("usage: target/isolated COMMAND [ARG...]"));
     }
@@ -427,6 +438,9 @@ fn run() -> io::Result<()> {
         .parent()
         .unwrap()
         .to_owned();
+    if explicit || !cfg!(target_os = "linux") {
+        return portable::run(&root, args.collect());
+    }
     let home = env::home_dir().ok_or_else(|| io::Error::other("missing HOME"))?;
     let targets = Targets::new(root, home)?;
     let mut child = sandbox(&targets)?

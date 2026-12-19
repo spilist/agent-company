@@ -1,0 +1,1 @@
+macOS local verification: all non-isolation checks passed (Rust format, doctor, documentation, structural, Lean/TLA+, generated freshness, hooks, Clippy, web checks, Rust tests, Playwright, native observers); deferred to Linux CI: isolation proof (bubblewrap read-only / and strace); the deferred check is not claimed passed

@@ -136,6 +136,8 @@ jobs:
         run: cargo xtask ci-lean
       - name: Lean proofs for Rust tests
         run: cargo xtask formal
+      - name: Linux isolation prerequisites
+        run: cargo xtask ci-isolation
       - name: Hooks, Rust tests and native observers
         run: cargo xtask ci-rust
         env:

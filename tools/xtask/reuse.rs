@@ -27,19 +27,39 @@ fn tool_version(program: &str, args: &[&str]) -> String {
         .unwrap_or_else(|| "missing".into())
 }
 
-fn scope() -> &'static str {
-    if cfg!(target_os = "macos") {
-        "macOS verification scope: Rust format, documentation, structural and web checks. Doctor, Lean/TLA+, isolated Rust, native observers, Playwright, Clippy, hooks and generated freshness NOT run"
-    } else {
+fn scope_for(os: &str) -> &'static str {
+    if os == "linux" {
         "full verification"
+    } else {
+        include_str!("../verification_scope.txt").trim()
     }
 }
 
+pub(super) fn scope() -> &'static str {
+    scope_for(env::consts::OS)
+}
+
+fn browser_root_for(
+    home: Option<PathBuf>,
+    configured: Option<PathBuf>,
+    macos: bool,
+) -> Result<PathBuf> {
+    let default = home.map(|home| {
+        if macos {
+            home.join("Library/Caches/ms-playwright")
+        } else {
+            home.join(".cache/ms-playwright")
+        }
+    });
+    configured.or(default).ok_or("missing browser root".into())
+}
+
 fn browser_install() -> Result<PathBuf> {
-    let root = env::var_os("PLAYWRIGHT_BROWSERS_PATH")
-        .map(PathBuf::from)
-        .or_else(|| env::home_dir().map(|home| home.join(".cache/ms-playwright")))
-        .ok_or("missing browser root")?;
+    let root = browser_root_for(
+        env::home_dir(),
+        env::var_os("PLAYWRIGHT_BROWSERS_PATH").map(PathBuf::from),
+        cfg!(target_os = "macos"),
+    )?;
     shell_path(
         root,
         &fs::read("web/node_modules/playwright-core/browsers.json")?,
@@ -141,16 +161,12 @@ pub(super) fn fingerprint(slot: bool) -> Option<String> {
     ] {
         add(name, tool_version(program, args));
     }
-    if !cfg!(target_os = "macos") {
-        add(
-            "playwright",
-            output(command("web/node_modules/.bin/playwright").arg("--version")).ok()?,
-        );
-        add(
-            "chromium-headless-shell",
-            browser_key(&browser_install().ok()?).ok()?,
-        );
-    }
+    let (playwright, browser) = browser_inputs(
+        browser_install(),
+        Path::new("web/node_modules/.bin/playwright"),
+    )?;
+    add("playwright", playwright);
+    add("chromium-headless-shell", browser);
     Some(format!("{:x}", hash.finalize()))
 }
 
@@ -224,17 +240,14 @@ pub(super) fn record(tree: &str, slot: bool, millis: u128, before: Option<String
     Ok(())
 }
 
-#[allow(dead_code)]
-pub(super) fn verify_macos() -> Result {
-    if super::slot()? {
-        super::prepare::own_tools()?;
-        super::prepare::tools_share()?;
-    }
-    super::phase("Rust format", super::format_rust)?;
-    super::verify_docs()?;
-    super::phase("Web checks", super::web::checks)?;
-    eprintln!("Passed {}", scope());
-    Ok(())
+fn playwright_version(path: &Path) -> Option<String> {
+    output(command(path.to_str()?).arg("--version")).ok()
+}
+
+fn browser_inputs(browser: Result<PathBuf>, cli: &Path) -> Option<(String, String)> {
+    let version = playwright_version(cli)?;
+    let key = browser_key(&browser.ok()?).ok()?;
+    Some((version, key))
 }
 
 pub(super) fn cases() -> Result {
@@ -271,5 +284,42 @@ pub(super) fn cases() -> Result {
     assert!(!reuse_ok(&saved, &tree, &original, &observe()?, true, true));
     fs::remove_dir(&shell)?;
     assert!(observe().is_err());
+    assert_eq!(scope_for("linux"), "full verification");
+    let mac = scope_for("macos");
+    assert!(mac.contains("deferred to Linux CI"), "{mac}");
+    assert!(mac.contains("isolation proof"), "{mac}");
+    assert!(mac.contains("not claimed passed"), "{mac}");
+    assert!(!mac.contains("full verification"), "{mac}");
+    let home = PathBuf::from("/tmp/example");
+    assert_eq!(
+        browser_root_for(Some(home.clone()), None, false)?,
+        home.join(".cache/ms-playwright")
+    );
+    assert_eq!(
+        browser_root_for(Some(home), None, true)?,
+        PathBuf::from("/tmp/example/Library/Caches/ms-playwright")
+    );
+    assert_eq!(
+        browser_root_for(None, Some(PathBuf::from("/cache")), true)?,
+        PathBuf::from("/cache")
+    );
+    assert!(browser_root_for(None, None, true).is_err());
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let script = dir.path().join("playwright");
+    symlink("/bin/echo", &script)?;
+    assert!(playwright_version(&script).is_some_and(|version| !version.is_empty()));
+    assert!(playwright_version(&dir.path().join("missing")).is_none());
+    let broken = dir.path().join("broken");
+    symlink("/bin/false", &broken)?;
+    assert!(playwright_version(&broken).is_none());
+    let browser = dir.path().join("browser");
+    fs::create_dir(&browser)?;
+    let file = browser.join("chrome-headless-shell");
+    fs::write(&file, "fixture")?;
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o755))?;
+    assert!(browser_inputs(Ok(browser.clone()), &script).is_some());
+    assert!(browser_inputs(Ok(browser.clone()), &dir.path().join("missing")).is_none());
+    assert!(browser_inputs(Ok(browser.clone()), &broken).is_none());
+    assert!(browser_inputs(Err("missing browser root".into()), &script).is_none());
     Ok(())
 }

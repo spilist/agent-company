@@ -2,7 +2,6 @@
 #[cfg(target_os = "linux")]
 mod cancel;
 use super::{Result, clean_tree, git};
-#[cfg(not(target_os = "macos"))]
 use super::{phase, verify_local};
 use std::{
     fs,
@@ -447,9 +446,6 @@ pub fn run() -> Result {
     }
     let start = Instant::now();
     let before = tree.as_ref().and_then(|_| super::reuse::fingerprint(slot));
-    #[cfg(target_os = "macos")]
-    super::reuse::verify_macos()?;
-    #[cfg(not(target_os = "macos"))]
     phase("Local verification", verify_local)?;
     let elapsed = start.elapsed().as_millis();
     let common = PathBuf::from(git(&["rev-parse", "--git-common-dir"])?);
@@ -467,6 +463,7 @@ pub fn run() -> Result {
 }
 
 pub fn cases() -> Result {
+    super::platform::cases()?;
     #[cfg(target_os = "linux")]
     lanes::cases()?;
     super::reuse::cases()?;

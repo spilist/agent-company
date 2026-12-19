@@ -1,5 +1,6 @@
 //! Local and hosted build entry point. Run from the checkout root.
 mod ci;
+mod ci_isolation;
 mod formal;
 mod generated;
 mod hook;
@@ -67,7 +68,6 @@ fn run(cmd: &mut Command) -> Result {
     }
     Ok(())
 }
-
 fn output(cmd: &mut Command) -> Result<String> {
     let out = cmd
         .output()
@@ -82,15 +82,12 @@ fn output(cmd: &mut Command) -> Result<String> {
     }
     Ok(String::from_utf8(out.stdout)?.trim_end().to_owned())
 }
-
 fn git(args: &[&str]) -> Result<String> {
     output(command("git").args(args))
 }
-
 fn cargo(args: &[&str]) -> Result {
     run(command("cargo").args(args))
 }
-
 fn context() -> Result {
     prepare::own_tools()?;
     run(command(&ac()?).args(["conversations", "build-hook"]))
@@ -152,11 +149,10 @@ fn structural_checks() -> Result {
         "sources",
     ])
 }
-
 fn helper(name: &str) -> Result {
     let launcher = name.starts_with("isolat");
-    if launcher && !cfg!(target_os = "linux") {
-        return Err("Tests need Linux, Bubblewrap and strace".into());
+    if launcher && !platform::launcher_supported(env::consts::OS) {
+        return Err(format!("Unsupported launcher host {}", env::consts::OS).into());
     }
     if name == "isolated" {
         helper("test-output")?;
@@ -165,9 +161,16 @@ fn helper(name: &str) -> Result {
     let source = format!("tools/{}.rs", if tests { "isolated" } else { name });
     let dest = format!("target/{name}");
     fs::create_dir_all("target")?;
-    let mut inputs = vec![source.as_str(), "rust-toolchain.toml"];
+    let mut inputs = vec![
+        source.as_str(),
+        "rust-toolchain.toml",
+        "tools/isolated/portable.rs",
+    ];
     if tests {
-        inputs.push("tools/isolated/tests.rs");
+        inputs.extend([
+            "tools/isolated/tests.rs",
+            "tools/isolated/portable_tests.rs",
+        ]);
     }
     if let Ok(built) = fs::metadata(&dest).and_then(|m| m.modified())
         && inputs.iter().all(|p| {
@@ -187,7 +190,6 @@ fn helper(name: &str) -> Result {
         &dest,
     ]))
 }
-
 fn isolation(hosted: bool) -> Result {
     helper("isolated")?;
     helper("isolation-tests")?;
@@ -199,12 +201,15 @@ fn isolation(hosted: bool) -> Result {
         "tools/test-output.rs",
         "tools/landing-fixture.rs",
     ]))?;
-    if !hosted {
-        run(command("target/isolation-tests").arg("--test-threads=4"))?;
+    run(command("target/isolation-tests").arg("--test-threads=4"))?;
+    if !cfg!(target_os = "linux") && !hosted {
+        eprintln!(
+            "Isolation proof deferred to Linux CI: bubblewrap read-only / and strace are unavailable on {}",
+            env::consts::OS
+        );
     }
     Ok(())
 }
-
 fn suite(program: &str, hosted: bool) -> Result<Command> {
     if hosted {
         if env::var("GITHUB_ACTIONS").as_deref() != Ok("true") {
@@ -231,7 +236,6 @@ fn rust_suite(hosted: bool) -> Result<Command> {
     tools("build", &["--bin", "landing-fixture"])?;
     test_command(hosted, &[])
 }
-
 fn test_command(hosted: bool, wrapper: &[&str]) -> Result<Command> {
     let mut cmd = command("cargo");
     cmd.args(["test", "--locked"]);
@@ -259,7 +263,6 @@ fn test_command(hosted: bool, wrapper: &[&str]) -> Result<Command> {
     cmd.env("RUST_TEST_THREADS", threads);
     Ok(cmd)
 }
-
 fn tools(action: &str, args: &[&str]) -> Result {
     run(command("cargo")
         .arg(action)
@@ -270,7 +273,6 @@ fn tools(action: &str, args: &[&str]) -> Result {
         ])
         .args(args))
 }
-
 fn format_rust() -> Result {
     cargo(&["fmt", "--all", "--", "--check"])?;
     cargo(&[
@@ -281,7 +283,6 @@ fn format_rust() -> Result {
         "--check",
     ])
 }
-
 fn clippy() -> Result {
     cargo(&[
         "clippy",
@@ -363,7 +364,6 @@ fn clean_tree() -> Option<String> {
     }
 }
 
-#[cfg_attr(target_os = "macos", allow(dead_code))]
 fn verify_local() -> Result {
     phase("Isolation", || isolation(false))?;
     let slot = slot()?;
@@ -376,7 +376,11 @@ fn verify_local() -> Result {
     verify_docs()?;
     phase("Lean", formal::build)?;
     phase("Generated freshness", || formal::each("check-generated"))?;
-    verify_suites(false)
+    verify_suites(false)?;
+    if !cfg!(target_os = "linux") {
+        eprintln!("Passed {}", reuse::scope());
+    }
+    Ok(())
 }
 
 fn main() -> Result {
@@ -470,6 +474,7 @@ fn main() -> Result {
         ["verify-lock-probe", args @ ..] => verify::fixture(&[&["lock"][..], args].concat()),
         ["verify-affinity-probe", cpu] => verify::fixture(&["affinity", cpu]),
         ["verify-affinity-mask"] => verify::fixture(&["mask"]),
+        ["ci-isolation"] => ci_isolation::prepare(),
         ["ci-lean"] => pins::lean(),
         ["ci-prune"] => ci::prune(),
         ["ci-rust"] => {
