@@ -45,7 +45,7 @@
   // sessions there are not registered with ac, each with what it lacks. Only the commander reads it.
   type Pane = { pane: string; agent: string; state: string; sessions?: string[]; input?: boolean; receiver?: string; problem?: string; missing?: string[] };
   type Reach = { host: string; at: number; reached?: boolean; error?: string | null; strangers?: Pane[]; request?: Kept | null; refusal?: Kept | null; problem?: string; failed?: { at: number; problem: string } };
-  type Kept = { ok: boolean; problem: string | null; at: number; age_seconds: number };
+  type Kept = { ok: boolean; problem: string | null; at: number; age_seconds: number; act?: string; reason?: string; task?: string };
   let reading = $state<Reach>();
   const reachHost = $derived(reach && data.actor === 'commander' && selection && !selection.cli ? selection.host : '');
   const reachKey = $derived(`${host?.checked_at}|${data.seat?.version}`);
