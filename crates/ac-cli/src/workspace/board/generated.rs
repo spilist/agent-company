@@ -55,17 +55,26 @@ pub fn wip_room(open_count: u64, max_open: u64) -> bool {
     open_count < max_open
 }
 
-/// All times are Unix seconds. A daily post consumes its KST day.
-/// Other intervals retain an elapsed-time minimum and the same clock floor.
+/// A daily post consumes its KST day. Other intervals retain an elapsed minimum.
+/// Separate this from the clock check so both sample products fit the translation bound.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn retro_due(last_end: u64, install: u64, now: u64, midnight: u64, scheduled: u64, period_secs: u64) -> bool {
-    (scheduled <= now) && (if last_end == 0 {
-        (0 < install) && (install < scheduled)
-    } else if period_secs == 86400 {
+pub fn retro_interval(last_end: u64, now: u64, midnight: u64, period_secs: u64) -> bool {
+    if period_secs == 86400 {
         last_end < midnight
     } else {
         (period_secs <= now) && (last_end <= now.saturating_sub(period_secs))
+    }
+}
+
+/// The configured time is a floor even when an interval has elapsed.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn retro_due(last_end: u64, install: u64, now: u64, scheduled: u64, elapsed: bool) -> bool {
+    (scheduled <= now) && (if last_end == 0 {
+        (0 < install) && (install < scheduled)
+    } else {
+        elapsed
     })
 }
 
@@ -1318,7 +1327,8 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "decision_push" => decision_push(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "goal_closed" => goal_closed(&<Vec<Phase>>::read(&args[0])).show(),
         "wip_room" => wip_room(Case::read(&args[0]), Case::read(&args[1])).show(),
-        "retro_due" => retro_due(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
+        "retro_interval" => retro_interval(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "retro_due" => retro_due(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
         "retro_action" => retro_action(Case::read(&args[0]), Case::read(&args[1])).show(),
         "earlier" => earlier(Case::read(&args[0]), Case::read(&args[1])).show(),
         "frame_current" => frame_current(Case::read(&args[0]), Case::read(&args[1]), &<Vec<Option<u64>>>::read(&args[2])).show(),

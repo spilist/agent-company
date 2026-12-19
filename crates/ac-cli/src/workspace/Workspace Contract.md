@@ -316,7 +316,7 @@ A later clock setting cannot reopen a day already served.
 Other periods retain both the elapsed interval since publication and the KST time of day as lower bounds.
 After downtime, one eligible post covers the interval from installation or the previous window end through the current check, including boundary seconds.
 The previous end identifies the KST day served even for older rows whose comment was recorded later.
-The generated [retroDue](../journal/spec/Board/Retro.lean) checks eligibility using calendar facts sampled again inside the write transaction.
+The generated [retroInterval and retroDue](../journal/spec/Board/Retro.lean) check eligibility using calendar facts sampled again inside the write transaction.
 [Clock tests](retro/clock_tests.rs#late_daily_posts_do_not_move_tomorrows_clock) exercise the database and actual body independently of the theorem.
 Process tests cover routing and collection around an explicit decision.
 `take`, `report`, `wait`, `assess`, `revise` and `cancel` identify a task and use its observed journal basis.

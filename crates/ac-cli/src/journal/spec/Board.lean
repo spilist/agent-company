@@ -396,6 +396,7 @@ rust_module rules where
   emit_fn decisionPush
   emit_fn goalClosed
   emit_fn wipRoom
+  emit_fn retroInterval
   emit_fn retroDue
   emit_fn retroAction
   emit_fn earlier

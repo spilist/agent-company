@@ -5,7 +5,7 @@ mod friction;
 
 use super::{
     Result,
-    board::generated::retro_due,
+    board::generated::{retro_due, retro_interval},
     operations,
     types::{Command, Request, Target},
 };
@@ -164,14 +164,9 @@ fn due(db: &Connection, clock: &str) -> Result<Option<Window>> {
     )?;
     let midnight = u64::try_from(midnight)?;
     let scheduled = midnight + s.hour * 3600 + s.minute * 60;
-    if !retro_due(
-        last,
-        install,
-        now.try_into()?,
-        midnight,
-        scheduled,
-        s.period_hours * 3600,
-    ) {
+    let now = u64::try_from(now)?;
+    let elapsed = retro_interval(last, now, midnight, s.period_hours * 3600);
+    if !retro_due(last, install, now, scheduled, elapsed) {
         return Ok(None);
     }
     let since = if last == 0 { install } else { last };

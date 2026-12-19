@@ -3,30 +3,33 @@ import Board.Work
 namespace AcBoard
 open AcJournal (Phase)
 
-/-- All times are Unix seconds. A daily post consumes its KST day.
-Other intervals retain an elapsed-time minimum and the same clock floor. -/
-def retroDue (lastEnd install now midnight scheduled periodSecs : Nat) : Bool :=
-  scheduled ≤ now &&
-    (if lastEnd == 0 then 0 < install && install < scheduled
-     else if periodSecs == 86400 then lastEnd < midnight
-     else periodSecs ≤ now && lastEnd ≤ now - periodSecs)
+/-- A daily post consumes its KST day. Other intervals retain an elapsed minimum.
+Separate this from the clock check so both sample products fit the translation bound. -/
+def retroInterval (lastEnd now midnight periodSecs : Nat) : Bool :=
+  if periodSecs == 86400 then lastEnd < midnight
+  else periodSecs ≤ now && lastEnd ≤ now - periodSecs
 
-theorem first_retro_after_install (install now midnight scheduled period : Nat) :
-    retroDue 0 install now midnight scheduled period = true ↔
+/-- The configured time is a floor even when an interval has elapsed. -/
+def retroDue (lastEnd install now scheduled : Nat) (elapsed : Bool) : Bool :=
+  scheduled ≤ now &&
+    (if lastEnd == 0 then 0 < install && install < scheduled else elapsed)
+
+theorem first_retro_after_install (install now scheduled : Nat) (elapsed : Bool) :
+    retroDue 0 install now scheduled elapsed = true ↔
       scheduled ≤ now ∧ 0 < install ∧ install < scheduled := by
   simp [retroDue]
 
 theorem daily_retro_once_per_day (lastEnd install now midnight scheduled : Nat)
     (posted : lastEnd ≠ 0) :
-    retroDue lastEnd install now midnight scheduled 86400 = true ↔
+    retroDue lastEnd install now scheduled (retroInterval lastEnd now midnight 86400) = true ↔
       scheduled ≤ now ∧ lastEnd < midnight := by
-  simp [retroDue, posted]
+  simp [retroDue, retroInterval, posted]
 
 theorem other_retros_keep_interval (lastEnd install now midnight scheduled period : Nat)
     (posted : lastEnd ≠ 0) (other : period ≠ 86400) :
-    retroDue lastEnd install now midnight scheduled period = true ↔
+    retroDue lastEnd install now scheduled (retroInterval lastEnd now midnight period) = true ↔
       scheduled ≤ now ∧ lastEnd + period ≤ now := by
-  simp [retroDue, posted, other]
+  simp [retroDue, retroInterval, posted, other]
   omega
 
 /-- Follow directly linked work until it ends, showing an acceptance once. -/
