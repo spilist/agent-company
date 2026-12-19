@@ -1,6 +1,7 @@
 <script lang="ts">
   import { documentAddress } from './readerLinks.ts';
   import { repositoryRequest } from './repositoryRequest.ts';
+  import Notice from './Notice.svelte';
   // Read-only adaptation of the pinned overlord FileDrawer and Preview.
   import { parentDir, parseFileEntries, type FileEntry } from '../../vendor/overlord/web/src/file-drawer';
   // `changes` is overlord's file screen for this host (the server's `files` link, `/f/HOST`), absent when overlord is unconfigured; it lands in overlord, where changes and diff are shown in the pane drawer; ac renders no diff itself.
@@ -33,7 +34,7 @@
   {#if path}
     <header class="panel-top"><button type="button" onclick={() => { path = ''; browse(dir); }}>← Back</button><span class="file-name">{path}</span><button type="button" aria-label="Close files" onclick={onclose}>✕</button></header>
     <div class="file-body preview">
-      {#if loading}<p class="drawer-empty">Loading…</p>{:else if error}<p class="drawer-empty" role="alert">{error}</p>{:else if image}<img src={image} alt={path} />{:else}<pre>{content}</pre>{/if}
+      {#if loading}<p class="drawer-empty">Loading…</p>{:else if error}<Notice id="files-error" class="drawer-empty">{error}</Notice>{:else if image}<img src={image} alt={path} />{:else}<pre>{content}</pre>{/if}
     </div>
     {#if changes}<footer><span class="file-name">{path}</span><a class="changes" href={changes}>변경사항 보기</a></footer>{/if}
   {:else}
@@ -41,7 +42,7 @@
     <div class="search-bar"><input type="search" aria-label="Search files" placeholder="Search files…" value={search} oninput={e => find(e.currentTarget.value)} /></div>
     <div class="file-body drawer-list"><div class="drawer-items">
       {#if !search && dir}<button type="button" class="drawer-row row-main dir-up" onclick={() => browse(parentDir(dir))}><span class="dir-ic">↩</span><span class="row-path">.. ({dir})</span></button>{/if}
-      {#if loading}<p class="drawer-empty">Loading…</p>{:else if error}<p class="drawer-empty" role="alert">{error}</p>{:else if entries.length === 0}<p class="drawer-empty">No files found.</p>{:else}
+      {#if loading}<p class="drawer-empty">Loading…</p>{:else if error}<Notice id="files-error" class="drawer-empty">{error}</Notice>{:else if entries.length === 0}<p class="drawer-empty">No files found.</p>{:else}
         {#each entries as entry (entry.path)}
           {#if entry.is_dir}<button type="button" class="drawer-row row-main" onclick={() => browse(entry.rel)}><span class="dir-ic">▸</span><span class="row-path">{entry.name}/</span></button>
           {:else}<button type="button" class="drawer-row row-main" class:muted={!entry.previewable} disabled={!entry.previewable} onclick={e => void openFile(entry.path, e.currentTarget)}><span class="file-ic">·</span><span class="row-path" title={entry.rel}>{search ? entry.rel : entry.name}</span></button>{/if}

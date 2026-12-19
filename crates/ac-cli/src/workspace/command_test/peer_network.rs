@@ -123,6 +123,8 @@ fn restriction_during_create_or_enter_retires_the_empty_pane() {
                 .env("TMUX_PANE", "%5")
                 .output().unwrap();
             assert!(String::from_utf8_lossy(&out.stderr).contains("network_hold"), "{out:?}");
+            assert!(fs::read_to_string(files.join("status")).unwrap().starts_with("not started: "));
+            assert!(!files.join("entered").exists());
         }
         assert!(!files.join("agent").exists());
         assert_eq!(peer.follow(&w)["act"], "close");
