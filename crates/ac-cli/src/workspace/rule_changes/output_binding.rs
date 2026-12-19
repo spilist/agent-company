@@ -81,6 +81,30 @@ pub(super) fn validate_data_fragments(
             );
         }
     }
+    if let Some(fragment) = generated_result(after, "generated-output::duty::manual_hidden") {
+        let mut actual = fragment
+            .lines()
+            .filter_map(|line| {
+                let range = line.trim().strip_prefix('|')?.trim();
+                let (start, end) = range.split_once("..=")?;
+                Some((start.parse().ok()?, end.parse().ok()?))
+            })
+            .collect::<Vec<(u64, u64)>>();
+        let mut expected = after
+            .get("duty::hidden_ranges")
+            .into_iter()
+            .flat_map(|rows| rows.values())
+            .filter_map(|(args, result)| Some((args.first()?.as_u64()?, result.as_u64()?)))
+            .collect::<Vec<_>>();
+        actual.sort_unstable();
+        expected.sort_unstable();
+        if actual != expected {
+            return Err(
+                "Generated output generated-output::duty::manual_hidden does not match its sampled ranges"
+                    .into(),
+            );
+        }
+    }
     Ok(())
 }
 

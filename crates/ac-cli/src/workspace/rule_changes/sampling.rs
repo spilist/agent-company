@@ -112,7 +112,6 @@ pub(super) fn normalize_consumer(source: &str) -> String {
             } else {
                 index += 1;
             }
-            space = true;
             continue;
         }
         if string {
@@ -156,6 +155,11 @@ pub(super) fn normalize_consumer(source: &str) -> String {
 }
 
 pub(super) fn references_generated(source: &str) -> bool {
+    let code = consumer_code(source);
+    code.contains("generated::") || code.contains("generated as ")
+}
+
+pub(super) fn consumer_code(source: &str) -> String {
     let normalized = normalize_consumer(source);
     let mut code = String::new();
     let mut chars = normalized.chars();
@@ -174,7 +178,7 @@ pub(super) fn references_generated(source: &str) -> bool {
             code.push(char);
         }
     }
-    code.contains("generated::") || code.contains("generated as ")
+    code
 }
 
 pub(super) fn check_generated(worktree: &Path, spec: &Spec) -> Result<()> {

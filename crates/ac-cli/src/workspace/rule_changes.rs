@@ -8,6 +8,7 @@ use std::{
 };
 
 mod audit;
+mod consumers;
 mod output_binding;
 mod render;
 mod rust_outputs;
@@ -130,7 +131,7 @@ fn inputs(options: &[String], cwd: &Path) -> super::Result<Option<Inputs>> {
         .map(str::to_owned)
         .collect::<Vec<_>>();
     let generated = changed.iter().any(|path| generated_path(path));
-    let consumers = consumers(&repo, base.trim(), commit, &changed)?;
+    let consumers = consumers::changed(&repo, base.trim(), commit, &changed)?;
     let mut selected = specs(&changed)?;
     if !consumers.is_empty() && !generated {
         let selected = selected.get_or_insert_with(Vec::new);
@@ -158,39 +159,12 @@ fn inputs(options: &[String], cwd: &Path) -> super::Result<Option<Inputs>> {
     }))
 }
 
-fn generated_path(path: &str) -> bool {
+pub(super) fn generated_path(path: &str) -> bool {
     path == ".github/ISSUE_TEMPLATE/Design.md"
         || path.ends_with("/generated.rs")
         || path.ends_with("_generated.rs")
         || path.ends_with("generated.ts")
         || path.contains("/generated/")
-}
-
-fn consumers(
-    repo: &Path,
-    base: &str,
-    commit: &str,
-    changed: &[String],
-) -> super::Result<Vec<String>> {
-    let mut consumers = Vec::new();
-    for path in changed {
-        if !path.ends_with(".rs") || generated_path(path) {
-            continue;
-        }
-        let reads_generated = [base, commit].into_iter().any(|revision| {
-            git(repo, &["show", &format!("{revision}:{path}")])
-                .ok()
-                .is_some_and(|source| uses_generated(&source))
-        });
-        if reads_generated {
-            consumers.push(path.clone());
-        }
-    }
-    Ok(consumers)
-}
-
-fn uses_generated(source: &str) -> bool {
-    sampling::references_generated(source)
 }
 
 pub(super) fn has_install_option(options: &[String]) -> bool {

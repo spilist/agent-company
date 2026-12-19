@@ -95,20 +95,14 @@ fn a_schedule_tla_change_cannot_hide_behind_an_unrelated_rule() {
 #[test]
 fn a_duty_named_fragment_uses_only_its_sampled_rule() {
     let before = json!([
-        [
-            "generated-output::duty::assembled",
-            [["header\nold hidden"]]
-        ],
-        ["generated-output::duty::manual_hidden", [["old hidden"]]],
+        ["generated-output::duty::assembled", [["header\n| 0..=1"]]],
+        ["generated-output::duty::manual_hidden", [["| 0..=1"]]],
         ["duty::duty_key", [["worker", "old key"]]],
         ["duty::hidden_ranges", [[0, 1]]]
     ]);
     let hidden = json!([
-        [
-            "generated-output::duty::assembled",
-            [["header\nnew hidden"]]
-        ],
-        ["generated-output::duty::manual_hidden", [["new hidden"]]],
+        ["generated-output::duty::assembled", [["header\n| 0..=2"]]],
+        ["generated-output::duty::manual_hidden", [["| 0..=2"]]],
         ["duty::duty_key", [["worker", "new key"]]],
         ["duty::hidden_ranges", [[0, 1]]]
     ]);
@@ -119,11 +113,8 @@ fn a_duty_named_fragment_uses_only_its_sampled_rule() {
             .contains("changed without a changed sampled rule for duty")
     );
     let after = json!([
-        [
-            "generated-output::duty::assembled",
-            [["header\nnew hidden"]]
-        ],
-        ["generated-output::duty::manual_hidden", [["new hidden"]]],
+        ["generated-output::duty::assembled", [["header\n| 0..=2"]]],
+        ["generated-output::duty::manual_hidden", [["| 0..=2"]]],
         ["duty::duty_key", [["worker", "old key"]]],
         ["duty::hidden_ranges", [[0, 2]]]
     ]);

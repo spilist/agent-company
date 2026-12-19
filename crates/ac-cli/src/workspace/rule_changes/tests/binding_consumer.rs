@@ -63,6 +63,29 @@ fn a_docs_profile_change_cannot_mask_an_unrelated_emitter_change() {
 }
 
 #[test]
+fn a_duty_range_change_cannot_emit_a_different_range() {
+    let before = json!([
+        ["generated-output::duty::manual_hidden", [["| 66..=66\n"]]],
+        ["duty::hidden_ranges", [[66, 66]]]
+    ]);
+    let valid = json!([
+        ["generated-output::duty::manual_hidden", [["| 66..=68\n"]]],
+        ["duty::hidden_ranges", [[66, 68]]]
+    ]);
+    assert!(render_changes(&before, &valid).unwrap().is_some());
+    let masked = json!([
+        ["generated-output::duty::manual_hidden", [["| 66..=67\n"]]],
+        ["duty::hidden_ranges", [[66, 68]]]
+    ]);
+    assert!(
+        render_changes(&before, &masked)
+            .unwrap_err()
+            .to_string()
+            .contains("does not match its sampled ranges")
+    );
+}
+
+#[test]
 fn every_changed_direct_generated_consumer_selects_comparison_evidence() {
     let temp = tempfile::tempdir().unwrap();
     let repo = temp.path().join("repo");
@@ -70,18 +93,27 @@ fn every_changed_direct_generated_consumer_selects_comparison_evidence() {
     git(&repo, &["init", "--quiet"]).unwrap();
     git(&repo, &["config", "user.name", "Rule check"]).unwrap();
     git(&repo, &["config", "user.email", "rule-check"]).unwrap();
-    let consumer = repo.join("crates/ac-cli/src/slots/mod.rs");
+    let generated = repo.join("crates/ac-cli/src/slots/generated.rs");
+    let origin = repo.join("crates/ac-cli/src/slots/origin.rs");
+    let consumer = repo.join("crates/ac-cli/src/slots/use_rule.rs");
+    fs::create_dir_all(consumer.parent().unwrap()).unwrap();
+    fs::write(
+        &generated,
+        "pub fn valid_count(count: usize) -> bool { count > 0 }\n",
+    )
+    .unwrap();
+    fs::write(&origin, "pub use crate::slots::generated::valid_count;\n").unwrap();
     fs::create_dir_all(consumer.parent().unwrap()).unwrap();
     fs::write(
         &consumer,
-        "fn count() -> bool { generated::valid_count(1) }\n",
+        "use crate::slots::origin::valid_count;\nfn count() -> bool { valid_count(1) }\n",
     )
     .unwrap();
     git(&repo, &["add", "."]).unwrap();
     git(&repo, &["commit", "--quiet", "-m", "Base"]).unwrap();
     fs::write(
         &consumer,
-        "fn count() -> bool { generated::valid_count(1) && true }\n",
+        "use crate::slots::origin::valid_count;\nfn count() -> bool { valid_count(1) && true }\n",
     )
     .unwrap();
     git(
@@ -93,6 +125,6 @@ fn every_changed_direct_generated_consumer_selects_comparison_evidence() {
     let found = inputs(&[format!("Install {}", head.trim())], &repo)
         .unwrap()
         .unwrap();
-    assert_eq!(found.consumers, vec!["crates/ac-cli/src/slots/mod.rs"]);
+    assert_eq!(found.consumers, vec!["crates/ac-cli/src/slots/use_rule.rs"]);
     assert_eq!(found.specs.unwrap()[0].executable, "journalspec");
 }

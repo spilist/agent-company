@@ -44,18 +44,22 @@ fn changed_formal_files_select_every_affected_suite() {
     assert_eq!(shared.unwrap().len(), SPECS.len());
     let consumer = specs(&["crates/ac-cli/src/company/mod.rs".into()]).unwrap();
     assert_eq!(consumer.unwrap()[0].executable, "companyspec");
-    assert!(uses_generated(
+    assert!(consumers::uses_generated(
         "if !promise_generated::promise_allowed(is_human, same_thread, true) {}"
     ));
-    assert!(uses_generated(
+    assert!(consumers::uses_generated(
         "use crate::slots::generated as rules; rules::valid()"
     ));
-    assert!(!uses_generated(
+    assert!(!consumers::uses_generated(
         "// generated:: ignored\nconst TEXT: &str = \"generated::\";"
     ));
     assert_eq!(
         sampling::normalize_consumer("fn check() { /* ignored */ generated::valid() // ignored\n}"),
         "fn check() { generated::valid() }"
+    );
+    assert_eq!(
+        sampling::normalize_consumer("fn check() { call(/* note */argument) }"),
+        "fn check() { call(argument) }"
     );
     assert!(
         specs(&["crates/ac-cli/src/new/spec/Unknown.lean".into()])
