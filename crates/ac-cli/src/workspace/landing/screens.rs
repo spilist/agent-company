@@ -1,7 +1,7 @@
 use super::{Result, generated};
 use crate::{
     storage::digest,
-    workspace::look::rules::{SCREEN_PAGES, SCREEN_SIZES},
+    workspace::look::rules::{self, SCREEN_PAGES, SCREEN_SIZES},
 };
 use serde_json::{Value, json};
 use std::{collections::BTreeSet, fs, io::Cursor, path::Path};
@@ -200,27 +200,15 @@ fn validate_retained_before(dir: &Path) -> Result<()> {
             })
         })
         .collect::<BTreeSet<_>>();
+    let markdown = fs::read_to_string(before.join("rules.md"))?;
     let rules_valid = screens.len() == expected.len()
         && actual == expected
         && report["origin"]
             .as_str()
             .is_some_and(|origin| !origin.is_empty())
-        && screens.iter().all(|screen| {
-            screen["rules"].as_array().is_some_and(|rules| {
-                !rules.is_empty()
-                    && rules.iter().all(|rule| {
-                        rule["rule"].is_string()
-                            && rule["pass"].is_boolean()
-                            && rule["actual"].is_string()
-                    })
-            })
-        });
+        && rules::retained_report_valid(screens, &markdown);
     if !rules_valid {
         return Err("Retained before rule report does not match its photographs".into());
-    }
-    let markdown = fs::read_to_string(before.join("rules.md"))?;
-    if !markdown.starts_with("# Look rules") {
-        return Err("Retained before readable rule report is incomplete".into());
     }
     Ok(())
 }

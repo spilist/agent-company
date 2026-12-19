@@ -102,18 +102,33 @@ function errorText(error: unknown) {
   return error instanceof Error ? error.message : String(error);
 }
 
-export type Transport = { failure?: Error };
+export type Transport = { reset(): void; failure(): Error | undefined };
 
 export function trackTransport(page: Page): Transport {
-  const transport: Transport = {};
+  const failures = new Map<string, Error>();
   page.on('requestfailed', request => {
-    let pathname = '';
-    try { pathname = new URL(request.url()).pathname; } catch {}
-    if (pathname === '/agent-company/api/state') {
-      transport.failure = new Error(`browser state request failed: ${request.failure()?.errorText ?? 'transport lost'}`);
-    }
+    try {
+      const protocol = new URL(request.url()).protocol;
+      if (protocol === 'http:' || protocol === 'https:') {
+        failures.set(`${request.method()} ${request.url()}`, new Error(
+          `browser request failed: ${request.failure()?.errorText ?? 'transport lost'} (${request.url()})`,
+        ));
+      }
+    } catch {}
   });
-  return transport;
+  page.on('requestfinished', request => {
+    failures.delete(`${request.method()} ${request.url()}`);
+  });
+  return {
+    reset() { failures.clear(); },
+    failure() {
+      return failures.values().next().value;
+    },
+  };
+}
+
+function isStrictProduct(error: unknown) {
+  return error instanceof Error && error.message.includes('strict mode violation');
 }
 
 function isProductFailure(error: unknown) {
@@ -129,8 +144,13 @@ export async function observed<T>(observation: string | undefined, action: () =>
     return await action();
   } catch (error) {
     if (isProductFailure(error)) {
-      if (transport?.failure) throw transport.failure;
-      await markObservation(observation, error);
+      if (isStrictProduct(error)) {
+        await markObservation(observation, error);
+      } else {
+        const failed = transport?.failure();
+        if (failed) throw failed;
+        await markObservation(observation, error);
+      }
     }
     throw error;
   }
@@ -191,6 +211,7 @@ export async function whole(page: Page, observation?: string, transport?: Transp
 }
 
 async function openScreen(page: Page, screen: Screen, origin: string, observation: string | undefined, transport: Transport) {
+  transport.reset();
   await page.goto(`${origin}${screen.goto}`);
   if (screen.goto === root && !screen.open) await whole(page, observation, transport);
   const until = async (locate: Locator) => {
@@ -198,7 +219,7 @@ async function openScreen(page: Page, screen: Screen, origin: string, observatio
       await locate.waitFor({ state: 'visible' });
     } catch (error) {
       if (!isProductFailure(error)) throw error;
-      if (transport.failure) throw transport.failure;
+      if (!isStrictProduct(error) && transport.failure()) throw transport.failure();
       const regions = await page.locator('[aria-label]').evaluateAll(all => all.map(el => el.getAttribute('aria-label')));
       const failure = new Error(`screen ${screen.name} at ${page.url()}: expected region missing; page regions: ${regions.join(', ')}`);
       await markObservation(observation, failure);
@@ -234,6 +255,7 @@ if (import.meta.main) {
       contexts.push(context);
       const page = await context.newPage();
       const transport = trackTransport(page);
+      transport.reset();
       await page.goto(`${origin}${root}`);
       await observed(observation, async () => {
         await page.getByLabel('Access key', { exact: true }).fill(token);

@@ -5,12 +5,17 @@ use std::{fs, path::Path};
 
 #[test]
 fn automatic_browser_failure_reaches_approval_and_install() {
-    super::exercise_queue(false, Some(true));
+    super::exercise_queue(false, Some(2));
+}
+
+#[test]
+fn automatic_first_browser_failure_reaches_approval_and_install() {
+    super::exercise_queue(false, Some(1));
 }
 
 #[test]
 fn automatic_build_failure_reaches_approval_and_install() {
-    super::exercise_queue(false, Some(false));
+    super::exercise_queue(false, Some(3));
 }
 
 fn held_captures(repo: &Path) -> (std::path::PathBuf, Vec<String>) {
@@ -49,6 +54,24 @@ fn photos_and_link(root: &Path) {
     let link = root.join("screen-ac");
     if !link.exists() {
         std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_ac"), link).unwrap();
+    }
+}
+
+pub(super) fn web_trial(
+    w: &Workspace,
+    root: &Path,
+    repo: &Path,
+    head: &str,
+    merged: &str,
+    ci: impl FnMut(),
+    capture_case: Option<u8>,
+) {
+    match capture_case {
+        Some(1) => web_trial_failure(root, repo, merged, ci, false),
+        Some(2) => web_trial_failure(root, repo, merged, ci, true),
+        Some(3) => web_trial_build_failure(root, repo, merged, ci),
+        None => web_trial_success(w, root, repo, head, merged, ci),
+        Some(_) => unreachable!(),
     }
 }
 
@@ -167,7 +190,13 @@ pub(super) fn web_trial_success(
     }
 }
 
-pub(super) fn web_trial_failure(root: &Path, repo: &Path, merged: &str, ci: impl FnOnce()) {
+pub(super) fn web_trial_failure(
+    root: &Path,
+    repo: &Path,
+    merged: &str,
+    ci: impl FnOnce(),
+    later: bool,
+) {
     let log = || fs::read_to_string(root.join("server.stderr")).unwrap();
     let unsent = || {
         assert!(!repo.join(".git/ac-landing-pending").exists());
@@ -182,7 +211,12 @@ pub(super) fn web_trial_failure(root: &Path, repo: &Path, merged: &str, ci: impl
         repo,
         &["push", "origin", &format!("+{merged}:refs/pull/7/merge")],
     );
-    fs::write(root.join("later-browser-failure"), "").unwrap();
+    let failure = if later {
+        "later-browser-failure"
+    } else {
+        "pause-driver"
+    };
+    fs::write(root.join(failure), "").unwrap();
     ci();
     let evidence = captures.join(merged).join("screens.json");
     wait(root, "unavailable screen record", || evidence.is_file());
@@ -191,12 +225,22 @@ pub(super) fn web_trial_failure(root: &Path, repo: &Path, merged: &str, ci: impl
     assert_eq!(saved["outcome"], "capture unavailable");
     let reason = saved["reason"].as_str().unwrap();
     assert!(reason.contains("Screen browser failed"), "{saved}");
-    assert!(reason.contains("later browser unavailable"), "{saved}");
-    assert!(root.join("failed-drivers").is_file());
-    let retained = captures.join(merged).join("before");
-    assert!(retained.join("level0-390x844-touch.png").is_file());
-    assert!(retained.join("rules.json").is_file());
-    assert!(!captures.join(merged).join("after").exists());
+    let expected = if later {
+        "later browser unavailable"
+    } else {
+        "fixture browser unavailable"
+    };
+    assert!(reason.contains(expected), "{saved}");
+    if later {
+        assert!(root.join("failed-drivers").is_file());
+        let retained = captures.join(merged).join("before");
+        assert!(retained.join("level0-390x844-touch.png").is_file());
+        assert!(retained.join("rules.json").is_file());
+        assert!(!captures.join(merged).join("after").exists());
+    } else {
+        assert!(!captures.join(merged).join("before").exists());
+        assert!(!captures.join(merged).join("after").exists());
+    }
     unsent();
     assert!(!log().contains(&format!("Screen comparison for {merged} failed")));
     assert_eq!(
@@ -209,7 +253,7 @@ pub(super) fn web_trial_failure(root: &Path, repo: &Path, merged: &str, ci: impl
             name.as_bytes()
         );
     }
-    fs::remove_file(root.join("later-browser-failure")).unwrap();
+    fs::remove_file(root.join(failure)).unwrap();
 }
 
 pub(super) fn web_trial_build_failure(root: &Path, repo: &Path, merged: &str, ci: impl FnOnce()) {
@@ -274,7 +318,7 @@ pub(super) fn handoff(
     );
     assert!(
         row["standing"].as_str().unwrap().contains(if failure {
-            "later browser unavailable"
+            "browser unavailable"
         } else {
             "fixture build unavailable"
         }),
@@ -282,7 +326,7 @@ pub(super) fn handoff(
     );
     assert!(
         row["standing"].as_str().unwrap().contains(if failure {
-            "stderr: later browser unavailable"
+            "browser unavailable"
         } else {
             "missing npm dependency"
         }),
@@ -328,7 +372,7 @@ pub(super) fn handoff(
         .unwrap();
     assert!(
         row["standing"].as_str().unwrap().contains(if failure {
-            "later browser unavailable"
+            "browser unavailable"
         } else {
             "fixture build unavailable"
         }),
@@ -336,7 +380,7 @@ pub(super) fn handoff(
     );
     assert!(
         row["standing"].as_str().unwrap().contains(if failure {
-            "stderr: later browser unavailable"
+            "stderr: "
         } else {
             "missing npm dependency"
         }),
@@ -357,7 +401,7 @@ pub(super) fn assert_record(path: &Path, merged: &str, failure: Option<bool>) {
     assert_eq!(screens["merge"], merged);
     assert_eq!(screens["outcome"], "capture unavailable");
     let expected = if failure == Some(true) {
-        "later browser unavailable"
+        "browser unavailable"
     } else {
         "fixture build unavailable"
     };
@@ -369,7 +413,7 @@ pub(super) fn assert_installed(store: &Path, installed: Option<&str>, failure: O
         return;
     };
     let expected = if failure {
-        "later browser unavailable"
+        "browser unavailable"
     } else {
         "fixture build unavailable"
     };

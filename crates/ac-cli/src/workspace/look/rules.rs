@@ -1,7 +1,7 @@
 use super::Result;
 use regex::Regex;
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{Value, json};
 use std::{collections::BTreeSet, fmt::Write, fs, path::Path};
 
 pub(in crate::workspace) const SCREEN_PAGES: [&str; 6] = [
@@ -14,6 +14,55 @@ pub(in crate::workspace) const SCREEN_PAGES: [&str; 6] = [
 ];
 pub(in crate::workspace) const SCREEN_SIZES: [(&str, usize, usize); 2] =
     [("390x844-touch", 390, 844), ("1280x800", 1280, 800)];
+const MANDATORY_RULES: [&str; 6] = [
+    "no-horizontal-overflow",
+    "squares-only",
+    "no-unsourced-numbers",
+    "no-duplicate-conversation",
+    "board-counts-match",
+    "no-boilerplate",
+];
+
+pub(in crate::workspace) fn retained_report_valid(screens: &[Value], markdown: &str) -> bool {
+    let mut expected = String::from("# Look rules\n\n");
+    for screen in screens {
+        let (Some(name), Some(size)) = (screen["screen"].as_str(), screen["size"].as_str()) else {
+            return false;
+        };
+        let Some(rules) = screen["rules"].as_array() else {
+            return false;
+        };
+        writeln!(expected, "## {name} {size}").unwrap();
+        let mut seen = BTreeSet::new();
+        for rule in rules {
+            let (Some(identity), Some(pass), Some(actual)) = (
+                rule["rule"].as_str(),
+                rule["pass"].as_bool(),
+                rule["actual"].as_str(),
+            ) else {
+                return false;
+            };
+            let allowed = MANDATORY_RULES.contains(&identity)
+                || (identity == "condition-lines-only" && name == "goal-board")
+                || (identity == "touch-targets-44px" && size == "390x844-touch");
+            if !allowed || !seen.insert(identity) {
+                return false;
+            }
+            writeln!(
+                expected,
+                "- {} {identity}: {actual}",
+                if pass { "pass" } else { "FAIL" }
+            )
+            .unwrap();
+        }
+        if !MANDATORY_RULES.iter().all(|rule| seen.contains(rule))
+            || (name == "goal-board" && !seen.contains("condition-lines-only"))
+        {
+            return false;
+        }
+    }
+    expected == markdown
+}
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -350,6 +399,12 @@ fn each_rule_fails_on_its_own_reading_and_a_clean_screen_passes() {
     assert_eq!(written["screens"].as_array().unwrap().len(), 12);
     let md = fs::read_to_string(dir.path().join("rules.md")).unwrap();
     assert!(md.contains("- FAIL condition-lines-only"));
+    let screens = written["screens"].as_array().unwrap();
+    assert!(retained_report_valid(screens, &md));
+    let mut missing = screens.clone();
+    missing[0]["rules"].as_array_mut().unwrap().pop();
+    assert!(!retained_report_valid(&missing, &md));
+    assert!(!retained_report_valid(screens, "# Look rules"));
     fs::write(&input, "[]").unwrap();
     assert!(report("http://o", dir.path(), &input, true).is_err());
     let mut complete = readings(&clean_with_file(), &desktop);

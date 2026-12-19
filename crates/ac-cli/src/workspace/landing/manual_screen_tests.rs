@@ -1,4 +1,5 @@
 use super::*;
+use crate::workspace::look::rules::{SCREEN_PAGES, SCREEN_SIZES};
 
 fn github(executable: &Path) -> GitHub<'_> {
     GitHub {
@@ -223,7 +224,7 @@ fn unavailable_capture_requires_its_reason_and_exact_integration() {
         "outcome":"capture unavailable",
         "reason":"browser unavailable",
     });
-    store(&root, "screens.json", unavailable);
+    store(&root, "screens.json", unavailable.clone());
     fs::remove_dir_all(root.join("before")).unwrap();
     assert!(
         run(dir, &workspace())
@@ -231,8 +232,36 @@ fn unavailable_capture_requires_its_reason_and_exact_integration() {
             .to_string()
             .contains("unrelated evidence: after")
     );
+    fs::remove_dir_all(&root).unwrap();
+    photos(dir, false);
+    store(&root, "screens.json", unavailable);
     fs::remove_dir_all(root.join("after")).unwrap();
     assert!(run(dir, &workspace()).is_err());
+    let screens = SCREEN_PAGES
+        .iter()
+        .flat_map(|page| {
+            SCREEN_SIZES.iter().map(move |(size, _, _)| {
+                json!({
+                    "screen":page,
+                    "size":size,
+                    "file":format!("{page}-{size}.png"),
+                    "rules":[{"rule":"arbitrary","pass":true,"actual":"x"}]
+                })
+            })
+        })
+        .collect::<Vec<_>>();
+    fs::write(
+        root.join("before/rules.json"),
+        json!({"origin":"http://o","screens":screens}).to_string(),
+    )
+    .unwrap();
+    fs::write(root.join("before/rules.md"), "# Look rules").unwrap();
+    assert!(
+        run(dir, &workspace())
+            .unwrap_err()
+            .to_string()
+            .contains("does not match")
+    );
 }
 
 #[test]

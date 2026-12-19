@@ -107,7 +107,99 @@ test('browser-side state transport loss is not a product observation', async ({ 
     const failed = page.waitForEvent('requestfailed');
     await page.goto(origin);
     await failed;
-    await expect(whole(page, marker, transport)).rejects.toThrow('browser state request failed');
+    await expect(whole(page, marker, transport)).rejects.toThrow('browser request failed');
+    await expect(readFile(marker, 'utf8')).rejects.toThrow();
+  } finally {
+    await context.close();
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('a recovered transport failure does not hide duplicate controls', async ({ browser }) => {
+  const dir = await mkdtemp(join(tmpdir(), 'capture-recovered-'));
+  const marker = join(dir, 'observation');
+  let requests = 0;
+  const server = createServer((request, response) => {
+    if (request.url === '/agent-company/api/state') {
+      requests += 1;
+      if (requests === 1) {
+        response.writeHead(200, { 'content-type': 'application/json', 'content-length': '1000' });
+        response.write('{"boards":');
+        setTimeout(() => response.destroy(), 20);
+      } else {
+        response.writeHead(200, { 'content-type': 'application/json' });
+        response.end('{"boards":{"list":[]},"repositories":[]}');
+      }
+      return;
+    }
+    response.writeHead(200, { 'content-type': 'text/html' });
+    response.end(`<script>
+      addEventListener('load', async () => {
+        await fetch('/agent-company/api/state').catch(() => {});
+        await fetch('/agent-company/api/state');
+        document.body.innerHTML = '<button>Open goals and conversations</button><button>Open goals and conversations</button>';
+      });
+    </script>`);
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('Missing local server address');
+  const origin = `http://127.0.0.1:${address.port}`;
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  try {
+    const transport = trackTransport(page);
+    transport.reset();
+    await page.goto(origin);
+    await page.waitForFunction(() => document.querySelectorAll('button').length === 2);
+    await page.waitForTimeout(20);
+    page.setDefaultTimeout(50);
+    await expect(whole(page, marker, transport)).rejects.toThrow(/strict mode violation/);
+    expect(await readFile(marker, 'utf8')).toContain('strict mode violation');
+  } finally {
+    await context.close();
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('an interrupted application script is transport loss', async ({ browser }) => {
+  const dir = await mkdtemp(join(tmpdir(), 'capture-script-'));
+  const marker = join(dir, 'observation');
+  let interrupt = false;
+  const server = createServer((request, response) => {
+    if (request.url === '/agent-company/api/state') {
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end('{"boards":{"list":[]},"repositories":[]}');
+    } else if (request.url === '/application.js' && interrupt) {
+      response.writeHead(200, { 'content-type': 'text/javascript', 'content-length': '1000' });
+      response.write('const ready = ');
+      setTimeout(() => response.destroy(), 20);
+    } else if (request.url === '/application.js') {
+      response.writeHead(200, { 'content-type': 'text/javascript' });
+      response.end('window.ready = true;');
+    } else {
+      response.writeHead(200, { 'content-type': 'text/html' });
+      response.end('<script src="/application.js"></script><button disabled>Connect</button>');
+    }
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('Missing local server address');
+  const origin = `http://127.0.0.1:${address.port}`;
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  page.setDefaultTimeout(50);
+  try {
+    await loadState(origin, 'key', undefined);
+    interrupt = true;
+    const transport = trackTransport(page);
+    transport.reset();
+    const failed = page.waitForEvent('requestfailed');
+    await page.goto(origin);
+    await failed;
+    await expect(whole(page, marker, transport)).rejects.toThrow('browser request failed');
     await expect(readFile(marker, 'utf8')).rejects.toThrow();
   } finally {
     await context.close();
@@ -177,4 +269,10 @@ test('capture persists completed measurements before bounded teardown', async ()
 test('failed capture cleanup preserves the original cause', async () => {
   const original = new Error('browser launch failed');
   await expect(finishFailure(original, [{ close: async () => { throw new Error('cleanup failed'); } }])).rejects.toBe(original);
+});
+
+test('hanging capture teardown has a bounded deadline', async () => {
+  const started = Date.now();
+  expect(await closeWithin({ close: () => new Promise(() => {}) }, 20)).toBe(false);
+  expect(Date.now() - started).toBeLessThan(1000);
 });

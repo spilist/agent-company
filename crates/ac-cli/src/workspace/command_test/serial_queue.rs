@@ -19,11 +19,12 @@ fn closing_the_exact_integration_before_verify_lets_the_next_report_publish() {
     exercise_queue(true, None);
 }
 
-fn exercise_queue(close_first: bool, capture_failure: Option<bool>) {
+fn exercise_queue(close_first: bool, capture_case: Option<u8>) {
     let mut w = workspace();
     let root = w.directory.path().canonicalize().unwrap();
     let repo = root.join("builtin-checkout");
     let bin = root.join("builtin-bin");
+    let capture_failure = capture_case.map(|case| case != 3);
     fs::create_dir_all(repo.join("tools")).unwrap();
     fs::create_dir(repo.join("web")).unwrap();
     fs::write(repo.join("web/playwright.config.ts"), "").unwrap();
@@ -303,11 +304,7 @@ fn exercise_queue(close_first: bool, capture_failure: Option<bool>) {
         };
         // One wrong snapshot, then a fresh verified merge on the replacement base.
         if turn == 6 {
-            match capture_failure {
-                Some(true) => screen::web_trial_failure(&root, &repo, &merged, verified),
-                Some(false) => screen::web_trial_build_failure(&root, &repo, &merged, verified),
-                None => screen::web_trial_success(&w, &root, &repo, &head, &merged, verified),
-            }
+            screen::web_trial(&w, &root, &repo, &head, &merged, verified, capture_case);
             pause(&w, task, "pause-merge", "worker-b");
         } else {
             if turn == 3 {

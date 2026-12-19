@@ -183,7 +183,9 @@ fn compare(
         .path()
         .canonicalize()
         .map_err(CaptureFailure::unavailable)?;
-    let tmp = tempfile::tempdir_in(out.path()).map_err(CaptureFailure::unavailable)?;
+    let work = repo.join(".git/ac-screen-work");
+    fs::create_dir_all(&work).map_err(CaptureFailure::unavailable)?;
+    let tmp = tempfile::tempdir_in(&work).map_err(CaptureFailure::unavailable)?;
     let root = tmp
         .path()
         .canonicalize()
@@ -344,4 +346,52 @@ fn unavailable_publication_waits_for_the_merge_capture_owner() {
         .unwrap();
     caller.join().unwrap();
     assert_eq!(preserved, expected);
+}
+
+#[cfg(unix)]
+#[test]
+fn failed_work_cleanup_stays_outside_published_evidence() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let root = tempfile::tempdir().unwrap();
+    let git = root.path().join(".git");
+    let captures = git.join("ac-screens");
+    let work_parent = git.join("ac-screen-work");
+    fs::create_dir_all(&captures).unwrap();
+    fs::create_dir_all(&work_parent).unwrap();
+    let work = tempfile::tempdir_in(&work_parent).unwrap();
+    let locked = work.path().join("locked");
+    fs::create_dir(&locked).unwrap();
+    fs::write(locked.join("unfinished"), "still here").unwrap();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o500)).unwrap();
+    drop(work);
+    assert!(locked.exists());
+
+    let base = "1".repeat(40);
+    let head = "2".repeat(40);
+    let merge = "3".repeat(40);
+    let tree = "4".repeat(40);
+    let pair = super::Pair {
+        base: &base,
+        head: &head,
+        merge: &merge,
+        tree: &tree,
+    };
+    let out = admit(&captures, &merge).unwrap();
+    let evidence = json!({
+        "base":base,
+        "head":head,
+        "merge":merge,
+        "tree":tree,
+        "outcome":"capture unavailable",
+        "reason":"browser unavailable",
+    });
+    fs::write(
+        out.path().join("screens.json"),
+        serde_json::to_vec_pretty(&evidence).unwrap(),
+    )
+    .unwrap();
+    fs::rename(out.path(), captures.join(&merge)).unwrap();
+    assert_eq!(super::read(&git, &pair, true).unwrap(), evidence);
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o700)).unwrap();
 }
