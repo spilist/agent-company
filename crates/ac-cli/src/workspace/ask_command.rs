@@ -17,7 +17,7 @@ fn ask_view(
 ) -> Result<(serde_json::Value, Option<String>)> {
     let mut view = context(endpoint, credential, thread)?;
     let supersede = match view["state"].as_str() {
-        Some("stale" | "mending") => view["id"].as_str().map(str::to_owned),
+        Some("stale") => view["id"].as_str().map(str::to_owned),
         _ => None,
     };
     Ok((view["basis"].take(), supersede))

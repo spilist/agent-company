@@ -288,7 +288,7 @@ pub fn threads(
                 asked: decided.contains(&thread.id),
                 assessing: work.is_some_and(|w| w.assessing(sources.actor)),
                 outdated: sources.questions.iter().any(|q| {
-                    (q.state == Asking::Stale || (q.state == Asking::Mending && !q.current))
+                    q.state == Asking::Stale
                         && q.question.thread == thread.id
                         && sources
                             .actor
@@ -389,14 +389,6 @@ fn works(journal: &Journal) -> Vec<generated::Work> {
     journal.tasks.iter().map(work).collect()
 }
 
-/// Whether a question is listed as a decision: open for the viewer, or being redone.
-/// A question being redone stays on the level-0 list with a redoing badge so it does not vanish
-/// behind a bare 'no decision' line, while the thread standing keeps reading the stale signal.
-fn listed(state: Asking, phase: Option<crate::journal::generated::Phase>) -> bool {
-    generated::decides(state, phase)
-        || (state == Asking::Mending && phase != Some(crate::journal::generated::Phase::Cancelled))
-}
-
 /// The questions waiting for the viewer, longest waiting first; `questions` are in asked order.
 pub fn decisions(
     journal: &Journal,
@@ -413,7 +405,7 @@ pub fn decisions(
                 Target::Task { id } => journal.tasks.iter().find(|t| t.id == *id),
                 _ => None,
             };
-            listed(q.state, work.map(|t| t.state.phase)).then_some((q, thread, work))
+            generated::decides(q.state, work.map(|t| t.state.phase)).then_some((q, thread, work))
         })
         .map(|(asked, thread, work)| {
             let goal = generated::goal_of(&object(&thread.target), &missions, &works);

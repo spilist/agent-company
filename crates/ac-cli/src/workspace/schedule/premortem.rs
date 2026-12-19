@@ -260,10 +260,7 @@ pub(super) fn sample(db: &Connection, root: &Path, now: u64) -> Result<(String, 
                 task.state.phase == Phase::Running,
                 step,
             );
-            if paused
-                .as_ref()
-                .is_some_and(|v| v["state"] == "stale" || v["state"] == "mending")
-            {
+            if paused.as_ref().is_some_and(|v| v["state"] == "stale") {
                 action = "Main to revisit the question against the revised request".into();
             }
             if paused.is_none()
