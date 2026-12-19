@@ -13,3 +13,15 @@ The [reuse theorem](../../../crates/ac-cli/src/docs/spec/Contract.lean) covers t
 The member procedure bounds result reviews while retaining exact commit evidence. Four rounds at 25 minutes each would become two, saving about 50 minutes. Ten rounds over six hours would save about 4 hours 48 minutes at equal cost per round. These estimates exclude any additional blocker repair or independent review. Deferring minor changes keeps the reviewed commit intact. A final blocker repair can leave the new head without internal coverage, which must remain visible.
 
 A temporary Git fixture called the marker writer and both the clean-tree and reuse adapters with fixed tool versions, a synthetic browser manifest and a disposable shell file. Clean and restored inputs reused the marker. A dirty file, deleted shell and forced execution each prevented reuse. The permanent case selects a headless revision distinct from the regular Chromium revision.
+
+## Package observation on macOS
+
+The platform guard excluded the package version along with the installed browser. The existing deletion case called the browser hasher directly, so it missed the guard. Both reuse lookups and the marker writer share the fingerprint. Each needs a working package CLI even when the browser is outside the local scope.
+
+A temporary fixture on Linux selected the macOS branch of the marker writer and reader with a fixed clean tree. Before the repair, reuse succeeded both before and after removing the executable. After the repair only the first lookup succeeded. This exercise did not run native macOS checks. The permanent verification lane cases remove the CLI and shell independently and exercise a failing CLI. The version probe cannot detect arbitrary changes to package contents under an unchanged version.
+
+### Hosted scope self-test
+
+The plan job in [run 50537951309](https://github.com/spilist/agent-company/actions/runs/50537951309) stopped with “Requested utility `playwright` does not match executable name”. The [CI self-test](../../../tools/xtask/ci.rs) runs the same [lane cases](../../../tools/xtask/verify.rs) as local verification. The [package fixture](../../../tools/xtask/reuse.rs) invoked a temporary link to `/bin/echo` under a different name. GNU echo accepted that name locally. Ubuntu 26.04 uutils checks the name before printing a version, so the failure prevented scope selection and the aggregate rejected the run.
+
+Keep the disposable link's basename equal to the utility name. Running the CI self-test binary with uutils 0.10.0 in an isolated filesystem reproduced exit 1 with the original link and exit 0 with the matching name. The same test still removes and reinstalls the link independently of the browser. No other xtask fixture links to echo. The production probe continues to invoke Playwright by its installed name. Hosted verification remains a separate observation.
