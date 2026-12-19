@@ -68,6 +68,14 @@ pub(in crate::workspace) fn project(view: &View) -> Flow {
         .collect();
     let mut linux = 0;
     let mut urgent = Vec::new();
+    let mut outside = 0;
+    let holds: HashMap<_, _> = view
+        .idle_offer
+        .held
+        .iter()
+        .map(|h| (h.task.as_str(), h))
+        .collect();
+    let mut assignments = Vec::new();
     let age = |at: &str| {
         crate::workspace::board_time::waited(
             &at.into(),
@@ -90,20 +98,44 @@ pub(in crate::workspace) fn project(view: &View) -> Flow {
             Phase::Waiting => waiting += 1,
             Phase::Reported => reported += 1,
             Phase::Running => {
+                let owner = records
+                    .get(w.task.as_str())
+                    .and_then(|t| {
+                        t.sorties
+                            .iter()
+                            .find(|s| Some(&s.id) == t.current_sortie.as_ref())
+                    })
+                    .map_or("unknown owner", |s| &s.owner);
+                let assigned = format!(
+                    "{} · {} · assigned {}",
+                    short(&w.title),
+                    owner,
+                    age(w.since.as_deref().unwrap_or(""))
+                );
                 if !view.seat.machines.iter().any(|m| m.assigned(&w.task)) {
-                    let owner = records
-                        .get(w.task.as_str())
-                        .and_then(|t| {
-                            t.sorties
-                                .iter()
-                                .find(|s| Some(&s.id) == t.current_sortie.as_ref())
-                        })
-                        .map_or("unknown owner", |s| &s.owner);
                     unmapped.push(format!(
-                        "{} · {} · assignment without machine record · check worker",
-                        short(&w.title),
-                        owner
+                        "{assigned} · assignment without machine record · check worker"
                     ));
+                }
+                if let Some(r) = view.delivery.receivers.iter().find(|r| {
+                    r.session == owner && w.since.as_ref().is_some_and(|at| &r.observed_at >= at)
+                }) {
+                    use crate::workspace::delivery::generated::Receiver;
+                    let observation = format!(
+                        "{assigned} · last receiver check {} ago · {}",
+                        age(&r.observed_at),
+                        short(&r.label)
+                    );
+                    if matches!(
+                        r.receiver,
+                        Receiver::Unmatched | Receiver::Unanswered | Receiver::Ambiguous
+                    ) {
+                        warnings.push(observation);
+                    } else {
+                        assignments.push(observation);
+                    }
+                } else if view.seat.machines.iter().any(|m| m.assigned(&w.task)) {
+                    assignments.push(format!("{assigned} · no receiver check since pickup"));
                 }
                 if let Some(at) = w.since.as_deref()
                     && let Some(c) = notices.get(w.task.as_str())
@@ -129,12 +161,16 @@ pub(in crate::workspace) fn project(view: &View) -> Flow {
                 .iter()
                 .find(|r| Some(&r.id) == t.latest_report.as_ref())
         });
+        let held = holds
+            .get(w.task.as_str())
+            .filter(|_| w.phase == Phase::Ready);
+        outside += usize::from(missing_handoff(w, report));
         let owner = if w.undecided {
             "decision pending"
         } else if w.phase == Phase::Waiting {
             "main · resume"
         } else if w.phase == Phase::Ready {
-            "main · pickup"
+            held.map_or("unassigned · see auto check", |h| h.by.as_str())
         } else if view.main_brief.main_session.as_ref() == Some(&w.judge) {
             "main"
         } else {
@@ -145,7 +181,7 @@ pub(in crate::workspace) fn project(view: &View) -> Flow {
             w.label,
             short(&w.title),
             owner,
-            reason(w, report),
+            held.map_or_else(|| reason(w, report), |h| short(&h.grounds)),
             age(if w.queued || w.standing.starts_with("Queue blocked ·") {
                 report.map_or("", |r| r.recorded_at.as_str())
             } else {
@@ -256,11 +292,17 @@ pub(in crate::workspace) fn project(view: &View) -> Flow {
         Some("no_work") => "no ready tasks · ",
         _ => "",
     };
+    tasks.extend(assignments);
+    let handoffs = if outside == 0 {
+        String::new()
+    } else {
+        format!(" · {outside} outside queue without handoff")
+    };
     let count = requests.len();
     let requests = requests.into_iter().rev().take(12).collect();
     Flow {
         summary: format!(
-            "{ready} ready · {waiting} waiting · {reported} reported · Commander threads to check {count}"
+            "{ready} ready · {waiting} waiting · {reported} reported{handoffs} · Commander threads to check {count}"
         ),
         queue: head,
         seat: format!(
