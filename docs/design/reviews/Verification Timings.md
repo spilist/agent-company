@@ -33,3 +33,40 @@ On a synthetic store with 32 tasks and one checkout exposing 143 links, 150 warm
 Mean server process CPU per request was 63.87 ms before and 57.93 ms after, including background process work.
 The 77,959-byte response was unchanged after excluding the volatile observation timestamp.
 The two runs per revision interleaved and their distributions overlapped, so do not generalize these figures to production phones or hosted CI.
+
+## Shared reads and long histories
+
+The [state reader](../../../crates/ac-cli/src/workspace/store/snapshot.rs) builds the validator and any response body from one SQLite transaction.
+On a cache miss it reuses observed conditions, occurrence counts, installed performance, device counts and repository registrations instead of collecting them twice.
+A matching validator still returns without building the body.
+The checkout mapping is read once per observation, and work-in-progress counts reuse the unfiltered goals instead of rereading tasks and missions.
+
+Look loads current journal documents, not audit commands.
+A visible interpretation frame needs old receipt times, so when the workspace has frames Look reads the receipts but not the request bodies.
+The same generated frame rule still decides freshness.
+The ordinary board and full state retain the records they need.
+The test for a concurrent commit checks that the full body does not reflect a write that arrives between the validator and its projection.
+
+| Synthetic local fixture | Before (ms p50) | After (ms p50) |
+| --- | ---: | ---: |
+| Look, 56 tasks and 4,112 audit entries, no frames | 136.24 | 73.40 |
+| Look, 56 tasks and normal fixture history | 86.49 | 88.03 |
+| Full state, normal fixture history | 104.11 | 112.42 |
+| Not modified, normal fixture history | 2.84 | 3.02 |
+
+The longer-history fixture adds 4,000 valid copies of an audit row with unique keys, changing history size without adding active work or frames.
+Warm requests shared one SQLite store and persistent loopback HTTP connections, with runs in before/after/after/before order and writes held during sampling.
+Each row uses 80 requests per revision.
+The history fixture returned the same 135,055-byte Look payload, with equal fields apart from its observation clock.
+Mean server-process CPU in that fixture was 146.75 ms per request before and 77.25 ms after, including server background work.
+The ordinary store did not demonstrate a latency improvement; its individual batches varied.
+Full responses' only observed differences in the parity check were live statistics window timestamps.
+The comparisons use the earlier patch in this pull request as the baseline, not main or production.
+
+## Verification work removed after the baseline
+
+The scope self-test is already required by the Plan job.
+The hosted Rust hook test now checks hooks only; local full verification invokes both checks as distinct phases.
+The workspace harness posts expected refusals and deliberate publication interruptions directly to its existing local HTTP server.
+It separates client refusals from uncertain publication responses, preserves the before/after state checks and keeps a separate CLI refusal parity case.
+There were 202 shared refusal-helper call sites before this change, each launching one extra CLI; that count is not a CI duration measurement.

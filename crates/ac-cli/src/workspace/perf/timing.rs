@@ -11,6 +11,7 @@ use std::{
 #[serde(rename_all = "snake_case")]
 pub(in crate::workspace) enum Phase {
     Open,
+    Inputs,
     Journal,
     Conversations,
     Wiki,
@@ -81,10 +82,12 @@ pub(super) fn measure(root: &Path) -> Result<(f64, Build)> {
     };
     let view = store::snapshot(
         root,
-        None,
-        None,
-        None,
-        store::SnapshotKind::Full,
+        store::Selection {
+            session: None,
+            viewer: None,
+            task: None,
+            kind: store::SnapshotKind::Full,
+        },
         &mut measured,
     )?;
     measured(Phase::Finish);

@@ -218,7 +218,7 @@ fn pending_adoption_rechecks_original_grant_and_prefix_while_preserving_written_
         let command = publish(&w, &thread, "proposal");
         let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
         db.execute_batch("CREATE TRIGGER stop_adoption BEFORE INSERT ON workspace_wiki_heads BEGIN SELECT RAISE(ABORT,'fixture after file creation'); END;").unwrap();
-        w.reject("publication", "worker-a", command.clone());
+        w.interrupted("publication", "worker-a", command.clone());
         let before = w.show();
         let path = w
             .store

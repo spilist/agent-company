@@ -1,6 +1,7 @@
 use super::{Workspace, success};
 use serde_json::{Value, json};
 use std::{path::PathBuf, process::Command, time::Duration};
+use ureq::http::{Response, StatusCode};
 
 impl Workspace {
     pub(super) fn empty() -> Self {
@@ -66,14 +67,15 @@ impl Workspace {
         format!("Bearer {}", credential.trim())
     }
 
-    pub(super) fn apply(&self, key: &str, actor: &str, command: Value) -> Value {
-        let response = self
-            .http
+    fn submit(&self, key: &str, actor: &str, command: Value) -> Response<ureq::Body> {
+        self.http
             .post(format!("{}/api/commands", self.endpoint))
             .header("Authorization", self.authorization(actor))
             .send_json(json!({"key": key, "command": command}))
-            .unwrap();
-        workspace_json(response, key)
+            .unwrap()
+    }
+    pub(super) fn apply(&self, key: &str, actor: &str, command: Value) -> Value {
+        workspace_json(self.submit(key, actor, command), key)
     }
     pub(super) fn open(&self) {
         self.apply("request","commander",json!({"operation":"open","title":"Recover browser intent","body":"  Original <script>alert(1)</script>\nKeep whitespace.  ","requirements":"A consumer can read the exact original after restart.","session":"worker-a","consumer":"commander"}));
@@ -86,10 +88,14 @@ impl Workspace {
         self.show_as("commander")
     }
     pub(super) fn show_as(&self, actor: &str) -> Value {
+        self.show_in_view(actor, "full")
+    }
+    pub(super) fn show_in_view(&self, actor: &str, view: &str) -> Value {
         let response = self
             .http
             .get(format!("{}/api/state", self.endpoint))
             .header("Authorization", self.authorization(actor))
+            .header("AC-View", view)
             .call()
             .unwrap();
         workspace_json(response, actor)
@@ -109,13 +115,29 @@ impl Workspace {
         json!({"mission_revision":1,"revision":t["state"]["revision"],"generation":t["state"]["generation"]})
     }
     pub(super) fn reject(&self, key: &str, actor: &str, command: Value) {
+        self.expect_write_failure(key, actor, command, |status| status.is_client_error());
+    }
+
+    pub(super) fn interrupted(&self, key: &str, actor: &str, command: Value) {
+        self.expect_write_failure(key, actor, command, |status| {
+            status == StatusCode::SERVICE_UNAVAILABLE
+        });
+    }
+
+    fn expect_write_failure(
+        &self,
+        key: &str,
+        actor: &str,
+        command: Value,
+        accepts: impl FnOnce(StatusCode) -> bool,
+    ) {
         let before = self.show();
-        let output = self.command(key, actor, command).output().unwrap();
-        assert_eq!(
-            output.status.code(),
-            Some(2),
-            "{}",
-            String::from_utf8_lossy(&output.stdout)
+        let mut response = self.submit(key, actor, command);
+        let status = response.status();
+        assert!(
+            accepts(status),
+            "{key}: {status} {}",
+            response.body_mut().read_to_string().unwrap()
         );
         let after = self.show();
         for field in ["tasks", "missions", "entries"] {
@@ -147,6 +169,13 @@ fn http_fixture_and_cli_observe_the_same_receipt_and_actor_state() {
         ),
         receipt
     );
+    let invalid = json!({"operation":"comment","thread":"absent","body":"Not a real thread"});
+    workspace.reject("fixture-rejected", "commander", invalid.clone());
+    let cli = workspace
+        .command("fixture-rejected", "commander", invalid)
+        .output()
+        .unwrap();
+    assert_eq!(cli.status.code(), Some(2));
     for actor in ["commander", "worker-a", "worker-b"] {
         let cli = success(
             Command::new(env!("CARGO_BIN_EXE_ac"))

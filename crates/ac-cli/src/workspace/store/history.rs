@@ -77,6 +77,22 @@ pub(in crate::workspace) fn journal(
     root: &std::path::Path,
 ) -> Result<journal::Journal> {
     let mut journal = journal::store::show_in(tx, root, None)?;
+    enrich(tx, &mut journal)?;
+    Ok(journal)
+}
+
+pub(super) fn look_journal(tx: &Connection, root: &std::path::Path) -> Result<journal::Journal> {
+    let mut journal = journal::store::current_in(tx, root, None)?;
+    enrich(tx, &mut journal)?;
+    Ok(journal)
+}
+
+/// A frame compares only the affected object and observation time, not the command text.
+pub(super) fn frame_receipts(tx: &Connection) -> Result<Vec<journal::types::Receipt>> {
+    journal::store::query(tx, "SELECT receipt FROM journal ORDER BY sequence", [])
+}
+
+fn enrich(tx: &Connection, journal: &mut journal::Journal) -> Result<()> {
     for revision in journal.missions.iter_mut().flat_map(|m| &mut m.revisions) {
         revision.amended = workspace::amendments::later(tx, &revision.source)?;
     }
@@ -117,5 +133,5 @@ pub(in crate::workspace) fn journal(
             }
         }
     }
-    Ok(journal)
+    Ok(())
 }

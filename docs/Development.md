@@ -57,6 +57,7 @@ The [CI speed design](<design/CI Speed.md>) records the timing baseline behind t
 On full runs the documentation job also cross-checks the macOS xtask build and runs `cargo xtask ci-static` for Rust formatting, context hook preparation and Clippy alongside the Rust test job.
 The hook build reuses the local executable built for documentation. Rust process tests prepare their own hook fixtures.
 Run `cargo xtask-meta ci-test` for the same scope, aggregate and cache cases as the plan job.
+Hosted verification runs those cases in Plan only; local full verification runs them explicitly, apart from the hook fixture.
 The [verification efficiency design](<design/Verification Efficiency.md>) records its timing, cache and model scheduling choices.
 Local verification checks Rust formatting for the workspace and tools after isolation and slot setup.
 It runs the documentation and structural checks right after the tool doctor, so a document, source language or file length error fails before the Lean build, models and test suites.
@@ -122,6 +123,9 @@ Use explicit fixture directories, ephemeral ports and the checkout binary in tes
 The launcher traces file, execution and connection attempts by descendants and fails on recognized operator paths, reserved service ports or installed client invocations even when a test ignores the error.
 This diagnostic recognizes literal paths and ports and can miss indirect names.
 Namespaces enforce isolation independently of those diagnostics.
+Each [isolated command](../tools/isolated.rs#supervise) has a 20-minute deadline even if the traced process stops before reporting an exit.
+After leader exit or trace closure the launcher allows at most three more seconds within that deadline, then kills only its own Bubblewrap child and allows three seconds to reap it.
+A [timeout](<design/reviews/Stopped Test Sandbox.md>) fails verification and leaves tracer diagnostics on standard error.
 The [investigation](<design/reviews/Test Isolation.md>) records the observed dependencies and probes.
 
 ## Versions
