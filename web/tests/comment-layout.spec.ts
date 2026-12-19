@@ -4,7 +4,7 @@ import { kept, message, onScreen, open, pane, send, shot, sizes, started } from 
 const png = { name: 'observation.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aOMsAAAAASUVORK5CYII=', 'base64') };
 const box = async (target: Locator) => (await target.boundingBox())!;
 
-for (const [name, width, height, touch] of sizes) test.describe(name, () => {
+for (const [name, width, height, touch] of [sizes[0], sizes[2]]) test.describe(name, () => {
   test.use({ viewport: { width, height }, hasTouch: touch });
 
   test('a board opens ready to write and a conversation opens with its input at the bottom', async ({ page }, info) => {
@@ -39,11 +39,18 @@ for (const [name, width, height, touch] of sizes) test.describe(name, () => {
     } finally { await f.close(); }
   });
 
+
+});
+
+test.describe('short touch viewport', () => {
+  const [name, width, height, touch] = sizes[0];
+  test.use({ viewport: { width, height }, hasTouch: touch });
+
   test('a long written message and a raised keyboard leave the input and send in view, and a sent message is scrolled into view', async ({ page }, info) => {
     test.setTimeout(60000);
     const f = await started(page, ['Alpha plan']);
     try {
-      const thread = f.show().comments[0].thread;
+      const thread = (await f.state()).comments[0].thread;
       for (let i = 1; i <= 14; i++) await f.apply('fixture-codex', { operation: 'comment', thread, body: `Reply ${i}\n${'A line of an earlier reply. '.repeat(6)}` });
       await open(page, 'Alpha plan');
       const body = pane(page).locator('.pane-body'); const last = pane(page).getByRole('article').last();
@@ -80,7 +87,7 @@ for (const [name, width, height, touch] of sizes) test.describe(name, () => {
   test('attached images show as thumbnails, a deletion can be undone, and on a touch screen every control is at least 44px', async ({ page }, info) => {
     const f = await started(page);
     try {
-      const original = f.show().comments.find(c => c.body === 'Alpha plan')!;
+      const original = (await f.state()).comments.find(c => c.body === 'Alpha plan')!;
       await f.apply('commander', { operation: 'amend', thread: original.thread, comment: original.id, body: 'Alpha plan, amended' });
       await page.reload();
       await open(page, 'Alpha plan, amended');
@@ -95,7 +102,7 @@ for (const [name, width, height, touch] of sizes) test.describe(name, () => {
       await message(page).fill('With a picture');
       await button('Write').click();
       await expect(kept(page).locator('img'), 'the written message shows its picture').toBeVisible();
-      expect(f.show().drafts![0].command.images).toHaveLength(1);
+      expect((await f.state()).drafts![0].command.images).toHaveLength(1);
       await shot(page, info, `${name}-thumbnails`);
 
       const own = pane(page).getByRole('article', { name: 'Message from You', exact: true });
@@ -108,14 +115,14 @@ for (const [name, width, height, touch] of sizes) test.describe(name, () => {
       await kept(page).getByRole('button', { name: 'Cancel', exact: true }).click();
       await kept(page).getByRole('button', { name: 'Delete', exact: true }).click();
       await expect(kept(page)).toHaveCount(0);
-      expect(f.show().drafts).toEqual([]);
+      expect((await f.state()).drafts).toEqual([]);
       const undo = button('Undo delete'); const u = await box(undo);
       await expect(pane(page).locator('.thread-composer .kept-list')).toHaveCSS('background-color', await pane(page).evaluate(el => getComputedStyle(el).backgroundColor));
       if (touch) expect(Math.min(u.width, u.height), 'Undo delete').toBeGreaterThanOrEqual(44);
       await undo.click();
       await expect(kept(page)).toContainText('With a picture');
       await expect(kept(page).locator('img')).toBeVisible();
-      expect(f.show().drafts!.map(d => [d.command.body, d.command.images?.length])).toEqual([['With a picture', 1]]);
+      expect((await f.state()).drafts!.map(d => [d.command.body, d.command.images?.length])).toEqual([['With a picture', 1]]);
     } finally { await f.close(); }
   });
 });

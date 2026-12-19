@@ -169,7 +169,7 @@ impl Config {
             "requirements": requirements,
             "evidence": evidence,
             "diff": diff,
-            "instruction": include_str!("../../../../../docs/Landing Review Lens.md")
+            "instruction": include_str!("Landing Review Lens.md")
         });
         let (verdict, detail) = run_reviewer(reviewer, &input);
         let _ = self.cache_review(work, &verdict, &detail);

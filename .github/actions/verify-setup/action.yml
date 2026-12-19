@@ -2,6 +2,10 @@ name: Verify setup
 description: Restore the shared tool caches, and set up Node when asked.
 
 inputs:
+  tool-cache:
+    description: Select the workspace archive, Cargo downloads only, or none.
+    required: false
+    default: 'workspace'
   lookup-only:
     description: Check for an exact Lean key without downloading caches.
     required: false
@@ -16,6 +20,12 @@ inputs:
     default: 'false'
 
 outputs:
+  cargo_sources_hit:
+    description: Whether Docs and Web restored their exact Cargo download key.
+    value: ${{ steps.cargo-sources.outputs.cache-hit }}
+  cargo_sources_primary_key:
+    description: The shared Docs and Web download key, for the Docs save step.
+    value: ${{ steps.cargo-sources.outputs.cache-primary-key }}
   lean_cache_hit:
     description: Whether the Lean cache restore hit the exact key.
     value: ${{ steps.lean.outputs.cache-hit }}
@@ -26,7 +36,7 @@ outputs:
 runs:
   using: composite
   steps:
-    - if: inputs.lookup-only != 'true'
+    - if: inputs.tool-cache == 'workspace' && inputs.lookup-only != 'true'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
       id: tools
       with:
@@ -38,6 +48,12 @@ runs:
           target
         key: verify-${{ runner.os }}-noinc-${{ hashFiles('tools/xtask/pins.rs', 'tools/Cargo.lock', 'rust-toolchain.toml', 'lean-toolchain', 'Cargo.toml', 'Cargo.lock') }}
         restore-keys: verify-${{ runner.os }}-
+    - if: inputs.tool-cache == 'cargo-sources' && inputs.lookup-only != 'true'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      id: cargo-sources
+      with:
+        path: ${{ env.CARGO_SOURCE_CACHE_PATHS }}
+        key: cargo-source-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'tools/Cargo.lock', 'rust-toolchain.toml', '.cargo/config.toml') }}
     - if: inputs.lean == 'true'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
       id: lean

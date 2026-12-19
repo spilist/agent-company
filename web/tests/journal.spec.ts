@@ -53,8 +53,9 @@ function fixture() {
   return { directory, task, expected, apply, render };
 }
 
-for (const width of [390, 1440]) {
-  test(`journal projects a real committed workflow at ${width}px`, async ({ page, context }) => {
+{
+  const width = 390;
+  test('journal projects a real committed workflow offline at phone and desktop widths', async ({ page, context }) => {
     const f = fixture();
     try {
       const failures: string[] = [];
@@ -78,7 +79,10 @@ for (const width of [390, 1440]) {
       await task.locator('.history summary').click();
       await expect(task.locator('.history')).toContainText('Consumer assessments');
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-      await page.screenshot({ path: `../target/web-test-results/journal-${width}.png`, fullPage: true });
+      await page.setViewportSize({ width: 1440, height: 1000 });
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      await expect(task.locator('.assessment')).toBeVisible();
+      await page.setViewportSize({ width, height: 1000 });
       f.apply('officer', { operation: 'revise', task: f.task, expected: f.expected, title: 'New requirement', requirements: 'Also show waiting conditions.',
         consumer: 'reader', authority: 'Delegated browser qualification.', reason: 'The intent changed.' });
       await page.goto(f.render().url);

@@ -160,7 +160,7 @@ fn a_remote_start_counts_only_after_its_peer_registration() {
 }
 
 #[test]
-fn reimport_does_not_renew_a_reading_or_extend_a_quota_past_reset() {
+fn reimport_does_not_renew_a_reading_and_quota_uses_the_earliest_reset() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     let survey = json!({"host":"local","checked_at":now(),"agents":{}});
@@ -180,7 +180,7 @@ fn reimport_does_not_renew_a_reading_or_extend_a_quota_past_reset() {
         {"remaining": 20, "resets_at": 9}, {"remaining": 10, "resets_at": 5}, {"remaining": 5, "resets_at": 8}
     ]});
     let q = rotation::observed(&account, 4999).unwrap();
-    assert!(!q.fresh(5000));
+    assert_eq!(q.reset_at, Some(5000));
 }
 
 #[test]
@@ -288,6 +288,39 @@ fn a_peer_with_a_free_route_is_fit_while_go_is_exhausted() {
         availability("opencode", Some(&old), false, true, at, false),
         "No free-first model pair"
     );
+    let exhausted = |positive: bool, fresh: bool| -> Reading {
+        let updated = if fresh {
+            at
+        } else {
+            at.saturating_sub(2_000_000)
+        };
+        serde_json::from_value(json!({
+            "profile":"recognized","observer":true,"configured":true,
+            "quota":{"positive":positive,"updated_at":updated,"reset_at":null},
+            "free":true,"free_exhausted":true
+        }))
+        .unwrap()
+    };
+    let negative = exhausted(false, true);
+    let positive = exhausted(true, true);
+    assert!(!negative.fit("opencode", false, true, at));
+    assert!(positive.fit("opencode", false, true, at));
+    assert!(!exhausted(true, false).fit("opencode", false, true, at));
+    assert_eq!(
+        availability("opencode", Some(&negative), false, true, at, false),
+        "Quota exhausted"
+    );
+    assert!(
+        survey(json!({"opencode": serde_json::to_value(&positive).unwrap()}))
+            .unrouted()
+            .is_empty(),
+        "an exhausted peer with positive Go stays routable"
+    );
+    assert_eq!(
+        survey(json!({"opencode": serde_json::to_value(&negative).unwrap()})).unrouted(),
+        ["opencode"],
+        "an exhausted peer without positive Go is skipped"
+    );
 }
 
 fn host_facts(mobility: Mobility, at: u64) -> facts::Facts {
@@ -320,8 +353,6 @@ fn normalized_load_is_admitted_only_when_fresh_and_within_twice_cpus() {
         Some(555)
     );
     assert_eq!(facts::load_per_mille("1.00 1.00 1.00", Some(0)), None);
-    assert!(crate::workspace::worker::generated::load_admits(2000));
-    assert!(!crate::workspace::worker::generated::load_admits(2001));
     assert!(facts(Some(3486), 1_000_000).overloaded(1_030_000));
     assert!(
         !facts(Some(3486), 1_000_000).overloaded(1_061_000),

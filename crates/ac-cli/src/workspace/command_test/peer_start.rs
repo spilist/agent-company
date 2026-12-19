@@ -183,8 +183,9 @@ fn two_hosts_reserve_one_task_once_and_only_the_owner_finishes_it() {
     assert_eq!(thread(&view, TASK)["session"], name);
     assert!(w.credential(&name).exists());
     let fact = |field: &str| observed(&w, &name, TASK)[field].clone();
-    assert_eq!(observed(&w, &name, TASK), json!({"grant":true,"taken":false,"reported":false,"assigned":true,"provider_session":"native-peer"}), "registered and waiting");
-    let absent = json!({"grant":true,"taken":false,"reported":false,"assigned":false,"provider_session":"native-peer"});
+    let task_phase = view["journal"]["tasks"].as_array().unwrap().iter().find(|t| t["id"] == TASK).unwrap()["state"]["phase"].clone();
+    assert_eq!(observed(&w, &name, TASK), json!({"grant":true,"taken":false,"reported":false,"assigned":true,"routed":true,"phase":task_phase,"provider_session":"native-peer"}), "registered and waiting");
+    let absent = json!({"grant":true,"taken":false,"reported":false,"assigned":false,"routed":false,"phase":null,"provider_session":"native-peer"});
     assert_eq!(observed(&w, &name, "ws-absent-task"), absent, "an absent task gives false facts");
     w.apply("old-take", &name, json!({"operation":"take","task":TASK,"expected":w.basis_for(TASK)}));
     assert_eq!(fact("taken"), true);
@@ -223,8 +224,7 @@ fn two_hosts_reserve_one_task_once_and_only_the_owner_finishes_it() {
     let mine = fs::read_to_string(w.credential(&name)).unwrap();
     let small = get(&w, &mine, &format!("worker-facts?task={TASK}"), "").1;
     // The previous owner sees its old take but no facts about the successor.
-    let mut detached = absent;
-    detached["taken"] = json!(true);
+    let detached = json!({"grant":true,"taken":true,"reported":false,"assigned":false,"routed":false,"phase":task(&w.show())["state"]["phase"],"provider_session":"native-peer"});
     assert_eq!(serde_json::from_slice::<Value>(&small).unwrap(), detached);
     w.apply("second", "commander", json!({"operation":"open","title":"Other work","body":"Busy.","requirements":"Reports.","consumer":"commander","session":null}));
     w.apply("comment", "commander", json!({"operation":"comment","thread":SECOND,"body":"Another task progressed."}));
@@ -497,3 +497,4 @@ fn a_peer_starts_codex_and_then_opencode_through_report_and_release() {
     assert!(ledger(&w).iter().all(|(_, _, s)| s == "finished"));
     assert_eq!(thread(&w.show(), THIRD)["session"], MAIN, "the refused worker was never assigned");
 }
+#[path = "peer_limit_test.rs"] #[rustfmt::skip] mod peer_limit_test;

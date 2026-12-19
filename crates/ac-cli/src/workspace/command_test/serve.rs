@@ -488,3 +488,6 @@ fn repository_files_refuse_workers_hidden_paths_and_symlink_escapes() {
         200
     );
 }
+
+#[path = "web_boundary.rs"]
+mod web_boundary;

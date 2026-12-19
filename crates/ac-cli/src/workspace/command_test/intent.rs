@@ -108,15 +108,15 @@ fn an_answer_is_not_amended_and_the_refusal_names_how_the_question_is_replaced()
     w.apply("answer","commander",json!({"operation":"answer","thread":main,"question":"question","basis":q["response_basis"],"body":"Installation"}));
     let change = amend(&main, "answer", "Whole first use");
     let refused = w
-        .command("change-answer", "commander", change.clone())
+        .command("change-answer", "commander", change)
         .output()
         .unwrap();
+    assert!(!refused.status.success());
     let said = String::from_utf8_lossy(&refused.stderr).into_owned();
     assert!(
         said.contains("An answer to a question is not amended") && said.contains("supersedes"),
         "{said}"
     );
-    w.reject("change-answer-again", "commander", change);
     let view = w.show();
     let answer = view["comments"].as_array().unwrap().iter();
     let answer = answer.clone().find(|c| c["id"] == "answer").unwrap();

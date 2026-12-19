@@ -5,7 +5,7 @@ use super::{Result, network, overlord, retire, rotation, rules, seat, survey};
 use crate::{
     slots,
     workspace::{
-        credentials, repositories,
+        repositories,
         server::{Actor, ApiResult, App, blocking},
         worker::{StartFailure, base, generated, held, outcome, reclaim, resume, window},
     },
@@ -13,41 +13,12 @@ use crate::{
 use axum::extract::{Extension, Query, State};
 use rusqlite::OptionalExtension;
 use serde_json::{Value, json};
-use std::{
-    fs,
-    io::Write,
-    path::{Path, PathBuf},
-    sync::Arc,
-};
+use std::{fs, path::Path, sync::Arc};
 
+mod key;
 mod transport;
+use key::{keep, key_path};
 use transport::ask;
-
-fn key_path(store: &Path, name: &str) -> Result<PathBuf> {
-    credentials::path(store, Some(name))
-}
-
-/// Keeps the worker's key where its prompt says, readable only by this user.
-fn keep(store: &Path, name: &str, value: &str) -> Result<()> {
-    if !value.starts_with(&format!("{name}:")) {
-        return Err("The controller returned a key for another session".into());
-    }
-    let path = key_path(store, name)?;
-    let parent = path.parent().ok_or("Credential directory is missing")?;
-    crate::storage::create_directory(parent)?;
-    let mut file = tempfile::NamedTempFile::new_in(parent)?;
-    file.write_all(value.as_bytes())?;
-    file.as_file().sync_all()?;
-    match file.persist_noclobber(&path) {
-        Ok(_) => Ok(()),
-        Err(e) if e.error.kind() == std::io::ErrorKind::AlreadyExists => {
-            (fs::read_to_string(&path)? == value)
-                .then_some(())
-                .ok_or_else(|| "A different key is already kept for this worker".into())
-        }
-        Err(e) => Err(e.error.into()),
-    }
-}
 
 fn launch(
     store: &Path,
@@ -105,7 +76,7 @@ fn finish(store: &Path, command: &[&str], name: &str, token: &str) -> Result<()>
 /// of the presented key only. The same rows `/state` shows, without the rest of the workspace, so
 /// the answer includes only the current take and bounded observation evidence.
 /// A revoked grant still counts, and an absent task gives false facts, as in `/state`.
-fn own_facts(root: &Path, session: &str, task: &str) -> Result<Value> {
+fn own_facts(root: &Path, session: &str, task: &str, release: bool) -> Result<Value> {
     let mut db = crate::storage::read_database(&root.join("journal.sqlite3"))?;
     let tx = db.transaction()?;
     let version: u32 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
@@ -138,6 +109,8 @@ fn own_facts(root: &Path, session: &str, task: &str) -> Result<Value> {
         "taken": task.as_ref().is_some_and(|t| t.sorties.iter().any(|s| s.owner == session)),
         "reported": retire::reported(task.as_ref(), session),
         "assigned": route.is_some(),
+        "routed": authority == Some(false) && task.as_ref().is_some_and(|t| route.as_deref() == Some(t.id.as_str())),
+        "phase": task.as_ref().map(|t| &t.state.phase),
         "provider_session": registered.as_ref().map(|s| &s.provider_session),
     });
     if rules::peer_silent(cancelled, authority == Some(true))
@@ -154,7 +127,6 @@ fn own_facts(root: &Path, session: &str, task: &str) -> Result<Value> {
     {
         facts["sortie"] = json!(take);
         facts["engine"] = json!(reg.engine);
-        facts["routed"] = json!(authority == Some(false) && route.as_ref() == Some(&task.id));
         facts["idle"] = json!(outcome::Episode::last(&tx, &task.id, &take.id)?);
         if reg.engine == "opencode" {
             let mut notices = tx.prepare("SELECT id FROM workspace_comments WHERE thread=?1 AND actor=?2 AND id LIKE 'worker-limit-%' ORDER BY sequence DESC LIMIT 2")?;
@@ -167,6 +139,9 @@ fn own_facts(root: &Path, session: &str, task: &str) -> Result<Value> {
             );
         }
     }
+    if release {
+        facts["limit_sequence"] = json!(reclaim::limit_sequence(&tx, session)?);
+    }
     Ok(facts)
 }
 
@@ -174,17 +149,22 @@ fn own_facts(root: &Path, session: &str, task: &str) -> Result<Value> {
 pub(in crate::workspace) struct Observed {
     task: String,
     retirement: Option<bool>,
+    release: Option<bool>,
 }
 
 /// GET handler for `/worker-facts`: [`own_facts`] of the presented key's session, never another's.
 pub(in crate::workspace) async fn serve_facts(
     State(app): State<Arc<App>>,
     Extension(Actor(actor)): Extension<Actor>,
-    Query(Observed { task, retirement }): Query<Observed>,
+    Query(Observed {
+        task,
+        retirement,
+        release,
+    }): Query<Observed>,
 ) -> ApiResult {
     blocking(move || {
         crate::journal::store::validate_key(&task)?;
-        let facts = own_facts(&app.root, &actor, &task)?;
+        let facts = own_facts(&app.root, &actor, &task, release == Some(true))?;
         // Older peers might type exit into an idle cancelled worker, or
         // release its slot on a missed listing. They still run discovery.
         if facts["retiring"] == true && retirement != Some(true) {
@@ -209,14 +189,9 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
     let here = |p: &&overlord::Pane| ours(p) && json!(p.cwd) == record["cwd"];
     let panes = overlord::sessions(base)?;
     let key = key_path(store, name)?;
-    let read = || transport::facts(endpoint, &key, &record["task"]);
-    let seen = read()?;
-    let recheck = || -> Result<()> {
-        if read()? != seen {
-            return Err("The worker task changed before cleanup. Keeping the slot.".into());
-        }
-        Ok(())
-    };
+    let read = |release| transport::facts(endpoint, &key, &record["task"], release);
+    let seen = read(false)?;
+    let recheck = |release| transport::recheck(read(release)?, &seen, release);
     let pane = panes.iter().find(ours);
     let agent = pane.filter(|p| p.agent != "shell" && !p.state_approx);
     let certain = agent.and_then(|p| p.session_id.as_deref());
@@ -236,22 +211,25 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
         alive: agent.is_some(),
     };
     let standing = generated::peer_stand(&facts, seen["retiring"] == true);
-    // A historical cancellation can keep cleanup in retiring during a new take.
-    outcome::Check {
-        record: &record,
-        agent,
-        facts: &facts,
-        assigned: seen["routed"].as_bool().unwrap_or(facts.assigned),
-        registered: seen["provider_session"]
-            .as_str()
-            .filter(|_| seen["engine"] == record["agent"] || seen["engine"].is_null()),
-        last: serde_json::from_value(seen["idle"].clone())?,
-        sortie: &seen["sortie"],
-        comments: &seen["comments"],
-    }
-    .sync(base, endpoint, &key)?;
+    let (pre_take, pre_limit) =
+        super::super::limit_peer::peer_pre_take(&seen, key.exists(), facts.rested, agent);
     let mut act = generated::standing_act(standing);
-    let mut says = generated::standing_says(standing);
+    let limit_note = if act == generated::Act::Release {
+        None
+    } else {
+        super::super::limit_peer::peer_check(
+            &record, agent, &facts, &seen, pre_take, name, &token, &files, base, endpoint, &key,
+        )?
+    };
+    if pre_limit {
+        act = generated::Act::Look;
+    }
+    let mut says = super::super::limit_recovery::note_says(
+        generated::standing_says(standing),
+        standing,
+        limit_note,
+        pre_limit,
+    );
     let agent_name = record["agent"].as_str().unwrap_or_default();
     let pane_id = record["pane"].as_str();
     let request = record["request"].as_str().unwrap_or_default();
@@ -303,7 +281,7 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
             }
         }
         (generated::Act::Exit, Some(pane_id), _) => {
-            recheck()?;
+            recheck(false)?;
             let worker =
                 ac_agents::worker::worker(agent_name).ok_or("AGENT is not a known agent")?;
             let session = seen["provider_session"].as_str();
@@ -333,7 +311,7 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
             if !overlord::sessions(base)?.iter().any(|p| here(&p)) {
                 return Err("The pane changed; nothing was closed".into());
             }
-            recheck()?;
+            recheck(false)?;
             overlord::close(base, pane_id)?;
         }
         (generated::Act::Release, ..) => {
@@ -342,8 +320,21 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
                 act = generated::Act::Look;
                 says = format!("Look: pane {live} still runs {program} in the slot of {name}");
             } else {
-                recheck()?;
-                finish(store, command, name, &token)?;
+                match super::super::limit_recovery::release_guard(
+                    &files,
+                    endpoint,
+                    &key,
+                    name,
+                    || recheck(agent_name == "opencode"),
+                ) {
+                    Ok(_guard) => finish(store, command, name, &token)?,
+                    Err(error) => {
+                        act = generated::Act::Look;
+                        says = format!(
+                            "Look: worker {name} free-limit board reading could not be cleared; keeping the slot to retry. {error}"
+                        );
+                    }
+                }
             }
         }
         _ => {}
