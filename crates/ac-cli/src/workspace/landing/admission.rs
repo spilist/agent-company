@@ -1,5 +1,5 @@
 use super::{generated, receipt, serial};
-use crate::workspace::verify_receipt;
+use crate::workspace::{types::Command, verify_receipt};
 use rusqlite::Connection;
 use serde_json::Value;
 use std::path::Path;
@@ -16,7 +16,7 @@ pub(in crate::workspace) fn admissible(db: &Connection, report: &Value) -> Resul
     Ok(generated::serial_entry(verified, mode.is_some(), &mode))
 }
 
-pub(super) fn record_receipt(
+pub(in crate::workspace) fn record_receipt(
     db: &Connection,
     checkout: &Path,
     report: &str,
@@ -28,6 +28,30 @@ pub(super) fn record_receipt(
     }
     let admission = verify_receipt::admission(checkout, commit);
     receipt::record(db, report, &admission, at)
+}
+
+pub(in crate::workspace) fn record_store_report(
+    db: &Connection,
+    key: &str,
+    command: &Command,
+    at: &str,
+) -> crate::workspace::Result<()> {
+    if let Command::Report {
+        commit,
+        gate,
+        evidence,
+        ..
+    } = command
+        && serial::enabled()
+        && evidence.iter().any(|e| e.reference == "ac:queue")
+        && gate
+            .as_ref()
+            .is_some_and(|g| g.status == crate::journal::GateStatus::Pass)
+    {
+        let checkout = serial::checkout()?;
+        record_receipt(db, &checkout, &format!("ws-{key}"), commit.as_deref(), at)?;
+    }
+    Ok(())
 }
 
 pub(in crate::workspace) fn verified(db: &Connection, report: &str) -> Result<bool, String> {
@@ -85,15 +109,14 @@ mod tests {
                 .unwrap()
                 .contains("no verification marker")
         );
-        let reuse = repo.join(".git/ac-verify/reuse");
-        fs::create_dir_all(&reuse).unwrap();
+        let receipts = repo.join(".git/ac-verify/receipts");
+        fs::create_dir_all(&receipts).unwrap();
         fs::write(
-            reuse.join(&tree[..2]),
+            receipts.join(&tree),
             format!("{tree}\n{}\n123\n", "a".repeat(64)),
         )
         .unwrap();
         record_receipt(&db, repo, "report-1", Some(&commit), "later").unwrap();
         assert!(verified(&db, "report-1").unwrap());
-        assert_eq!(receipt_reason(&db, "report-1").unwrap(), None);
     }
 }

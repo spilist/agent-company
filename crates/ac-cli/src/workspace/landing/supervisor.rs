@@ -194,7 +194,16 @@ fn tick(
             let Some(commit) = item["commit"].as_str() else {
                 continue;
             };
-            if serial && serial::gate_passed(&tx, report)? && serial::mode(item).is_some() {
+            let legacy: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM landing_progress WHERE task=?1 AND report=?2)",
+                [id, report],
+                |r| r.get(0),
+            )?;
+            if serial
+                && !legacy
+                && serial::gate_passed(&tx, report)?
+                && serial::mode(item).is_some()
+            {
                 super::admission::record_receipt(
                     &tx,
                     checkout
@@ -205,11 +214,6 @@ fn tick(
                     &recorded_at,
                 )?;
             }
-            let legacy: bool = tx.query_row(
-                "SELECT EXISTS(SELECT 1 FROM landing_progress WHERE task=?1 AND report=?2)",
-                [id, report],
-                |r| r.get(0),
-            )?;
             if serial && !legacy && !super::admission::admissible(&tx, item)? {
                 if request_gate_retry(&tx, root, &actor, id, report, commit, item)? {
                     untold.push(format!(

@@ -11,6 +11,19 @@ fn directory() -> Result<PathBuf> {
     Ok(common.join("ac-verify").join("reuse"))
 }
 
+fn receipt_directory() -> Result<PathBuf> {
+    let common = PathBuf::from(git(&["rev-parse", "--git-common-dir"])?);
+    Ok(common.join("ac-verify").join("receipts"))
+}
+
+fn write_marker(dir: &Path, name: &str, text: &str) -> Result<()> {
+    fs::create_dir_all(dir)?;
+    let file = tempfile::NamedTempFile::new_in(dir)?;
+    fs::write(file.path(), text)?;
+    file.persist(dir.join(name))?;
+    Ok(())
+}
+
 fn tool_version(program: &str, args: &[&str]) -> String {
     let mut cmd = command(program);
     cmd.args(args);
@@ -245,10 +258,9 @@ pub(super) fn record(tree: &str, slot: bool, millis: u128, before: Option<String
         return Ok(());
     }
     let dir = directory()?;
-    fs::create_dir_all(&dir)?;
-    let file = tempfile::NamedTempFile::new_in(&dir)?;
-    fs::write(file.path(), format!("{tree}\n{key}\n{millis}\n"))?;
-    file.persist(dir.join(&tree[..2]))?;
+    let text = format!("{tree}\n{key}\n{millis}\n");
+    write_marker(&dir, &tree[..2], &text)?;
+    write_marker(&receipt_directory()?, tree, &text)?;
     Ok(())
 }
 
