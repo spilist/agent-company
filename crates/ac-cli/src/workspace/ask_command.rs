@@ -38,7 +38,7 @@ pub(super) fn prepare(
         credential,
         "rule-changes",
         Some(&serde_json::json!({"thread": thread, "options": options})),
-        300,
+        420,
     )?;
     Ok(response["rule_changes"].as_str().map(str::to_owned))
 }
