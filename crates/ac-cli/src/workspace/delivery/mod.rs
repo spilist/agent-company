@@ -1,3 +1,5 @@
+mod action;
+pub(super) mod action_check;
 pub(super) mod generated;
 mod hook;
 mod mention;
@@ -16,6 +18,9 @@ pub(super) enum Mark<'a> {
     Refresh,
     Dispatch(Option<&'a str>),
 }
+pub use action::commander_action;
+#[cfg(test)]
+pub(super) use action::{COMMANDER_ACTION_JUDGE, COMMANDER_ACTION_THRESHOLD};
 pub use hook::{ask, hand, replies};
 #[cfg(test)]
 pub(crate) use mention::NOTICE;

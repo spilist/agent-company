@@ -1,6 +1,8 @@
 //! Local operator CLI and the worker start's key reader. No workspace route ever receives a value or a key.
+pub(in crate::workspace) mod question_secret;
 mod sealed;
 use super::Result;
+pub use sealed::secret_value_with_inventory_at;
 use serde_json::json;
 use std::{
     collections::BTreeMap,

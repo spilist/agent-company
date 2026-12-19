@@ -234,6 +234,12 @@ pub(super) fn snapshot(
         rev, &questions, all_asked, &mut goals, &every, &journal, &tx,
     )?;
     let decisions = super::board::decisions(&journal, &every, all_asked);
+    let commander_questions: Vec<_> =
+        super::conversation::questions(&tx, &every, Some("commander"))?
+            .into_iter()
+            .filter(|q| q.state == super::board::generated::Asking::Yours)
+            .collect();
+    let commander_pending = super::board::decisions(&journal, &every, &commander_questions).len();
     let mut conditions = standing(&tx, root)?;
     let own_report_sequence = viewer
         .map(|actor| super::readings::report_sequence(&tx, actor))
@@ -384,6 +390,7 @@ pub(super) fn snapshot(
         questions,
         waiting: super::board::waiting(&goals, &threads, &decisions, viewer, session.is_some()),
         decisions,
+        commander_pending,
         interpretations,
         goals,
         boards,
