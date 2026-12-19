@@ -249,6 +249,22 @@ fn build(program: &str, args: &[&str]) {
         ("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"]) => {
             println!("{}", store.parent().unwrap().join("primary/.git").display())
         }
+        ("npm", ["--version"]) => {
+            let pinned = env::args_os().next().is_some_and(|program| {
+                Path::new(&program)
+                    .parent()
+                    .and_then(Path::file_name)
+                    .is_some_and(|name| name == "pinned")
+            });
+            println!(
+                "{}",
+                if pinned && outcome != "npm-version" {
+                    "12.2.3"
+                } else {
+                    "0.0.0"
+                }
+            );
+        }
         (
             "npm",
             [
@@ -256,12 +272,17 @@ fn build(program: &str, args: &[&str]) {
                 "--yes",
                 "--package=npm@12.2.3",
                 "--",
-                "npm",
-                "--prefix",
-                prefix,
-                action @ ..,
+                "printenv",
+                "PATH",
             ],
         ) => {
+            writeln!(append(&store.join("npm-resolutions")), "npm").unwrap();
+            println!(
+                "{}",
+                env::current_dir().unwrap().join("bin/pinned").display()
+            );
+        }
+        ("npm", ["--prefix", prefix, action @ ..]) => {
             if *prefix == "web" {
                 assert_eq!(action, ["ci", "--ignore-scripts"]);
                 writeln!(append(&store.join("calls")), "web-bootstrap").unwrap();

@@ -479,10 +479,7 @@ fn main() -> Result {
         ["ci-static"] => phase("Rust format", format_rust)
             .and_then(|()| phase("Context hook", context))
             .and_then(|()| phase("Clippy", clippy)),
-        ["ci-docs"] => {
-            pins::bootstrap()?;
-            verify_docs()
-        }
+        ["ci-docs"] => pins::ci_docs().and_then(|()| verify_docs()),
         ["ci-web"] => web::verify(true),
         ["--help" | "-h"] => {
             println!(

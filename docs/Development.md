@@ -40,7 +40,9 @@ Rust and Lean versions come from their repository toolchain files.
 Linux and macOS archive recipes cover x86_64 and ARM64; the verified host and CI runner are Linux x86_64.
 The [CI workflow](../.github/workflows/verify.yml) classifies changes before running formal proofs, Rust with native observers, documentation and web in parallel. The `verify` job checks their results.
 The Formal job restores only the pinned Lean and TLC tools, Cargo registry and xtask build directory, separately from the Lean build cache. It never falls back to the shared workspace archive; only a successful Formal job on main seeds its tool cache. A miss still runs proofs, generated freshness and both successful and intentionally broken TLC cases.
-Draft pull requests skip the suites. Documentation-only pull requests run the documentation job.
+Draft pull requests skip the suites; marking them ready triggers verification without a new commit.
+Documentation-only pull requests run the documentation job when the checked-out merge matches the event base and head and no code consumes the changed documents.
+The documentation job uses Rust, Node and its structural tools without checking Java or provisioning Lean and TLC.
 A push to main still runs the plan and aggregate. It skips the four suites only when the successful pull request run identifies the same merged tree and base. Missing or inconsistent evidence runs full CI.
 The [CI speed design](<design/CI Speed.md>) records the timing baseline behind this split.
 On full runs the documentation job also runs `cargo xtask ci-static` for Rust formatting, context hook preparation and Clippy alongside the Rust test job.
@@ -278,7 +280,9 @@ Work that needs its own copy of a repository, such as a review, a probe or an im
 A claim lasts until `ac slot release TOKEN`; when no slot is free, `ac slot list` shows each holder and its token, and a clean slot whose holder has stopped can be released by anyone.
 A clean tree is also the normal state of work waiting for review, so confirm with the holder or its delegator before releasing another's claim.
 A slot's `scratch` folder holds its temporary stores, and the next claim empties it.
-In a slot, `cargo xtask web-share` links packages from the main checkout when its installed lockfile matches the slot.
+In a slot, `cargo xtask web-share` links packages from the main checkout when its installed manifest and lockfile both match the slot.
+Run `cargo xtask web-bootstrap` once in the primary checkout if its earlier install recorded only the lockfile.
+Browser preparation uses the Playwright already installed by the lockfile; it does not fetch a fallback Playwright package.
 The `web-bootstrap` target records the lockfile in `node_modules/.ac-lock` after installation.
 When that evidence is missing or stale, the slot installs its own dependencies.
 Never link `web/node_modules` itself: SvelteKit writes a checkout's generated configuration and types into `web/node_modules/$app`, so through such a link the Svelte check resolves imports against the other checkout's sources, and the web targets refuse it.

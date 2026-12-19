@@ -179,20 +179,53 @@ fn lean(path: &str) -> bool {
                 || path.ends_with("/lake-manifest.json")))
 }
 
-fn classify(dir: &Path, event: &str, draft: bool, base: &str, head: &str, verified: bool) -> Value {
+fn pull_snapshot(dir: &Path, base: &str, head: &str, merge: &str) -> Option<()> {
+    if !oid(base) || !oid(head) || !oid(merge) {
+        return None;
+    }
+    let commit = output(
+        command("git")
+            .current_dir(dir)
+            .args(["cat-file", "commit", merge]),
+    )
+    .ok()?;
+    commit
+        .lines()
+        .take_while(|line| !line.is_empty())
+        .filter_map(|line| line.strip_prefix("parent "))
+        .eq([base, head])
+        .then_some(())
+}
+
+fn classify(
+    dir: &Path,
+    event: &str,
+    draft: bool,
+    base: &str,
+    head: &str,
+    checkout: &str,
+    verified: bool,
+) -> Value {
     let pull = event == "pull_request";
     let skip = ci_skip(event == "push", verified);
     let run = ci_run(pull && draft, skip);
-    let paths = ci_inspect(pull, run, skip)
-        .then(|| changed(dir, base, head).ok())
-        .flatten();
+    let paths = if ci_inspect(pull, run, skip) {
+        if pull {
+            pull_snapshot(dir, base, head, checkout)
+                .and_then(|()| changed(dir, base, checkout).ok())
+        } else {
+            changed(dir, base, head).ok()
+        }
+    } else {
+        None
+    };
     let files = paths.as_deref().unwrap_or_default();
     let docs = docs_only(
         pull,
         run,
         paths.is_some(),
         !files.is_empty(),
-        run && independent(dir, head, files),
+        run && independent(dir, checkout, files),
     );
     let seed = ci_seed(skip, paths.is_none() || files.iter().any(|p| lean(p)));
     json!({"profile":if docs {"docs-only"} else {"full"}, "run":run, "skip":skip, "seed":seed})
@@ -202,8 +235,9 @@ pub fn plan() -> Result {
     let get = |key| env::var(key).unwrap_or_default();
     let event = get("CI_EVENT");
     let head = get("CI_HEAD_SHA");
+    let checkout = git(&["rev-parse", "HEAD"])?;
     let tree = git(&["rev-parse", "--verify", "HEAD^{tree}"])?;
-    let verified = if event == "push" && git(&["rev-parse", "HEAD"])? == head {
+    let verified = if event == "push" && checkout == head {
         proof(&head, &get("CI_BASE_SHA"), &tree, api).unwrap_or_else(|e| {
             eprintln!("No matching verification ({e}). Running full CI.");
             false
@@ -217,6 +251,7 @@ pub fn plan() -> Result {
         get("CI_DRAFT") == "true",
         &get("CI_BASE_SHA"),
         &head,
+        &checkout,
         verified,
     );
     result["tree"] = json!(tree);
@@ -278,6 +313,14 @@ pub fn record() -> Result {
     if tree != env::var("TREE")? {
         return Err("Checked-out tree differs from plan".into());
     }
+    let checkout = git(&["rev-parse", "HEAD"])?;
+    pull_snapshot(
+        Path::new("."),
+        &env::var("CI_BASE_SHA")?,
+        &env::var("CI_HEAD_SHA")?,
+        &checkout,
+    )
+    .ok_or("Checked-out merge parents differ from the pull request")?;
     println!("Verified tree {tree}");
     Ok(())
 }

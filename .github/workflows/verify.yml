@@ -2,6 +2,7 @@ name: Verify
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
   workflow_dispatch:
@@ -44,7 +45,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          fetch-depth: 0
+          # PR scope uses the actual merge commit and its two parents.
+          fetch-depth: 2
           persist-credentials: false
       - id: scope
         env:
@@ -224,4 +226,6 @@ jobs:
         if: github.event_name == 'pull_request' && needs.plan.outputs.execute == 'true'
         env:
           TREE: ${{ needs.plan.outputs.tree }}
+          CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          CI_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: cargo xtask-meta ci-record

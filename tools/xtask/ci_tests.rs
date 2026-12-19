@@ -40,16 +40,103 @@ pub fn cases() -> Result {
     let toolchain = commit("lean-toolchain", "toolchain")?;
     let other = commit("crates/ac-cli/src/docs/spec/readme.txt", "other")?;
     let tree = git(&["rev-parse", "HEAD^{tree}"])?;
-    let pull = |draft, a: &str, b: &str| classify(dir, "pull_request", draft, a, b, false);
-    assert_eq!(pull(true, &base, &code)["run"], false);
-    assert_eq!(pull(false, &base, &code)["profile"], "full");
-    assert_eq!(pull(false, &code, &docs)["profile"], "docs-only");
-    assert_eq!(pull(false, &code, &input)["profile"], "full");
-    assert_eq!(pull(false, &code, &code)["profile"], "full");
-    assert_eq!(pull(false, &input, &docs)["profile"], "full");
-    assert_eq!(pull(false, "bad", &docs)["profile"], "full");
-    assert_eq!(pull(false, &input, &spec)["seed"], false);
-    let push = |a: &str, b: &str, verified| classify(dir, "push", false, a, b, verified);
+    let merge = |base: &str, branch: &str| -> Result<String> {
+        git(&["checkout", "--detach", base])?;
+        git(&[
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=ci@localhost",
+            "-c",
+            "commit.gpgsign=false",
+            "merge",
+            "--no-ff",
+            "--no-edit",
+            branch,
+        ])?;
+        git(&["rev-parse", "HEAD"])
+    };
+    git(&["checkout", "--detach", &code])?;
+    let advanced = commit("src/advanced.rs", "other code")?;
+    let docs_merge = merge(&advanced, &docs)?;
+    let code_merge = merge(&base, &code)?;
+    let input_merge = merge(&advanced, &input)?;
+    let spec_merge = merge(&advanced, &spec)?;
+    git(&["checkout", "--detach", &code])?;
+    let consumer = commit("src/consumer.rs", "docs/plain notes.md")?;
+    let consumer_merge = merge(&consumer, &docs)?;
+    let pull = |draft, a: &str, b: &str, checkout: &str| {
+        classify(dir, "pull_request", draft, a, b, checkout, false)
+    };
+    assert_eq!(pull(true, &base, &code, &code_merge)["run"], false);
+    assert_eq!(pull(false, &base, &code, &code_merge)["profile"], "full");
+    assert_eq!(
+        pull(false, &advanced, &docs, &docs_merge)["profile"],
+        "docs-only"
+    );
+    assert_eq!(
+        pull(false, &advanced, &input, &input_merge)["profile"],
+        "full"
+    );
+    assert_eq!(
+        pull(false, &consumer, &docs, &consumer_merge)["profile"],
+        "full"
+    );
+    for (a, b, checkout) in [
+        (&input, &docs, &docs_merge),
+        (&code, &docs, &docs_merge),
+        (&advanced, &docs, &docs),
+        (&advanced, &input, &docs_merge),
+    ] {
+        assert_eq!(pull(false, a, b, checkout)["profile"], "full");
+    }
+    assert_eq!(pull(false, "bad", &docs, &docs_merge)["profile"], "full");
+    assert_eq!(pull(false, &advanced, &spec, &spec_merge)["seed"], false);
+    git(&["update-ref", "refs/heads/synthetic", &docs_merge])?;
+    let shallow = tempfile::tempdir()?;
+    let source = format!("file://{}", dir.display());
+    output(
+        command("git")
+            .args([
+                "clone",
+                "--quiet",
+                "--depth",
+                "2",
+                "--branch",
+                "synthetic",
+                &source,
+            ])
+            .arg(shallow.path()),
+    )?;
+    assert_eq!(
+        classify(
+            shallow.path(),
+            "pull_request",
+            false,
+            &advanced,
+            &docs,
+            &docs_merge,
+            false
+        )["profile"],
+        "docs-only"
+    );
+    let receipt = tempfile::tempdir()?;
+    output(
+        command("git")
+            .args([
+                "clone",
+                "--quiet",
+                "--depth",
+                "1",
+                "--branch",
+                "synthetic",
+                &source,
+            ])
+            .arg(receipt.path()),
+    )?;
+    assert!(pull_snapshot(receipt.path(), &advanced, &docs, &docs_merge).is_some());
+    assert!(pull_snapshot(receipt.path(), &code, &docs, &docs_merge).is_none());
+    let push = |a: &str, b: &str, verified| classify(dir, "push", false, a, b, b, verified);
     assert_eq!(
         push(&base, &code, true),
         json!({"profile":"full","run":false,"skip":true,"seed":false})
