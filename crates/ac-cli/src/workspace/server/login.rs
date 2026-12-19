@@ -1,5 +1,5 @@
 //! One controller-owned board decision per host for an agy login that needs a person.
-use super::{
+use super::super::{
     Result,
     delivery::overlord,
     push, threads,
@@ -138,7 +138,7 @@ fn open(
 ) -> Result<()> {
     let question_id = format!("{prefix}{attempt}");
     let thread = format!("{question_id}-thread");
-    let main = super::lifecycle::main_session(db)?;
+    let main = super::super::lifecycle::main_session(db)?;
     db.execute(
         "INSERT INTO workspace_threads(id,target_key,target,revision,generation,session,route_role) VALUES (?1,'main','{\"kind\":\"main\"}',1,1,?2,'main')",
         params![thread, main],
