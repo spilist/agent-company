@@ -91,7 +91,6 @@ pub fn verify(hosted: bool) -> Result {
 }
 
 pub fn playwright(hosted: bool) -> Result {
-    // CI plans the scope once from the pull request's paths; a local run derives it with the same rule.
     let scope = if hosted {
         env::var("AC_PLAYWRIGHT").unwrap_or_else(|_| "all".into())
     } else {
@@ -103,7 +102,7 @@ pub fn playwright(hosted: bool) -> Result {
     }
     let mut cmd = suite("node_modules/.bin/playwright", hosted)?;
     cmd.current_dir("web").arg("test");
-    if scope != "all" {
+    if !matches!(scope.as_str(), "all" | "") {
         eprintln!("Playwright scope: {scope}");
         cmd.args(scope.split(' '));
     }

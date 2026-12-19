@@ -179,13 +179,12 @@ fn lean(path: &str) -> bool {
                 || path.ends_with("/lake-manifest.json")))
 }
 
-// Which Playwright specs a change can touch. `all` is the answer for anything this rule
-// cannot show to be unrelated: web sources, shared fixtures and config, any Rust (the specs
-// drive the one `ac` binary), tools, workflows and unknown paths. Only Lean specs, plain
-// documents nothing else names, and edited spec files narrow it.
 fn spec(path: &str) -> bool {
-    path.strip_prefix("web/tests/")
-        .is_some_and(|n| n.ends_with(".spec.ts") && !n.contains('/'))
+    path.strip_prefix("web/tests/").is_some_and(|n| {
+        n.ends_with(".spec.ts")
+            && n.chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+    })
 }
 
 pub(super) fn playwright_scope(dir: &Path, head: &str, files: &[String]) -> String {
@@ -215,7 +214,6 @@ pub(super) fn playwright_scope(dir: &Path, head: &str, files: &[String]) -> Stri
     }
 }
 
-// The same rule for a local run: from the merge base with origin/main through the working tree.
 pub(super) fn local_playwright_scope() -> String {
     let go = || -> Result<String> {
         let dir = Path::new(".");
@@ -257,7 +255,6 @@ fn classify(dir: &Path, event: &str, draft: bool, base: &str, head: &str, verifi
         run && independent(dir, head, files),
     );
     let seed = ci_seed(skip, paths.is_none() || files.iter().any(|p| lean(p)));
-    // Only a pull request narrows; a main push keeps the whole suite as the proof of record.
     let playwright = paths
         .as_ref()
         .filter(|_| pull)
