@@ -55,6 +55,24 @@ rust_module buildRules where
   emit_fn overlapSuites
   emit_fn pruneCache
 
+private def manualCases : Translate.Module := {
+  source := ""
+  tests := ""
+  cases := fun () => [
+    ("profile_required", pure (checkedProfiles.zipIdx.map fun (profile, index) =>
+      [toJson index, toJson profile.name,
+        match profile.required with | none => toJson "optional" | some rule => Rule.json rule])),
+    ("profile_rule", pure (checkedProfiles.zipIdx.flatMap fun (profile, index) =>
+      profile.checks.zipIdx.map fun (rule, ruleIndex) =>
+        [toJson index, toJson profile.name, toJson ruleIndex, Rule.json rule])),
+    ("relation_rule", pure (Relations.relationRules.zipIdx.map fun (rule, index) =>
+      [toJson index, Rule.json rule])),
+    ("vocabulary", pure (Relations.vocabulary.zipIdx.map fun (kind, index) =>
+      [toJson index, toJson kind.name, toJson kind.inverse, toJson kind.transitive,
+        toJson kind.acyclic, toJson kind.meaning]))
+  ]
+}
+
 def buildPath := "tools/xtask/generated.rs"
 
 def generatedPath := "crates/ac-cli/src/docs/generated.rs"
@@ -72,7 +90,7 @@ def main (args : List String) : IO UInt32 := do
     (← IO.getStdout).putStr ir
     return 0
   | ["cases"] =>
-    (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJson [("docs", translated), ("build", buildRules)])).compress
+    (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJson [("docs", translated), ("build", buildRules), ("docs-manual", manualCases)])).compress
     return 0
   | ["eval"] =>
     let input ← (← IO.getStdin).readToEnd

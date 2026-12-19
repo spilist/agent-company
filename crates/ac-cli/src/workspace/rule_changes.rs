@@ -100,7 +100,17 @@ fn inputs(options: &[String], cwd: &Path) -> super::Result<Option<Inputs>> {
     let repo = git(cwd, &["rev-parse", "--show-toplevel"])?;
     let repo = PathBuf::from(repo.trim());
     let base = git(&repo, &["rev-parse", &format!("{commit}^1")])?;
-    let changed = git(&repo, &["diff", "--name-only", "-z", base.trim(), commit])?;
+    let changed = git(
+        &repo,
+        &[
+            "diff",
+            "--no-renames",
+            "--name-only",
+            "-z",
+            base.trim(),
+            commit,
+        ],
+    )?;
     let changed = changed
         .split('\0')
         .filter(|path| !path.is_empty())
@@ -674,6 +684,38 @@ mod tests {
     }
 
     #[test]
+    fn a_rule_file_moved_out_of_its_suite_is_still_compared() {
+        let temp = tempfile::tempdir().unwrap();
+        let repo = temp.path().join("repo");
+        fs::create_dir_all(repo.join("crates/ac-cli/src/journal/spec")).unwrap();
+        let old = repo.join("crates/ac-cli/src/journal/spec/Seat.lean");
+        fs::write(&old, "theorem old_rule : True := by trivial\n").unwrap();
+        git(&repo, &["init", "--quiet"]).unwrap();
+        git(&repo, &["config", "user.name", "Rule check"]).unwrap();
+        git(&repo, &["config", "user.email", "rule-check"]).unwrap();
+        git(&repo, &["add", "."]).unwrap();
+        git(&repo, &["commit", "--quiet", "-m", "Add a rule"]).unwrap();
+        fs::create_dir(repo.join("renamed")).unwrap();
+        git(
+            &repo,
+            &[
+                "mv",
+                "crates/ac-cli/src/journal/spec/Seat.lean",
+                "renamed/Seat.lean",
+            ],
+        )
+        .unwrap();
+        git(&repo, &["commit", "--quiet", "-am", "Move the rule"]).unwrap();
+        let head = git(&repo, &["rev-parse", "HEAD"]).unwrap();
+        let found = inputs(&[format!("Install {}", head.trim())], &repo)
+            .unwrap()
+            .unwrap()
+            .specs
+            .unwrap();
+        assert_eq!(found[0].executable, "journalspec");
+    }
+
+    #[test]
     fn both_git_object_id_lengths_are_installation_commits() {
         assert!(valid_commit(&"a".repeat(40)));
         assert!(valid_commit(&"b".repeat(64)));
@@ -906,5 +948,78 @@ mod tests {
             .unwrap();
         assert!(table.contains("| duty::hidden_ranges |"), "{table}");
         assert!(table.contains("66"), "{table}");
+
+        let docs = repo.join("crates/ac-cli/src/docs/spec/Rules.lean");
+        let before = fs::read_to_string(&docs).unwrap();
+        fs::write(
+            &docs,
+            before.replace(
+                "def fileBytes : Nat := 102400",
+                "def fileBytes : Nat := 102401",
+            ),
+        )
+        .unwrap();
+        assert!(
+            Command::new("git")
+                .args([
+                    "-c",
+                    "user.name=Rule check",
+                    "-c",
+                    "user.email=rule-check",
+                    "commit",
+                    "--quiet",
+                    "-am",
+                    "Change the document size limit",
+                ])
+                .current_dir(&repo)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let head = git(&repo, &["rev-parse", "HEAD"]).unwrap();
+        let table = for_options_in(&[format!("Install {}", head.trim()), "Hold".into()], &repo)
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert!(table.contains("| docs-manual::profile_rule |"), "{table}");
+        assert!(table.contains("102401"), "{table}");
+
+        let issues = repo.join("crates/ac-cli/src/issues/spec/Emit.lean");
+        let before = fs::read_to_string(&issues).unwrap();
+        fs::write(
+            &issues,
+            before.replace(
+                "[\"Option\", \"Capability and tradeoffs\", \"Evidence\"]",
+                "[\"Choice\", \"Capability and tradeoffs\", \"Evidence\"]",
+            ),
+        )
+        .unwrap();
+        assert!(
+            Command::new("git")
+                .args([
+                    "-c",
+                    "user.name=Rule check",
+                    "-c",
+                    "user.email=rule-check",
+                    "commit",
+                    "--quiet",
+                    "-am",
+                    "Change the comparison heading",
+                ])
+                .current_dir(&repo)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let head = git(&repo, &["rev-parse", "HEAD"]).unwrap();
+        let table = for_options_in(&[format!("Install {}", head.trim()), "Hold".into()], &repo)
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert!(
+            table.contains("| issues-manual::design_template |"),
+            "{table}"
+        );
+        assert!(table.contains("Choice"), "{table}");
     }
 }

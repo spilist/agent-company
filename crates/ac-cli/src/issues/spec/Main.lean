@@ -29,6 +29,15 @@ rust_module rules where
   emit_fn NoteRule.errors
   emit_fn checkNote
 
+private def manualCases : Translate.Module := {
+  source := ""
+  tests := ""
+  cases := fun () => [
+    ("design_template", pure [[Lean.toJson designTemplate]]),
+    ("note_template", pure [[Lean.toJson noteTemplate]])
+  ]
+}
+
 def main (args : List String) : IO UInt32 := do
   let outputs := [("crates/ac-cli/src/issues/generated.rs", rustSource ++ rules.rust),
     (".github/ISSUE_TEMPLATE/Design.md", designTemplate)]
@@ -36,7 +45,7 @@ def main (args : List String) : IO UInt32 := do
   | ["generate"] => Translate.generate outputs
   | ["check-generated"] => Translate.checkGenerated outputs
   | ["cases"] =>
-    (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJson [("issues", rules)])).compress
+    (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJson [("issues", rules), ("issues-manual", manualCases)])).compress
     return 0
   | _ =>
     (← IO.getStderr).putStrLn "usage: issuespec generate | check-generated | cases"
