@@ -249,6 +249,30 @@ pub fn secret_value_at(home: &Path, slug: &str, destination: &str, name: &str) -
     decode(&bytes, name)?.ok_or_else(|| "Vault setting is not a readable value".into())
 }
 
+pub fn secret_value_with_inventory_at(
+    home: &Path,
+    slug: &str,
+    destination: &str,
+    name: &str,
+) -> Result<(String, Vec<String>)> {
+    validate_target(slug, destination)?;
+    if !valid_name(name) {
+        return Err("Invalid .env name".into());
+    }
+    let vault = sealed::Vault::open_for_reading(home, slug, destination)?;
+    let bytes = vault.read()?;
+    let parsed = settings(&bytes)?;
+    let setting = parsed
+        .get(name)
+        .ok_or("Vault entry lacks the requested setting")?;
+    if !setting.ready {
+        return Err("Vault setting is empty".into());
+    }
+    let value = decode(&bytes, name)?.ok_or("Vault setting is not a readable value")?;
+    let inventory = sealed::all_values_under_shared_lock(home)?;
+    Ok((value, inventory))
+}
+
 #[cfg(test)]
 pub(crate) fn import_for_test(
     home: &Path,

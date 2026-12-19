@@ -70,13 +70,17 @@ pub fn commander_action(root: &Path, actor: &str, text: &str) -> Result<Value> {
     }
     let open = action_check::open_questions(&tx)?;
     let input = judge_input(text, &open);
-    let probability = crate::decisions::predicate(
+    let probability = match crate::decisions::predicate(
         &Value::String(input),
         "commander_action_unasked",
         COMMANDER_ACTION_JUDGE,
-    )?;
+    ) {
+        Ok(probability) => Some(probability),
+        Err(error) if crate::decisions::withheld(error.as_ref()) => None,
+        Err(error) => return Err(error),
+    };
     let structural = action_check::structural_mismatch(&open, text);
-    if probability < COMMANDER_ACTION_THRESHOLD && structural.is_none() {
+    if probability.is_none_or(|value| value < COMMANDER_ACTION_THRESHOLD) && structural.is_none() {
         return Ok(json!({"required": false, "probability": probability}));
     }
     let (kind, segment) = match &structural {
@@ -98,7 +102,7 @@ pub fn commander_action(root: &Path, actor: &str, text: &str) -> Result<Value> {
     };
     Ok(json!({
         "required": true, "matched": false, "kind": kind, "segment": segment,
-        "probability": probability, "thread": thread
+        "probability": probability, "thread": thread, "local": probability.is_none()
     }))
 }
 

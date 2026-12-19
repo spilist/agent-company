@@ -8,6 +8,17 @@ use std::{
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
+#[derive(Debug)]
+struct Withheld;
+
+impl std::fmt::Display for Withheld {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("Decisions request withheld by the vault boundary; decide locally")
+    }
+}
+
+impl std::error::Error for Withheld {}
+
 pub const SLUG: &str = "ac";
 pub const DESTINATION: &str = "decisions";
 pub const KEY_NAME: &str = "OPENAI_API_KEY";
@@ -23,6 +34,35 @@ fn request_error(error: &ureq::Error) -> String {
         ureq::Error::Json(_) => "Decisions API returned invalid JSON".to_owned(),
         _ => "Decisions request failed".to_owned(),
     }
+}
+
+pub fn withheld(error: &(dyn std::error::Error + 'static)) -> bool {
+    error.downcast_ref::<Withheld>().is_some()
+}
+
+fn contains_secret(value: &Value, secret: &str) -> bool {
+    match value {
+        Value::String(text) => text.contains(secret),
+        Value::Array(items) => items.iter().any(|item| contains_secret(item, secret)),
+        Value::Object(fields) => fields
+            .iter()
+            .any(|(name, value)| name.contains(secret) || contains_secret(value, secret)),
+        _ => false,
+    }
+}
+
+fn guard_body(body: &Value, encoded: &[u8], values: &[String]) -> Result<()> {
+    for secret in values.iter().filter(|value| !value.is_empty()) {
+        if contains_secret(body, secret)
+            || (secret.len() <= encoded.len()
+                && encoded
+                    .windows(secret.len())
+                    .any(|window| window == secret.as_bytes()))
+        {
+            return Err(Withheld.into());
+        }
+    }
+    Ok(())
 }
 
 fn home() -> Result<PathBuf> {
@@ -61,7 +101,9 @@ fn evaluate_at(home: &Path, endpoint: &str, input: &Value, questions: &[Value]) 
     if encoded.len() > INPUT_LIMIT {
         return Err("Decisions request exceeds the 32 KiB cost cap".into());
     }
-    let key = vault::secret_value_at(home, SLUG, DESTINATION, KEY_NAME)?;
+    let (key, inventory) = vault::secret_value_with_inventory_at(home, SLUG, DESTINATION, KEY_NAME)
+        .map_err(|_| Withheld)?;
+    guard_body(&body, &encoded, &inventory)?;
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_millis(TIMEOUT_MS)))
         .build()
@@ -125,6 +167,7 @@ mod tests {
     const A: &str = "fixture-vault-key-a";
     const B: &str = "fixture-vault-key-b";
     const DECOY: &str = "fixture-env-decoy";
+    const PRIVATE: &str = "fixture-private-console-note-7691";
     mod body_cap;
 
     #[derive(Clone)]
@@ -286,7 +329,7 @@ mod tests {
         .to_string()
     }
     fn assert_no_key(text: &str) {
-        for key in [A, B, DECOY] {
+        for key in [A, B, DECOY, PRIVATE] {
             assert!(!text.contains(key), "secret leaked in error or result");
         }
     }
@@ -306,8 +349,52 @@ mod tests {
             format!("OPENAI_API_KEY={key}\n").as_bytes(),
         )
         .unwrap();
+        vault_mod::import_for_test(
+            home.path(),
+            SLUG,
+            "private-fixture",
+            format!("NOTE={PRIVATE}\n").as_bytes(),
+        )
+        .unwrap();
         let path = home.path().to_path_buf();
         (home, path)
+    }
+
+    #[test]
+    fn vault_boundary_withholds_every_value_before_http_and_missing_marker_fails_closed() {
+        let (_home, home) = with_vault(A);
+        let mock = Mock::start();
+        let input = json!({"text": format!("prefix {PRIVATE} suffix")});
+        let error = predicate_at(&home, &mock.url, &input, "p", "judge").unwrap_err();
+        assert!(withheld(error.as_ref()));
+        assert!(
+            mock.seen().is_empty(),
+            "the HTTP boundary must run before a connection"
+        );
+
+        vault_mod::import_for_test(
+            &home,
+            SLUG,
+            "missing-marker",
+            b"OTHER=another-private-fixture\n",
+        )
+        .unwrap();
+        let marker = std::fs::read_dir(home.join(".local/share/ac-vault"))
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .find(|path| {
+                path.extension()
+                    .is_some_and(|extension| extension == "scope")
+            })
+            .unwrap();
+        std::fs::remove_file(marker).unwrap();
+        let error =
+            predicate_at(&home, &mock.url, &json!({"text":"safe"}), "p", "judge").unwrap_err();
+        assert!(withheld(error.as_ref()));
+        assert!(
+            mock.seen().is_empty(),
+            "an incomplete inventory must send nothing"
+        );
     }
     #[test]
     fn mock_endpoint_fixes_success_errors_timeout_refusal_and_shapes() {
@@ -446,19 +533,16 @@ mod tests {
         assert!(evaluate(&input, std::slice::from_ref(&question)).is_ok());
         vault_mod::import_for_test(&home, SLUG, DESTINATION, b"OTHER=value\n").unwrap();
         let error = evaluate(&input, std::slice::from_ref(&question)).unwrap_err();
-        assert!(error.to_string().contains("lacks the requested setting"));
+        assert!(withheld(error.as_ref()));
         assert_error_safe(error.as_ref());
         vault_mod::import_for_test(&home, SLUG, DESTINATION, b"OPENAI_API_KEY=\n").unwrap();
         let error = evaluate(&input, std::slice::from_ref(&question)).unwrap_err();
-        assert!(error.to_string().contains("empty"));
+        assert!(withheld(error.as_ref()));
         assert_error_safe(error.as_ref());
         std::fs::remove_dir_all(home.join(".config/agent-company/vault")).unwrap();
         std::fs::remove_dir_all(home.join(".local/share/ac-vault")).unwrap();
         let error = evaluate(&input, std::slice::from_ref(&question)).unwrap_err();
-        assert!(error.to_string().contains("No such file"));
-        assert!(!error.to_string().contains("Decisions request"));
-        assert!(!error.to_string().contains("between 1 and 400"));
-        assert!(!error.to_string().contains("32 KiB"));
+        assert!(withheld(error.as_ref()));
         assert_error_safe(error.as_ref());
     }
 }

@@ -146,6 +146,7 @@ fn main_stop_hook_uses_decisions_api_and_blocks_until_steps_and_done_option_are_
     let seen = mock.requests();
     assert_eq!(seen.len(), 1);
     assert_eq!(seen[0].authorization, "bearer test-secret-key");
+    assert!(!seen[0].body.to_string().contains("test-secret-key"));
     assert_eq!(seen[0].body["model"], "gpt-6-luna");
     assert_eq!(seen[0].body["questions"][0]["type"], "predicate");
     assert!(
