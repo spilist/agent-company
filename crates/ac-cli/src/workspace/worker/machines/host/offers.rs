@@ -128,6 +128,7 @@ impl Controller<'_> {
         let mut offers = Vec::new();
         let pulled = policy(self.root)?;
         let (mut backoff, mut exhausted, mut manual) = (false, false, false);
+        let mut limits = Vec::new();
         for task in candidates {
             if nomination.is_some_and(|(c, _)| c["task"] != task) {
                 continue;
@@ -146,13 +147,16 @@ impl Controller<'_> {
             if !survey.platform_fits(entry) {
                 continue;
             }
-            let basis = entry["latest_report"].as_str().unwrap_or_default();
-            if resume::pending_deadline(self.root, &task, basis, TRIGGER)?.is_some() {
+            let basis = super::super::super::seat_backoff::restart_basis(entry);
+            if resume::pending_deadline(self.root, &task, &basis, TRIGGER)?.is_some() {
                 backoff = true;
                 continue;
             }
-            let Some((last, _)) = resume::next_attempt(&db, &task, basis, TRIGGER)? else {
+            let Some((last, _)) = resume::next_attempt(&db, &task, &basis, TRIGGER)? else {
                 exhausted = true;
+                limits.push(super::super::super::seat_backoff::restart_limit_reason(
+                    &task, &basis,
+                ));
                 continue;
             };
             let slug = repository(&self.view, &json!(task))?;
@@ -199,7 +203,7 @@ impl Controller<'_> {
             let Some(name) = resume::reserve(
                 self.root,
                 &task,
-                basis,
+                &basis,
                 TRIGGER,
                 generation,
                 &self.view["sessions"],
@@ -215,7 +219,7 @@ impl Controller<'_> {
             return self.reserved(&row, survey);
         }
         if nomination.is_some() {
-            return Ok(json!({"act":"idle","reason":"stale"}));
+            return Ok(json!({"act":"idle","reason":"stale","restart_limits":limits}));
         }
         let holdings = self.holdings(&db, &held, &peers)?;
         if generated::seat_act(self.settings.enabled, landing, free > 0, !offers.is_empty())
@@ -230,8 +234,15 @@ impl Controller<'_> {
                 exhausted,
                 manual,
             );
-            return Ok(json!({"act":"idle","reason":why,"held":holdings}));
+            let reason = if limits.is_empty() {
+                why
+            } else {
+                format!("{why}; {}", limits.join("; "))
+            };
+            return Ok(
+                json!({"act":"idle","reason":reason,"restart_limits":limits,"held":holdings}),
+            );
         }
-        Ok(json!({"act":"offers","offers":offers,"held":holdings}))
+        Ok(json!({"act":"offers","offers":offers,"restart_limits":limits,"held":holdings}))
     }
 }

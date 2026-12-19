@@ -120,11 +120,28 @@ fn a_retry_deadline_is_visible_on_either_side_of_a_manual_task() {
     let list = || answer(&w,"fixture",discover("fixture"));
     assert_eq!(list()["offers"].as_array().unwrap().len(),2);
     let db = rusqlite::Connection::open(w.store.join("worker-resume.sqlite")).unwrap();
+    let basis = |id: &str| {
+        let view = w.show();
+        let task = view["journal"]["tasks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|task| task["id"] == id)
+            .unwrap();
+        let generation = task["state"]["generation"].as_u64().unwrap_or(1);
+        let report = task["latest_report"].as_str().unwrap_or("");
+        let assessment = task["assessments"]
+            .as_array()
+            .and_then(|items| items.last())
+            .and_then(|item| item["id"].as_str())
+            .unwrap_or("");
+        format!("generation:{generation}|report:{report}|assessment:{assessment}")
+    };
     for (manual, retry) in [(TASK, SECOND), (SECOND, TASK)] {
         let policy = json!({"sessions":{},"tasks":{(manual):{"expected":w.basis_for(manual),"capabilities":[]}}});
         fs::write(w.store.join("worker-pull.json"),policy.to_string()).unwrap();
         db.execute("DELETE FROM retry_after",[]).unwrap();
-        db.execute("INSERT INTO retry_after(task,report,trigger,deadline,failures) VALUES(?1,'','peer',unixepoch('now')+120,1)",[retry]).unwrap();
+        db.execute("INSERT INTO retry_after(task,report,trigger,deadline,failures) VALUES(?1,?2,'peer',unixepoch('now')+120,1)",[retry,&basis(retry)]).unwrap();
         assert_eq!(list()["reason"],"backoff");
     }
 }

@@ -1,3 +1,6 @@
+use super::backoff::{
+    restart_basis, restart_limit_reason, seat_backoff_set, seat_cooldown, with_restart_limits,
+};
 use super::*;
 use serde_json::json;
 
@@ -89,6 +92,94 @@ fn refused_backoff_is_per_task_and_resets_with_the_basis() {
     assert_eq!(cause, " after: Slot 1 could not be prepared");
     assert!(seat_cooldown(store.path(), "task", "new-report").is_none());
     assert!(seat_cooldown(store.path(), "other", "").is_none());
+}
+
+#[test]
+fn restart_limit_resets_after_each_rejection_and_generation() {
+    let store = tempfile::tempdir().unwrap();
+    let task = |generation, assessment: Option<&str>, report: Option<&str>| {
+        json!({
+            "id":"task",
+            "state":{"phase":"ready","generation":generation},
+            "latest_report":report,
+            "assessments":assessment.map(|id| vec![json!({"id":id})]).unwrap_or_default()
+        })
+    };
+    let reserve =
+        |basis: &str| resume::reserve(store.path(), "task", basis, "seat", 3, &json!([])).unwrap();
+
+    let initial = restart_basis(&task(2, None, Some("report-a")));
+    assert!(reserve(&initial).is_some());
+    assert!(reserve(&initial).is_some());
+    assert!(
+        reserve(&initial).is_none(),
+        "a basis is capped after two starts"
+    );
+    assert!(
+        resume::exhausted(store.path(), "seat")
+            .unwrap()
+            .iter()
+            .any(|row| row.0 == "task")
+    );
+    let db = Connection::open_in_memory().unwrap();
+    db.execute("CREATE TABLE tasks(id TEXT,document TEXT)", [])
+        .unwrap();
+    db.execute(
+        "INSERT INTO tasks VALUES('task',?1)",
+        [task(2, None, Some("report-a")).to_string()],
+    )
+    .unwrap();
+    let visible = backoff::visible_restart_limits(store.path(), &db, "seat").unwrap();
+    assert_eq!(visible.len(), 1);
+    set_reason(store.path(), "slots_full");
+    let shown = read_state(store.path(), "reason").unwrap();
+    assert!(
+        shown.starts_with("slots_full; restart_limit: task"),
+        "{shown}"
+    );
+
+    let mut rejected = initial;
+    for (assessment, generation) in [("assess-1", 2), ("assess-2", 2), ("assess-3", 2)] {
+        let basis = restart_basis(&task(generation, Some(assessment), None));
+        assert_ne!(basis, rejected);
+        assert!(
+            reserve(&basis).is_some(),
+            "each rejection permits a restart"
+        );
+        assert!(
+            !resume::exhausted(store.path(), "seat")
+                .unwrap()
+                .iter()
+                .any(|row| row.0 == "task")
+        );
+        assert!(reserve(&basis).is_some());
+        assert!(reserve(&basis).is_none());
+        rejected = basis;
+    }
+    let next_generation = restart_basis(&task(3, Some("assess-3"), None));
+    assert_ne!(next_generation, rejected);
+    assert!(
+        reserve(&next_generation).is_some(),
+        "a new generation permits a restart"
+    );
+}
+
+#[test]
+fn restart_limit_reason_names_the_task_and_wait() {
+    let reason = restart_limit_reason("ws-main", "generation:3|report:|assessment:assess-1");
+    assert!(reason.starts_with("restart_limit: ws-main "));
+    assert!(reason.contains("two starts"));
+    assert!(reason.contains("new assessment or generation"));
+    let combined = with_restart_limits(
+        "starting ws-other".to_owned(),
+        &[
+            restart_limit_reason("agy", "generation:2|report:|assessment:a1"),
+            restart_limit_reason("wake", "generation:2|report:|assessment:a2"),
+        ],
+    );
+    assert!(combined.contains("starting ws-other"));
+    assert!(combined.contains("restart_limit: agy"));
+    assert!(combined.contains("restart_limit: wake"));
 }
 
 #[test]

@@ -15,7 +15,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
     let (base, admin) = (base()?, store.join("administration.key"));
     let starter = Path::new(starter);
     let entered = fs::read_to_string(files.join("entered")).is_ok();
-    let (status, marked, child) = window::markers(&token, &files)?;
+    let (status, marked, child, close_intent) = window::markers(&token, &files)?;
     let ours = |p: &&overlord::Pane| {
         let shell = json!(p.pid) == record["pid"] && json!(p.started) == record["started"];
         json!(p.pane) == record["pane"] && (shell || Some(p.pid.to_string()) == child)
@@ -50,6 +50,9 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
     let certain = agent.and_then(|p| p.session_id.as_deref());
     let alive = agent.is_some();
     let dirty = !slots::uncommitted(&tree)?.is_empty();
+    let closing = close_intent
+        .as_ref()
+        .is_some_and(|intent| window::close_intent_matches(intent, &token, name, &record));
     let facts = Facts {
         gone: pane.is_none(),
         matching: pane.as_ref().is_some_and(here),
@@ -63,6 +66,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
         dirty,
         assigned,
         alive,
+        closing,
     };
     let acting = fs::read_to_string(starter)?;
     let acting = acting.split_once(':').map(|(session, _)| session);
@@ -105,6 +109,18 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
         Ok(())
     };
     let pending = files.join("restart-exit");
+    if facts.gone && facts.closing {
+        super::reclaim::unsent::reconcile_closed(
+            endpoint,
+            starter,
+            name,
+            acting,
+            &files,
+            &record,
+            &token,
+            facts.marked,
+        )?;
+    }
     let standing = if displaced {
         super::generated::restart_standing(
             facts.gone,
@@ -342,7 +358,20 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
                         if !overlord::sessions(&base)?.iter().any(|p| here(&p)) {
                             return Err("The pane changed; nothing was closed".into());
                         }
+                        let intent = json!({
+                            "token": token, "worker": name, "request": record["request"],
+                            "pane": record["pane"], "pid": record["pid"],
+                            "started": record["started"], "cwd": record["cwd"]
+                        });
+                        window::write_durable(
+                            &token,
+                            files.join("close-intent"),
+                            intent.to_string(),
+                        )?;
                         overlord::close(&base, pane)?;
+                        super::reclaim::unsent::warn_unsent_lost(
+                            endpoint, starter, name, acting, &record, &token,
+                        )?;
                         typed = json!("closed the pane");
                         false
                     } else if let Some(reason) = refused {
