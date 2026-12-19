@@ -64,7 +64,11 @@ fn push_ascii(out: &mut BTreeSet<String>, raw: &str, labeled: bool) {
     let mut chars = raw.chars();
     let single = chars.next().is_some_and(|c| c.is_ascii_alphabetic()) && chars.next().is_none();
     if single && (labeled || raw.chars().all(|c| c.is_ascii_uppercase())) {
-        out.insert(raw.to_ascii_uppercase());
+        if raw == "A" && !labeled {
+            out.insert("a".to_owned());
+        } else {
+            out.insert(raw.to_ascii_uppercase());
+        }
         return;
     }
     let word = raw.to_ascii_lowercase();
@@ -142,7 +146,7 @@ pub(super) fn strong_overlap(text: &str, candidate: &str) -> bool {
     let left = tokens(text);
     let right = tokens(candidate);
     let shared = left.intersection(&right).count();
-    !left.is_empty() && shared >= 1 && shared * 3 >= left.len() * 2
+    !left.is_empty() && shared >= 1 && shared * 10 >= left.len() * 9
 }
 
 #[cfg(test)]

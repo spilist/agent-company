@@ -142,4 +142,16 @@ fn guard_and_local_segment_helpers_are_measured() {
         "peer-b에 로그인해 주세요.",
         "peer-a에 로그인해 주세요. peer-a에서 ac 로그인"
     ));
+    assert!(!strong_matches(
+        "운영 서버에 로그인해 주세요.",
+        "개발 서버에 로그인해 주세요. 개발 서버에서 로그인"
+    ));
+    assert!(!strong_matches(
+        "peer-b에 로그인해 주세요.",
+        "장치 B에 로그인해 주세요. 장치 B에서 로그인"
+    ));
+    assert!(strong_matches(
+        "A line to the Tailscale rule.",
+        "Add a line to the Tailscale rule."
+    ));
 }

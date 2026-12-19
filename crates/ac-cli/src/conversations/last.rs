@@ -15,14 +15,5 @@ pub(crate) fn last_turn(agent: &dyn Agent, path: &Path) -> Result<Option<String>
     if current.is_empty() {
         return Ok(None);
     }
-    let joined = current.join("\n");
-    let text: String = joined
-        .chars()
-        .rev()
-        .take(32000)
-        .collect::<String>()
-        .chars()
-        .rev()
-        .collect();
-    Ok(Some(text))
+    Ok(Some(current.join("\n")))
 }

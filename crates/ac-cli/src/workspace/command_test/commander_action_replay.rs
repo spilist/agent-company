@@ -6,7 +6,7 @@ fn a_long_turn_tail_low_probability_does_not_waive_an_omitted_direct_request() {
     let (w, _thread, mock) = setup("claude");
     let request = "Tailscale 접근 규칙에 한 줄을 추가해 주세요.";
     let mut explanation = String::new();
-    while explanation.len() < 17_000 {
+    while explanation.len() < 36_000 {
         explanation.push_str("확인 기록: 공급자 응답 시간과 로그를 살펴봤습니다.\n");
     }
     let transcript = claude_transcript(
@@ -356,6 +356,49 @@ fn alongside_questions_survive_a_later_ordinary_question() {
     assert_eq!(question_by_id(&view, &b)["state"], "answered");
     assert_eq!(question_by_id(&view, &a)["state"], "yours");
     assert_eq!(question_by_id(&view, &c)["state"], "yours");
+}
+
+#[test]
+fn a_later_respondent_question_cannot_implicitly_supersede_an_earlier_commander_question() {
+    let (w, thread, _mock) = setup("claude");
+    w.apply(
+        "commander-q0",
+        "worker-a",
+        json!({
+            "operation":"question","thread":thread,"basis":basis(&w,&thread),
+            "body":"장치 Z0에 로그인해 주세요.","options":["했다","나중에"],
+            "steps":["장치 Z0에서 ac 로그인"],"respondent":"commander","affects":[]
+        }),
+    );
+    w.apply(
+        "alongside-q1",
+        "worker-a",
+        json!({
+            "operation":"question","thread":thread,"basis":basis(&w,&thread),
+            "body":"장치 Z1에 로그인해 주세요.","options":["했다","나중에"],
+            "steps":["장치 Z1에서 ac 로그인"],"respondent":"commander","affects":[],"alongside":true
+        }),
+    );
+    let q2 = w.apply(
+        "worker-q2",
+        "worker-a",
+        json!({
+            "operation":"question","thread":thread,"basis":basis(&w,&thread),
+            "body":"작업자 확인 질문인가요?","options":["예","아니오"],
+            "respondent":"automat","affects":[]
+        }),
+    )["result"]
+        .clone();
+    let q2_id = q2["id"].as_str().unwrap().to_owned();
+    let view = w.show();
+    for id in ["commander-q0", "alongside-q1"] {
+        let q = question_by_id(&view, id);
+        assert_eq!(q["state"], "yours", "{q}");
+        assert_eq!(q["current"], true, "{q}");
+        assert!(q["superseded_by"].is_null(), "{q}");
+    }
+    assert_eq!(question_by_id(&view, &q2_id)["supersedes"], Value::Null);
+    assert!(question_by_id(&view, &q2_id)["current"].as_bool().unwrap());
 }
 
 #[test]

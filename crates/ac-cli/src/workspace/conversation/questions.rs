@@ -183,7 +183,7 @@ pub(in crate::workspace) fn create(db: &Connection, request: &Request, at: &str)
     fields.extend(steps_text.iter().map(String::as_str));
     super::super::vault::question_secret::reject_known_leaks_many(db, &fields)?;
     super::super::images::content(db, &image_ids)?;
-    let alongside = alongside.unwrap_or(false);
+    let mut alongside = alongside.unwrap_or(false);
     if alongside && supersedes.is_some() {
         return Err("Give alongside or supersedes, not both".into());
     }
@@ -250,6 +250,7 @@ pub(in crate::workspace) fn create(db: &Connection, request: &Request, at: &str)
             );
             if replacement == Replacement::Replace && stored.alongside && supersedes.is_none() {
                 replacement = Replacement::Fresh;
+                alongside = true;
             }
             if super::super::landing::generated::displaces_commander(
                 replacement == Replacement::Replace,

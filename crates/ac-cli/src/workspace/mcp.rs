@@ -64,9 +64,16 @@ const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "ask",
-        description: "Create a commander decision on this thread with the same question operation as ac workspace ask. options and steps are newline-separated; secret is SLUG/DESTINATION/NAME; grounds is Markdown; supersedes names an open question to correct, otherwise existing open decisions are kept. Reuse the same key on retry.",
+        description: "Create a commander decision on this thread with the same question operation as ac workspace ask. options and steps are newline-separated; secret is SLUG/DESTINATION/NAME; grounds is Markdown; supersedes names an open question to correct, otherwise existing open decisions are kept; alongside (any nonblank value) also keeps a stale question instead of replacing it. Reuse the same key on retry.",
         fields: &["key", "body"],
-        optional: &["options", "steps", "grounds", "secret", "supersedes"],
+        optional: &[
+            "options",
+            "steps",
+            "grounds",
+            "secret",
+            "supersedes",
+            "alongside",
+        ],
     },
 ];
 
@@ -197,8 +204,10 @@ impl Bridge<'_> {
             &format!("question-context?thread={}", self.thread),
             None,
         )?;
+        let alongside = args["alongside"].is_string();
         let supersede = match args["supersedes"].as_str() {
             Some(target) => Some(target.to_owned()),
+            None if alongside => None,
             None => match context["state"].as_str() {
                 Some("stale" | "mending") => context["id"].as_str().map(str::to_owned),
                 _ => None,

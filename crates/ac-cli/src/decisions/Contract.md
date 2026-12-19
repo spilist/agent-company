@@ -29,10 +29,11 @@ timeout, HTTP error, refusal, malformed answer) the same way: no probability, so
 structural decision still runs and an outage never switches the check off. With no probability the
 check also treats any directed action or choice that the cue detector recognises and no valid open
 question covers as a mismatch, so an outage on an empty board still blocks those turns; phrasing
-the detector does not know passes, which is why the outside judge is the primary check. The turn
-the hook sends is cut to its last 32000 characters and the judge input to the last 16000 bytes, so
-a fragment left by the first cut is dropped by the second unless a vault value is itself longer
-than 16000 bytes; keep the second limit below the first.
+the detector does not know passes, which is why the outside judge is the primary check. The hook
+reads the whole current assistant turn from the transcript tail for the local checks and vault
+screen, while the judge input keeps the last 16000 bytes; an earlier request omitted from the
+judge input still blocks locally, and a vault value cut by that truncation is caught by
+screening the whole text first.
 
 The judge input ranks the open commander questions by relevance to the turn before applying its
 8 KB question budget and caps each card so a matching card's steps, options and body survive;

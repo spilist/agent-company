@@ -102,7 +102,8 @@ Connect a client only when it may read the full thread and post as that session.
   Preserve the source identifiers on retry and advance the revision for a correction.
 - `propose_goal` posts a proposed `title` and `intent` for review.
   `suggest_answer` posts `text` about a `question` in this thread.
-  Both take a stable `key`.
+  `ask` creates a commander decision with newline-separated `options` and `steps`, Markdown `grounds`, `secret` as SLUG/DESTINATION/NAME, optional `supersedes` naming an open question to correct, and optional `alongside` keeping a stale question instead of replacing it; without `supersedes` it keeps existing open decisions.
+  All three take a stable `key`.
   Only the existing workspace workflow opens work or records a respondent's answer.
 
 All arguments are nonblank strings.
@@ -133,7 +134,7 @@ The entry starts only on a loopback address, with a session credential, an exist
 - The transport is [Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) with JSON responses and no session: each request carries the token, so the handshake guards nothing and `initialize` is answered at any time with protocol version `2025-11-25`, a notification with `202`, and any other request stands alone.
   The entry sends no stream and no cross-origin headers, limits neither the request rate nor concurrent requests, and does not time out an idle or slow connection.
   [run](mcp_http.rs#run) serves without a graceful shutdown, so stopping the process ends it at once, without waiting for open connections: nothing is held between requests, and a stalled caller must not delay a stop.
-- `read` offers and runs only the tools without arguments; `write` adds `record_statement`, `propose_goal` and `suggest_answer`.
+- `read` offers and runs only the tools without arguments; `write` adds `record_statement`, `propose_goal`, `suggest_answer` and `ask`.
 - `status` also carries `board`, the lines of `ac workspace look` for the connected session without the local endpoint and credential path.
   The board names goals, tasks, sessions, panes, conversations, questions, standing conditions and reports across the company, with their states, counts, waiting reasons and build timing, and holds no message text.
 - Each admitted JSON-RPC message writes one line to standard error with its method, the tool name or the requested protocol version and client name, and the number of requests refused since the previous admitted message, not counting the refusals written as their own line.
