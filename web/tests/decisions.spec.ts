@@ -458,7 +458,7 @@ test('one tap past a long list of decisions reaches the goals from the phone fir
         });
         await oldDriver.click();
         await jump.click();
-        await jump.click();
+        await expect(jump).toBeHidden();
         expect(reads.slice(before)).toEqual(['board']);
         release();
         await expect(page.getByRole('region', { name: 'Everything else whiteboard', exact: true })).toBeVisible();

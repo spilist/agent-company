@@ -16,7 +16,24 @@ struct Screen {
     duplicate_thread: bool,
     board_counts: Vec<Count>,
     smallest_controls: Vec<Control>,
+    #[serde(default)]
+    goals_visible: bool,
+    #[serde(default)]
+    go_to_goals_visible: bool,
 }
+
+#[cfg(test)]
+const RULE_NAMES: [&str; 9] = [
+    "no-horizontal-overflow",
+    "squares-only",
+    "no-unsourced-numbers",
+    "no-duplicate-conversation",
+    "board-counts-match",
+    "no-boilerplate",
+    "touch-targets-44px",
+    "condition-lines-only",
+    "no-redundant-go-to-goals",
+];
 #[derive(Deserialize)]
 struct Count {
     count: Option<u64>,
@@ -68,6 +85,16 @@ pub(super) fn report(origin: &str, out: &Path, input: &Path) -> Result<Vec<Strin
             "no-horizontal-overflow",
             s.overflow <= 0,
             format!("scrollWidth - innerWidth = {}", s.overflow),
+        );
+        add(
+            "no-redundant-go-to-goals",
+            !(s.goals_visible && s.go_to_goals_visible),
+            if s.goals_visible && s.go_to_goals_visible {
+                "Goals is on screen while Go to goals is shown"
+            } else {
+                "the shortcut is absent unless Goals is out of view"
+            }
+            .into(),
         );
         add(
             "squares-only",
@@ -262,4 +289,45 @@ fn each_rule_fails_on_its_own_reading_and_a_clean_screen_passes() {
     assert!(md.contains("- FAIL condition-lines-only"));
     fs::write(&input, "[]").unwrap();
     assert!(report("http://o", dir.path(), &input).is_err());
+}
+
+#[test]
+fn the_shortcut_rule_fails_only_when_goals_and_the_shortcut_are_both_on_screen() {
+    use serde_json::Value;
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("measurements.json");
+    let clean = serde_json::json!({"screen":"level0","size":"390x844-touch","file":"f.png","overflow":0,
+        "chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[]});
+    for (goals, shortcut, fails) in [
+        (true, false, false),
+        (false, true, false),
+        (true, true, true),
+    ] {
+        let mut reading = clean.clone();
+        reading["goalsVisible"] = Value::Bool(goals);
+        reading["goToGoalsVisible"] = Value::Bool(shortcut);
+        fs::write(&input, serde_json::json!([reading]).to_string()).unwrap();
+        let failed = report("http://o", dir.path(), &input).unwrap();
+        assert_eq!(failed.len(), usize::from(fails), "{goals} {shortcut}");
+        if fails {
+            assert!(
+                failed[0].contains("no-redundant-go-to-goals"),
+                "{}",
+                failed[0]
+            );
+        }
+    }
+}
+
+#[test]
+fn every_automatic_defect_class_names_a_rule_this_report_evaluates() {
+    for defect in super::defects::classes() {
+        if let super::defects::Detection::Rule(rule) = defect.detection {
+            assert!(
+                RULE_NAMES.contains(&rule),
+                "{} names rule {rule}, which report does not evaluate",
+                defect.id
+            );
+        }
+    }
 }

@@ -2,6 +2,7 @@
   import DecisionHistory from './DecisionHistory.svelte';
   import DecisionPush from './DecisionPush.svelte';
   import DecisionSubject from './DecisionSubject.svelte';
+  import Notice from './Notice.svelte';
   import { productOfThread } from './products.ts';
   import { onMount, type Snippet } from 'svelte';
   import { actorName, addressOf, hasGrounds, keyOfTarget, parentTitle, placeOf, repositoryAddress, threadTitle, type Listing, type Question, type Target, type Workspace } from './workspace.ts';
@@ -12,6 +13,30 @@
   let opened = $state<string[]>([]);
   let clock = $state(Date.now());
   onMount(() => { const timer = setInterval(() => clock = Date.now(), 30000); return () => clearInterval(timer); });
+  let board = $state<HTMLElement | null>(null);
+  let goalsSeen = $state(false), goalsVisible = $state(false);
+  // The shortcut is for goals that are not already on screen; it appears only when the board has goals and they leave the viewport.
+  onMount(() => {
+    const stage = board?.closest('main');
+    if (!stage) return;
+    let observed: Element | null = null;
+    const visible = (goals: Element) => {
+      const rect = goals.getBoundingClientRect(), style = getComputedStyle(goals);
+      return style.display !== 'none' && style.visibility !== 'hidden' && rect.width > 0 && rect.height > 0 && rect.bottom > 0 && rect.top < innerHeight && rect.right > 0 && rect.left < innerWidth;
+    };
+    const observer = new IntersectionObserver(entries => { const entry = entries.at(-1); if (entry) goalsVisible = entry.isIntersecting; });
+    const sync = () => {
+      const goals = stage.querySelector('.goals');
+      if (goals === observed) return;
+      observed = goals; observer.disconnect();
+      goalsSeen = !!goals; goalsVisible = goals ? visible(goals) : false;
+      if (goals) observer.observe(goals);
+    };
+    sync();
+    const mutations = new MutationObserver(sync);
+    mutations.observe(stage, { childList: true, subtree: true });
+    return () => { mutations.disconnect(); observer.disconnect(); };
+  });
   // At the company every repository's decisions are listed; inside a repository, its own.
   const cards = $derived((data.decisions ?? []).filter(listed => !repository || listed.repository === repository).flatMap(listed => {
     const question = data.questions.find(q => q.id === listed.question); const thread = data.threads.find(t => t.id === listed.thread);
@@ -48,10 +73,10 @@
   }
 </script>
 
-<section class="decisions board-section" aria-label="Decisions waiting for you">
+<section class="decisions board-section" aria-label="Decisions waiting for you" bind:this={board}>
   <p class="head section-title"><strong>Decisions</strong>{#if cards.length}<span>{cards.length} waiting</span>{:else if also.length}<span>{also.length} {also.length === 1 ? 'conversation needs' : 'conversations need'} you</span>{:else}<span class="none">No decision is waiting for you.</span>{/if}
     {#if archive || loadHistory}<button class="past" aria-expanded={expanded} onclick={loadHistory ?? (() => expanded = !expanded)}>History</button>{/if}
-    {#if archive || loadHistory}<button class="past to-goals" onclick={e => toGoals(e.currentTarget)}>Go to goals<span aria-hidden="true"> ↓</span></button>{/if}
+    {#if (archive || loadHistory) && goalsSeen && !goalsVisible}<button class="past to-goals" onclick={e => toGoals(e.currentTarget)}>Go to goals<span aria-hidden="true"> ↓</span></button>{/if}
   </p>
   {#if push}<DecisionPush {...push} {root} {data} pending={cards.some(card => card.question.state !== 'mending')} />{/if}
   {#if expanded && archive}
@@ -71,7 +96,7 @@
         : navigate(e, href, question)}>{whole ? 'Close' : hasGrounds(question) ? 'Read grounds' : 'Open decision'} <span aria-hidden="true">{grounds ? (whole ? '▴' : '▾') : '↗'}</span></a>
       {#if whole}{@render grounds!(question)}{/if}
       <p class="facts">
-        {#if question.state === 'mending'}<b role="status">Redoing with {actorName(data, question.actor)}{thread.status.state === 'question_stale' ? ' · Premise changed' : ''}</b>{/if}
+        {#if question.state === 'mending'}<Notice id="decision-mending" tag="b" class="mending-status">Redoing with {actorName(data, question.actor)}{thread.status.state === 'question_stale' ? ' · Premise changed' : ''}</Notice>{/if}
         {#if question.supersedes}<span class="replaces">This question replaces an earlier decision.</span>{/if}
         <time datetime={since} title={new Date(since).toLocaleString()}>Waiting {waited(since)}</time>
         {#if home && !repository}
@@ -88,8 +113,7 @@
 </section>
 
 <style>
-  .past.to-goals { margin-left: 0; display: none; }
-  :global(.stage:has(.goals)) .to-goals { display: block; }
+  .past.to-goals { margin-left: 0; }
   :global(main.workspace .goals:focus-visible) { outline-offset: -2px; }
   .head { gap: 0 var(--g3); align-items: center; }
   .past { margin: calc(-1 * var(--g3)) 0 calc(-1 * var(--g3)) auto; min-height: var(--tap); padding: 0; border: 0; background: transparent; text-decoration: underline; }
@@ -103,14 +127,14 @@
   .grounds:focus-visible { background: var(--fg); color: var(--bg); }
   .mending-card { border-left-color: var(--line-strong); }
   .facts { display: flex; align-items: center; flex-wrap: wrap; gap: 0 var(--g4); margin: 0; font-size: var(--fs-ui); color: var(--dim); min-width: 0; }
-  .facts a, .facts b { overflow-wrap: anywhere; }
+  .facts a, .facts :global(.mending-status) { overflow-wrap: anywhere; }
   time { color: var(--need); font-weight: 600; white-space: nowrap; display: inline-block; min-width: var(--width-clock); }
   .also { display: flex; flex-wrap: wrap; gap: 0 var(--g4); margin-top: var(--g2); padding: var(--g1) 0 var(--g1) var(--g5); border-left: 3px solid var(--need); text-decoration: none; overflow-wrap: anywhere; }
   .also b { color: var(--need); font-weight: 600; }
   @media (max-width: 650px), (pointer: coarse) {
     .facts { display: grid; grid-template-columns: max-content minmax(0, max-content) minmax(0, 1fr); }
     .facts:has(.name + .name) { grid-template-columns: max-content minmax(0, max-content) minmax(0, max-content) minmax(0, 1fr); }
-    .facts b, .facts .replaces { grid-column: 1 / -1; }
+    .facts :global(.mending-status), .facts .replaces { grid-column: 1 / -1; }
     .facts .name { position: relative; min-width: 0; display: flex; align-items: center; gap: var(--g2); }
     .facts .label { flex: none; white-space: nowrap; }
     .facts a { display: block; min-width: 0; line-height: var(--tap); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

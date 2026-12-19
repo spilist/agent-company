@@ -48,6 +48,8 @@ pub fn run(kind: &str, dir: &Path, args: &[&str]) {
         for key in ["requirements", "evidence", "diff"] {
             assert!(request.get(key).is_some());
         }
+        let instruction = request["instruction"].as_str().unwrap();
+        assert!(instruction.contains("Fixed review lens") && instruction.contains("unused-button") && instruction.contains("unclear-region-name"), "{instruction}");
         // Modes 13 and 14 block only one condition, under a pass or an unreadable verdict.
         let (verdict, condition, basis) = match mode {
             8 => ("blocker", "blocker", "diff shows intent not observed claim"),

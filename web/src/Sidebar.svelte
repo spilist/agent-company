@@ -7,6 +7,7 @@
   import OverlordSidebar from './OverlordSidebar.svelte';
   import Machines from './Machines.svelte';
   import QuotaBar from '../../vendor/overlord/web/src/QuotaBar.svelte';
+  import Notice from './Notice.svelte';
   import { parseQuotas, type Quotas } from '../../vendor/overlord/web/src/quotas';
   import { addressOf, isFirst, isLandingRecord, threadTitle, placeOf, type First, type Submit, type Target, type Whiteboard, type Workspace } from './workspace.ts';
   // On a first read the messages are not here: Recent and the search of conversations wait for the full board, which `whole` asks for.
@@ -91,10 +92,11 @@
 
 {#snippet tokens()}
   {#if quotas && (quotas.accounts.length || quotas.sharedAccounts.length)}
-    {#if quotaError}<p class="refresh">Tokens stale · refresh failed</p>{/if}
+    {#if quotaError}<Notice id="sidebar-quota-error" class="tokens-line quota-error">Tokens stale · refresh failed</Notice>{/if}
     <QuotaBar showOtherLimits snapshots={[quotas]} now={quotaNow} columns="min(35%, var(--width-quota-label)) repeat(4, minmax(0, 1fr))" />
   {:else if data.overlord}
-    <p>Tokens: {quotas || quotaError ? 'not connected' : '…'}</p>
+    {#if quotaError}<Notice id="sidebar-quota-error" class="tokens-line quota-error">Tokens: {quotas || quotaError ? 'not connected' : '…'}</Notice>
+    {:else}<p>Tokens: {quotas ? 'not connected' : '…'}</p>{/if}
   {/if}
   {#if data.actor === 'commander'}
     <details bind:open={usage} ontoggle={e => { if (e.currentTarget.open && !full) whole?.(); }}>
@@ -102,7 +104,7 @@
       {#if usage}
         {#await import('./Usage.svelte') then module}
           <module.default {root} {token} {data} />
-        {:catch}Usage unavailable.{/await}
+        {:catch}<Notice id="usage-unavailable" class="tokens-line">Usage unavailable.</Notice>{/await}
       {/if}
     </details>
   {/if}
@@ -122,7 +124,7 @@
     <div class="list">
       {#if mode === 'terminals'}
         <h2 bind:this={terminalsHeading} tabindex="-1">Terminals</h2>
-        {#if data.overlord}<OverlordSidebar machines={data.seat?.machines} endpoint={`${root.replace(/\/$/, "")}/api/sidebar`} page={data.overlord} {token} />{:else}<p class="muted">Terminal list unavailable.</p>{/if}
+        {#if data.overlord}<OverlordSidebar machines={data.seat?.machines} endpoint={`${root.replace(/\/$/, "")}/api/sidebar`} page={data.overlord} {token} />{:else}<Notice id="sidebar-sessions-error" class="muted">Terminal list unavailable.</Notice>{/if}
       {:else}
       {#if q}
         {#if shown.length}<section aria-label="Matching boards"><h2>Matching boards</h2>{#each shown as board (board.key)}{@render row(board)}{/each}</section>{/if}
@@ -156,13 +158,13 @@
     <button aria-label="Settings" title="Settings" onclick={companyInfo}><span aria-hidden="true" class="glyph">⚙&#xFE0E;</span><span class="tab-label">Settings</span></button>
   </div>
   {#if !disclosure}
-    {#if data.overlord || data.actor === 'commander'}<div class="display tokens" id="Tokens" popover="auto" role="status">{@render tokens()}</div>{/if}
+    {#if data.overlord || data.actor === 'commander'}<div class="display tokens" id="Tokens" popover="auto">{@render tokens()}</div>{/if}
     {#if data.seat?.machines}<div class="display" id="Machines" popover="auto"><Machines {data} {open} reach={`${root.replace(/\/$/, "")}/api/reach`} {token} /></div>{/if}
   {/if}
 </nav>
 {#if disclosure?.active}
   <div class="board-stack rail-row">
-    {#if disclosure.active === 'Tokens'}<div class="display tokens" role="status">{@render tokens()}</div>
+    {#if disclosure.active === 'Tokens'}<div class="display tokens">{@render tokens()}</div>
     {:else}<div class="display"><Machines {data} {open} reach={`${root.replace(/\/$/, "")}/api/reach`} {token} /></div>{/if}
   </div>
 {/if}
@@ -177,7 +179,8 @@
   .tokens details { padding: var(--g2) var(--g3); }
   .tokens summary { cursor: pointer; line-height: 20px; }
   .tokens p { margin: 0; padding: var(--g2) var(--g4); font: var(--fs-meta)/1.5 var(--mono); color: var(--dim); }
-  .tokens .refresh, .tokens :global(.stale .name) { color: var(--err); }
+  .tokens :global(.tokens-line) { margin: 0; padding: var(--g2) var(--g4); font: var(--fs-meta)/1.5 var(--mono); color: var(--dim); }
+  .tokens :global(.tokens-line.quota-error), .tokens :global(.stale .name) { color: var(--err); }
   .tokens :global(.stale .label)::after { content: 'stale'; font-size: var(--fs-tag); color: var(--err); }
   .tokens :global(.label), .tokens :global(.window) { padding-right: 0; }
   .tokens :global(.window:has([aria-label="0% remaining"])) { color: var(--err); opacity: 1; font-weight: 700; }

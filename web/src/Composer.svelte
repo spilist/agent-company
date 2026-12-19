@@ -5,6 +5,8 @@
   import HideKeyboard from './HideKeyboard.svelte';
   import VirtualKeyboard from '../../vendor/overlord/web/src/VirtualKeyboard.svelte';
   import { written } from './input-status.ts';
+  import Notice from './Notice.svelte';
+  import { noticeInput } from './noticeInput.ts';
   import { attachments, contextOf, pressed, type Draft, type ImageRef, type Outbox, type Target } from './workspace.ts';
   let { recovery, context, target, thread, outbox, upload, loadImage, label, placeholder, report = undefined, sendLabel = 'Send', wrote = () => {}, grouped = false }: { recovery?: Snippet; context: string; target: Target; thread: string | null; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; label: string; placeholder: string; report?: string; sendLabel?: string; wrote?: () => void; grouped?: boolean } = $props();
   let body = $state('');
@@ -66,6 +68,7 @@
   function compose(text: string) {
     if (!editor || composing === text) return;
     composing = limited(text);
+    if (composing) noticeInput();
     display(composing);
   }
   function insert(text: string) {
@@ -79,6 +82,7 @@
     body = editor.value;
     composing = inline = '';
     rememberCursor();
+    noticeInput();
   }
   function finishInput() {
     keyboard?.clearActiveChars();
@@ -123,10 +127,10 @@
       const captured = { body, start: cursorStart, end: cursorEnd };
       void navigator.clipboard.writeText(body.slice(cursorStart, cursorEnd)).then(() => {
         if (key === 'C-x' && body === captured.body && cursorStart === captured.start && cursorEnd === captured.end) insert('');
-      }).catch(() => { problem = 'Clipboard access was not available.'; });
+      }).catch(clipboardError);
       control = false; return;
     }
-    if (key === 'C-v') { void navigator.clipboard.readText().then(insert).catch(() => { problem = 'Clipboard access was not available.'; }); control = false; return; }
+    if (key === 'C-v') { void navigator.clipboard.readText().then(text => { if (text) insert(text); else clipboardEmpty(); }).catch(clipboardError); control = false; return; }
     if (key.startsWith('C-')) { control = false; return; }
     if (key === 'BSpace') {
       if (cursorStart === cursorEnd && cursorStart > 0) cursorStart = boundary(cursorStart, -1);
@@ -157,7 +161,11 @@
   let images = $state<ImageRef[]>([]);
   let loaded = $state(false);
   let uploading = $state(false);
-  let problem = $state('');
+  let draftProblem = $state('');
+  let uploadProblem = $state('');
+  let clipboardProblem = $state(''), clipboardRevision = $state(0);
+  function clipboardError() { clipboardProblem = 'Clipboard access was not available.'; clipboardRevision++; }
+  function clipboardEmpty() { clipboardProblem = 'The clipboard was empty, so nothing was pasted.'; clipboardRevision++; }
   let editing = $state('');
   let revision = $state('');
   let editComposing = $state('');
@@ -201,7 +209,7 @@
         resumed = held;
         turn = finish(held, writing);
       }
-    } catch { problem = 'The saved draft is unreadable. Its original storage has been retained.'; }
+    } catch { draftProblem = 'The saved draft is unreadable. Its original storage has been retained.'; }
     // Opening an editor must not write a stale read over another tab's newer draft.
     restored = { key, body, images, keeping, original };
     loaded = true;
@@ -243,9 +251,9 @@
   // An open edit is saved before anything is sent, so sending never drops it; one that cannot be saved stops the send and says so here.
   $effect(() => { if (editing) return outbox.hold(async () => { const saved = await revise(); if (!saved) unkept = `Nothing was sent: this edit could not be saved. ${outbox.reason || 'Save or cancel it, then send again.'}`; return saved; }); });
   async function attach(files: File[]) {
-    uploading = true; problem = '';
+    uploading = true; uploadProblem = '';
     try { for (const file of files) { if (images.length >= 8) throw new Error('A message can include up to eight images.'); const image = await upload(file); images = [...images, image]; } }
-    catch (e) { problem = e instanceof Error ? e.message : String(e); }
+    catch (e) { uploadProblem = e instanceof Error ? e.message : String(e); }
     finally { uploading = false; }
   }
   // The text leaves the input at once and shows as being written until the workspace answers. Answers false only when it could not be kept; it then returns to the input, before anything typed since. A second press waits for the first.
@@ -314,11 +322,11 @@
     if (action === 'send') void outbox.sendAll(save === write ? prepareSend : save);
     else void save();
   }
-  function paste(e: ClipboardEvent) { const files = [...(e.clipboardData?.files ?? [])].filter(f => f.type.startsWith('image/')); if (files.length) { e.preventDefault(); void attach(files); } }
+  function paste(e: ClipboardEvent) { const files = [...(e.clipboardData?.files ?? [])].filter(f => f.type.startsWith('image/')); if (files.length) { e.preventDefault(); void attach(files); } else if (!(e.clipboardData?.getData('text') ?? '')) clipboardEmpty(); }
 </script>
 <svelte:window onpagehide={flushDraft} />
 <svelte:document onvisibilitychange={() => { if (document.hidden) flushDraft(); }} />
-{#snippet thumb(id: string)}{#await loadImage(id)}<span class="muted">…</span>{:then url}<a href={url} target="_blank" rel="noreferrer" aria-label="Enlarge attached image"><img src={url} alt="Attached" /></a>{:catch}<span class="muted">Image unavailable</span>{/await}{/snippet}
+{#snippet thumb(id: string)}{#await loadImage(id)}<span class="muted">…</span>{:then url}<a href={url} target="_blank" rel="noreferrer" aria-label="Enlarge attached image"><img src={url} alt="Attached" /></a>{:catch}<Notice id="image-unavailable-inline" tag="span" class="muted">Image unavailable</Notice>{/await}{/snippet}
 {#snippet pendingImages()}
   {#if images.length}<div class="thumbs">{#each images as image, index}<span class="thumb">{@render thumb(image.id)}<button type="button" class="unattach" aria-label="Remove attached image" onclick={() => images = images.filter((_, i) => i !== index)}><span>×</span></button></span>{/each}</div>{/if}
 {/snippet}
@@ -328,7 +336,7 @@
       {@const locked = outbox.locked === item.id}
       <div class="written" role="group" aria-label="Written message">
         <p class="state">{locked ? 'Sending' : written}</p>
-        {#if outbox.failures[item.id]}<p class="problem" role="alert">{outbox.failures[item.id]}</p>{/if}
+        {#if outbox.failures[item.id]}<Notice id="composer-outbox-failure" class="problem">{outbox.failures[item.id]}</Notice>{/if}
         {#if editing === item.id}
           <AnswerInput bind:this={editInput} bind:value={revision} bind:composing={editComposing} label="Edit written message" placeholder="" onkeydown={e => keyed(e, revise)} />
           <div class="acts"><button type="button" disabled={!revision.trim() && !editComposing && !item.command.images?.length} onclick={() => void revise()}>Save</button><button type="button" onclick={() => { editInput?.flush(); editing = ''; }}>Cancel</button></div>
@@ -340,7 +348,7 @@
       </div>
     {/each}
     {#if arriving}<div class="written arriving" role="group" aria-label="Message being written"><p class="state">Writing…</p><p class="prose">{arriving.body}</p>{#if arriving.images.length}<div class="thumbs">{#each arriving.images as image}{@render thumb(image.id)}{/each}</div>{/if}</div>{/if}
-    {#if removed}<p class="undo" role="status">Written message deleted. <button type="button" onclick={() => void restore()}>Undo delete</button></p>{/if}
+    {#if removed}<Notice id="composer-removed" class="undo" onclear={() => removed = null}>Written message deleted. <button type="button" onclick={() => void restore()}>Undo delete</button></Notice>{/if}
   </div>{/if}
   {@render recovery?.()}
   <textarea class="text" aria-label={label} bind:this={editor!} value={shown} use:grow={shown} inputmode={keyboardOpen ? "none" : "text"}
@@ -370,12 +378,14 @@
     </button>
   </div>
   {#if grouped && !keyboardOpen}{@render pendingImages()}{/if}
-  {#if unkept}<p class="problem" role="status">{unkept}</p>{/if}
-  {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
+  {#if unkept}<Notice id="composer-unkept" class="problem">{unkept}</Notice>{/if}
+  {#if draftProblem}<Notice id="composer-draft-unreadable" class="problem" onclear={() => draftProblem = ''}>{draftProblem}</Notice>{/if}
+  {#if uploadProblem}<Notice id="composer-upload" class="problem">{uploadProblem}</Notice>{/if}
+  {#if clipboardProblem}<Notice id="composer-clipboard" class="problem" revision={clipboardRevision} onclear={() => clipboardProblem = ''}>{clipboardProblem}</Notice>{/if}
   {#if keyboardOpen && dock.host === 'local'}{@render keys()}{/if}
 </form>
 {#snippet keys()}
-    <div {@attach keyboardSurface}><VirtualKeyboard bind:this={keyboard} disabled={false} {control} oncontrol={() => control = !control} oncopy={() => { void navigator.clipboard.writeText(body.slice(cursorStart, cursorEnd)); }} onpaste={() => { void navigator.clipboard.readText().then(text => { if (text) insert(text); else if (images.length) problem = 'The clipboard was empty, so nothing was pasted.'; }).catch(() => { problem = 'Clipboard access was not available.'; }); }} onhide={toggleKeyboard} ontext={insert} onkey={keyboardKey} oncompose={compose} onpreview={thread ? preview : undefined} /></div>
+    <div {@attach keyboardSurface}><VirtualKeyboard bind:this={keyboard} disabled={false} {control} oncontrol={() => control = !control} oncopy={() => { void navigator.clipboard.writeText(body.slice(cursorStart, cursorEnd)).catch(clipboardError); }} onpaste={() => { void navigator.clipboard.readText().then(text => { if (text) insert(text); else clipboardEmpty(); }).catch(clipboardError); }} onhide={toggleKeyboard} ontext={insert} onkey={keyboardKey} oncompose={compose} onpreview={thread ? preview : undefined} /></div>
 {/snippet}
 <style>
   .composer { position: relative; z-index: 3; padding: var(--g3) var(--g5); display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: var(--g2); border-top: 1px solid var(--line); }
@@ -418,11 +428,11 @@
   }
   .thread-composer .kept-list { background: var(--bg); position: absolute; bottom: 100%; left: 0; right: 0; z-index: 2; }
   .written { border: 1px dashed var(--fg); border-radius: var(--r-l); background: var(--bg); padding: var(--g2) var(--g3); }.state { margin: 0; font-size: var(--fs-meta); font-weight: 600; color: var(--fg); text-decoration: underline; }.written .prose { margin: var(--g0) 0; font-size: var(--fs-body); }.arriving .prose { color: var(--dim); }
-  .acts { display: flex; gap: var(--g2); }.acts button, .undo button { font-size: var(--fs-ui); padding: var(--space-hairline) var(--g3); }.written :global(textarea) { min-height: 60px; font-size: var(--fs-read); margin: var(--g1) 0; }.undo { padding: 0 var(--g5); margin: 0; font-size: var(--fs-ui); color: var(--fg-muted); }
+  .acts { display: flex; gap: var(--g2); }.acts button, :global(.undo) button { font-size: var(--fs-ui); padding: var(--space-hairline) var(--g3); }.written :global(textarea) { min-height: 60px; font-size: var(--fs-read); margin: var(--g1) 0; }:global(.undo) { padding: 0 var(--g5); margin: 0; font-size: var(--fs-ui); color: var(--fg-muted); }
   .row { display: flex; gap: var(--g2); align-items: stretch; justify-content: flex-end; }.attach { margin-right: auto; }
   .text { min-width: 0; min-height: 42px; max-height: min(168px, calc(var(--app-height, 100dvh) * .22)); field-sizing: content; resize: none; font-size: var(--fs-read); line-height: 1.4; padding: var(--g4); }
   .send, .attach, .write { min-height: 42px; min-width: var(--tap); line-height: 1.15; }.attach { padding: 0 var(--g2); font-size: var(--fs-title); color: var(--fg-muted); }.write, .send { padding: var(--g0) var(--g5); font-size: var(--fs-body); }.send { font-weight: 700; box-shadow: inset 0 0 0 2px var(--fg); } .action { position: relative; font-size: 20px; } .tip { display: none; position: absolute; bottom: calc(100% + 6px); right: 0; width: max-content; max-width: var(--width-tip); padding: var(--g2) var(--g3); background: var(--fg); color: var(--bg); font-size: var(--fs-ui); z-index: 10; }
-  input { display: none; }.thumbs { display: flex; flex-wrap: wrap; gap: var(--g2); align-items: end; max-height: 90px; overflow-y: auto; padding: var(--space-thumb) var(--space-thumb) 0 0; }.thumbs a:focus-visible { display: block; outline-offset: -2px; }.thumbs img { display: block; width: var(--width-thumb); height: 56px; object-fit: cover; border: 1px solid var(--line-strong); border-radius: var(--r-s); }.thumb { position: relative; display: block; }.unattach { position: absolute; top: calc(-1 * var(--space-thumb)); right: calc(-1 * var(--space-thumb)); width: var(--tap); height: 44px; padding: 0; display: flex; justify-content: center; align-items: center; background: transparent; }.unattach span { width: var(--width-dismiss); height: 22px; line-height: 22px; font-size: 16px; border-radius: 50%; background: var(--bg); }.problem { margin: 0; font-size: var(--fs-body); color: var(--err); }
+  input { display: none; }.thumbs { display: flex; flex-wrap: wrap; gap: var(--g2); align-items: end; max-height: 90px; overflow-y: auto; padding: var(--space-thumb) var(--space-thumb) 0 0; }.thumbs a:focus-visible { display: block; outline-offset: -2px; }.thumbs img { display: block; width: var(--width-thumb); height: 56px; object-fit: cover; border: 1px solid var(--line-strong); border-radius: var(--r-s); }.thumb { position: relative; display: block; }.unattach { position: absolute; top: calc(-1 * var(--space-thumb)); right: calc(-1 * var(--space-thumb)); width: var(--tap); height: 44px; padding: 0; display: flex; justify-content: center; align-items: center; background: transparent; }.unattach span { width: var(--width-dismiss); height: 22px; line-height: 22px; font-size: 16px; border-radius: 50%; background: var(--bg); }:global(.problem) { margin: 0; font-size: var(--fs-body); color: var(--err); }
   @media (max-height: 740px) and (max-width: 899px) {
     .composer.keyboard-open:has(> .thumbs) { grid-template-columns: minmax(0, 1fr) calc(var(--width-thumb) + var(--space-thumb)); }
     .composer.keyboard-open > :not(.text, .thumbs) { grid-column: 1 / -1; }
@@ -442,5 +452,5 @@
   @media (max-width: 650px), (pointer: coarse) { .text, .written :global(textarea) { font-size: var(--fs-input); } }
   /* Docked above the system keyboard, the request field is a bar with only a top edge; :has(.text) outranks the grouped field's focus outline. */
   @media (max-width: 650px), (pointer: coarse) { :global(body.kb .board-stack) > .composer:not(.thread-composer):focus-within:has(.text) { border-width: 1px 0 0; border-color: var(--line); border-radius: 0; outline: 0; } }
-  @media (max-width: 650px), (pointer: coarse) { .composer.board-keyboard, :global(body.kb) .composer:not(.thread-composer):focus-within { padding: var(--g3) var(--g5); border-top: 1px solid var(--line); background: var(--bg); position: fixed; z-index: 25; left: 0; right: 0; bottom: 0; max-height: 100%; overflow-y: auto; } .acts button, .undo button, .unattach, .send, .attach, .write, .row > button { min-height: var(--tap); min-width: var(--tap); }.text { min-height: var(--tap); }.acts { gap: var(--g4); } }
+  @media (max-width: 650px), (pointer: coarse) { .composer.board-keyboard, :global(body.kb) .composer:not(.thread-composer):focus-within { padding: var(--g3) var(--g5); border-top: 1px solid var(--line); background: var(--bg); position: fixed; z-index: 25; left: 0; right: 0; bottom: 0; max-height: 100%; overflow-y: auto; } .acts button, :global(.undo) button, .unattach, .send, .attach, .write, .row > button { min-height: var(--tap); min-width: var(--tap); }.text { min-height: var(--tap); }.acts { gap: var(--g4); } }
 </style>
