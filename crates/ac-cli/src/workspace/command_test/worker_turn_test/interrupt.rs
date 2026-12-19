@@ -143,6 +143,7 @@ fn a_twice_interrupted_turn_surfaces_failed_and_does_not_respawn() {
     );
     assert!(record["in_flight"].as_array().is_some_and(|a| !a.is_empty()));
     assert!(record["failure_comment"].is_string());
+    pids_dead(&f);
     let before = pids(&f).len();
     assert_eq!(before, 3);
     let again = pass_command(&f).output().unwrap();
@@ -155,11 +156,16 @@ fn a_twice_interrupted_turn_surfaces_failed_and_does_not_respawn() {
     let view = f.w.show();
     assert_eq!(view["journal"]["tasks"][0]["state"]["phase"], "running");
     let comment = record["failure_comment"].as_str().unwrap();
-    assert!(view["comments"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|c| c["id"] == comment && c["body"].as_str().unwrap().contains("needs main's action")));
+    assert_eq!(
+        view["comments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|c| c["id"] == comment
+                && c["body"].as_str().unwrap().contains("needs main's action"))
+            .count(),
+        1
+    );
 }
 
 #[test]

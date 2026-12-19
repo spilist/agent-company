@@ -51,6 +51,7 @@ pub(crate) fn warn_unsent_lost(
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn reconcile_closed(
     endpoint: &str,
     starter: &Path,
