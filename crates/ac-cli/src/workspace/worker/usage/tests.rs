@@ -61,53 +61,7 @@ fn commission(apply: &impl Fn(&str, Value) -> Value, source: &Value, id: &str, s
     );
 }
 
-#[test]
-fn account_samples_survive_reopening_and_never_span_a_reset() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    let root = dir.path();
-    let now = machines::now();
-    let reset = now / 1000 + 3600;
-    let collect = |at: u64, remaining: u64, end: u64| {
-        sample(
-            root,
-            &json!({"accounts":[
-                {"provider":"codex","id":"private-one","updated_at":at,"windows":[{"label":"7d","remaining":remaining,"resets_at":end}]},
-                {"provider":"codex","id":"private-two","updated_at":at,"windows":[{"label":"7d","remaining":90,"resets_at":null}]},
-                {"provider":"claude","id":"private-error","updated_at":at,"error":"failed","windows":[{"label":"7d","remaining":0,"resets_at":end}]}
-            ]}),
-            now,
-        )
-    };
-    collect(now - 4000, 52, reset)?;
-    collect(now - 2000, 50, reset)?;
-    collect(now - 2000, 5, reset)?;
-    collect(now - 3000, 1, reset + 1)?;
-    let rows = weekly(&database(root)?, now - 5000, now)?;
-    assert_eq!(rows.len(), 2);
-    let second = rows.iter().find(|r| r["used"] == 10.0).unwrap();
-    let panel = machines::limits::panel(
-        root,
-        &json!({"accounts":[
-            {"provider":"claude","id":"other"},
-            {"provider":"codex","id":"private-two"}
-        ]}),
-    );
-    assert_eq!(panel["accounts"][1]["number"], second["number"]);
-    assert!(panel["accounts"][0]["number"].is_null());
-    assert!(!json!(rows).to_string().contains("private"));
-    assert!(rows.iter().any(|r| r["used"] == 50.0 && r["delta"] == 2.0));
-    assert!(
-        rows.iter()
-            .any(|r| r["used"] == 10.0 && r["delta"].is_null())
-    );
-    collect(now, 99, reset + 604800)?;
-    assert!(
-        weekly(&database(root)?, now - 5000, now)?
-            .iter()
-            .all(|r| r["delta"].is_null())
-    );
-    Ok(())
-}
+mod accounts;
 
 #[test]
 fn registered_sources_replay_and_partial_tail() -> Result<()> {

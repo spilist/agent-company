@@ -25,8 +25,6 @@ export function limits(value: unknown) {
   return { accounts, surveys, collected: number(snapshot.updated_at) };
 }
 
-// The server checks the generated rotation rule at read time. A displayed
-// sample can expire while the next read is pending or the tab is suspended.
 export function elapsed(at: number, now: number) {
   return now - at > 1_200_000 || at - now > 120_000;
 }

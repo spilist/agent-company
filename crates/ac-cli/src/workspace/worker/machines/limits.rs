@@ -1,4 +1,3 @@
-//! Commander-only display. A shared subscription has no verified host or CLI.
 use super::{BTreeMap, Path, now, readings, rotation, rules};
 use serde_json::{Value, json};
 
@@ -26,8 +25,6 @@ pub(crate) fn panel(root: &Path, snapshot: &Value) -> Value {
            "accounts":accounts(snapshot, at, ledger.as_ref()), "surveys":surveys})
 }
 
-// Provider labels may come from arbitrary remote text. Keep known periods and
-// distinguish unfamiliar buckets by position without forwarding private names.
 fn period(label: &str, index: usize) -> String {
     let duration = |s: &str| {
         s.strip_suffix('m')
