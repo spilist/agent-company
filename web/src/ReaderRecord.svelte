@@ -3,6 +3,7 @@
   import { actorName, isLandingRecord, type Workspace } from './workspace.ts';
   import LandingRecord from './LandingRecord.svelte';
   import { readDecision, type readerLinks } from './readerLinks.ts';
+  import Notice from './Notice.svelte';
   let { data, root, url, links, loadImage }: { loadImage: (id: string) => Promise<string>; links: ReturnType<typeof readerLinks>; data: Workspace; root: string; url: URL } = $props();
   const id = $derived(url.searchParams.get('id'));
   const question = $derived(data.questions.find(q => q.id === id));
@@ -40,7 +41,7 @@
   {/if}
   <a data-sveltekit-reload href={source.href}>Open in conversation ↗</a>
 {:else}
-  <p role="status">Record not found.</p>
+  <Notice id="reader-not-found">Record not found.</Notice>
 {/if}
 <style>
   h1 { font-size: var(--fs-title); }

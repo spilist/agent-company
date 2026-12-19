@@ -39,6 +39,7 @@ Cargo-deny has no upstream Intel macOS archive for the selected release, so that
 Rust and Lean versions come from their repository toolchain files.
 Linux and macOS archive recipes cover x86_64 and ARM64; the verified host and CI runner are Linux x86_64.
 The [CI workflow](../.github/workflows/verify.yml) classifies changes before running formal proofs, Rust with native observers, documentation and web in parallel. The `verify` job checks their results.
+The Formal job restores only the pinned Lean and TLC tools, Cargo registry and xtask build directory, separately from the Lean build cache. It never falls back to the shared workspace archive; only a successful Formal job on main seeds its tool cache. A miss still runs proofs, generated freshness and both successful and intentionally broken TLC cases.
 Draft pull requests skip the suites. Documentation-only pull requests run the documentation job.
 A push to main still runs the plan and aggregate. It skips the four suites only when the successful pull request run identifies the same merged tree and base. Missing or inconsistent evidence runs full CI.
 The [CI speed design](<design/CI Speed.md>) records the timing baseline behind this split.
@@ -81,6 +82,8 @@ The [first such repairs](<design/reviews/Gate Failures Under Load.md>) record ho
 
 Use temporary probes to reproduce an incident while fixing it. Before handoff, remove them and keep only checks that catch a distinct failure of a lasting user outcome.
 Exercise the action and its result. A different layout or an extra control should be free to work. Keep checks for concrete harm such as lost drafts, duplicate sends or unauthorized changes.
+Run the real entry point where its behavior is the claim. Otherwise, batch independent inputs and seed through the same authenticated server instead of launching a CLI process per setup action. Keep each input’s verdict independently observable.
+In browser tests, the [workspace fixture](../web/tests/workspace-fixture.ts) starts the real server and registers only the sessions the test names. Keep `Fixture` for tests that control start, restart or shutdown themselves. Use its authenticated state read for setup and assertions; keep the CLI or login flow only where that interface is the behavior under test.
 Record one-off reproductions and measurements in the review evidence.
 
 Linux verification needs Bubblewrap and strace at their standard paths under `/usr/bin`, with permission to create unprivileged user and network namespaces and trace child processes.
@@ -149,6 +152,7 @@ This separate macOS probe runs directly outside the Linux test launcher.
 This refreshes the web dependencies, builds the local CLI and workspace, installs the matching Playwright WebKit and runs the `phone-*.spec.ts` suite against temporary stores.
 The [Find probe](../web/tests/phone-find.spec.ts) prints the engine, touch targets and focus events and saves 390×844 screenshots under `target/web-test-results`.
 Set `AC_SHOTS` to a different absolute directory per revision to keep those screenshots across runs.
+Named inspection captures are off by default in hosted CI; images used by assertions or attached to an explicit result are still captured.
 
 The WebKit run uses a fixture clipboard value for paste and skips the Chromium DevTools Protocol swipe step in the scroll test.
 It still checks scripted scrolling, focus and simulated keyboard occlusion.
@@ -164,6 +168,9 @@ ac workspace look "$HOME/.local/share/agent-company" "/tmp/look-$(date +%F)"
 ```
 
 The command copies the store read-only to a disposable copy outside the store, serves the installed build (`STORE/runtime/current`) on a free loopback port, and captures level 0, repository zoom, goal whiteboard, a post-it, the file explorer and the company links index at 390x844 touch and 1280x800 (12 photographs) plus the machine-checkable product rules into the capture folder (`rules.json` and `rules.md`).
+A failed rule on the candidate build fails the automatic pre-install comparison and `ac worker screens`; a manual `ac workspace look` prints the failures and keeps `rules.json` and `rules.md` beside the photographs.
+Each screen defect class is a general property in `crates/ac-cli/src/workspace/look/rules.rs` with a revived-defect row in its test; a shortcut marks itself with `data-shortcut-for` and its target with `data-destination`. No shipped control carries the marker today, so the rule is exercised only by its revived-defect rows until a shortcut is added.
+A class that no measurement can decide is a line of the [review lens](<Landing Review Lens.md>), which the landing reviewer receives verbatim.
 The service stays running and stored data is preserved.
 SQLite may update reader marks in the shared WAL index (`journal.sqlite3-shm`).
 [copy_store](../crates/ac-cli/src/workspace/look.rs#copy_store) copies the journal from one read snapshot pinned before the backup starts, so a writer that commits between backup steps cannot mix two states.

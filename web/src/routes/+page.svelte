@@ -1,10 +1,10 @@
 <script lang="ts">
   import { PageRelease } from '../release.svelte.ts';
+  import './page.css';
   import { trackBrowserTimings } from '../browserTimings.svelte.ts';
   import { KeyboardDock } from '../keyboard.svelte.ts';
   import { setContext, onMount, tick } from 'svelte';
-  import SettingsModal from '../../../vendor/overlord/web/src/SettingsModal.svelte';
-  import ViewportReading from '../ViewportReading.svelte';
+  import SettingsModal from '../../../vendor/overlord/web/src/SettingsModal.svelte'; import ViewportReading from '../ViewportReading.svelte';
   import PushSettings from '../PushSettings.svelte';
   import { loadLocalSettings, saveLocalSettings, pushSettingsToHosts, type AppSettings } from '../../../vendor/overlord/web/src/settings';
   import { snapshot } from '$app/navigation';
@@ -15,6 +15,7 @@
   import Retro from '../Retro.svelte';
   import Zoom from '../Zoom.svelte';
   import { restoreMenuFocus } from '../menu-focus';
+  import Notice from '../Notice.svelte';
   import Sidebar, { type RailPanel } from '../Sidebar.svelte';
   import RailPanelView from '../RailPanel.svelte';
   import { again, firstRead, keepsTag, readsAgain, received, recover, receiptTimeoutMs, takes, takesDrafts } from '../compose.generated';
@@ -32,7 +33,7 @@
   import Reader, { readerRoute } from '../Reader.svelte';
   import { downloadWiki } from '../wikiLinks.ts';
   import ThreadPane from '../ThreadPane.svelte'; import TerminalPanel from '../TerminalPanel.svelte'; import { terminals } from '../terminal.svelte.ts';
-  import { actorName, addressOf, isFirst, keyOfTarget, outgoingComments, placeOf, pressed, repositoryAddress, repositoryOf, segmentOf, type Departing, type Draft, type First, type Outbox, type Question, type Submission, type SavedSubmission, type Target, type Workspace, cachedRead, composing, draftStore, narrow } from '../workspace.ts';
+  import { workspaceAccessKey, actorName, addressOf, isFirst, keyOfTarget, outgoingComments, placeOf, pressed, repositoryAddress, repositoryOf, segmentOf, type Departing, type Draft, type First, type Outbox, type Question, type Submission, type SavedSubmission, type Target, type Workspace, cachedRead, composing, draftStore, narrow } from '../workspace.ts';
   const dock = setContext(KeyboardDock, new KeyboardDock(() => wide));
   let data = $state.raw<Workspace | null>(null);
   // A phone at the company's own address first reads only its decisions and boards; what needs the full board asks for it once, and the first read is never drawn after it.
@@ -55,8 +56,7 @@
   let repo = $state('');
   let view = $state<'boards' | 'recent' | 'links'>('boards');
   snapshot({ id: 'links', capture: () => view === 'links', restore: links => { if (links) view = 'links'; } });
-  let sideMode = $state<'boards' | 'terminals'>('boards'), sideKey = $state(0);
-  let theme = $state<Theme>(storedTheme());
+  let sideMode = $state<'boards' | 'terminals'>('boards'), sideKey = $state(0); let theme = $state<Theme>(storedTheme());
   let fontsFrom = '';
   $effect(() => { const from = shown?.overlord; if (from && from !== fontsFrom) { fontsFrom = from; rememberOverlord(from); loadOverlordFonts(from); } });
   const waiting = $derived((shown?.decisions ?? []).length);
@@ -103,6 +103,8 @@
   let rejected = false;
   let observation: AbortController | undefined;
   let refreshing = false, refreshAfterCommit = false;
+  let refreshEpoch = 0;
+  let targetLoading = $state(false);
   let commitEpoch = 0;
   const imageUrls = new Set<string>();
   const endpoint = `${root.replace(/\/$/, '')}/api`;
@@ -183,6 +185,7 @@
   }
   async function refresh() {
     if (!token || refreshing || (first && sending)) return;
+    const epoch = ++refreshEpoch;
     if (first && needsRecovery(first)) restoring = true;
     refreshing = true; refreshAfterCommit = false;
     const sent = token, firstOnly = !data && firstWanted(first), known = firstOnly ? first && firstTag : data && tag;
@@ -215,15 +218,20 @@
         pending = null;
       }
       if (!data) release.restore(snapshot.actor, v => view = v);
+      const pendingLanding = landing;
       restoring = false; data = snapshot; connected = true; needsLogin = false; connectionError = ''; first = null; firstTag = '';
+      if (pendingLanding) { landing = null; arrive(pendingLanding); }
+      targetLoading = false;
       const kept = carried.at(-1); carried = []; if (queued) { const { actor, run } = queued; queued = undefined; if (actor === snapshot.actor) void tick().then(run); } else if (kept?.actor === snapshot.actor && view === 'boards' && !(menu && !wide) && !inlinePanel && !terminals.current && !showCompany) void tick().then(() => open(kept.thread, kept.id));
     } catch (cause) {
       if (controller.signal.aborted) return; const network = cause instanceof TypeError && !answered;
-      if (network && connected && !missed) { missed = true; return; }
+      if (network && connected && !missed) { missed = true; if (targetLoading) refreshAfterCommit = true; return; }
       if (connected || !disconnectedSince) disconnectedSince = Date.now(); connected = false;
-      connectionKind = network ? 'network' : 'read'; connectionError = cause instanceof Error ? cause.message : String(cause);
+      connectionKind = network ? 'network' : 'read'; connectionError = cause instanceof Error ? cause.message : String(cause); targetLoading = false;
     } finally { // The first call waits for the full board it led to, so nothing asks for a key meanwhile.
-      refreshing = false; if (refreshAfterCommit) void refresh(); else if (again(firstOnly, !data && firstWanted(first)) || (!!token && token !== sent)) await refresh(); }
+      if (refreshEpoch === epoch) {
+        refreshing = false; if (refreshAfterCommit) void refresh(); else if (again(firstOnly, !data && firstWanted(first)) || (!!token && token !== sent)) await refresh();
+      } }
     if (rejected) { rejected = false; ++connection; restoring = false; first = null; firstTag = ''; queued = undefined; carried = []; asked = false; if (!await identify() && !token) needsLogin = true; }
   }
   async function identify(): Promise<boolean> {
@@ -234,11 +242,11 @@
       token = offered; await connect(); return connected;
     } catch { return false; /* @recovery Without a recognized tailnet identity the access key form remains. */ }
   }
-  async function connect() { error = ''; sessionStorage.setItem('ac.workspace.access', token); await refresh(); }
+  async function connect() { error = ''; sessionStorage.setItem(workspaceAccessKey, token); await refresh(); }
   function clearAccess() {
     token = '';
     if (readingPage) data = null;
-    sessionStorage.removeItem('ac.workspace.access');
+    sessionStorage.removeItem(workspaceAccessKey);
   }
   async function disconnect() {
     ++connection; observation?.abort(); connected = false; needsLogin = true; showCompany = false; first = null; firstTag = ''; queued = undefined; asked = false;
@@ -308,6 +316,13 @@
     if (!decision && selected === id && new URLSearchParams(location.search).has('decision')) history.pushState(history.state, '', address);
     dismissPanel(); terminals.leave(); reading = decision ? { thread: id, id: decision } : undefined; selected = id; menu = false;
   }
+  function openPushTarget() {
+    if (!token || readingPage) return;
+    targetLoading = true;
+    observation?.abort();
+    refreshing = false;
+    void refresh();
+  }
   /** Runs what needs the full board: at once when it is here, otherwise once it is read, for the same identity. */ function need(action?: () => void, keep = false) { if (data) return action?.(); if (!first) return; asked = true; if (!keep) carried = []; if (action) queued = { actor: first.actor, run: action }; if (landing && !landing.length) landing = null; void refresh(); }
   const gate = <A extends unknown[]>(action: (...args: A) => void) => (...args: A) => need(() => action(...args));
   $effect(() => { if ((wide || view !== 'boards') && first && !data) need(undefined, wide && view === 'boards'); });
@@ -348,15 +363,24 @@
   const loginVisible = $derived(needsLogin || (!shown && !resolving && !(readingPage && token)));
   const timings = trackBrowserTimings(() => shown?.actor, () => loginVisible);
   onMount(() => {
-    token = sessionStorage.getItem('ac.workspace.access') ?? '';
-    if (!readingPage) { landing = here(); if (new URLSearchParams(location.search).has('links')) view = 'links'; } rooted = !readingPage && !here().length && !location.search && !release.resuming;
+    token = sessionStorage.getItem(workspaceAccessKey) ?? '';
+    if (!readingPage) { landing = here(); if (landing.length) targetLoading = true; if (new URLSearchParams(location.search).has('links')) view = 'links'; } rooted = !readingPage && !here().length && !location.search && !release.resuming;
     const stopTiming = timings.start(rooted);
     try { collapsed = localStorage.getItem('ac.side') === 'collapsed'; } catch { /* @recovery Disposable view state never changes sources or authority. */ }
-    loaded = true; void (token ? refresh() : identify()).finally(() => resolving = false);
+    loaded = true; void (token ? refresh() : identify()).finally(() => { resolving = false; if (!token) targetLoading = false; });
     const wake = () => { if (!document.hidden) void refresh(); };
-    const timer = setInterval(wake, 3000), clock = setInterval(() => { clockNow = Date.now(); }, 1000); const back = () => { if (readerNav.popped() || terminals.popped()) return; queued = undefined; carried = []; if (!readingPage) { landing = here(); if (landing.length || location.search) need(); } };
+    const timer = setInterval(wake, 3000), clock = setInterval(() => { clockNow = Date.now(); }, 1000);
+    const back = () => { if (readerNav.popped() || terminals.popped()) return; queued = undefined; carried = []; if (!readingPage) { landing = here(); if (landing.length || location.search) need(); } };
+    const pushed = (event: MessageEvent) => {
+      if (event.data?.type !== 'ac-push-open' || typeof event.data.url !== 'string') return;
+      let target: URL;
+      try { target = new URL(event.data.url, location.origin); } catch { return; }
+      if (target.origin !== location.origin || target.pathname !== location.pathname) return;
+      openPushTarget();
+    };
+    if (navigator.serviceWorker?.addEventListener) navigator.serviceWorker.addEventListener('message', pushed);
     window.addEventListener('online', wake); document.addEventListener('visibilitychange', wake); window.addEventListener('popstate', back);
-    return () => { stopTiming(); observation?.abort(); clearInterval(timer); clearInterval(clock); window.removeEventListener('online', wake); window.removeEventListener('popstate', back); document.removeEventListener('visibilitychange', wake); for (const url of imageUrls) URL.revokeObjectURL(url); };
+    return () => { stopTiming(); observation?.abort(); clearInterval(timer); clearInterval(clock); if (navigator.serviceWorker?.removeEventListener) navigator.serviceWorker.removeEventListener('message', pushed); window.removeEventListener('online', wake); window.removeEventListener('popstate', back); document.removeEventListener('visibilitychange', wake); for (const url of imageUrls) URL.revokeObjectURL(url); };
   });
   $effect(() => { if (loaded) { try { localStorage.setItem('ac.side', collapsed ? 'collapsed' : 'open'); } catch { /* @recovery Disposable view state. */ } } });
   $effect(() => { if (data && landing) { const at = landing; landing = null; arrive(at); } });
@@ -383,7 +407,35 @@
   });
 </script>
 <svelte:head><title>{attentionCount ? `(${attentionCount}) ` : ''}Agent Company</title><meta name="description" content="A shared whiteboard for goals, conversations and useful work." /></svelte:head>
-{#snippet statusNotice()}<div class="notice" class:recovery role="status">{#if pending}<p>{pending.committed ? 'Message saved; waiting for the workspace to update.' : 'A message has no confirmed receipt. Your original input is saved.'}</p>{#if !pending.committed}<button type="button" disabled={busy || !connected} onclick={() => void retry()}>Retry saved submission</button>{/if}{:else}<p>{shown && !connected && connectionAlert ? 'Disconnected · showing last observation. ' : ''}{error || (connectionAlert ? connectionError : '')}</p>{/if}{#if !connected && (connectionAlert || pending) && (shown || (readingPage && token && !needsLogin))}<button type="button" onclick={() => void refresh()}>Reconnect</button>{/if}{#if error && !pending}<button aria-label="Dismiss notice" onclick={() => error = ''}>×</button>{/if}</div>{/snippet}
+{#snippet statusNotice()}
+  {#if pending}
+    <Notice id="workspace-pending" tag="div" class={`notice${recovery ? ' recovery' : ''}`}>
+      <p>{pending.committed ? 'Message saved; waiting for the workspace to update.' : 'A message has no confirmed receipt. Your original input is saved.'}</p>
+      {#if !pending.committed}<button type="button" disabled={busy || !connected} onclick={() => void retry()}>Retry saved submission</button>{/if}
+      {#if !connected && (shown || (readingPage && token && !needsLogin))}<button type="button" onclick={() => void refresh()}>Reconnect</button>{/if}
+    </Notice>
+  {:else if !connected && connectionAlert && (shown || (readingPage && token && !needsLogin))}
+    <Notice id="workspace-disconnected" tag="div" class={`notice${recovery ? ' recovery' : ''}`}>
+      <p>{shown ? 'Disconnected · showing last observation. ' : ''}{error || connectionError}</p>
+      <button type="button" onclick={() => void refresh()}>Reconnect</button>
+      {#if error}<button aria-label="Dismiss notice" onclick={() => error = ''}>×</button>{/if}
+    </Notice>
+  {:else if error || (connectionAlert && connectionError)}
+    <Notice id="workspace-error" tag="div" class={`notice${recovery ? ' recovery' : ''}`}>
+      <p>{error || connectionError}</p>
+      {#if error}<button aria-label="Dismiss notice" onclick={() => error = ''}>×</button>{/if}
+    </Notice>
+  {/if}
+{/snippet}
+{#snippet targetSkeleton()}
+  <main class="stage target-stage"><Notice id="workspace-target-loading" tag="div" class="target-skeleton">
+      <span class="target-skeleton-label">Updating the conversation…</span>
+      <span class="sk-line sk-title" aria-hidden="true"></span>
+      <span class="sk-card" aria-hidden="true"><span class="sk-line"></span><span class="sk-line sk-short"></span></span>
+      <span class="sk-card" aria-hidden="true"><span class="sk-line"></span><span class="sk-line"></span><span class="sk-line sk-short"></span></span>
+      <span class="sk-card" aria-hidden="true"><span class="sk-line"></span><span class="sk-line sk-short"></span></span>
+    </Notice></main>
+{/snippet}
 <svelte:window onclickcapture={e => { const at = e.target instanceof Element ? e.target : null, card = at?.closest('[data-decision]')?.getAttribute('data-decision') ?? undefined; if (!card && (!at?.closest('a, button, input, textarea, select, summary, label, [role="button"]') || at.closest('.notice'))) return; if (queued?.from && queued.from !== card) queued = undefined; const hit = carried.find(c => c.id === card); carried = hit ? [...carried.filter(c => c !== hit), hit] : card ? carried : []; }} onkeydown={e => {
   if (e.defaultPrevented) return;
   if (e.key === 'Escape' && inlinePanel) { e.preventDefault(); dismissPanel(); return; }
@@ -394,40 +446,41 @@
   if (pressed(e) === 'send') { e.preventDefault(); void sendAll(); }
 }} />
 <div class="shell" class:withPanel={!!inlinePanel}>
-  <div class="top">{#if restoring}<div class="notice update" role="status">Loading the full board to recover saved drafts or check delivery.</div>{/if}{#if release.ready && !terminals.current}<div role="status" class="notice update">New version ready</div>{/if}{#if shown && !needsLogin && showNotice && !recovery}{@render statusNotice()}{/if}{#if shown && !needsLogin && !connected && !showNotice}<p class="stale-bar" role="status">Last updated {Math.max(0, Math.round((clockNow - (lastObservationAt || clockNow)) / 1000))}s ago · reconnecting…</p>{/if}{#if shown && !needsLogin}<RailPanelView data={shown} {root} {token} open={gate(open)} active={inlinePanel} whole={() => need()} />{/if}</div>
+  <div class="top">{#if restoring}<Notice id="workspace-restoring" tag="div" class="notice update">Loading the full board to recover saved drafts or check delivery.</Notice>{/if}{#if release.ready && !terminals.current}<Notice id="workspace-new-version" tag="div" class="notice update">New version ready</Notice>{/if}{#if shown && !needsLogin && showNotice && !recovery}{@render statusNotice()}{/if}{#if shown && !needsLogin && !connected && !showNotice}<Notice id="workspace-stale" tag="p" class="stale-bar">Last updated {Math.max(0, Math.round((clockNow - (lastObservationAt || clockNow)) / 1000))}s ago · reconnecting…</Notice>{/if}{#if shown && !needsLogin}<RailPanelView data={shown} {root} {token} open={gate(open)} active={inlinePanel} whole={() => need()} />{/if}</div>
   {#if loginVisible}
     <main class="welcome"><h1>Connect to the workspace</h1><p class="welcome-copy">Enter your access key to open the shared workspace.</p><form class="connect" onsubmit={e => { e.preventDefault(); token = accessKey; accessKey = ''; if (readingPage) needsLogin = false; void connect(); }}><label>Access key<input type="password" autocomplete="off" bind:value={accessKey} disabled={!loaded} required /></label><button class="primary" disabled={!loaded}>Connect</button></form></main>
   {/if}
   {#snippet readOnly(question: Question)}<QuestionCard {root} data={shown!} {question} reading={readingOf(question.id)} send={async () => false} disabled visit={gate(visit)} {upload} {loadImage} {loadEvidence} answer={() => { need(() => open(question.thread, question.id)); if (queued) queued.from = question.id; }} />{/snippet}
+  {#if targetLoading && !readingPage}{@render targetSkeleton()}{/if}
   {#if readingPage}
     {#if token && !needsLogin}
       {#key token}<main class="stage reader-stage"><Reader route={readerNav} origin={readerNav.embedded ? (filesRepo ? 'Files' : view === 'links' ? 'Links' : 'Back') : undefined} {root} {data} {token} boardFailed={!!connectionError} {download} {loadImage} disabled={blocked} /></main>{/key}
     {/if}
   {/if}{#if shown && (!readingPage || readerNav.embedded)}
     {#key shown.actor}
-    <div hidden={needsLogin || readingPage} class="frame" style:--board-dock={dock.boardHeight + 'px'} class:collapsed class:railVisible={!!shown.overlord || shown.actor === 'commander' || !!shown.seat?.machines}>
+    <div hidden={needsLogin || readingPage || targetLoading} inert={targetLoading} class="frame" style:--board-dock={dock.boardHeight + 'px'} class:collapsed class:railVisible={!!shown.overlord || shown.actor === 'commander' || !!shown.seat?.machines}>
     {#key sideKey}<Sidebar whole={() => need()} disclosure={{ active: inlinePanel, toggle: togglePanel }} data={shown} {root} {token} {wide} {zoomed} {view} {collapsed} {menu} {theme} {cycleTheme} companyInfo={gate(() => { dismissPanel(); showCompany = !showCompany; })} setView={v => { const go = () => { dismissPanel(); view = v; if (v === 'links') { selected = ''; scrollToStart(); } }; if (v === 'boards') go(); else need(go); }} toggle={toggleSide} zoomTo={gate(zoomTo)} open={gate(open)} {send} disabled={blocked} visit={gate(visit)} mode={sideMode} setMode={m => { dismissPanel(); sideMode = m; }} home={goHome} />{/key}
     <main class="workspace stage board-stack" class:reading={!!selectedThread} inert={covered || !!terminals.current}>
       {#if view !== 'links' && !zoomedBoard}
         <Composer grouped context="board.main" thread={null} target={{ kind: 'main' }} {outbox} {upload} {loadImage} label="New request" placeholder="Request…" />
       {/if}
-      {#if !data}<p class="scope first-read" role="status">{asked ? (connectionError ? `The full board could not be read: ${connectionError}` : 'Loading the full board…') : ''}{#if receipt && !asked}<span>Request received.</span>{/if}<button type="button" disabled={asked} onclick={() => need()}>Open goals and conversations</button></p>
+      {#if !data}<Notice id="workspace-first-read" tag="p" class="scope first-read">{asked ? (connectionError ? `The full board could not be read: ${connectionError}` : 'Loading the full board…') : ''}{#if receipt && !asked}<span>Request received.</span>{/if}<button type="button" disabled={asked} onclick={() => need()}>Open goals and conversations</button></Notice>
         <Decisions loadHistory={gate(() => fullDecisions?.showHistory())} data={shown} {root} open={gate(open)} visit={gate(visit)} enter={gate(enter)} push={connected && !showCompany && shown.actor === 'commander' ? { endpoint, token } : undefined} grounds={readOnly} follow={(question, on) => { carried = carried.filter(c => c.id !== question.id); if (!on && queued?.from === question.id) queued = undefined; if (on && first) { queued = undefined; carried.push({ actor: first.actor, thread: question.thread, id: question.id }); } }} /><GoalPulses data={shown} {root} open={gate(open)} zoom={gate(zoomTo)} />
       {:else if view === 'links'}
         <Links read={readerNav.open} {data} {root} {endpoint} {token} zoom={zoomTo} />
       {:else}
         {#if repo && repository?.checkout && data.actor === 'commander'}<div class="files-bar"><button type="button" onclick={() => filesRepo = repo}>Files</button></div>{/if}
         {#if unsent.length}<button class="send-written" disabled={blocked || sending} onclick={() => void sendAll()}>Send {unsent.length} written</button>{/if}
-        {#if lost}<p class="scope" role="status">Not found: this address names no conversation or board here. <button onclick={() => lost = false}>Go to the boards</button></p>{/if}
+        {#if lost}<Notice id="workspace-not-found" tag="p" class="scope">Not found: this address names no conversation or board here. <button onclick={() => lost = false}>Go to the boards</button></Notice>{/if}
         {#if !zoomedBoard}
           <Decisions bind:this={fullDecisions} archive={data} {data} {root} {open} {visit} {enter} repository={repo} push={connected && !showCompany && !repo && data.actor === 'commander' ? { endpoint, token } : undefined} />
           <Goals {data} {root} {open} zoom={zoomTo} {enter} {repo} />
           <Waiting {data} {root} {open} zoom={zoomTo} {enter} {repo} />
           {#if repository && data.actor === 'commander'}{#key repository.slug}<Releases {repository} sessions={data.sessions} {send} disabled={blocked} />{/key}{:else if !repo}<Products {data} {root} {open} zoom={zoomTo} {enter} />{/if}
           <Retro {data} {open} />
-          {#if !main?.session}<p class="main-wait">The company lead has no active receiver. Your message stays on the board until an owner connects.</p>{/if}
-          {#if data.wip.full}<p class="main-wait" role="status">WIP limit reached · Close a goal or raise the limit in settings.</p>{/if}
-          {#if repo && !repository}<p class="scope" role="status">Not found: no repository is called {repo}. <button onclick={company}>Go to the company</button></p>{/if}
+          {#if !main?.session}<Notice id="workspace-main-wait" tag="p" class="main-wait">The company lead has no active receiver. Your message stays on the board until an owner connects.</Notice>{/if}
+          {#if data.wip.full}<Notice id="workspace-wip-limit" tag="p" class="main-wait">WIP limit reached · Close a goal or raise the limit in settings.</Notice>{/if}
+          {#if repo && !repository}<Notice id="workspace-repo-not-found" tag="p" class="scope">Not found: no repository is called {repo}. <button onclick={company}>Go to the company</button></Notice>{/if}
           <Promises {data} {open} />
           <Plots {data} {root} {open} zoom={zoomTo} {enter} {company} {repo} {outbox} {upload} {loadImage} />
         {:else}
@@ -444,53 +497,3 @@
   {#if !needsLogin && !panelCovered && (dock.pane || !covered) && dock.host === 'shell' && dock.current}<div class="keyboard">{@render dock.current.keys()}</div>{/if}
   {#if (!shown || needsLogin) && showNotice}<div class="detached-notice">{@render statusNotice()}</div>{/if}
 </div>
-<style>
-  :global(html:has(.shell)), :global(body:has(.shell)) { overflow: hidden; overscroll-behavior: none; }
-  .shell :global(.keyboard) { flex: none; padding: var(--g3) var(--g5) var(--space-dock); background: var(--bg); }
-  .shell :global(.keyboard .vkb) { padding-bottom: 0; }
-  .shell { position: relative; top: var(--app-top, 0px); height: var(--app-height, 100dvh); max-height: min(100vh, 100dvh + var(--st)); display: flex; flex-direction: column; overflow: hidden; }
-  .top { flex: none; }
-  .frame { --rail: calc(var(--width-rail) + var(--sl)); display: grid; grid-template-columns: var(--rail) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); flex: 1; min-height: 0; contain: layout; overflow: hidden; }
-  .workspace > button { min-height: var(--tap); }
-  .shell :global(.rail-panel) { flex: none; }
-  @media (max-height: 740px) { .top:has(+ .frame + .keyboard) :global(.rail-panel .display) { max-height: var(--tap); } }
-  @media (max-height: 500px) { .top:has(+ .frame + .keyboard) :global(.rail-panel) { padding-top: 0; } }
-  @media (max-width: 899px) {
-    .shell > .keyboard { padding: 0 0 var(--space-dock); }
-    .frame:has(+ .keyboard) :global(.pane > .composer) { padding-bottom: var(--g2); }
-    .shell > .keyboard :global(.vkb) { --kh-base: min(max(41px, 10.2cqi), max(26px, 5.4dvh)); --kf: clamp(14px, 3.6cqi, 18px); --khint: clamp(8px, 2.1cqi, 10px); }
-    .frame .reading { grid-area: 1 / 2 / -1 / -1; }
-    .frame.railVisible :global(.pane) { position: static; grid-area: -2 / 2; min-height: 0; min-width: 0; border-left: 0; }
-    .shell.withPanel .frame :global(.pane > .owner) { padding-top: var(--g1); }
-  }
-  .frame[hidden] { display: none; } .under { display: contents; } /* The conversation keeps its grid cell under a terminal, out of focus and reading order. */
-  .reading :global(.board-keyboard) { z-index: 4; }
-  .stage { grid-column: 2; height: calc(100% - var(--board-dock) - var(--stage-inset, 0px)); min-width: 0; overflow-y: auto; overscroll-behavior: contain; }
-  .stage[inert] { overflow: hidden; isolation: isolate; }
-  @media (max-width: 899px) {
-    .frame:not(:has(+ .keyboard)) .stage { --stage-inset: var(--space-inset); }
-    .top:has(.notice) { padding-top: var(--space-inset-top); }
-    .top:has(.update) :global(.rail-panel), .top:has(.update) + .frame :global(:is(.pane > .owner, .side .toolbar, .side .panel)) { padding-top: var(--g1); }
-    .frame .stage { padding-top: var(--g3); }
-    .top:not(:has(.notice)) + .stage { margin-top: var(--space-inset-top); }
-    .shell > .stage { margin-bottom: var(--space-inset); }
-    .top:not(:has(.notice)) + .frame:not(.withPanel) .stage,
-    .top:not(:has(.notice)) + .frame .reading { margin-top: var(--space-inset-top); height: calc(100% - var(--space-inset-top) - var(--board-dock) - var(--stage-inset, 0px)); }
-  }
-  @media (min-width: 900px) {
-    .frame { --rail: calc(var(--width-collapsed) + var(--sl)); grid-template-columns: var(--side-w, var(--width-sidebar)) minmax(0, 1fr) auto; }
-    .frame.collapsed { grid-template-columns: var(--rail) minmax(0, 1fr) auto; }
-  }
-  .files-bar { display: flex; justify-content: flex-end; margin: var(--g1) 0 var(--g3); }
-  .files-bar button { min-height: var(--tap); padding: var(--g2) var(--g5); text-decoration: underline; text-underline-offset: .12em; }
-  .first-read span { margin-right: var(--g3); }
-  .scope, .main-wait { margin: var(--g3) 0; font-size: var(--fs-ui); color: var(--dim); }.scope button { background: none; color: var(--fg); text-decoration: underline; padding: 0; text-decoration: underline; }.main-wait { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: var(--g2) var(--g3); border-left: 3px solid var(--need); background: var(--need-bg); color: var(--need); }
-  .welcome { overflow: auto; max-width: var(--width-welcome); margin: var(--g11) auto; padding: 0 var(--g7); }.welcome h1 { font-size: var(--fs-title); margin: var(--g2) 0; }.welcome-copy { color: var(--dim); font-size: var(--fs-body); }.connect { display: flex; gap: var(--g3); align-items: end; max-width: var(--width-login); margin-top: var(--g8); }.connect label { flex: 1; }.connect button { min-height: var(--ctl-l); }
-  .company-settings h3 { font-size: var(--fs-body); margin: var(--g6) 0 var(--g1); color: var(--fg-muted); }.company-settings code, .company-settings p, .company-settings details { font-size: var(--fs-body); overflow-wrap: anywhere; }.company-settings summary { cursor: pointer; }
-  .notice { width: 100%; padding: var(--g2) var(--g4); background: var(--need-bg); color: var(--need); display: flex; align-items: flex-start; justify-content: space-between; gap: var(--g3); font-size: var(--fs-ui); }.notice p { margin: 0; overflow-wrap: anywhere; }.notice button { font-size: var(--fs-ui); flex-shrink: 0; }.notice button[type="button"] { min-height: var(--tap); }
-  .notice.update { color: var(--fg); background: var(--surface-hi); justify-content: center; }
-  .notice.recovery { align-items: center; padding: var(--g1) var(--g2); flex-wrap: wrap; gap: var(--g1); }.notice.recovery p { flex: 1 1 130px; }
-  .stale-bar { margin: 0; padding: var(--g1) var(--g4); font-size: var(--fs-meta); color: var(--dim); text-align: center; }.send-written { position: fixed; bottom: var(--g5); left: calc(var(--side-w, var(--width-sidebar)) + var(--g7)); z-index: 10; }
-  .detached-notice { position: fixed; bottom: var(--g3); left: var(--g5); right: var(--g5); z-index: 35; }
-  @media (max-width: 650px) { .send-written { display: none; } .notice, .connect { flex-wrap: wrap; } }
-</style>

@@ -16,7 +16,9 @@ Serve a read-only copy of STORE with the installed build (STORE/runtime/current)
 on a free loopback port, capture level 0, repository zoom, goal whiteboard, a
 post-it, the file explorer and the company links index at 390x844 touch and
 1280x800 (12 photographs), and evaluate the machine-checkable product rules
-(no duplicate information, squares only, numbers carry sources) per screen.
+(no duplicate information, squares only, numbers carry sources, no horizontal
+scroll, no shortcut to what is already on screen) per screen. A failed rule fails the automatic
+installation comparison and prints on a manual look.
 Photographs and the rule list go to OUTDIR (default ./look-<date>).
 
 The copy lives in a temporary directory outside STORE and is removed when the
@@ -220,10 +222,12 @@ fn look(store: &str, out: Option<&str>) -> Result<()> {
     result
 }
 
+#[derive(Clone, Copy)]
 pub(super) struct Fixture<'a> {
     pub repositories: &'a Path,
     pub checkout: &'a Path,
     pub automatic: bool,
+    pub enforce: bool,
 }
 
 pub(super) fn serve_and_capture(
@@ -269,6 +273,7 @@ pub(super) fn serve_and_capture(
         command.arg("--exit-on-stdin-close");
     }
     let automatic = fixture.as_ref().is_some_and(|f| f.automatic);
+    let enforce = fixture.as_ref().is_some_and(|f| f.enforce);
     if automatic {
         command.stderr(Stdio::null());
     }
@@ -312,7 +317,7 @@ pub(super) fn serve_and_capture(
             )
             .into());
         }
-        let failed = rules::report(&origin, out, &measurements)?;
+        let failed = finish_capture(&origin, out, &measurements, enforce)?;
         if !automatic {
             for line in failed {
                 println!("{line}");
@@ -328,6 +333,33 @@ pub(super) fn serve_and_capture(
     outcome
 }
 
+fn finish_capture(
+    origin: &str,
+    out: &Path,
+    measurements: &Path,
+    enforce: bool,
+) -> Result<Vec<String>> {
+    let failed = rules::report(origin, out, measurements)?;
+    if enforce && !failed.is_empty() {
+        return Err(format!("Screen rules failed: {}", failed.join("; ")).into());
+    }
+    Ok(failed)
+}
+
+#[test]
+fn automatic_capture_rejects_a_failed_fixed_rule_and_keeps_the_rule_evidence() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("measurements.json");
+    std::fs::write(&input, r#"[{"screen":"level0","size":"390x844-touch","file":"level0-390x844-touch.png","overflow":3,"chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[],"shortcuts":[]}]"#).unwrap();
+    let error = finish_capture("http://127.0.0.1:1", dir.path(), &input, true)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("no-horizontal-overflow"), "{error}");
+    assert!(dir.path().join("rules.json").is_file());
+    let failed = finish_capture("http://127.0.0.1:1", dir.path(), &input, false).unwrap();
+    assert_eq!(failed.len(), 1);
+    assert!(failed[0].contains("no-horizontal-overflow"));
+}
 #[cfg(target_os = "linux")]
 pub(super) fn serve(parent: &str, ac: &str, args: [&str; 4]) -> Result<()> {
     use rustix::process::{

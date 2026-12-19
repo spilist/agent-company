@@ -73,7 +73,7 @@ fn wake_one(store: &Path, endpoint: &str, name: &str) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn wake_all(store: &Path, endpoint: &str) {
+pub(crate) fn wake_all(store: &Path, endpoint: &str) {
     for name in names(store) {
         let store = store.to_path_buf();
         let endpoint = endpoint.to_owned();

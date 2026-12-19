@@ -5,10 +5,8 @@ use std::{
     path::{Path, PathBuf},
     process::Command,
 };
-
 const TASK: &str = "ws-request-task";
-pub(in super::super) const AGENT: &str = "#!/bin/sh\npwd > seen\nprintf '%s\\n' \"$@\" >> seen\nenv | cut -d= -f1 > seen.env\nn=0\nwhile [ ! -e go ] && [ $n -lt 600 ]; do sleep 0.1; n=$((n+1)); done\nexit 7\n";
-
+pub(in super::super) const AGENT: &str = "#!/bin/sh\ncase \"$0\" in\n  */pi)\n    if [ -e \"$0.delete\" ]; then rm -f \"$0\"; fi\n    if [ \"$1\" != --version ] && [ -e \"$0.wait\" ]; then n=0; while [ -e \"$0.wait\" ] && [ $n -lt 600 ]; do sleep 0.1; n=$((n+1)); done; fi\n    printf '1.10.0\\n'\n    exit 0 ;;\nesac\npwd > seen\nprintf '%s\\n' \"$@\" >> seen\nenv | cut -d= -f1 > seen.env\nn=0\nwhile [ ! -e go ] && [ $n -lt 600 ]; do sleep 0.1; n=$((n+1)); done\nexit 7\n";
 pub(in super::super) fn git(project: &Path, args: &[&str]) {
     let identity = ["-c", "user.name=F", "-c", "user.email=f@example.test"];
     let mut git = Command::new("git");
@@ -493,6 +491,8 @@ mod worker_ended_test;
 mod worker_exit_test;
 #[path = "worker_opencode_test.rs"]
 mod worker_opencode_test;
+#[path = "worker_pi_failure_test.rs"]
+mod worker_pi_failure_test;
 #[path = "worker_resume_test.rs"]
 mod worker_resume_test;
 #[path = "worker_roots_test.rs"] mod worker_roots_test;
