@@ -432,7 +432,7 @@ fn dispatch(args: &[&str]) -> Result {
         ["install-overlord", prefix @ ..] if prefix.len() <= 1 => {
             overlord::stage(prefix.first().copied())
         }
-        ["worker-observers"] => overlord::prepare(false).and_then(|()| overlord::observers(false)),
+        ["worker-observers"] => overlord::observer_check(),
         ["upgrade"] => prepare::upgrade(),
         ["tools-share"] => prepare::tools_share(),
         ["web-share"] => prepare::share(),

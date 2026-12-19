@@ -1,4 +1,3 @@
-//! Record elapsed verification phases at the same boundary that runs them.
 use super::Result;
 use std::{
     env,

@@ -117,12 +117,21 @@ pub fn prepare(hosted: bool) -> Result {
 }
 
 pub fn observers(hosted: bool) -> Result {
-    // These tests drive the real Overlord and AC binaries, not the landing fixture.
-    run(test_command(hosted, &[])?.args([
+    run(&mut observer_command(test_command(hosted, &[])?))
+}
+
+pub fn observer_check() -> Result {
+    prepare(false)?;
+    run(&mut observer_command(super::rust_suite(false)?))
+}
+
+fn observer_command(mut cmd: std::process::Command) -> std::process::Command {
+    cmd.args([
         "--test",
         "workspace-command",
         "seat_tick_test::go_profiles",
         "--",
         "--ignored",
-    ]))
+    ]);
+    cmd
 }

@@ -372,10 +372,9 @@ pub(super) fn snapshot(
     };
     let idle_offer =
         super::idle_offer::project(&tx, &journal, threads.iter().map(|t| &t.thread), &goals)?;
-    let links = if kind == SnapshotKind::Look {
-        Vec::new()
-    } else {
-        super::links::all(&boards, &wiki, &repositories)
+    let links = match kind {
+        SnapshotKind::Look => Vec::new(),
+        _ => super::links::all(&boards, &wiki, &repositories),
     };
     let wip = super::wip::view(&tx)?;
     let home = super::board::home(
