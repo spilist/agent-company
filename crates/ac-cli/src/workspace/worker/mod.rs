@@ -379,46 +379,58 @@ fn enter(name: &str) -> Result<()> {
     write!(mark, "{}", std::process::id())?;
     let kept =
         |name: &str| KEPT.contains(&name) || name.starts_with("LC_") || start.env.contains(&name);
-    let mut command = match &binding {
-        Some(b) => b.command(record["agent"].as_str().unwrap_or_default())?,
-        None => std::process::Command::new(&start.argv[0]),
+    let configured = (|| -> Result<_> {
+        let mut command = match &binding {
+            Some(b) => b.command(record["agent"].as_str().unwrap_or_default())?,
+            None => std::process::Command::new(&start.argv[0]),
+        };
+        command.current_dir(&start.cwd);
+        command.args(&start.argv[1..]).env_clear();
+        command.envs(std::env::vars_os().filter(|(name, _)| name.to_str().is_some_and(kept)));
+        if record["agent"] == "pi" {
+            let overlord_socket = std::env::var_os("OVERLORD_SOCK");
+            let root = pi_root.as_deref().ok_or("Pi start has no verified root")?;
+            launch::ensure_pi_hardware_cursor(root, &start.cwd)?;
+            launch::configure_pi_environment(
+                &mut command,
+                pi_limit.as_deref(),
+                root,
+                overlord_socket.as_deref(),
+            );
+        }
+        let pi_credential = match (record["agent"] == "pi", provider_key) {
+            (true, Some((variable, value))) if variable == "OPENGATEWAY_API_KEY" => {
+                Some(launch::configure_pi_credential(&mut command, &value)?)
+            }
+            (true, Some((variable, _))) => {
+                return Err(
+                    format!("Pi start requires OPENGATEWAY_API_KEY, not {variable}").into(),
+                );
+            }
+            (true, None) => return Err("Pi start requires its verified provider key".into()),
+            (false, Some((variable, value))) => {
+                command.env(variable, value);
+                None
+            }
+            (false, None) => None,
+        };
+        if let Some(binding) = &binding {
+            binding.apply(&mut command);
+            if let Some(pair) = pair {
+                let config =
+                    pair.entry_config(binding, record["go_fallback"] == true, snapshot.as_ref());
+                command.env("OPENCODE_CONFIG_CONTENT", config.to_string());
+            }
+        }
+        Ok((command, pi_credential))
+    })();
+    let (mut command, pi_credential) = match configured {
+        Ok(configured) => configured,
+        Err(error) => {
+            write("status", format!("not started: {error}"))?;
+            return Err(error);
+        }
     };
-    command.current_dir(&start.cwd);
-    command.args(&start.argv[1..]).env_clear();
-    command.envs(std::env::vars_os().filter(|(name, _)| name.to_str().is_some_and(kept)));
-    if record["agent"] == "pi" {
-        let overlord_socket = std::env::var_os("OVERLORD_SOCK");
-        let root = pi_root.as_deref().ok_or("Pi start has no verified root")?;
-        launch::ensure_pi_hardware_cursor(root, &start.cwd)?;
-        launch::configure_pi_environment(
-            &mut command,
-            pi_limit.as_deref(),
-            root,
-            overlord_socket.as_deref(),
-        );
-    }
-    let pi_credential = match (record["agent"] == "pi", provider_key) {
-        (true, Some((variable, value))) if variable == "OPENGATEWAY_API_KEY" => {
-            Some(launch::configure_pi_credential(&mut command, &value)?)
-        }
-        (true, Some((variable, _))) => {
-            return Err(format!("Pi start requires OPENGATEWAY_API_KEY, not {variable}").into());
-        }
-        (true, None) => return Err("Pi start requires its verified provider key".into()),
-        (false, Some((variable, value))) => {
-            command.env(variable, value);
-            None
-        }
-        (false, None) => None,
-    };
-    if let Some(binding) = binding {
-        binding.apply(&mut command);
-        if let Some(pair) = pair {
-            let config =
-                pair.entry_config(&binding, record["go_fallback"] == true, snapshot.as_ref());
-            command.env("OPENCODE_CONFIG_CONTENT", config.to_string());
-        }
-    }
     if let Some(hold) = machines::network::before_start(&record)? {
         write("exit", hold.to_string())?;
         return Err(format!("Worker not started: {hold}").into());
