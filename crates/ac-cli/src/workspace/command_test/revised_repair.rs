@@ -145,15 +145,7 @@ fn rejected_repair(case: Repair) {
         w.apply("reject", "commander", json!({"operation":"assess","task":TASK,"expected":w.basis(),"report":"ws-old-report","verdict":"reject","summary":"Repair differently","evidence":[{"reference":"fixture","observation":"CI failed"}]}));
     };
     // The previous main wrote the restart trigger and began the launch; another main replaces it.
-    let relieve = || {
-        let source = w.show()["comments"][0]["source"].clone();
-        w.apply("main-ends", "commander", json!({"operation":"revoke_commission","commission":"main-commission","reason":"Relieved"}));
-        w.apply("next-main", "commander", json!({"operation":"register","session":"next-main","engine":"codex","provider_session":"next-main","label":"next-main"}));
-        assert!(Command::new(env!("CARGO_BIN_EXE_ac")).args(["workspace", "key"]).arg(&w.store).arg("next-main").output().unwrap().status.success());
-        w.apply("next-commission", "commander", json!({"operation":"commission","role":"main","sessions":["next-main"],"scope":{"kind":"company"},"capabilities":["manage","work"],"source":source,"reason":"Relieve main"}));
-        w.apply("next-bind", "next-main", json!({"operation":"bind","commission":"next-commission","generation":0,"session":"next-main","reason":"Relieved","evidence":[{"reference":"fixture","observation":"Registered"}]}));
-        main.set("next-main");
-    };
+    let relieve = || main.set(super::worker_ended_test::relieve_main(&w));
     if matches!(case, Repair::Relieved) {
         let source = w.show()["comments"][0]["source"].clone();
         let reason = "Started as a worker for this task";
