@@ -1,6 +1,6 @@
 use super::claude::claude_with;
 use super::codex::parse_codex_result;
-use super::google::parse_google_payload;
+use super::google::{google, parse_google_payload, signed_in_email};
 use super::*;
 
 #[test]
@@ -57,6 +57,43 @@ fn codex_normalizes_and_redacts_credentials() {
 }
 
 #[test]
+fn google_status_identity_vector_matches_ac() {
+    assert_eq!(
+        signed_in_email("noise\nSigned in as account-private (Google OAuth).\n").as_deref(),
+        Some("account-private")
+    );
+    assert_eq!(signed_in_email("Error: not signed in\n"), None);
+    let account = new_account("google", "account-private", 1000);
+    assert_eq!(account["id"], "google:1a40d318853e04e906f7");
+}
+
+#[test]
+fn google_uses_the_gemini_group_once_for_the_one_point_six_payload() {
+    let mut out = new_account("google", "account-private", 1000);
+    let payload = json!({
+        "command": {"name": "usage", "data": {"groups": [
+            {"name": "Gemini Models", "buckets": [
+                {"name": "Weekly Limit Remaining", "remaining_fraction": 0.98, "reset_time": "2026-12-25T21:42:00Z"},
+                {"name": "Five Hour Limit Remaining", "remaining_fraction": 0.5, "reset_time": "2026-12-19T02:42:00Z"}
+            ]},
+            {"name": "Claude and GPT models", "buckets": [
+                {"name": "Weekly Limit Remaining", "remaining_fraction": 0.1},
+                {"name": "Five Hour Limit Remaining", "remaining_fraction": 0.2}
+            ]}
+        ]}}
+    });
+    parse_google_payload(&mut out, &payload);
+    let windows = out["windows"].as_array().unwrap();
+    assert_eq!(windows.len(), 2);
+    assert_eq!(windows[0]["label"], "7d");
+    assert_eq!(windows[0]["remaining"].as_f64().unwrap().round(), 98.0);
+    assert_eq!(windows[1]["label"], "5h");
+    assert_eq!(windows[1]["remaining"].as_f64().unwrap().round(), 50.0);
+    assert_eq!(out["error"], Value::Null);
+    assert!(!out.to_string().contains("account-private"));
+}
+
+#[test]
 fn google_normalizes_and_redacts_credentials() {
     let mut google_out = new_account("google", "private@example.com", 1000);
     let payload = json!({
@@ -76,6 +113,81 @@ fn google_normalizes_and_redacts_credentials() {
     assert_eq!(google_out["windows"][0]["label"], "7d");
     assert_eq!(google_out["windows"][0]["remaining"].as_f64().unwrap().round(), 98.0);
     assert!(!google_out.to_string().contains("private@example.com"));
+}
+
+#[test]
+fn google_status_failure_never_runs_usage_under_a_different_legacy_account() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::env::temp_dir().join(format!("overlord-google-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let bin = dir.join(".local/bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::create_dir_all(dir.join(".gemini")).unwrap();
+    let script = concat!(
+        "#!",
+        "/bin/sh\necho \"$HOME|$PATH|$AGY_CLI_FORCE_FILE_TOKEN_STORAGE\" >> \"$HOME/marks\"\n",
+        "if [ \"$1 $2\" = \"login --status\" ]; then\n",
+        "  if [ -f \"$HOME/signed\" ]; then printf 'Signed in as account-private (Google OAuth).\\n'; exit 0; fi\n",
+        "  if [ -f \"$HOME/garbled\" ]; then printf 'not a signed-in status\\n'; exit 0; fi\n",
+        "  if [ -f \"$HOME/status2\" ]; then exit 2; fi\n",
+        "  exit 1\nfi\n",
+        "if [ \"$1 $2\" = \"usage --json\" ]; then\n",
+        "  echo usage >> \"$HOME/usage-calls\"\n",
+        "  echo '{\"command\":{\"name\":\"usage\",\"data\":{\"groups\":[{\"name\":\"Gemini Models\",\"buckets\":[{\"name\":\"Weekly Limit Remaining\",\"remaining_fraction\":0.9,\"reset_time\":1800000000},{\"name\":\"Five Hour Limit Remaining\",\"remaining_fraction\":0.8,\"reset_time\":1800000600}]},{\"name\":\"Claude and GPT models\",\"buckets\":[{\"name\":\"Weekly Limit Remaining\",\"remaining_fraction\":0.1}]}]}}}'\n",
+        "  exit 0\nfi\nexit 2\n"
+    );
+    let agy = bin.join("agy");
+    std::fs::write(&agy, script).unwrap();
+    std::fs::set_permissions(&agy, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::write(
+        dir.join(".gemini/google_accounts.json"),
+        r#"{"active":"account-legacy"}"#,
+    )
+    .unwrap();
+    std::fs::write(dir.join("signed"), "").unwrap();
+    let env = Env {
+        home: dir.clone(),
+        pi_home: dir.join(".pi/agent"),
+        codex_home: dir.join(".codex"),
+        claude_config_dir: None,
+        path_env: bin.display().to_string(),
+        now_ms: 1000,
+    };
+    let out = google(&env).unwrap();
+    assert_eq!(out["id"], "google:1a40d318853e04e906f7");
+    assert_eq!(out["windows"].as_array().unwrap().len(), 2);
+    assert_eq!(out["windows"][0]["label"], "7d");
+    assert_eq!(out["windows"][1]["label"], "5h");
+    assert!(out["error"].is_null());
+    assert!(!out.to_string().contains("account-private"));
+    assert!(!out.to_string().contains("account-legacy"));
+    assert_eq!(std::fs::read_to_string(dir.join("usage-calls")).unwrap(), "usage\n");
+    let marks = std::fs::read_to_string(dir.join("marks")).unwrap();
+    assert!(marks.lines().all(|line| {
+        let mut parts = line.split('|');
+        parts.next() == Some(dir.to_str().unwrap())
+            && parts.next().is_some_and(|path| path == bin.display().to_string())
+            && parts.next() == Some("1")
+    }));
+    std::fs::remove_file(dir.join("signed")).unwrap();
+    std::fs::remove_file(dir.join("usage-calls")).unwrap();
+    let legacy_id = new_account("google", "account-legacy", 1000)["id"].clone();
+    for trigger in ["", "garbled", "status2"] {
+        if !trigger.is_empty() {
+            std::fs::write(dir.join(trigger), "").unwrap();
+        }
+        let unreadable = google(&env).unwrap();
+        assert_eq!(unreadable["id"], legacy_id);
+        assert_eq!(unreadable["windows"], json!([]));
+        assert_eq!(unreadable["error"], "usage unavailable");
+        assert!(!unreadable.to_string().contains("account-legacy"));
+        assert!(!unreadable.to_string().contains("account-private"));
+        assert!(!dir.join("usage-calls").exists());
+        if !trigger.is_empty() {
+            std::fs::remove_file(dir.join(trigger)).unwrap();
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 fn setup_expired_claude_fixture(dir: &Path, now_ms: u64) -> Env {
