@@ -468,7 +468,10 @@ fn enter(name: &str) -> Result<()> {
             let code = child.wait()?.code();
             code.map_or("signal".into(), |code| code.to_string())
         }
-        Err(error) => format!("not started: {error}"),
+        Err(error) => {
+            record_not_started(error.to_string())?;
+            return Err(error.into());
+        }
     };
     drop(pi_credential);
     write("status", status)
