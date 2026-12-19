@@ -1,6 +1,4 @@
-# Decisions outbound contract
-
-`ac_cli::decisions` is the only outbound Decisions HTTP adapter. Every `evaluate` and
+`ac_cli::decisions` is the only outbound Decisions HTTP adapter, and the commander permits raw text behind its boundary under [Who decides](<../../../../docs/Landing.md#who-decides>). Every `evaluate` and
 `predicate` request crosses `guard_body` after encoding and immediately before the POST.
 Callers must not construct another Decisions HTTP client.
 
