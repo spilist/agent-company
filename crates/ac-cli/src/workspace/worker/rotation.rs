@@ -193,10 +193,8 @@ fn select_mode(
         }
         None => false,
     };
-    let mut failed: Option<(String, String)> = None;
-    let (choice, positive) = loop {
-        let excluded = failed.as_ref().map(|(agent, _)| agent.as_str());
-        let choose = |prefer: bool, excluded: Option<&str>| {
+    let (choice, positive) = settle(
+        |excluded, prefer| {
             choose_with(
                 store,
                 &path,
@@ -204,7 +202,7 @@ fn select_mode(
                 skips,
                 |entry| {
                     allowed(entry)
-                        && excluded != Some(entry.name.as_str())
+                        && !excluded.contains(entry.name.as_str())
                         && (!prefer || deliverable(&entry.name))
                         && bindings.get(&entry.name).is_some_and(|(b, _)| {
                             b.account() == entry.account && b.verify(PROVIDER_KEYS).is_ok()
@@ -231,25 +229,15 @@ fn select_mode(
                 },
                 |id| bindings.get(id).map(|(b, _)| b.account().to_string()),
             )
-        };
-        let (choice, positive) = choose(true, excluded)
-            .or_else(|_| choose(false, excluded))
-            .map_err(|e| match &failed {
-                Some((agent, reason)) => format!("{e}; {agent} model check: {reason}"),
-                None => e.to_string(),
-            })?;
-        let checked = match bindings.get(choice.as_str()) {
-            Some((binding, (_, Some(pair)))) if failed.is_none() => {
+        },
+        |choice, positive| match bindings.get(choice) {
+            Some((binding, (_, Some(pair)))) => {
                 let fallback = rotation_generated::go_fallback(true, positive);
                 super::free_check::check(binding, pair, fallback)
             }
             _ => Ok(()),
-        };
-        match checked {
-            Ok(()) => break (choice, positive),
-            Err(reason) => failed = Some((choice, reason)),
-        }
-    };
+        },
+    )?;
     let agent = agents
         .get(&choice)
         .cloned()
@@ -278,6 +266,30 @@ fn select_mode(
         fallback,
         profile,
     })
+}
+
+/// Chooses a worker and verifies the models of every OpenCode binding it picks before it starts.
+/// A worker whose check fails is excluded by name and the next pick is checked the same way, so a
+/// later profile of the same CLI never starts without its own check.
+fn settle(
+    mut choose: impl FnMut(&HashSet<String>, bool) -> Result<(String, bool)>,
+    mut check: impl FnMut(&str, bool) -> std::result::Result<(), String>,
+) -> Result<(String, bool)> {
+    let mut rejected: Vec<(String, String)> = Vec::new();
+    loop {
+        let excluded: HashSet<String> = rejected.iter().map(|(name, _)| name.clone()).collect();
+        let (choice, positive) = choose(&excluded, true)
+            .or_else(|_| choose(&excluded, false))
+            .map_err(|e| {
+                rejected.iter().fold(e.to_string(), |text, (name, reason)| {
+                    format!("{text}; {name} model check: {reason}")
+                })
+            })?;
+        match check(&choice, positive) {
+            Ok(()) => return Ok((choice, positive)),
+            Err(reason) => rejected.push((choice, reason)),
+        }
+    }
 }
 
 #[cfg(test)]

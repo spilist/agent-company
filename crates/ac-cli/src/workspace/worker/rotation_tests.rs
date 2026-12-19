@@ -220,3 +220,62 @@ fn a_free_route_starts_while_go_is_exhausted_or_unknown_and_opens_go_only_when_p
     .unwrap();
     assert!(pick(&exhausted).is_err());
 }
+
+#[test]
+fn every_picked_opencode_profile_is_checked_after_an_earlier_check_fails() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("worker-agents.json");
+    fs::write(
+        &path,
+        r#"[{"name":"opencode","agent":"opencode","profile":"-","account":"go:a","enabled":true},{"name":"opencode-b","agent":"opencode","profile":"b","account":"go:b","enabled":true}]"#,
+    )
+    .unwrap();
+    let now = UNIX_EPOCH.elapsed().unwrap().as_millis() as u64;
+    let quotas = json!({"accounts":[
+        {"id":"go:a","provider":"go","updated_at":now,"windows":[{"label":"5h","remaining":50}]},
+        {"id":"go:b","provider":"go","updated_at":now,"windows":[{"label":"5h","remaining":50}]}]});
+    // `fails` says whether the nth model check (from 0) fails; returns the outcome and every check.
+    let run = |fails: &dyn Fn(usize) -> bool| {
+        let mut checked: Vec<String> = Vec::new();
+        let picked = settle(
+            |excluded, _| {
+                choose_with(
+                    dir.path(),
+                    &path,
+                    &quotas,
+                    || Ok(vec![]),
+                    |entry| !excluded.contains(entry.name.as_str()),
+                    |_| UsageAdmitsInputs {
+                        free: true,
+                        ..UsageAdmitsInputs::default()
+                    },
+                    |_| None,
+                )
+            },
+            |name, _| {
+                let failing = fails(checked.len());
+                checked.push(name.to_string());
+                if failing {
+                    Err(format!("{name} lists no model"))
+                } else {
+                    Ok(())
+                }
+            },
+        );
+        (picked, checked)
+    };
+    let (picked, checked) = run(&|_| false);
+    assert_eq!(checked, [picked.unwrap().0]);
+    // The first check fails whichever profile the cursor reaches first; the other is checked too.
+    let (picked, checked) = run(&|n| n == 0);
+    assert_eq!(checked.len(), 2, "{checked:?}");
+    assert_ne!(checked[0], checked[1]);
+    assert_eq!(picked.unwrap().0, checked[1]);
+    // When both fail nothing starts and the refusal names each rejected profile.
+    let (picked, checked) = run(&|_| true);
+    let err = picked.unwrap_err().to_string();
+    assert_eq!(checked.len(), 2);
+    for name in ["opencode", "opencode-b"] {
+        assert!(err.contains(&format!("{name} model check")), "{err}");
+    }
+}
