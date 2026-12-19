@@ -81,7 +81,8 @@ pub(super) fn validate_data_fragments(
             .ok_or_else(|| format!("Generated output {name} is not a string"))?;
         let new = generated_result(after, name)
             .ok_or_else(|| format!("Generated output {name} is not a string"))?;
-        if !scalar_rewrite(old, new, &scalars, &rule_ids) {
+        let document = name == "generated-output::docs::document";
+        if !scalar_rewrite(old, new, &scalars, &rule_ids, document) {
             return Err(
                 format!("Generated output {name} changes outside its sampled rule values").into(),
             );
@@ -261,6 +262,7 @@ fn scalar_rewrite(
     after: &str,
     scalars: &[ScalarChange],
     rule_ids: &BTreeSet<String>,
+    document: bool,
 ) -> bool {
     let mut pending = vec![(0, 0, vec![false; scalars.len()])];
     let mut seen = BTreeSet::new();
@@ -289,11 +291,11 @@ fn scalar_rewrite(
             if scalar
                 .rule
                 .as_ref()
-                .is_some_and(|rule| !rule_context(before, old_at, rule, rule_ids))
+                .is_some_and(|rule| !rule_context(before, old_at, rule, rule_ids, document))
                 || scalar
                     .rule
                     .as_ref()
-                    .is_some_and(|rule| !rule_context(after, new_at, rule, rule_ids))
+                    .is_some_and(|rule| !rule_context(after, new_at, rule, rule_ids, document))
             {
                 continue;
             }
@@ -441,7 +443,25 @@ fn collect_rule_ids(value: &Value, ids: &mut BTreeSet<String>) {
     }
 }
 
-fn rule_context(text: &str, at: usize, rule: &str, rule_ids: &BTreeSet<String>) -> bool {
+fn rule_context(
+    text: &str,
+    at: usize,
+    rule: &str,
+    rule_ids: &BTreeSet<String>,
+    document: bool,
+) -> bool {
+    if document {
+        let start = text[..at].rfind('\n').map_or(0, |newline| newline + 1);
+        let end = text[at..]
+            .find('\n')
+            .map_or(text.len(), |newline| at + newline);
+        let line = &text[start..end];
+        let scoped = rule_ids.iter().any(|id| {
+            line.match_indices(id)
+                .any(|(position, _)| rule_boundary(line, position, id.len()))
+        });
+        return !scoped || scoped_rule_on_line(line, rule, rule_ids);
+    }
     let mut nearest: Option<(usize, &str)> = None;
     for id in rule_ids {
         for (position, _) in text.match_indices(id) {
@@ -458,6 +478,13 @@ fn rule_context(text: &str, at: usize, rule: &str, rule_ids: &BTreeSet<String>) 
         }
     }
     nearest.is_none_or(|(_, nearest)| nearest == rule)
+}
+
+fn scoped_rule_on_line(line: &str, rule: &str, rule_ids: &BTreeSet<String>) -> bool {
+    rule_ids.contains(rule)
+        && line
+            .match_indices(rule)
+            .any(|(position, _)| rule_boundary(line, position, rule.len()))
 }
 
 fn rule_boundary(text: &str, at: usize, len: usize) -> bool {

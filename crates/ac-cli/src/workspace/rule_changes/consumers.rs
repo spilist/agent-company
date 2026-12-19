@@ -233,12 +233,9 @@ fn imports_from_module(
         let mut at = 0;
         parse_use_tree(&tokens, &mut at, &mut Vec::new(), &mut paths);
         paths.into_iter().any(|(path, alias)| {
-            let Some(resolved) = resolve_use_path(&path, consumer).or_else(|| {
-                let (first, tail) = path.split_first()?;
-                aliases
-                    .contains(first)
-                    .then(|| module.iter().chain(tail).cloned().collect())
-            }) else {
+            let Some(resolved) = resolve_alias_use_path(&path, consumer, &aliases, module)
+                .or_else(|| resolve_use_path(&path, consumer))
+            else {
                 return false;
             };
             if resolved
@@ -264,6 +261,34 @@ fn imports_from_module(
                         })
         })
     })
+}
+
+fn resolve_alias_use_path(
+    path: &[String],
+    consumer: &[String],
+    aliases: &BTreeSet<String>,
+    module: &[String],
+) -> Option<Vec<String>> {
+    let mut resolved = consumer.to_vec();
+    let mut at = 0;
+    match path.first().map(String::as_str) {
+        Some("crate") => {
+            resolved.clear();
+            at = 1;
+        }
+        Some("self") => at = 1,
+        Some("super") => {
+            while path.get(at).is_some_and(|part| part == "super") {
+                resolved.pop()?;
+                at += 1;
+            }
+        }
+        _ => resolved.clear(),
+    }
+    let (alias, tail) = path.get(at..)?.split_first()?;
+    aliases
+        .contains(alias)
+        .then(|| module.iter().chain(tail).cloned().collect())
 }
 
 fn use_tokens(clause: &str) -> Vec<String> {

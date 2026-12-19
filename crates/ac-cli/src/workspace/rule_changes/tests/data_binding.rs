@@ -355,11 +355,11 @@ fn a_profile_scalar_cannot_explain_another_rules_generated_change() {
 
 #[test]
 fn a_required_rule_diagnostic_binds_its_generated_change() {
-    let rule = |message: &str| {
+    let rule = |id: &str, message: &str| {
         json!({
             "check": {"op": "object"},
             "conditions": [],
-            "id": "adr.frontmatter",
+            "id": id,
             "message": message,
             "path": []
         })
@@ -370,14 +370,25 @@ fn a_required_rule_diagnostic_binds_its_generated_change() {
         )
     };
     let render = |message: &str| {
+        let document = format!(
+            "adr.other\nAnother rule remains unchanged.\n\nMetadata must be a YAML mapping. Start an ADR with {message}\n"
+        );
         json!([
             [
                 "generated-output::docs::manual_profile_adr",
                 [[fragment(message)]]
             ],
+            ["generated-output::docs::document", [[document]]],
             [
                 "docs-manual::profile_source_adr",
-                [["adr", [rule(message), []]]]
+                [[
+                    "adr",
+                    [
+                        rule("adr.frontmatter", message),
+                        rule("adr.other", "Another rule remains unchanged."),
+                        []
+                    ]
+                ]]
             ]
         ])
     };
