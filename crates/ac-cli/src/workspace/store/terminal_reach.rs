@@ -28,8 +28,13 @@ pub struct Reach {
 type Stamp = (u64, Option<SystemTime>);
 /// A session's log is not re-read more often than this, however fast it grows.
 const RETRY: Duration = Duration::from_secs(10);
-/// The log stamp each session was last tried at, so a poll never re-reads an unchanged log.
-static TRIED: Mutex<Option<HashMap<String, (Stamp, Instant)>>> = Mutex::new(None);
+struct Attempt {
+    imported: Option<Stamp>,
+    at: Instant,
+}
+/// Each session's last successful import stamp and last attempt time, so an unchanged log is
+/// retried after a failed attempt but never re-read after a successful one.
+static TRIED: Mutex<Option<HashMap<String, Attempt>>> = Mutex::new(None);
 
 /// The archive of `provider_session`, brought up to its log first when the hook holds later input.
 pub(super) fn load(root: &Path, provider_session: &str) -> (Option<Found>, Reach) {
@@ -46,11 +51,13 @@ pub(super) fn load(root: &Path, provider_session: &str) -> (Option<Found>, Reach
         |found: &Option<Found>| captured_after(&hook, provider_session, boundary(found).as_deref());
     if pending(&found) != Some(0)
         && let Some((agent, path)) = log_of(&hook, provider_session)
-        && changed(provider_session, &path)
+        && let Some(stamp) = due(provider_session, &path)
     {
         // A failed import is not an error here: the count below keeps saying what is pending.
-        let _ = conversations::import(&agent, root, std::slice::from_ref(&path));
-        found = read();
+        if conversations::import(&agent, root, std::slice::from_ref(&path)).is_ok() {
+            remember(provider_session, stamp);
+            found = read();
+        }
     }
     let reach = Reach {
         session: provider_session.to_owned(),
@@ -60,20 +67,35 @@ pub(super) fn load(root: &Path, provider_session: &str) -> (Option<Found>, Reach
     (found, reach)
 }
 
-fn changed(session: &str, log: &Path) -> bool {
+fn due(session: &str, log: &Path) -> Option<Stamp> {
     let now = std::fs::metadata(log)
         .ok()
         .map(|m| (m.len(), m.modified().ok()));
-    let Some(now) = now else { return false };
+    let now = now?;
     let mut tried = TRIED.lock().unwrap_or_else(|e| e.into_inner());
     let tried = tried.get_or_insert_with(HashMap::new);
-    if let Some((stamp, at)) = tried.get(session)
-        && (*stamp == now || at.elapsed() < RETRY)
-    {
-        return false;
+    if let Some(attempt) = tried.get_mut(session) {
+        if attempt.imported == Some(now) || attempt.at.elapsed() < RETRY {
+            return None;
+        }
+        attempt.at = Instant::now();
+    } else {
+        tried.insert(
+            session.to_owned(),
+            Attempt {
+                imported: None,
+                at: Instant::now(),
+            },
+        );
     }
-    tried.insert(session.to_owned(), (now, Instant::now()));
-    true
+    Some(now)
+}
+
+fn remember(session: &str, stamp: Stamp) {
+    let mut tried = TRIED.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(attempt) = tried.as_mut().and_then(|map| map.get_mut(session)) {
+        attempt.imported = Some(stamp);
+    }
 }
 
 fn log_of(store: &Path, session: &str) -> Option<(String, std::path::PathBuf)> {

@@ -5,7 +5,7 @@ use super::super::{
     conversation::{binding, start},
 };
 use serde_json::{Value, json};
-use std::path::Path;
+use std::{os::unix::fs::PermissionsExt, path::Path, time::Duration};
 
 fn typed(session: &str, uuid: &str, second: u8, text: &str) -> Value {
     json!({
@@ -154,6 +154,68 @@ fn new_words_reach_recent_without_a_hand_import_and_each_main_keeps_its_own_boun
         reach_of(&shown, "fixture-worker-b")["captured_later"],
         1,
         "{shown}"
+    );
+}
+
+#[test]
+fn a_failed_import_retries_an_unchanged_log_after_the_interval() {
+    let mut w = Workspace::new();
+    let state = w.directory.path().join("state");
+    std::fs::write(
+        w.directory.path().join("state-home"),
+        state.to_str().unwrap(),
+    )
+    .unwrap();
+    w.stop();
+    w.start();
+    start(&w);
+    let a = w.directory.path().join("a.jsonl");
+    log(&a, &[typed("fixture-worker-a", "a-1", 1, "First to A.")]);
+    import(&w, &a);
+    log(
+        &a,
+        &[
+            typed("fixture-worker-a", "a-1", 1, "First to A."),
+            typed("fixture-worker-a", "a-2", 5, "Second to A, never imported."),
+        ],
+    );
+    hook(&state, &[("fixture-worker-a", &a, at(5))]);
+    let stamp = std::fs::metadata(&a).unwrap();
+    let events = |shown: &Value| -> Vec<String> {
+        shown["statements"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["event"].as_str().unwrap().to_owned())
+            .collect()
+    };
+
+    // A transient import failure leaves the unchanged log pending, not marked as imported.
+    let archive = w.store.join("conversations.sqlite3");
+    let mode = std::fs::metadata(&archive).unwrap().permissions().mode();
+    std::fs::set_permissions(&archive, std::fs::Permissions::from_mode(mode & !0o222)).unwrap();
+    let failed = w.show()["terminal"].clone();
+    assert_eq!(events(&failed), ["a-1"], "{failed}");
+    assert_eq!(failed["captured_later"], 1, "{failed}");
+
+    // Restoring the archive without touching the log does not retry before the interval.
+    std::fs::set_permissions(&archive, std::fs::Permissions::from_mode(mode)).unwrap();
+    let immediate = w.show()["terminal"].clone();
+    assert_eq!(events(&immediate), ["a-1"], "{immediate}");
+    assert_eq!(immediate["captured_later"], 1, "{immediate}");
+    let unchanged = std::fs::metadata(&a).unwrap();
+    assert_eq!(unchanged.len(), stamp.len());
+    assert_eq!(unchanged.modified().unwrap(), stamp.modified().unwrap());
+
+    // After the interval the same unchanged log is imported and the word stops pending.
+    std::thread::sleep(Duration::from_secs(11));
+    let retried = w.show()["terminal"].clone();
+    assert_eq!(events(&retried), ["a-1", "a-2"], "{retried}");
+    assert_eq!(retried["captured_later"], 0, "{retried}");
+    assert_eq!(
+        reach_of(&retried, "fixture-worker-a")["captured_later"],
+        0,
+        "{retried}"
     );
 }
 
