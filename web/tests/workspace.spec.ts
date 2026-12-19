@@ -84,7 +84,7 @@ test('ordinary text and images become distinct post-its, source-linked work and 
 });
 
 test('a lost text receipt replays once after reload and drafts survive disconnect and context changes', async ({ page }) => {
-  test.setTimeout(45000);
+  test.setTimeout(60000);
   const f = new Fixture(); const submissions: unknown[] = [];
   page.on('request', request => { if (request.url().endsWith('/api/commands') && request.method() === 'POST') submissions.push(request.postDataJSON()); });
   try {
@@ -110,7 +110,8 @@ test('a lost text receipt replays once after reload and drafts survive disconnec
     await page.getByRole('button', { name: /^Open conversation:/ }).first().click();
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Keep this thread draft.');
     await f.stop();
-    await expect(page.getByText('Disconnected · showing last observation')).toBeVisible({ timeout: 15000 });
+    // A short outage stays quiet: the alert needs a missed poll plus 9s of failed ones, so it can take ~15s.
+    await expect(page.getByText('Disconnected · showing last observation')).toBeVisible({ timeout: 25000 });
     await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
     await f.restart();
     await expect(page.getByText('Disconnected · showing last observation')).toHaveCount(0, { timeout: 15000 });
