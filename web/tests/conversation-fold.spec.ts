@@ -1,5 +1,8 @@
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { createInterface } from 'node:readline';
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { test, expect } from '@playwright/test';
 import { Fixture } from './workspace-fixture.ts';
 
@@ -148,4 +151,88 @@ test('a newer agent post while a finished thread stays open refolds it after bei
     await expect.poll(async () => (await f.thread(task)).done).toBe(true);
     await expect(pane).toContainText('Agent post while the commander is watching.');
   } finally { await f.close(); }
+});
+
+test('dedicated HTTP statements reach Recent and the main hook with only their own replies', async ({ page }, info) => {
+  const f = new Fixture();
+  await f.start();
+  const key = (actor: string) => join(f.store, 'credentials', actor + '.key');
+  const token = join(f.directory, 'relay.token');
+  const conversation = 'example/dedicated';
+  const serve = async (thread: string, id?: string) => {
+    const env = { ...process.env };
+    if (id) env.AC_MCP_CONVERSATION = id;
+    else delete env.AC_MCP_CONVERSATION;
+    const child = spawn(resolve('../target/debug/ac'), ['workspace', 'mcp-http', '127.0.0.1:0', token, f.origin + '/agent-company', key('fixture-claude'), thread, 'write'], { env });
+    const lines = createInterface({ input: child.stdout });
+    const [line] = await once(lines, 'line');
+    const url = line.split(' ')[3];
+    const call = async (args: object, name = 'record_statement') => {
+      const res = await fetch(url, { method: 'POST', headers: { Authorization: 'Bearer ' + readFileSync(token, 'utf8').trim(), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) });
+      return (await res.json()).result;
+    };
+    return { call, stop: () => child.kill() };
+  };
+  const stops: (() => void)[] = [];
+  try {
+    const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Relay checks', session: null })).result.thread;
+    await f.enroll();
+    const old = await serve(thread);
+    stops.push(old.stop);
+    const legacy = { conversation, event: 'legacy', revision: '1', text: 'Old evidence' };
+    expect((await old.call(legacy)).isError).toBe(false);
+    const { call, stop } = await serve(thread, conversation);
+    stops.push(stop);
+    const original = { conversation, event: 'one', revision: '1', role: 'user', text: 'Check the map.\n\nKeep the legend.' };
+    expect((await call({}, 'status')).content[0].text).toContain('Unconfirmed for unsent');
+    for (const change of [legacy, { role: 'assistant' }, { role: 'quote' }, { conversation: 'example/other' }, { event: '' }]) {
+      expect((await call({ ...original, ...change })).content[0].text).toContain('Unconfirmed');
+    }
+    const before = await f.state();
+    expect(before.comments).toHaveLength(2);
+    expect(before.owed_replies?.filter(r => r.actor === 'fixture-claude')).toHaveLength(0);
+    for (const change of [{}, {}, { event: 'two' }, { revision: '2', text: 'Correction. Keep both legends.' }]) {
+      expect((await call({ ...original, ...change })).isError).toBe(false);
+    }
+    const state = await f.state();
+    const statements = state.comments.filter(c => c.relay);
+    expect(statements.map(c => c.relay?.text)).toEqual([original.text, original.text, 'Correction. Keep both legends.']);
+    const [one, two] = statements;
+    expect(one.body).toContain(original.text);
+    const hook = await fetch(f.origin + '/agent-company/api/hook-replies', { method: 'POST', headers: { Authorization: 'Bearer ' + readFileSync(key('fixture-codex'), 'utf8').trim(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ session: 'test-fixture-codex', peer_replies: true }) });
+    const { owed } = await hook.json();
+    expect(owed.filter((r: { actor: string }) => r.actor === 'fixture-claude').map((r: { comment: string }) => r.comment)).toEqual(statements.map(c => c.id));
+    await f.apply('fixture-claude', { operation: 'comment', thread, body: 'Unrelated chatter' });
+    await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Map checked', in_reply_to: one.id, reply_digest: one.source.snapshot });
+    const other = await serve(thread, 'example/other');
+    stops.push(other.stop);
+    expect((await other.call({ ...original, conversation: 'example/other' })).isError).toBe(false);
+    const evidence = JSON.parse((await call({}, 'evidence')).content[0].text);
+    expect(evidence.map((r: { id: string }) => r.id)).toEqual(statements.map(c => c.id));
+    expect(evidence[0].outcomes[0].reply.body).toBe('Map checked');
+    expect(evidence[1].outcomes).toEqual([]);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await f.connect(page);
+    await page.getByRole('button', { name: 'Recent', exact: true }).click();
+    const relays = page.getByRole('region', { name: 'Unverified relays' });
+    await expect(relays.locator('[data-relay]')).toHaveCount(4);
+    await expect(relays.locator(`[data-relay="${one.id}"]`)).toContainText('Map checked');
+    await expect(relays.locator(`[data-relay="${two.id}"]`)).toContainText('Reply due from fixture-codex');
+    await expect(relays.locator(`[data-relay="${two.id}"]`)).not.toContainText('Map checked');
+    await expect(relays).not.toContainText('Unrelated chatter');
+    await expect(page.locator(`[data-recent="${thread}"]`)).not.toContainText('Map checked');
+    await expect(relays).toContainText('Correction. Keep both legends.');
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      await page.screenshot({ path: info.outputPath(`relay-${width}.png`) });
+    }
+    await f.stop();
+    expect((await call({ ...original, event: 'offline' })).content[0].text).toContain('Unconfirmed');
+  } finally {
+    for (const stop of stops) stop();
+    await f.close();
+  }
 });

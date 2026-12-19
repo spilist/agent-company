@@ -115,7 +115,7 @@ The [process test](command_test/mcp.rs) runs the bridge against a disposable con
 ## Connected conversation over HTTP
 
 A client that can only add a URL and a header, such as a Grok Bot custom connector, reaches the same bridge through `ac workspace mcp-http ADDRESS TOKEN_FILE ENDPOINT SESSION_CREDENTIAL THREAD read|write`.
-The tools, their arguments, the request keys and the refusal of commander and administration credentials are those of the stdio bridge.
+By default the tools, their arguments, the request keys and the refusal of commander and administration credentials are those of the stdio bridge.
 The entry starts only on a loopback address, with a session credential, an existing thread, a usable token file and the mode named; the operator's reverse proxy decides who can reach it.
 
 - The token is `mcp-` followed by 64 hexadecimal digits, which no workspace credential matches, so a workspace credential cannot serve as the token.
@@ -144,6 +144,30 @@ The entry starts only on a loopback address, with a session credential, an exist
 The entry carries the role of its session, so a holder of the token writes in the thread as that session whatever role it later receives.
 The [process test](command_test/mcp_http.rs) runs the entry on a real socket and checks near-miss tokens against real reads and writes, refusal before an unsent body, reconnection, origins and protocol versions with and without the token, work from another conversation on the board without its text, a reply read back, a token replaced or removed while an admitted request's body is awaited, token replacement, file access and links, what the entry writes about itself, read mode and the start refusals.
 The [operations guide](../../../../web/Workspace.md#remote-conversation-entry) owns exposure and shutdown.
+
+### Dedicated statement relay
+
+Set `AC_MCP_CONVERSATION` on the HTTP entry to one stable provider-qualified conversation ID that distinguishes the dedicated bot and chat.
+Use a separate session from main, a thread routed to main and `write` mode.
+Restart without the variable to return to ordinary evidence-only quotes.
+The sender must supply the same conversation and `role=user` for each original message, a stable provider event ID, its revision and verbatim text including the opening request.
+Keep independent events separate even when the text matches.
+Never substitute a forwarded quotation, a bot reply, a summary or a guessed ID.
+The [bridge](mcp.rs#Bridge::call) checks the declared fields only.
+Anyone holding the token can misstate them.
+The label stays unverified and supplies no identity or approval.
+
+The same request key spans both modes.
+Replaying a legacy quote in dedicated mode gives a conflict without adding a message or retroactively requesting a reply.
+Treat a missing receipt, connection error or tool error as unconfirmed and check the original thread before retrying identical input.
+`status.statements` reports whether the entry requests replies and explains the limits of coverage.
+The bridge has no feed of unsent messages and cannot establish completeness.
+
+[Peer requests](owed.rs#check_request) reach main through the existing reply hook and idle reminder.
+Main answers with `ac workspace reply --to THREAD COMMENT DIGEST TEXT` from `owed_replies`.
+Dedicated `evidence` returns only the selected conversation's relayed requests with their outcomes and linked replies.
+Other tools retain their thread and board scope.
+The [browser test](../../../../web/tests/conversation-fold.spec.ts) follows a request from loopback HTTP through the hook, Recent and the linked reply, alongside a correction and an independent identical message.
 
 ## Tailscale access rules and farm-name MCP
 
