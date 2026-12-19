@@ -1,6 +1,4 @@
-# OpenCode historical free-limit attribution
-
-A worker could start on paid Go using a prior login's free-limit 429. The correct outcome after an account change is free-first until the new session itself reports exhaustion, followed by the existing verified Go recovery or a visible reason.
+A worker could start on paid Go using a prior login's free-limit 429. The [worker contract](<../../../crates/ac-cli/src/workspace/worker/Worker Contract.md>) requires the correct outcome after an account change is free-first until the new session itself reports exhaustion, followed by the existing verified Go recovery or a visible reason.
 
 The rejected implementation's cheapest disconfirmer was a selection with a different active credential after retaining the old credential's typed 429. The process regression `previous_account_limit_does_not_start_new_account_on_go` passed with the corrected input, failed when only the original query was restored (the selected record contained `free_exhausted: true` before entry), and passed again after restoration. This does not establish the provider's quota scope, nor reproduce an actual paid provider call.
 
