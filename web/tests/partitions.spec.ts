@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { started, open, pane } from './comment-fixture.ts';
-import { closeWithin, finishFailure, loadState, persistCapture, whole } from '../playwright.config.ts';
+import { closeWithin, finishFailure, loadState, persistCapture, trackTransport, whole } from '../playwright.config.ts';
 
 test('phone shows a message partition and returns to unknown after an edit', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -70,6 +70,48 @@ test('ambiguous product controls are observations', async ({ browser }) => {
     expect(await readFile(marker, 'utf8')).toContain('strict mode violation');
   } finally {
     await context.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('browser-side state transport loss is not a product observation', async ({ browser }) => {
+  const dir = await mkdtemp(join(tmpdir(), 'capture-browser-transport-'));
+  const marker = join(dir, 'observation');
+  let mode: 'ok' | 'reset' = 'ok';
+  const server = createServer((request, response) => {
+    if (request.url === '/agent-company/api/state') {
+      if (mode === 'ok') {
+        response.writeHead(200, { 'content-type': 'application/json' });
+        response.end('{"boards":{"list":[]},"repositories":[]}');
+      } else {
+        response.writeHead(200, { 'content-type': 'application/json', 'content-length': '1000' });
+        response.write('{"boards":');
+        setTimeout(() => response.destroy(), 20);
+      }
+      return;
+    }
+    response.writeHead(200, { 'content-type': 'text/html' });
+    response.end('<script>fetch("/agent-company/api/state").catch(() => {})</script>');
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('Missing local server address');
+  const origin = `http://127.0.0.1:${address.port}`;
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  page.setDefaultTimeout(50);
+  try {
+    await loadState(origin, 'key', undefined);
+    mode = 'reset';
+    const transport = trackTransport(page);
+    const failed = page.waitForEvent('requestfailed');
+    await page.goto(origin);
+    await failed;
+    await expect(whole(page, marker, transport)).rejects.toThrow('browser state request failed');
+    await expect(readFile(marker, 'utf8')).rejects.toThrow();
+  } finally {
+    await context.close();
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
     await rm(dir, { recursive: true, force: true });
   }
 });

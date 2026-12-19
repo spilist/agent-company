@@ -4,7 +4,7 @@ use crate::{
     workspace::look::rules::{SCREEN_PAGES, SCREEN_SIZES},
 };
 use serde_json::{Value, json};
-use std::{fs, io::Cursor, path::Path};
+use std::{collections::BTreeSet, fs, io::Cursor, path::Path};
 
 mod capture;
 pub use capture::capture;
@@ -165,6 +165,85 @@ pub(super) fn validate_side(dir: &Path) -> Result<()> {
     Ok(())
 }
 
+fn validate_retained_before(dir: &Path) -> Result<()> {
+    let before = dir.join("before");
+    if !before.try_exists()? {
+        return Ok(());
+    }
+    if !before.is_dir() {
+        return Err("Retained before screen side is not a directory".into());
+    }
+    validate_side(&before)?;
+    let report: Value = serde_json::from_slice(&fs::read(before.join("rules.json"))?)?;
+    let screens = report["screens"]
+        .as_array()
+        .ok_or("Retained before rule report has no screens")?;
+    let actual = screens
+        .iter()
+        .map(|screen| {
+            (
+                screen["screen"].as_str().unwrap_or("").to_owned(),
+                screen["size"].as_str().unwrap_or("").to_owned(),
+                screen["file"].as_str().unwrap_or("").to_owned(),
+            )
+        })
+        .collect::<BTreeSet<_>>();
+    let expected = SCREEN_PAGES
+        .iter()
+        .flat_map(|page| {
+            SCREEN_SIZES.iter().map(move |(size, _, _)| {
+                (
+                    (*page).to_owned(),
+                    (*size).to_owned(),
+                    format!("{page}-{size}.png"),
+                )
+            })
+        })
+        .collect::<BTreeSet<_>>();
+    let rules_valid = screens.len() == expected.len()
+        && actual == expected
+        && report["origin"]
+            .as_str()
+            .is_some_and(|origin| !origin.is_empty())
+        && screens.iter().all(|screen| {
+            screen["rules"].as_array().is_some_and(|rules| {
+                !rules.is_empty()
+                    && rules.iter().all(|rule| {
+                        rule["rule"].is_string()
+                            && rule["pass"].is_boolean()
+                            && rule["actual"].is_string()
+                    })
+            })
+        });
+    if !rules_valid {
+        return Err("Retained before rule report does not match its photographs".into());
+    }
+    let markdown = fs::read_to_string(before.join("rules.md"))?;
+    if !markdown.starts_with("# Look rules") {
+        return Err("Retained before readable rule report is incomplete".into());
+    }
+    Ok(())
+}
+
+fn validate_unavailable_files(dir: &Path) -> Result<()> {
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        match name.to_str() {
+            Some("screens.json") => (),
+            Some("before") => validate_retained_before(dir)?,
+            _ => {
+                return Err(format!(
+                    "Unavailable screen record includes unrelated evidence: {}",
+                    name.to_string_lossy()
+                )
+                .into());
+            }
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn missing(git: &Path, pair: &Pair, web: bool) -> Result<bool> {
     Ok(!generated::screens_ready(web, false)
         && !git.join("ac-screens").join(pair.merge).try_exists()?)
@@ -218,6 +297,7 @@ fn read_record(git: &Path, pair: &Pair, web: bool) -> Result<Value> {
             if !unavailable(&saved) {
                 return Err("Incomplete or mixed unavailable screen record".into());
             }
+            validate_unavailable_files(&dir)?;
             saved
         } else {
             let actual = measure(&dir, pair, false)?;

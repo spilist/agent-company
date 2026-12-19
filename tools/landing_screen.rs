@@ -45,6 +45,11 @@ pub(super) fn run(root: &Path, program: &str, args: &[&str]) {
                 eprintln!("fixture browser unavailable: node: error while loading shared libraries: libnss3.so: cannot open shared object file");
                 exit(1);
             }
+            if root.join("complete-without-measurements").exists() {
+                fs::write(env::var_os("AC_LOOK_COMPLETE").unwrap(), "complete").unwrap();
+                eprintln!("fixture completed without measurements");
+                exit(1);
+            }
             if root.join("later-browser-failure").exists() && out.ends_with("after") {
                 writeln!(append(&root.join("failed-drivers")), "later driver").unwrap();
                 eprintln!("later browser unavailable");

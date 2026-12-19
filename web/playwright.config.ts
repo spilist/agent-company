@@ -102,6 +102,20 @@ function errorText(error: unknown) {
   return error instanceof Error ? error.message : String(error);
 }
 
+export type Transport = { failure?: Error };
+
+export function trackTransport(page: Page): Transport {
+  const transport: Transport = {};
+  page.on('requestfailed', request => {
+    let pathname = '';
+    try { pathname = new URL(request.url()).pathname; } catch {}
+    if (pathname === '/agent-company/api/state') {
+      transport.failure = new Error(`browser state request failed: ${request.failure()?.errorText ?? 'transport lost'}`);
+    }
+  });
+  return transport;
+}
+
 function isProductFailure(error: unknown) {
   return error instanceof Error && (error.name === 'TimeoutError' || error.message.includes('strict mode violation'));
 }
@@ -110,11 +124,14 @@ async function markObservation(observation: string | undefined, error: unknown) 
   if (observation) await writeFile(observation, errorText(error));
 }
 
-export async function observed<T>(observation: string | undefined, action: () => Promise<T>) {
+export async function observed<T>(observation: string | undefined, action: () => Promise<T>, transport?: Transport) {
   try {
     return await action();
   } catch (error) {
-    if (isProductFailure(error)) await markObservation(observation, error);
+    if (isProductFailure(error)) {
+      if (transport?.failure) throw transport.failure;
+      await markObservation(observation, error);
+    }
     throw error;
   }
 }
@@ -163,24 +180,25 @@ export async function loadState(origin: string, token: string, observation: stri
 }
 
 // A phone at the root first reads only its decisions and boards; the stills are of the full board.
-export async function whole(page: Page, observation?: string) {
+export async function whole(page: Page, observation?: string, transport?: Transport) {
   const rest = page.getByRole('button', { name: /^Open (new request, )?goals and conversations$/ });
   const board = page.getByRole('region', { name: 'Everything else whiteboard', exact: true });
   await observed(observation, async () => {
     await board.or(rest).first().waitFor({ state: 'visible' });
     if (await rest.isVisible()) await rest.click();
     await board.waitFor({ state: 'visible' });
-  });
+  }, transport);
 }
 
-async function openScreen(page: Page, screen: Screen, origin: string, observation?: string) {
+async function openScreen(page: Page, screen: Screen, origin: string, observation: string | undefined, transport: Transport) {
   await page.goto(`${origin}${screen.goto}`);
-  if (screen.goto === root && !screen.open) await whole(page, observation);
+  if (screen.goto === root && !screen.open) await whole(page, observation, transport);
   const until = async (locate: Locator) => {
     try {
       await locate.waitFor({ state: 'visible' });
     } catch (error) {
       if (!isProductFailure(error)) throw error;
+      if (transport.failure) throw transport.failure;
       const regions = await page.locator('[aria-label]').evaluateAll(all => all.map(el => el.getAttribute('aria-label')));
       const failure = new Error(`screen ${screen.name} at ${page.url()}: expected region missing; page regions: ${regions.join(', ')}`);
       await markObservation(observation, failure);
@@ -188,10 +206,10 @@ async function openScreen(page: Page, screen: Screen, origin: string, observatio
     }
   };
   if (screen.open === 'files') {
-    await observed(observation, () => page.getByRole('button', { name: 'Files', exact: true }).click());
+    await observed(observation, () => page.getByRole('button', { name: 'Files', exact: true }).click(), transport);
     await until(page.getByRole('dialog', { name: 'Project files', exact: true }));
   } else if (screen.open === 'links') {
-    await observed(observation, () => page.getByRole('button', { name: 'Links' }).click());
+    await observed(observation, () => page.getByRole('button', { name: 'Links' }).click(), transport);
     await until(page.getByRole('region', { name: 'Links', exact: true }));
   } else {
     await until(page.getByRole(screen.role ?? 'region', { name: screen.wait, exact: true }));
@@ -215,14 +233,15 @@ if (import.meta.main) {
       const context = await browser.newContext(size);
       contexts.push(context);
       const page = await context.newPage();
+      const transport = trackTransport(page);
       await page.goto(`${origin}${root}`);
       await observed(observation, async () => {
         await page.getByLabel('Access key', { exact: true }).fill(token);
         await page.getByRole('button', { name: 'Connect', exact: true }).click();
-      });
-      await whole(page, observation);
+      }, transport);
+      await whole(page, observation, transport);
       for (const screen of screensOf) {
-        await openScreen(page, screen, origin, observation);
+        await openScreen(page, screen, origin, observation, transport);
         const file = `${screen.name}-${size.name}.png`;
         await page.screenshot({ path: join(outdir, file) });
         report.push({ screen: screen.name, size: size.name, file, ...await measure(page) });

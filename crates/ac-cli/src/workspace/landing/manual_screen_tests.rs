@@ -213,6 +213,26 @@ fn unavailable_capture_requires_its_reason_and_exact_integration() {
             .to_string()
             .contains("no longer matches")
     );
+    fs::remove_dir_all(&root).unwrap();
+    photos(dir, false);
+    let unavailable = json!({
+        "base":BASE,
+        "head":HEAD,
+        "merge":TRIAL,
+        "tree":TREE,
+        "outcome":"capture unavailable",
+        "reason":"browser unavailable",
+    });
+    store(&root, "screens.json", unavailable);
+    fs::remove_dir_all(root.join("before")).unwrap();
+    assert!(
+        run(dir, &workspace())
+            .unwrap_err()
+            .to_string()
+            .contains("unrelated evidence: after")
+    );
+    fs::remove_dir_all(root.join("after")).unwrap();
+    assert!(run(dir, &workspace()).is_err());
 }
 
 #[test]

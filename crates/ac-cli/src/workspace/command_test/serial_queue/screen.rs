@@ -121,6 +121,23 @@ pub(super) fn web_trial_success(
     assert!(!fenced());
     assert_eq!(run(repo, &["rev-parse", "main"]), main);
     fs::remove_file(root.join("malformed-before")).unwrap();
+    let failed = log()
+        .matches(&format!("Screen comparison for {merged} failed"))
+        .count();
+    fs::write(root.join("complete-without-measurements"), "").unwrap();
+    wait(root, "completed output without measurements", || {
+        log()
+            .matches(&format!("Screen comparison for {merged} failed"))
+            .count()
+            > failed
+            && log().contains("exited without measurements")
+    });
+    assert!(!evidence.exists());
+    assert!(!captures.join(merged).exists());
+    unsent();
+    assert!(!fenced());
+    assert_eq!(run(repo, &["rev-parse", "main"]), main);
+    fs::remove_file(root.join("complete-without-measurements")).unwrap();
     fs::write(root.join("cleanup-failure"), "").unwrap();
     wait(root, "Verify changed during capture", || {
         !root.join("paused").exists()

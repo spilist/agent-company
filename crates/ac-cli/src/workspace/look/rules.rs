@@ -46,7 +46,12 @@ struct Control {
 }
 
 /// Writes `rules.json` and `rules.md` and returns the failed rules; the caller decides whether to print them.
-pub(super) fn report(origin: &str, out: &Path, input: &Path) -> Result<Vec<String>> {
+pub(super) fn report(
+    origin: &str,
+    out: &Path,
+    input: &Path,
+    complete: bool,
+) -> Result<Vec<String>> {
     let readings: Vec<Screen> = serde_json::from_slice(&fs::read(input)?)?;
     let expected = SCREEN_PAGES
         .iter()
@@ -70,11 +75,25 @@ pub(super) fn report(origin: &str, out: &Path, input: &Path) -> Result<Vec<Strin
             )
         })
         .collect::<BTreeSet<_>>();
-    if readings.len() != expected.len() || actual != expected {
+    let valid_complete = complete && readings.len() == expected.len() && actual == expected;
+    let core = expected
+        .iter()
+        .filter(|(screen, _, _)| screen == "level0" || screen == "links")
+        .cloned()
+        .collect::<BTreeSet<_>>();
+    let valid_ordinary = !readings.is_empty()
+        && readings.len() == actual.len()
+        && actual.is_subset(&expected)
+        && core.is_subset(&actual);
+    if if complete {
+        !valid_complete
+    } else {
+        !valid_ordinary
+    } {
         return Err(format!(
-            "The capture script measured {} unique screen/size entries; expected exactly {} with their photograph filenames",
+            "The capture measured {} unique screen/size entries; expected supported filenames and level0 plus links at both sizes{}",
             actual.len(),
-            expected.len()
+            if complete { " (and the complete landing set)" } else { "" }
         )
         .into());
     }
@@ -274,7 +293,7 @@ fn each_rule_fails_on_its_own_reading_and_a_clean_screen_passes() {
         }
         reading["file"] = json!("goal-board-390x844-touch.png");
         fs::write(&input, json!(readings(&reading, &desktop)).to_string()).unwrap();
-        let failed = report("http://o", dir.path(), &input).unwrap();
+        let failed = report("http://o", dir.path(), &input, true).unwrap();
         failed
             .iter()
             .map(|f| {
@@ -297,7 +316,11 @@ fn each_rule_fails_on_its_own_reading_and_a_clean_screen_passes() {
         json!(readings(&clean_with_file(), &small_desktop)).to_string(),
     )
     .unwrap();
-    assert!(report("http://o", dir.path(), &input).unwrap().is_empty());
+    assert!(
+        report("http://o", dir.path(), &input, true)
+            .unwrap()
+            .is_empty()
+    );
     for (field, value, rule) in [
         ("overflow", json!(3), "no-horizontal-overflow"),
         ("chrome", json!("◆"), "squares-only"),
@@ -328,17 +351,36 @@ fn each_rule_fails_on_its_own_reading_and_a_clean_screen_passes() {
     let md = fs::read_to_string(dir.path().join("rules.md")).unwrap();
     assert!(md.contains("- FAIL condition-lines-only"));
     fs::write(&input, "[]").unwrap();
-    assert!(report("http://o", dir.path(), &input).is_err());
+    assert!(report("http://o", dir.path(), &input, true).is_err());
     let mut complete = readings(&clean_with_file(), &desktop);
     complete.pop();
     fs::write(&input, json!(complete).to_string()).unwrap();
-    assert!(report("http://o", dir.path(), &input).is_err());
+    assert!(report("http://o", dir.path(), &input, true).is_err());
     let mut duplicate = readings(&clean_with_file(), &desktop);
     duplicate[1] = duplicate[0].clone();
     fs::write(&input, json!(duplicate).to_string()).unwrap();
-    assert!(report("http://o", dir.path(), &input).is_err());
+    assert!(report("http://o", dir.path(), &input, true).is_err());
     let mut mismatched = readings(&clean_with_file(), &desktop);
     mismatched[0]["file"] = json!("links-1280x800.png");
     fs::write(&input, json!(mismatched).to_string()).unwrap();
-    assert!(report("http://o", dir.path(), &input).is_err());
+    assert!(report("http://o", dir.path(), &input, true).is_err());
+}
+
+#[test]
+fn ordinary_capture_accepts_a_sparse_available_screen_set() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("measurements.json");
+    let reading = |screen: &str, size: &str| {
+        json!({"screen":screen,"size":size,"file":format!("{screen}-{size}.png"),"overflow":0,
+            "chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[]})
+    };
+    let sparse = json!([
+        reading("level0", "390x844-touch"),
+        reading("level0", "1280x800"),
+        reading("links", "390x844-touch"),
+        reading("links", "1280x800")
+    ]);
+    fs::write(&input, sparse.to_string()).unwrap();
+    assert!(report("http://o", dir.path(), &input, false).is_ok());
+    assert!(report("http://o", dir.path(), &input, true).is_err());
 }

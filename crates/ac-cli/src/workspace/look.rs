@@ -362,6 +362,7 @@ pub(super) fn serve_and_capture_evidence(
         command.arg("--exit-on-stdin-close");
     }
     let automatic = fixture.as_ref().is_some_and(|f| f.automatic);
+    let landing = fixture.is_some();
     let server_error = tempfile::tempfile().map_err(CaptureFailure::unavailable)?;
     command.stderr(Stdio::from(
         server_error
@@ -418,7 +419,7 @@ pub(super) fn serve_and_capture_evidence(
                 ));
                 return Err(message.into());
             }
-            if !(complete.is_file() && measurements.is_file()) {
+            if !complete.is_file() {
                 return Err(message.into());
             }
         }
@@ -430,7 +431,7 @@ pub(super) fn serve_and_capture_evidence(
             )
             .into());
         }
-        let failed = rules::report(&origin, out, &measurements)?;
+        let failed = rules::report(&origin, out, &measurements, landing)?;
         // The queue's comparison keeps the service output quiet, as the driver's own output is.
         if !automatic {
             for line in failed {
