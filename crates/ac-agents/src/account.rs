@@ -16,6 +16,7 @@ pub use agy::LoginRequired;
 #[path = "../../../vendor/overlord/src/quota_collect/go_store.rs"]
 mod go_store;
 pub use go_store::GO_METERS;
+mod free_exhausted;
 mod pi;
 mod route;
 mod route_schema;

@@ -117,6 +117,9 @@ Use explicit fixture directories, ephemeral ports and the checkout binary in tes
 The launcher traces file, execution and connection attempts by descendants and fails on recognized operator paths, reserved service ports or installed client invocations even when a test ignores the error.
 This diagnostic recognizes literal paths and ports and can miss indirect names.
 Namespaces enforce isolation independently of those diagnostics.
+Each [isolated command](../tools/isolated.rs#supervise) has a 20-minute deadline even if the traced process stops before reporting an exit.
+After leader exit or trace closure the launcher allows at most three more seconds within that deadline, then kills only its own Bubblewrap child and allows three seconds to reap it.
+A [timeout](<design/reviews/Stopped Test Sandbox.md>) fails verification and leaves tracer diagnostics on standard error.
 The [investigation](<design/reviews/Test Isolation.md>) records the observed dependencies and probes.
 
 ## Versions
