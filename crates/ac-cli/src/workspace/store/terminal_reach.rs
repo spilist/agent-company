@@ -21,13 +21,20 @@ pub struct Reach {
 }
 
 type Stamp = (u64, Option<SystemTime>);
+/// A session's log is not re-read more often than this, however fast it grows.
+const RETRY: Duration = Duration::from_secs(10);
 /// The log stamp each session was last tried at, so a poll never re-reads an unchanged log.
-static TRIED: Mutex<Option<HashMap<String, Stamp>>> = Mutex::new(None);
+static TRIED: Mutex<Option<HashMap<String, (Stamp, Instant)>>> = Mutex::new(None);
 
 /// The archive of `provider_session`, brought up to its log first when the hook holds later input.
 pub(super) fn load(root: &Path, provider_session: &str) -> (Option<Found>, Reach) {
     let hook = input_db_path();
-    let read = || statements(root, root, provider_session, Sender::Person).ok();
+    // Without the delivery table a delivery could pass for the commander's words: unread.
+    let read = || {
+        statements(root, root, provider_session, Sender::Person)
+            .ok()
+            .filter(|found| found.deliveries_read)
+    };
     let mut found = read();
     let boundary = |found: &Option<Found>| found.as_ref().and_then(|f| f.archived_through.clone());
     let pending =
@@ -55,10 +62,14 @@ fn changed(session: &str, log: &Path) -> bool {
         .map(|m| (m.len(), m.modified().ok()));
     let Some(now) = now else { return false };
     let mut tried = TRIED.lock().unwrap_or_else(|e| e.into_inner());
-    tried
-        .get_or_insert_with(HashMap::new)
-        .insert(session.to_owned(), now)
-        != Some(now)
+    let tried = tried.get_or_insert_with(HashMap::new);
+    if let Some((stamp, at)) = tried.get(session) {
+        if *stamp == now || at.elapsed() < RETRY {
+            return false;
+        }
+    }
+    tried.insert(session.to_owned(), (now, Instant::now()));
+    true
 }
 
 fn log_of(store: &Path, session: &str) -> Option<(String, std::path::PathBuf)> {
