@@ -97,6 +97,7 @@ Every client call that reads the route `state`, and what each does now.
 |---|---|---|---|
 | `worker/resume.rs` tick, `worker/sweep.rs` | `journal.tasks` with sorties and reports, `conditions` | `workers` | Runs every two seconds inside the service. |
 | `worker/pass.rs`, five reads | threads, tasks, sessions, grants, conditions, `actor`, `own_report_sequence`; limit notices | `workers`; notices by SQL | One pass per worker, each from the starter's credential. |
+| `worker/limit_recovery.rs` | task and sortie, route, grant, reporting actor, sequence and conditions | `workers` | Rechecks recovery authority and updates or clears the limit warning. |
 | `worker/reclaim.rs` return to ready and return threads | tasks with revisions, threads | `workers` | Needs the task's last revision and its conversation's basis. |
 | `worker/trust_alert.rs`, `worker/mod.rs` start and trust | questions, threads, sessions | `workers` | The thread's whole `basis` is compared before a request is dropped. |
 | `worker/machines/host.rs` register, trust, finish | sessions, grants, threads, tasks, missions | `workers` | The other host requests read `seat=true`. |

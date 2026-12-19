@@ -147,14 +147,17 @@ pub(super) fn rested(p: &overlord::Pane) -> bool {
 }
 
 pub(super) struct Check<'a> {
-    pub record: &'a Value,
-    pub agent: Option<&'a overlord::Pane>,
-    pub facts: &'a generated::Facts,
-    pub assigned: bool,
-    pub registered: Option<&'a str>,
-    pub sortie: &'a Value,
-    pub comments: &'a Value,
-    pub last: Option<Episode>,
+    pub(super) record: &'a Value,
+    pub(super) agent: Option<&'a overlord::Pane>,
+    pub(super) facts: &'a generated::Facts,
+    pub(super) assigned: bool,
+    pub(super) registered: Option<&'a str>,
+    pub(super) sortie: &'a Value,
+    pub(super) comments: &'a Value,
+    pub(super) last: Option<Episode>,
+    pub(super) name: &'a str,
+    pub(super) token: &'a str,
+    pub(super) files: &'a std::path::Path,
 }
 
 struct Sample {
@@ -162,19 +165,19 @@ struct Sample {
     confirm: Option<WorkerIdle>,
 }
 
-impl Check<'_> {
-    fn limit(pane: &overlord::Pane) -> Option<WorkerLimit> {
-        let terminal = &pane.task["terminal"];
-        Some(WorkerLimit {
-            kind: terminal["kind"].as_str()?.to_owned(),
-            after_seq: terminal["after_seq"].as_u64()?,
-            failed_at: terminal["failed_at"].as_u64()?,
-            finished_at: pane.task["finished_at"].as_u64()?,
-            retry_after_ms: terminal["retry_after_ms"].as_u64(),
-            provider_session: pane.session_id.clone()?,
-        })
-    }
+pub(super) fn limit(pane: &overlord::Pane) -> Option<WorkerLimit> {
+    let terminal = &pane.task["terminal"];
+    Some(WorkerLimit {
+        kind: terminal["kind"].as_str()?.to_owned(),
+        after_seq: terminal["after_seq"].as_u64()?,
+        failed_at: terminal["failed_at"].as_u64()?,
+        finished_at: pane.task["finished_at"].as_u64()?,
+        retry_after_ms: terminal["retry_after_ms"].as_u64(),
+        provider_session: pane.session_id.clone()?,
+    })
+}
 
+impl Check<'_> {
     fn sample(&self, pane: &overlord::Pane, first: bool) -> Option<Sample> {
         let standing = generated::stand(&generated::Facts {
             rested: rested(pane),
@@ -198,7 +201,7 @@ impl Check<'_> {
                 confirm,
             })
         };
-        let limit = Self::limit(pane).filter(|l| {
+        let limit = limit(pane).filter(|l| {
             pane.agent == "opencode" && l.qualifies(taken, standing, self.assigned, same)
         });
         if let Some(ref notice) = limit {
@@ -237,19 +240,54 @@ impl Check<'_> {
         sample(idle.key(sortie), command, confirm.then_some(idle))
     }
 
-    pub fn sync(mut self, base: &str, endpoint: &str, key: &Path) -> Result<()> {
-        let Some(p) = self.agent else { return Ok(()) };
+    fn current_limit(&self, pane: &overlord::Pane) -> Option<WorkerLimit> {
+        let standing = generated::stand(&generated::Facts {
+            rested: rested(pane),
+            ..*self.facts
+        });
+        let provider = pane.session_id.as_deref()?;
+        let same = self.record["agent"] == pane.agent && self.registered == Some(provider);
+        let limit = limit(pane)?;
+        if self.sortie["id"].is_null() {
+            return (pane.agent == "opencode"
+                && standing == generated::Standing::Finished
+                && self.assigned
+                && same)
+                .then_some(limit);
+        }
+        let taken = self.sortie["recorded_at"].as_str()?;
+        (pane.agent == "opencode" && limit.qualifies(taken, standing, self.assigned, same))
+            .then_some(limit)
+    }
+
+    pub fn sync(mut self, base: &str, endpoint: &str, key: &Path) -> Result<Option<String>> {
+        let context = super::limit_recovery::Context {
+            name: self.name,
+            token: self.token,
+            files: self.files,
+            endpoint,
+            base,
+            key,
+        };
+        let Some(p) = self.agent else {
+            super::limit_recovery::cleanup(&context);
+            return Ok(None);
+        };
+        let limit = self.current_limit(p);
+        let note = super::limit_recovery::observe(&context, self.record, self.sortie, p, limit);
+        if self.sortie["id"].is_null() {
+            return Ok(note);
+        }
         let Some(sample) = self.sample(p, true) else {
-            return Ok(());
+            return Ok(note);
         };
         let send = |request: &Value| {
             client::json_call_timed(endpoint, key, "commands", Some(request), 8).map(|_| ())
         };
         let Some(candidate) = sample.confirm else {
-            return send(&sample.request);
+            send(&sample.request)?;
+            return Ok(note);
         };
-        // Retire the prior completion even if confirmation fails. A concurrent
-        // working pass can now close this one before a delayed alert arrives.
         if candidate.stage == Idle::Observed {
             send(&sample.request)?;
             self.last = Some(Episode {
@@ -270,6 +308,6 @@ impl Check<'_> {
         if let Some(current) = confirmed.and_then(|q| self.sample(q, false)) {
             send(&current.request)?;
         }
-        Ok(())
+        Ok(note)
     }
 }

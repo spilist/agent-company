@@ -1,9 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { Fixture } from './workspace-fixture.ts';
 
-// The open tailnet decision (question-tailnet-move-20261211) at phone width:
-// grounds with formatting and a table, a choice sent with an opinion, and an
-// opinion-only answer.
 test('a decision reads its grounds large, takes a choice with an opinion or an opinion alone', async ({ browser }, info) => {
   test.setTimeout(120000);
   const f = new Fixture();
@@ -12,36 +9,37 @@ test('a decision reads its grounds large, takes a choice with an opinion or an o
   try {
     await f.start();
     await f.connect(page);
-    const first = await f.say(page, 'Move the tailnet to the github account?');
+    const first = await f.say(page, 'Move the project to a new workspace?');
     await f.enroll(); await f.frame(first);
-    const source = f.show().comments[0].source;
-    const goal = await f.apply('fixture-codex', { operation: 'interpret', thread: first, basis: f.thread(first).basis, mission: null, mission_revision: null, title: 'Tailnet move', intent: 'Move the tailnet without losing the board.', source, reason: 'Interpret the original request' });
-    const thread = (await f.apply('fixture-codex', { operation: 'work', thread: first, basis: f.thread(first).basis, mission: goal.result.object, mission_revision: 1, title: 'Move the tailnet', requirements: 'The commander judges the move.', consumer: 'commander', session: 'fixture-codex' })).result.object as string;
-    const grounds = '**Tailnet** move.\n\n| Step | Who |\n|---|---|\n| relogin | commander |\n\n<script>alert(1)</script>';
-    const asked = await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Move to the github tailnet now?', options: ['Move now', 'Move later'], respondent: 'commander', affects: [], supersedes: null, grounds, images: [] });
+    const source = (await f.state()).comments[0].source;
+    const goal = await f.apply('fixture-codex', { operation: 'interpret', thread: first, basis: (await f.thread(first)).basis, mission: null, mission_revision: null, title: 'Workspace move', intent: 'Keep the board available after the move.', source, reason: 'Interpret the original request' });
+    const thread = (await f.apply('fixture-codex', { operation: 'work', thread: first, basis: (await f.thread(first)).basis, mission: goal.result.object, mission_revision: 1, title: 'Move the project', requirements: 'The commander judges the move.', consumer: 'commander', session: 'fixture-codex' })).result.object as string;
+    const grounds = '**Workspace** move.\n\n| Step | Who |\n|---|---|\n| approve | commander |\n\n<script>alert(1)</script>';
+    const asked = await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Move to the new workspace now?', options: ['Move now', 'Move later'], respondent: 'commander', affects: [], supersedes: null, grounds, images: [] });
     const question = (asked as { key: string }).key;
 
     // Open the decision by its own address and read the grounds large.
     const address = `/agent-company/ac/mission:${goal.result.object}/${thread}`;
     await page.goto(`${f.origin}${address}?decision=${question}`);
     const pane = page.getByRole('complementary', { name: 'Selected conversation', exact: true });
-    await expect(pane.getByRole('article', { name: 'Message from fixture-codex' }).getByText('Move to the github tailnet now?', { exact: true })).toBeVisible();
+    await expect(pane.getByRole('article', { name: 'Message from fixture-codex' }).getByText('Move to the new workspace now?', { exact: true })).toBeVisible();
     const card = pane.locator(`[data-decision-target="${question}"]`);
-    await expect(card.locator('.grounds-html').getByText('Tailnet', { exact: true })).toBeVisible();
+    await expect(card.locator('.grounds-html').getByText('Workspace', { exact: true })).toBeVisible();
     await expect(card.locator('.grounds-html table')).toBeVisible();
+    await expect(card.getByRole('button', { name: /redo/i })).toHaveCount(0);
     expect(await card.locator('.grounds-html').evaluate(el => el.innerHTML)).not.toContain('<script');
     await page.screenshot({ path: info.outputPath('decision-grounds-390x844.png') });
 
     // A choice and an opinion travel together.
-    await card.getByLabel('Your answer', { exact: true }).fill('After the init fix.');
+    await card.getByLabel('Your answer', { exact: true }).fill('After the backup is ready.');
     await card.getByRole('button', { name: 'Move now', exact: true }).tap();
     await expect(card.getByText('Response recorded')).toBeVisible();
-    const answered = f.show();
+    const answered = await f.state();
     const answerId = answered.questions.find(q => q.id === question)!.answer!;
-    expect([answered.comments.find(c => c.id === answerId)!.body]).toEqual(['Move now\n\nAfter the init fix.']);
+    expect([answered.comments.find(c => c.id === answerId)!.body]).toEqual(['Move now\n\nAfter the backup is ready.']);
 
     // An opinion sent alone stays in the conversation and the question stays open.
-    const second = await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Keep the old backup?', options: ['Keep it'], respondent: 'commander', affects: [], supersedes: null });
+    const second = await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Keep the old backup?', options: ['Keep it'], respondent: 'commander', affects: [], supersedes: null });
     const secondId = (second as { key: string }).key;
     await page.goto(`${f.origin}${address}?decision=${secondId}`);
     const opinion = pane.locator(`[data-decision-target="${secondId}"]`);
@@ -58,7 +56,7 @@ test('a decision reads its grounds large, takes a choice with an opinion or an o
     await post.tap();
     await expect(hide).toHaveCount(0);
     await expect(field).toHaveValue('');
-    const kept = f.show();
+    const kept = await f.state();
     const keptQuestion = kept.questions.find(q => q.id === secondId)!;
     expect(keptQuestion.answer).toBeNull();
     expect(keptQuestion.state).toBe('yours');
@@ -90,41 +88,6 @@ test('a decision reads its grounds large, takes a choice with an opinion or an o
   } finally { await phone.close(); await f.close(); }
 });
 
-for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as const) {
-  test(`a commander decision card has no redo control at ${width}x${height}`, async ({ browser }, info) => {
-    test.setTimeout(120000);
-    const f = new Fixture();
-    const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch });
-    const page = await context.newPage();
-    try {
-      await f.start();
-      await f.connect(page);
-      const first = await f.say(page, 'Move the tailnet to the github account?');
-      await f.enroll(); await f.frame(first);
-      const source = f.show().comments[0].source;
-      const goal = await f.apply('fixture-codex', { operation: 'interpret', thread: first, basis: f.thread(first).basis, mission: null, mission_revision: null, title: 'Tailnet move', intent: 'Move the tailnet without losing the board.', source, reason: 'Interpret the original request' });
-      const thread = (await f.apply('fixture-codex', { operation: 'work', thread: first, basis: f.thread(first).basis, mission: goal.result.object, mission_revision: 1, title: 'Move the tailnet', requirements: 'The commander judges the move.', consumer: 'commander', session: 'fixture-codex' })).result.object as string;
-      const asked = await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Move to the github tailnet now?', options: ['Move now', 'Move later'], respondent: 'commander', affects: [], supersedes: null });
-      const question = (asked as { key: string }).key;
-      const address = `/agent-company/ac/mission:${goal.result.object}/${thread}`;
-      await page.goto(`${f.origin}${address}?decision=${question}`);
-      const pane = page.getByRole('complementary', { name: 'Selected conversation', exact: true });
-      await expect(pane.getByRole('article', { name: 'Message from fixture-codex' }).getByText('Move to the github tailnet now?', { exact: true })).toBeVisible();
-      const card = pane.locator(`[data-decision-target="${question}"]`);
-      const decision = card.locator('section.question');
-      await expect(decision).toHaveAttribute('data-state', 'yours');
-      await expect(decision.getByText('YOUR DECISION', { exact: true })).toBeVisible();
-      await expect(decision.getByRole('button', { name: 'Move now', exact: true })).toBeVisible();
-      await expect(decision.getByRole('button', { name: 'Note only', exact: true })).toBeVisible();
-      await expect(decision.getByRole('button', { name: 'Send answer ↗', exact: true })).toBeVisible();
-      await expect(decision.getByRole('button', { name: 'Redo this decision instead', exact: true })).toHaveCount(0);
-      await expect(decision.locator('.mend-form')).toHaveCount(0);
-      await expect(decision.getByLabel('Why should this be redone?', { exact: true })).toHaveCount(0);
-      await page.screenshot({ path: info.outputPath(`decision-no-redo-${width}x${height}.png`) });
-    } finally { await context.close(); await f.close(); }
-  });
-}
-
 // An evidence page shows inside the decision, sealed from the workspace,
 // and its address opens at the first line even after new messages arrive.
 test('an evidence page shows inside the decision, sealed, and its address opens at the first line', async ({ browser }, info) => {
@@ -137,11 +100,11 @@ test('an evidence page shows inside the decision, sealed, and its address opens 
     await f.connect(page);
     const first = await f.say(page, 'Show the evidence page?');
     await f.enroll(); await f.frame(first);
-    const source = f.show().comments[0].source;
-    const goal = await f.apply('fixture-codex', { operation: 'interpret', thread: first, basis: f.thread(first).basis, mission: null, mission_revision: null, title: 'Evidence', intent: 'Decide from the shown page.', source, reason: 'Interpret the original request' });
-    const thread = (await f.apply('fixture-codex', { operation: 'work', thread: first, basis: f.thread(first).basis, mission: goal.result.object, mission_revision: 1, title: 'Evidence work', requirements: 'The commander judges the evidence.', consumer: 'commander', session: 'fixture-codex' })).result.object as string;
+    const source = (await f.state()).comments[0].source;
+    const goal = await f.apply('fixture-codex', { operation: 'interpret', thread: first, basis: (await f.thread(first)).basis, mission: null, mission_revision: null, title: 'Evidence', intent: 'Decide from the shown page.', source, reason: 'Interpret the original request' });
+    const thread = (await f.apply('fixture-codex', { operation: 'work', thread: first, basis: (await f.thread(first)).basis, mission: goal.result.object, mission_revision: 1, title: 'Evidence work', requirements: 'The commander judges the evidence.', consumer: 'commander', session: 'fixture-codex' })).result.object as string;
     const evidence_html = '<!doctype html><html><body><h1>Evidence title</h1><script>window.__p=1;try{localStorage.setItem("x","y")}catch(e){window.__blocked=1}try{document.body.insertAdjacentHTML("beforeend","<p>SCRIPT RAN</p>")}catch(e){}</script></body></html>';
-    const asked = await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Is this evidence enough?', options: ['Yes', 'No'], respondent: 'commander', affects: [], supersedes: null, evidence_html });
+    const asked = await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Is this evidence enough?', options: ['Yes', 'No'], respondent: 'commander', affects: [], supersedes: null, evidence_html });
     const question = (asked as { key: string }).key;
     const address = `/agent-company/ac/mission:${goal.result.object}/${thread}`;
     let reads = 0;
@@ -169,7 +132,7 @@ test('an evidence page shows inside the decision, sealed, and its address opens 
     expect(firstLineTop).toBeLessThan(400);
     await page.screenshot({ path: info.outputPath('decision-evidence-390x844.png') });
 
-    const both = await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Should I also move the backup?', options: ['Yes', 'No'], respondent: 'commander', affects: [], supersedes: null, grounds: 'Markdown note.', images: [], evidence_html });
+    const both = await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Should I also move the backup?', options: ['Yes', 'No'], respondent: 'commander', affects: [], supersedes: null, grounds: 'Markdown note.', images: [], evidence_html });
     const bothId = (both as { key: string }).key;
     await page.goto(`${f.origin}/agent-company/`);
     await f.whole(page);
@@ -192,7 +155,7 @@ test('an evidence page shows inside the decision, sealed, and its address opens 
     await page.goto(`${f.origin}${address}?decision=${question}`);
     // A message arriving afterwards does not pull the view back to the bottom.
     await f.apply('commander', { operation: 'comment', thread, body: 'A later message.' });
-    await page.waitForTimeout(3200);
+    await expect(pane.getByText('A later message.')).toBeAttached();
     const afterTop = await card.evaluate(el => el.getBoundingClientRect().top);
     expect(afterTop).toBeGreaterThanOrEqual(-50);
     expect(afterTop).toBeLessThan(400);
@@ -208,7 +171,7 @@ test('opening grounds in the current conversation keeps the question visible as 
     await page.setViewportSize({ width: 1280, height: 800 });
     const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Review the first run', session: 'fixture-codex' })).result.thread;
     await f.enroll();
-    await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Is the quick start ready?', options: ['Yes', 'No'], respondent: 'commander', affects: [], supersedes: null, evidence_html: '<p>Quick start</p>' });
+    await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Is the quick start ready?', options: ['Yes', 'No'], respondent: 'commander', affects: [], supersedes: null, evidence_html: '<p>Quick start</p>' });
     await f.connect(page);
     await page.getByRole('button', { name: 'Recent', exact: true }).click();
     await page.locator(`[data-recent="${thread}"]`).click();

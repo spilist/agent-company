@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { Fixture } from './workspace-fixture.ts';
-import { shot } from './comment-fixture.ts';
+import { captureShot } from './comment-fixture.ts';
 
 async function pushBrowser(page: Page) {
   await page.addInitScript(() => {
@@ -114,10 +114,9 @@ test('device settings preserve the selected route on errors and verify Overlord 
   } finally { await fixture.closeRouted(page); }
 });
 
-test('worker opens only workspace URLs and falls back for foreign destinations', async ({ page }) => {
+test('worker opens only workspace URLs and falls back for foreign destinations', async () => {
   const code = await readFile('static/sw.js', 'utf8');
-  await page.goto('about:blank');
-  const opened = await page.evaluate(async code => {
+  const opened = await (async () => {
     const handlers: Record<string, (event: any) => void> = {};
     const destinations: string[] = [];
     const fake = {
@@ -132,7 +131,7 @@ test('worker opens only workspace URLs and falls back for foreign destinations',
       await waiting;
     }
     return destinations;
-  }, code);
+  })();
   expect(opened).toEqual(['https://ac.test/agent-company/ac/mission:test/thread', 'https://ac.test/agent-company/', 'https://ac.test/agent-company/']);
 });
 
@@ -191,7 +190,7 @@ test('level 0 offers enrollment before the first decision and preserves existing
     for (let i = 1; i <= 3; i++) {
       const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'A matter to decide.', session: 'fixture-codex' })).result.thread;
       if (i === 1) await f.enroll();
-      await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Which action first? ' + i, options: ['Observe', 'Repair'], respondent: 'commander', affects: [], supersedes: null });
+      await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Which action first? ' + i, options: ['Observe', 'Repair'], respondent: 'commander', affects: [], supersedes: null });
       if (i === 1) {
         await expect(area.locator('[data-decision]')).toHaveCount(1);
         await expect(button).toHaveCount(0);
@@ -261,8 +260,8 @@ test('level 0 offers enrollment before the first decision and preserves existing
   } finally { await f.closeRouted(page); }
 });
 
-function pushPath(f: Fixture, thread: string) {
-  const view = f.show();
+async function pushPath(f: Fixture, thread: string) {
+  const view = await f.state();
   const board = view.boards.list.find(b => b.threads.includes(thread));
   return '/agent-company/' + [...(board?.repository ? [board.repository] : []), board?.key ?? 'other', thread].map(encodeURIComponent).join('/');
 }
@@ -278,7 +277,7 @@ test.describe('push notification open', () => {
       await f.start();
       const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Push target', session: 'fixture-codex' })).result.thread as string;
       await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Latest comment from push' });
-      const path = pushPath(f, thread);
+      const path = await pushPath(f, thread);
       await f.connect(page);
       const held = Promise.withResolvers<void>();
       await page.route('**/api/state', async route => { await held.promise; await route.continue(); });
@@ -287,7 +286,7 @@ test.describe('push notification open', () => {
       await expect(skeleton).toBeVisible();
       await expect(page.getByRole('region', { name: /whiteboard/, exact: false })).toHaveCount(0);
       await expect(page.getByRole('complementary', { name: 'Selected conversation' })).toHaveCount(0);
-      await info.attach('push-deep-link-skeleton', { body: await shot(page, info, 'push-deep-link-skeleton-390'), contentType: 'image/png' });
+      await info.attach('push-deep-link-skeleton', { body: await captureShot(page, info, 'push-deep-link-skeleton-390'), contentType: 'image/png' });
       await page.evaluate(() => {
         const seen: { skeleton: boolean; target: boolean }[] = [];
         (window as unknown as { __pushSeen: typeof seen }).__pushSeen = seen;
@@ -306,7 +305,7 @@ test.describe('push notification open', () => {
       const hiddenStates = seen.filter(state => !state.skeleton);
       expect(hiddenStates.length, 'the board rendered after the skeleton').toBeGreaterThan(0);
       expect(hiddenStates.every(state => state.target), 'the target conversation appeared as the skeleton left').toBe(true);
-      await info.attach('push-deep-link-target', { body: await shot(page, info, 'push-deep-link-target-390'), contentType: 'image/png' });
+      await info.attach('push-deep-link-target', { body: await captureShot(page, info, 'push-deep-link-target-390'), contentType: 'image/png' });
     } finally { await f.close(); }
   });
 
@@ -316,7 +315,7 @@ test.describe('push notification open', () => {
       await f.start();
       const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Push target', session: 'fixture-codex' })).result.thread as string;
       await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Cold push target' });
-      const path = pushPath(f, thread);
+      const path = await pushPath(f, thread);
       await page.route('**/api/identity', route => route.fulfill({ json: { credential: f.token } }));
       const held = Promise.withResolvers<void>();
       await page.route('**/api/state', async route => { await held.promise; await route.continue(); });
@@ -324,7 +323,7 @@ test.describe('push notification open', () => {
       const skeleton = page.locator('[data-notice="workspace-target-loading"]');
       await expect(skeleton).toBeVisible();
       await expect(page.getByLabel('Access key', { exact: true })).toHaveCount(0);
-      await info.attach('push-cold-skeleton', { body: await shot(page, info, 'push-cold-skeleton-390'), contentType: 'image/png' });
+      await info.attach('push-cold-skeleton', { body: await captureShot(page, info, 'push-cold-skeleton-390'), contentType: 'image/png' });
       held.resolve();
       await expect(page.getByRole('complementary', { name: 'Selected conversation' })).toContainText('Cold push target');
       await expect(skeleton).toHaveCount(0);
@@ -345,7 +344,7 @@ test.describe('push notification open', () => {
       await f.start();
       const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Push target', session: 'fixture-codex' })).result.thread as string;
       await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Old message' });
-      const path = pushPath(f, thread);
+      const path = await pushPath(f, thread);
       const url = f.origin + path;
       await f.connect(page);
       await page.goto(url);
@@ -373,7 +372,7 @@ test.describe('push notification open', () => {
       await expect(edit).toHaveCount(1);
       await expect(edit).toHaveValue('Unsaved edit that must survive');
       await expect(page.getByText('Old message', { exact: true })).not.toBeVisible();
-      await info.attach('push-focus-skeleton', { body: await shot(page, info, 'push-focus-skeleton-390'), contentType: 'image/png' });
+      await info.attach('push-focus-skeleton', { body: await captureShot(page, info, 'push-focus-skeleton-390'), contentType: 'image/png' });
       held.resolve();
       await expect(pane).toContainText('New message from push');
       await expect(pane).toBeVisible();
@@ -381,7 +380,7 @@ test.describe('push notification open', () => {
       await expect(frame).toHaveJSProperty('inert', false);
       await expect(edit).toHaveValue('Unsaved edit that must survive');
       await expect(page).toHaveURL(url);
-      await info.attach('push-focus-updated', { body: await shot(page, info, 'push-focus-updated-390'), contentType: 'image/png' });
+      await info.attach('push-focus-updated', { body: await captureShot(page, info, 'push-focus-updated-390'), contentType: 'image/png' });
       await page.unroute('**/api/state');
 
       const failed = Promise.withResolvers<void>();

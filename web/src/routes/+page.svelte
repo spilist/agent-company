@@ -33,7 +33,7 @@
   import Reader, { readerRoute } from '../Reader.svelte';
   import { downloadWiki } from '../wikiLinks.ts';
   import ThreadPane from '../ThreadPane.svelte'; import TerminalPanel from '../TerminalPanel.svelte'; import { terminals } from '../terminal.svelte.ts';
-  import { actorName, addressOf, isFirst, isScreen, keyOfTarget, mergeScreen, outgoingComments, placeOf, pressed, repositoryAddress, repositoryOf, segmentOf, type Departing, type Draft, type First, type Outbox, type Question, type Submission, type SavedSubmission, type Target, type Workspace, cachedRead, composing, draftStore, narrow } from '../workspace.ts';
+  import { workspaceAccessKey, actorName, addressOf, isFirst, isScreen, keyOfTarget, mergeScreen, outgoingComments, placeOf, pressed, repositoryAddress, repositoryOf, segmentOf, type Departing, type Draft, type First, type Outbox, type Question, type Submission, type SavedSubmission, type Target, type Workspace, cachedRead, composing, draftStore, narrow } from '../workspace.ts';
   const dock = setContext(KeyboardDock, new KeyboardDock(() => wide));
   let data = $state.raw<Workspace | null>(null);
   // A phone at the company's own address first reads only its decisions and boards; what needs the full board asks for it once, and the first read is never drawn after it.
@@ -243,11 +243,11 @@
       token = offered; await connect(); return connected;
     } catch { return false; /* @recovery Without a recognized tailnet identity the access key form remains. */ }
   }
-  async function connect() { error = ''; sessionStorage.setItem('ac.workspace.access', token); await refresh(); }
+  async function connect() { error = ''; sessionStorage.setItem(workspaceAccessKey, token); await refresh(); }
   function clearAccess() {
     token = '';
     if (readingPage) data = null;
-    sessionStorage.removeItem('ac.workspace.access');
+    sessionStorage.removeItem(workspaceAccessKey);
   }
   async function disconnect() {
     ++connection; observation?.abort(); connected = false; needsLogin = true; showCompany = false; first = null; firstTag = ''; queued = undefined; asked = false;
@@ -364,7 +364,7 @@
   const loginVisible = $derived(needsLogin || (!shown && !resolving && !(readingPage && token)));
   const timings = trackBrowserTimings(() => shown?.actor, () => loginVisible);
   onMount(() => {
-    token = sessionStorage.getItem('ac.workspace.access') ?? '';
+    token = sessionStorage.getItem(workspaceAccessKey) ?? '';
     if (!readingPage) { landing = here(); if (landing.length) targetLoading = true; if (new URLSearchParams(location.search).has('links')) view = 'links'; } rooted = !readingPage && !here().length && !location.search && !release.resuming;
     const stopTiming = timings.start(rooted);
     try { collapsed = localStorage.getItem('ac.side') === 'collapsed'; } catch { /* @recovery Disposable view state never changes sources or authority. */ }

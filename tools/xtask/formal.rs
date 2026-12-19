@@ -59,6 +59,9 @@ fn model(Model { dir, name, variant }: Model) -> Result {
     let tmp = tempfile::tempdir()?;
     let library = Path::new(&dir).canonicalize()?;
     let mut tlc = command("java");
+    if variant.is_some() {
+        tlc.args(["-XX:ActiveProcessorCount=1", "-XX:TieredStopAtLevel=1"]);
+    }
     tlc.arg(format!("-Djava.io.tmpdir={}", tmp.path().display()))
         .args([
             "-XX:+UseParallelGC",

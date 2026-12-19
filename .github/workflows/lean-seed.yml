@@ -28,31 +28,31 @@ jobs:
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
           persist-credentials: false
-      # Ordinary pushes stop here without downloading tools or compiling xtask.
+      # Exact hits stop here; a miss checks the Verify receipt before restoring tools.
       - id: lookup
         uses: ./.github/actions/verify-setup
         with:
           lean: 'true'
           lookup-only: 'true'
-      - id: setup
-        if: steps.lookup.outputs.lean_cache_hit != 'true'
-        uses: ./.github/actions/verify-setup
-        with:
-          lean: 'true'
       - id: request
-        if: steps.setup.outcome == 'success' && steps.setup.outputs.lean_cache_hit != 'true'
+        if: steps.lookup.outputs.lean_cache_hit != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           VERIFY_RUN_ID: ${{ github.event.workflow_run.id }}
-        run: cargo xtask ci-seed-request
-      - name: Install the pinned Lean toolchain
+        run: cargo xtask-meta ci-seed-request
+      - id: setup
         if: steps.request.outputs.seed == 'true'
+        uses: ./.github/actions/verify-setup
+        with:
+          lean: 'true'
+      - name: Install the pinned Lean toolchain
+        if: steps.request.outputs.seed == 'true' && steps.setup.outputs.lean_cache_hit != 'true'
         run: cargo xtask ci-lean
       - name: Lean proofs (cache seed)
-        if: steps.request.outputs.seed == 'true'
+        if: steps.request.outputs.seed == 'true' && steps.setup.outputs.lean_cache_hit != 'true'
         run: cargo xtask formal
       - name: Save the Lean build cache (main seed, on a miss)
-        if: steps.request.outputs.seed == 'true'
+        if: steps.request.outputs.seed == 'true' && steps.setup.outputs.lean_cache_hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: |

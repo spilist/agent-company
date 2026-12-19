@@ -18,6 +18,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+const ADR_DIR: &str = "docs/adr";
+
 #[derive(Debug, Serialize, PartialEq, Eq)]
 pub struct Violation {
     pub rule: String,
@@ -305,7 +307,7 @@ pub fn run(args: &[String]) -> Result<bool, String> {
     if paths.is_empty() {
         paths.push(PathBuf::from(match profile {
             Profile::Metadata | Profile::Files => "docs",
-            Profile::Adr => "docs/adr",
+            Profile::Adr => ADR_DIR,
             Profile::Design => "docs/design",
         }));
     }
