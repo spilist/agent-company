@@ -155,6 +155,15 @@ fn tick(
     if serial && (scope.as_deref() != Some("ac") || !serial::enabled()) {
         return Err("The ac queue requires the ac slug and managed installation".into());
     }
+    let checkout = if serial {
+        Some(serial::checkout()?)
+    } else {
+        None
+    };
+    let recorded_at: String =
+        tx.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')", [], |r| {
+            r.get(0)
+        })?;
     let mains = crate::workspace::lifecycle::Mains::read(&tx)?;
     let mut candidates = Vec::new();
     // A notice that cannot be written never stops the queue; it is reported like a hold.
@@ -185,11 +194,31 @@ fn tick(
             let Some(commit) = item["commit"].as_str() else {
                 continue;
             };
-            if serial && !serial::eligible(&tx, item)? {
+            if serial && serial::gate_passed(&tx, report)? && serial::mode(item).is_some() {
+                super::admission::record_receipt(
+                    &tx,
+                    checkout
+                        .as_deref()
+                        .ok_or("The automatic queue requires the primary checkout")?,
+                    report,
+                    Some(commit),
+                    &recorded_at,
+                )?;
+            }
+            let legacy: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM landing_progress WHERE task=?1 AND report=?2)",
+                [id, report],
+                |r| r.get(0),
+            )?;
+            if serial && !legacy && !super::admission::admissible(&tx, item)? {
                 if request_gate_retry(&tx, root, &actor, id, report, commit, item)? {
                     untold.push(format!(
                         "Report {report} gate failed; automatic verification retry requested for commit {commit}"
                     ));
+                } else if serial::gate_passed(&tx, report)?
+                    && let Some(reason) = super::admission::receipt_reason(&tx, report)?
+                {
+                    untold.push(format!("Report {report} not queued. {reason}"));
                 }
                 continue;
             }
@@ -266,7 +295,9 @@ fn tick(
     pass.reasons.extend(untold);
     if serial {
         checks::prepare(&tx)?;
-        let checkout = serial::checkout()?;
+        let checkout = checkout
+            .as_deref()
+            .ok_or("The automatic queue requires the primary checkout")?;
         let held = checkout.join(super::manual::PENDING).try_exists()?;
         let installing = root.join("landing-install.json").try_exists()?;
         checks::recover(&tx, &candidates, held, installing)?;

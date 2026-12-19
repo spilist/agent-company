@@ -211,7 +211,6 @@ pub(in crate::workspace) fn queue_steps(
             .gate
             .as_ref()
             .is_some_and(|g| g.status == crate::journal::GateStatus::Pass);
-        let eligible = landing::generated::serial_entry(pass, mode.is_some(), &mode);
         let (status, snapshot) = query
             .query_row([&row.task, &report.id], |r| {
                 Ok((
@@ -221,6 +220,12 @@ pub(in crate::workspace) fn queue_steps(
             })
             .optional()?
             .unwrap_or_default();
+        let receipt_ok = if status.is_none() && pass && mode.is_some() {
+            landing::admission::verified(db, &report.id)?
+        } else {
+            true
+        };
+        let eligible = landing::generated::serial_entry(pass && receipt_ok, mode.is_some(), &mode);
         let check: Value = snapshot
             .as_deref()
             .and_then(|s| serde_json::from_str(s).ok())
@@ -228,6 +233,12 @@ pub(in crate::workspace) fn queue_steps(
         if let Some(reason) = check["blocked"].as_str().filter(|s| !s.is_empty())
             && crate::workspace::landing::queue_blocked(&check)
         {
+            row.standing = format!("Queue blocked · {reason}");
+            continue;
+        }
+        if !receipt_ok {
+            let reason = landing::admission::receipt_reason(db, &report.id)?
+                .unwrap_or_else(|| "no verification receipt recorded for this report".into());
             row.standing = format!("Queue blocked · {reason}");
             continue;
         }
