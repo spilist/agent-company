@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Notice from './Notice.svelte';
   import { actorName, addressOf, isControllerNotice, isLandingRecord, messageOutcomes, outcomeSummary, placeOf, threadTitle, type Comment, type TerminalStatement, type Thread, type Workspace } from './workspace.ts';
   let { data, root, open }: { data: Workspace; root: string; open: (thread: string) => void } = $props();
   const when = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -80,7 +81,7 @@
     <section aria-label="Said in the terminal"><h3>Said in the terminal</h3>{#each terminalRows as t (`${t.session}:${t.event}`)}<div class="last terminal recent" data-recent-terminal={t.event}><b><i>Terminal</i> {firstLine(t.text)}</b><span>{when.format(new Date(t.recorded_at))} · {treated(t)}</span></div>{/each}</section>
   {/if}
   {#if data.terminal}
-    <p class="muted" data-terminal-fresh>{data.terminal.read_through ? `Terminal words shown up to ${when.format(new Date(data.terminal.read_through))}.` : 'No terminal words loaded.'}{data.terminal.captured_later === null ? ' Newer ones could not be counted.' : data.terminal.captured_later ? ` ${data.terminal.captured_later} newer input${data.terminal.captured_later === 1 ? '' : 's'} not shown yet.` : ''}{data.terminal.unread.length ? ` Could not read ${data.terminal.unread.length} earlier main session${data.terminal.unread.length === 1 ? '' : 's'}.` : ''}</p>
+    <Notice id="recent-terminal-freshness" class="muted" data-terminal-fresh>{data.terminal.read_through ? `Terminal words shown up to ${when.format(new Date(data.terminal.read_through))}.` : 'No terminal words loaded.'}{data.terminal.captured_later === null ? ' Newer ones could not be counted.' : data.terminal.captured_later ? ` ${data.terminal.captured_later} newer input${data.terminal.captured_later === 1 ? '' : 's'} not shown yet.` : ''}{data.terminal.unread.length ? ` Could not read ${data.terminal.unread.length} earlier main session${data.terminal.unread.length === 1 ? '' : 's'}.` : ''}</Notice>
   {/if}
   {#if groups.opened.length}
     <section aria-label="Conversations started by you"><h3>Started by you</h3>{#each groups.opened as item (item.id)}{@render card(item, 'opened')}{/each}</section>
