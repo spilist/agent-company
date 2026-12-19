@@ -1,7 +1,7 @@
 use serde_json::Value;
 use std::collections::BTreeMap;
 
-use super::rust_outputs;
+use super::{output_binding, rust_outputs};
 
 type Result<T> = super::super::Result<T>;
 
@@ -77,7 +77,7 @@ pub(super) fn render_changes(before: &Value, after: &Value) -> Result<Option<Str
         .filter(|name| before.get(*name) != after.get(*name))
         .cloned()
         .collect::<Vec<_>>();
-    validate_artifacts(&after, &changed_names)?;
+    output_binding::validate_artifacts(&after, &changed_names)?;
     validate_issue_templates(&after)?;
     for name in changed_names
         .iter()
@@ -246,32 +246,6 @@ pub(super) fn render_changes(before: &Value, after: &Value) -> Result<Option<Str
     Ok(Some(table))
 }
 
-fn validate_artifacts(rules: &Rules, changed_names: &[String]) -> Result<()> {
-    for name in changed_names {
-        let Some(suite) = name
-            .strip_prefix("generated-output::")
-            .and_then(|rest| rest.split("::").next())
-        else {
-            continue;
-        };
-        if name != &format!("generated-output::{suite}::artifact") {
-            continue;
-        }
-        let assembled_name = format!("generated-output::{suite}::assembled");
-        let artifact = generated_result(rules, name)
-            .ok_or_else(|| format!("Generated artifact {name} is not a string"))?;
-        let assembled = generated_result(rules, &assembled_name)
-            .ok_or_else(|| format!("Generated output {assembled_name} is not a string"))?;
-        if artifact != assembled {
-            return Err(format!(
-                "Generated artifact {name} does not match its computed assembly {assembled_name}"
-            )
-            .into());
-        }
-    }
-    Ok(())
-}
-
 fn validate_output_source(before: &Rules, after: &Rules, name: &str) -> Result<()> {
     if matches!(
         name,
@@ -380,7 +354,7 @@ fn provider_wrapper_source(rules: &Rules) -> Option<String> {
     )
 }
 
-fn generated_result<'a>(rules: &'a Rules, name: &str) -> Option<&'a str> {
+pub(super) fn generated_result<'a>(rules: &'a Rules, name: &str) -> Option<&'a str> {
     rules
         .get(name)?
         .values()

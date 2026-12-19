@@ -8,6 +8,7 @@ use std::{
 };
 
 mod audit;
+mod output_binding;
 mod render;
 mod rust_outputs;
 mod sampling;
