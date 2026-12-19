@@ -82,6 +82,18 @@ private def workspaceManualCases : Translate.Module := {
   ]
 }
 
+private def typescriptManualCases : Translate.Module := {
+  source := ""
+  tests := ""
+  cases := fun () => [
+    ("compose", pure [[toJson AcCompose.tsSource]]),
+    ("repository", pure [[toJson AcRepository.tsSource]]),
+    ("board", pure [[toJson AcBoard.tsSource]]),
+    ("delivery", pure [[toJson AcDelivery.tsSource]]),
+    ("workspace", pure [[toJson AcWorkspace.rustCommands]])
+  ]
+}
+
 def main (args : List String) : IO UInt32 := do
   match args with
   | ["generate"] => Translate.generate artifacts
@@ -89,7 +101,7 @@ def main (args : List String) : IO UInt32 := do
   | ["rules"] => (← IO.getStdout).putStr readable; return 0
   | "cases" :: wanted =>
     (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJsonFor wanted [("journal", translated), ("origin", AcSourceOrigin.rules), ("board", AcBoard.rules), ("workspace", AcWorkspace.rules), ("promise", AcPromise.rules),
-      ("delivery", AcDelivery.rules), ("wiki", AcPublication.rules), ("worker", AcWorker.rules), ("landing", AcLanding.rules), ("rotation", AcRotation.rules), ("compose", AcCompose.rules), ("repository", AcRepository.rules), ("provider", providerCases), ("delivery-manual", deliveryManualCases), ("workspace-manual", workspaceManualCases)])).compress
+      ("delivery", AcDelivery.rules), ("wiki", AcPublication.rules), ("worker", AcWorker.rules), ("landing", AcLanding.rules), ("rotation", AcRotation.rules), ("compose", AcCompose.rules), ("repository", AcRepository.rules), ("provider", providerCases), ("delivery-manual", deliveryManualCases), ("workspace-manual", workspaceManualCases), ("typescript-manual", typescriptManualCases)])).compress
     return 0
   | ["receipt-cases"] =>
     (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJson [("receipt", AcDelivery.receiptModule)])).compress
