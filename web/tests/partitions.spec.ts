@@ -1,9 +1,10 @@
 import { test, expect } from '@playwright/test';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { started, open, pane } from './comment-fixture.ts';
-import { persistAndClose, whole } from '../playwright.config.ts';
+import { closeWithin, loadState, persistCapture, whole } from '../playwright.config.ts';
 
 test('phone shows a message partition and returns to unknown after an edit', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -27,27 +28,69 @@ test('phone shows a message partition and returns to unknown after an edit', asy
   } finally { await f.close(); }
 });
 
-test('capture records a missing whiteboard as a product observation', async () => {
+test('capture records a missing whiteboard as a product observation', async ({ browser }) => {
   const dir = await mkdtemp(join(tmpdir(), 'capture-observation-'));
   const marker = join(dir, 'observation');
-  const locator = {
-    or: () => locator,
-    first: () => locator,
-    waitFor: async () => { throw new Error('whiteboard missing'); },
-  };
-  const page = { getByRole: () => locator };
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  page.setDefaultTimeout(50);
   try {
-    await expect(whole(page as never, marker)).rejects.toThrow('whiteboard missing');
-    expect(await readFile(marker, 'utf8')).toContain('whiteboard missing');
-  } finally { await rm(dir, { recursive: true, force: true }); }
+    await expect(whole(page, marker)).rejects.toThrow();
+    expect(await readFile(marker, 'utf8')).toContain('Timeout');
+  } finally {
+    await context.close();
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
-test('capture keeps completed measurements when browser shutdown fails', async () => {
+test('a disconnected browser does not become a product observation', async ({ browser }) => {
+  const dir = await mkdtemp(join(tmpdir(), 'capture-disconnect-'));
+  const marker = join(dir, 'observation');
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await page.close();
+  try {
+    await expect(whole(page, marker)).rejects.toThrow(/closed/);
+    await expect(readFile(marker, 'utf8')).rejects.toThrow();
+  } finally {
+    await context.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('candidate state failures are observations while transport failure is not', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'capture-state-'));
+  const product = join(dir, 'product');
+  const transport = join(dir, 'transport');
+  const server = createServer((request, response) => {
+    response.statusCode = 500;
+    response.end();
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('Missing local server address');
+  const origin = `http://127.0.0.1:${address.port}`;
+  try {
+    await expect(loadState(origin, 'key', product)).rejects.toThrow('Cannot read state');
+    expect(await readFile(product, 'utf8')).toContain('Cannot read state');
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    await expect(loadState(origin, 'key', transport)).rejects.toThrow();
+    await expect(readFile(transport, 'utf8')).rejects.toThrow();
+  } finally {
+    if (server.listening) await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('capture persists completed measurements before bounded teardown', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'capture-measurements-'));
   const output = join(dir, 'measurements.json');
+  const complete = join(dir, 'complete');
   const report = [{ screen: 'level0', size: '1280x800', file: 'level0-1280x800.png' }];
   try {
-    await persistAndClose(output, report, { close: async () => { throw new Error('shutdown failed'); } });
+    await persistCapture(output, complete, report);
+    expect(await closeWithin({ close: async () => { throw new Error('shutdown failed'); } }, 20)).toBe(false);
     expect(JSON.parse(await readFile(output, 'utf8'))).toEqual(report);
+    expect(await readFile(complete, 'utf8')).toBe('complete');
   } finally { await rm(dir, { recursive: true, force: true }); }
 });

@@ -1,4 +1,4 @@
-import { defineConfig, chromium, type Page, type Locator } from '@playwright/test';
+import { defineConfig, chromium, type BrowserContext, type Page, type Locator } from '@playwright/test';
 export default defineConfig({
   testDir: './tests', outputDir: '../target/web-test-results', fullyParallel: true, workers: process.env.CI ? 4 : undefined,
   use: { browserName: 'chromium', headless: true },
@@ -102,22 +102,58 @@ function errorText(error: unknown) {
   return error instanceof Error ? error.message : String(error);
 }
 
-async function observed<T>(observation: string | undefined, action: () => Promise<T>) {
+function isProductTimeout(error: unknown) {
+  return error instanceof Error && error.name === 'TimeoutError';
+}
+
+async function markObservation(observation: string | undefined, error: unknown) {
+  if (observation) await writeFile(observation, errorText(error));
+}
+
+export async function observed<T>(observation: string | undefined, action: () => Promise<T>) {
   try {
     return await action();
   } catch (error) {
-    if (observation) await writeFile(observation, errorText(error));
+    if (isProductTimeout(error)) await markObservation(observation, error);
     throw error;
   }
 }
 
-export async function closeQuietly(closable: { close(): Promise<unknown> }) {
-  await closable.close().catch(() => undefined);
+export async function closeWithin(closable: { close(): Promise<unknown> }, milliseconds = 2000) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      closable.close().then(() => true, () => false),
+      new Promise<false>(resolve => { timer = setTimeout(() => resolve(false), milliseconds); }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
-export async function persistAndClose(output: string, report: unknown, browser: { close(): Promise<unknown> }) {
+export async function persistCapture(output: string, complete: string, report: unknown) {
   await writeFile(output, JSON.stringify(report));
-  await closeQuietly(browser);
+  await writeFile(complete, 'complete');
+}
+
+export async function loadState(origin: string, token: string, observation: string | undefined, fetcher: typeof fetch = fetch) {
+  let response: Response;
+  try {
+    response = await fetcher(`${origin}/agent-company/api/state`, { headers: { Authorization: `Bearer ${token}` } });
+  } catch (error) {
+    throw error;
+  }
+  if (!response.ok) {
+    const error = new Error(`Cannot read state: ${response.status}`);
+    await markObservation(observation, error);
+    throw error;
+  }
+  try {
+    return screens(await response.json() as Workspace);
+  } catch (error) {
+    await markObservation(observation, error);
+    throw error;
+  }
 }
 
 // A phone at the root first reads only its decisions and boards; the stills are of the full board.
@@ -137,11 +173,12 @@ async function openScreen(page: Page, screen: Screen, origin: string, observatio
   const until = async (locate: Locator) => {
     try {
       await locate.waitFor({ state: 'visible' });
-    } catch {
+    } catch (error) {
+      if (!isProductTimeout(error)) throw error;
       const regions = await page.locator('[aria-label]').evaluateAll(all => all.map(el => el.getAttribute('aria-label')));
-      const message = `screen ${screen.name} at ${page.url()}: expected region missing; page regions: ${regions.join(', ')}`;
-      if (observation) await writeFile(observation, message);
-      throw new Error(message);
+      const failure = new Error(`screen ${screen.name} at ${page.url()}: expected region missing; page regions: ${regions.join(', ')}`);
+      await markObservation(observation, failure);
+      throw failure;
     }
   };
   if (screen.open === 'files') {
@@ -157,20 +194,20 @@ async function openScreen(page: Page, screen: Screen, origin: string, observatio
 }
 
 if (import.meta.main) {
-  const { AC_LOOK_ORIGIN: origin, AC_LOOK_TOKEN: token, AC_LOOK_OUTDIR: outdir, AC_LOOK_MEASUREMENTS: output, AC_LOOK_OBSERVATION: observation } = process.env;
-  if (!origin || !token || !outdir || !output) throw new Error('Missing capture parameters');
-  const response = await fetch(`${origin}/agent-company/api/state`, { headers: { Authorization: `Bearer ${token}` } });
-  if (!response.ok) throw new Error(`Cannot read state: ${response.status}`);
-  const screensOf = screens(await response.json() as Workspace);
+  const { AC_LOOK_ORIGIN: origin, AC_LOOK_TOKEN: token, AC_LOOK_OUTDIR: outdir, AC_LOOK_MEASUREMENTS: output, AC_LOOK_OBSERVATION: observation, AC_LOOK_COMPLETE: complete } = process.env;
+  if (!origin || !token || !outdir || !output || !complete) throw new Error('Missing capture parameters');
+  const screensOf = await loadState(origin, token, observation);
   const sizes = [
     { name: '390x844-touch', viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true },
     { name: '1280x800', viewport: { width: 1280, height: 800 } },
   ];
   const browser = await chromium.launch({ args: ['--disable-partial-raster'] });
   const report = [];
+  const contexts: BrowserContext[] = [];
   try {
     for (const size of sizes) {
       const context = await browser.newContext(size);
+      contexts.push(context);
       const page = await context.newPage();
       await page.goto(`${origin}${root}`);
       await observed(observation, async () => {
@@ -184,11 +221,13 @@ if (import.meta.main) {
         await page.screenshot({ path: join(outdir, file) });
         report.push({ screen: screen.name, size: size.name, file, ...await measure(page) });
       }
-      await closeQuietly(context);
     }
   } catch (error) {
-    await closeQuietly(browser);
+    const closed = await Promise.all([...contexts, browser].map(closable => closeWithin(closable)));
+    if (!closed.every(Boolean)) process.exit(1);
     throw error;
   }
-  await persistAndClose(output, report, browser);
+  await persistCapture(output, complete, report);
+  const closed = await Promise.all([...contexts, browser].map(closable => closeWithin(closable)));
+  if (!closed.every(Boolean)) process.exit(0);
 }

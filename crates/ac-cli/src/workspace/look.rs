@@ -62,7 +62,11 @@ fn diagnostic(file: &std::fs::File) -> String {
     if file.take(4096).read_to_end(&mut bytes).is_err() {
         return String::new();
     }
-    String::from_utf8_lossy(&bytes)
+    normalized(&bytes)
+}
+
+fn normalized(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes)
         .chars()
         .map(|character| {
             if character.is_control() {
@@ -75,6 +79,13 @@ fn diagnostic(file: &std::fs::File) -> String {
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+pub(super) fn safe_observation(text: &str, token: &str) -> String {
+    let redacted = text.replace(token, "[redacted]");
+    let characters = redacted.chars().collect::<Vec<_>>();
+    let start = characters.len().saturating_sub(4096);
+    normalized(characters[start..].iter().collect::<String>().as_bytes())
 }
 
 pub const HELP: &str = "usage: ac workspace look STORE [OUTDIR]
@@ -380,6 +391,7 @@ pub(super) fn serve_and_capture_evidence(
         fs::create_dir_all(out)?;
         let measurements = scratch.join("measurements.json");
         let observation = scratch.join("observation");
+        let complete = scratch.join("complete");
         let mut driver = Command::new("node");
         driver
             .arg(web.join("playwright.config.ts"))
@@ -388,7 +400,8 @@ pub(super) fn serve_and_capture_evidence(
             .env("AC_LOOK_OUTDIR", out)
             .env("AC_LOOK_TOKEN", &token)
             .env("AC_LOOK_MEASUREMENTS", &measurements)
-            .env("AC_LOOK_OBSERVATION", &observation);
+            .env("AC_LOOK_OBSERVATION", &observation)
+            .env("AC_LOOK_COMPLETE", &complete);
         if let Err(error) =
             super::landing::bounded_diagnostic_for(driver, &[], Duration::from_secs(300))
         {
@@ -396,11 +409,18 @@ pub(super) fn serve_and_capture_evidence(
                 "Screen browser failed. {}",
                 error.to_string().replace(&token, "[redacted]")
             );
-            if let Ok(observed) = fs::read_to_string(&observation) {
+            if observation.is_file() {
                 validating = true;
-                message.push_str(&format!("; observed: {}", observed.trim()));
+                let observed = fs::read_to_string(&observation).unwrap_or_default();
+                message.push_str(&format!(
+                    "; observed: {}",
+                    safe_observation(&observed, &token)
+                ));
+                return Err(message.into());
             }
-            return Err(message.into());
+            if !(complete.is_file() && measurements.is_file()) {
+                return Err(message.into());
+            }
         }
         validating = true;
         if !measurements.is_file() {
@@ -425,11 +445,9 @@ pub(super) fn serve_and_capture_evidence(
     if cfg!(target_os = "linux") || direct {
         let _ = child.kill();
     }
-    let wait = child.wait();
+    let _ = child.wait();
     match outcome {
-        Ok(()) => wait
-            .map_err(|error| CaptureFailure::invalid(error))
-            .map(|_| ()),
+        Ok(()) => Ok(()),
         Err(error) if validating => Err(CaptureFailure::invalid(error)),
         Err(error) => Err(CaptureFailure::unavailable(error)),
     }

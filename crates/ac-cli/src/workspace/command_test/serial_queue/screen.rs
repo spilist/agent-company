@@ -121,6 +121,7 @@ pub(super) fn web_trial_success(
     assert!(!fenced());
     assert_eq!(run(repo, &["rev-parse", "main"]), main);
     fs::remove_file(root.join("malformed-before")).unwrap();
+    fs::write(root.join("cleanup-failure"), "").unwrap();
     wait(root, "Verify changed during capture", || {
         !root.join("paused").exists()
     });

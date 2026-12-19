@@ -476,6 +476,12 @@ fn provider_exit_and_pipe_eof_are_independent() {
         "{diagnostic}"
     );
     assert!(diagnostic.contains("stdout-only cause"), "{diagnostic}");
+    let observation = crate::workspace::look::safe_observation(
+        "access key secret-key was rejected with a control\u{7}character",
+        "secret-key",
+    );
+    assert!(!observation.contains("secret-key"), "{observation}");
+    assert!(observation.contains("[redacted]"), "{observation}");
     let output = |size: &str| {
         let mut command = Command::new("head");
         command.args(["-c", size, "/dev/zero"]);

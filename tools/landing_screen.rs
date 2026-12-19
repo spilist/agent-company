@@ -45,6 +45,14 @@ pub(super) fn run(root: &Path, program: &str, args: &[&str]) {
                 eprintln!("later browser unavailable");
                 exit(1);
             }
+            if root.join("cleanup-failure").exists() {
+                fs::write(env::var_os("AC_LOOK_COMPLETE").unwrap(), "complete").unwrap();
+                if out.ends_with("after") {
+                    fs::rename(root.join("paused"), root.join("ci")).unwrap();
+                }
+                eprintln!("fixture browser cleanup failed");
+                exit(1);
+            }
             if out.ends_with("after") {
                 fs::rename(root.join("paused"), root.join("ci")).unwrap();
             }
