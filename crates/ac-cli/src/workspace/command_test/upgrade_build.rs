@@ -12,7 +12,7 @@ fn fixture(root: &Path) -> Command {
         "web/node_modules",
         "vendor/overlord/web",
         "target/release",
-        "bin",
+        "bin/pinned",
         "tools",
         ".tools",
     ] {
@@ -25,6 +25,7 @@ fn fixture(root: &Path) -> Command {
     .unwrap();
     installer(&repo);
     fs::write(repo.join("web/package-lock.json"), "new").unwrap();
+    fs::write(repo.join("web/package.json"), "new manifest").unwrap();
     fs::write(repo.join("vendor/overlord/web/data"), "data").unwrap();
     fs::write(repo.join("web/node_modules/linked"), "old").unwrap();
     symlink(
@@ -53,7 +54,12 @@ fn fixture(root: &Path) -> Command {
         "-qm",
         "fixture",
     ]);
-    for path in ["bin/cargo", "bin/npm", "target/release/ac"] {
+    for path in [
+        "bin/cargo",
+        "bin/npm",
+        "bin/pinned/npm",
+        "target/release/ac",
+    ] {
         fixture_link(&repo.join(path));
     }
     let mut command = Command::new(repo.join("install.sh"));
@@ -81,6 +87,10 @@ fn refreshes_pins_and_stages_locked_web_without_replacing_worker_modules() {
         fs::read_to_string(w.store.join("calls")).unwrap(),
         "bootstrap-tools\nformal\ncontext-hook-build\n"
     );
+    assert_eq!(
+        fs::read_to_string(w.store.join("npm-resolutions")).unwrap(),
+        "npm\n"
+    );
     assert!(!root.join("repo/.tools/upgrade-stage").exists());
 }
 
@@ -101,6 +111,7 @@ fn failed_install_survives_restart_until_a_verified_upgrade() {
     fs::write(&revision, "previous").unwrap();
     for outcome in [
         "compiler",
+        "npm-version",
         "dependency",
         "formal",
         "release",
@@ -185,7 +196,7 @@ fn failed_install_survives_restart_until_a_verified_upgrade() {
 }
 
 #[test]
-fn a_worker_does_not_share_an_install_from_an_older_lock() {
+fn a_worker_shares_only_an_install_matching_the_lock_and_manifest() {
     let w = Workspace::new();
     let root = w.directory.path();
     let _install = fixture(root);
@@ -193,7 +204,10 @@ fn a_worker_does_not_share_an_install_from_an_older_lock() {
     let primary = root.join("primary");
     fs::create_dir_all(primary.join("web/node_modules/.bin")).unwrap();
     fs::write(primary.join("web/package-lock.json"), "new").unwrap();
-    fs::write(primary.join("web/node_modules/.ac-lock"), "old").unwrap();
+    fs::write(primary.join("web/package.json"), "new manifest").unwrap();
+    let receipts = primary.join("web/node_modules");
+    fs::write(receipts.join(".ac-lock"), "old").unwrap();
+    fs::write(receipts.join(".ac-manifest"), "old manifest").unwrap();
     fixture_link(&repo.join("bin/git"));
     let mut share = Command::new(XTASK);
     share
@@ -215,7 +229,14 @@ fn a_worker_does_not_share_an_install_from_an_older_lock() {
         fs::read_to_string(primary.join("web/node_modules/.ac-lock")).unwrap(),
         "old"
     );
-    fs::write(primary.join("web/node_modules/.ac-lock"), "new").unwrap();
+    fs::write(receipts.join(".ac-lock"), "new").unwrap();
+    assert!(share.output().unwrap().status.success());
+    assert!(!repo.join("web/node_modules/.bin").is_symlink());
+    assert_eq!(
+        fs::read_to_string(receipts.join(".ac-manifest")).unwrap(),
+        "old manifest"
+    );
+    fs::write(receipts.join(".ac-manifest"), "new manifest").unwrap();
     fs::create_dir(primary.join("web/node_modules/$app")).unwrap();
     assert!(share.output().unwrap().status.success());
     let bin = repo.join("web/node_modules/.bin");
@@ -226,12 +247,13 @@ fn a_worker_does_not_share_an_install_from_an_older_lock() {
     assert!(!repo.join("web/node_modules/$app").exists());
     fs::remove_file(&bin).unwrap();
     fs::create_dir_all(bin).unwrap();
-    for dir in [primary, repo] {
-        fs::write(dir.join("web/node_modules/.ac-lock"), "new").unwrap();
-    }
+    let local = repo.join("web/node_modules/.ac-manifest");
+    fs::write(&local, "old manifest").unwrap();
+    assert!(share.output().unwrap().status.success());
+    assert_eq!(fs::read_to_string(&local).unwrap(), "new manifest");
     assert!(share.output().unwrap().status.success());
     assert_eq!(
         fs::read_to_string(w.store.join("calls")).unwrap(),
-        "web-bootstrap\n"
+        "web-bootstrap\nweb-bootstrap\nweb-bootstrap\n"
     );
 }

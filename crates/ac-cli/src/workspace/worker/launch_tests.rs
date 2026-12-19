@@ -87,6 +87,11 @@ fn only_the_same_model_pair_opens_and_keeps_the_complete_free_name() {
     let (start, parsed) = begin(&record, Path::new("/tree"), Path::new("/files")).unwrap();
     assert_eq!(&start.argv[1..3], ["--model", free]);
     assert_eq!(parsed.unwrap(), pair);
+    record["free_exhausted"] = json!(true);
+    let (start, parsed) = begin(&record, Path::new("/tree"), Path::new("/files")).unwrap();
+    assert_eq!(&start.argv[1..3], ["--model", go]);
+    assert!(!start.argv.iter().any(|argument| argument == free));
+    assert_eq!(parsed.unwrap(), pair);
 }
 
 #[test]

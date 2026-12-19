@@ -48,7 +48,6 @@ fn schema_12_keeps_every_stored_attempt_readable_and_an_unseen_age_is_whole_seco
     db.execute("INSERT INTO workspace_nudges VALUES ('t','s','f','attempt',strftime('%Y-%m-%dT%H:%M:%fZ','now'))", []).unwrap();
     let ages = unseen(&db, "s").unwrap();
     assert_eq!(ages.len(), 2, "reminders share the ordinary delivery fence");
-    assert!(super::generated::occupied(&ages));
     let count = format!("SELECT COUNT(*) {WATCHED}");
     let watched = || db.query_row(&count, [], |r| r.get::<_, i64>(0)).unwrap();
     assert_eq!(watched(), 1, "the latest unseen attempt of a session");

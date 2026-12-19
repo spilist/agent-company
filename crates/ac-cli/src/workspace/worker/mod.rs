@@ -65,6 +65,8 @@ mod fresh;
 pub mod generated;
 pub(super) mod holdings;
 mod launch;
+mod limit_peer;
+mod limit_recovery;
 mod lost_restart;
 mod lost_seat;
 pub(crate) mod machines;
@@ -73,7 +75,7 @@ mod pi_setup;
 mod reclaim;
 mod shortcut;
 mod sweep;
-use launch::{KEPT, begin};
+use launch::{KEPT, begin, entry_config, record_fallback};
 pub(super) use reclaim::repository;
 use reclaim::{base, conversation, held, named, source};
 mod pass;
@@ -321,7 +323,8 @@ fn start(
 }
 
 fn enter(name: &str) -> Result<()> {
-    let (token, tree, files, record) = held(name)?;
+    let (token, tree, files, mut record) = held(name)?;
+    record["free_exhausted"] = Value::Null;
     let write = |file: &str, value: String| window::write(&token, files.join(file), value);
     if std::env::var("TMUX_PANE").ok().map(Value::from) != Some(record["pane"].clone()) {
         return Err(format!("Refused: this is not the pane recorded for worker {name}").into());
@@ -382,6 +385,7 @@ fn enter(name: &str) -> Result<()> {
         }
         Some(binding)
     };
+    let entry_config = entry_config(binding.as_ref(), pair.as_ref(), &record, snapshot.as_ref());
     let mut pi_limit = None;
     let mut pi_root = None;
     if record["agent"] == "pi" {
@@ -451,9 +455,7 @@ fn enter(name: &str) -> Result<()> {
         };
         if let Some(binding) = &binding {
             binding.apply(&mut command);
-            if let Some(pair) = pair {
-                let config =
-                    pair.entry_config(binding, record["go_fallback"] == true, snapshot.as_ref());
+            if let Some(config) = &entry_config {
                 command.env("OPENCODE_CONFIG_CONTENT", config.to_string());
             }
         }
@@ -466,6 +468,9 @@ fn enter(name: &str) -> Result<()> {
             return Err(error);
         }
     };
+    if let Err(error) = record_fallback(&mut record, entry_config.as_ref(), write) {
+        return record_not_started(error.to_string()).and(Err(error));
+    }
     let hold = match machines::network::before_start(&record) {
         Ok(hold) => hold,
         Err(error) => {

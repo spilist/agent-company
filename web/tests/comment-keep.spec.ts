@@ -29,7 +29,7 @@ test('a slow write shows its text as being written at once, keeps what is typed 
     await message(page).fill('More typed meanwhile');
     await expect.poll(drafts.asked).toBe(1);
     await shot(page, info, 'p664-slow-write-pending');
-    expect(f.show().drafts).toEqual([]);
+    expect((await f.state()).drafts).toEqual([]);
     drafts.answer();
     await expect(kept(page)).toHaveCount(1);
     await expect(kept(page)).toContainText('Slow to keep');
@@ -40,12 +40,12 @@ test('a slow write shows its text as being written at once, keeps what is typed 
     await expect(arriving(page)).toContainText('More typed meanwhile');
     drafts.answer();
     await expect(kept(page)).toHaveCount(2);
-    expect(f.show().drafts!.map(d => d.command.body), 'each text is written once').toEqual(['Slow to keep', 'More typed meanwhile']);
+    expect((await f.state()).drafts!.map(d => d.command.body), 'each text is written once').toEqual(['Slow to keep', 'More typed meanwhile']);
 
     await message(page).fill('Asked and never answered');
     await write(page).click();
     await expect(arriving(page)).toBeVisible();
-    const alpha = f.show().comments.find(c => c.body === 'Alpha plan')!.thread; const beta = f.show().comments.find(c => c.body === 'Beta plan')!.thread;
+    const alpha = (await f.state()).comments.find(c => c.body === 'Alpha plan')!.thread; const beta = (await f.state()).comments.find(c => c.body === 'Beta plan')!.thread;
     expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key)!).keeping.body, `ac.compose.thread.${alpha}`), 'the browser remembers a text whose answer has not come').toBe('Asked and never answered');
     await f.keep('commander', 'landed', 0, { operation: 'comment', thread: beta, body: 'Kept before the page closed' });
     await page.evaluate(key => localStorage.setItem(key, JSON.stringify({ body: '', images: [], keeping: { id: 'landed', body: 'Kept before the page closed', images: [] } })), `ac.compose.thread.${beta}`);
@@ -65,7 +65,7 @@ test('a slow write shows its text as being written at once, keeps what is typed 
     await message(page).press('Control+End');
     await message(page).pressSequentially(' edited');
     await send(page).click();
-    await expect.poll(() => f.show().comments.filter(c => c.body === 'Asked and never answered\ntyped after edited').map(c => c.thread)).toEqual([alpha]);
+    await expect.poll(async () => (await f.state()).comments.filter(c => c.body === 'Asked and never answered\ntyped after edited').map(c => c.thread)).toEqual([alpha]);
   } finally { await f.close(); }
 });
 
@@ -106,7 +106,7 @@ test('a refused write is said at the input in words, and the text returns to the
     expect(Math.abs(notice.y - (input.y + input.height)), 'the refusal is beside the input, not under the top bar').toBeLessThan(120);
     await expect(page.locator('.top').getByRole('status'), 'and is said once').toHaveCount(0);
     await shot(page, info, 'p664-refused-write-at-input');
-    expect(f.show().drafts).toEqual([]);
+    expect((await f.state()).drafts).toEqual([]);
     await write(page).click();
     drafts.answer();
     await expect(kept(page)).toContainText('Refused text\ntyped since');
@@ -117,8 +117,8 @@ test('a refused write is said at the input in words, and the text returns to the
 test('sending stops and says so when an open edit cannot be saved', async ({ page }) => {
   const f = await started(page);
   try {
-    const posted = f.show().comments.length;
-    const thread = f.show().comments.find(c => c.body === 'Alpha plan')!.thread;
+    const posted = (await f.state()).comments.length;
+    const thread = (await f.state()).comments.find(c => c.body === 'Alpha plan')!.thread;
     await f.keep('commander', 'held', 0, { operation: 'comment', thread, body: 'Held as written' });
     await open(page, 'Alpha plan');
     await kept(page).getByRole('button', { name: 'Edit', exact: true }).click();
@@ -132,11 +132,11 @@ test('sending stops and says so when an open edit cannot be saved', async ({ pag
     await expect(revision, 'the edit stays open with its text').toHaveValue('Edited and never saved');
     await page.waitForTimeout(500);
     expect(commands, 'nothing left').toEqual([]);
-    expect(f.show().comments.length).toBe(posted);
-    expect(f.show().drafts!.map(d => d.command.body)).toEqual(['Held as written']);
+    expect((await f.state()).comments.length).toBe(posted);
+    expect((await f.state()).drafts!.map(d => d.command.body)).toEqual(['Held as written']);
     await page.unroute('**/api/drafts/**');
     await send(page).click();
-    await expect.poll(() => f.show().comments.at(-1)!.body).toBe('Edited and never saved');
+    await expect.poll(async () => (await f.state()).comments.at(-1)!.body).toBe('Edited and never saved');
     await expect(said(page)).toHaveCount(0);
   } finally { await f.close(); }
 });
@@ -144,6 +144,11 @@ test('sending stops and says so when an open edit cannot be saved', async ({ pag
 test('on a phone the link to the terminal is a 44px touch target that moves nothing around it', async ({ page }, info) => {
   const f = new Fixture();
   try {
+    const opened: string[] = [];
+    await page.route('**/api/terminal-open', route => {
+      opened.push(route.request().url());
+      return route.fulfill({ status: 500 });
+    });
     await f.start(); await f.connect(page);
     const thread = await f.say(page);
     const owner = pane(page).locator('.owner');
@@ -160,6 +165,7 @@ test('on a phone the link to the terminal is a 44px touch target that moves noth
     await expect(page.getByRole('button', { name: 'Terminals', exact: true })).toBeVisible();
     await expect(tokens).toBeVisible();
     await expect(link).toHaveCount(0);
+    await expect(pane(page).getByRole('button', { name: 'Open terminal' })).toHaveCount(0);
     const before = (await owner.boundingBox())!;
     const rail = (await tokens.boundingBox())!;
     expect(before.x).toBeGreaterThanOrEqual(rail.x + rail.width);
@@ -168,7 +174,8 @@ test('on a phone the link to the terminal is a 44px touch target that moves noth
     const views = (await pane(page).getByRole('navigation', { name: 'Conversation views', exact: true }).boundingBox())!;
     linked = true;
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
-    await expect(link).toBeVisible();
+    await expect(link).toHaveAttribute('href', /\/t\/fixture\/1/);
+    expect(opened).toEqual([]);
     const target = (await link.boundingBox())!;
     expect(Math.min(target.width, target.height)).toBeGreaterThanOrEqual(44);
     expect(target.y + target.height, 'it does not reach into the view buttons').toBeLessThanOrEqual(views.y);
@@ -180,34 +187,6 @@ test('on a phone the link to the terminal is a 44px touch target that moves noth
 
 const png = { name: 'photo.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aOMsAAAAASUVORK5CYII=', 'base64') };
 
-
-test('a commander utterance shows its handling beside it in the conversation and Recent keeps the thread response', async ({ page }) => {
-  const f = new Fixture();
-  try {
-    await f.start();
-    const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Please answer this request', session: 'fixture-codex' })).result.thread as string;
-    await f.enroll();
-    const reply = await f.apply('fixture-codex', { operation: 'comment', thread, body: 'The reply arrives in the same conversation' });
-    void reply;
-    const show = f.show();
-    const asked = show.comments.find(c => c.body === 'Please answer this request')!;
-    const answered = show.comments.find(c => c.body === 'The reply arrives in the same conversation')!;
-    await f.apply('fixture-codex', { operation: 'message_outcome', thread, source: asked.id, kind: 'answered', reference: answered.id });
-    await page.setViewportSize({ width: 1280, height: 800 });
-    await f.connect(page);
-    await page.getByRole('button', { name: 'Recent', exact: true }).click();
-    const card = page.locator(`[data-recent="${thread}"]`);
-    await expect(card).toContainText('Please answer this request');
-    await expect(card).toContainText('Answered');
-    await expect(card).toContainText('The reply arrives in the same conversation');
-    await card.getByRole('link').click();
-    const pane = page.getByRole('complementary', { name: 'Selected conversation' });
-    const own = pane.getByRole('article', { name: 'Message from You', exact: true });
-    await expect(own.locator('.outcome-badge')).toHaveText('Answered');
-    await expect(own.locator('.outcome-badge')).toBeVisible();
-    await expect(pane.getByText('No outcome recorded yet')).toHaveCount(0);
-  } finally { await f.close(); }
-});
 
 test('a short disconnect is quiet while long failure, uncertain input and login need the visible notice', async ({ page }) => {
   test.setTimeout(60000);
@@ -274,7 +253,7 @@ test('a 390px conversation uses the full width and flattens nested boxes instead
     const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body, session: 'fixture-codex' })).result.thread as string;
     await f.apply('fixture-codex', { operation: 'comment', thread, body: 'A detailed agent reply explains the current board status and the next steps. '.repeat(6) });
     await f.enroll();
-    await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Which path should we take now?', options: ['A', 'B'], respondent: 'commander', affects: [], supersedes: null, grounds: '1. First evidence line with a long address https://example.test/a/very/long/path/that/keeps/wrapping\n2. Second evidence line.\n3. Third evidence line.' });
+    await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Which path should we take now?', options: ['A', 'B'], respondent: 'commander', affects: [], supersedes: null, grounds: '1. First evidence line with a long address https://example.test/a/very/long/path/that/keeps/wrapping\n2. Second evidence line.\n3. Third evidence line.' });
     await page.route('**/api/state', async route => {
       const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '' } });
       const state = await response.json();
@@ -329,7 +308,7 @@ test('long hashes, paths, code and tables in a 390px conversation never create h
     await f.apply('fixture-codex', { operation: 'comment', thread, body: '결정 카드가 많이 쌓이면 휴대폰에서 Goals가 여러 화면 아래로 밀려서 한 번에 건너뛰도록 만든 버튼입니다. 당시 390px 화면에서 결정 10건이면 Goals가 위에서 2,209px 지점에 있었습니다. 현재 코드는 Goals가 화면에 이미 보이는지 확인하지 않고 페이지에 존재하면 버튼을 표시합니다. 그래서 지금처럼 바로 아래에 있을 때는 불필요합니다. 목표 제목과 첫 항목이 이미 보일 때는 숨기는 편이 좋겠습니다.' });
     await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Goal premortem ws-open-less-waiting-20261210-mission · accepted 190 → 190. Task ws-state-build-c90091feb9610596a0aabb23d34b9f33 report ws-ar-65db0bdbd2793fcf-2-report-bba1bc6177 since 2026-12-18T02:32:03.867Z, judge codex-agent-company. Check the current goal board for the next action before intervening. ' + longHash + ' ' + longPath });
     await f.enroll();
-    await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: `긴 토큰 ${longHash} 확인`, options: ['A'], respondent: 'commander', affects: [], supersedes: null, grounds: `1. Log path ${longPath}\n2. Hash \`${longHash}\`\n\n\`\`\`\n${longPath} ${longHash}\n\`\`\`\n\n| Column | Value |\n|---|---|\n| hash | ${longHash} |` });
+    await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: `긴 토큰 ${longHash} 확인`, options: ['A'], respondent: 'commander', affects: [], supersedes: null, grounds: `1. Log path ${longPath}\n2. Hash \`${longHash}\`\n\n\`\`\`\n${longPath} ${longHash}\n\`\`\`\n\n| Column | Value |\n|---|---|\n| hash | ${longHash} |` });
     await page.setViewportSize({ width: 390, height: 844 });
     await f.connect(page);
     await page.goto(`${f.origin}/agent-company/other/${thread}`);

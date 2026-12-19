@@ -14,7 +14,7 @@ test('latest input updates on both surfaces and does not inherit another attempt
   try {
     await f.start(); await f.connect(page);
     const threadId = await f.say(page, 'The original input'); await f.zoom(page, 'Everything else', threadId);
-    const snapshot = f.show();
+    const snapshot = await f.state();
     const thread = snapshot.threads.find(t => t.id === threadId)!;
     const message = snapshot.comments.find(c => c.thread === threadId)!;
     thread.session = 'fixture-codex';
@@ -73,7 +73,7 @@ test('the real controller changes the visible message state without navigation',
     const pane = page.getByRole('complementary', { name: 'Selected conversation' });
     const check = async (label: string) => { await expect(note.getByLabel('Latest input delivery')).toContainText(label); await expect(pane.getByLabel('Latest input delivery')).toContainText(label); };
     await check('Not delivered: AC_OVERLORD is not set');
-    await f.read('fixture-codex', f.show().comments.find(c => c.thread === thread)!);
+    await f.read('fixture-codex', (await f.state()).comments.find(c => c.thread === thread)!);
     await check('Seen by fixture-codex');
     await f.apply('fixture-codex', { operation: 'comment', thread, body: 'A separately posted reply' });
     await expect(pane.getByText('A separately posted reply')).toBeVisible();
@@ -87,11 +87,11 @@ test('main relief retains the actual receipt and shows who still owes a reply', 
     await f.start(); await f.connect(page);
     const thread = await f.say(page, 'One delivery, one outstanding reply');
     await f.enroll();
-    const message = f.show().comments.find(c => c.thread === thread)!;
+    const message = (await f.state()).comments.find(c => c.thread === thread)!;
     await f.read('fixture-codex', message);
     const status = page.getByRole('complementary', { name: 'Selected conversation' }).getByLabel('Latest input delivery');
     await expectUpdate(status, 'Seen by fixture-codex');
-    await f.apply('fixture-claude', { operation: 'bind', commission: f.show().commissions[0].id, generation: 1, session: 'fixture-claude', reason: 'Relief', evidence: [{ reference: 'fixture', observation: 'Enrolled successor' }] });
+    await f.apply('fixture-claude', { operation: 'bind', commission: (await f.state()).commissions[0].id, generation: 1, session: 'fixture-claude', reason: 'Relief', evidence: [{ reference: 'fixture', observation: 'Enrolled successor' }] });
     await expectUpdate(status, 'Previous main receipt · reply due');
     const original = page.getByRole('complementary', { name: 'Selected conversation' }).getByRole('article').first();
     await original.getByLabel('Message options').click();
@@ -112,7 +112,7 @@ test('a prior unobserved send keeps its uncertainty and the reply obligation', a
     await f.start(); await f.connect(page);
     const thread = await f.say(page, 'A send whose outcome is uncertain');
     await f.enroll();
-    const view = f.show();
+    const view = await f.state();
     const message = view.comments.find(c => c.thread === thread)!;
     message.acknowledged_by = ['fixture-claude'];
     const prior = { session: 'fixture-claude', attempt: 'earlier', evidence: 'sent' as 'sent' | 'seen' | 'hook' };
@@ -150,7 +150,7 @@ test('a pre-commit poll cannot replace the saved indication before a post-commit
     await f.start(); await f.connect(page); const thread = await f.say(page, 'Earlier input'); await f.zoom(page, 'Everything else', thread);
     await page.route('**/api/state', async route => {
       // WebKit cannot fulfill a routed 304. Hold the same pre-commit state as a full response.
-      const reply = browserName === 'webkit' ? { json: f.show() } : { response: await route.fetch() };
+      const reply = browserName === 'webkit' ? { json: (await f.state()) } : { response: await route.fetch() };
       if (first) { first = false; oldStarted(); await oldGate; }
       else { newStarted(); await newGate; }
       await route.fulfill(reply);
@@ -175,7 +175,7 @@ test('lost response keeps the prior message status even after the new message ap
   try {
     await f.start(); await f.connect(page); const thread = await f.say(page, 'Earlier input');
     await f.enroll();
-    const earlier = f.show().comments.find(c => c.thread === thread)!;
+    const earlier = (await f.state()).comments.find(c => c.thread === thread)!;
     await f.read('fixture-codex', earlier);
     const pane = page.getByRole('complementary', { name: 'Selected conversation' });
     await expect(pane.getByLabel('Latest input delivery')).toContainText('Seen by fixture-codex');
@@ -218,7 +218,7 @@ test('long card title and waiting reason remain readable at both depths and widt
   try {
     await f.start(); await f.connect(page);
     const threadId = await f.say(page, 'A very long original message title that should remain readable even while delivery recovery requires careful attention'); await f.zoom(page, 'Everything else', threadId);
-    const snapshot = f.show(); const thread = snapshot.threads.find(t => t.id === threadId)!;
+    const snapshot = await f.state(); const thread = snapshot.threads.find(t => t.id === threadId)!;
     thread.session = 'fixture-codex';
     snapshot.delivery.receivers = [{ session: thread.session, receiver: 'ambiguous', label: 'Waiting: more than one pane runs the registered session', detail: '', observed_at: new Date().toISOString() }];
     await page.route('**/api/state', route => route.fulfill({ json: snapshot }));
@@ -266,9 +266,9 @@ test('a new comment on accepted work is tracked separately from completion', asy
     await f.start(); await f.connect(page); await f.say(page, 'Initial standing instruction'); await f.enroll();
     const opened = await f.apply('fixture-codex', { operation: 'open', title: 'Completed earlier work', body: 'Original task', requirements: 'Preserve the accepted result.', session: 'fixture-codex', consumer: 'commander' });
     const thread = opened.result.object;
-    const taken = await f.apply('fixture-codex', { operation: 'take', task: thread, expected: f.thread(thread).basis.task!.expected });
-    const reported = await f.apply('fixture-codex', { operation: 'report', task: thread, expected: f.thread(thread).basis.task!.expected, sortie: taken.result.key, summary: 'An accepted result.', evidence: [{ reference: 'fixture', observation: 'Original task completed.' }] });
-    await f.apply('commander', { operation: 'assess', task: thread, expected: f.thread(thread).basis.task!.expected, report: reported.result.key, verdict: 'accept', summary: 'Accepted earlier work.', evidence: [{ reference: 'fixture', observation: 'Counterexample: The earlier message is missing.\nRuled out by reading its source event.' }] });
+    const taken = await f.apply('fixture-codex', { operation: 'take', task: thread, expected: (await f.thread(thread)).basis.task!.expected });
+    const reported = await f.apply('fixture-codex', { operation: 'report', task: thread, expected: (await f.thread(thread)).basis.task!.expected, sortie: taken.result.key, summary: 'An accepted result.', evidence: [{ reference: 'fixture', observation: 'Original task completed.' }] });
+    await f.apply('commander', { operation: 'assess', task: thread, expected: (await f.thread(thread)).basis.task!.expected, report: reported.result.key, verdict: 'accept', summary: 'Accepted earlier work.', evidence: [{ reference: 'fixture', observation: 'Counterexample: The earlier message is missing.\nRuled out by reading its source event.' }] });
     const card = page.locator(`article[data-thread="${thread}"]`);
     await page.getByRole('button', { name: 'Close conversation' }).click();
     await f.zoom(page, 'Completed earlier work');
@@ -281,13 +281,13 @@ test('a new comment on accepted work is tracked separately from completion', asy
     const pane = page.getByRole('complementary', { name: 'Selected conversation' });
     const check = async (label: string) => { await expect(card.getByLabel('Latest input delivery')).toContainText(label); await expect(pane.getByLabel('Latest input delivery')).toContainText(label); };
     await check('Not delivered: AC_OVERLORD is not set');
-    await f.read('fixture-codex', f.show().comments.at(-1)!);
+    await f.read('fixture-codex', (await f.state()).comments.at(-1)!);
     await check('Seen by fixture-codex');
     await f.apply('fixture-codex', { operation: 'comment', thread, body: 'A separate answer to the new question' });
     await expect(pane.getByText('A separate answer to the new question')).toBeVisible();
     // The answer is read while the completed conversation is open, so it refolds without changing completion.
-    expect(f.thread(thread).status.label).toBe('Work · Complete');
-    await expect.poll(() => f.thread(thread).done).toBe(true);
+    expect((await f.thread(thread)).status.label).toBe('Work · Complete');
+    await expect.poll(async () => (await f.thread(thread)).done).toBe(true);
   } finally { await f.close(); }
 });
 
@@ -299,9 +299,9 @@ test('a decision shows main and owner delivery independently beside the answer o
     await f.start(); await f.connect(page);
     const id = await f.say(page, 'Owner only');
     await f.enroll();
-    const asked = await f.apply('fixture-codex', { operation: 'question', thread: id, basis: f.thread(id).basis, body: 'Which boundary?', options: [], respondent: 'commander', affects: [], supersedes: null });
+    const asked = await f.apply('fixture-codex', { operation: 'question', thread: id, basis: (await f.thread(id)).basis, body: 'Which boundary?', options: [], respondent: 'commander', affects: [], supersedes: null });
     await f.apply('commander', { operation: 'answer', thread: id, question: asked.key, basis: asked.result.response_basis, body: 'The whole first use' });
-    const view = f.show();
+    const view = await f.state();
     const answer = view.comments.at(-1)!;
     const main = view.main_brief!.main_session!;
     const owner = 'fixture-claude';

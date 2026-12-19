@@ -251,6 +251,32 @@ pub(super) fn deliver(
     }
 }
 
+pub(in crate::workspace) struct SwitchAndResume<'a> {
+    pub session: &'a str,
+    pub id: &'a str,
+    pub text: &'a str,
+    pub model: (&'a str, &'a str),
+    pub restore: (&'a str, &'a str),
+}
+
+pub(in crate::workspace) fn switch_and_resume(
+    base: &str,
+    pane: &str,
+    request: SwitchAndResume<'_>,
+) -> Result<Option<String>> {
+    let (provider, model) = request.model;
+    let (restore_provider, restore_model) = request.restore;
+    let body = json!({"pane":pane,"text":request.text,"submit":true,"id":request.id,
+        "expect_session_id":request.session,"expect_idle":true,"delivery":true,
+        "model":{"providerID":provider,"id":model},
+        "restore_model":{"providerID":restore_provider,"id":restore_model}});
+    match post(base, "keys", body) {
+        Err(error) => Err(error),
+        Ok(Ok(_)) => Ok(None),
+        Ok(Err(refusal)) => Ok(Some(refusal)),
+    }
+}
+
 #[derive(Debug)]
 pub enum CreateError {
     Down(String),
@@ -350,4 +376,41 @@ pub fn shortcut(
         return Err("Unknown shortcut outcome. Inspect the pane before any retry".into());
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::TcpListener;
+
+    fn closed() -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        drop(listener);
+        format!("http://{address}")
+    }
+
+    #[test]
+    fn a_refused_connection_is_uncertain_for_a_switch() {
+        let base = closed();
+        assert!(
+            switch_and_resume(
+                &base,
+                "%5",
+                SwitchAndResume {
+                    session: "session",
+                    id: "worker-limit-test",
+                    text: "Continue from where you left off.",
+                    model: ("opencode-go", "custom"),
+                    restore: ("opencode", "custom-free"),
+                },
+            )
+            .is_err(),
+            "a switch connection failure must stay uncertain, not a definite refusal"
+        );
+        assert_eq!(
+            deliver(&base, "%5", "session", "delivery-1", "hello", true).unwrap(),
+            Some("overlord: connection refused".into())
+        );
+    }
 }

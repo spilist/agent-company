@@ -39,7 +39,7 @@ pub fn run(args: &[String]) -> Result<()> {
         )
         .map_err(|failure| failure.message)?,
         ["pass", store, endpoint, key, name] => {
-            sweep::sweep_ended(endpoint, Path::new(key));
+            sweep::sweep_ended(endpoint, Path::new(key), Path::new(store));
             pass(Path::new(store), endpoint, key, name)?
         }
         ["enter", name] => return enter(name),

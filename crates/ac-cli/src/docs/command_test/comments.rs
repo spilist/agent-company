@@ -1,51 +1,7 @@
-use std::{fs, path::Path, process::Command};
-
-struct Tree<'a>(&'a Path);
-
-impl Tree<'_> {
-    fn write(&self, name: &str, text: &str) {
-        let path = self.0.join(name);
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(path, text).unwrap();
-    }
-
-    fn git(&self, args: &[&str]) {
-        let output = Command::new("git")
-            .current_dir(self.0)
-            .args(["-c", "user.name=Test", "-c", "user.email=test"])
-            .args(args)
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{args:?}");
-    }
-
-    fn run(&self) -> (bool, String) {
-        self.run_in("")
-    }
-
-    fn run_in(&self, folder: &str) -> (bool, String) {
-        let output = Command::new(env!("CARGO_BIN_EXE_ac"))
-            .current_dir(self.0.join(folder))
-            .env("GITHUB_EVENT_NAME", "")
-            .args(["docs", "check", "--profile", "files", "--lengths", "docs"])
-            .output()
-            .unwrap();
-        (
-            output.status.success(),
-            String::from_utf8_lossy(&output.stdout).into_owned(),
-        )
-    }
-
-    fn refused(&self, fragment: &str) {
-        let (passed, stdout) = self.run();
-        assert!(!passed && stdout.contains(fragment), "{fragment}: {stdout}");
-    }
-
-    fn accepted(&self, case: &str) {
-        let (passed, stdout) = self.run();
-        assert!(passed, "{case}: {stdout}");
-    }
-}
+#[path = "comment_fixture.rs"]
+mod fixture;
+use fixture::Tree;
+use std::{fs, path::Path};
 
 const RUST: &str = "// why\nfn a() {}\n/// what\nfn b() {}\n";
 const SCRIPT: &str = "// note\nexport const x = 1;\n";
@@ -104,7 +60,8 @@ fn a_new_rust_comment_is_refused_and_annotations_pass() {
             }
         ));
     }
-    for attribute in [
+    tree.write("a.rs", RUST);
+    let attributes = [
         "#[doc = \"why\"]",
         "# [doc = \"why\"]",
         "#! [doc = \"why\"]",
@@ -116,13 +73,17 @@ fn a_new_rust_comment_is_refused_and_annotations_pass() {
         "# /* comment */ [doc = \"why\"]",
         "#[doc = concat!(\"why\")]",
         "#[doc = include_str!(\"contract.md\")]",
-    ] {
-        tree.write(
-            "a.rs",
-            &format!("fn a() {{}}\n/// what\n{attribute}\nfn b() {{}}\n"),
-        );
-        tree.refused("a.rs [comment.new] 1 rust-doc comment lines");
-    }
+    ];
+    tree.refused_cases(
+        "rust-comment-cases",
+        "rs",
+        attributes.map(|attribute| {
+            (
+                format!("{attribute}\nfn b() {{}}\n"),
+                "1 rust-doc comment lines".to_owned(),
+            )
+        }),
+    );
     tree.write(
         "a.rs",
         &format!(
@@ -167,7 +128,8 @@ fn a_new_web_comment_is_refused_through_typescript_and_svelte_tokenizers() {
     );
     tree.accepted("typescript directives and literals");
 
-    for (added, first) in [
+    tree.write("web/src/x.ts", SCRIPT);
+    let additions = [
         ("// two", "// two"),
         ("/* two */", "/* two */"),
         ("const r = /[//]/; // two", "// two"),
@@ -221,18 +183,8 @@ fn a_new_web_comment_is_refused_through_typescript_and_svelte_tokenizers() {
             "/// <reference path=\"a.ts\" preserve=\"true\" extra",
             "/// <reference path=\"a.ts\" preserve=\"true\" extra",
         ),
-    ] {
-        tree.write("web/src/x.ts", &format!("{SCRIPT}{added}\n"));
-        tree.refused(&format!("the first being `{first}`"));
-    }
-    tree.write(
-        "web/src/x.ts",
-        "// @ts-check because\nexport const x = 1;\n",
-    );
-    tree.refused("the first being `// @ts-check because`");
-    tree.write("web/src/x.ts", "//\u{85}@ts-ignore\nexport const x = 1;\n");
-    tree.refused("the first being `//\u{85}@ts-ignore`");
-    for reference in [
+    ];
+    let references = [
         "/// <reference types=\"node\" explanation=\"the profile has no limit reading\" />",
         "/// <reference explanation=\"the profile has no limit reading\" />",
         "/// <reference path=\"x\" types=\"node\" />",
@@ -240,19 +192,34 @@ fn a_new_web_comment_is_refused_through_typescript_and_svelte_tokenizers() {
         "/// <reference lib=\"dom\" resolution-mode=\"import\" />",
         "/// <reference no-default-lib=\"true\" types=\"node\" />",
         "/// <reference preserve=\"false\" path=\"x\" />",
-    ] {
-        tree.write(
-            "web/src/x.ts",
-            &format!("{reference}\nexport const x = 1;\n"),
-        );
-        tree.refused(&format!("the first being `{reference}`"));
-    }
+    ];
+    tree.refused_cases(
+        "web/src/comment-cases",
+        "ts",
+        additions
+            .into_iter()
+            .map(|(added, first)| (format!("export const x = 1;\n{added}\n"), first))
+            .chain([
+                (
+                    "// @ts-check because\nexport const x = 1;\n".to_owned(),
+                    "// @ts-check because",
+                ),
+                (
+                    "//\u{85}@ts-ignore\nexport const x = 1;\n".to_owned(),
+                    "//\u{85}@ts-ignore",
+                ),
+            ])
+            .chain(
+                references
+                    .map(|reference| (format!("{reference}\nexport const x = 1;\n"), reference)),
+            )
+            .map(|(source, first)| (source, format!("the first being `{first}`"))),
+    );
     tree.write(
         "web/src/x.ts",
         "export const x = 1;\n/** why */\n/** two */\n",
     );
     tree.refused("web/src/x.ts [comment.new] 2 web comment lines");
-    tree.write("web/src/x.ts", SCRIPT);
     tree.write("web/src/x.ts", &format!("{SCRIPT}// two\n"));
     tree.write("web/docs/placeholder.txt", "x\n");
     let (passed, stdout) = tree.run_in("web");
@@ -275,7 +242,8 @@ fn a_new_web_comment_is_refused_through_typescript_and_svelte_tokenizers() {
         &format!("{PAGE}<!-- svelte-ignore a11y_autofocus, a11y_no_static_element_interactions -->\n<!-- svelte-ignore a11y_autoFocus\n-->\n<!--\n  svelte-ignore a11y_autofocus\n-->\n<!-- svelte-ignore a11y_autofocus, -->\n<!-- svelte-ignore\n  a11y_autofocus -->\n<!--\n  svelte-ignore\n  a11y_autofocus\n-->\n<!-- svelte-ignore a11y_autofocus,\n a11y_no_static_element_interactions -->\n<a href=\"https://x\">x</a>\n"),
     );
     tree.accepted("a svelte directive and a link");
-    for text in [
+    tree.write("web/src/P.svelte", PAGE);
+    let svelte_cases = [
         "<!-- why -->\n<p>x</p>\n".to_owned(),
         "<!-- svelte-ignore -->\n<p>x</p>\n".to_owned(),
         "<!--svelte-ignore-->\n<p>x</p>\n".to_owned(),
@@ -307,10 +275,12 @@ fn a_new_web_comment_is_refused_through_typescript_and_svelte_tokenizers() {
         "<svelte:head><script type=\"module\">\nawait /\\d/.test(\"x\"); // why\n</script></svelte:head>\n".to_owned(),
         "<svelte:head><script type={\"module\"}>\nimport \"x\"; // why\n</script></svelte:head>\n".to_owned(),
         "<svelte:head><script>\n// why\nconst x = ;\n</script></svelte:head>\n".to_owned(),
-    ] {
-        tree.write("web/src/P.svelte", &text);
-        tree.refused("web/src/P.svelte [comment.new] 1 web comment lines");
-    }
+    ];
+    tree.refused_cases(
+        "web/src/comment-cases",
+        "svelte",
+        svelte_cases.map(|source| (source, "1 web comment lines".to_owned())),
+    );
     tree.write(
         "web/src/P.svelte",
         "<svelte:head><script type=\"text/javascript\">\n--> `\n// why\n--> `\n1 + 2\n</script></svelte:head>\n",
