@@ -74,6 +74,70 @@ pub fn json_call_timed(
     acting_call_timed(endpoint, credential, None, route, request, seconds)
 }
 
+pub fn task_call(endpoint: &str, credential: &Path, task: &str) -> Result<Value> {
+    crate::journal::store::validate_key(task)?;
+    let route = format!("state?task={task}");
+    let view = bounded_state_call(endpoint, credential, &route, None, "Task read", 30)?;
+    if view.get("task").and_then(Value::as_str) != Some(task) {
+        return Err(
+            "Workspace server did not narrow this task read; update the server before retrying"
+                .into(),
+        );
+    }
+    Ok(view)
+}
+
+fn bounded_state_call(
+    endpoint: &str,
+    credential: &Path,
+    route: &str,
+    view: Option<&str>,
+    name: &str,
+    seconds: u64,
+) -> Result<Value> {
+    let mut failures = Vec::new();
+    for attempt in 1..=2 {
+        let result = connection(endpoint, credential, route, seconds)
+            .and_then(|(agent, url, auth)| send(agent, url, auth, None, None, route, view));
+        match result {
+            Ok(mut view) => {
+                if !failures.is_empty() {
+                    view["read"] = serde_json::json!({
+                        "attempts": attempt,
+                        "failures": failures,
+                    });
+                }
+                return Ok(view);
+            }
+            Err(error) if error.is::<Refused>() || permanent(&error.to_string()) => {
+                return Err(error);
+            }
+            Err(error) => failures.push(format!("attempt {attempt}: {error}")),
+        }
+        if attempt == 1 {
+            // A timed-out request can still be building on the server. Space the retry slightly,
+            // with enough jitter that waiting readers do not retry in lockstep.
+            let jitter = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(250, |elapsed| elapsed.subsec_millis() % 750);
+            std::thread::sleep(Duration::from_millis(250 + u64::from(jitter)));
+        }
+    }
+    Err(format!(
+        "{name} failed after two bounded attempts ({}); retry later or use a healthy connection",
+        failures.join("; ")
+    )
+    .into())
+}
+
+pub fn task(endpoint: &str, credential: &str, task: &str) -> Result<Value> {
+    task_call(endpoint, Path::new(credential), task)
+}
+
+fn permanent(error: &str) -> bool {
+    error.starts_with("Workspace response exceeds the ")
+}
+
 pub fn acting_call(
     endpoint: &str,
     credential: &Path,
@@ -93,7 +157,7 @@ fn acting_call_timed(
     seconds: u64,
 ) -> Result<Value> {
     let (agent, url, authorization) = connection(endpoint, credential, route, seconds)?;
-    send(agent, url, authorization, acting, request, route)
+    send(agent, url, authorization, acting, request, route, None)
 }
 
 // Check the same bytes that go on the wire, even if the file changes between calls.
@@ -111,7 +175,18 @@ pub(super) fn session_call(
         .filter(|id| !super::generated::reserved(id))
         .ok_or("MCP requires a session credential")?;
     crate::journal::store::validate_key(session)?;
-    send(agent, url, authorization, None, request, route)
+    send(agent, url, authorization, None, request, route, None)
+}
+
+pub fn board_call(endpoint: &str, credential: &Path) -> Result<Value> {
+    bounded_state_call(
+        endpoint,
+        credential,
+        "state",
+        Some("look"),
+        "Board read",
+        30,
+    )
 }
 
 fn send(
@@ -121,6 +196,7 @@ fn send(
     acting: Option<&Path>,
     request: Option<&Value>,
     route: &str,
+    view: Option<&str>,
 ) -> Result<Value> {
     let acting = acting.map(fs::read_to_string).transpose()?;
     let acting = acting.as_deref().map_or("", str::trim);
@@ -131,11 +207,16 @@ fn send(
             .header("authorization", &authorization)
             .header("acting-authorization", acting)
             .send_json(request),
-        None if state => agent
-            .get(&url)
-            .header("authorization", &authorization)
-            .header("accept-encoding", "gzip")
-            .call(),
+        None if state => {
+            let mut request = agent
+                .get(&url)
+                .header("authorization", &authorization)
+                .header("accept-encoding", "gzip");
+            if let Some(view) = view {
+                request = request.header("ac-view", view);
+            }
+            request.call()
+        }
         None => agent
             .get(&url)
             .header("authorization", &authorization)
@@ -342,4 +423,19 @@ pub(super) fn hook(
         .body_mut()
         .read_json()
         .map_err(|e| problem(e).to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_response_over_the_limit_is_not_retried() {
+        assert!(permanent(
+            "Workspace response exceeds the 64 MiB limit for this read"
+        ));
+        assert!(!permanent(
+            "Workspace snapshot timed out while reading the response body"
+        ));
+    }
 }

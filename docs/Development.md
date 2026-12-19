@@ -57,11 +57,16 @@ The first two hex digits select one of 256 files. Installation reads the last su
 It measures the checks inside xtask and excludes Cargo startup and building xtask itself.
 These disposable timings can be removed without affecting verification or installation.
 
-`cargo xtask verify` starts at once and does not wait for a run in another checkout.
-A worker who chooses to wait for other full runs holds the one shared lock: `flock "$(git rev-parse --path-format=absolute --git-common-dir)/ac-verify.lock" cargo xtask verify`.
-The lock is optional and the gate does not take it by itself.
-No measurement shows that waiting finishes sooner, so start at once unless main asks for the lock on the task.
-Runs taken in turn cost waiting: two model runs took 160 seconds in turn instead of 72 side by side, one run behind a lock spent about 44 minutes outside its 12 minutes of checks, and a run holding a lock still failed at a load average of about 45.
+On Linux, full local runs coordinate across checkouts and clones on the same machine.
+They reserve one of the machine-wide CPU lanes before starting: up to four CPUs left after keeping every ten-CPU lane, or one quarter on smaller machines, stay outside verification lanes for interactive work and installation.
+The remaining online CPUs form lanes at least ten CPUs wide where that many fit; the lane count and sizes follow the machine rather than a host name.
+For example, a 36-CPU machine has lanes of 11, 11 and 10 CPUs with four CPUs outside the lanes.
+A run holds one lane's file lock and sets its own and all later child processes' Linux CPU affinity to that lane, so Cargo builds, model checkers, tests and browsers cannot overlap another run's CPUs.
+Runs without a free lane wait, report that wait separately from verification time, and remain subject to the same complete checks.
+A run that starts clean and changes while waiting stops instead of certifying a tree different from the one it queued for.
+The effective affinity tells the existing Rust and browser budget its available CPUs; an explicit `RUST_TEST_THREADS` still keeps the two suites serial.
+The shared lock files live under the user's runtime directory, then their cache directory, with a temporary-directory fallback, and need no cleanup after a process exits.
+An older checkout without this rule can still run beside a new one until its current verification finishes; the rule takes effect for every run that contains it.
 Every test must pass alone and inside the full run, on an idle or a loaded machine.
 A test the change does not touch that fails only in the full run shows a defect in that test, its fixture or the product, such as a shared port, a process, a clock or a background record.
 Post the failing test and its output on the task conversation, with which of the three it is when known, before running the gate again; a pass on the second run does not explain the first.

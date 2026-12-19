@@ -2,6 +2,7 @@ import Emit
 import Workspace
 import Publication
 import Delivery
+import Delivery.Receipt
 import Provider
 import SourceOrigin
 import Board
@@ -50,6 +51,9 @@ def main (args : List String) : IO UInt32 := do
     (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJson [("journal", translated), ("origin", AcSourceOrigin.rules), ("board", AcBoard.rules), ("workspace", AcWorkspace.rules), ("promise", AcPromise.rules),
       ("delivery", AcDelivery.rules), ("wiki", AcPublication.rules), ("worker", AcWorker.rules), ("landing", AcLanding.rules), ("rotation", AcRotation.rules), ("compose", AcCompose.rules), ("repository", AcRepository.rules)])).compress
     return 0
+  | ["receipt-cases"] =>
+    (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJson [("receipt", AcDelivery.receiptModule)])).compress
+    return 0
   | _ =>
-    (← IO.getStderr).putStrLn "usage: journalspec generate | check-generated | rules | cases"
+    (← IO.getStderr).putStrLn "usage: journalspec generate | check-generated | rules | cases | receipt-cases"
     return 2
