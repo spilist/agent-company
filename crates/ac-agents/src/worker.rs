@@ -5,6 +5,13 @@ use std::path::Path;
 #[path = "../../../vendor/overlord/src/daemon/input/bindings.rs"]
 pub mod bindings;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ReviewerKind {
+    JsonLines,
+    SingleJson,
+    StreamJson,
+}
+
 pub struct Worker {
     pub name: &'static str,
     pub label: &'static str,
@@ -80,6 +87,19 @@ pub fn worker(name: &str) -> Option<&'static Worker> {
 }
 
 impl Worker {
+    pub fn reviewer_kind(&self) -> Option<ReviewerKind> {
+        match self.name {
+            "codex" => Some(ReviewerKind::JsonLines),
+            "claude" => Some(ReviewerKind::SingleJson),
+            "opencode" => Some(ReviewerKind::StreamJson),
+            _ => None,
+        }
+    }
+
+    pub fn reviewer(&self) -> bool {
+        self.reviewer_kind().is_some()
+    }
+
     pub fn delivery_supported(&self, database_login: Option<bool>, model: Option<&str>) -> bool {
         self.name != "opencode"
             || match database_login {

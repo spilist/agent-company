@@ -391,8 +391,8 @@ The receipt binds the monotonic start to the boot and revision so a repeated UTC
 The timer starts at observation, regardless of PR age. It never authorizes a merge.
 
 When the notice says “Internal review required after external silence”, save its exact evidence as below.
-Check all three GitHub channels and obtain two independent reviews of that integration, including the diff against the named base.
-Read both, check their scope, resolve every finding and retain each result under a distinct reference.
+Check all three GitHub channels and run two independent reviews of that integration, including the diff against the named base, with two fresh `ac worker reviewer` runs (`--subject commit:<head> --tree <checkout>`, one per distinct lens; see the member skill).
+Read both, check their scope, resolve every finding and retain each successful run's returned comment ID under a distinct reference. A failed run's failure comment is not a review.
 Main attests to their independence and contents. The controller checks the two references for presence and distinctness after trimming.
 For this pass only, replace the inner jq object below with
 `{review:.,verdict:$verdict,internal_passes:[$first,$second]}` and supply `--arg first "$FIRST" --arg second "$SECOND"`.

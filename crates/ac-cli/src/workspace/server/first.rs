@@ -282,6 +282,7 @@ pub(super) fn project(view: &Value, work: &[Task], messages: &[Comment]) -> Resu
         "push_decisions",
         "push_delivery",
         "installed",
+        "reviewers",
     ] {
         if let Some(value) = view.get(field) {
             first[field] = value.clone();

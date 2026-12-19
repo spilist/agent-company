@@ -497,3 +497,4 @@ mod worker_opencode_test;
 mod worker_resume_test;
 #[path = "worker_roots_test.rs"]
 mod worker_roots_test;
+#[path = "worker_reviewer_test.rs"] #[rustfmt::skip] mod worker_reviewer_test;
