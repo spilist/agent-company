@@ -72,7 +72,7 @@ pub fn review() -> Result {
         return Ok(());
     }
     if env::var(KEY).unwrap_or_default().is_empty() {
-        println!("{KEY} is not set; no review ran.");
+        println!("::warning::{KEY} is not set; no OG review ran.");
         return Ok(());
     }
     let number = event["pull_request"]["number"]
@@ -83,12 +83,20 @@ pub fn review() -> Result {
         cmd.env_remove(KEY);
         cmd
     };
+    let live: Value = serde_json::from_str(&output(
+        without_key("gh").args(["api", &format!("repos/{repo}/pulls/{number}")]),
+    )?)?;
+    if !allowed(&json!({"pull_request": live}), &repo, None) {
+        println!("The pull request no longer qualifies; no review ran.");
+        return Ok(());
+    }
     let diff = output(without_key("gh").args([
         "api",
         "-H",
         "Accept: application/vnd.github.diff",
         &format!("repos/{repo}/pulls/{number}"),
-    ]))?;
+    ]))
+    .unwrap_or_else(|_| "(the diff is too large for the API; review the intent only)".into());
     let temp = tempfile::tempdir()?;
     let dir = temp.path();
     fs::write(dir.join("prompt.md"), prompt(&event, &diff))?;
@@ -103,6 +111,7 @@ pub fn review() -> Result {
     )?;
     let review = output(
         command(prefix.join("bin/pi").to_str().ok_or("path")?)
+            .env_remove("GH_TOKEN")
             .env(KEY, env::var(KEY)?)
             .env("PI_OFFLINE", "1")
             .env("PI_CODING_AGENT_DIR", dir.join("agent"))
@@ -118,6 +127,9 @@ pub fn review() -> Result {
             .arg(format!("@{}", dir.join("prompt.md").display()))
             .arg("Give the review the file asks for."),
     )?;
+    if review.trim().is_empty() {
+        return Err("Pi returned an empty review".into());
+    }
     let head = event["pull_request"]["head"]["sha"]
         .as_str()
         .unwrap_or_default();
@@ -225,18 +237,19 @@ pub fn cases() -> Result {
         .skip_while(|line| !line.starts_with("    if: >-"))
         .skip(1)
         .take_while(|line| line.starts_with("      "))
+        .map(str::trim)
         .collect::<Vec<_>>()
         .join(" ");
-    for part in [
-        "github.event.pull_request.draft == false",
-        &format!("github.event.pull_request.user.login == '{COMMANDER}'"),
-        "github.event.pull_request.head.repo.full_name == github.repository",
-    ] {
-        if !condition.contains(part) {
-            return fail(&format!("job condition lacks `{part}`"));
-        }
+    let expected = format!(
+        "github.event.pull_request.draft == false && github.event.pull_request.user.login == '{COMMANDER}' \
+         && github.event.pull_request.head.repo.full_name == github.repository"
+    );
+    if condition != expected {
+        return fail(
+            "the job condition must be exactly the draft, author and head repository conjunction",
+        );
     }
-    if workflow.matches("secrets.").count() != 1
+    if workflow.matches("secrets").count() != 1
         || !workflow.contains(&format!("{KEY}: ${{{{ secrets.{KEY} }}}}"))
         || !workflow.contains("run: cargo xtask-meta ci-og-review")
     {
