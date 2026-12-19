@@ -142,6 +142,9 @@ test('goals show squares and counts with no tap and list work on one tap; decisi
       await page.goto(`${f.origin}/agent-company/`);
       const row = goals.locator(`[data-turn="${ready}"]`);
       await expect(row).toContainText(/^On hold · no worker named · Observe the journey · unclaimed for/);
+      // No premortem sample names this goal, so it reads as not checked, never as healthy.
+      await expect(goals.locator('[data-check]')).toHaveText(/^Not checked yet · no sample$/);
+      await expect(goals.locator('[data-check]')).toHaveAttribute('data-check', 'unobserved');
     }
     await f.apply('fixture-codex', { operation: 'hold', thread: ready, seconds: 0, reason: 'The gate passed' });
     await page.goto(`${f.origin}/agent-company/`);

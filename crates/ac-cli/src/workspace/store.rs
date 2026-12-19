@@ -362,7 +362,7 @@ pub(super) fn snapshot(
         super::idle_offer::project(&tx, &journal, threads.iter().map(|t| &t.thread), &goals)?;
     let links = super::links::all(&boards, &wiki, &repositories);
     let wip = super::wip::view(&tx)?;
-    let home = super::board::home(
+    let mut home = super::board::home(
         &goals,
         &threads,
         &promises,
@@ -372,6 +372,13 @@ pub(super) fn snapshot(
         &wip,
         installed.as_ref(),
     );
+    if session.is_none() {
+        let ids: Vec<&str> = home.goals.iter().map(|g| g.mission.as_str()).collect();
+        let mut checks = super::schedule::goal_check::read(&tx, &journal.observed_at, &ids)?;
+        for goal in &mut home.goals {
+            goal.check = checks.remove(&goal.mission);
+        }
+    }
     let counts = super::push::devices::counts_readonly(root);
     Ok(View {
         task: task.map(str::to_owned),
