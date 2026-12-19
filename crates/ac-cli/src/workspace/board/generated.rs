@@ -65,11 +65,38 @@ pub fn retro_due(last_due: u64, now: u64, period_secs: u64) -> bool {
     (period_secs <= now) && (last_due <= now.saturating_sub(period_secs))
 }
 
-/// Follow directly linked work until it ends, showing an acceptance once.
+/// What the retro conversation recorded, after the acceptance, about whether the problem the work
+/// addressed came back: nothing yet, an improvement, a recurrence, no chance to compare yet, or an
+/// explicit stop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Effect {
+    Unobserved,
+    Improved,
+    Recurred,
+    NotYet,
+    Stopped,
+}
+
+/// Whether the effect still needs a comparison; an acceptance of the measure is not one.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn retro_action(phase: Phase, fresh_acceptance: bool) -> bool {
-    !finished(phase) || ((phase == Phase::Accepted) && fresh_acceptance)
+pub fn effect_open(x: Effect) -> bool {
+    match x {
+        Effect::Unobserved => true,
+        Effect::Recurred => true,
+        Effect::NotYet => true,
+        Effect::Improved => false,
+        Effect::Stopped => false,
+    }
+}
+
+/// Follow directly linked work until it ends, and after an acceptance until its effect is
+/// observed as improved or stopped; a fresh acceptance is always shown once.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn retro_action(phase: Phase, fresh_acceptance: bool, effect: Effect) -> bool {
+    !finished(phase) || ((phase == Phase::Accepted) && (fresh_acceptance || effect_open(effect)))
 }
 
 /// Whether a journal entry was recorded before the interpretation; times are milliseconds and
@@ -996,6 +1023,30 @@ impl crate::test_lean::Case for Level {
 
 #[cfg(test)]
 #[rustfmt::skip]
+impl crate::test_lean::Case for Effect {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Unobserved" => Self::Unobserved,
+            "Improved" => Self::Improved,
+            "Recurred" => Self::Recurred,
+            "NotYet" => Self::NotYet,
+            "Stopped" => Self::Stopped,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Unobserved => serde_json::json!(["Unobserved"]),
+            Self::Improved => serde_json::json!(["Improved"]),
+            Self::Recurred => serde_json::json!(["Recurred"]),
+            Self::NotYet => serde_json::json!(["NotYet"]),
+            Self::Stopped => serde_json::json!(["Stopped"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
 impl crate::test_lean::Case for Work {
     fn read(value: &serde_json::Value) -> Self {
         Self { task: crate::test_lean::Case::read(&value[0]), mission: crate::test_lean::Case::read(&value[1]) }
@@ -1315,7 +1366,8 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "goal_closed" => goal_closed(&<Vec<Phase>>::read(&args[0])).show(),
         "wip_room" => wip_room(Case::read(&args[0]), Case::read(&args[1])).show(),
         "retro_due" => retro_due(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
-        "retro_action" => retro_action(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "effect_open" => effect_open(Case::read(&args[0])).show(),
+        "retro_action" => retro_action(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "earlier" => earlier(Case::read(&args[0]), Case::read(&args[1])).show(),
         "frame_current" => frame_current(Case::read(&args[0]), Case::read(&args[1]), &<Vec<Option<u64>>>::read(&args[2])).show(),
         "named" => named(&<String>::read(&args[0]), &<Option<String>>::read(&args[1]), &<Vec<String>>::read(&args[2]), &<Vec<(String, String)>>::read(&args[3])).show(),

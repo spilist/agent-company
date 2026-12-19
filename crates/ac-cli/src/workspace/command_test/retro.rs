@@ -304,6 +304,8 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
         third.contains("마지막 보고 ws-comparison-result") && !third.contains("반려"),
         "{third}"
     );
+    // A claim of improvement made before the acceptance cannot speak for it.
+    w.apply("early-effect","worker-a",json!({"operation":"comment","thread":task,"body":format!("ac:effect:improved {task} claimed before the measure was accepted")}));
     w.apply("approve-trial","commander",json!({"operation":"assess","task":task,"expected":w.basis_for(&task),"report":"ws-comparison-result","verdict":"accept","summary":"Baseline recorded","evidence":[{"reference":"run","observation":"Counterexample: missing baseline.\nRuled out by both timings."}]}));
     let snapshot = w.show();
     let thread = snapshot["retro"]["latest"]["thread"].as_str().unwrap();
@@ -330,7 +332,8 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
     let fifth = next_retro(&mut w);
     let follow = follow_up(&fifth);
     assert!(
-        !follow.contains(&task)
+        follow.matches(&task).count() == 1
+            && follow.contains("과제 수락 · 효과 미확인")
             && follow.matches(&open).count() == 1
             && assigned(follow, "worker-b"),
         "{fifth}"
@@ -343,4 +346,30 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
     assert_eq!(counts(), 1);
     w.apply("confirmed","commander",json!({"operation":"answer","thread":thread,"question":"follow-up","basis":revised["result"]["response_basis"],"body":"Keep"}));
     assert_eq!(w.show()["decisions"], json!([]));
+
+    // The measure was accepted, yet the effect is still unconfirmed: a recurrence keeps it,
+    // a missing chance to compare keeps it, and only an improvement or an explicit stop ends it.
+    let effect = |w: &Workspace, key: &str, kind: &str| {
+        w.apply(key,"worker-a",json!({"operation":"comment","thread":thread,"body":format!("ac:effect:{kind} {task} timing compared")}));
+    };
+    effect(&w, "effect-recurred", "recurred");
+    let sixth = next_retro(&mut w);
+    assert!(
+        follow_up(&sixth)
+            .lines()
+            .any(|row| row.contains(&task) && row.contains("재발")),
+        "{sixth}"
+    );
+    effect(&w, "effect-not-yet", "not-yet");
+    let seventh = next_retro(&mut w);
+    assert!(
+        follow_up(&seventh)
+            .lines()
+            .any(|row| row.contains(&task) && row.contains("비교 기회 없음")),
+        "{seventh}"
+    );
+    effect(&w, "effect-improved", "improved");
+    let eighth = next_retro(&mut w);
+    assert!(!follow_up(&eighth).contains(&task), "{eighth}");
+    assert_eq!(follow_up(&eighth).matches(&open).count(), 1, "{eighth}");
 }
