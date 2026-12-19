@@ -826,4 +826,85 @@ mod tests {
         assert_eq!(table, fixture);
         assert_eq!(table.lines().count(), 4);
     }
+
+    #[test]
+    fn hand_generated_rule_helpers_are_compared_not_treated_as_empty() {
+        let temp = tempfile::tempdir().unwrap();
+        let repo = temp.path().join("repo");
+        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        git(
+            Path::new("."),
+            &[
+                "clone",
+                "--shared",
+                "--quiet",
+                source.to_str().unwrap(),
+                repo.to_str().unwrap(),
+            ],
+        )
+        .unwrap();
+        let provider = repo.join("crates/ac-cli/src/journal/spec/Provider.lean");
+        let before = fs::read_to_string(&provider).unwrap();
+        fs::write(
+            &provider,
+            before.replace("97 ≤ n && n ≤ 122", "96 ≤ n && n ≤ 122"),
+        )
+        .unwrap();
+        assert!(
+            Command::new("git")
+                .args([
+                    "-c",
+                    "user.name=Rule check",
+                    "-c",
+                    "user.email=rule-check",
+                    "commit",
+                    "--quiet",
+                    "-am",
+                    "Change one provider category",
+                ])
+                .current_dir(&repo)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let head = git(&repo, &["rev-parse", "HEAD"]).unwrap();
+        let table = for_options_in(&[format!("Install {}", head.trim()), "Hold".into()], &repo)
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert!(table.contains("| provider::category |"), "{table}");
+        assert!(table.contains("96"), "{table}");
+
+        let duty = repo.join("crates/ac-cli/src/workspace/duty/spec/Duty.lean");
+        let before = fs::read_to_string(&duty).unwrap();
+        fs::write(
+            &duty,
+            before.replace("(0x00AD, 0x00AD),", "(0x0042, 0x0042), (0x00AD, 0x00AD),"),
+        )
+        .unwrap();
+        assert!(
+            Command::new("git")
+                .args([
+                    "-c",
+                    "user.name=Rule check",
+                    "-c",
+                    "user.email=rule-check",
+                    "commit",
+                    "--quiet",
+                    "-am",
+                    "Change one hidden range",
+                ])
+                .current_dir(&repo)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let head = git(&repo, &["rev-parse", "HEAD"]).unwrap();
+        let table = for_options_in(&[format!("Install {}", head.trim()), "Hold".into()], &repo)
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert!(table.contains("| duty::hidden_ranges |"), "{table}");
+        assert!(table.contains("66"), "{table}");
+    }
 }

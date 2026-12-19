@@ -44,16 +44,19 @@ rust_module rules where
 
 /-- Compare the compiled wrappers with Lean results, including names that contain
 delimiters and numbers at both ends of the Rust type. -/
-private def bridge : String :=
-  let quote (s : String) := (Lean.Json.str s).compress
-  let cases := [0, 33, 34, 35, 36, 37, 18446744073709551615].flatMap fun age =>
+private def bridgeCases :=
+  [0, 33, 34, 35, 36, 37, 18446744073709551615].flatMap fun age =>
     ["worker-a", "worker-b", "controller", "a", "a-occurrence-1", "한-2"].map fun actor =>
       let own := dutyKey age actor
       let keys := [own, dutyKey age "worker-b", dutyKey age "a-occurrence-1",
         s!"duty-occurrence--{actor}", s!"duty-{actor}", s!"request-{age}",
         s!"duty-occurrence-{age}{actor}", s!"duty-occurrence-１-{actor}"]
-      let row := keys.map fun key =>
-        s!"({quote key}, {keyAllowed actor.toList key.toList})"
+      (age, actor, own, keys.map fun key => (key, keyAllowed actor.toList key.toList))
+
+private def bridge : String :=
+  let quote (s : String) := (Lean.Json.str s).compress
+  let cases := bridgeCases.map fun (age, actor, own, keys) =>
+      let row := keys.map fun (key, allowed) => s!"({quote key}, {allowed})"
       s!"        ({age}u64, {quote actor}, {quote own}, [{String.intercalate ", " row}]),"
   "#[test]\n#[rustfmt::skip]\nfn duty_bridge() {\n" ++
   "    let points = [" ++ String.intercalate ", " (hiddenPoints.map toString) ++ "];\n" ++
@@ -70,6 +73,20 @@ private def bridge : String :=
 
 "#
 
+private def bridgeRules : Translate.Module := {
+  source := ""
+  tests := ""
+  cases := fun () => [
+    ("duty_key", pure (bridgeCases.map fun (age, actor, own, _) =>
+      [toJson age, toJson actor, toJson own])),
+    ("key_allowed", pure (bridgeCases.flatMap fun (_, actor, _, keys) =>
+      keys.map fun (key, allowed) => [toJson actor, toJson key, toJson allowed])),
+    ("reserved_prefix", pure [[toJson (String.ofList reservedPrefix)]]),
+    ("key_prefix", pure [[toJson (String.ofList keyPrefix)]]),
+    ("hidden_ranges", pure (hiddenRanges.map fun (low, high) => [toJson low, toJson high]))
+  ]
+}
+
 def artifacts : List (String × String) := [
   ("crates/ac-cli/src/workspace/duty/generated.rs", "// Generated from workspace/duty/spec/Duty.lean.\n" ++
     "pub const RULES: &str = " ++ (Lean.Json.str readable).compress ++ ";\n\n" ++ rustSource ++ bridge ++ rules.rust),
@@ -81,7 +98,7 @@ def main (args : List String) : IO UInt32 := do
   | ["check-generated"] => Translate.checkGenerated artifacts
   | ["rules"] => (← IO.getStdout).putStr readable; return 0
   | ["cases"] =>
-    (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJson [("duty", rules)])).compress
+    (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJson [("duty", rules), ("duty", bridgeRules)])).compress
     return 0
   | _ =>
     (← IO.getStderr).putStrLn "usage: dutyspec generate | check-generated | rules | cases"

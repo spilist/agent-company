@@ -42,6 +42,20 @@ def artifacts : List (String × String) :=
   let paths := (toJson (path :: outputs.map Prod.fst)).compress
   (path, rustSource ++ "\n#[rustfmt::skip]\npub const OUTPUTS: &[&str] = &" ++ paths ++ ";\n") :: outputs
 
+private def providerCases : Translate.Module := {
+  source := ""
+  tests := ""
+  cases := fun () => [
+    ("maximum_length", pure [[toJson AcProvider.maxLength]]),
+    ("start_state", pure [[toJson AcProvider.startState]]),
+    ("accept_state", pure [[toJson AcProvider.acceptState]]),
+    ("invalid_category", pure [[toJson AcProvider.invalidCategory]]),
+    ("category", pure ((List.range 256).map fun byte => [toJson byte, toJson (AcProvider.category byte)])),
+    ("advance", pure ((List.range 4).flatMap fun state =>
+      (List.range 4).map fun category => [toJson state, toJson category, toJson (AcProvider.advance state category)]))
+  ]
+}
+
 def main (args : List String) : IO UInt32 := do
   match args with
   | ["generate"] => Translate.generate artifacts
@@ -49,7 +63,7 @@ def main (args : List String) : IO UInt32 := do
   | ["rules"] => (← IO.getStdout).putStr readable; return 0
   | "cases" :: wanted =>
     (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJsonFor wanted [("journal", translated), ("origin", AcSourceOrigin.rules), ("board", AcBoard.rules), ("workspace", AcWorkspace.rules), ("promise", AcPromise.rules),
-      ("delivery", AcDelivery.rules), ("wiki", AcPublication.rules), ("worker", AcWorker.rules), ("landing", AcLanding.rules), ("rotation", AcRotation.rules), ("compose", AcCompose.rules), ("repository", AcRepository.rules)])).compress
+      ("delivery", AcDelivery.rules), ("wiki", AcPublication.rules), ("worker", AcWorker.rules), ("landing", AcLanding.rules), ("rotation", AcRotation.rules), ("compose", AcCompose.rules), ("repository", AcRepository.rules), ("provider", providerCases)])).compress
     return 0
   | ["receipt-cases"] =>
     (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJson [("receipt", AcDelivery.receiptModule)])).compress
