@@ -5,6 +5,29 @@ use super::super::{
 use serde_json::{Value, json};
 use std::{os::unix::fs::PermissionsExt, path::Path, time::Duration};
 
+fn state(w: &Workspace, etag: Option<&str>) -> (u16, Option<String>, Value) {
+    let key = std::fs::read_to_string(w.credential("commander")).unwrap();
+    let agent = ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .build()
+        .new_agent();
+    let mut request = agent
+        .get(format!("{}/api/state", w.endpoint))
+        .header("Authorization", format!("Bearer {}", key.trim()));
+    if let Some(etag) = etag {
+        request = request.header("If-None-Match", etag);
+    }
+    let mut response = request.call().unwrap();
+    let status = response.status().as_u16();
+    let tag = response
+        .headers()
+        .get("etag")
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_owned);
+    let body = response.body_mut().read_json().unwrap_or(Value::Null);
+    (status, tag, body)
+}
+
 fn typed(session: &str, uuid: &str, second: u8, text: &str) -> Value {
     json!({
         "parentUuid": "00000000-0000-4000-8000-0000000000aa", "isSidechain": false,
@@ -149,12 +172,49 @@ fn new_words_reach_recent_without_a_hand_import_and_each_main_keeps_its_own_boun
 }
 
 #[test]
-fn a_failed_import_retries_an_unchanged_log_after_the_interval() {
+fn two_word_same_second_are_both_shown_without_a_hand_import() {
     let mut w = Workspace::new();
-    let state = w.directory.path().join("state");
+    let state_home = w.directory.path().join("state");
     std::fs::write(
         w.directory.path().join("state-home"),
-        state.to_str().unwrap(),
+        state_home.to_str().unwrap(),
+    )
+    .unwrap();
+    w.stop();
+    w.start();
+    start(&w);
+    let a = w.directory.path().join("a.jsonl");
+    log(
+        &a,
+        &[typed("fixture-worker-a", "a-1", 5, "First in the second.")],
+    );
+    import(&w, &a);
+    log(
+        &a,
+        &[
+            typed("fixture-worker-a", "a-1", 5, "First in the second."),
+            typed("fixture-worker-a", "a-2", 5, "Second in the same second."),
+        ],
+    );
+    hook(&state_home, &[("fixture-worker-a", &a, at(5))]);
+    let shown = w.show()["terminal"].clone();
+    let events: Vec<_> = shown["statements"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["event"].as_str().unwrap())
+        .collect();
+    assert_eq!(events, ["a-1", "a-2"], "{shown}");
+    assert_eq!(shown["captured_later"], 0, "{shown}");
+}
+
+#[test]
+fn a_failed_import_retries_an_unchanged_log_after_the_interval() {
+    let mut w = Workspace::new();
+    let state_home = w.directory.path().join("state");
+    std::fs::write(
+        w.directory.path().join("state-home"),
+        state_home.to_str().unwrap(),
     )
     .unwrap();
     w.stop();
@@ -170,7 +230,7 @@ fn a_failed_import_retries_an_unchanged_log_after_the_interval() {
             typed("fixture-worker-a", "a-2", 5, "Second to A, never imported."),
         ],
     );
-    hook(&state, &[("fixture-worker-a", &a, at(5))]);
+    hook(&state_home, &[("fixture-worker-a", &a, at(5))]);
     let stamp = std::fs::metadata(&a).unwrap();
     let events = |shown: &Value| -> Vec<String> {
         shown["statements"]
@@ -181,23 +241,33 @@ fn a_failed_import_retries_an_unchanged_log_after_the_interval() {
             .collect()
     };
 
+    let journal = w.hold_revision();
     let archive = w.store.join("conversations.sqlite3");
     let mode = std::fs::metadata(&archive).unwrap().permissions().mode();
     std::fs::set_permissions(&archive, std::fs::Permissions::from_mode(mode & !0o222)).unwrap();
-    let failed = w.show()["terminal"].clone();
+    let (status, first, failed) = state(&w, None);
+    let failed = failed["terminal"].clone();
+    assert_eq!(status, 200, "{failed}");
+    let etag = first.unwrap();
     assert_eq!(events(&failed), ["a-1"], "{failed}");
     assert_eq!(failed["captured_later"], 1, "{failed}");
+    let (status, repeated, _) = state(&w, None);
+    assert_eq!(status, 200, "{failed}");
+    assert_eq!(repeated.as_deref(), Some(etag.as_str()));
 
     std::fs::set_permissions(&archive, std::fs::Permissions::from_mode(mode)).unwrap();
     let immediate = w.show()["terminal"].clone();
     assert_eq!(events(&immediate), ["a-1"], "{immediate}");
     assert_eq!(immediate["captured_later"], 1, "{immediate}");
+    assert_eq!(state(&w, Some(&etag)).0, 304);
     let unchanged = std::fs::metadata(&a).unwrap();
     assert_eq!(unchanged.len(), stamp.len());
     assert_eq!(unchanged.modified().unwrap(), stamp.modified().unwrap());
 
     std::thread::sleep(Duration::from_secs(11));
-    let retried = w.show()["terminal"].clone();
+    let (status, next, retried) = state(&w, Some(&etag));
+    let retried = retried["terminal"].clone();
+    assert_eq!(status, 200, "{retried}");
     assert_eq!(events(&retried), ["a-1", "a-2"], "{retried}");
     assert_eq!(retried["captured_later"], 0, "{retried}");
     assert_eq!(
@@ -205,6 +275,8 @@ fn a_failed_import_retries_an_unchanged_log_after_the_interval() {
         0,
         "{retried}"
     );
+    assert_eq!(state(&w, next.as_deref()).0, 304);
+    drop(journal);
 }
 
 fn reach_of(shown: &Value, session: &str) -> Value {

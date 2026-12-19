@@ -122,6 +122,10 @@ pub(in crate::workspace) fn read(
     Ok(Some(terminal))
 }
 
+pub(in crate::workspace) fn catch_up(root: &Path) {
+    reach::catch_up(root);
+}
+
 pub(in crate::workspace) fn stamps(
     root: &Path,
 ) -> Vec<Option<(u64, Option<std::time::SystemTime>)>> {
