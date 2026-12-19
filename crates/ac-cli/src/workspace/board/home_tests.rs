@@ -71,6 +71,7 @@ fn context_brief() -> Brief {
         open_promises: vec![],
         waiting_delivery: vec![],
         waiting_tasks: vec![],
+        main_receiver: None,
     }
 }
 
@@ -289,4 +290,46 @@ fn stalled_facts_come_from_brief_wip_conditions_and_boards() {
     let installed = view.installed.expect("installed build");
     assert_eq!(installed.rev, "abcdef0123456789");
     assert!(installed.confirmed);
+}
+
+#[test]
+fn main_receiver_stall_passes_reason_action_and_pending_when_attention_is_needed() {
+    let (boards, mut brief, wip) = context();
+    brief.main_receiver = Some(crate::workspace::brief::MainReceiver {
+        session: "main".into(),
+        receiver: crate::workspace::delivery::generated::Receiver::Approximate,
+        label: "Waiting: overlord is not certain which session the pane runs".into(),
+        detail: "".into(),
+        action: "Reopen this session exactly".into(),
+        observed_at: "2026-12-19T00:00:00Z".into(),
+    });
+    brief.waiting_delivery = vec![serde_json::json!({"thread":"t","session":"main","count":2})];
+    let view = home(&[], &[], &[], &[], &boards, &brief, &wip, None);
+    let stalled = view.stalled.main_receiver.expect("main receiver stall");
+    assert_eq!(
+        stalled.receiver,
+        crate::workspace::delivery::generated::Receiver::Approximate
+    );
+    assert_eq!(stalled.pending, 2);
+    assert_eq!(
+        stalled.label,
+        "Waiting: overlord is not certain which session the pane runs"
+    );
+    assert_eq!(stalled.action, "Reopen this session exactly");
+    brief.waiting_delivery.clear();
+    assert!(
+        home(&[], &[], &[], &[], &boards, &brief, &wip, None)
+            .stalled
+            .main_receiver
+            .is_none()
+    );
+    brief.waiting_delivery = vec![serde_json::json!({"thread":"t","session":"main","count":2})];
+    brief.main_receiver.as_mut().unwrap().receiver =
+        crate::workspace::delivery::generated::Receiver::Busy;
+    assert!(
+        home(&[], &[], &[], &[], &boards, &brief, &wip, None)
+            .stalled
+            .main_receiver
+            .is_none()
+    );
 }

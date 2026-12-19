@@ -94,6 +94,16 @@ pub(super) async fn snapshot(
             first,
             &mut |_| {},
         )?;
+        if board {
+            for pending in &mut shown.delivery.pending {
+                pending.messages.clear();
+            }
+            for waiting in &mut shown.main_brief.waiting_delivery {
+                if let Some(row) = waiting.as_object_mut() {
+                    row.remove("messages");
+                }
+            }
+        }
         if kind == "look" {
             let mut home = serde_json::to_value(&shown.home)?;
             for promise in home["promises"].as_array_mut().into_iter().flatten() {

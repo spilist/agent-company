@@ -345,6 +345,41 @@ pub fn receiver_label(x: Receiver) -> String {
     }
 }
 
+/// What a person must do now for a receiver that cannot take input. A busy or occupied
+/// receiver waits; a question is answered by the person holding it, so it asks for action.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn receiver_action(x: Receiver) -> String {
+    match x {
+        Receiver::Unconfigured => "Set AC_OVERLORD for the controller service and restart it".to_owned(),
+        Receiver::Unanswered => "Check the controller host's Overlord service and network".to_owned(),
+        Receiver::Unmatched => "Register the session's current provider session or reopen it exactly".to_owned(),
+        Receiver::Ambiguous => "Close every extra pane running this session".to_owned(),
+        Receiver::Approximate => "Reopen this session exactly with the relieve skill (same thread, no shared writer, configured title), or read and acknowledge pending messages with ac workspace show".to_owned(),
+        Receiver::Busy => "Wait until the receiver is idle".to_owned(),
+        Receiver::Question => "Answer or close the receiver's open question".to_owned(),
+        Receiver::Occupied => "Wait for the in-flight delivery to be seen".to_owned(),
+        Receiver::Ready => "No action needed".to_owned(),
+    }
+}
+
+/// Whether the receiver state needs a person to act rather than ordinary waiting.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn receiver_needs_action(x: Receiver) -> bool {
+    match x {
+        Receiver::Unconfigured => true,
+        Receiver::Unanswered => true,
+        Receiver::Unmatched => true,
+        Receiver::Ambiguous => true,
+        Receiver::Approximate => true,
+        Receiver::Question => true,
+        Receiver::Busy => false,
+        Receiver::Occupied => false,
+        Receiver::Ready => false,
+    }
+}
+
 /// Whether overlord certainly names the one pane that runs the session; a conversation links to
 /// its receiver's pane only then.
 #[rustfmt::skip]
@@ -743,6 +778,8 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "down" => down(&<Vec<bool>>::read(&args[0])).show(),
         "addressed" => addressed(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), &<Vec<Pane>>::read(&args[3]), Case::read(&args[4])).show(),
         "receiver_label" => receiver_label(Case::read(&args[0])).show(),
+        "receiver_action" => receiver_action(Case::read(&args[0])).show(),
+        "receiver_needs_action" => receiver_needs_action(Case::read(&args[0])).show(),
         "receiver_certain" => receiver_certain(Case::read(&args[0])).show(),
         "watched" => watched(Case::read(&args[0])).show(),
         "in_flight" => in_flight(Case::read(&args[0])).show(),

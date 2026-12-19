@@ -25,6 +25,7 @@ pub(super) fn note(
         receiver,
         label: String::new(),
         detail,
+        action: String::new(),
         refused,
         observed_at: db.query_row(NOW, [], |r| r.get(0))?,
     };

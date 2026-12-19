@@ -53,6 +53,16 @@ pub struct PossibleAnswer {
     body: String,
 }
 
+#[derive(Clone, Serialize)]
+pub struct MainReceiver {
+    pub session: String,
+    pub receiver: delivery::generated::Receiver,
+    pub label: String,
+    pub detail: String,
+    pub action: String,
+    pub observed_at: String,
+}
+
 #[derive(Serialize)]
 pub struct Brief {
     pub possible_answers: Vec<PossibleAnswer>,
@@ -63,6 +73,7 @@ pub struct Brief {
     pub open_promises: Vec<OpenPromise>,
     pub waiting_delivery: Vec<serde_json::Value>,
     pub waiting_tasks: Vec<String>,
+    pub main_receiver: Option<MainReceiver>,
 }
 
 fn is_main_thread(thread: &Thread, main: Option<&str>) -> bool {
@@ -328,22 +339,43 @@ pub fn project(
             deadline,
         });
     }
+    let detail = session.is_none_or(|id| main_session.as_deref() == Some(id));
+    let main_receiver = if detail {
+        main_session
+            .as_deref()
+            .and_then(|main| delivery.receivers.iter().find(|r| r.session == main))
+            .map(|r| MainReceiver {
+                session: r.session.clone(),
+                receiver: r.receiver,
+                label: r.label.clone(),
+                detail: r.detail.clone(),
+                action: r.action.clone(),
+                observed_at: r.observed_at.clone(),
+            })
+    } else {
+        None
+    };
     let waiting_delivery = if let Some(main) = main_session.as_deref() {
         // Only another session's inbox lacks the main receiver's pending rows.
         let main_only = session
             .filter(|id| *id != main)
             .map(|_| delivery::project(db, Some(main), every))
             .transpose()?;
-        main_only
+        let mut rows = Vec::new();
+        for pending in main_only
             .as_ref()
             .unwrap_or(delivery)
             .pending
             .iter()
             .filter(|p| p.session == main)
-            .map(
-                |p| serde_json::json!({"thread": p.thread, "session": p.session, "count": p.count}),
-            )
-            .collect()
+        {
+            rows.push(if detail {
+                serde_json::to_value(pending)?
+            } else {
+                serde_json::json!({"thread": pending.thread, "session": pending.session, "count": pending.count})
+            });
+        }
+        rows
     } else {
         Vec::new()
     };
@@ -356,5 +388,6 @@ pub fn project(
         open_promises,
         waiting_delivery,
         waiting_tasks,
+        main_receiver,
     })
 }

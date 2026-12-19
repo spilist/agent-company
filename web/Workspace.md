@@ -377,7 +377,9 @@ Overlord lists Claude Code with its session id about two seconds after it starts
 Main authority survives a closed client. A client attached to the shared Codex server stays approximate even when its title names the thread, so it never receives typed input. To reopen main, use the resume helper of the `relieve` skill in `.agents/skills/relieve`: it waits up to 90 seconds for the shared server to release the thread writer, then opens the same UUID with `--no-daemon`. While the writer stays held, read the board manually.
 For exact identification with a free thread writer, Overlord requires a Codex receiver to be started as `codex --no-daemon -c 'tui.terminal_title=["spinner","run-state","thread-id"]'`, because it learns the thread only at its first turn and is certain of it only while the pane title names it.
 Every two seconds, while input waits or a typed text is unseen, the controller reads overlord's sessions and types only when exactly one pane runs the session, certainly identified, idle, with no question open and an empty input box.
-Anything else leaves the input pending, and the page and `delivery.receivers` in `ac workspace show` say why; a person's draft in the input box is such a reason, and the controller asks again at the next reading.
+Anything else leaves the input pending, and the page and `delivery.receivers` in `ac workspace show` say why and `action` names the action now needed; a person's draft in the input box is such a reason, and the controller asks again at the next reading.
+When pending input for main waits under a state that needs action, the home first screen and `ac workspace look` show the main receiver reason, pending count and action instead of leaving it only inside a conversation.
+`delivery.pending[].messages` in `ac workspace show` and main `main_brief.waiting_delivery` list each unread row's ID, actor, latest original text, latest digest and amendment time; read those with the existing `acknowledge` one by one, using the latest digest, and never bulk-acknowledge history.
 The conversation shows delivery beside each commander message, including a report reply.
 When a decision also goes to main, the answer shows both receipts independently.
 The controller retries a refused connection automatically when the receiver becomes ready.
@@ -392,7 +394,7 @@ Upgrade in this order:
 
 1. Run `systemctl --user disable --now agent-company-pane@NAME` for every name that `systemctl --user list-units 'agent-company-pane@*'` lists; the upgrade restarts every active `agent-company-*` unit and fails when one does not stay running, and `delivery pane` no longer exists.
 2. Upgrade with `AC_OVERLORD` unset, so nothing is typed and every pending input reads "Not delivered".
-3. Read `delivery.pending` and acknowledge, with the `acknowledge` operation and the digest of the text that was read, what must not be typed: whatever stays unread is typed once its receiver is ready.
+3. Read `delivery.pending[].messages` and acknowledge, with the `acknowledge` operation and the latest digest of each text that was read, what must not be typed: whatever stays unread is typed once its receiver is ready.
 4. Add the overlord check below to the host's standing checks; it is required, because an unreachable overlord otherwise shows only beside pending input.
 5. Set `AC_OVERLORD`, restart `agent-company-workspace`, and reload every open workspace page.
 6. Delete `~/.config/systemd/user/agent-company-pane@.service` and the env files under `~/.config/agent-company/delivery/`, which nothing reads.

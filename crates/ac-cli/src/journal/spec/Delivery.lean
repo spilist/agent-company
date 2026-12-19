@@ -2,6 +2,7 @@ import Lean
 import Translate
 import Delivery.Recipient
 import Delivery.Hold
+import Delivery.Recovery
 
 namespace AcDelivery
 
@@ -58,12 +59,6 @@ structure Pane where
   idle : Bool
   approximate : Bool
   asked : Bool
-
-/-- What the controller knows of a receiver; only `ready` permits a send. -/
-inductive Receiver where
-  | unconfigured | unanswered | unmatched | ambiguous | approximate | busy | question | occupied
-  | ready
-  deriving Repr, DecidableEq
 
 def receiver (configured answered flying : Bool) (panes : List Pane) : Receiver :=
   if !configured then .unconfigured
@@ -290,17 +285,6 @@ theorem the_page_says_the_channel_is_off_exactly_for_hook_input_without_a_marker
       owed = true ∧ (marked = false ∨ proven = false) := by
   cases owed <;> cases marked <;> cases proven <;> decide
 
-def Receiver.label : Receiver → String
-  | .unconfigured => "Not delivered: AC_OVERLORD is not set"
-  | .unanswered => "Waiting: overlord did not answer"
-  | .unmatched => "Waiting: the session id changed or its pane closed; register the session again"
-  | .ambiguous => "Waiting: more than one pane runs the registered session"
-  | .approximate => "Waiting: overlord is not certain which session the pane runs"
-  | .busy => "Waiting: the receiver is not idle"
-  | .question => "Waiting: the receiver has a question open"
-  | .occupied => "Waiting: another delivery to this session is in flight"
-  | .ready => "Waiting to deliver"
-
 /-- How one message's delivery reads on the page. -/
 inductive Status where
   | written | unassigned | waiting | sent | seen
@@ -435,6 +419,8 @@ rust_module rules where
   emit_fn down
   emit_fn addressed
   emit_fn Receiver.label
+  emit_fn Receiver.action
+  emit_fn Receiver.needsAction
   emit_fn Receiver.certain
   emit_fn watched
   emit_fn inFlight
