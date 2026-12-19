@@ -17,7 +17,7 @@ impl std::error::Error for Refused {}
 /// Every response is read whole, so each has a finite bound after decoding.
 /// Only the full snapshot may exceed the general one; image, vault and request-body limits are separate.
 const RESPONSE_LIMIT: u64 = 16 << 20;
-const STATE_LIMIT: u64 = 64 << 20;
+const STATE_LIMIT: u64 = 256 << 20;
 
 // Keep gzip local to snapshot reads. Enabling it across ureq also changes raw wire readers.
 fn snapshot(
@@ -437,5 +437,10 @@ mod tests {
         assert!(!permanent(
             "Workspace snapshot timed out while reading the response body"
         ));
+    }
+
+    #[test]
+    fn a_full_snapshot_has_a_finite_256_mib_bound() {
+        assert_eq!(STATE_LIMIT, 256 << 20);
     }
 }
