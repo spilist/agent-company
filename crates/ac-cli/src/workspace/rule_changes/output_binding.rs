@@ -82,14 +82,23 @@ pub(super) fn validate_data_fragments(
         }
     }
     if let Some(fragment) = generated_result(after, "generated-output::duty::manual_hidden") {
-        let mut actual = fragment
-            .lines()
-            .filter_map(|line| {
-                let range = line.trim().strip_prefix('|')?.trim();
-                let (start, end) = range.split_once("..=")?;
-                Some((start.parse().ok()?, end.parse().ok()?))
-            })
-            .collect::<Vec<(u64, u64)>>();
+        let mut actual = Vec::new();
+        for line in fragment.lines() {
+            let Some(range) = line.trim().strip_prefix('|') else {
+                continue;
+            };
+            let range = range.trim();
+            let (start, end) = range.split_once("..=").ok_or(
+                "Generated output generated-output::duty::manual_hidden has an unsampled pattern",
+            )?;
+            let start = start.parse().map_err(|_| {
+                "Generated output generated-output::duty::manual_hidden has an unsampled pattern"
+            })?;
+            let end = end.parse().map_err(|_| {
+                "Generated output generated-output::duty::manual_hidden has an unsampled pattern"
+            })?;
+            actual.push((start, end));
+        }
         let mut expected = after
             .get("duty::hidden_ranges")
             .into_iter()

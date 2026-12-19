@@ -83,6 +83,16 @@ fn a_duty_range_change_cannot_emit_a_different_range() {
             .to_string()
             .contains("does not match its sampled ranges")
     );
+    let single = json!([
+        ["generated-output::duty::manual_hidden", [["| 66\n"]]],
+        ["duty::hidden_ranges", [[66, 68]]]
+    ]);
+    assert!(
+        render_changes(&before, &single)
+            .unwrap_err()
+            .to_string()
+            .contains("unsampled pattern")
+    );
 }
 
 #[test]
@@ -94,21 +104,24 @@ fn every_changed_direct_generated_consumer_selects_comparison_evidence() {
     git(&repo, &["config", "user.name", "Rule check"]).unwrap();
     git(&repo, &["config", "user.email", "rule-check"]).unwrap();
     let generated = repo.join("crates/ac-cli/src/slots/generated.rs");
-    let origin = repo.join("crates/ac-cli/src/slots/origin.rs");
+    let origin = repo.join("crates/ac-cli/src/slots/mod.rs");
     let consumer = repo.join("crates/ac-cli/src/slots/use_rule.rs");
+    let unrelated = repo.join("crates/ac-cli/src/main.rs");
     fs::create_dir_all(consumer.parent().unwrap()).unwrap();
     fs::write(
         &generated,
         "pub fn valid_count(count: usize) -> bool { count > 0 }\n",
     )
     .unwrap();
-    fs::write(&origin, "pub use crate::slots::generated::valid_count;\n").unwrap();
+    fs::write(&origin, "pub use crate::slots::generated as origin;\n").unwrap();
+    fs::write(&unrelated, "fn main() { valid_count(1); }\n").unwrap();
     fs::create_dir_all(consumer.parent().unwrap()).unwrap();
     fs::write(
         &consumer,
         "use crate::slots::origin::valid_count;\nfn count() -> bool { valid_count(1) }\n",
     )
     .unwrap();
+    fs::write(&unrelated, "fn main() { valid_count(1) && true; }\n").unwrap();
     git(&repo, &["add", "."]).unwrap();
     git(&repo, &["commit", "--quiet", "-m", "Base"]).unwrap();
     fs::write(
