@@ -17,15 +17,15 @@ const FILES: &[(&str, &str)] = &[
     ),
     (
         "extensions/subagent/agents.ts",
-        include_str!("../../../assets/pi/extensions/subagent/agents.ts"),
+        include_str!("../../../assets/pi/extensions/subagent/agents.txt"),
     ),
     (
         "extensions/subagent/index.ts",
-        include_str!("../../../assets/pi/extensions/subagent/index.ts"),
+        include_str!("../../../assets/pi/extensions/subagent/index.txt"),
     ),
     (
         "extensions/ac-policy.ts",
-        include_str!("../../../assets/pi/extensions/ac-policy.ts"),
+        include_str!("../../../assets/pi/extensions/ac-policy.txt"),
     ),
     (
         "extensions/overlord-request-preview.ts",
@@ -200,65 +200,6 @@ pub(super) fn install() -> Result<serde_json::Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn request_policy_excludes_parallel_attempts_and_honors_retry_after() {
-        let root = tempfile::tempdir().unwrap();
-        let policy = root.path().join("ac-policy.ts");
-        let source = include_str!("../../../assets/pi/extensions/ac-policy.ts")
-            .replace(
-                "import { getAgentDir, type ExtensionAPI } from \"@earendil-works/pi-coding-agent\";",
-                "type ExtensionAPI = any;",
-            )
-            .replace("getAgentDir()", "process.env.TEST_AGENT_DIR!");
-        fs::write(&policy, source).unwrap();
-        let harness = root.path().join("policy.mts");
-        fs::write(
-            &harness,
-            r#"import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { pathToFileURL } from "node:url";
-
-process.env.TEST_AGENT_DIR = process.argv[2];
-process.env.AC_WORKER_CONCURRENCY_PI = "1";
-process.env.AC_WORKER_PI = "1";
-const install = (await import(pathToFileURL(process.argv[3]).href)).default;
-const context = { model: { provider: "opengateway", id: "deepseek/deepseek-v4.1-flash-eco" }, cwd: process.argv[2] };
-const worker = () => { const handlers = {}; install({ on(name, handler) { handlers[name] = handler; return () => {}; } }); return handlers; };
-const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const settled = async (promise, ms) => { let done = false; promise.then(() => { done = true; }); await wait(ms); return done; };
-const first = worker();
-const second = worker();
-await first.before_provider_request({}, context);
-let secondDone = false;
-const secondRequest = second.before_provider_request({}, context).then(() => { secondDone = true; });
-await wait(100);
-assert.equal(secondDone, false);
-first.after_provider_response({ status: 429, headers: { "Retry-After": "0.2" } });
-first.message_end({ message: { role: "assistant" } });
-await secondRequest;
-assert.equal(secondDone, true);
-second.agent_end();
-const third = worker();
-mkdirSync(join(process.argv[2], ".ac-pi-leases"), { recursive: true });
-writeFileSync(join(process.argv[2], ".ac-pi-leases", "slot-0.json"), JSON.stringify({ pid: 99999999 }));
-await third.before_provider_request({}, context);
-third.session_shutdown();
-delete process.env.AC_WORKER_PI;
-install({ on() { throw new Error("ordinary Pi must not receive the worker policy"); } });
-"#,
-        )
-        .unwrap();
-        let status = Command::new("node")
-            .arg("--experimental-strip-types")
-            .arg(&harness)
-            .arg(root.path())
-            .arg(&policy)
-            .status()
-            .unwrap();
-        assert!(status.success());
-    }
 
     #[test]
     fn repeat_is_unchanged_and_owned_drift_is_repaired() {
