@@ -12,6 +12,7 @@ mod seat_view;
 mod task_view;
 pub(super) use comments::{comments_for, read_comments};
 pub(super) use history::journal as read_journal;
+pub(super) use history::terminal;
 use replay::replay;
 pub(super) use seat_view::seat_view;
 
@@ -269,6 +270,8 @@ pub(super) fn snapshot(
             &mut comments,
             promises.clone(),
         )?;
+        let commander = viewer == Some("commander") && session.is_none() && task.is_none();
+        history.terminal = terminal::read(&tx, root, commander, &mains, &sessions, &journal)?;
         task_view::owed_replies(&mut history, task_threads.as_deref());
         Some(history)
     };
@@ -436,6 +439,7 @@ pub fn tag(root: &Path, view: &str, revision: Option<i64>) -> Result<String> {
     let overdue = super::promises::overdue_tag(&tx)?;
     let perf = serde_json::to_string(&super::perf::projection(root))?;
     let machines = super::worker::machines::tag(root);
+    let archive = terminal::stamps(root);
     let devices = super::push::devices::counts_readonly(root);
     let checkouts = super::repositories::checkouts();
     let catalogs: Vec<_> = super::repositories::all(&tx)?
@@ -463,7 +467,7 @@ pub fn tag(root: &Path, view: &str, revision: Option<i64>) -> Result<String> {
         |revision| revision.to_string(),
     );
     Ok(storage::digest(
-        format!("{view}{revision}{conditions}{count}{overdue}{perf}{machines}{devices:?}{catalogs:?}{files:?}")
+        format!("{view}{revision}{conditions}{count}{overdue}{perf}{machines}{archive:?}{devices:?}{catalogs:?}{files:?}")
             .as_bytes(),
     ))
 }
@@ -475,7 +479,6 @@ pub fn load_session(db: &Connection, id: &str) -> Result<Session> {
         id,
     )
 }
-
 fn sessions(tx: &Connection) -> Result<Vec<Session>> {
     journal::store::query(
         tx,
