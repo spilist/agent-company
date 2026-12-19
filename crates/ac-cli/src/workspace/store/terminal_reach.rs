@@ -45,12 +45,12 @@ pub(super) fn load(root: &Path, provider_session: &str) -> (Option<Found>, Reach
     let pending =
         |found: &Option<Found>| captured_after(&hook, provider_session, boundary(found).as_deref());
     if pending(&found) != Some(0) {
-        if let Some(log) = log_of(&hook, provider_session) {
-            if changed(provider_session, &log.1) {
-                // A failed import is not an error here: the count below keeps saying what is pending.
-                let _ = conversations::import(&log.0, root, &[log.1.clone()]);
-                found = read();
-            }
+        if let Some((agent, path)) = log_of(&hook, provider_session)
+            && changed(provider_session, &path)
+        {
+            // A failed import is not an error here: the count below keeps saying what is pending.
+            let _ = conversations::import(&agent, root, std::slice::from_ref(&path));
+            found = read();
         }
     }
     let reach = Reach {
@@ -68,10 +68,10 @@ fn changed(session: &str, log: &Path) -> bool {
     let Some(now) = now else { return false };
     let mut tried = TRIED.lock().unwrap_or_else(|e| e.into_inner());
     let tried = tried.get_or_insert_with(HashMap::new);
-    if let Some((stamp, at)) = tried.get(session) {
-        if *stamp == now || at.elapsed() < RETRY {
-            return false;
-        }
+    if let Some((stamp, at)) = tried.get(session)
+        && (*stamp == now || at.elapsed() < RETRY)
+    {
+        return false;
     }
     tried.insert(session.to_owned(), (now, Instant::now()));
     true
