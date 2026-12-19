@@ -155,7 +155,7 @@ test('an evidence page shows inside the decision, sealed, and its address opens 
     await page.goto(`${f.origin}${address}?decision=${question}`);
     // A message arriving afterwards does not pull the view back to the bottom.
     await f.apply('commander', { operation: 'comment', thread, body: 'A later message.' });
-    await page.waitForTimeout(3200);
+    await expect(pane.getByText('A later message.')).toBeAttached();
     const afterTop = await card.evaluate(el => el.getBoundingClientRect().top);
     expect(afterTop).toBeGreaterThanOrEqual(-50);
     expect(afterTop).toBeLessThan(400);

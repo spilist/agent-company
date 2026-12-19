@@ -94,6 +94,8 @@ export class Fixture {
   async start() {
     this.directory = await mkdtemp(join(tmpdir(), 'ac-workspace-browser-'));
     this.store = join(this.directory, 'store');
+    mkdirSync(this.store, { recursive: true });
+    writeFileSync(join(this.store, 'report-commit-fixture'), '');
     for (const [session, engine] of [['fixture-codex', 'codex'], ['fixture-claude', 'claude']]) {
       await this.apply('commander', { operation: 'register', session, engine, provider_session: `test-${session}`, label: session });
     }

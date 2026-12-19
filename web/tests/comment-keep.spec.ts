@@ -144,6 +144,11 @@ test('sending stops and says so when an open edit cannot be saved', async ({ pag
 test('on a phone the link to the terminal is a 44px touch target that moves nothing around it', async ({ page }, info) => {
   const f = new Fixture();
   try {
+    const opened: string[] = [];
+    await page.route('**/api/terminal-open', route => {
+      opened.push(route.request().url());
+      return route.fulfill({ status: 500 });
+    });
     await f.start(); await f.connect(page);
     const thread = await f.say(page);
     const owner = pane(page).locator('.owner');
@@ -160,6 +165,7 @@ test('on a phone the link to the terminal is a 44px touch target that moves noth
     await expect(page.getByRole('button', { name: 'Terminals', exact: true })).toBeVisible();
     await expect(tokens).toBeVisible();
     await expect(link).toHaveCount(0);
+    await expect(pane(page).getByRole('button', { name: 'Open terminal' })).toHaveCount(0);
     const before = (await owner.boundingBox())!;
     const rail = (await tokens.boundingBox())!;
     expect(before.x).toBeGreaterThanOrEqual(rail.x + rail.width);
@@ -168,7 +174,8 @@ test('on a phone the link to the terminal is a 44px touch target that moves noth
     const views = (await pane(page).getByRole('navigation', { name: 'Conversation views', exact: true }).boundingBox())!;
     linked = true;
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
-    await expect(link).toBeVisible();
+    await expect(link).toHaveAttribute('href', /\/t\/fixture\/1/);
+    expect(opened).toEqual([]);
     const target = (await link.boundingBox())!;
     expect(Math.min(target.width, target.height)).toBeGreaterThanOrEqual(44);
     expect(target.y + target.height, 'it does not reach into the view buttons').toBeLessThanOrEqual(views.y);

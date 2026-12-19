@@ -8,12 +8,14 @@ use sha2::{Digest, Sha256};
 use std::{
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
+    time::Duration,
 };
 struct Workspace {
     directory: tempfile::TempDir,
     store: PathBuf,
     endpoint: String,
     server: Option<Child>,
+    http: ureq::Agent,
 }
 fn import_records(w: &Workspace, log: &Path, records: &[Value]) -> String {
     std::fs::write(
@@ -275,13 +277,19 @@ impl Workspace {
             store,
             endpoint: String::new(),
             server: None,
+            http: ureq::Agent::config_builder()
+                .max_redirects(0)
+                .http_status_as_error(false)
+                .timeout_global(Some(Duration::from_secs(30)))
+                .build()
+                .new_agent(),
         }
     }
     fn new() -> Self {
         let mut fixture = Self::empty();
         fixture.start();
         for (id, engine) in [("worker-a", "codex"), ("worker-b", "claude")] {
-            fixture.apply(id,"commander",json!({"operation":"register","session":id,"engine":engine,"provider_session":format!("fixture-{id}"),"label":id}));
+            fixture.seed(id,"commander",json!({"operation":"register","session":id,"engine":engine,"provider_session":format!("fixture-{id}"),"label":id}));
             assert!(
                 Command::new(env!("CARGO_BIN_EXE_ac"))
                     .args(["workspace", "key"])
@@ -322,11 +330,24 @@ impl Workspace {
     fn apply(&self, key: &str, actor: &str, command: Value) -> Value {
         success(self.command(key, actor, command).output().unwrap())
     }
+    fn seed(&self, key: &str, actor: &str, command: Value) -> Value {
+        let credential = std::fs::read_to_string(self.credential(actor)).unwrap();
+        let mut response = self
+            .http
+            .post(format!("{}/api/commands", self.endpoint))
+            .header("Authorization", &format!("Bearer {}", credential.trim()))
+            .send_json(&json!({"key": key, "command": command}))
+            .unwrap();
+        let status = response.status();
+        let body = response.body_mut().read_to_string().unwrap();
+        assert!(status.is_success(), "{key}: {status} {body}");
+        serde_json::from_str(&body).unwrap()
+    }
     fn open(&self) {
-        self.apply("request","commander",json!({"operation":"open","title":"Recover browser intent","body":"  Original <script>alert(1)</script>\nKeep whitespace.  ","requirements":"A consumer can read the exact original after restart.","session":"worker-a","consumer":"commander"}));
+        self.seed("request","commander",json!({"operation":"open","title":"Recover browser intent","body":"  Original <script>alert(1)</script>\nKeep whitespace.  ","requirements":"A consumer can read the exact original after restart.","session":"worker-a","consumer":"commander"}));
         let source = self.show()["comments"][0]["source"].clone();
         for id in ["worker-a", "worker-b"] {
-            self.apply(&format!("grant-{id}"),"commander",json!({"operation":"grant","session":id,"scope":{"kind":"company"},"capabilities":["work"],"source":source,"reason":"Fixture execution authority"}));
+            self.seed(&format!("grant-{id}"),"commander",json!({"operation":"grant","session":id,"scope":{"kind":"company"},"capabilities":["work"],"source":source,"reason":"Fixture execution authority"}));
         }
     }
     fn show(&self) -> Value {
@@ -367,6 +388,17 @@ impl Workspace {
         assert_eq!(before["comments"], after["comments"]);
         assert_eq!(before["threads"], after["threads"]);
     }
+}
+
+#[test]
+fn fixture_seed_replays_the_same_receipt_through_the_cli() {
+    let workspace = Workspace::new();
+    let command = json!({"operation":"discuss","target":{"kind":"main"},"body":"Fixture bootstrap","session":"worker-a"});
+    let receipt = workspace.seed("bootstrap-parity", "commander", command.clone());
+    assert_eq!(
+        workspace.apply("bootstrap-parity", "commander", command),
+        receipt
+    );
 }
 
 #[path = "command_test/report_test.rs"]

@@ -7,8 +7,10 @@ mod hook;
 mod main_receiver;
 mod overlord;
 mod pins;
+mod platform;
 #[path = "../prepare.rs"]
 mod prepare;
+mod reuse;
 mod verify;
 mod web;
 
@@ -119,7 +121,7 @@ fn slot() -> Result<bool> {
     Ok(git(&["rev-parse", "--absolute-git-dir"])?
         != git(&["rev-parse", "--path-format=absolute", "--git-common-dir"])?)
 }
-fn docs() -> Result {
+fn docs() -> Result<String> {
     if slot()? {
         phase("Web dependencies", prepare::share)?;
     }
@@ -134,11 +136,16 @@ fn docs() -> Result {
     ] {
         run(command(&binary).arg("docs").args(args.split_whitespace()))?;
     }
-    run(command("awiki").args(["lint", "-root", ".", "-recursive"]))
+    run(command("awiki").args(["lint", "-root", ".", "-recursive"]))?;
+    Ok(binary)
 }
 
 fn structural() -> Result {
     pins::doctor()?;
+    structural_checks()
+}
+
+fn structural_checks() -> Result {
     run(command(pins::nose()?.as_deref().unwrap_or("nose")).args(["query", "crates", "all"]))?;
     cargo(&["shear", "--locked", "--deny-warnings", "."])?;
     cargo(&[
@@ -292,7 +299,7 @@ fn clippy() -> Result {
     tools("clippy", &["--", "-D", "warnings"])
 }
 
-fn phase(name: &str, f: impl FnOnce() -> Result) -> Result {
+fn phase<T>(name: &str, f: impl FnOnce() -> Result<T>) -> Result<T> {
     eprintln!("== {name} ==");
     let start = Instant::now();
     let result = f();
@@ -346,11 +353,11 @@ fn verify_suites(hosted: bool) -> Result {
 }
 
 fn verify_docs() -> Result {
-    phase("Documentation", docs)?;
-    run(command(&ac()?)
+    let binary = phase("Documentation", docs)?;
+    run(command(&binary)
         .args(["company", "describe", "--json"])
         .stdout(Stdio::null()))?;
-    phase("Structural checks", structural)
+    phase("Structural checks", structural_checks)
 }
 
 fn clean_tree() -> Option<String> {
@@ -361,6 +368,7 @@ fn clean_tree() -> Option<String> {
     }
 }
 
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 fn verify_local() -> Result {
     phase("Isolation", || isolation(false))?;
     let slot = slot()?;
@@ -435,6 +443,7 @@ fn main() -> Result {
         ["journal-view", store, task @ ..] if task.len() <= 1 => web::journal(store, task),
         ["workspace-view"] => web::workspace(),
         ["doctor"] => pins::doctor(),
+        ["non-linux-build"] => platform::non_linux_build(),
         ["structural"] => structural(),
         ["formal"] => formal::build(),
         ["generate"] => {
@@ -456,7 +465,7 @@ fn main() -> Result {
             formal::broken(specs)
         }
         ["format-docs"] => run(command("awiki").args(["format", "-root", ".", "-recursive"])),
-        ["docs-verify"] => docs(),
+        ["docs-verify"] => docs().map(drop),
         ["mutation"] => run(command(&ac()?).args(["mutation", "daily", ".worker"])),
         ["ci-seed-request"] => ci::seed_request(),
         ["ci-plan"] => ci::plan(),

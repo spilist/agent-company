@@ -23,8 +23,7 @@ test('boards retain their layout, conditions and conversations through zoom and 
   const f = new Fixture();
   try {
     await page.addInitScript(() => {
-      const measured = window as Window & { layoutShift: number };
-      measured.layoutShift = 0;
+      const measured = Object.assign(window, { layoutShift: 0 });
       new PerformanceObserver(list => {
         for (const entry of list.getEntries() as (PerformanceEntry & { value: number; hadRecentInput: boolean })[]) {
           if (!entry.hadRecentInput) measured.layoutShift += entry.value;
