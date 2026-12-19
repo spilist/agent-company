@@ -52,7 +52,9 @@ export interface Board { key: string; target: Target; title: string; threads: Th
 export interface PromiseRecord { id: string; thread: string; actor: string; body: string; source: string; source_digest: string; deadline: string; recorded_at: string; status: 'open' | 'fulfilled' | 'withdrawn'; overdue: boolean; evidence: string | null; reason: string | null; outcome_kind: string | null; outcome_reference: string | null; outcome_phase: string | null; checkable: boolean; outcome_holds: boolean; notified_at: string | null; alert: boolean }
 /** What the commander said to main in a terminal. `treatment` is only what a journal record proves; none says nothing was tracked, not that nothing was done. */
 export interface TerminalStatement { session: string; event: string; recorded_at: string; text: string; treatment: { kind: 'work' | 'commissioned'; reference: string; title: string | null } | null }
-export interface TerminalSpeech { statements: TerminalStatement[]; read_through: string | null; captured_later: number | null; unread: string[] }
+/** How far one main's archive reaches against its own prompt-hook input; `captured_later` null means it could not be counted. */
+export interface TerminalReach { session: string; read_through: string | null; captured_later: number | null }
+export interface TerminalSpeech { statements: TerminalStatement[]; read_through: string | null; sessions: TerminalReach[]; captured_later: number | null; unread: string[] }
 export interface MessageOutcome { thread: string; source: string; kind: 'answered' | 'work' | 'declined' | 'resolved'; reference: string; reason: string | null }
 export interface PartitionSpan { start: number; end: number; kind: 'unknown' | 'work' | 'answered' | 'declined' | 'promise'; reference: string | null; reason: string | null }
 export interface Partition { id: string; source: string; actor: string; current: boolean; spans: PartitionSpan[] }

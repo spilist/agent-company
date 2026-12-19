@@ -2,16 +2,21 @@
 //!
 //! Person attribution is `conversations::statements` (Lean-generated `attribute_all`), so
 //! deliveries, pasted notices and system rows stay out. The list is read from the conversation
-//! archive, which holds only what `ac conversations import` has loaded: `read_through` and
-//! `captured_later` say how far that reaches instead of letting a stale list pass for complete.
+//! archive. A main whose prompt hook holds later input has its log imported first (`reach`), and
+//! `sessions` says, per main and against its own boundary, how far the archive reaches, so one
+//! main's import never makes another look fully read.
 use crate::{
-    conversations::{input_db_path, statements},
+    conversations::input_db_path,
     journal,
-    workspace::{Result, lifecycle::Mains, origin::Sender, types::Session},
+    workspace::{Result, lifecycle::Mains, types::Session},
 };
-use rusqlite::{Connection, OpenFlags, params};
+use rusqlite::Connection;
 use serde::Serialize;
 use std::path::Path;
+
+#[path = "terminal_reach.rs"]
+mod reach;
+pub use reach::Reach;
 
 /// The one record that cites a terminal statement as its source. Only a mission revision or a
 /// main commission can be proved from the journal; an answer or refusal given in the terminal
@@ -37,10 +42,13 @@ pub struct TerminalStatement {
 #[derive(Serialize, Debug, Default)]
 pub struct Terminal {
     pub statements: Vec<TerminalStatement>,
-    /// The newest statement time read; later speech may not be imported yet.
+    /// The newest statement time shown.
     pub read_through: Option<String>,
-    /// Inputs the prompt hook captured after `read_through` in those sessions that are not
-    /// ac deliveries. Unverified: some may be pasted text rather than the commander's words.
+    /// Per main, in registration order, how far its archive reaches (provider session ids).
+    pub sessions: Vec<Reach>,
+    /// Inputs the prompt hook captured after each main's own boundary that are not ac
+    /// deliveries, summed. Unverified: some may be pasted text. `None` when any main's count is
+    /// unknown.
     pub captured_later: Option<u64>,
     /// Main sessions whose archive could not be read.
     pub unread: Vec<String>,
@@ -98,80 +106,39 @@ pub(in crate::workspace) fn read(
     held.sort_by(|a, b| a.registered_at.cmp(&b.registered_at));
     let mut terminal = Terminal::default();
     for session in held {
-        match statements(root, root, &session.provider_session, Sender::Person) {
-            Err(_) => terminal.unread.push(session.id.clone()),
-            Ok(found) => {
-                for s in found.statements {
-                    let treatment = sources
-                        .iter()
-                        .position(|(source, event, _)| {
-                            *source == session.provider_session && *event == s.event
-                        })
-                        .map(|i| {
-                            let (_, _, t) = &sources[i];
-                            Treatment {
-                                kind: t.kind,
-                                reference: t.reference.clone(),
-                                title: t.title.clone(),
-                            }
-                        });
-                    terminal.statements.push(TerminalStatement {
-                        session: session.id.clone(),
-                        event: s.event,
-                        recorded_at: s.time,
-                        text: s.text,
-                        treatment,
-                    });
-                }
-            }
+        let (found, reach) = reach::load(root, &session.provider_session);
+        terminal.sessions.push(reach);
+        let Some(found) = found else {
+            terminal.unread.push(session.id.clone());
+            continue;
+        };
+        for s in found.statements {
+            let treatment = sources
+                .iter()
+                .find(|(source, event, _)| *source == session.provider_session && *event == s.event)
+                .map(|(_, _, t)| Treatment {
+                    kind: t.kind,
+                    reference: t.reference.clone(),
+                    title: t.title.clone(),
+                });
+            terminal.statements.push(TerminalStatement {
+                session: session.id.clone(),
+                event: s.event,
+                recorded_at: s.time,
+                text: s.text,
+                treatment,
+            });
         }
     }
     terminal
         .statements
         .sort_by(|a, b| a.recorded_at.cmp(&b.recorded_at));
     terminal.read_through = terminal.statements.last().map(|s| s.recorded_at.clone());
-    terminal.captured_later = captured_after(
-        &input_db_path(),
-        &held_provider(sessions, mains),
-        terminal.read_through.as_deref(),
-    );
-    Ok(Some(terminal))
-}
-
-fn held_provider(sessions: &[Session], mains: &Mains) -> Vec<String> {
-    sessions
+    terminal.captured_later = terminal
+        .sessions
         .iter()
-        .filter(|s| mains.held(&s.id))
-        .map(|s| s.provider_session.clone())
-        .collect()
-}
-
-/// Inputs the prompt hook holds for `providers` after `through`, leaving out ac's own deliveries;
-/// none when the hook store cannot be read, so a failure never passes for zero.
-fn captured_after(store: &Path, providers: &[String], through: Option<&str>) -> Option<u64> {
-    let db = Connection::open_with_flags(store, OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
-    let at = match through {
-        Some(through) => db
-            .query_row(
-                "SELECT CAST(strftime('%s', ?1) AS INTEGER)",
-                [through],
-                |r| r.get::<_, Option<i64>>(0),
-            )
-            .ok()??,
-        None => 0,
-    };
-    let mut total = 0;
-    for p in providers {
-        let n: i64 = db
-            .query_row(
-                "SELECT COUNT(*) FROM input_event WHERE session=?1 AND at>?2 AND text NOT LIKE '%Agent Company delivery %'",
-                params![p, at],
-                |r| r.get(0),
-            )
-            .ok()?;
-        total += n.max(0) as u64;
-    }
-    Some(total)
+        .try_fold(0u64, |sum, r| r.captured_later.map(|n| sum + n));
+    Ok(Some(terminal))
 }
 
 /// Sizes and times of the stores behind the list, so an import or a new hook capture changes the tag.
