@@ -31,11 +31,10 @@ private partial def normalizeRustAux (chars : List Char) (mode : Nat) (escaped :
     | 3, false, '\"' :: rest => normalizeRustAux rest 0 false 0 ('\"' :: output)
     | 3, false, char :: rest => normalizeRustAux rest 3 false 0 (char :: output)
     | 4, _, char :: rest =>
-      let identifier := fun c => c.isDigit || ('a' ≤ c && c ≤ 'z') || ('A' ≤ c && c ≤ 'Z') || c == '_'
-      if output.head?.isSome && output.head?.map identifier == some true && identifier char then
-        normalizeRustAux (char :: rest) 0 false 0 (' ' :: output)
-      else
+      if output.head? == some ' ' then
         normalizeRustAux (char :: rest) 0 false 0 output
+      else
+        normalizeRustAux (char :: rest) 0 false 0 (' ' :: output)
     | 0, _, '/' :: '/' :: rest => normalizeRustAux rest 1 false 0 output
     | 0, _, '/' :: '*' :: rest => normalizeRustAux rest 2 false 1 output
     | 0, _, '\"' :: rest => normalizeRustAux rest 3 false 0 ('\"' :: output)
@@ -98,9 +97,53 @@ end
 private def hideHelpString (source : String) : String :=
   String.ofList (hideHelpStringAux source.toList false false)
 
+private partial def skipRustSpaces : List Char → List Char
+  | char :: rest =>
+    if char == ' ' || char == '\n' || char == '\t' || char == '\r' then skipRustSpaces rest
+    else char :: rest
+  | [] => []
+
+private def rustWord (char : Char) : Bool := char.isAlpha || char.isDigit || char == '_'
+
+private def rustOperatorJoin (left right : Char) : Bool :=
+  ["::", "..", "->", "=>", "==", "!=", "<=", ">=", "&&", "||", "<<", ">>", "+=", "-=", "*=",
+   "/=", "%=", "^=", "&=", "|=", "//", "/*"].contains (String.ofList [left, right])
+
+private def rustNeedsSpace (left right : Char) : Bool :=
+  (rustWord left && rustWord right) ||
+    rustOperatorJoin left right ||
+    ((left.isDigit && right == '.') || (left == '.' && right.isDigit)) ||
+    (right == '#' && rustWord left)
+
+private partial def canonicalRustSpaces (chars : List Char) (mode : Nat) (escaped : Bool)
+    (output : List Char) : List Char :=
+  match mode, escaped, chars with
+  | _, _, [] => output
+  | 3, true, char :: rest => canonicalRustSpaces rest 3 false (char :: output)
+  | 3, false, '\\' :: rest => canonicalRustSpaces rest 3 true ('\\' :: output)
+  | 3, false, '\"' :: rest => canonicalRustSpaces rest 0 false ('\"' :: output)
+  | 3, false, char :: rest => canonicalRustSpaces rest 3 false (char :: output)
+  | _, _, char :: rest =>
+    if char == ' ' || char == '\n' || char == '\t' || char == '\r' then
+      let next := skipRustSpaces rest
+      let keep := match output.head?, next.head? with
+        | some left, some right => rustNeedsSpace left right
+        | _, _ => false
+      canonicalRustSpaces next 0 false (if keep then ' ' :: output else output)
+    else if char == '\"' then
+      canonicalRustSpaces rest 3 false ('\"' :: output)
+    else
+      canonicalRustSpaces rest 0 false (char :: output)
+
 private def normalizeRust (source : String) : String :=
   let normalized := String.ofList (normalizeRustAux source.toList 0 false 0 [] |>.reverse)
-  String.ofList (normalizeRustAux (hideHelpString normalized).toList 0 false 0 [] |>.reverse)
+  let hidden := String.ofList (normalizeRustAux (hideHelpString normalized).toList 0 false 0 [] |>.reverse)
+  String.ofList (canonicalRustSpaces hidden.toList 0 false [] |>.reverse)
+
+#guard normalizeRust "let mut json = false;" == normalizeRust "let mut json =/* note */false;"
+#guard normalizeRust "if json {" == normalizeRust "if json{"
+#guard normalizeRust "let value = \"old\";" != normalizeRust "let value = \"new\";"
+#guard normalizeRust "a & &b" != normalizeRust "a&&b"
 
 private def outputCases (consumer generated : String) : Translate.Module := {
   source := ""

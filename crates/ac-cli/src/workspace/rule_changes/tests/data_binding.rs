@@ -131,3 +131,58 @@ fn an_appended_docs_rule_value_cannot_hide_a_predicate_change() {
         "{error}"
     );
 }
+
+#[test]
+fn a_single_digit_docs_value_binds_its_generated_change() {
+    let render = |value: &str| {
+        json!([
+            [
+                "generated-output::docs::manual_profile_adr",
+                [[format!("if !texts(read(doc), {value}) {{ push_err() }}")]]
+            ],
+            ["docs-manual::profile_source_adr", [[value]]]
+        ])
+    };
+    let before = render("0");
+    let after = render("1");
+    let table = render_changes(&before, &after).unwrap().unwrap();
+    assert!(
+        table.contains("| docs-manual::profile_source_adr |"),
+        "{table}"
+    );
+}
+
+#[test]
+fn duty_behavior_outside_the_sampled_ranges_is_refused() {
+    let fragment = |range: &str, wrapper: bool| {
+        if wrapper {
+            format!(
+                "pub fn hidden(character: char) -> bool {{\n    character == 'X' || helper(character)\n}}\nfn helper(character: char) -> bool {{\n    matches!(character as u32,\n        | {range}\n    )\n}}\n"
+            )
+        } else {
+            format!(
+                "pub fn hidden(character: char) -> bool {{\n    matches!(character as u32,\n        | {range}\n    )\n}}\n"
+            )
+        }
+    };
+    let before = json!([
+        [
+            "generated-output::duty::manual_hidden",
+            [[fragment("66..=66", false)]]
+        ],
+        ["duty::hidden_ranges", [[66, 66]]]
+    ]);
+    let after = json!([
+        [
+            "generated-output::duty::manual_hidden",
+            [[fragment("66..=67", true)]]
+        ],
+        ["duty::hidden_ranges", [[66, 67]]]
+    ]);
+    assert!(
+        render_changes(&before, &after)
+            .unwrap_err()
+            .to_string()
+            .contains("unsampled pattern")
+    );
+}

@@ -236,3 +236,66 @@ fn a_super_reexport_consumer_needs_only_its_own_import() {
         .unwrap();
     assert_eq!(found.consumers, vec!["crates/ac-cli/src/docs/styles.rs"]);
 }
+
+#[test]
+fn a_grouped_reexport_import_selects_the_changed_consumer() {
+    let temp = tempfile::tempdir().unwrap();
+    let repo = temp.path().join("repo");
+    fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "--quiet"]).unwrap();
+    git(&repo, &["config", "user.name", "Rule check"]).unwrap();
+    git(&repo, &["config", "user.email", "rule-check"]).unwrap();
+    let generated = repo.join("crates/ac-cli/src/slots/generated.rs");
+    let reexport = repo.join("crates/ac-cli/src/docs/mod.rs");
+    let consumer = repo.join("crates/ac-cli/src/slots/use_rule.rs");
+    let unrelated = repo.join("crates/ac-cli/src/main.rs");
+    fs::create_dir_all(consumer.parent().unwrap()).unwrap();
+    fs::create_dir_all(reexport.parent().unwrap()).unwrap();
+    fs::write(
+        &generated,
+        "pub fn valid_count(count: usize) -> bool { count > 0 }\n",
+    )
+    .unwrap();
+    fs::write(
+        &reexport,
+        "pub(crate) use generated::{valid_count};\npub fn run() {}\n",
+    )
+    .unwrap();
+    fs::write(
+        &consumer,
+        "use crate::docs::{other, valid_count};\nfn count() -> bool { valid_count(1) }\n",
+    )
+    .unwrap();
+    fs::write(
+        &unrelated,
+        "fn main() { let _ = docs::run(); valid_count(1); }\n",
+    )
+    .unwrap();
+    git(&repo, &["add", "."]).unwrap();
+    git(&repo, &["commit", "--quiet", "-m", "Base"]).unwrap();
+    fs::write(
+        &consumer,
+        "use crate::docs::{other, valid_count};\nfn count() -> bool { valid_count(1) && true }\n",
+    )
+    .unwrap();
+    fs::write(
+        &unrelated,
+        "fn main() { let _ = docs::run(); valid_count(1) && true; }\n",
+    )
+    .unwrap();
+    git(
+        &repo,
+        &[
+            "commit",
+            "--quiet",
+            "-am",
+            "Change one grouped consumer and an unrelated name",
+        ],
+    )
+    .unwrap();
+    let head = git(&repo, &["rev-parse", "HEAD"]).unwrap();
+    let found = inputs(&[format!("Install {}", head.trim())], &repo)
+        .unwrap()
+        .unwrap();
+    assert_eq!(found.consumers, vec!["crates/ac-cli/src/slots/use_rule.rs"]);
+}

@@ -82,34 +82,16 @@ pub(super) fn validate_data_fragments(
         }
     }
     if let Some(fragment) = generated_result(after, "generated-output::duty::manual_hidden") {
-        let mut actual = Vec::new();
-        let (prefix, rest) = fragment.split_once("matches!(character as u32,").ok_or(
+        let old = generated_result(before, "generated-output::duty::manual_hidden").ok_or(
             "Generated output generated-output::duty::manual_hidden has an unsampled pattern",
         )?;
-        let (body, suffix) = rest.rsplit_once(')').ok_or(
-            "Generated output generated-output::duty::manual_hidden has an unsampled pattern",
-        )?;
-        if !prefix.trim_end().ends_with('{') || suffix.trim() != "}" {
+        let (old_template, _) = duty_fragment(old)?;
+        let (new_template, mut actual) = duty_fragment(fragment)?;
+        if old_template != new_template {
             return Err(
                 "Generated output generated-output::duty::manual_hidden has an unsampled pattern"
                     .into(),
             );
-        }
-        for range in body
-            .split('|')
-            .map(str::trim)
-            .filter(|range| !range.is_empty())
-        {
-            let (start, end) = range.split_once("..=").ok_or(
-                "Generated output generated-output::duty::manual_hidden has an unsampled pattern",
-            )?;
-            let start = start.parse().map_err(|_| {
-                "Generated output generated-output::duty::manual_hidden has an unsampled pattern"
-            })?;
-            let end = end.parse().map_err(|_| {
-                "Generated output generated-output::duty::manual_hidden has an unsampled pattern"
-            })?;
-            actual.push((start, end));
         }
         let mut expected = after
             .get("duty::hidden_ranges")
@@ -127,6 +109,30 @@ pub(super) fn validate_data_fragments(
         }
     }
     Ok(())
+}
+
+fn duty_fragment(fragment: &str) -> Result<(String, Vec<(u64, u64)>)> {
+    let error =
+        || "Generated output generated-output::duty::manual_hidden has an unsampled pattern";
+    let marker = "matches!(character as u32,";
+    let (prefix, rest) = fragment.split_once(marker).ok_or_else(error)?;
+    let (body, suffix) = rest.split_once(')').ok_or_else(error)?;
+    if suffix.trim() != "}" || suffix.contains(marker) {
+        return Err(error().into());
+    }
+    let mut ranges = Vec::new();
+    for range in body
+        .split('|')
+        .map(str::trim)
+        .filter(|range| !range.is_empty())
+    {
+        let (start, end) = range.split_once("..=").ok_or_else(error)?;
+        ranges.push((
+            start.parse().map_err(|_| error())?,
+            end.parse().map_err(|_| error())?,
+        ));
+    }
+    Ok((format!("{prefix}{marker}){suffix}"), ranges))
 }
 
 fn assembly_skeleton(
@@ -171,7 +177,7 @@ fn assembly_skeleton(
     }
     for (marker, old, new) in scalars {
         let text = if after { new } else { old };
-        skeleton = skeleton.replace(text, marker);
+        skeleton = replace_scalar(&skeleton, text, marker);
     }
     skeleton
 }
@@ -212,9 +218,37 @@ fn changed_scalars(before: &Rules, after: &Rules) -> Vec<(String, String, String
 fn scalar_skeleton(text: &str, scalars: &[(String, String, String)], after: bool) -> String {
     let mut skeleton = text.to_owned();
     for (marker, old, new) in scalars {
-        skeleton = skeleton.replace(if after { new } else { old }, marker);
+        skeleton = replace_scalar(&skeleton, if after { new } else { old }, marker);
     }
     skeleton
+}
+
+fn replace_scalar(text: &str, value: &str, marker: &str) -> String {
+    if value.is_empty() {
+        return text.to_owned();
+    }
+    let word_char = |char: char| char.is_alphanumeric() || char == '_';
+    let bounded = value.chars().next().is_some_and(word_char)
+        || value.chars().next_back().is_some_and(word_char);
+    let mut replaced = String::with_capacity(text.len());
+    let mut cursor = 0;
+    while let Some(offset) = text[cursor..].find(value) {
+        let start = cursor + offset;
+        let end = start + value.len();
+        let before = text[..start].chars().next_back();
+        let after = text[end..].chars().next();
+        let isolated =
+            !bounded || (!before.is_some_and(word_char) && !after.is_some_and(word_char));
+        replaced.push_str(&text[cursor..start]);
+        if isolated {
+            replaced.push_str(marker);
+        } else {
+            replaced.push_str(value);
+        }
+        cursor = end;
+    }
+    replaced.push_str(&text[cursor..]);
+    replaced
 }
 
 fn changed_values(
@@ -289,7 +323,7 @@ fn rendered_list(values: &[Value]) -> Option<(String, String)> {
 }
 
 fn add_scalar(marker: &str, old: &str, new: &str, changes: &mut Vec<(String, String, String)>) {
-    if old.len().max(new.len()) >= 2 {
+    if !old.is_empty() || !new.is_empty() {
         changes.push((format!("{marker}\u{1}"), old.to_owned(), new.to_owned()));
     }
 }

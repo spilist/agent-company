@@ -138,6 +138,9 @@ fn uses_reexport(
     names: &BTreeSet<String>,
 ) -> bool {
     let consumer = module_path(consumer_path).unwrap_or_default();
+    if imports_from_module(code, &consumer, module, names) {
+        return true;
+    }
     let relative = consumer
         .strip_prefix(module)
         .map(|tail| tail.len())
@@ -189,6 +192,153 @@ fn uses_reexport(
         }
     }
     false
+}
+
+fn imports_from_module(
+    code: &str,
+    consumer: &[String],
+    module: &[String],
+    names: &BTreeSet<String>,
+) -> bool {
+    let uses = Regex::new(r"(?s)\buse\s+([^;]+);").expect("the Rust use pattern is valid");
+    uses.captures_iter(code).any(|capture| {
+        let Some(clause) = capture.get(1).map(|clause| clause.as_str()) else {
+            return false;
+        };
+        let mut paths = Vec::new();
+        let tokens = use_tokens(clause);
+        let mut at = 0;
+        parse_use_tree(&tokens, &mut at, &mut Vec::new(), &mut paths);
+        paths.into_iter().any(|path| {
+            let Some(resolved) = resolve_use_path(&path, consumer) else {
+                return false;
+            };
+            if resolved
+                == module
+                    .iter()
+                    .chain(["*".to_owned()].iter())
+                    .cloned()
+                    .collect::<Vec<_>>()
+            {
+                return true;
+            }
+            resolved.len() == module.len() + 1
+                && resolved[..module.len()] == *module
+                && names.contains(&resolved[module.len()])
+        })
+    })
+}
+
+fn use_tokens(clause: &str) -> Vec<String> {
+    let mut tokens = Vec::new();
+    let chars = clause.chars().collect::<Vec<_>>();
+    let mut at = 0;
+    while at < chars.len() {
+        if chars[at].is_whitespace() {
+            at += 1;
+        } else if chars.get(at..at + 2) == Some(&[':', ':']) {
+            tokens.push("::".to_owned());
+            at += 2;
+        } else if ['{', '}', ',', '*'].contains(&chars[at]) {
+            tokens.push(chars[at].to_string());
+            at += 1;
+        } else if chars[at].is_ascii_alphanumeric() || chars[at] == '_' || chars[at] == '#' {
+            let start = at;
+            at += 1;
+            while at < chars.len()
+                && (chars[at].is_ascii_alphanumeric() || chars[at] == '_' || chars[at] == '#')
+            {
+                at += 1;
+            }
+            tokens.push(chars[start..at].iter().collect());
+        } else {
+            at += 1;
+        }
+    }
+    tokens
+}
+
+fn parse_use_tree(
+    tokens: &[String],
+    at: &mut usize,
+    prefix: &mut Vec<String>,
+    paths: &mut Vec<Vec<String>>,
+) {
+    loop {
+        let Some(token) = tokens.get(*at) else {
+            if !prefix.is_empty() {
+                paths.push(prefix.clone());
+            }
+            return;
+        };
+        if token == "," || token == "}" {
+            if !prefix.is_empty() {
+                paths.push(prefix.clone());
+            }
+            return;
+        }
+        if token == "{" {
+            *at += 1;
+            while *at < tokens.len() && tokens[*at] != "}" {
+                parse_use_tree(tokens, at, prefix, paths);
+                if tokens.get(*at).is_some_and(|token| token == ",") {
+                    *at += 1;
+                }
+            }
+            if tokens.get(*at).is_some_and(|token| token == "}") {
+                *at += 1;
+            }
+            return;
+        }
+        if token == "as" {
+            *at += 1;
+            if *at < tokens.len() {
+                *at += 1;
+            }
+            if !prefix.is_empty() {
+                paths.push(prefix.clone());
+            }
+            return;
+        }
+        if token == "*" {
+            prefix.push(token.clone());
+            paths.push(prefix.clone());
+            prefix.pop();
+            *at += 1;
+            return;
+        }
+        prefix.push(token.clone());
+        *at += 1;
+        if tokens.get(*at).is_some_and(|token| token == "::") {
+            *at += 1;
+            continue;
+        }
+        paths.push(prefix.clone());
+        prefix.pop();
+        return;
+    }
+}
+
+fn resolve_use_path(path: &[String], consumer: &[String]) -> Option<Vec<String>> {
+    match path.first().map(String::as_str) {
+        Some("crate") => Some(path[1..].to_vec()),
+        Some("self") => {
+            let mut resolved = consumer.to_vec();
+            resolved.extend_from_slice(&path[1..]);
+            Some(resolved)
+        }
+        Some("super") => {
+            let mut resolved = consumer.to_vec();
+            let mut at = 0;
+            while path.get(at).is_some_and(|part| part == "super") {
+                resolved.pop()?;
+                at += 1;
+            }
+            resolved.extend_from_slice(&path[at..]);
+            Some(resolved)
+        }
+        _ => None,
+    }
 }
 
 fn module_aliases(code: &str, module: &[String]) -> BTreeSet<String> {
