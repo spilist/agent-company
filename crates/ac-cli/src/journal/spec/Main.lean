@@ -52,14 +52,22 @@ private def providerCases : Translate.Module := {
     ("invalid_category", pure [[toJson AcProvider.invalidCategory]]),
     ("category", pure ((List.range 256).map fun byte => [toJson byte, toJson (AcProvider.category byte)])),
     ("advance", pure ((List.range 4).flatMap fun state =>
-      (List.range 4).map fun category => [toJson state, toJson category, toJson (AcProvider.advance state category)]))
+      (List.range 4).map fun category => [toJson state, toJson category, toJson (AcProvider.advance state category)])),
+    ("valid", pure ((["".toList, "a".toList, "aa".toList, "a-".toList, "-a".toList,
+      "a--a".toList, "0a".toList, "aA".toList].map String.ofList ++
+      [String.ofList (List.replicate 64 'a'), String.ofList (List.replicate 65 'a')]).map fun value =>
+      [toJson value, toJson (AcProvider.valid value)]))
   ]
 }
 
 private def providerOutputCases : Translate.Module := {
   source := ""
   tests := ""
-  cases := fun () => [("source", pure [[toJson AcProvider.rustSource]])]
+  cases := fun () => [
+    ("table", pure [[toJson AcProvider.tableSource]]),
+    ("wrapper", pure [[toJson AcProvider.wrapperSource]]),
+    ("assembled", pure [[toJson AcProvider.rustSource]])
+  ]
 }
 
 private def boardSourceCases : Translate.Module := {
@@ -178,6 +186,7 @@ private def composeOutputCases : Translate.Module := {
     ("keeps_tag", pure [[toJson AcCompose.keepsTagTs]]),
     ("reads_again", pure [[toJson AcCompose.readsAgainTs]]),
     ("limits", pure [[toJson AcCompose.limitsTs]])
+    ,("assembled", pure [[toJson AcCompose.tsSource]])
   ]
 }
 
@@ -190,6 +199,7 @@ private def repositoryOutputCases : Translate.Module := {
     ("infer_page", pure [[toJson AcRepository.inferPageTs]]),
     ("code_reference", pure [[toJson AcRepository.codeReferenceTs]]),
     ("home", pure [[toJson AcRepository.homeTs]])
+    ,("assembled", pure [[toJson AcRepository.tsSource]])
   ]
 }
 
@@ -207,13 +217,17 @@ private def boardOutputCases : Translate.Module := {
     ("dates_acceptance", pure [[toJson AcBoard.datesAcceptanceTs]]),
     ("accepted_rank", pure [[toJson AcBoard.acceptedRankTs]]),
     ("shown", pure [[toJson AcBoard.shownTs]])
+    ,("assembled", pure [[toJson AcBoard.tsSource]])
   ]
 }
 
 private def deliveryOutputCases : Translate.Module := {
   source := ""
   tests := ""
-  cases := fun () => [("source", pure [[toJson AcDelivery.tsSource]])]
+  cases := fun () => [
+    ("status", pure [[toJson AcDelivery.tsSource]]),
+    ("assembled", pure [[toJson AcDelivery.tsSource]])
+  ]
 }
 
 private def workspaceOutputCases : Translate.Module := {

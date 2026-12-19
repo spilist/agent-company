@@ -130,7 +130,7 @@ theorem valid_bytes (step : Nat → UInt8 → Nat)
   exact ⟨fun ⟨l, a⟩ => ⟨by rwa [len a, String.length_toList], a⟩,
     fun ⟨l, a⟩ => ⟨by rwa [len a, String.length_toList] at l, a⟩⟩
 
-def rustSource : String :=
+def tableSource : String :=
   "// Generated from journal/spec/Provider.lean.\n" ++
   "const MAX_LENGTH: usize = " ++ toString maxLength ++ ";\n" ++
   "#[rustfmt::skip]\nconst CATEGORY: [u8; 128] = [" ++ String.intercalate ", " ((List.range 128).map (toString ∘ category)) ++ "];\n" ++
@@ -138,7 +138,9 @@ def rustSource : String :=
   String.join ((List.range 4).map fun state => "    [" ++ String.intercalate ", " ((List.range 4).map (toString ∘ advance state)) ++ "],\n") ++
   "];\n\nfn step(state: usize, byte: u8) -> usize {\n" ++
   "    let category = CATEGORY.get(byte as usize).copied().unwrap_or(" ++ toString invalidCategory ++ ");\n" ++
-  "    TRANSITION[state][category as usize] as usize\n}\n\n" ++
+  "    TRANSITION[state][category as usize] as usize\n}\n\n"
+
+def wrapperSource : String :=
   "pub fn provider_kind(value: &str) -> bool {\n" ++
   "    value.len() <= MAX_LENGTH && value.bytes().fold(" ++ toString startState ++
   ", step) == " ++ toString acceptState ++ "\n}\n\n" ++
@@ -160,4 +162,6 @@ def rustSource : String :=
     assert!(!provider_kind(&"a".repeat(65)));
 }
 "#
+
+def rustSource : String := tableSource ++ wrapperSource
 end AcProvider

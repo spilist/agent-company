@@ -240,7 +240,8 @@ fn cache_store(root: &Path, key: &str, table: &str) -> super::Result<()> {
         .unwrap_or_default()
         .as_nanos();
     let temporary = directory.join(format!(".{key}-{}-{stamp}.tmp", std::process::id()));
-    fs::write(&temporary, table)?;
+    let digest = digest(table.as_bytes());
+    fs::write(&temporary, format!("{digest}\n{table}"))?;
     fs::rename(temporary, directory.join(format!("{key}.md")))?;
     Ok(())
 }
@@ -248,10 +249,28 @@ fn cache_store(root: &Path, key: &str, table: &str) -> super::Result<()> {
 fn cache_read(root: &Path, key: &str) -> super::Result<Option<String>> {
     let path = root.join("rule-changes").join(format!("{key}.md"));
     match fs::read_to_string(path) {
-        Ok(text) => Ok(Some(text)),
+        Ok(text) => {
+            let (digest, table) = text
+                .split_once('\n')
+                .ok_or("The prepared rule changes have no content digest; use workspace ask")?;
+            if digest != self::digest(table.as_bytes()) {
+                return Err(
+                    "The prepared rule changes do not match their content digest; use workspace ask"
+                        .into(),
+                );
+            }
+            Ok(Some(table.to_owned()))
+        }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error.into()),
     }
+}
+
+fn digest(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 pub(super) fn install_commit(options: &[String]) -> super::Result<Option<&str>> {
@@ -516,33 +535,39 @@ fn render_changes(before: &Value, after: &Value) -> super::Result<Option<String>
         let specific = name
             .strip_prefix(&format!("generated-output::{suite}::"))
             .unwrap_or_default();
-        let covered = changed_names.iter().any(|changed| match suite {
-            "provider" => changed.starts_with("provider::"),
-            "compose" => match specific {
-                "amending" => changed == "compose::amending",
-                "header" => false,
-                _ => changed == &format!("compose-source::{specific}"),
-            },
-            "repository" => match specific {
-                "home" => changed == "repository::home",
-                "header" => false,
-                _ => changed == &format!("repository-source::{specific}"),
-            },
-            "board" => {
-                changed == &format!("board-source::{specific}")
-                    || changed.starts_with(&format!("board::{specific}::"))
-            }
-            "delivery" => {
-                changed.starts_with("delivery::") || changed.starts_with("delivery-manual::")
-            }
-            "workspace" => {
-                changed.starts_with("workspace::") || changed.starts_with("workspace-manual::")
-            }
-            "docs" => changed.starts_with("docs::") || changed.starts_with("docs-manual::"),
-            "issues" => changed.starts_with("issues::"),
-            "duty" => changed.starts_with("duty::"),
-            _ => false,
-        });
+        let covered = if specific == "assembled" {
+            changed_names.iter().any(|changed| {
+                changed.starts_with(&format!("generated-output::{suite}::")) && changed != name
+            })
+        } else {
+            changed_names.iter().any(|changed| match suite {
+                "provider" => match specific {
+                    "wrapper" => changed == "provider::valid",
+                    "table" => changed.starts_with("provider::") && changed != "provider::valid",
+                    _ => false,
+                },
+                "compose" => match specific {
+                    "amending" => changed == "compose::amending",
+                    "header" => false,
+                    _ => changed == &format!("compose-source::{specific}"),
+                },
+                "repository" => match specific {
+                    "home" => changed == "repository::home",
+                    "header" => false,
+                    _ => changed == &format!("repository-source::{specific}"),
+                },
+                "board" => {
+                    changed == &format!("board-source::{specific}")
+                        || changed.starts_with(&format!("board::{specific}::"))
+                }
+                "delivery" => specific == "status" && changed == "delivery-manual::status",
+                "workspace" => changed == "workspace-manual::command_descriptions",
+                "docs" => changed.starts_with("docs::") || changed.starts_with("docs-manual::"),
+                "issues" => changed.starts_with("issues::"),
+                "duty" => changed.starts_with("duty::"),
+                _ => false,
+            })
+        };
         if !covered {
             return Err(format!(
                 "Generated output {name} changed without a changed sampled rule for {suite}"
@@ -808,6 +833,23 @@ mod tests {
     }
 
     #[test]
+    fn truncated_cached_evidence_is_refused() {
+        let temp = tempfile::tempdir().unwrap();
+        cache_store(temp.path(), "key", "complete rows").unwrap();
+        assert_eq!(
+            cache_read(temp.path(), "key").unwrap().as_deref(),
+            Some("complete rows")
+        );
+        fs::write(temp.path().join("rule-changes/key.md"), "digest\ntruncated").unwrap();
+        assert!(
+            cache_read(temp.path(), "key")
+                .unwrap_err()
+                .to_string()
+                .contains("content digest")
+        );
+    }
+
+    #[test]
     fn duplicate_sampled_identities_are_refused() {
         let duplicate_case = json!([[
             "workspace::judges",
@@ -837,11 +879,11 @@ mod tests {
     #[test]
     fn a_changed_generator_without_its_rule_rows_is_refused() {
         let before = json!([
-            ["generated-output::provider::source", [["old source"]]],
+            ["generated-output::provider::table", [["old table"]]],
             ["provider::category", [[97, 0]]]
         ]);
         let generated_only = json!([
-            ["generated-output::provider::source", [["wrong source"]]],
+            ["generated-output::provider::table", [["wrong table"]]],
             ["provider::category", [[97, 0]]]
         ]);
         assert!(
@@ -851,7 +893,7 @@ mod tests {
                 .contains("changed without a changed sampled rule")
         );
         let both = json!([
-            ["generated-output::provider::source", [["new source"]]],
+            ["generated-output::provider::table", [["new table"]]],
             ["provider::category", [[97, 1]]]
         ]);
         let table = render_changes(&before, &both).unwrap().unwrap();
