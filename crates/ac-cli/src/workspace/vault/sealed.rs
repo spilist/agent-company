@@ -179,7 +179,9 @@ pub(super) fn all_values_under_shared_lock(home: &Path) -> Result<Vec<String>> {
     }
     private(&keys, true)?;
     private(&data, true)?;
-    File::open(&keys)?.lock_shared()?;
+    // Keep this handle open: the shared lock ends when it is dropped.
+    let lock = File::open(&keys)?;
+    lock.lock_shared()?;
 
     let mut encrypted = BTreeSet::new();
     let mut scopes = BTreeMap::new();
@@ -212,7 +214,6 @@ pub(super) fn all_values_under_shared_lock(home: &Path) -> Result<Vec<String>> {
         return Err("Vault inventory is incomplete; import or rotate each legacy vault entry before external use".into());
     }
 
-    let lock = File::open(&keys)?;
     let mut values = Vec::new();
     for (id, scope) in scopes {
         let vault = Vault {
