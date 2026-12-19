@@ -23,7 +23,12 @@ fn model_is_one_argument_even_when_the_cli_has_a_default() {
     assert_eq!(&named.argv[1..4], ["--auto", "--standalone", "--prompt"]);
     assert!(model(opencode, Some("-x")).is_err());
     let pi = ac_agents::worker::worker("pi").unwrap();
-    assert_eq!(model(pi, None).unwrap().as_deref(), Some(PI_MODEL));
+    let none = |_: &str| -> crate::workspace::Result<Option<String>> { Ok(None) };
+    let setting: ac_agents::account::Setting = &none;
+    assert_eq!(
+        model_with(pi, None, setting).unwrap().as_deref(),
+        Some(PI_MODEL)
+    );
     assert_eq!(
         model(pi, Some(PI_MODEL)).unwrap().as_deref(),
         Some(PI_MODEL)
