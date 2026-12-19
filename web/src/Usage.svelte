@@ -15,7 +15,8 @@
   type Limit = { cli: string; state: string; updated_at: number | null; reset_at: number | null; fresh: boolean; in_period: boolean };
   type Device = { host: string | null; local: boolean; checked_at: number | null; fresh: boolean; tokens: Tokens | null; limits: Limit[] };
   type RoleTotal = { role: string; value: number | null; complete: boolean };
-  type Report = { refreshBlocked: boolean; outcomes: Outcome[]; since: number; at: number; groups: Group[]; tokens: Tokens; role_totals: RoleTotal[]; devices: Device[]; weekly: Week[]; coverage: Record<string, [number, number, number]> };
+  type OwnerTotal = { owner: string; value: number | null; complete: boolean };
+  type Report = { refreshBlocked: boolean; outcomes: Outcome[]; since: number; at: number; groups: Group[]; tokens: Tokens; role_totals: RoleTotal[]; owner_totals: OwnerTotal[]; devices: Device[]; weekly: Week[]; coverage: Record<string, [number, number, number]> };
   let hours = $state(24);
   let reload = $state(0);
   let report = $state<Report>();
@@ -24,8 +25,6 @@
   const number = (v: number | null) => v?.toLocaleString() ?? '—';
   const bound = (t: Tokens | null | undefined) => !t || t.value === null ? '—' : (t.complete ? '' : '≥ ') + number(t.value);
   const stateLabel: Record<string, string> = { available: 'Available', at_limit: 'At limit', expired: 'Expired', unknown: 'Unknown' };
-  const localAmount = (groups: Group[]) => groups.some(g => g.noncached !== null || g.output !== null)
-    ? groups.reduce((n, g) => n + (g.noncached ?? 0) + (g.output ?? 0), 0) : null;
   $effect(() => {
     void reload;
     const controller = new AbortController();
@@ -53,7 +52,7 @@
   {:else if !report}Reading local usage…
   {:else}
     {@const changes = report.outcomes.filter(o => o.counted).length}
-    {@const named = report.outcomes.filter(o => o.named).length}
+    {@const named = report.outcomes.filter(o => o.counted && o.named).length}
     {@const total = report.tokens.value}
     {@const partial = !report.tokens.complete || report.devices.some(d => !d.local)}
     <small>{stamp(report.since)} – {stamp(report.at)}</small>
@@ -78,7 +77,7 @@
       {#if changes && total !== null}
         <strong>{partial ? '≥ ' : ''}{number(Math.round(total / changes))} observed tokens per verified change</strong>
       {:else}<Notice id="usage-unavailable-detail" tag="span">Tokens per change unavailable.</Notice>{/if}
-      <small>By acceptance date. Work can cross periods; install or gate dates may differ. Remote tokens are unobserved and excluded. A verified change needs consumer evidence, a linked installed report, review, a passing gate and a unique delivery. Product-named counts consumer ac:product marks.</small>
+      <small>By acceptance date. Work can cross periods; install or gate dates may differ. Remote tokens are unobserved and excluded. A verified change needs consumer evidence, a linked installed report, review, a passing gate and a unique delivery. Unnamed deliveries are not labeled product changes unless the consumer names one; product-named counts consumer ac:product marks.</small>
       {#each report.outcomes as outcome}
         {@const thread = data.threads.find(t => t.target.kind === 'task' && t.target.id === outcome.task)}
         {@const title = data.journal.tasks.find(t => t.id === outcome.task)?.revisions.at(-1)?.title ?? outcome.task}
@@ -94,7 +93,7 @@
       {#if groups.length || role !== 'unknown'}
         <div class="total"><strong>{role}</strong><strong>{sum && sum.value !== null ? (sum.complete ? number(sum.value) : '≥ ' + number(sum.value)) : '—'}</strong></div>
         {#if role === 'subagent' && groups.length}
-          <small>{['main', 'worker', 'unknown'].filter(o => groups.some(g => g.owner === o)).map(o => 'Of ' + o + ' ' + number(localAmount(groups.filter(g => g.owner === o))) + (partial ? ' (lower bound)' : '')).join(' · ')}</small>
+          <small>{report.owner_totals.map(o => 'Of ' + o.owner + ' ' + bound({ value: o.value, complete: o.complete })).join(' · ')}</small>
         {/if}
         {#each groups as g}
           <div>{g.cli} · {g.provider} / {g.model}{role === 'subagent' ? ' · of ' + g.owner : ''}</div>

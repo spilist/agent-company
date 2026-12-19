@@ -2,9 +2,12 @@
 //! separated from numeric value so an unreadable source or missing field is a lower bound or
 //! unknown, never a zero.
 use super::{Value, json};
+use std::collections::BTreeMap;
 
 fn group_complete(group: &Value) -> bool {
-    group["noncached"].is_i64() && group["output"].is_i64()
+    !group["partial"].as_bool().unwrap_or(true)
+        && group["noncached"].is_i64()
+        && group["output"].is_i64()
 }
 
 fn coverage_complete(coverage: &Value, refresh_blocked: bool) -> bool {
@@ -69,4 +72,23 @@ pub(super) fn summarize(
         );
     }
     (overall, roles)
+}
+
+/// Subagent totals by the root role, from the same complete/known rule as role totals.
+pub(super) fn owners(groups: &[Value], coverage: &Value, refresh_blocked: bool) -> Vec<Value> {
+    let source_complete = coverage_complete(coverage, refresh_blocked);
+    let mut by_owner: BTreeMap<String, Vec<Value>> = BTreeMap::new();
+    for group in groups.iter().filter(|group| group["role"] == "subagent") {
+        by_owner
+            .entry(group["owner"].as_str().unwrap_or("unknown").to_owned())
+            .or_default()
+            .push(group.clone());
+    }
+    by_owner
+        .into_iter()
+        .map(|(owner, rows)| {
+            let total = total(&rows, source_complete);
+            json!({"owner": owner, "value": total["value"], "complete": total["complete"]})
+        })
+        .collect()
 }

@@ -231,6 +231,7 @@ fn summarize_with(root: &Path, home: &Path, hours: u64, snapshot: Option<&Value>
         .collect::<rusqlite::Result<Vec<_>>>()?;
     drop(stmt);
     let (tokens, role_totals) = totals::summarize(&groups, &coverage, !refresh);
+    let owner_totals = totals::owners(&groups, &coverage, !refresh);
     let mut devices = super::machines::limits::hosts(root, since, now);
     for device in &mut devices {
         if device["local"] == true {
@@ -239,7 +240,7 @@ fn summarize_with(root: &Path, home: &Path, hours: u64, snapshot: Option<&Value>
             device["tokens"] = Value::Null;
         }
     }
-    let result = json!({"refreshBlocked":!refresh,"at":now,"since":since,"outcomes":outcomes::read(root,since,now)?,"coverage":coverage,"groups":groups,"tokens":tokens,"role_totals":role_totals,"devices":devices,"weekly":weekly(&tx,since,now)?});
+    let result = json!({"refreshBlocked":!refresh,"at":now,"since":since,"outcomes":outcomes::read(root,since,now)?,"coverage":coverage,"groups":groups,"tokens":tokens,"role_totals":role_totals,"owner_totals":owner_totals,"devices":devices,"weekly":weekly(&tx,since,now)?});
     tx.commit()?;
     Ok(result)
 }

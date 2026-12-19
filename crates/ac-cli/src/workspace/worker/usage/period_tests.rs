@@ -44,6 +44,17 @@ fn token_totals_keep_unknown_and_zero_apart() {
     let (exact, roles) = totals::summarize(&complete_groups, &json!({"claude":[1,0,0]}), false);
     assert_eq!(exact, json!({"value":7,"complete":true}));
     assert_eq!(roles[0], json!({"role":"main","value":7,"complete":true}));
+
+    let unread = totals::summarize(&complete_groups, &json!({"claude":[1,1,0]}), false).0;
+    assert_eq!(unread, json!({"value":7,"complete":false}));
+    let partial_read = totals::summarize(&complete_groups, &json!({"claude":[1,0,1]}), false).0;
+    assert_eq!(partial_read, json!({"value":7,"complete":false}));
+    let partial_field = vec![
+        json!({"role":"main","owner":"main","cli":"claude","provider":"p","model":"m",
+        "input":4,"read":0,"write":0,"output":3,"at":1,"partial":true,"noncached":4}),
+    ];
+    let marked = totals::summarize(&partial_field, &json!({"claude":[1,0,0]}), false).0;
+    assert_eq!(marked, json!({"value":7,"complete":false}));
 }
 
 #[test]

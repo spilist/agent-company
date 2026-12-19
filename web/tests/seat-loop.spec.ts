@@ -556,7 +556,7 @@ test('local usage without a quota connection on a phone', async ({ page }, info)
     await summary.click();
     expect(await (await response).text()).not.toContain('never render');
     const panel = page.getByRole('region', { name: 'Usage breakdown' });
-    await expect(panel).toContainText('143 observed tokens');
+    await expect(panel).toContainText('≥ 143 observed tokens');
     await panel.getByText(/2 accepted/).click();
     await expect(panel).toContainText('Tokens per change unavailable');
     const totals = panel.locator('.total');
@@ -567,7 +567,7 @@ test('local usage without a quota connection on a phone', async ({ page }, info)
     await expect(panel).toContainText('Missing fields');
     await expect(panel).toContainText('codex · 1 source · 0 unavailable · 0 incomplete reads');
     await expect(panel).toContainText('No weekly readings');
-    await expect(totals).toHaveText(['main47', 'worker32', 'subagent32', 'unknown32']);
+    await expect(totals).toHaveText(['main≥ 47', 'worker32', 'subagent32', 'unknown32']);
     await expect(panel).toContainText('Of worker 32');
     await expect(panel).toContainText('claude · anthropic / example · of worker');
     await totals.nth(0).scrollIntoViewIfNeeded();
@@ -593,8 +593,8 @@ test('local usage without a quota connection on a phone', async ({ page }, info)
     db.exec('BEGIN IMMEDIATE');
     await hour.click();
     await expect(panel.getByText(/Refresh blocked/)).toBeInViewport();
-    await expect(panel).toContainText('111 observed tokens');
-    await expect(panel).toContainText('Of worker 32');
+    await expect(panel).toContainText('≥ 111 observed tokens');
+    await expect(panel).toContainText('Of worker ≥ 32');
     await expect(panel).toContainText('localbox · this machine');
     await expect(panel).toContainText('peerbox');
     await expect(panel).toContainText('— tokens unobserved');
@@ -633,7 +633,7 @@ test('local usage without a quota connection on a phone', async ({ page }, info)
     await expect(panel).toContainText('before this period');
     await panel.getByText(/2 accepted/).click();
     await expect(panel).toContainText('2 consumer-named product outcomes');
-    await expect(panel).toContainText('56 observed tokens per verified change');
+    await expect(panel).toContainText('≥ 56 observed tokens per verified change');
     await expect(panel.getByRole('link', { name: 'Search the guide' })).toHaveAttribute('href', new RegExp(search.task + '$'));
     await expect(panel).not.toContainText('private');
     expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);

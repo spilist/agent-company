@@ -65,8 +65,7 @@ fn outcomes(
         ORDER BY document->>'$.assessments[#-1].recorded_at',id",
     )?;
     let mut rows = stmt.query([])?;
-    let mut commits: HashMap<(String, String), String> = HashMap::new();
-    let mut heads: HashMap<(String, String), String> = HashMap::new();
+    let mut deliveries: HashMap<(String, String), String> = HashMap::new();
     let mut names: HashMap<(String, String), String> = HashMap::new();
     let mut results = Vec::new();
     while let Some(row) = rows.next()? {
@@ -118,23 +117,26 @@ fn outcomes(
         let commit_key = (product.clone(), commit.to_owned());
         let head_key = (product.clone(), head.to_owned());
         let name_key = named.as_ref().map(|name| (product.clone(), name.clone()));
-        let duplicate_of = commits
+        let duplicate_of = deliveries
             .get(&commit_key)
-            .or_else(|| heads.get(&head_key))
+            .or_else(|| deliveries.get(&head_key))
             .or_else(|| name_key.as_ref().and_then(|key| names.get(key)))
             .cloned();
         let unique = duplicate_of.is_none();
-        let counted = rules::verified_change(
-            accepted,
-            linked,
-            reviewed,
-            passed,
-            consumer_confirmed,
-            unique,
-        );
+        let known_product = product != "unknown";
+        let counted = known_product
+            && rules::verified_change(
+                accepted,
+                linked,
+                reviewed,
+                passed,
+                consumer_confirmed,
+                unique,
+            );
+        let named_change = rules::named_change(counted, named.is_some());
         if counted {
-            commits.insert(commit_key, id.to_owned());
-            heads.insert(head_key, id.to_owned());
+            deliveries.insert(commit_key, id.to_owned());
+            deliveries.insert(head_key, id.to_owned());
             if let Some(key) = name_key {
                 names.insert(key, id.to_owned());
             }
@@ -151,7 +153,7 @@ fn outcomes(
             Some("review_unconfirmed")
         } else if !passed {
             Some("gate_not_passed")
-        } else if product == "unknown" {
+        } else if !known_product {
             Some("product_unknown")
         } else if !consumer_confirmed {
             Some("consumer_evidence_missing")
@@ -162,7 +164,7 @@ fn outcomes(
             results.push(json!({
                 "task":id,"product":product,"at":at,"counted":counted,
                 "installed":installed,"reviewed":reviewed,"passed":passed,
-                "evidence":consumer_confirmed,"named":named.is_some(),
+                "evidence":consumer_confirmed,"named":named_change,
                 "reason":reason,"duplicate_of":duplicate_of,
                 "rejections":assessments.iter().filter(|a|a["verdict"]=="reject").count()
             }));
@@ -258,10 +260,19 @@ fn unmarked_installed_changes_count_once_with_independent_evidence() -> Result<(
     let rows = [
         ("first", "r-first", 1u64, 101u64, 1, true, None),
         ("second", "r-second", 2, 102, 2, true, Some("second")),
-        ("duplicate", "r-duplicate", 1, 103, 3, true, None),
+        (
+            "duplicate",
+            "r-duplicate",
+            1,
+            103,
+            3,
+            true,
+            Some("duplicate"),
+        ),
         ("samehead", "r-samehead", 3, 101, 4, true, None),
-        ("investigation", "r-investigation", 4, 104, 5, false, None),
-        ("unlinked", "r-replaced", 5, 105, 6, true, None),
+        ("crosshead", "r-crosshead", 101, 201, 5, true, None),
+        ("investigation", "r-investigation", 4, 104, 6, false, None),
+        ("unlinked", "r-replaced", 5, 105, 7, true, Some("unlinked")),
     ];
     for (task, report, commit, head, n, has_evidence, marker) in rows {
         let at = format!("1970-01-01T00:00:0{n}Z");
@@ -306,6 +317,29 @@ fn unmarked_installed_changes_count_once_with_independent_evidence() -> Result<(
             [report, "pass"],
         )?;
     }
+    let unknown = json!({
+        "id":"unknownprod","state":{"phase":"accepted"},"repository":"unknown","latest_report":"r-unknownprod",
+        "revisions":[{"consumer":"buyer"}],
+        "reports":[{"id":"r-unknownprod","commit":format!("{:040x}", 6u64)}],
+        "assessments":[{"consumer":"buyer","report":"r-unknownprod","recorded_at":"1970-01-01T00:00:08Z","verdict":"accept",
+            "evidence":[{"reference":"ac:product:unknown","observation":"Named but no product."}]}]
+    });
+    db.execute(
+        "INSERT INTO tasks VALUES(?,?)",
+        ["unknownprod", &unknown.to_string()],
+    )?;
+    db.execute(
+        "INSERT INTO landing_progress VALUES(?,'r-unknownprod','done',?,?)",
+        [
+            "unknownprod",
+            &format!("{:040x}", 106u64),
+            r#"{"reference":"review","observation":"ok"}"#,
+        ],
+    )?;
+    db.execute(
+        "INSERT INTO workspace_report_gates VALUES('r-unknownprod','pass')",
+        [],
+    )?;
     let mut mains = crate::workspace::lifecycle::Mains::default();
     let out = outcomes(&db, &mains, 0, 9999)?;
     let by = |id: &str| out.iter().find(|o| o["task"] == id).unwrap();
@@ -319,13 +353,20 @@ fn unmarked_installed_changes_count_once_with_independent_evidence() -> Result<(
     assert_eq!(by("duplicate")["counted"], false);
     assert_eq!(by("duplicate")["duplicate_of"], "first");
     assert_eq!(by("duplicate")["reason"], "duplicate_change");
+    assert_eq!(by("duplicate")["named"], false);
     assert_eq!(by("samehead")["counted"], false);
     assert_eq!(by("samehead")["duplicate_of"], "first");
+    assert_eq!(by("crosshead")["counted"], false);
+    assert_eq!(by("crosshead")["duplicate_of"], "first");
     assert_eq!(by("investigation")["counted"], false);
     assert_eq!(by("investigation")["reason"], "consumer_evidence_missing");
     assert_eq!(by("unlinked")["counted"], false);
     assert_eq!(by("unlinked")["reason"], "report_not_linked");
+    assert_eq!(by("unknownprod")["counted"], false);
+    assert_eq!(by("unknownprod")["named"], false);
+    assert_eq!(by("unknownprod")["reason"], "product_unknown");
+    assert_eq!(by("unlinked")["named"], false);
     mains.held.insert("buyer".into());
-    assert_eq!(outcomes(&db, &mains, 0, 9999)?.len(), 6);
+    assert_eq!(outcomes(&db, &mains, 0, 9999)?.len(), 8);
     Ok(())
 }

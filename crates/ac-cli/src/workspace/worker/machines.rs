@@ -323,10 +323,17 @@ fn readings(root: &Path) -> (Option<Survey>, BTreeMap<String, Option<Survey>>) {
     }
     let imported: BTreeMap<String, Survey> = load(root, PEERS).unwrap_or_default();
     for (name, survey) in imported {
-        if let Some(slot) = remote.get_mut(&name)
-            && name == survey.host
-        {
-            *slot = Some(survey);
+        if name.is_empty() {
+            continue;
+        }
+        if let Some(slot) = remote.get_mut(&name) {
+            if name == survey.host {
+                *slot = Some(survey);
+            }
+        } else if name == survey.host {
+            remote.insert(name, Some(survey));
+        } else {
+            remote.entry(name).or_insert(None);
         }
     }
     (local.map(|v| v.0), remote)

@@ -429,3 +429,14 @@ fn between_surveys_only_the_host_facts_are_read_again() {
         );
     }
 }
+
+#[test]
+fn imported_peer_survey_is_a_device_without_a_local_survey() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let survey = json!({"host":"peer","checked_at":now(),"agents":{}});
+    fs::write(root.join(PEERS), json!({"peer":survey}).to_string()).unwrap();
+    let (local, remote) = readings(root);
+    assert!(local.is_none());
+    assert!(remote["peer"].is_some());
+}
