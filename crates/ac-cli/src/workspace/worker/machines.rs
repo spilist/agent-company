@@ -124,6 +124,7 @@ pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
                 Some(RouteProblem::Own) => Profile::Own,
                 Some(RouteProblem::Key) => Profile::Keyless,
                 Some(RouteProblem::Unchosen) => Profile::Unchosen,
+                Some(RouteProblem::Opengateway) => Profile::Auth,
                 None => Profile::Unverified,
             },
             _ => Profile::Unverified,
