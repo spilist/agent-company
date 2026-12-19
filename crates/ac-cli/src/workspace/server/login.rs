@@ -78,12 +78,12 @@ fn apply(
         }
         LoginState::Required => {
             if let Some((id, question)) = &latest {
-                let answered: bool = db.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM workspace_answers WHERE question=?1)",
-                    [id],
-                    |row| row.get(0),
-                )?;
-                if question.withdrawal.is_none() && !answered {
+                // One decision per observed login-required episode: once answered or
+                // withdrawn, only a sample taken after that moment may open the next one.
+                let Some(closed) = closed_at(db, id, question)? else {
+                    return Ok(());
+                };
+                if watch.checked_at <= closed {
                     return Ok(());
                 }
             }
@@ -97,6 +97,30 @@ fn apply(
         }
         LoginState::Other => Ok(()),
     }
+}
+
+/// When the decision stopped being open, in milliseconds since the epoch: the later of its
+/// answer and its withdrawal, or `None` while it still waits for the commander.
+fn closed_at(db: &Connection, id: &str, question: &Question) -> Result<Option<u64>> {
+    let millis = |sql: &str, key: &str| -> Result<Option<u64>> {
+        Ok(db
+            .query_row(sql, [key], |row| row.get::<_, Option<f64>>(0))
+            .optional()?
+            .flatten()
+            .map(|ms| ms as u64))
+    };
+    let answered = millis(
+        "SELECT (julianday(c.recorded_at)-2440587.5)*86400000.0 FROM workspace_answers a JOIN workspace_comments c ON c.id=a.id WHERE a.question=?1",
+        id,
+    )?;
+    let withdrawn = match &question.withdrawal {
+        Some(w) => millis(
+            "SELECT (julianday(?1)-2440587.5)*86400000.0",
+            &w.recorded_at,
+        )?,
+        None => None,
+    };
+    Ok(answered.max(withdrawn))
 }
 
 fn host_url(host: &str, roster: Option<&overlord::Roster>, page: Option<&str>) -> Option<String> {

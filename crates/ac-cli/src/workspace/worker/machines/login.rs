@@ -12,6 +12,7 @@ pub(in crate::workspace) enum LoginState {
 pub(in crate::workspace) struct LoginWatch {
     pub host: String,
     pub fresh: bool,
+    pub checked_at: u64,
     pub state: LoginState,
 }
 
@@ -41,6 +42,7 @@ fn push(out: &mut Vec<LoginWatch>, survey: &Survey, time: u64) {
     out.push(LoginWatch {
         host: survey.host.clone(),
         fresh,
+        checked_at: survey.checked_at,
         state,
     });
 }

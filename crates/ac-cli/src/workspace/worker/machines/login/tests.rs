@@ -35,6 +35,14 @@ fn old_surveys_parse_and_watch_classifies_only_fresh_agy_login_required() {
         (item.fresh, item.state)
     };
     assert_eq!(row("laptop"), (true, LoginState::Required));
+    assert_eq!(
+        found
+            .iter()
+            .find(|w| w.host == "laptop")
+            .unwrap()
+            .checked_at,
+        time
+    );
     assert_eq!(row("server"), (false, LoginState::SignedIn));
     assert_eq!(row("other"), (true, LoginState::Other));
 }

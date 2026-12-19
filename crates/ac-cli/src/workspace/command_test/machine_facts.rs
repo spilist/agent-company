@@ -300,11 +300,25 @@ fn agy_login_watch_opens_one_decision_per_host_and_closes_only_on_signed_in() {
             "body":"Not signed in yet"
         }),
     );
-    let again = until("answered but still missing opens attempt 3", || {
+    // The answer closes the decision; the same unchanged sample must not reopen it or push.
+    until("answered decision leaves the board", || {
+        w.show()["decisions"].as_array()?.is_empty().then_some(())
+    });
+    std::thread::sleep(std::time::Duration::from_millis(2200));
+    assert!(w.show()["decisions"].as_array().unwrap().is_empty());
+    assert_eq!(outbox(), 3);
+    // A new successful login observation resolves it without a new decision or push.
+    local("recognized", now());
+    std::thread::sleep(std::time::Duration::from_millis(2200));
+    assert!(w.show()["decisions"].as_array().unwrap().is_empty());
+    assert_eq!(outbox(), 3);
+    assert_eq!(state(second)["withdrawal"]["actor"], "controller");
+    // Only a newer login-required sample opens the next attempt.
+    local("login_required", now());
+    let again = until("fresh missing sample opens attempt 3", || {
         let view = w.show();
         let decisions = view["decisions"].as_array()?.clone();
         (decisions.len() == 1
-            && decisions[0]["question"] != second
             && decisions[0]["question"]
                 .as_str()
                 .is_some_and(|id| id.ends_with("-3")))
