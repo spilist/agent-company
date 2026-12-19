@@ -141,7 +141,7 @@ test('goals show squares and counts with no tap and list work on one tap; decisi
       await page.setViewportSize({ width, height: 800 });
       await page.goto(`${f.origin}/agent-company/`);
       const row = goals.locator(`[data-turn="${ready}"]`);
-      await expect(row).toContainText(/^On hold · waiting for a worker · Observe the journey · unclaimed for/);
+      await expect(row).toContainText(/^On hold · no worker named · Observe the journey · unclaimed for/);
     }
     await f.apply('fixture-codex', { operation: 'hold', thread: ready, seconds: 0, reason: 'The gate passed' });
     await page.goto(`${f.origin}/agent-company/`);

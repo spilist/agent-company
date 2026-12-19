@@ -14,7 +14,7 @@
   const holder = (t: Pulse['turns'][number]) => t.who === null ? 'Nobody yet' : t.main ? `main (${engine(t.who) || named(t.who)})` : t.former ? `${named(t.who)} (former main)` : named(t.who);
   type Turn = Pulse['turns'][number];
   const next = (t: Turn) => {
-    if (t.next === 'hold') return t.turn === 'judge' ? 'on hold awaiting judgment' : 'waiting for a worker';
+    if (t.next === 'hold') return t.turn === 'judge' ? 'on hold awaiting judgment' : 'no worker named';
     if (t.next === 'queue') return 'in the publication queue';
     if (t.next === 'resume') return 'waiting on a condition';
     return t.next === 'assess' ? 'to assess the report' : t.next === 'work' ? 'working' : 'not taken yet';

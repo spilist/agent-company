@@ -16,7 +16,7 @@
   const threadLink = (thread: Thread) => ({ href: addressOf(data, root, placeOf(data, thread), thread.id), run: () => open(thread.id) });
   const pulseOf = (row: HomeGoal): Pulse => cards.find(g => g.mission === row.mission)?.pulse ?? { met: row.met, total: row.total, last: row.last, latest_known: row.latest_known, turns: [], more: row.more };
   const sessionName = (session: string) => { const label = actorName(data, session); if (label !== session) return label; const engine = (data.sessions.find(s => s.id === session) as { engine?: string; } | undefined)?.engine; return engine ? `${engine[0].toUpperCase()}${engine.slice(1)} worker` : session; };
-  const whoText = (row: NonNullable<Listing['home']>['blocked'][number]) => row.state === 'on_hold' && !row.who ? 'waiting for a worker' : row.who ? `${row.main ? 'main' : row.former ? `${sessionName(row.who)} (former main)` : sessionName(row.who)}` : '';
+  const whoText = (row: NonNullable<Listing['home']>['blocked'][number]) => row.state === 'on_hold' && !row.who ? '' : row.who ? `${row.main ? 'main' : row.former ? `${sessionName(row.who)} (former main)` : sessionName(row.who)}` : '';
   const stateLabel = (value: string) => value === 'on_hold' ? 'On hold' : value === 'queued' ? 'Queued' : 'Waiting';
   const when = (at: string | null) => at ? elapsed(at, clock) : '';
   const promiseLink = (thread: string) => { const found = threadOf(thread); return found ? threadLink(found) : null; };
@@ -65,7 +65,7 @@
   {/if}
   {#if home.goals.length}
     <section class="goals board-section" aria-label="Goals">
-      <p class="head section-title"><strong>Goals</strong><span class="count">{home.goals.filter(g => !g.closed).length}</span></p>
+      <p class="head section-title"><strong>Goals</strong><span class="count">{home.goals.filter(g => !g.closed).length}{#if home.goals.some(g => g.closed)}{` open · ${home.goals.filter(g => g.closed).length} closed awaiting a decision`}{/if}</span></p>
       {#each home.goals as goal (goal.mission)}
         <div class="goal board-card" data-goal={goal.mission}>
           <p class="goal-head"><a href={addressOf(data, root, `mission:${goal.mission}`)} onclick={e => inside(e, () => zoom(`mission:${goal.mission}`))}>{goal.title}</a>{#if goal.closed}<span class="repo">Closed · awaiting a decision</span>{/if}</p>
@@ -82,7 +82,7 @@
   {/if}
 {:else if cards.length}
   <section class="goals board-section" aria-label="Goals">
-    <p class="head section-title"><strong>Goals</strong><span class="count">{cards.filter(g => !g.closed).length}</span></p>
+    <p class="head section-title"><strong>Goals</strong><span class="count">{cards.filter(g => !g.closed).length}{#if cards.some(g => g.closed)}{` open · ${cards.filter(g => g.closed).length} closed awaiting a decision`}{/if}</span></p>
     {#if built}<p class="installed" data-installed>Accepted does not mean installed. ac's installed build: {built.rev.slice(0, 8)}{built.confirmed ? ' (confirmed by its measured start)' : ' (start not confirmed)'}</p>{/if}
     {#each cards as goal (goal.mission)}
       <div class="goal board-card" data-goal={goal.mission}>

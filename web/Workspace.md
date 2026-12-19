@@ -158,7 +158,7 @@ Squares beyond two rows stay folded, undecided ones first, until Conditions open
 A report names its judge and a conditional wait names the session assigned to its conversation.
 A product counts queued reports separately from people. A recorded installation hold takes precedence over both. The goal and the waiting list retain the judge and show the hold, and the product counts it once under On hold.
 For queued reports the goal pulse on the phone and full board names the final judge as the row's holder and shows the publication queue state without the raw check step; a held report names its judge and says it awaits judgment instead of waiting for a worker.
-Waiting shows the same check and judge when the goal card does not show that report.
+Waiting names the judge or queue holder when the goal card does not show that report, without the raw check or resume prose.
 An independent request for a reply still counts. A question takes precedence, and installation returns the report to assessment.
 The narrower `main_brief.waiting_tasks` lists tasks in the journal's waiting phase.
 Waiting shows elapsed time from the record that began the turn (`since`) and identifies a missing time explicitly.

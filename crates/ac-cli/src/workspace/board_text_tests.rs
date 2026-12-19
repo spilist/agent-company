@@ -92,7 +92,7 @@ fn home_lines_read_one_projection_without_message_body_or_installed_hash() {
         ],
         "recent": {"mission":"m1","task":"task0","title":"Latest accepted change","thread":"t1","at":"2026-12-11T00:00:00Z","by":"s1"},
         "goals": [{"mission":"m1","repository":"ac","title":"Open goal","closed":false,"met":2,"total":3,"last":{"mission":"m1","task":"task0","title":"Latest accepted change","thread":"t1","at":"2026-12-11T00:00:00Z","by":"s1"},"latest_known":true,"open":4,"working":1,"ready":1,"reported":1,"waiting":1,"held":0,"queued":0,"more":0}],
-        "blocked": [{"mission":"m1","goal_title":"Open goal","task":"task9","title":"Blocked task","thread":"t1","state":"on_hold","who":null,"main":false,"former":false,"since":"2026-12-11T00:00:00Z"}],
+        "blocked": [{"mission":"m1","goal_title":"Open goal","task":"task9","title":"Blocked task","thread":"t1","state":"on_hold","who":"judge-a","main":false,"former":false,"since":"2026-12-11T00:00:00Z"}],
         "stalled": {"main_missing":false,"wip_full":true,"wip_open":5,"wip_limit":5,"conditions_attention":1,"conditions_unknown":0,"conditions_board":"area:ac:company"},
         "installed": {"rev":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","confirmed":true}
     });
@@ -102,9 +102,9 @@ fn home_lines_read_one_projection_without_message_body_or_installed_hash() {
     assert!(all.contains("recent Latest accepted change thread t1 at 2026-12-11T00:00:00Z"));
     assert!(all.contains("goal m1 Open goal met 2 of 3 accepted working 1 ready 1 reported 1 waiting 1 held 0 queued 0 open 4 last Latest accepted change"));
     assert!(all.contains("blocked 1"));
-    assert!(
-        all.contains("blocked on_hold task9 Blocked task thread t1 since 2026-12-11T00:00:00Z")
-    );
+    assert!(all.contains(
+        "blocked on_hold task9 Blocked task thread t1 since 2026-12-11T00:00:00Z who judge-a main false former false"
+    ));
     assert!(all.contains("stalled wip full 5/5"));
     assert!(all.contains("stalled conditions attention 1 unknown 0"));
     assert!(!all.contains("a promise body that board text must not print"));

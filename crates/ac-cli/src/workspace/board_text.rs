@@ -187,12 +187,15 @@ pub(super) fn board_lines(view: &Value, endpoint: &str, credential: &str) -> Vec
         ));
         item_lines(&mut lines, blocked, ".home.blocked", TEXT_CAP, |row| {
             format!(
-                "blocked {} {} {} thread {} since {}",
+                "blocked {} {} {} thread {} since {} who {} main {} former {}",
                 text(&row["state"]),
                 text(&row["task"]),
                 text(&row["title"]),
                 text(&row["thread"]),
-                text(&row["since"])
+                text(&row["since"]),
+                text(&row["who"]),
+                row["main"].as_bool().unwrap_or(false),
+                row["former"].as_bool().unwrap_or(false)
             )
         });
     }
