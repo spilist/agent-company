@@ -3,8 +3,8 @@
 </script>
 
 <script lang="ts">
-  import { recent as showRecent } from './compose.generated.ts';
   import OverlordSidebar from './OverlordSidebar.svelte';
+  import Recent from './Recent.svelte';
   import { addressOf, isFirst, isLandingRecord, threadTitle, placeOf, type First, type Submit, type Target, type Whiteboard, type Workspace } from './workspace.ts';
   // On a first read the messages are not here: Recent and the search of conversations wait for the full board, which `whole` asks for.
   let { whole, disclosure, data, root, wide, zoomed, view, collapsed, menu, theme, cycleTheme, setView, toggle, zoomTo, open, send, disabled, visit, token, companyInfo, mode, setMode, home }: { whole?: () => void; disclosure?: { active: RailPanel | undefined; toggle: (panel: RailPanel) => void }; data: First | Workspace; root: string; token: string; wide: boolean; zoomed: string; view: 'boards' | 'recent' | 'links'; theme: string; cycleTheme: () => void; collapsed: boolean; menu: boolean; setView: (view: 'boards' | 'recent' | 'links') => void; toggle: () => void; zoomTo: (key: string) => void; open: (thread: string) => void; send: Submit; disabled: boolean; visit: (target: Target) => void; companyInfo: () => void; mode: 'boards' | 'terminals'; setMode: (mode: 'boards' | 'terminals') => void; home: () => void } = $props();
@@ -16,19 +16,7 @@
   const shown = $derived(data.boards.list.filter(b => !q || text(b).includes(q)));
   const group = (kind: Whiteboard['kind'], finished = false) => shown.filter(b => b.kind === kind && !!goal(b)?.closed === finished);
   const needs = (board: Whiteboard) => notes(board).filter(t => t.status.needs_me).length;
-  const when = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   const full = $derived(isFirst(data) ? undefined : data);
-  const recent = $derived.by(() => {
-    if (!full) return [];
-    const threads = new Map(full.threads.map(t => [t.id, t]));
-    const seen = new Set<string>();
-    return full.comments.toReversed().flatMap(message => {
-      const thread = threads.get(message.thread);
-      if (!thread || isLandingRecord(message) || !showRecent(message.actor === full.actor, seen.has(thread.id))) return [];
-      seen.add(thread.id);
-      return [{ thread, message }];
-    });
-  });
   const matches = $derived(q && full ? full.threads.flatMap(thread => {
     const matched = full.comments.filter(c => c.thread === thread.id && !isLandingRecord(c)).flatMap(c => [c.body, c.amended?.original ?? '']).find(body => body.toLowerCase().includes(q));
     return matched || threadTitle(full, thread).toLowerCase().includes(q) ? [{ thread, matched }] : [];
@@ -70,7 +58,7 @@
         {#if shown.length}<section aria-label="Matching boards"><h2>Matching boards</h2>{#each shown as board (board.key)}{@render row(board)}{/each}</section>{/if}
         <section aria-label="Matching conversations"><h2>Matching conversations</h2>{#each matches as { thread, matched } (thread.id)}<a class="last" href={addressOf(data, root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}><b>{threadTitle(data, thread)}</b>{#if matched}<span>{excerpt(matched)}</span>{/if}</a>{:else}<p class="muted">{full ? 'Nothing matches.' : 'Loading conversations…'}</p>{/each}</section>
       {:else if view === 'recent'}
-        <section aria-label="Recent conversations"><h2>Recent</h2>{#each recent as { thread, message } (thread.id)}<a class="last" data-recent={thread.id} href={addressOf(data, root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}><b>{message.body.trim().slice(0, 140) || 'Attached image'}</b><span>{thread.done ? '✓ Done · ' : ''}{when.format(new Date(message.recorded_at))}</span></a>{:else}<p class="muted">No messages from you yet.</p>{/each}</section>
+        {#if full}<Recent data={full} {root} {open} />{:else}<p class="muted">Loading conversations…</p>{/if}
       {:else}
         {#each [['Goals', 'goal'], ['Areas', 'area'], ['Everything else', 'other']] as [name, kind] (kind)}{@const boards = group(kind as Whiteboard['kind'])}{#if boards.length}<section aria-label={name}><h2>{name}</h2>{#each boards as board (board.key)}{@render row(board)}{/each}</section>{/if}{/each}
         {#if group('goal', true).length}<details><summary>{group('goal', true).length} finished or cancelled</summary>{#each group('goal', true) as board (board.key)}{@render row(board)}{/each}</details>{/if}

@@ -180,10 +180,6 @@ pub struct Question {
     pub images: Vec<String>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub evidence_html: String,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub mending: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub mend_reason: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub withdrawal: Option<Withdrawal>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

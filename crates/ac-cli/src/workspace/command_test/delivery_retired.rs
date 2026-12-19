@@ -61,7 +61,7 @@ fn reconnect_keeps_fresh_input_beside_retired_notices() {
         !text.contains("Waiting task:") && !text.contains("> Ended") && !text.contains("ws-retry-verdict"),
         "{text}"
     );
-    let view = w.show();
+    let view = w.show_as("worker-c");
     for id in ["hold", "ws-retry-verdict", "duty-occurrence-1-controller"] {
         let row = view["comments"]
             .as_array()

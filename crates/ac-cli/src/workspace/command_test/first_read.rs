@@ -115,7 +115,8 @@ fn a_first_read_carries_the_decisions_and_boards_as_the_board_has_them_and_only_
         threads.contains(&task) && threads.contains(&main) && !threads.contains(&other),
         "{threads:?}"
     );
-    assert_eq!(row("threads", &json!(main))["done"], true);
+    assert_eq!(row("threads", &json!(main))["done"], false);
+    assert_eq!(row("threads", &json!(main))["fold_revision"], 1);
     // The board row carries the work made from the conversation; the first view leaves it out.
     assert!(
         !row("threads", &json!(main))["derived"]

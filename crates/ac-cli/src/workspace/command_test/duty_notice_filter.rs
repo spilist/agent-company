@@ -1,0 +1,36 @@
+use super::*;
+
+#[test]
+fn old_controller_notices_in_a_commander_opened_thread_are_hidden_from_the_commander() {
+    let w = Workspace::new();
+    let recent = main(&w);
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    let source: String = db
+        .query_row(
+            "SELECT source FROM workspace_comments WHERE thread=?1 AND actor='commander' ORDER BY sequence LIMIT 1",
+            [&recent],
+            |r| r.get(0),
+        )
+        .unwrap();
+    db.execute(
+        "INSERT INTO workspace_comments(id,thread,actor,body,recorded_at,source,digest) VALUES('premortem-test',?1,'controller','Goal premortem hidden','2026-12-18T00:00:00.000Z',?2,'digest')",
+        rusqlite::params![recent, source],
+    )
+    .unwrap();
+    let commander = w.show();
+    assert!(
+        commander["comments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|c| c["id"] != "premortem-test")
+    );
+    let worker = w.show_as("worker-b");
+    assert!(
+        worker["comments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["id"] == "premortem-test")
+    );
+}

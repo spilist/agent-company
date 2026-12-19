@@ -3,6 +3,7 @@ pub(super) mod generated;
 mod waiting;
 pub use waiting::{Wait, pulse, waiting};
 pub(super) use waiting::{queue_steps, recorded_wait};
+mod fold;
 mod home;
 pub use home::*;
 mod mark;
@@ -263,6 +264,8 @@ pub fn threads(
                 .chain(c.session.clone())
         })
         .collect();
+    let commander = sources.actor == Some("commander");
+    let seen = fold::Seen::load(db, commander)?;
     threads
         .into_iter()
         .map(|thread| {
@@ -285,7 +288,7 @@ pub fn threads(
                 asked: decided.contains(&thread.id),
                 assessing: work.is_some_and(|w| w.assessing(sources.actor)),
                 outdated: sources.questions.iter().any(|q| {
-                    (q.state == Asking::Stale || (q.state == Asking::Mending && !q.current))
+                    q.state == Asking::Stale
                         && q.question.thread == thread.id
                         && sources
                             .actor
@@ -311,13 +314,49 @@ pub fn threads(
                 .comments
                 .iter()
                 .any(|c| c.thread == thread.id && c.actor == "commander");
+            let first_ordinary = sources.comments.iter().find(|c| {
+                c.thread == thread.id
+                    && c.actor != "controller"
+                    && !c.landing_review
+                    && !matches!(
+                        c.source_kind.as_str(),
+                        "report_notice" | "wait_notice" | "landing_review"
+                    )
+            });
+            let opened_by_commander = first_ordinary.is_some_and(|c| c.actor == "commander");
+            let finished = task.is_some_and(|t| generated::finished(t.state.phase));
+            let commander_share = sources.questions.iter().any(|q| {
+                q.question.thread == thread.id
+                    && q.question.respondent == "commander"
+                    && !matches!(
+                        q.state,
+                        Asking::Answered | Asking::Withdrawn | Asking::Superseded
+                    )
+            });
+            let needs_me = generated::needs_me(&facts);
+            let also_needs_me = generated::also_needs_me(&facts);
+            let share = commander_share || needs_me || also_needs_me;
+            let done = seen.done(
+                commander,
+                &thread.id,
+                &thread.context.coverage.digest,
+                finished,
+                share,
+                task,
+                sources.comments,
+            );
             Ok(ThreadView {
                 status: Status {
                     state: generated::status_name(status),
                     label: generated::status_label(spoken, status),
-                    needs_me: generated::needs_me(&facts),
-                    also_needs_me: generated::also_needs_me(&facts),
+                    needs_me,
+                    also_needs_me,
                 },
+                opened_by_commander,
+                finished,
+                commander_share,
+                done,
+                fold_revision: seen.revision(&thread.id),
                 interpretation,
                 derived: made.of(&thread.id, &by_task),
                 thread,
@@ -350,14 +389,6 @@ fn works(journal: &Journal) -> Vec<generated::Work> {
     journal.tasks.iter().map(work).collect()
 }
 
-/// Whether a question is listed as a decision: open for the viewer, or being redone.
-/// A question being redone stays on the level-0 list with a redoing badge so it does not vanish
-/// behind a bare 'no decision' line, while the thread standing keeps reading the stale signal.
-fn listed(state: Asking, phase: Option<crate::journal::generated::Phase>) -> bool {
-    generated::decides(state, phase)
-        || (state == Asking::Mending && phase != Some(crate::journal::generated::Phase::Cancelled))
-}
-
 /// The questions waiting for the viewer, longest waiting first; `questions` are in asked order.
 pub fn decisions(
     journal: &Journal,
@@ -374,7 +405,7 @@ pub fn decisions(
                 Target::Task { id } => journal.tasks.iter().find(|t| t.id == *id),
                 _ => None,
             };
-            listed(q.state, work.map(|t| t.state.phase)).then_some((q, thread, work))
+            generated::decides(q.state, work.map(|t| t.state.phase)).then_some((q, thread, work))
         })
         .map(|(asked, thread, work)| {
             let goal = generated::goal_of(&object(&thread.target), &missions, &works);
