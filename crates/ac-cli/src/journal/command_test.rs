@@ -155,15 +155,13 @@ fn evidence() -> Value {
 
 #[test]
 fn acceptance_must_answer_the_current_counterexample() {
-    for (original, condition, wrong, distraction, observed) in [
-        (
-            "Keep the web keyboard and compose locally.",
-            "Make typing faster.",
-            "The device keyboard replaces the web keyboard.",
-            "Slow typing.\nRuled out by timing native input.",
-            "tapping the same web keyboard offline and seeing the composed text.",
-        ),
-    ] {
+    for (original, condition, wrong, distraction, observed) in [(
+        "Keep the web keyboard and compose locally.",
+        "Make typing faster.",
+        "The device keyboard replaces the web keyboard.",
+        "Slow typing.\nRuled out by timing native input.",
+        "tapping the same web keyboard offline and seeing the composed text.",
+    )] {
         let f = Fixture::for_request(
             original,
             &format!("1. {condition}\n  2. Counterexample: {wrong}\nCheck the delivered behavior."),
