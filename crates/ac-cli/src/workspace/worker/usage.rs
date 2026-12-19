@@ -25,6 +25,8 @@ use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 use std::path::Path;
 
+#[cfg(test)]
+mod google_tests;
 mod logs;
 mod outcomes;
 #[cfg(test)]

@@ -38,6 +38,9 @@ fn skips_exhausted_disabled_and_unknown_and_observes_config_changes() {
         assert!(err.to_string().contains("0 exhausted, 2 unknown"), "{err}");
     };
     unknown(&json!({"id":"c","windows":[],"error":"unavailable"}));
+    let mut errored = quotas["accounts"][2].clone();
+    errored["error"] = json!("usage unavailable");
+    unknown(&errored);
     let mut sample = quotas["accounts"][2].clone();
     sample["updated_at"] = json!(now.saturating_sub(1_200_001));
     unknown(&sample);
