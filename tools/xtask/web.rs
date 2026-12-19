@@ -103,8 +103,26 @@ pub fn verify(hosted: bool) -> Result {
 }
 
 pub fn playwright(hosted: bool) -> Result {
+    let scope = if hosted {
+        env::var("AC_PLAYWRIGHT").unwrap_or_else(|_| "all".into())
+    } else {
+        super::ci::local_playwright_scope()
+    };
+    if scope == "none" {
+        eprintln!("Playwright skipped: no changed path can reach the screen (scope none)");
+        return Ok(());
+    }
     let mut cmd = suite("node_modules/.bin/playwright", hosted)?;
     cmd.current_dir("web").arg("test");
+    if !matches!(scope.as_str(), "all" | "") {
+        eprintln!("Playwright scope: {scope}");
+        // Playwright interprets each file filter as a regular expression.
+        cmd.args(
+            scope
+                .split(' ')
+                .map(|p| format!("{}$", p.replace('.', r"\."))),
+        );
+    }
     if !hosted {
         cmd.arg(format!("--workers={}", super::generated::browser_workers()))
             .arg("--output=../target/web-test-results/playwright");
