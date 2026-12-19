@@ -155,7 +155,7 @@ pub(super) fn select(
     } else {
         let base =
             worker_setting("AC_OVERLORD")?.ok_or("자동 검토자 선택에는 AC_OVERLORD가 필요함")?;
-        let selected = rotation::select_reviewer(&args.store, &base)?;
+        let selected = rotation::select_reviewer(&args.store, &base, &args.endpoint, &args.key)?;
         (
             selected.agent,
             selected.binding,

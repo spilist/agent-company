@@ -49,7 +49,15 @@ pub(crate) fn run(raw: &[String]) -> Result<()> {
         let (head, _) = tree_state(&tree)?;
         let (_, skill_sha) = skill_snapshot(&tree)?;
         let (_, info, _) = verify_subject(&args, &tree, &head)?;
-        return existing_id(&args, stored, &prompt_sha, &skill_sha, &head, info.as_ref());
+        return existing_id(
+            &args,
+            stored,
+            &prompt_sha,
+            &skill_sha,
+            &head,
+            info.as_ref(),
+            deadline,
+        );
     }
     let tree = match fs::canonicalize(&args.tree) {
         Ok(tree) if tree.is_dir() => tree,

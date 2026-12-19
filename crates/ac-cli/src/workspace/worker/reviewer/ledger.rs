@@ -14,6 +14,7 @@ pub(super) struct Stored {
     pub parts: u64,
     pub posted: u64,
     pub deadline: u64,
+    pub updated_at: u64,
     pub integrity_failed: bool,
 }
 
@@ -205,6 +206,7 @@ pub(super) fn get(root: &Path, id: &str) -> Result<Option<Stored>> {
         .unwrap_or(0);
     let posted = row.get::<_, i64>(27)? as u64;
     let deadline = row.get::<_, i64>(2)? as u64;
+    let updated_at = row.get::<_, i64>(30)? as u64;
     drop(rows);
     drop(stmt);
     let integrity_failed = !result_intact(&record, result.as_deref());
@@ -226,8 +228,25 @@ pub(super) fn get(root: &Path, id: &str) -> Result<Option<Stored>> {
         parts,
         posted,
         deadline,
+        updated_at,
         integrity_failed,
     }))
+}
+
+pub(super) fn claim_resume(root: &Path, stored: &Stored, deadline: u64) -> Result<bool> {
+    let db = database(root)?;
+    let updated = now().max(stored.updated_at.saturating_add(1));
+    let changed = db.execute(
+        "UPDATE runs SET status='posting', deadline=?1, updated_at=?2 WHERE id=?3 AND updated_at=?4 AND posted=?5 AND status IN ('failed','posting','started')",
+        params![
+            deadline as i64,
+            updated as i64,
+            stored.record.id,
+            stored.updated_at as i64,
+            stored.posted as i64,
+        ],
+    )?;
+    Ok(changed == 1)
 }
 
 pub(super) fn reconcile_stale(root: &Path, at: u64) -> Result<()> {

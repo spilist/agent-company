@@ -1,3 +1,4 @@
+use super::super::client;
 use super::Result;
 use super::{launch, overlord, pi_setup, rotation_generated, seat, seat_settings};
 use ac_agents::{
@@ -200,15 +201,26 @@ pub(super) fn select_with(
     select_impl(store, base, skips, setting(), |_| true)
 }
 
-pub(super) fn select_reviewer(store: &Path, base: &str) -> Result<Selected> {
-    let db = crate::storage::read_database(&store.join("journal.sqlite3"))?;
-    select_impl(
-        store,
-        base,
-        &|| seat_settings::settings(&db)?.skipped_here(|| seat_settings::here(base)),
-        setting(),
-        |agent| worker(agent).is_some_and(|spec| spec.reviewer()),
-    )
+pub(super) fn select_reviewer(
+    store: &Path,
+    base: &str,
+    endpoint: &str,
+    key: &Path,
+) -> Result<Selected> {
+    let journal = store.join("journal.sqlite3");
+    let skip = if journal.exists() {
+        let db = crate::storage::read_database(&journal)?;
+        seat_settings::settings(&db)?.skipped_here(|| seat_settings::here(base))?
+    } else {
+        let view = client::call(endpoint, key, "state", None)?;
+        let entries: Vec<String> = serde_json::from_value(view["seat"]["skip"].clone())
+            .ok()
+            .ok_or("Workspace state did not carry the seat skip list")?;
+        seat_settings::Settings::from_entries(entries).skipped_here(|| seat_settings::here(base))?
+    };
+    select_impl(store, base, &|| Ok(skip.clone()), setting(), |agent| {
+        worker(agent).is_some_and(|spec| spec.reviewer())
+    })
 }
 
 fn select_impl(

@@ -419,3 +419,39 @@ fn oversized_last_message_file_is_rejected_without_unbounded_read() {
     let error = output::parse("codex", events.as_bytes(), Some(&path), None).unwrap_err();
     assert!(error.contains("1MiB"), "{error}");
 }
+
+#[test]
+fn one_resume_claim_owns_recovery_and_renews_the_deadline() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let mut record = sample();
+    record.status = "failed".into();
+    record.reason = Some("old failure".into());
+    record.result_parts = Some(2);
+    record.result_sha256 = Some(digest(b"ok"));
+    record.result_bytes = Some(2);
+    let base = now_ms() + 10_000;
+    ledger::save(root, &record, Some("ok"), 2, 1, base + 100).unwrap();
+    let stored = ledger::get(root, &record.id).unwrap().unwrap();
+    assert!(ledger::claim_resume(root, &stored, base + 500).unwrap());
+    assert!(
+        !ledger::claim_resume(root, &stored, base + 600).unwrap(),
+        "a second caller with the same observed row must not own recovery"
+    );
+    let claimed = ledger::get(root, &record.id).unwrap().unwrap();
+    assert_eq!(claimed.record.status, "posting");
+    assert_eq!(claimed.deadline, base + 500);
+    assert!(claimed.updated_at > stored.updated_at);
+    let mut succeeded = record.clone();
+    succeeded.status = "succeeded".into();
+    succeeded.comment = Some(record.id.clone());
+    succeeded.verified = true;
+    ledger::save(root, &succeeded, Some("ok"), 2, 2, base + 500).unwrap();
+    assert!(
+        !ledger::claim_resume(root, &stored, base + 900).unwrap(),
+        "a delayed retry cannot overwrite the finished recovery"
+    );
+    let after = ledger::get(root, &record.id).unwrap().unwrap();
+    assert_eq!(after.record.status, "succeeded");
+    assert_eq!(after.posted, 2);
+}

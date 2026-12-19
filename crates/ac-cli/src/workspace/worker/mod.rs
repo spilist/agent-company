@@ -188,7 +188,8 @@ fn start(
         None if ac_agents::account::start_binds_its_login_with(
             requested,
             &crate::workspace::settings::worker_setting,
-        )? => {
+        )? =>
+        {
             Some(rotation::named_binding(requested)?)
         }
         _ => None,

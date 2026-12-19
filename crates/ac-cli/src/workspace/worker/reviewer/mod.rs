@@ -2,7 +2,7 @@ use super::{Result, client};
 use crate::workspace::types::Comment;
 use check::{Args, now_ms};
 use record::record_json;
-use seen::{Reader, Seen, local_journal};
+use seen::{Reader, Seen};
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -116,8 +116,9 @@ fn resume_publish(
     stored: ledger::Stored,
     result: &str,
     proposal_info: Option<&Value>,
+    deadline: u64,
 ) -> Result<()> {
-    let saved = stored.record;
+    let saved = stored.record.clone();
     let mut base = saved.clone();
     base.status = "succeeded".into();
     base.comment = Some(saved.id.clone());
@@ -125,6 +126,9 @@ fn resume_publish(
     let (mut ready, bodies) = record::render_success(&base, result)
         .map_err(|e| -> Box<dyn std::error::Error> { e.into() })?;
     let parts = bodies.len() as u64;
+    if !ledger::claim_resume(&args.store, &stored, deadline)? {
+        return Err("같은 --id의 다른 재시도가 이미 이 실행을 재개 중임".into());
+    }
     let reader = Reader::open(args);
     for (index, body) in bodies.iter().enumerate() {
         let part = index as u64 + 1;
@@ -142,7 +146,7 @@ fn resume_publish(
                 result,
                 parts,
                 stored.posted,
-                stored.deadline,
+                deadline,
                 proposal_info,
                 record::INTEGRITY_REASON.into(),
             );
@@ -173,7 +177,7 @@ fn resume_publish(
                         result,
                         parts,
                         posted,
-                        stored.deadline,
+                        deadline,
                         proposal_info,
                         format!("기존 댓글 조각 {part}/{parts} 내용이 다름"),
                     );
@@ -201,28 +205,32 @@ fn resume_publish(
                 result,
                 parts,
                 posted,
-                stored.deadline,
+                deadline,
                 proposal_info,
                 format!("댓글 조각 {part}/{parts} 게시 실패: {error} (posted {posted})"),
             );
         }
-        if local_journal(args)
-            && match Reader::open(args).seen(&key) {
-                Seen::Body(seen) => seen != *body,
-                Seen::Absent => true,
-                Seen::Unreadable => false,
+        match Reader::open(args).seen(&key) {
+            Seen::Body(seen) if seen == *body => {}
+            Seen::Body(_) | Seen::Absent => {
+                return publish_failed(
+                    args,
+                    ready.clone(),
+                    result,
+                    parts,
+                    posted,
+                    deadline,
+                    proposal_info,
+                    format!("댓글 조각 {part}/{parts} 게시 후 기록을 찾을 수 없음"),
+                );
             }
-        {
-            return publish_failed(
-                args,
-                ready.clone(),
-                result,
-                parts,
-                posted,
-                stored.deadline,
-                proposal_info,
-                format!("댓글 조각 {part}/{parts} 게시 후 기록을 찾을 수 없음"),
-            );
+            Seen::Unreadable => {
+                return Err(format!(
+                    "댓글 조각 {part}/{parts} 게시 후 {}에서 읽지 못해 확인하지 못함; 기록은 바꾸지 않았으니 다시 시도",
+                    args.endpoint
+                )
+                .into());
+            }
         }
         posted = part;
         if first.is_none() {
@@ -237,20 +245,13 @@ fn resume_publish(
             Some(result),
             parts,
             posted,
-            stored.deadline,
+            deadline,
         )?;
     }
     ready.comment = first.or_else(|| Some(saved.id.clone()));
     ready.reason = None;
     ready.verified = true;
-    ledger::save(
-        &args.store,
-        &ready,
-        Some(result),
-        parts,
-        posted,
-        stored.deadline,
-    )?;
+    ledger::save(&args.store, &ready, Some(result), parts, posted, deadline)?;
     emit(
         record_json(&ready, Some(result), context(&ready)),
         proposal_info,
@@ -265,6 +266,7 @@ fn existing_id(
     skill_sha: &str,
     head: &str,
     proposal_info: Option<&Value>,
+    deadline: u64,
 ) -> Result<()> {
     let saved = &stored.record;
     let differs = |saved: Option<&str>, now: &str| saved.is_some_and(|saved| saved != now);
@@ -388,7 +390,7 @@ fn existing_id(
         && stored.posted <= stored.parts
     {
         let result = stored.result.clone().unwrap_or_default();
-        return resume_publish(args, stored, &result, proposal_info);
+        return resume_publish(args, stored, &result, proposal_info, deadline);
     }
     emit(
         record_json(saved, stored.result.as_deref(), context(saved)),
