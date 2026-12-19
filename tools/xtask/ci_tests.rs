@@ -402,9 +402,6 @@ pub fn cases() -> Result {
     Ok(())
 }
 
-/// Whether a TypeScript file names a quoted module that is a spec file.
-/// The specifier must hold `.spec` as a whole name part with no whitespace, so
-/// prose and `.special` never match and an apostrophe elsewhere cannot hide an import.
 fn imports_spec(text: &str) -> bool {
     let quote = |c: char| matches!(c, '\'' | '"' | '`');
     text.match_indices(".spec").any(|(at, found)| {
