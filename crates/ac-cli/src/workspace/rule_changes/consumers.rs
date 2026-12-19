@@ -69,6 +69,19 @@ fn generated_accesses(
     }
     let output = String::from_utf8_lossy(&output.stdout);
     let uses = Regex::new(r"(?s)\buse\s+([^;]+);").expect("the Rust use pattern is valid");
+    let generated_aliases = Regex::new(r"\bgenerated\s+as\s+([A-Za-z_][A-Za-z0-9_]*)")
+        .expect("the generated module alias pattern is valid");
+    let export_aliases = exports
+        .iter()
+        .map(|export| {
+            let alias = Regex::new(&format!(
+                r"\b{}\s+as\s+([A-Za-z_][A-Za-z0-9_]*)",
+                regex::escape(export)
+            ))
+            .expect("the generated alias pattern is valid");
+            (export, alias)
+        })
+        .collect::<Vec<_>>();
     let mut accesses = GeneratedAccesses::new();
     for path in output
         .lines()
@@ -88,21 +101,30 @@ fn generated_accesses(
             if clause.contains("generated as") || clause.contains("generated::*") {
                 names.extend(exports.iter().cloned());
             }
-            for export in exports {
+            for (export, alias) in &export_aliases {
                 if mentions_identifier(clause, export) {
-                    names.insert(export.clone());
+                    names.insert((*export).clone());
                 }
-                let alias = Regex::new(&format!(
-                    r"\b{}\s+as\s+([A-Za-z_][A-Za-z0-9_]*)",
-                    regex::escape(export)
-                ))
-                .expect("the generated alias pattern is valid");
                 names.extend(
                     alias
                         .captures_iter(clause)
                         .filter_map(|capture| capture.get(1).map(|name| name.as_str().to_owned())),
                 );
             }
+        }
+        for alias in uses
+            .captures_iter(&code)
+            .filter_map(|capture| capture.get(1).map(|clause| clause.as_str()))
+            .filter(|clause| mentions_identifier(clause, "generated"))
+            .flat_map(|clause| generated_aliases.captures_iter(clause))
+            .filter_map(|capture| capture.get(1).map(|alias| alias.as_str().to_owned()))
+        {
+            let mut module = module_path(path).unwrap_or_default();
+            module.push(alias);
+            accesses
+                .entry(module)
+                .or_default()
+                .extend(exports.iter().cloned());
         }
         if names.is_empty() {
             continue;

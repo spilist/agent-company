@@ -49,10 +49,9 @@ pub(super) fn validate_assembly_changes(
             .ok_or_else(|| format!("Generated output {name} is not a string"))?;
         let new = generated_result(after, name)
             .ok_or_else(|| format!("Generated output {name} is not a string"))?;
-        let scalars = changed_scalars(before, after);
         let old = assembly_skeleton(before, suite, name, old);
         let new = assembly_skeleton(after, suite, name, new);
-        if !scalar_rewrite(&old, &new, &scalars) {
+        if old != new {
             return Err(format!(
                 "Generated output {name} changes outside its sampled rule fragments"
             )
@@ -67,13 +66,15 @@ pub(super) fn validate_data_fragments(
     after: &Rules,
     changed_names: &[String],
 ) -> Result<()> {
-    let scalars = changed_scalars(before, after);
     for name in changed_names {
-        if !name.starts_with("generated-output::docs::manual_profile_")
-            && name != "generated-output::docs::manual_relation"
-        {
+        let source = if name == "generated-output::docs::manual_relation" {
+            "docs-manual::relation_rule".to_owned()
+        } else if let Some(profile) = name.strip_prefix("generated-output::docs::manual_profile_") {
+            format!("docs-manual::profile_source_{profile}")
+        } else {
             continue;
-        }
+        };
+        let scalars = changed_scalars(before, after, &source);
         let old = generated_result(before, name)
             .ok_or_else(|| format!("Generated output {name} is not a string"))?;
         let new = generated_result(after, name)
@@ -174,10 +175,10 @@ fn assembly_skeleton(rules: &Rules, suite: &str, name: &str, assembled: &str) ->
     skeleton
 }
 
-fn changed_scalars(before: &Rules, after: &Rules) -> Vec<(String, String, String)> {
+fn changed_scalars(before: &Rules, after: &Rules, source: &str) -> Vec<(String, String, String)> {
     let mut changes = before
         .iter()
-        .filter(|(name, _)| !name.starts_with("generated-output::"))
+        .filter(|(name, _)| name.as_str() == source)
         .filter_map(|(name, rows)| {
             let new_rows = after.get(name)?;
             Some(
@@ -245,6 +246,18 @@ fn changed_values(
     match (old, new) {
         (Value::String(old), Value::String(new)) if old != new => {
             add_scalar(marker, old, new, changes);
+            let old = serde_json::to_string(old).expect("a JSON string serializes");
+            let new = serde_json::to_string(new).expect("a JSON string serializes");
+            add_scalar(
+                marker,
+                old.strip_prefix('"')
+                    .and_then(|text| text.strip_suffix('"'))
+                    .unwrap_or(&old),
+                new.strip_prefix('"')
+                    .and_then(|text| text.strip_suffix('"'))
+                    .unwrap_or(&new),
+                changes,
+            );
         }
         (Value::Number(old), Value::Number(new)) if old != new => {
             add_scalar(marker, &old.to_string(), &new.to_string(), changes);

@@ -351,3 +351,58 @@ fn a_grouped_module_alias_selects_the_changed_consumer() {
         .unwrap();
     assert_eq!(found.consumers, vec!["crates/ac-cli/src/slots/use_rule.rs"]);
 }
+
+#[test]
+fn a_reexported_generated_module_selects_its_nested_consumer() {
+    let temp = tempfile::tempdir().unwrap();
+    let repo = temp.path().join("repo");
+    fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "--quiet"]).unwrap();
+    git(&repo, &["config", "user.name", "Rule check"]).unwrap();
+    git(&repo, &["config", "user.email", "rule-check"]).unwrap();
+    let generated = repo.join("crates/ac-cli/src/workspace/source_inventory/generated.rs");
+    let reexport = repo.join("crates/ac-cli/src/workspace/mod.rs");
+    let consumer = repo.join("crates/ac-cli/src/workspace/delivery/mention.rs");
+    fs::create_dir_all(generated.parent().unwrap()).unwrap();
+    fs::create_dir_all(consumer.parent().unwrap()).unwrap();
+    fs::write(
+        &generated,
+        "pub fn valid_count(count: usize) -> bool { count > 0 }\n",
+    )
+    .unwrap();
+    fs::write(
+        &reexport,
+        "pub(crate) use source_inventory::{other, generated as origin};\n",
+    )
+    .unwrap();
+    fs::write(
+        &consumer,
+        "use crate::workspace::origin::valid_count;\nfn count() -> bool { valid_count(1) }\n",
+    )
+    .unwrap();
+    git(&repo, &["add", "."]).unwrap();
+    git(&repo, &["commit", "--quiet", "-m", "Base"]).unwrap();
+    fs::write(
+        &consumer,
+        "use crate::workspace::origin::valid_count;\nfn count() -> bool { valid_count(1) && true }\n",
+    )
+    .unwrap();
+    git(
+        &repo,
+        &[
+            "commit",
+            "--quiet",
+            "-am",
+            "Change one nested generated-module consumer",
+        ],
+    )
+    .unwrap();
+    let head = git(&repo, &["rev-parse", "HEAD"]).unwrap();
+    let found = inputs(&[format!("Install {}", head.trim())], &repo)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        found.consumers,
+        vec!["crates/ac-cli/src/workspace/delivery/mention.rs"]
+    );
+}

@@ -179,6 +179,53 @@ fn a_relation_diagnostic_cannot_hide_a_reversed_predicate() {
 }
 
 #[test]
+fn another_profile_value_cannot_explain_a_file_size_change() {
+    let render = |size: &str, minimum: &str| {
+        json!([
+            [
+                "generated-output::docs::manual_profile_files",
+                [[format!("if at_most(read(doc), {size}) {{ push_err() }}")]]
+            ],
+            [
+                "generated-output::docs::manual_profile_adr",
+                [[format!("if texts(read(doc), {minimum}) {{ push_err() }}")]]
+            ],
+            ["docs-manual::profile_source_files", [["102400"]]],
+            ["docs-manual::profile_source_adr", [[minimum]]]
+        ])
+    };
+    let before = render("102400", "0");
+    let after = render("112400", "1");
+    assert!(
+        render_changes(&before, &after)
+            .unwrap_err()
+            .to_string()
+            .contains("manual_profile_files")
+    );
+}
+
+#[test]
+fn a_quoted_docs_diagnostic_binds_its_escaped_rust_literal() {
+    let render = |label: &str| {
+        let message = format!("Keep \"{label}\" bytes");
+        json!([
+            [
+                "generated-output::docs::manual_profile_files",
+                [[format!("errors.push(\"Keep \\\"{label}\\\" bytes\");")]]
+            ],
+            ["docs-manual::profile_source_files", [[message]]]
+        ])
+    };
+    let before = render("archive");
+    let after = render("files");
+    let table = render_changes(&before, &after).unwrap().unwrap();
+    assert!(
+        table.contains("| docs-manual::profile_source_files |"),
+        "{table}"
+    );
+}
+
+#[test]
 fn duty_behavior_outside_the_sampled_ranges_is_refused() {
     let fragment = |range: &str, wrapper: bool| {
         if wrapper {
