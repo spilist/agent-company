@@ -9,9 +9,16 @@
         "from": "aec3c558a0932590a5a3227fad1ebee62d3804a6",
         "reason": "Read all 232 listed files' diffs aec3c558..67120d2c (0 unread); successors of the removed ask_keys_test.rs and ci-scope-test.sh cases matched in reply_command.rs and tools/xtask/ci_tests.rs; deleted 7 assertions in 6 files (6 absence-only after fault replay, 1 that could never fail); about 125 further absence candidates kept unproven and listed on ws-main-1218-testreview",
         "to": "67120d2c38cd85236068ede530fe50b8838325b7"
+      },
+      {
+        "date": "2026-12-19T00:50:55+00:00",
+        "files": 39,
+        "from": "67120d2c38cd85236068ede530fe50b8838325b7",
+        "reason": "Reviewed all 39 candidate paths in 67120d2c..068dbb3b: 32 keep, 7 replace, 0 new delete. Every retained addition guards a distinct handwritten boundary or reproduces a real regression; replacement leaves the stronger positive assertion in place, with the prior review's mutation replays retained for the six absence-only removals and the one structurally non-failing assertion. Per-file dispositions and reasons are on ws-main-1219-testreview2.",
+        "to": "068dbb3bb2650a1098acc9d5bc9a71ba1a9dfdad"
       }
     ],
-    "reviewed": "67120d2c38cd85236068ede530fe50b8838325b7"
+    "reviewed": "068dbb3bb2650a1098acc9d5bc9a71ba1a9dfdad"
   },
   "tests": [
     {
