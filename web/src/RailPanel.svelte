@@ -70,7 +70,7 @@
 
 <div id="RailPanel" class="rail-row rail-panel" hidden={!active}>
   {#if data.overlord || data.actor === 'commander'}
-    <div class="display tokens" hidden={active !== 'Tokens'}>{@render tokens()}</div>
+    <div class="display tokens" hidden={active !== 'Tokens'}><Notice id="sidebar-tokens" tag="div">{@render tokens()}</Notice></div>
   {/if}
   {#if data.seat?.machines}
     <div class="display" hidden={active !== 'Machines'}><Machines {data} {open} reach={`${root.replace(/\/$/, '')}/api/reach`} {token} /></div>

@@ -449,6 +449,12 @@
     "where": "RailPanel.svelte: tokens stale/refresh failed and usage unavailable",
     "disappears": "Cause: the next quota poll succeeds and tokens are fresh"
   },
+  "sidebar-tokens": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "RailPanel.svelte: Tokens panel live region",
+    "disappears": "Cause: the Tokens panel closes or is replaced by another rail panel"
+  },
   "workspace-condition-checks": {
     "role": "status",
     "lifetime": { "kind": "cause" },
