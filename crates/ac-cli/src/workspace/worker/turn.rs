@@ -188,7 +188,13 @@ pub(super) fn seed_seen(view: &Value, task: &str, name: &str) -> Value {
     Value::Object(seen)
 }
 
-pub(super) fn pending_comments(view: &Value, task: &str, name: &str, seen: &Value) -> Vec<Value> {
+pub(super) fn pending_comments(
+    view: &Value,
+    task: &str,
+    name: &str,
+    seen: &Value,
+    interrupted: bool,
+) -> Vec<Value> {
     let mut pending = Vec::new();
     for comment in thread_comments(view, task) {
         if comment["actor"] == name || comment["actor"] == "controller" {
@@ -201,9 +207,10 @@ pub(super) fn pending_comments(view: &Value, task: &str, name: &str, seen: &Valu
         if seen[id].as_str() == Some(digest.as_str()) {
             continue;
         }
-        if comment["acknowledged_by"]
-            .as_array()
-            .is_some_and(|list| list.iter().any(|v| v == name))
+        if !interrupted
+            && comment["acknowledged_by"]
+                .as_array()
+                .is_some_and(|list| list.iter().any(|v| v == name))
         {
             continue;
         }

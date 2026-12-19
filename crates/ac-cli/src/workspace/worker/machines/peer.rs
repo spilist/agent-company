@@ -5,7 +5,7 @@ use super::{Result, network, overlord, retire, rotation, rules, seat, survey};
 use crate::{
     slots,
     workspace::{
-        credentials, repositories,
+        repositories,
         server::{Actor, ApiResult, App, blocking},
         worker::{StartFailure, base, generated, held, outcome, reclaim, resume, window},
     },
@@ -13,43 +13,14 @@ use crate::{
 use axum::extract::{Extension, Query, State};
 use rusqlite::OptionalExtension;
 use serde_json::{Value, json};
-use std::{
-    fs,
-    io::Write,
-    path::{Path, PathBuf},
-    sync::Arc,
-};
+use std::{fs, path::Path, sync::Arc};
 
 mod follow;
+mod key;
 mod transport;
 use follow::follow;
+use key::{keep, key_path};
 use transport::ask;
-
-fn key_path(store: &Path, name: &str) -> Result<PathBuf> {
-    credentials::path(store, Some(name))
-}
-
-/// Keeps the worker's key where its prompt says, readable only by this user.
-fn keep(store: &Path, name: &str, value: &str) -> Result<()> {
-    if !value.starts_with(&format!("{name}:")) {
-        return Err("The controller returned a key for another session".into());
-    }
-    let path = key_path(store, name)?;
-    let parent = path.parent().ok_or("Credential directory is missing")?;
-    crate::storage::create_directory(parent)?;
-    let mut file = tempfile::NamedTempFile::new_in(parent)?;
-    file.write_all(value.as_bytes())?;
-    file.as_file().sync_all()?;
-    match file.persist_noclobber(&path) {
-        Ok(_) => Ok(()),
-        Err(e) if e.error.kind() == std::io::ErrorKind::AlreadyExists => {
-            (fs::read_to_string(&path)? == value)
-                .then_some(())
-                .ok_or_else(|| "A different key is already kept for this worker".into())
-        }
-        Err(e) => Err(e.error.into()),
-    }
-}
 
 fn launch(
     store: &Path,
@@ -107,7 +78,7 @@ fn finish(store: &Path, command: &[&str], name: &str, token: &str) -> Result<()>
 /// of the presented key only. The same rows `/state` shows, without the rest of the workspace, so
 /// the answer includes only the current take and bounded observation evidence.
 /// A revoked grant still counts, and an absent task gives false facts, as in `/state`.
-fn own_facts(root: &Path, session: &str, task: &str) -> Result<Value> {
+fn own_facts(root: &Path, session: &str, task: &str, release: bool) -> Result<Value> {
     let mut db = crate::storage::read_database(&root.join("journal.sqlite3"))?;
     let tx = db.transaction()?;
     let version: u32 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
@@ -140,6 +111,8 @@ fn own_facts(root: &Path, session: &str, task: &str) -> Result<Value> {
         "taken": task.as_ref().is_some_and(|t| t.sorties.iter().any(|s| s.owner == session)),
         "reported": retire::reported(task.as_ref(), session),
         "assigned": route.is_some(),
+        "routed": authority == Some(false) && task.as_ref().is_some_and(|t| route.as_deref() == Some(t.id.as_str())),
+        "phase": task.as_ref().map(|t| &t.state.phase),
         "provider_session": registered.as_ref().map(|s| &s.provider_session),
     });
     if rules::peer_silent(cancelled, authority == Some(true))
@@ -156,7 +129,6 @@ fn own_facts(root: &Path, session: &str, task: &str) -> Result<Value> {
     {
         facts["sortie"] = json!(take);
         facts["engine"] = json!(reg.engine);
-        facts["routed"] = json!(authority == Some(false) && route.as_ref() == Some(&task.id));
         facts["idle"] = json!(outcome::Episode::last(&tx, &task.id, &take.id)?);
         if reg.engine == "opencode" {
             let mut notices = tx.prepare("SELECT id FROM workspace_comments WHERE thread=?1 AND actor=?2 AND id LIKE 'worker-limit-%' ORDER BY sequence DESC LIMIT 2")?;
@@ -169,6 +141,9 @@ fn own_facts(root: &Path, session: &str, task: &str) -> Result<Value> {
             );
         }
     }
+    if release {
+        facts["limit_sequence"] = json!(reclaim::limit_sequence(&tx, session)?);
+    }
     Ok(facts)
 }
 
@@ -176,17 +151,22 @@ fn own_facts(root: &Path, session: &str, task: &str) -> Result<Value> {
 pub(in crate::workspace) struct Observed {
     task: String,
     retirement: Option<bool>,
+    release: Option<bool>,
 }
 
 /// GET handler for `/worker-facts`: [`own_facts`] of the presented key's session, never another's.
 pub(in crate::workspace) async fn serve_facts(
     State(app): State<Arc<App>>,
     Extension(Actor(actor)): Extension<Actor>,
-    Query(Observed { task, retirement }): Query<Observed>,
+    Query(Observed {
+        task,
+        retirement,
+        release,
+    }): Query<Observed>,
 ) -> ApiResult {
     blocking(move || {
         crate::journal::store::validate_key(&task)?;
-        let facts = own_facts(&app.root, &actor, &task)?;
+        let facts = own_facts(&app.root, &actor, &task, release == Some(true))?;
         // Older peers might type exit into an idle cancelled worker, or
         // release its slot on a missed listing. They still run discovery.
         if facts["retiring"] == true && retirement != Some(true) {
@@ -283,8 +263,7 @@ fn start(
             reason == rules::PeerPick::Select
         });
         let Some(choice) = choice else {
-            let mut wait = json!({"act":"idle","reason":reason,"held":reply["held"],
-                "restart_limits":reply["restart_limits"]});
+            let mut wait = json!({"act":"idle","reason":reason,"held":reply["held"]});
             if reason == rules::PeerPick::Held {
                 let task = blocked.ok_or("Missing held task")?;
                 wait["act"] = json!("look");
@@ -298,7 +277,6 @@ fn start(
         // Discovery can outlive the path it started on. Do not claim an offer on a restricted link.
         if let Some(mut hold) = network::hold(store) {
             hold["held"] = reply["held"].take();
-            hold["restart_limits"] = reply["restart_limits"].take();
             return Ok(hold);
         }
         let claim = json!({"op":"reserve","choice":choice,"survey":survey,"repositories":[choice["repository"]],"free_slots":seat::free_slots()?});

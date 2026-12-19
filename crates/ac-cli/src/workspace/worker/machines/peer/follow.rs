@@ -16,14 +16,9 @@ pub(super) fn follow(
     let here = |p: &&overlord::Pane| ours(p) && json!(p.cwd) == record["cwd"];
     let panes = overlord::sessions(base)?;
     let key = key_path(store, name)?;
-    let read = || transport::facts(endpoint, &key, &record["task"]);
-    let seen = read()?;
-    let recheck = || -> Result<()> {
-        if read()? != seen {
-            return Err("The worker task changed before cleanup. Keeping the slot.".into());
-        }
-        Ok(())
-    };
+    let read = |release| transport::facts(endpoint, &key, &record["task"], release);
+    let seen = read(false)?;
+    let recheck = |release| transport::recheck(read(release)?, &seen, release);
     let pane = panes.iter().find(ours);
     let agent = pane.filter(|p| p.agent != "shell" && !p.state_approx);
     let certain = agent.and_then(|p| p.session_id.as_deref());
@@ -47,22 +42,25 @@ pub(super) fn follow(
         closing,
     };
     let standing = generated::peer_stand(&facts, seen["retiring"] == true);
-    // A historical cancellation can keep cleanup in retiring during a new take.
-    outcome::Check {
-        record: &record,
-        agent,
-        facts: &facts,
-        assigned: seen["routed"].as_bool().unwrap_or(facts.assigned),
-        registered: seen["provider_session"]
-            .as_str()
-            .filter(|_| seen["engine"] == record["agent"] || seen["engine"].is_null()),
-        last: serde_json::from_value(seen["idle"].clone())?,
-        sortie: &seen["sortie"],
-        comments: &seen["comments"],
-    }
-    .sync(base, endpoint, &key)?;
+    let (pre_take, pre_limit) =
+        super::super::super::limit_peer::peer_pre_take(&seen, key.exists(), facts.rested, agent);
     let mut act = generated::standing_act(standing);
-    let mut says = generated::standing_says(standing);
+    let limit_note = if act == generated::Act::Release {
+        None
+    } else {
+        super::super::super::limit_peer::peer_check(
+            &record, agent, &facts, &seen, pre_take, name, &token, &files, base, endpoint, &key,
+        )?
+    };
+    if pre_limit {
+        act = generated::Act::Look;
+    }
+    let mut says = super::super::super::limit_recovery::note_says(
+        generated::standing_says(standing),
+        standing,
+        limit_note,
+        pre_limit,
+    );
     let agent_name = record["agent"].as_str().unwrap_or_default();
     let pane_id = record["pane"].as_str();
     let request = record["request"].as_str().unwrap_or_default();
@@ -114,7 +112,7 @@ pub(super) fn follow(
             }
         }
         (generated::Act::Exit, Some(pane_id), _) => {
-            recheck()?;
+            recheck(false)?;
             let worker =
                 ac_agents::worker::worker(agent_name).ok_or("AGENT is not a known agent")?;
             let session = seen["provider_session"].as_str();
@@ -134,7 +132,7 @@ pub(super) fn follow(
                 None => window::write(&token, files.join("exit"), "")?,
                 Some(reason) => {
                     act = generated::Act::Look;
-                    let summary = crate::workspace::worker::exit_summary::peer_exit_summary(
+                    let summary = super::super::super::exit_summary::peer_exit_summary(
                         name, pane_id, &reason,
                     );
                     says = format!("Look: {summary}");
@@ -145,7 +143,7 @@ pub(super) fn follow(
             if !overlord::sessions(base)?.iter().any(|p| here(&p)) {
                 return Err("The pane changed; nothing was closed".into());
             }
-            recheck()?;
+            recheck(false)?;
             overlord::close(base, pane_id)?;
         }
         (generated::Act::Release, ..) => {
@@ -154,8 +152,21 @@ pub(super) fn follow(
                 act = generated::Act::Look;
                 says = format!("Look: pane {live} still runs {program} in the slot of {name}");
             } else {
-                recheck()?;
-                finish(store, command, name, &token)?;
+                match super::super::super::limit_recovery::release_guard(
+                    &files,
+                    endpoint,
+                    &key,
+                    name,
+                    || recheck(agent_name == "opencode"),
+                ) {
+                    Ok(_guard) => finish(store, command, name, &token)?,
+                    Err(error) => {
+                        act = generated::Act::Look;
+                        says = format!(
+                            "Look: worker {name} free-limit board reading could not be cleared; keeping the slot to retry. {error}"
+                        );
+                    }
+                }
             }
         }
         _ => {}

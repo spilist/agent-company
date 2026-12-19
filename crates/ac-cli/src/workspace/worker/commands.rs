@@ -39,7 +39,7 @@ pub fn run(args: &[String]) -> Result<()> {
         )
         .map_err(|failure| failure.message)?,
         ["pass", store, endpoint, key, name] => {
-            sweep::sweep_ended(endpoint, Path::new(key));
+            sweep::sweep_ended(endpoint, Path::new(key), Path::new(store));
             if turn::exists(Path::new(store), name) {
                 turn::pass(Path::new(store), endpoint, Path::new(key), name)?
             } else {

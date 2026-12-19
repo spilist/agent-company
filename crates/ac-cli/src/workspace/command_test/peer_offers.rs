@@ -208,6 +208,36 @@ fn a_skip_naming_one_host_leaves_the_task_to_the_other() {
 }
 
 #[test]
+fn peer_reservation_applies_same_day_free_exhaustion_to_the_survey() {
+    let w = controller(&["fixture"], &[]);
+    switch(&w, "on", true, &[], 0);
+    let at = time();
+    let survey = |positive: bool| {
+        json!({"host":"fixture","checked_at":at,"agents":{"opencode":{
+            "profile":"recognized","observer":true,"configured":true,
+            "quota":{"updated_at":at,"positive":positive,"reset_at":null},
+            "free":true,"free_exhausted":true
+        }}})
+    };
+    let asked = json!({"op":"discover","free_slots":1,"survey":survey(true)});
+    let offer = answer(&w, "fixture", asked)["offers"][0].clone();
+    let choose = |positive: bool| {
+        let mut query = nominate(json!({"op":"discover","free_slots":1,"survey":survey(positive)}), &offer);
+        query["survey"]["checked_at"] = json!(at);
+        query
+    };
+    let refused = answer(&w, "fixture", choose(false));
+    assert_eq!(
+        (&refused["act"], &refused["reason"], &refused["fit"]),
+        (&json!("idle"), &json!("ineligible"), &json!(false)),
+        "{refused}"
+    );
+    let reserved = answer(&w, "fixture", choose(true));
+    assert_eq!(reserved["act"], "reserved", "{reserved}");
+    assert!(!reserved["skip"].as_array().unwrap().contains(&json!("opencode")), "{reserved}");
+}
+
+#[test]
 fn fresh_overload_defers_a_peer_and_stale_or_low_load_stays_available() {
     let w = controller(&["fixture"], &[]);
     switch(&w, "on", true, &[], 0);

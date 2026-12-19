@@ -110,19 +110,16 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
     };
     let pending = files.join("restart-exit");
     if facts.gone && facts.closing {
-        let now = client::json_call(endpoint, starter, "state", None)?;
-        super::reclaim::show_unsent_lost(
+        super::reclaim::unsent::reconcile_closed(
             endpoint,
             starter,
             name,
             acting,
-            &now,
-            record["pane"].as_str().unwrap_or_default(),
+            &files,
+            &record,
             &token,
+            facts.marked,
         )?;
-        if !facts.marked {
-            window::write(&token, files.join("exit"), "")?;
-        }
     }
     let standing = if displaced {
         super::generated::restart_standing(
@@ -134,10 +131,27 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
     } else {
         super::generated::stand(&facts)
     };
-    if let Some(sortie) = active.filter(|_| !displaced) {
-        let registered = named(&view["sessions"], "id", &json!(name))
-            .filter(|s| s["engine"] == record["agent"])
-            .and_then(|s| s["provider_session"].as_str());
+    let worker_key = credentials::path(store, Some(name))?;
+    let registered = named(&view["sessions"], "id", &json!(name))
+        .filter(|s| s["engine"] == record["agent"])
+        .and_then(|s| s["provider_session"].as_str());
+    let pre_take = active.is_none()
+        && !displaced
+        && task.is_some_and(|t| t["state"]["phase"] == "ready")
+        && routed
+        && facts.registered
+        && !facts.taken
+        && !facts.reported;
+    let pre_limit = pre_take
+        && facts.rested
+        && agent
+            .and_then(super::outcome::limit)
+            .is_some_and(|limit| limit.kind == "free_limit");
+    let no_sortie = Value::Null;
+    let mut act = super::generated::standing_act(standing);
+    let limit_note = if act == Act::Release {
+        None
+    } else if let Some(sortie) = active.filter(|_| !displaced) {
         super::outcome::Check {
             record: &record,
             agent,
@@ -147,11 +161,46 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
             registered,
             sortie,
             comments: &view["comments"],
+            name,
+            token: &token,
+            files: &files,
         }
-        .sync(&base, endpoint, &credentials::path(store, Some(name))?)?;
+        .sync(&base, endpoint, &worker_key)?
+    } else if pre_take {
+        super::outcome::Check {
+            record: &record,
+            agent,
+            facts: &facts,
+            assigned: routed,
+            last: None,
+            registered,
+            sortie: &no_sortie,
+            comments: &view["comments"],
+            name,
+            token: &token,
+            files: &files,
+        }
+        .sync(&base, endpoint, &worker_key)?
+    } else {
+        super::limit_recovery::cleanup(&super::limit_recovery::Context {
+            name,
+            token: &token,
+            files: &files,
+            endpoint,
+            base: &base,
+            key: &worker_key,
+        });
+        None
+    };
+    if pre_limit {
+        act = Act::Look;
     }
-    let mut act = super::generated::standing_act(standing);
-    let mut says = super::generated::standing_says(standing);
+    let mut says = super::limit_recovery::note_says(
+        super::generated::standing_says(standing),
+        standing,
+        limit_note,
+        pre_limit,
+    );
     let send = |by: &Path, key: &str, acting: Option<&str>, command: Value| {
         let request = json!({"key":format!("{name}-{key}"),"acting":acting,"command":command});
         let proof = acting.map(|_| starter);
@@ -320,15 +369,8 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
                             intent.to_string(),
                         )?;
                         overlord::close(&base, pane)?;
-                        let now = client::json_call(endpoint, starter, "state", None)?;
-                        super::reclaim::show_unsent_lost(
-                            endpoint,
-                            starter,
-                            name,
-                            acting,
-                            &now,
-                            record["pane"].as_str().unwrap_or_default(),
-                            &token,
+                        super::reclaim::unsent::warn_unsent_lost(
+                            endpoint, starter, name, acting, &record, &token,
                         )?;
                         typed = json!("closed the pane");
                         false
@@ -394,36 +436,58 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
                     "Look: worker {name} live agent in slot: pane {pane_id} still runs {agent_name}. Ask the pane owner to finish or exit, then run ac worker pass."
                 );
             } else {
-                return_threads()?;
-                if grant.is_some_and(|grant| grant["revoked_at"].is_null()) {
-                    apply(
-                        "revoke",
-                        json!({"operation":"revoke","grant":format!("{name}-grant"),"reason":"The worker session ended"}),
-                    )?;
-                }
-                super::reclaim::clear(
-                    endpoint,
-                    starter,
-                    &view,
-                    acting,
-                    &token,
-                    &[
-                        super::reclaim::subject(name),
-                        super::reclaim::live_subject(name),
-                    ],
-                );
-                if displaced {
-                    recheck()?;
+                let sequence = || {
+                    let mut db = crate::storage::read_database(&store.join("journal.sqlite3"))?;
+                    super::reclaim::limit_sequence(&db.transaction()?, name)
+                };
+                let guard = (!displaced)
+                    .then(|| {
+                        super::limit_recovery::release_guard(
+                            &files,
+                            endpoint,
+                            &worker_key,
+                            name,
+                            sequence,
+                        )
+                    })
+                    .transpose();
+                if let Err(error) = &guard {
+                    act = Act::Look;
+                    says = format!(
+                        "Look: worker {name} free-limit board reading could not be cleared; keeping the slot to retry. {error}"
+                    );
                 } else {
-                    super::reclaim::return_to_ready(endpoint, starter, name, &record["task"])?;
-                    if let Some(pane_id) = record["pane"].as_str()
-                        && overlord::sessions(&base)?.iter().any(|p| here(&p))
-                    {
-                        overlord::close(&base, pane_id)?;
+                    return_threads()?;
+                    if grant.is_some_and(|grant| grant["revoked_at"].is_null()) {
+                        apply(
+                            "revoke",
+                            json!({"operation":"revoke","grant":format!("{name}-grant"),"reason":"The worker session ended"}),
+                        )?;
                     }
-                    let _ = fs::remove_file(credentials::path(store, Some(name))?);
+                    super::reclaim::clear(
+                        endpoint,
+                        starter,
+                        &view,
+                        acting,
+                        &token,
+                        &[
+                            super::reclaim::subject(name),
+                            super::reclaim::live_subject(name),
+                        ],
+                    );
+                    if displaced {
+                        recheck()?;
+                    } else {
+                        super::reclaim::return_to_ready(endpoint, starter, name, &record["task"])?;
+                        if let Some(pane_id) = record["pane"].as_str()
+                            && overlord::sessions(&base)?.iter().any(|p| here(&p))
+                        {
+                            overlord::close(&base, pane_id)?;
+                        }
+                        let _ = fs::remove_file(credentials::path(store, Some(name))?);
+                    }
+                    slots::release(&token, false)?;
                 }
-                slots::release(&token, false)?;
             }
         }
         _ => {}

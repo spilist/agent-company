@@ -48,6 +48,16 @@ if '--- message ' not in prompt:
     if 'WAIT-FIRST' in req:
         apply({'operation':'wait','task':task,'expected':expected(v),'sortie':t['current_sortie'],
                'reason':'Need correction','resume_when':'Main sends correction','uncertain':False})
+    elif 'MID-ACK' in req:
+        for _ in range(100):
+            cs = [x for x in view()['comments'] if x['id'] == 'correction']
+            if cs: break
+            time.sleep(0.05)
+        else:
+            raise SystemExit('no mid message')
+        c = cs[0]
+        apply({'operation':'acknowledge','thread':task,'comment':'correction','digest':c['source']['snapshot']})
+        sys.exit(3)
     else:
         time.sleep(1.5)
     print(json.dumps({'type':'turn.completed','usage':{'input_tokens':10,'cached_input_tokens':5,'output_tokens':2}}), flush=True)
@@ -59,6 +69,9 @@ correction = ''
 for cid, actor, digest, body in blocks:
     apply({'operation':'acknowledge','thread':task,'comment':cid,'digest':digest})
     correction = body.strip()
+if 'STOP-ALWAYS' in correction or ('STOP-ONCE' in correction and not os.path.exists(os.path.join(store, 'stop-once'))):
+    open(os.path.join(store, 'stop-once'), 'w').write('1')
+    sys.exit(0)
 v = view(); t = v['journal']['tasks'][0]
 apply({'operation':'report','task':task,'expected':expected(v),'sortie':t['current_sortie'],
        'summary':'Applied: ' + correction,'evidence':[{'reference':'correction','observation':'applied in next turn'}]})
@@ -72,8 +85,14 @@ struct Fixture {
     root: PathBuf,
 }
 
-fn setup(requirements: &str) -> Fixture {
-    let (w, stand, root) = super::fixture();
+fn setup_mode(requirements: &str, wake: bool) -> Fixture {
+    let mut w = Workspace::empty();
+    if wake {
+        fs::write(w.directory.path().join("turn-wake"), "").unwrap();
+    }
+    let stand = Overlord::start(&w, vec![]);
+    w.start();
+    let root = fs::canonicalize(w.directory.path()).unwrap();
     let (project, bin) = (root.join("project"), root.join("bin"));
     fs::create_dir_all(&project).unwrap();
     fs::create_dir_all(&bin).unwrap();
@@ -88,6 +107,14 @@ fn setup(requirements: &str) -> Fixture {
     w.apply("main-commission", "commander", json!({"operation":"commission","role":"main","sessions":[STARTER],"scope":{"kind":"company"},"capabilities":["manage","work"],"source":w.show()["comments"][0]["source"],"reason":"Main owns returned conversations"}));
     w.apply("main-bind", STARTER, json!({"operation":"bind","commission":"main-commission","generation":0,"session":STARTER,"reason":"Main is active","evidence":[{"reference":"fixture","observation":"Main is registered"}]}));
     Fixture { w, stand, root }
+}
+
+fn setup(requirements: &str) -> Fixture {
+    setup_mode(requirements, false)
+}
+
+fn setup_wake(requirements: &str) -> Fixture {
+    setup_mode(requirements, true)
 }
 
 fn command(f: &Fixture, args: &[&str]) -> Command {
@@ -404,3 +431,6 @@ fn a_message_the_worker_already_acknowledged_mid_turn_is_not_redelivered() {
     assert_eq!(result["turn"], 1);
     assert_eq!(pids(&f).len(), 1, "no redundant turn for an acknowledged message");
 }
+
+#[path = "worker_turn_test/interrupt.rs"]
+mod interrupt;

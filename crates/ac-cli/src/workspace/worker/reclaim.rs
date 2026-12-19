@@ -7,6 +7,8 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 
+pub(super) mod unsent;
+
 static SEQ: AtomicU64 = AtomicU64::new(0);
 
 fn tag(prefix: &str) -> String {
@@ -161,6 +163,67 @@ fn show(
     Ok(())
 }
 
+pub const LIMIT_SUFFIX: &str = " free limit";
+
+pub fn limit_subject(name: &str) -> String {
+    format!("Worker {name}{LIMIT_SUFFIX}")
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn show_limit_stop(
+    endpoint: &str,
+    key: &Path,
+    name: &str,
+    view: &Value,
+    summary: &str,
+    token: &str,
+) -> Result<()> {
+    show(
+        endpoint,
+        key,
+        name,
+        Some(name),
+        view,
+        limit_subject(name),
+        "free-limit",
+        summary.to_owned(),
+        token,
+        3600,
+    )
+}
+
+pub fn clear_limit_stop(endpoint: &str, key: &Path, name: &str, view: &Value) -> Result<()> {
+    let subject = limit_subject(name);
+    let Some(row) = fresh::row(view, Some(name), &subject) else {
+        return Ok(());
+    };
+    let sequence = row["report_sequence"]
+        .as_u64()
+        .ok_or("The worker reading has no report sequence")?;
+    retract_limit(endpoint, key, name, sequence)
+}
+
+pub fn limit_sequence(tx: &rusqlite::Transaction<'_>, name: &str) -> Result<Option<u64>> {
+    if !tx
+        .prepare("SELECT 1 FROM workspace_readings WHERE source=?1 AND subject=?2")?
+        .exists([name, &limit_subject(name)])?
+    {
+        return Ok(None);
+    }
+    let sequence = crate::workspace::readings::report_sequence(tx, name)?
+        .ok_or("The worker reading has no report sequence")?;
+    Ok(Some(sequence))
+}
+
+pub fn retract_limit(endpoint: &str, key: &Path, name: &str, sequence: u64) -> Result<()> {
+    let subject = limit_subject(name);
+    let request = json!({"key":tag("limit-clear"), "command":{
+        "operation":"retract","subjects":[subject],"report_sequence":sequence
+    }});
+    client::json_call(endpoint, key, "commands", Some(&request))?;
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn show_exit_blocked(
     endpoint: &str,
@@ -212,37 +275,6 @@ pub fn show_live_agent(
         summary,
         token,
         3600,
-    )
-}
-
-pub fn unsent_subject(name: &str) -> String {
-    format!("Worker {name} unsent text not preserved")
-}
-
-#[allow(clippy::too_many_arguments)]
-pub fn show_unsent_lost(
-    endpoint: &str,
-    starter: &Path,
-    name: &str,
-    acting: Option<&str>,
-    view: &Value,
-    pane: &str,
-    token: &str,
-) -> Result<()> {
-    let summary = format!(
-        "Worker {name} closed pane {pane}: unsent text in this worker window is not preserved (이 대원 창의 미전송 글은 보존되지 않음)"
-    );
-    show(
-        endpoint,
-        starter,
-        name,
-        acting,
-        view,
-        unsent_subject(name),
-        "unsent-text",
-        summary,
-        token,
-        86400,
     )
 }
 

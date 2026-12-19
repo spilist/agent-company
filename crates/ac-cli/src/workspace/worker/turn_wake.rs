@@ -37,7 +37,7 @@ pub(super) fn held_tasks(store: &Path) -> Vec<(String, Option<String>)> {
         .into_iter()
         .filter_map(|name| {
             let record = turn::load(store, &name).ok()?;
-            if record["status"] == "failed" {
+            if record["status"] == "failed" && record["interrupted"].as_bool() != Some(true) {
                 return None;
             }
             let task = record["task"].as_str().map(str::to_owned);

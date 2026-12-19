@@ -50,6 +50,196 @@ pub(super) fn cleanup_authority(ctx: &turn::Ctx<'_>, task: &str) -> Result<()> {
     Ok(())
 }
 
+pub(super) fn surface_failure(ctx: &turn::Ctx<'_>, record: &mut Value) -> Result<()> {
+    if record["failure_comment"].is_string() {
+        return Ok(());
+    }
+    let task = record["task"].as_str().unwrap_or_default();
+    let body = format!(
+        "Turn worker {} stopped before completing its turn: {}. The task is still held by this worker and needs main's action.",
+        ctx.name,
+        record["error"].as_str().unwrap_or("turn interrupted")
+    );
+    let request = json!({
+        "key": format!("{}-turn-failed-{}", ctx.name, record["turn"].as_u64().unwrap_or(0)),
+        "command": {"operation":"comment","thread":task,"body":body}
+    });
+    let receipt = client::json_call(ctx.endpoint, ctx.key, "commands", Some(&request))?;
+    if let Some(id) = receipt["result"]["comment"].as_str() {
+        record["failure_comment"] = json!(id);
+        turn::save(ctx.store, ctx.name, record)?;
+    }
+    Ok(())
+}
+
+pub(super) fn interrupt(ctx: &turn::Ctx<'_>, record: &mut Value, error: String) -> Result<bool> {
+    record["pid"] = Value::Null;
+    record["start_ticks"] = Value::Null;
+    record["owner_pid"] = Value::Null;
+    record["owner_start"] = Value::Null;
+    record["error"] = json!(error);
+    record["interrupted"] = json!(true);
+    let retry = record["retries"].as_u64().unwrap_or(0) == 0;
+    record["retries"] = json!(1);
+    record["status"] = json!(if retry { "interrupted" } else { "failed" });
+    turn::save(ctx.store, ctx.name, record)?;
+    let _ = turn::release_clean_slot(ctx, record)?;
+    if !retry {
+        surface_failure(ctx, record)?;
+    }
+    Ok(retry)
+}
+
+pub(super) fn task_phase(view: &Value, task: &str, name: &str) -> (String, bool) {
+    let Some(doc) = reclaim::named(&view["journal"]["tasks"], "id", &json!(task)) else {
+        return ("gone".into(), false);
+    };
+    let phase = doc["state"]["phase"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    let owner = reclaim::named(&doc["sorties"], "id", &doc["current_sortie"])
+        .is_some_and(|sortie| sortie["owner"] == name);
+    (phase, owner)
+}
+
+pub(super) fn finish_turn(
+    ctx: &turn::Ctx<'_>,
+    record: &mut Value,
+    task: &str,
+    turn_no: u64,
+    observed: Option<String>,
+    exec: super::turn_exec::Exec,
+) -> Result<Value> {
+    if let Some(session) = observed.or(exec.session.clone()) {
+        record["provider_session"] = json!(session);
+    }
+    record["tokens"] = exec.tokens;
+    record["result"] = exec.result.clone().map_or(Value::Null, Value::String);
+    record["exit"] = exec.exit.map_or(Value::Null, |code| json!(code));
+    record["pid"] = Value::Null;
+    record["start_ticks"] = Value::Null;
+    let mut error = exec.error;
+    if exec.timed_out {
+        error = Some("turn process exceeded the time limit".to_owned());
+    } else if error.is_none() {
+        if let Some(code) = exec.exit.filter(|code| *code != 0) {
+            error = Some(format!("turn CLI exited with status {code}"));
+        } else if exec.exit.is_none() {
+            error = Some("turn CLI ended without an exit status".to_owned());
+        } else if record["provider_session"].is_null() {
+            error = Some("turn CLI produced no session id".to_owned());
+        }
+    }
+    record["error"] = error.clone().map_or(Value::Null, Value::String);
+    let view = ctx.view(task)?;
+    let (phase, owner) = task_phase(&view, task, ctx.name);
+    if phase == "ready" && !owner && error.is_some() {
+        record["turn"] = json!(turn_no);
+        record["status"] = json!("failed");
+        record["interrupted"] = json!(false);
+        record["retries"] = json!(0);
+        record["in_flight"] = json!([]);
+        turn::save(ctx.store, ctx.name, record)?;
+        cleanup_authority(ctx, task)?;
+        let released = turn::release_clean_slot(ctx, record)?;
+        return Ok(output(
+            "failed",
+            "look",
+            format!(
+                "Look: turn start failed: {}{}",
+                error.as_deref().unwrap_or("turn failed"),
+                if released { " (slot released)" } else { "" }
+            ),
+            record,
+        ));
+    }
+    if matches!(
+        phase.as_str(),
+        "reported" | "accepted" | "cancelled" | "gone" | "ready"
+    ) {
+        record["turn"] = json!(turn_no);
+        record["interrupted"] = json!(false);
+        record["retries"] = json!(0);
+        turn::commit_acks(record, &view, ctx.name);
+        record["in_flight"] = json!([]);
+        return finish(ctx, task, record);
+    }
+    let pending_now = turn::pending_comments(&view, task, ctx.name, &record["seen"], true);
+    let acked_mid = pending_now.iter().any(|entry| {
+        view["comments"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|c| c["id"] == entry["id"])
+            .is_some_and(|c| {
+                c["acknowledged_by"]
+                    .as_array()
+                    .is_some_and(|list| list.iter().any(|v| v == ctx.name))
+            })
+    });
+    let had_work = !record["in_flight"].as_array().is_some_and(|a| a.is_empty()) || acked_mid;
+    if error.is_some() || (had_work && phase == "running") {
+        let message =
+            error.unwrap_or_else(|| "turn CLI exited before reporting or waiting".to_owned());
+        if !interrupt(ctx, record, message.clone())? {
+            return Ok(output(
+                "failed",
+                "look",
+                format!(
+                    "Look: turn worker {} stopped before completing its turn: {} (task still held, needs main action)",
+                    ctx.name, message
+                ),
+                record,
+            ));
+        }
+        return Ok(output(
+            "interrupted",
+            "wait",
+            format!(
+                "Waiting: turn worker {} resumes its interrupted turn",
+                ctx.name
+            ),
+            record,
+        ));
+    }
+    record["turn"] = json!(turn_no);
+    record["interrupted"] = json!(false);
+    record["retries"] = json!(0);
+    turn::commit_acks(record, &view, ctx.name);
+    record["in_flight"] = json!([]);
+    record["status"] = json!("between");
+    let released = turn::release_clean_slot(ctx, record)?;
+    if phase == "waiting" {
+        record["status"] = json!("waiting");
+        turn::save(ctx.store, ctx.name, record)?;
+        return Ok(output(
+            "waiting",
+            "wait",
+            format!(
+                "Waiting: turn {turn_no} ended with a wait{}",
+                if released { " (slot released)" } else { "" }
+            ),
+            record,
+        ));
+    }
+    turn::save(ctx.store, ctx.name, record)?;
+    Ok(output(
+        "between",
+        "wait",
+        format!(
+            "Waiting: turn {turn_no} ended{} (session {})",
+            if released {
+                ", slot released"
+            } else {
+                ", slot kept"
+            },
+            record["provider_session"].as_str().unwrap_or("pending")
+        ),
+        record,
+    ))
+}
+
 pub(super) fn finish(ctx: &turn::Ctx<'_>, task: &str, record: &mut Value) -> Result<Value> {
     let held = reclaim::held(ctx.name).ok();
     if let Some((_, ref tree, _, _)) = held
