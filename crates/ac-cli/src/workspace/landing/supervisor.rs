@@ -281,12 +281,41 @@ fn tick(
                 })
                 .collect(),
         );
+        let main = super::notice::Main::new();
+        let mut blockers = std::collections::BTreeMap::new();
         let holds =
             checks::select(
                 &tx,
                 &mut candidates,
                 held || installing,
-                |work, check| match pass.priority(Some(&tx), root, &actor, work, check) {
+                |work, check| match pass
+                    .priority(Some(&tx), root, &actor, work, check)
+                    .and_then(|rank| {
+                        if matches!(rank, checks::Priority::Parked(_)) {
+                            return Ok(rank);
+                        }
+                        if super::super::authority::find(
+                            &tx,
+                            &actor,
+                            Some(&format!("task:{}", work.task)),
+                            super::super::generated::Capability::Manage,
+                        )?
+                        .is_none()
+                        {
+                            return Err("Arrival requires task management authority".into());
+                        }
+                        if let Some(block) = super::arrival::stage(
+                            &tx,
+                            root,
+                            &checkout,
+                            work,
+                            super::notice::fetched(&main).ok(),
+                        )? {
+                            blockers.insert(work.report.clone(), (work.clone(), block));
+                            return Ok(checks::Priority::Parked(None));
+                        }
+                        Ok(rank)
+                    }) {
                     Ok(rank) => rank,
                     Err(error) => {
                         pass.reasons
@@ -296,6 +325,23 @@ fn tick(
                 },
             )?;
         pass.reasons.extend(holds);
+        for (work, block) in blockers.into_values() {
+            match super::arrival::block_matches_remote_main(&checkout, &block) {
+                Ok(true) => (),
+                held => {
+                    let why = held
+                        .err()
+                        .map_or("main moved".to_owned(), |e| e.to_string());
+                    pass.reasons.push(format!(
+                        "Queue report {} waits. Arrival block is not current. {why}",
+                        work.report
+                    ));
+                    continue;
+                }
+            }
+            repair::review_comment(&tx, root, &actor, &work, &block)?;
+            super::step::retry(&tx, root, &actor, &work, &block)?;
+        }
     }
     tx.commit()?;
     for (_, work) in candidates {
