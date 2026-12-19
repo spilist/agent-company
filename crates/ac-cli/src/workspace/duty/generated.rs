@@ -209,7 +209,7 @@ pub fn contention_limit() -> u64 {
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn sample_alarm(slow: bool, contention: bool, streak: u64) -> bool {
-    slow && (!contention || (contention_limit() <= streak.checked_add(1).expect("a number past a u64")))
+    slow && (!contention || (contention_limit().saturating_sub(1) <= streak))
 }
 
 #[rustfmt::skip]

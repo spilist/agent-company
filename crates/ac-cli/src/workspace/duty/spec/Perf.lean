@@ -80,7 +80,7 @@ def sampleAction (configured active measured slow : Bool) : SampleAction :=
 def contentionLimit : Nat := 3
 
 def sampleAlarm (slow contention : Bool) (streak : Nat) : Bool :=
-  slow && (!contention || contentionLimit ≤ streak + 1)
+  slow && (!contention || contentionLimit - 1 ≤ streak)
 
 theorem quiet_without_slow (contention : Bool) (streak : Nat) :
     sampleAlarm false contention streak = false := by
