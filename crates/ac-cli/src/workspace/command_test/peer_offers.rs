@@ -171,6 +171,8 @@ fn the_controller_keeps_how_each_hosts_latest_request_ended() {
     };
     answer(&w, "peer-b", discover("peer-b"));
     assert_eq!((kept()["ok"].clone(), kept()["problem"].clone()), (json!(true), Value::Null));
+    assert_eq!(kept()["act"], "idle");
+    assert_eq!(kept()["reason"], "disabled");
     refused(&w, "peer-b", discover("peer-c"));
     assert_eq!(kept()["ok"], false);
     assert!(kept()["problem"].is_string() && kept()["at"].is_u64(), "{}", kept());

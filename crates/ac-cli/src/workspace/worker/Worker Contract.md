@@ -617,7 +617,7 @@ Use an existing private authenticated route between hosts and keep the controlle
 1. Enable the commander seat switch and ensure the controller's Overlord roster includes the peer.
    Register a fresh session on each eligible peer, grant work and arrange for it to read its inbox as in [remote registration](../../../../../docs/Install.md#start-the-session-and-register-it).
    Check that the peer can reach the same workspace and maps the repository.
-2. Before admitting work for local pickup, write the controller's private `STORE/worker-pull.json` by atomic replacement.
+2. `STORE/worker-pull.json` is optional: without it, any idle registered peer session with a scoped work grant and a mapped repository can take ready work (capabilities default to none and the current task basis is read from the view). To restrict local pickup to chosen sessions, tasks or capabilities, write the controller's private `STORE/worker-pull.json` by atomic replacement.
    For an existing task pause pickup and verify no worker is already starting it before adding it.
    Copy the exact `basis.task.expected` from its task conversation.
    Choose capabilities for the work, leaving the host choice to matching offers.

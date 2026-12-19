@@ -235,3 +235,13 @@ fn peer_pull_offer_requires_an_exact_idle_pane_and_omits_checkout_paths() {
     assert!(value["free_slots"].as_u64().unwrap() > 0);
     assert!(!value.to_string().contains(env!("CARGO_MANIFEST_DIR")));
 }
+
+#[test]
+fn an_idle_peer_session_can_take_ready_work_without_a_manual_pull_policy() {
+    let w = setup();
+    enable(&w);
+    fs::remove_file(w.store.join("worker-pull.json")).unwrap();
+    let assigned = success(pull(&w, "b", &offer("b")).wait_with_output().unwrap());
+    assert_eq!(assigned["act"], "assigned");
+    assert_eq!(assigned["task"], TASK);
+}

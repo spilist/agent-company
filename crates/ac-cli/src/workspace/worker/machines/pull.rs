@@ -135,7 +135,10 @@ impl Offer {
         let registered =
             named(&view["sessions"], "id", &json!(session)).ok_or("Unregistered peer session")?;
         if host.trim().is_empty()
-            || policy.sessions.get(session) != Some(host)
+            || policy
+                .sessions
+                .get(session)
+                .is_some_and(|mapped| mapped != host)
             || registered["engine"] != self.agent
             || registered["provider_session"] != self.provider_session
             || ac_agents::worker::worker(&self.agent).is_none()
@@ -189,12 +192,13 @@ pub(in crate::workspace::worker) fn pull(
     if act == generated::SeatAct::Start {
         let held = resume::held_all(root)?;
         for task in candidates {
-            let Some(need) = policy.tasks.get(&task) else {
-                continue;
-            };
+            let need = policy.tasks.get(&task);
             let thread =
                 named(&view["threads"], "id", &json!(task)).ok_or("No task conversation")?;
-            if thread["basis"]["task"]["expected"] != json!(need.expected)
+            let expected = need
+                .map(|need| serde_json::to_value(need.expected).unwrap_or(Value::Null))
+                .unwrap_or_else(|| thread["basis"]["task"]["expected"].clone());
+            if thread["basis"]["task"]["expected"] != expected
                 || resume::already_held(&held, &task, true)
             {
                 continue;
@@ -223,10 +227,11 @@ pub(in crate::workspace::worker) fn pull(
             let mapped = offer
                 .repositories
                 .contains(&repository(&view, &json!(task))?);
-            let equipped = need
-                .capabilities
-                .iter()
-                .all(|c| offer.capabilities.contains(c));
+            let equipped = need.is_none_or(|need| {
+                need.capabilities
+                    .iter()
+                    .all(|c| offer.capabilities.contains(c))
+            });
             let time = now();
             let checked = offer.survey.checked_at;
             let current =
@@ -248,7 +253,7 @@ pub(in crate::workspace::worker) fn pull(
             // A different peer with the same observation loses at the journal basis check.
             let request = json!({"key":format!("pull-{}", storage::digest(session.as_bytes())),
                 "command":{"operation":"assign","thread":task,"session":session,
-                "generation":thread["generation"],"expected":need.expected,
+                "generation":thread["generation"],"expected":expected,
                 "reason":format!("Peer offer from {host} checked at {checked} for {}",offer.agent)}});
             client::json_call(endpoint, key, "commands", Some(&request))?;
             if let Err(e) = history::save(
