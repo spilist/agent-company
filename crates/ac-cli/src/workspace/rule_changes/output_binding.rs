@@ -83,11 +83,17 @@ pub(super) fn validate_data_fragments(
     }
     if let Some(fragment) = generated_result(after, "generated-output::duty::manual_hidden") {
         let mut actual = Vec::new();
-        for line in fragment.lines() {
-            let Some(range) = line.trim().strip_prefix('|') else {
-                continue;
-            };
-            let range = range.trim();
+        let body = fragment
+            .split_once("matches!(character as u32,")
+            .and_then(|(_, rest)| rest.rsplit_once(')').map(|(body, _)| body))
+            .ok_or(
+                "Generated output generated-output::duty::manual_hidden has an unsampled pattern",
+            )?;
+        for range in body
+            .split('|')
+            .map(str::trim)
+            .filter(|range| !range.is_empty())
+        {
             let (start, end) = range.split_once("..=").ok_or(
                 "Generated output generated-output::duty::manual_hidden has an unsampled pattern",
             )?;

@@ -91,6 +91,7 @@ pub(super) fn normalize_consumer(source: &str) -> String {
     let mut space = false;
     let mut block_depth = 0;
     let mut line_comment = false;
+    let mut after_block = false;
     let mut string = false;
     while index < chars.len() {
         let char = chars[index];
@@ -109,6 +110,7 @@ pub(super) fn normalize_consumer(source: &str) -> String {
             } else if char == '*' && chars.get(index + 1) == Some(&'/') {
                 block_depth -= 1;
                 index += 2;
+                after_block = block_depth == 0;
             } else {
                 index += 1;
             }
@@ -124,6 +126,15 @@ pub(super) fn normalize_consumer(source: &str) -> String {
                 string = false;
             }
             continue;
+        }
+        if after_block {
+            after_block = false;
+            if !space
+                && output.chars().next_back().is_some_and(is_identifier)
+                && is_identifier(char)
+            {
+                space = true;
+            }
         }
         if char == '/' && chars.get(index + 1) == Some(&'/') {
             line_comment = true;
@@ -152,6 +163,10 @@ pub(super) fn normalize_consumer(source: &str) -> String {
         }
     }
     output
+}
+
+fn is_identifier(char: char) -> bool {
+    char.is_alphanumeric() || char == '_'
 }
 
 pub(super) fn references_generated(source: &str) -> bool {

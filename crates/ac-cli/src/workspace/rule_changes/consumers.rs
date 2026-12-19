@@ -11,8 +11,8 @@ pub(super) fn changed(
 ) -> super::super::Result<Vec<String>> {
     let mut exports = generated_exports(repo, base)?;
     exports.extend(generated_exports(repo, commit)?);
-    let mut reexports = generated_aliases(repo, base)?;
-    reexports.extend(generated_aliases(repo, commit)?);
+    let mut accesses = generated_accesses(repo, base)?;
+    accesses.extend(generated_accesses(repo, commit)?);
     let mut consumers = Vec::new();
     for path in changed {
         if !path.ends_with(".rs")
@@ -27,9 +27,9 @@ pub(super) fn changed(
                 .is_some_and(|source| {
                     let code = sampling::consumer_code(&source);
                     sampling::references_generated(&source)
-                        || (reexports
+                        || (accesses
                             .iter()
-                            .any(|reexport| code.contains(&format!("{reexport}::")))
+                            .any(|access| code.contains(&format!("{access}::")))
                             && exports
                                 .iter()
                                 .any(|export| mentions_identifier(&code, export)))
@@ -42,9 +42,9 @@ pub(super) fn changed(
     Ok(consumers)
 }
 
-fn generated_aliases(repo: &Path, revision: &str) -> super::super::Result<BTreeSet<String>> {
+fn generated_accesses(repo: &Path, revision: &str) -> super::super::Result<BTreeSet<String>> {
     let output = Command::new("git")
-        .args(["grep", "-l", "generated as", revision, "--", "*.rs"])
+        .args(["grep", "-l", "generated", revision, "--", "*.rs"])
         .current_dir(repo)
         .output()
         .map_err(|error| format!("Cannot find generated aliases: {error}"))?;
@@ -53,29 +53,49 @@ fn generated_aliases(repo: &Path, revision: &str) -> super::super::Result<BTreeS
     }
     if !output.status.success() {
         return Err(format!(
-            "Cannot find generated aliases: {}",
+            "Cannot find generated-rule re-exports: {}",
             String::from_utf8_lossy(&output.stderr).trim()
         )
         .into());
     }
     let output = String::from_utf8_lossy(&output.stdout);
-    let signature = Regex::new(r"generated\s+as\s+([A-Za-z_][A-Za-z0-9_]*)")
-        .expect("the generated alias pattern is valid");
-    let mut aliases = BTreeSet::new();
+    let signature =
+        Regex::new(r"(?s)use\b[^;]*\bgenerated\b(?:\s+as\s+([A-Za-z_][A-Za-z0-9_]*)|::)")
+            .expect("the generated re-export pattern is valid");
+    let mut accesses = BTreeSet::new();
     for path in output
         .lines()
         .filter_map(|line| line.split_once(':').map(|(_, path)| path))
+        .filter(|path| !generated_path(path))
     {
         let Ok(source) = git(repo, &["show", &format!("{revision}:{path}")]) else {
             continue;
         };
-        aliases.extend(
-            signature
-                .captures_iter(&source)
+        let captures = signature.captures_iter(&source).collect::<Vec<_>>();
+        if captures.is_empty() {
+            continue;
+        }
+        accesses.extend(
+            captures
+                .into_iter()
                 .filter_map(|capture| capture.get(1).map(|name| name.as_str().to_owned())),
         );
+        if let Some(module) = module_name(path) {
+            accesses.insert(module);
+        }
     }
-    Ok(aliases)
+    Ok(accesses)
+}
+
+fn module_name(path: &str) -> Option<String> {
+    let mut parts = path.rsplit('/');
+    let file = parts.next()?;
+    let name = if file == "mod.rs" {
+        parts.next()?
+    } else {
+        file.strip_suffix(".rs")?
+    };
+    Some(name.to_owned())
 }
 
 fn generated_exports(repo: &Path, revision: &str) -> super::super::Result<BTreeSet<String>> {

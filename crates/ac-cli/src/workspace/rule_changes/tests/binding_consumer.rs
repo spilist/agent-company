@@ -65,16 +65,25 @@ fn a_docs_profile_change_cannot_mask_an_unrelated_emitter_change() {
 #[test]
 fn a_duty_range_change_cannot_emit_a_different_range() {
     let before = json!([
-        ["generated-output::duty::manual_hidden", [["| 66..=66\n"]]],
+        [
+            "generated-output::duty::manual_hidden",
+            [["matches!(character as u32, 66..=66)\n"]]
+        ],
         ["duty::hidden_ranges", [[66, 66]]]
     ]);
     let valid = json!([
-        ["generated-output::duty::manual_hidden", [["| 66..=68\n"]]],
+        [
+            "generated-output::duty::manual_hidden",
+            [["matches!(character as u32, 66..=68)\n"]]
+        ],
         ["duty::hidden_ranges", [[66, 68]]]
     ]);
     assert!(render_changes(&before, &valid).unwrap().is_some());
     let masked = json!([
-        ["generated-output::duty::manual_hidden", [["| 66..=67\n"]]],
+        [
+            "generated-output::duty::manual_hidden",
+            [["matches!(character as u32, 66..=67)\n"]]
+        ],
         ["duty::hidden_ranges", [[66, 68]]]
     ]);
     assert!(
@@ -83,8 +92,24 @@ fn a_duty_range_change_cannot_emit_a_different_range() {
             .to_string()
             .contains("does not match its sampled ranges")
     );
+    let first_arm = json!([
+        [
+            "generated-output::duty::manual_hidden",
+            [["matches!(character as u32, 66..=66 | 66..=67)\n"]]
+        ],
+        ["duty::hidden_ranges", [[66, 67]]]
+    ]);
+    assert!(
+        render_changes(&before, &first_arm)
+            .unwrap_err()
+            .to_string()
+            .contains("does not match its sampled ranges")
+    );
     let single = json!([
-        ["generated-output::duty::manual_hidden", [["| 66\n"]]],
+        [
+            "generated-output::duty::manual_hidden",
+            [["matches!(character as u32, 66)\n"]]
+        ],
         ["duty::hidden_ranges", [[66, 68]]]
     ]);
     assert!(
@@ -113,12 +138,12 @@ fn every_changed_direct_generated_consumer_selects_comparison_evidence() {
         "pub fn valid_count(count: usize) -> bool { count > 0 }\n",
     )
     .unwrap();
-    fs::write(&origin, "pub use crate::slots::generated as origin;\n").unwrap();
+    fs::write(&origin, "pub(crate) use generated::{valid_count};\n").unwrap();
     fs::write(&unrelated, "fn main() { valid_count(1); }\n").unwrap();
     fs::create_dir_all(consumer.parent().unwrap()).unwrap();
     fs::write(
         &consumer,
-        "use crate::slots::origin::valid_count;\nfn count() -> bool { valid_count(1) }\n",
+        "use crate::slots::valid_count;\nfn count() -> bool { valid_count(1) }\n",
     )
     .unwrap();
     fs::write(&unrelated, "fn main() { valid_count(1) && true; }\n").unwrap();
@@ -126,7 +151,7 @@ fn every_changed_direct_generated_consumer_selects_comparison_evidence() {
     git(&repo, &["commit", "--quiet", "-m", "Base"]).unwrap();
     fs::write(
         &consumer,
-        "use crate::slots::origin::valid_count;\nfn count() -> bool { valid_count(1) && true }\n",
+        "use crate::slots::valid_count;\nfn count() -> bool { valid_count(1) && true }\n",
     )
     .unwrap();
     git(

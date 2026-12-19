@@ -61,6 +61,10 @@ fn changed_formal_files_select_every_affected_suite() {
         sampling::normalize_consumer("fn check() { call(/* note */argument) }"),
         "fn check() { call(argument) }"
     );
+    assert_eq!(
+        sampling::normalize_consumer("fn check() { let/* note */mut json = 1; }"),
+        "fn check() { let mut json = 1; }"
+    );
     assert!(
         specs(&["crates/ac-cli/src/new/spec/Unknown.lean".into()])
             .unwrap_err()
