@@ -332,8 +332,10 @@ pub(super) fn retry(
         comment(tx, root, actor, work, text)?;
     }
     tx.execute(
-                "INSERT INTO landing_progress(task,report,status) VALUES(?1,?2,'retry') ON CONFLICT(task) DO UPDATE SET report=excluded.report,status='retry', review_commit=NULL,review_receipt=NULL",
-                params![work.task, work.report],
-            )?;
+        "INSERT INTO landing_progress(task,report,status) VALUES(?1,?2,'retry')
+         ON CONFLICT(task) DO UPDATE SET report=excluded.report,status='retry',
+         review_commit=NULL,review_receipt=NULL",
+        params![work.task, work.report],
+    )?;
     Ok(())
 }

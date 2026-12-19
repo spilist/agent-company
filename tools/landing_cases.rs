@@ -159,12 +159,18 @@ pub fn arrival(args: &[&str]) {
     let [prompt, head, provider] = args else {
         panic!()
     };
-    assert_eq!(*provider, "claude");
+    assert!(matches!(*provider, "claude" | "pi"));
     let text = fs::read_to_string(prompt).unwrap();
     assert!(text.contains("Land the change") && text.contains("diff --git"));
     let block = Path::new("reject-arrival").exists();
     if block {
         assert!(Path::new("caller").exists());
+        let marker = Path::new(prompt).with_file_name("previous");
+        if !marker.exists() {
+            fs::write(marker, provider).unwrap();
+            std::process::exit(1);
+        }
+        assert_ne!(fs::read_to_string(marker).unwrap(), *provider);
     }
     println!(
         "{}",

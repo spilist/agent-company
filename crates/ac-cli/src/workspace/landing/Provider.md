@@ -44,7 +44,7 @@ Before upgrading a managed queue, configure trusted noninteractive review execut
 Set absolute paths in `AC_LANDING_ARRIVAL_CODEX`, `AC_LANDING_ARRIVAL_CLAUDE`, `AC_LANDING_ARRIVAL_PI`, `AC_LANDING_ARRIVAL_OPENCODE` and `AC_LANDING_ARRIVAL_AGY`.
 Use at least two independent routes so each author has an alternative.
 Each executable is a trusted adapter for that exact provider. Approve its access to private task requirements and report evidence, model, credentials and cost ceiling first.
-Do not alias another provider or run candidate code. Enforce read-only tools, disable project configuration and keep credentials outside the checkout.
+Do not alias another provider or run candidate code. Run in the foreground without detaching. Enforce read-only tools, disable project configuration and keep credentials outside the checkout.
 The adapter receives only HOME, PATH and LANG from the controller. Its arguments are a private prompt file, the integration commit and the provider name.
 Its working directory is a temporary detached checkout of that integration. Read the prompt file as input to a fresh session. It contains the critique question, requirements, report and merged diff.
 Return a single JSON object on stdout with `head`, `provider`, `verdict` (pass, block or defer) and `detail` (concrete evidence up to 2000 bytes).
@@ -52,7 +52,7 @@ An adapter must return defer for unread scope that can change the verdict.
 
 [Arrival](arrival.rs) rotates the starting route by integration hash and skips the registered report author's engine.
 Up to two reports run concurrently outside the publication lane. Each configured alternative gets up to 90 seconds. Failure, defer or invalid output advances to the next independent route.
-Exhaustion or missing configuration holds that report for five minutes before another attempt.
+Exhaustion holds that report for five minutes. Preparation errors yield both slots to other reports for one minute. A missing route holds the report until configuration changes.
 Inspect the private store's `arrival-*.json` for the report, commit, base, tree, reviewer attempts and result.
 A blocker takes the existing bounded repair path before creating a branch or pull request. A pass still requires a match on the freshly fetched integration and all existing external checks.
 Moving main invalidates the review. Installation already in flight retains its fence and recovery path.

@@ -11,7 +11,7 @@ use std::{
 };
 
 const PROVIDERS: [&str; 5] = ["codex", "claude", "pi", "opencode", "agy"];
-static RUNNING: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+static JOBS: Mutex<Vec<(PathBuf, Option<Instant>)>> = Mutex::new(Vec::new());
 
 fn receipt(root: &Path, work: &Work, base: &str) -> PathBuf {
     let id = storage::digest(format!("{}:{}:{base}", work.report, work.commit).as_bytes());
@@ -44,9 +44,29 @@ pub(super) fn guard(root: &Path, work: &Work, base: &str, head: &str) -> Result<
 }
 
 struct Permit(PathBuf);
+impl Permit {
+    fn reserve(key: PathBuf) -> Result<Self> {
+        let mut jobs = JOBS.lock().unwrap();
+        jobs.retain(|(_, failed)| failed.is_none_or(|at| at.elapsed() < Duration::from_secs(60)));
+        if jobs.iter().any(|(p, _)| p == &key)
+            || jobs.iter().filter(|(_, failed)| failed.is_none()).count() >= 2
+        {
+            return Err("Waiting for arrival review or preparation backoff".into());
+        }
+        jobs.push((key.clone(), None));
+        Ok(Self(key))
+    }
+    fn failed(&self) {
+        if let Some((_, time)) = JOBS.lock().unwrap().iter_mut().find(|(p, _)| p == &self.0) {
+            *time = Some(Instant::now());
+        }
+    }
+}
 impl Drop for Permit {
     fn drop(&mut self) {
-        RUNNING.lock().unwrap().retain(|p| p != &self.0);
+        JOBS.lock()
+            .unwrap()
+            .retain(|(p, time)| p != &self.0 || time.is_some());
     }
 }
 
@@ -80,14 +100,7 @@ pub(super) fn stage(
             }
         }
     }
-    let key = receipt(root, work, "running");
-    let mut active = RUNNING.lock().unwrap();
-    if active.contains(&key) || active.len() >= 2 {
-        return Err("Waiting for arrival review".into());
-    }
-    active.push(key.clone());
-    drop(active);
-    let permit = Permit(key);
+    let permit = Permit::reserve(receipt(root, work, "running"))?;
     let doc: String = db.query_row(
         "SELECT document FROM tasks WHERE id=?1",
         [&work.task],
@@ -103,6 +116,9 @@ pub(super) fn stage(
         [report["actor"].as_str().ok_or("Missing author")?],
         |r| r.get(0),
     )?;
+    if ac_agents::worker::worker(&author).is_none() {
+        return Err("Unknown author engine".into());
+    }
     if !routes(&author, 0).any(|p| adapter(p).is_some()) {
         return Err("Configure an independent AC_LANDING_ARRIVAL provider".into());
     }
@@ -111,8 +127,8 @@ pub(super) fn stage(
     std::thread::Builder::new()
         .name("arrival".into())
         .spawn(move || {
-            let _permit = permit;
             if let Err(error) = prepare(&root, &repo, &work, &author, &request) {
+                permit.failed();
                 eprintln!("Arrival {} held. {error}", work.report);
             }
         })?;
@@ -151,7 +167,7 @@ fn prepare(root: &Path, repo: &Path, work: &Work, author: &str, request: &Value)
 }
 
 fn valid(row: &Value, head: &str, author: &str) -> bool {
-    !author.is_empty()
+    ac_agents::worker::worker(author).is_some()
         && row["head"] == head
         && row["provider"]
             .as_str()
@@ -238,6 +254,21 @@ Merged diff:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn failed_preparations_yield_both_slots_to_other_reports() {
+        let dir = tempfile::tempdir().unwrap();
+        let reserve = |name: &str| Permit::reserve(dir.path().join(name));
+        let one = reserve("one").unwrap();
+        let two = reserve("two").unwrap();
+        assert!(reserve("three").is_err());
+        one.failed();
+        two.failed();
+        drop((one, two));
+        assert!(reserve("one").is_err() && reserve("two").is_err());
+        let _next = reserve("three").unwrap();
+        assert!(reserve("four").is_ok());
+    }
 
     #[test]
     fn every_route_can_lead_but_never_for_its_own_author() {

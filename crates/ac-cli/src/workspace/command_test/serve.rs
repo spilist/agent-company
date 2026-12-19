@@ -142,6 +142,7 @@ impl Workspace {
                     "AC_LANDING_ARRIVAL_CLAUDE",
                     root.join("builtin-bin/arrival"),
                 );
+                server.env("AC_LANDING_ARRIVAL_PI", root.join("builtin-bin/arrival"));
                 if root.join("queue-handoff").exists() {
                     server.env("AC_LANDING_KEY", self.credential("worker-a"));
                 }

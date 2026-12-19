@@ -291,15 +291,26 @@ fn tick(
                 |work, check| match pass
                     .priority(Some(&tx), root, &actor, work, check)
                     .and_then(|rank| {
-                        if matches!(rank, checks::Priority::Eligible(_))
-                            && let Some(block) = super::arrival::stage(
-                                &tx,
-                                root,
-                                &checkout,
-                                work,
-                                super::notice::fetched(&main).ok(),
-                            )?
+                        if matches!(rank, checks::Priority::Parked(_)) {
+                            return Ok(rank);
+                        }
+                        if super::super::authority::find(
+                            &tx,
+                            &actor,
+                            Some(&format!("task:{}", work.task)),
+                            super::super::generated::Capability::Manage,
+                        )?
+                        .is_none()
                         {
+                            return Err("Arrival requires task management authority".into());
+                        }
+                        if let Some(block) = super::arrival::stage(
+                            &tx,
+                            root,
+                            &checkout,
+                            work,
+                            super::notice::fetched(&main).ok(),
+                        )? {
                             blockers.push((work.clone(), block));
                             return Ok(checks::Priority::Parked(None));
                         }
