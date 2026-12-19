@@ -92,7 +92,6 @@ mod trust_alert;
 pub(super) mod usage;
 mod window;
 use window::{prompt_tail, window};
-
 mod help;
 use help::HELP;
 

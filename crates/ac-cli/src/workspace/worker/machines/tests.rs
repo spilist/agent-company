@@ -377,7 +377,6 @@ fn between_surveys_only_the_host_facts_are_read_again() {
     assert_eq!(after["machine"]["observed_at"], 9);
     after["machine"] = before["machine"].clone();
     assert_eq!((after, peers.clone()), (before, vec!["peer".to_owned()]));
-
     // A fixed or unknown host goes back to the survey's cadence.
     for mobility in [Mobility::Fixed, Mobility::Unknown] {
         assert_eq!(
@@ -386,7 +385,6 @@ fn between_surveys_only_the_host_facts_are_read_again() {
         );
     }
 }
-
 #[test]
 fn named_own_sign_in_history_matches_and_never_guesses_legacy_profile_rows() {
     let dir = tempfile::tempdir().unwrap();
