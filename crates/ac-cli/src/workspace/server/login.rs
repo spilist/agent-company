@@ -145,29 +145,20 @@ fn open(
     let basis = threads::basis(db, &thread)?;
     let url = host_url(&watch.host, roster, page);
     let (body, grounds) = text(&watch.host, url.as_deref());
-    let question = Question {
-        about: None,
-        id: question_id.clone(),
-        thread: thread.clone(),
-        actor: "controller".into(),
-        basis: basis.clone(),
-        response_basis: basis,
-        body: body.clone(),
-        options: Vec::new(),
-        respondent: "commander".into(),
-        affects: Vec::new(),
-        supersedes: None,
-        recorded_at: at.into(),
-        grounds,
-        images: Vec::new(),
-        evidence_html: String::new(),
-        mending: false,
-        mend_reason: None,
-        withdrawal: None,
-        recognition: None,
-        tailscale: None,
-        tailscale_approval_digest: None,
-    };
+    let mut question = Question::new(
+        question_id.clone(),
+        thread.clone(),
+        "controller".into(),
+        basis.clone(),
+        basis,
+        body.clone(),
+        Vec::new(),
+        "commander".into(),
+        Vec::new(),
+        None,
+        at.into(),
+    );
+    question.grounds = grounds;
     db.execute(
         "INSERT INTO workspace_questions(id,thread,supersedes,document) VALUES (?1,?2,NULL,?3)",
         params![question_id, thread, serde_json::to_string(&question)?],
