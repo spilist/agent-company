@@ -106,7 +106,7 @@ pub(super) fn validate(
     let checkout = super::repositories::checkout(&slug).ok_or_else(|| {
         format!("Report repository {slug} has no checkout to validate its commit")
     })?;
-    verify(&checkout, actor, commit, slug == "ac")?;
+    verify(&checkout, actor, commit, true)?;
     Ok(())
 }
 

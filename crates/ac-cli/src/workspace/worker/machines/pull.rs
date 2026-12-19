@@ -150,6 +150,32 @@ pub(super) fn input<T: serde::de::DeserializeOwned>() -> Result<T> {
     Ok(serde_json::from_slice(&bytes)?)
 }
 
+fn offered_commit(offer: &Offer, slug: &str, commit: &str) -> bool {
+    let Some(commits) = offer.commits.get(slug) else {
+        return false;
+    };
+    if commits.iter().any(|known| known == commit) {
+        return true;
+    }
+    let Some(checkout) = repositories::checkout(slug) else {
+        return false;
+    };
+    if crate::workspace::landing::share::ensure_commit(&checkout, commit).is_err() {
+        return false;
+    }
+    commits.iter().any(|tip| {
+        tip != commit
+            && crate::workspace::landing::share::ensure_commit(&checkout, tip).is_ok()
+            && std::process::Command::new("git")
+                .current_dir(&checkout)
+                .args(["merge-base", "--is-ancestor", commit, tip])
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status()
+                .is_ok_and(|status| status.success())
+    })
+}
+
 impl Offer {
     fn validate(&self, view: &Value, session: &str, policy: &Policy) -> Result<()> {
         let host = &self.survey.host;
@@ -256,13 +282,9 @@ pub(in crate::workspace::worker) fn pull(
                 continue;
             }
             let slug = repository(&view, &json!(task))?;
-            if seat_policy::report_commit(entry).is_some_and(|commit| {
-                commit != "HEAD"
-                    && !offer
-                        .commits
-                        .get(&slug)
-                        .is_some_and(|commits| commits.iter().any(|known| known == commit))
-            }) {
+            if seat_policy::report_commit(entry)
+                .is_some_and(|commit| commit != "HEAD" && !offered_commit(&offer, &slug, commit))
+            {
                 continue;
             }
             let allowed = authority::find(
