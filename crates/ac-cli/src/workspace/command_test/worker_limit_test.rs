@@ -302,6 +302,10 @@ fn a_free_limit_switches_once_to_the_verified_go_model_and_shows_no_board_reason
         posts[0]["model"],
         json!({"providerID":"opencode-go","id":"custom"})
     );
+    assert_eq!(
+        posts[0]["restore_model"],
+        json!({"providerID":"opencode","id":"custom-free"})
+    );
     assert_eq!(posts[0]["text"], CONTINUE);
     let id = posts[0]["id"].as_str().unwrap();
     assert!(id.starts_with("worker-limit-"), "{id}");

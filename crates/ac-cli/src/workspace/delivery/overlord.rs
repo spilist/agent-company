@@ -251,18 +251,25 @@ pub(super) fn deliver(
     }
 }
 
+pub(in crate::workspace) struct SwitchAndResume<'a> {
+    pub session: &'a str,
+    pub id: &'a str,
+    pub text: &'a str,
+    pub model: (&'a str, &'a str),
+    pub restore: (&'a str, &'a str),
+}
+
 pub(in crate::workspace) fn switch_and_resume(
     base: &str,
     pane: &str,
-    session: &str,
-    id: &str,
-    text: &str,
-    provider: &str,
-    model: &str,
+    request: SwitchAndResume<'_>,
 ) -> Result<Option<String>> {
-    let body = json!({"pane":pane,"text":text,"submit":true,"id":id,
-        "expect_session_id":session,"expect_idle":true,"delivery":true,
-        "model":{"providerID":provider,"id":model}});
+    let (provider, model) = request.model;
+    let (restore_provider, restore_model) = request.restore;
+    let body = json!({"pane":pane,"text":request.text,"submit":true,"id":request.id,
+        "expect_session_id":request.session,"expect_idle":true,"delivery":true,
+        "model":{"providerID":provider,"id":model},
+        "restore_model":{"providerID":restore_provider,"id":restore_model}});
     match post(base, "keys", body) {
         Err(error) => Err(error),
         Ok(Ok(_)) => Ok(None),
@@ -390,11 +397,13 @@ mod tests {
             switch_and_resume(
                 &base,
                 "%5",
-                "session",
-                "worker-limit-test",
-                "Continue from where you left off.",
-                "opencode-go",
-                "custom",
+                SwitchAndResume {
+                    session: "session",
+                    id: "worker-limit-test",
+                    text: "Continue from where you left off.",
+                    model: ("opencode-go", "custom"),
+                    restore: ("opencode", "custom-free"),
+                },
             )
             .is_err(),
             "a switch connection failure must stay uncertain, not a definite refusal"

@@ -49,6 +49,8 @@ struct KeysReq {
     delivery: bool,
     #[serde(default)]
     model: Option<ModelRef>,
+    #[serde(default)]
+    restore_model: Option<ModelRef>,
 }
 
 #[derive(Deserialize)]
@@ -278,7 +280,7 @@ impl Http {
             if id.is_some_and(|id| recent.iter().any(|seen| seen == id)) {
                 return Ok(());
             }
-            if k.model.is_some()
+            if (k.model.is_some() || k.restore_model.is_some())
                 && (!k.delivery
                     || !k.expect_idle
                     || k.expect_session_id.is_none()
@@ -287,6 +289,9 @@ impl Http {
                     || k.raw)
             {
                 return Err((400, "model switch requires an OpenCode prompt delivery".into()));
+            }
+            if k.restore_model.is_some() && k.model.is_none() {
+                return Err((400, "model restoration requires a model switch".into()));
             }
             let target = self.check_expectations(k)?;
             if target.is_none() {
@@ -334,10 +339,12 @@ impl Http {
             return (false, Err((400, "prompt delivery requires id".into())));
         };
         let model = k.model.as_ref().map(|m| (m.provider_id.as_str(), m.id.as_str()));
-        match prompt::deliver(target.tui_pid, &target.session, id, text, model) {
+        let restore = k.restore_model.as_ref().map(|m| (m.provider_id.as_str(), m.id.as_str()));
+        match prompt::deliver(target.tui_pid, &target.session, id, text, model, restore) {
             prompt::Outcome::Delivered => (true, Ok(())),
             prompt::Outcome::Refused(why) => (false, Err((409, why))),
             prompt::Outcome::Uncertain(why) => (false, Err((502, why))),
+            prompt::Outcome::Partial(why) => (false, Err((409, why))),
         }
     }
 

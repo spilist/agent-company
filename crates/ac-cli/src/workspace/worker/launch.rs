@@ -105,6 +105,13 @@ impl Pair {
         )
     }
 
+    pub(super) fn free_ref(&self) -> (&'static str, &str) {
+        (
+            "opencode",
+            self.free.strip_prefix("opencode/").unwrap_or(&self.free),
+        )
+    }
+
     /// Pins the free model for the session and its small tasks, and enables the Go provider only
     /// when `fallback` holds. A provider's other models stay listed: OpenCode 2.5.1 ignores
     /// `whitelist`, so the pinned model and the pre-start check are the defence.

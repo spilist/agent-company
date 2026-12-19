@@ -17,6 +17,7 @@ pub(super) enum Outcome {
     Delivered,
     Refused(String),
     Uncertain(String),
+    Partial(String),
 }
 
 const TEXT_LIMIT: usize = 16 * 1024;
@@ -30,6 +31,7 @@ pub(super) fn deliver(
     request_id: &str,
     text: &str,
     model: Option<(&str, &str)>,
+    restore: Option<(&str, &str)>,
 ) -> Outcome {
     if !valid_session(session) {
         return Outcome::Refused("OpenCode session id is not addressable".into());
@@ -40,15 +42,18 @@ pub(super) fn deliver(
     let crate::file_state::PromptServer::Prompt(port, password) = crate::file_state::prompt_server(tui_pid) else {
         return Outcome::Refused("OpenCode prompt server is unavailable".into());
     };
-    let started = Instant::now();
-    if let Some((provider, id)) = model
-        && !valid_model(provider, id)
+    if model.is_some_and(|(provider, id)| !valid_model(provider, id))
+        || restore.is_some_and(|(provider, id)| !valid_model(provider, id))
     {
         return Outcome::Refused("OpenCode model reference is not addressable".into());
     }
-    deliver_to(port, &password, session, request_id, text, model, started)
+    let started = Instant::now();
+    deliver_to_with_restore(
+        port, &password, session, request_id, text, model, restore, started,
+    )
 }
 
+#[cfg(test)]
 fn deliver_to(
     port: u16,
     password: &str,
@@ -58,6 +63,19 @@ fn deliver_to(
     model: Option<(&str, &str)>,
     started: Instant,
 ) -> Outcome {
+    deliver_to_with_restore(port, password, session, request_id, text, model, None, started)
+}
+
+fn deliver_to_with_restore(
+    port: u16,
+    password: &str,
+    session: &str,
+    request_id: &str,
+    text: &str,
+    model: Option<(&str, &str)>,
+    restore: Option<(&str, &str)>,
+    started: Instant,
+) -> Outcome {
     let mut switched = false;
     if let Some((provider, id)) = model {
         match switch_model(port, password, session, provider, id, started) {
@@ -65,7 +83,25 @@ fn deliver_to(
             other => return other,
         }
     }
-    post_at(port, password, session, request_id, text, started, switched)
+    let outcome = post_at(port, password, session, request_id, text, started, switched);
+    let refusal = match outcome {
+        Outcome::Refused(refusal) if switched => refusal,
+        other => return other,
+    };
+    let Some((provider, id)) = restore else {
+        return Outcome::Refused(refusal);
+    };
+    match switch_model(port, password, session, provider, id, started) {
+        Outcome::Delivered => Outcome::Refused(format!(
+            "switch succeeded; continuation refused; original model restored; {provider}/{id}; {refusal}"
+        )),
+        Outcome::Refused(reason) => Outcome::Partial(format!(
+            "switch succeeded; continuation refused; paid model may remain; stop for a decision; restoring {provider}/{id} was refused; {refusal}; {reason}"
+        )),
+        Outcome::Uncertain(reason) | Outcome::Partial(reason) => Outcome::Partial(format!(
+            "switch succeeded; continuation refused; paid model state uncertain; inspect before resuming; restoring {provider}/{id} has an unknown outcome; {refusal}; {reason}"
+        )),
+    }
 }
 
 fn valid_session(session: &str) -> bool {

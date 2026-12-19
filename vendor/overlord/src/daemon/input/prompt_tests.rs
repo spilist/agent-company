@@ -316,6 +316,78 @@ fn prompt_refusal_and_uncertainty_after_a_model_switch_keep_their_outcome() {
 }
 
 #[test]
+fn a_clear_prompt_refusal_after_a_switch_restores_the_original_model() {
+    let (outcome, paths, requests) = with_server(
+        vec![
+            ("204 No Content", ""),
+            ("409 Conflict", r#"{"message":"busy"}"#),
+            ("204 No Content", ""),
+        ],
+        |port| {
+            deliver_to_with_restore(
+                port,
+                "secret",
+                "ses_ok",
+                "delivery-1",
+                "Continue from where you left off.",
+                Some(("opencode-go", "custom")),
+                Some(("opencode", "custom-free")),
+                Instant::now(),
+            )
+        },
+    );
+    assert!(
+        matches!(&outcome, Outcome::Refused(message) if message.starts_with("switch succeeded; continuation refused; original model restored; opencode/custom-free") && message.contains("refused prompt")),
+        "{outcome:?}"
+    );
+    assert_eq!(
+        paths,
+        [
+            "/api/session/ses_ok/model",
+            "/api/session/ses_ok/prompt",
+            "/api/session/ses_ok/model",
+        ]
+    );
+    let restore: serde_json::Value =
+        serde_json::from_str(requests[2].split_once("\r\n\r\n").unwrap().1).unwrap();
+    assert_eq!(
+        restore,
+        serde_json::json!({"model":{"providerID":"opencode","id":"custom-free"}})
+    );
+}
+
+#[test]
+fn a_refused_or_unknown_restore_after_a_refused_prompt_is_a_partial_state() {
+    for (status, state) in [
+        ("409 Conflict", "restoring opencode/custom-free was refused"),
+        ("500 Internal Server Error", "restoring opencode/custom-free has an unknown outcome"),
+        ("408 Request Timeout", "restoring opencode/custom-free has an unknown outcome"),
+    ] {
+        let (outcome, paths, _) = with_server(
+            vec![
+                ("204 No Content", ""),
+                ("409 Conflict", r#"{"message":"busy"}"#),
+                (status, r#"{"message":"no restore"}"#),
+            ],
+            |port| {
+                deliver_to_with_restore(
+                    port,
+                    "secret",
+                    "ses_ok",
+                    "delivery-1",
+                    "Continue from where you left off.",
+                    Some(("opencode-go", "custom")),
+                    Some(("opencode", "custom-free")),
+                    Instant::now(),
+                )
+            },
+        );
+        assert!(matches!(&outcome, Outcome::Partial(message) if message.contains(state)), "{status}: {outcome:?}");
+        assert_eq!(paths.len(), 3, "{status}: {paths:?}");
+    }
+}
+
+#[test]
 fn repeating_the_same_switch_and_prompt_reuses_both_bodies() {
     let (outcome, paths, requests) = with_server(
         vec![

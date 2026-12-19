@@ -238,13 +238,16 @@ fn ready(
     {
         return Err("the pane no longer runs the recorded OpenCode session");
     }
-    if super::overlord::capabilities(ctx.base)
-        .ok()
-        .and_then(|caps| caps["delivery_model"].as_bool())
-        != Some(true)
-    {
+    let capabilities = super::overlord::capabilities(ctx.base)
+        .map_err(|_| "the installed Overlord capabilities could not be read before recovery")?;
+    if capabilities["delivery_model"].as_bool() != Some(true) {
         return Err(
             "the installed Overlord does not support OpenCode model switches; restart or upgrade it",
+        );
+    }
+    if capabilities["delivery_restore_model"].as_bool() != Some(true) {
+        return Err(
+            "the installed Overlord cannot restore a model after refused continuation; restart or upgrade it",
         );
     }
     let binding: ac_agents::account::Binding =
@@ -337,9 +340,18 @@ fn free_limit(
             .to_owned();
     }
     let (provider, model) = pair.go_ref();
+    let free = pair.free_ref();
     let session = limit.provider_session.as_str();
     match super::overlord::switch_and_resume(
-        ctx.base, &pane.pane, session, &episode, CONTINUE, provider, model,
+        ctx.base,
+        &pane.pane,
+        super::overlord::SwitchAndResume {
+            session,
+            id: &episode,
+            text: CONTINUE,
+            model: (provider, model),
+            restore: free,
+        },
     ) {
         Ok(None) => {
             state.state = "done".into();
