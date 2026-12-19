@@ -395,7 +395,6 @@ fn negative_or_unreliable_go_credit_blocks_switch_and_shows_the_reason() {
         "{}",
         String::from_utf8_lossy(&look.stdout)
     );
-    // Ending the episode clears the worker's reading and the next pass is clean.
     f.working();
     let clean = f.pass();
     assert_ne!(clean["act"], "look", "{clean}");

@@ -21,6 +21,7 @@ mod lane;
 use lane::{Lane, availability, profiled};
 mod history;
 pub(super) mod host;
+mod reading;
 pub(in crate::workspace) use host::retire;
 pub(super) mod network;
 mod settings;
@@ -102,7 +103,6 @@ struct Reading {
     /// A configured OpenCode free route, which starts without a positive Go balance.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     free: bool,
-    /// The bound login's local database records a typed free-limit 429 on the current UTC day.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     free_exhausted: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -310,55 +310,6 @@ struct Agent {
     pickup: rules::Pickup,
     last: Option<history::Work>,
     test: Option<history::Work>,
-}
-
-impl Reading {
-    fn positive(&self, time: u64) -> bool {
-        self.quota
-            .as_ref()
-            .is_some_and(|q| q.positive && q.fresh(time))
-    }
-
-    /// The actual free route: the configured pair, unless today's typed evidence exhausted it.
-    fn free_route(&self, agent: &str) -> bool {
-        routed(agent) && self.free && !self.free_exhausted
-    }
-
-    /// A configured pair route remains routable on a free-exhausted day only with positive Go.
-    fn routable(&self, agent: &str, time: u64) -> bool {
-        rules::route_ready(routed(agent), self.free)
-            && (!routed(agent) || !self.free_exhausted || self.positive(time))
-    }
-
-    /// `agent` names the CLI this reading is for; an OpenCode reading without a free route comes
-    /// from a peer that would run its own default model, so it never fits. An exhausted free
-    /// route needs a fresh positive Go reading, like the local selector.
-    fn fit(&self, agent: &str, skipped: bool, current: bool, time: u64) -> bool {
-        rules::eligible(
-            rules::enabled_for_rotation(
-                self.configured == Some(true) && rules::route_ready(routed(agent), self.free),
-                skipped,
-            ),
-            rules::usage_admits(
-                self.free_route(agent),
-                self.lane(agent).is_some_and(|l| !l.readable),
-                self.lane(agent).is_some_and(|l| l.listed),
-                self.positive(time),
-            ),
-            current
-                && !self.service_missing(current, time)
-                && self.observer == Some(true)
-                && self.profile == Profile::Recognized,
-        )
-    }
-
-    fn lane(&self, agent: &str) -> Option<&Lane> {
-        self.route.as_ref().filter(|l| profiled(agent) && l.plain())
-    }
-
-    fn service_missing(&self, current: bool, at: u64) -> bool {
-        rules::service_missing(current, self.missing_cli_at, at)
-    }
 }
 
 fn readings(root: &Path) -> (Option<Survey>, BTreeMap<String, Option<Survey>>) {

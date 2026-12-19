@@ -20,8 +20,6 @@ struct Saved {
     condition: bool,
     #[serde(default)]
     clean: bool,
-    /// An earlier attempt in this episode had an uncertain outcome, so a later busy refusal
-    /// still cannot prove the request was rejected.
     #[serde(default)]
     had_uncertain: bool,
 }
@@ -104,7 +102,6 @@ fn clear_condition(ctx: &Context<'_>, state: &mut Saved) {
     }
 }
 
-/// Release removes the worker key only when the owned board reading is gone.
 pub(super) fn release_cleanup(ctx: &Context<'_>) -> bool {
     let Some(_guard) = lock(ctx) else {
         return false;

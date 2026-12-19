@@ -497,5 +497,4 @@ fn a_peer_starts_codex_and_then_opencode_through_report_and_release() {
     assert!(ledger(&w).iter().all(|(_, _, s)| s == "finished"));
     assert_eq!(thread(&w.show(), THIRD)["session"], MAIN, "the refused worker was never assigned");
 }
-#[path = "peer_limit_test.rs"]
-mod peer_limit_test;
+#[path = "peer_limit_test.rs"] #[rustfmt::skip] mod peer_limit_test;

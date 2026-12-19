@@ -8,8 +8,6 @@ use std::time::Duration;
 /// The legacy seat runner's bound on its pre-start OpenCode call.
 const LIMIT: Duration = Duration::from_secs(60);
 
-/// The models a start pins: the free model (or only Go for a Go-first start), and the Go model
-/// when the fallback opens.
 fn missing<'a>(listing: &str, pair: &'a Pair, fallback: bool, go_first: bool) -> Option<&'a str> {
     let lines: Vec<_> = listing.lines().map(str::trim).collect();
     if go_first {

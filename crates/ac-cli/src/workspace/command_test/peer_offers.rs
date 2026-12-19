@@ -190,8 +190,6 @@ fn a_skip_naming_one_host_leaves_the_task_to_the_other() {
     assert_eq!(answer(&w, "peer-c", claim("peer-c"))["act"], "reserved");
 }
 
-/// Same-day free exhaustion in a peer survey fits only with positive Go, and the reservation
-/// skip list keeps a Go-positive exhausted peer routable.
 #[test]
 fn peer_reservation_applies_same_day_free_exhaustion_to_the_survey() {
     let w = controller(&["fixture"], &[]);

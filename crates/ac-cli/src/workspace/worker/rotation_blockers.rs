@@ -4,7 +4,6 @@ use std::collections::HashMap;
 
 pub(super) type Bound = (Binding, (Option<String>, Option<launch::Pair>), bool);
 
-/// Explain the actual OpenCode selection blocker, including exclusions recorded before binding.
 pub(super) fn free_blocked(
     agent: &str,
     opencode_reason: &Option<String>,

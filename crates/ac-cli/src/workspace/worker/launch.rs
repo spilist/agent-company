@@ -124,7 +124,6 @@ impl Pair {
         json!({"model": self.free, "small_model": self.free, "enabled_providers": providers})
     }
 
-    /// A known-exhausted free day starts on the paired Go model with only its provider.
     pub(super) fn go_config(&self) -> Value {
         json!({"model": self.go, "small_model": self.go, "enabled_providers": ["opencode-go"]})
     }
@@ -271,8 +270,7 @@ pub(super) fn begin(
             record["go_model"].as_str().unwrap_or_default(),
         )
         .map_err(|e| format!("This automatic OpenCode start has no valid model pair: {e}"))?;
-        // The v2 interactive command has no --model; the configuration names it. A legacy
-        // login still names the model explicitly, so a known-exhausted start passes Go.
+        // The v2 interactive command has no --model; the configuration names it.
         let go_first = rotation_generated::go_first(
             record["free_exhausted"] == true,
             record["go_fallback"] == true,
