@@ -1,9 +1,6 @@
 use super::{Connection, Result, generated};
 use rusqlite::functions::FunctionFlags;
 
-// Read attempts on every pending scan: a refusal can delete an attempt without
-// appending a workspace request. The collection orders by `received`, which the
-// selection rules register before every call.
 pub(super) fn refresh(db: &Connection) -> Result<()> {
     db.create_scalar_function("same_route", 4, FunctionFlags::SQLITE_DETERMINISTIC, |c| {
         let mut args = [0_u64; 4];
@@ -44,8 +41,6 @@ pub(super) fn refresh(db: &Connection) -> Result<()> {
     Ok(())
 }
 
-/// The request log's last sequence, read in the claim's transaction: where the claim stands
-/// among binds and revocations.
 pub(super) fn position(db: &Connection) -> Result<u64> {
     let last = "SELECT COALESCE(MAX(sequence),0) FROM workspace_requests";
     Ok(u64::try_from(
@@ -53,12 +48,6 @@ pub(super) fn position(db: &Connection) -> Result<u64> {
     )?)
 }
 
-// One pass over the attempts of former mains, messages opened last: a claim that recorded
-// the log position and was seen or handed to a hook is placed in the tenure holding it. An
-// unobserved send proves nothing beyond its route, so a return still sends its text again. An earlier attempt keeps its route's
-// tenure, or off a main route the session's last one, where only the conversation's
-// unchanged assignment is evidence. The last row kept for a message is its latest receipt,
-// so a later send that is no receipt there cannot hide an earlier one.
 pub(super) const COLLECT: &str = r#"
 WITH sources AS MATERIALIZED (
     SELECT e.comment,e.digest,e.thread,e.session,e.sequence,

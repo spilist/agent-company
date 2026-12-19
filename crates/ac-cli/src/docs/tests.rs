@@ -83,3 +83,15 @@ fn input_selection_rejects_empty_sets_and_deduplicates_paths() {
         1
     );
 }
+
+#[test]
+fn the_structure_decision_lists_every_counted_tool_directive() {
+    let decision =
+        fs::read_to_string(root().join("docs/adr/Issue Admission and Structure.md")).unwrap();
+    let listed = decision
+        .lines()
+        .find(|line| line.contains("begins with one of these tool directives"))
+        .unwrap();
+    let named: Vec<&str> = listed.split('`').skip(1).step_by(2).collect();
+    assert_eq!(named, generated::comment_directives());
+}

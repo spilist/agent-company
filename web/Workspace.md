@@ -102,6 +102,10 @@ Tap **Machines** on the left rail to check [CLI readiness and last work](<../cra
 Choose a status for its reason and reports, a machine for its latest check, or the question mark beside Auto for help.
 Machines without a current check or any reports appear below the table.
 Select a machine's heading as the commander to list the agent sessions Overlord shows there that are [not registered with ac](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#every-machine-in-one-reading>), each with what it lacks.
+While the heading stays open [Machines](src/Machines.svelte) reads the list again when the machine's survey or the seat switch changes and every 30 seconds besides, since a machine that stopped sends nothing that would cause a reading.
+[Machines](src/Machines.svelte) readings run one at a time with ten seconds each, and none runs while the page is hidden.
+A later [Machines](src/Machines.svelte) reading that fails leaves the last one's sessions in place, dated, under the failure; its request and refusal lines go, because each is shown by an age that only a reading can tell.
+When a survey moves the focused [Machines](src/Machines.svelte) machine between the list and the table, focus follows it.
 When Overlord is configured, **Tokens** just above it opens the [quota bar](../vendor/overlord/web/src/QuotaBar.svelte).
 The commander can also open **Tokens → AC usage & weekly change** without Overlord.
 Choose the last hour, day or seven days and use **Refresh** to read new records.
