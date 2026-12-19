@@ -1,4 +1,5 @@
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
     fs,
@@ -7,8 +8,56 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-const CASES_PATH: &str = "crates/ac-cli/src/journal/spec";
-const CASES_SUPPORTED: &str = "| \"cases\" :: wanted =>";
+#[derive(Clone, Copy, Debug)]
+struct Spec {
+    root: &'static str,
+    executable: &'static str,
+    receipts: bool,
+}
+
+const SPECS: &[Spec] = &[
+    Spec {
+        root: "crates/ac-cli/src/company/spec",
+        executable: "companyspec",
+        receipts: false,
+    },
+    Spec {
+        root: "crates/ac-cli/src/conversations/spec",
+        executable: "conversationspec",
+        receipts: false,
+    },
+    Spec {
+        root: "crates/ac-cli/src/docs/spec",
+        executable: "docspec",
+        receipts: false,
+    },
+    Spec {
+        root: "crates/ac-cli/src/issues/spec",
+        executable: "issuespec",
+        receipts: false,
+    },
+    Spec {
+        root: "crates/ac-cli/src/journal/spec",
+        executable: "journalspec",
+        receipts: true,
+    },
+    Spec {
+        root: "crates/ac-cli/src/slots/spec",
+        executable: "slotspec",
+        receipts: false,
+    },
+    Spec {
+        root: "crates/ac-cli/src/workspace/duty/spec",
+        executable: "dutyspec",
+        receipts: false,
+    },
+    Spec {
+        root: "crates/ac-cli/src/workspace/schedule/spec",
+        executable: "schedulespec",
+        receipts: false,
+    },
+];
+const SHARED_SPEC: &str = "crates/ac-cli/spec";
 
 pub(super) fn question(value: Option<&str>) -> super::Result<String> {
     let text = value.unwrap_or_default().to_owned();
@@ -18,6 +67,7 @@ pub(super) fn question(value: Option<&str>) -> super::Result<String> {
     Ok(text)
 }
 
+#[cfg(test)]
 pub(super) fn for_options_in(
     options: &[String],
     cwd: &Path,
@@ -25,25 +75,22 @@ pub(super) fn for_options_in(
     let Some(inputs) = inputs(options, cwd)? else {
         return Ok(None);
     };
-    let Some(filters) = inputs.filters else {
+    let Some(specs) = &inputs.specs else {
         return Ok(Some(None));
     };
-    let Inputs {
-        repo, base, commit, ..
-    } = inputs;
-    let filtered = supports_filters(&repo, base.trim()) && supports_filters(&repo, &commit);
-    let before = worktree(&repo, base.trim())?;
-    let after = worktree(&repo, &commit)?;
-    let before = cases(&before.path, if filtered { &filters } else { &[] })?;
-    let after = cases(&after.path, if filtered { &filters } else { &[] })?;
-    Ok(Some(render_changes(&before, &after)?))
+    Ok(Some(compare(
+        &inputs.repo,
+        &inputs.base,
+        &inputs.commit,
+        specs,
+    )?))
 }
 
 struct Inputs {
     repo: PathBuf,
     base: String,
     commit: String,
-    filters: Option<Vec<String>>,
+    specs: Option<Vec<Spec>>,
 }
 
 fn inputs(options: &[String], cwd: &Path) -> super::Result<Option<Inputs>> {
@@ -53,23 +100,17 @@ fn inputs(options: &[String], cwd: &Path) -> super::Result<Option<Inputs>> {
     let repo = git(cwd, &["rev-parse", "--show-toplevel"])?;
     let repo = PathBuf::from(repo.trim());
     let base = git(&repo, &["rev-parse", &format!("{commit}^1")])?;
-    let changed = git(
-        &repo,
-        &[
-            "diff",
-            "--name-only",
-            base.trim(),
-            commit,
-            "--",
-            "crates/ac-cli/src/journal/spec",
-            "crates/ac-cli/spec",
-        ],
-    )?;
+    let changed = git(&repo, &["diff", "--name-only", "-z", base.trim(), commit])?;
+    let changed = changed
+        .split('\0')
+        .filter(|path| !path.is_empty())
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
     Ok(Some(Inputs {
         repo,
         base,
         commit: commit.to_owned(),
-        filters: filters(changed.lines())?,
+        specs: specs(&changed)?,
     }))
 }
 
@@ -89,14 +130,20 @@ pub(super) fn prepare(
     let Some(checkout) = checkout(db, thread, options)? else {
         return Ok(None);
     };
-    let table = for_options_in(options, &checkout)?
-        .flatten()
-        .unwrap_or_default();
+    let Some(inputs) = inputs(options, &checkout)? else {
+        return Ok(None);
+    };
+    let table = if let Some(specs) = &inputs.specs {
+        compare(&inputs.repo, &inputs.base, &inputs.commit, specs)?.unwrap_or_default()
+    } else {
+        String::new()
+    };
     if table.len() > 65536 {
         return Err("Question rule changes must contain at most 65536 bytes".into());
     }
-    let commit = install_commit(options)?.ok_or("An installation question must name a commit")?;
-    cache_store(root, commit, &table)?;
+    if inputs.specs.is_some() {
+        cache_store(root, &cache_key(&inputs), &table)?;
+    }
     Ok(Some(table))
 }
 
@@ -113,13 +160,11 @@ pub(super) fn verify(
     let Some(checkout) = checkout(db, thread, options)? else {
         return question(supplied);
     };
-    let compared = inputs(options, &checkout)?
-        .and_then(|inputs| inputs.filters)
-        .is_some();
-    let expected = if compared {
-        let commit =
-            install_commit(options)?.ok_or("An installation question must name a commit")?;
-        cache_read(root, commit)?.ok_or(
+    let Some(inputs) = inputs(options, &checkout)? else {
+        return question(supplied);
+    };
+    let expected = if inputs.specs.is_some() {
+        cache_read(root, &cache_key(&inputs))?.ok_or(
             "The installation rule changes have not been prepared by the server; use workspace ask",
         )?
     } else {
@@ -156,21 +201,42 @@ fn checkout(
     Ok(Some(checkout))
 }
 
-fn cache_store(root: &Path, commit: &str, table: &str) -> super::Result<()> {
+fn cache_key(inputs: &Inputs) -> String {
+    let mut digest = Sha256::new();
+    digest.update(b"ac-rule-changes-v2\0");
+    digest.update(include_bytes!("rule_changes.rs"));
+    digest.update(inputs.base.trim().as_bytes());
+    digest.update(b"\0");
+    digest.update(inputs.commit.as_bytes());
+    for spec in inputs.specs.iter().flatten() {
+        digest.update(b"\0");
+        digest.update(spec.root.as_bytes());
+        digest.update(b"\0");
+        digest.update(spec.executable.as_bytes());
+        digest.update([u8::from(spec.receipts)]);
+    }
+    digest
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+fn cache_store(root: &Path, key: &str, table: &str) -> super::Result<()> {
     let directory = root.join("rule-changes");
     fs::create_dir_all(&directory)?;
     let stamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_nanos();
-    let temporary = directory.join(format!(".{commit}-{}-{stamp}.tmp", std::process::id()));
+    let temporary = directory.join(format!(".{key}-{}-{stamp}.tmp", std::process::id()));
     fs::write(&temporary, table)?;
-    fs::rename(temporary, directory.join(format!("{commit}.md")))?;
+    fs::rename(temporary, directory.join(format!("{key}.md")))?;
     Ok(())
 }
 
-fn cache_read(root: &Path, commit: &str) -> super::Result<Option<String>> {
-    let path = root.join("rule-changes").join(format!("{commit}.md"));
+fn cache_read(root: &Path, key: &str) -> super::Result<Option<String>> {
+    let path = root.join("rule-changes").join(format!("{key}.md"));
     match fs::read_to_string(path) {
         Ok(text) => Ok(Some(text)),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
@@ -191,68 +257,56 @@ pub(super) fn install_commit(options: &[String]) -> super::Result<Option<&str>> 
 }
 
 fn valid_commit(commit: &str) -> bool {
-    commit.len() == 40
+    matches!(commit.len(), 40 | 64)
         && commit
             .bytes()
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
-fn filters<'a>(paths: impl Iterator<Item = &'a str>) -> super::Result<Option<Vec<String>>> {
-    let mut selected = Vec::new();
-    let mut every = false;
-    for path in paths {
-        if !path.ends_with(".lean") || path.contains("/generated/") {
-            continue;
-        }
-        if path.starts_with("crates/ac-cli/spec/") {
-            every = true;
-            break;
-        }
-        let Some(rest) = path.strip_prefix("crates/ac-cli/src/journal/spec/") else {
-            continue;
-        };
-        let module = rest.split('/').next().unwrap_or(rest);
-        let name = match module {
-            "Workspace" => "workspace",
-            "Publication" => "wiki",
-            "Delivery" => "delivery",
-            "SourceOrigin" => "origin",
-            "Board" => "board",
-            "Worker" => "worker",
-            "Landing" => "landing",
-            "Rotation" => "rotation",
-            "Compose" => "compose",
-            "Repository" => "repository",
-            "Promise" => "promise",
-            "Journal" => "journal",
-            "Main" | "Emit" => {
-                every = true;
-                break;
-            }
-            _ => {
-                every = true;
-                break;
-            }
-        };
-        selected.push(format!("{name}::"));
+fn specs(changed: &[String]) -> super::Result<Option<Vec<Spec>>> {
+    let changed = changed
+        .iter()
+        .filter(|path| {
+            path.ends_with(".lean")
+                && !path.contains("/spec/generated/")
+                && (path.starts_with(&format!("{SHARED_SPEC}/")) || path.contains("/spec/"))
+        })
+        .collect::<Vec<_>>();
+    if changed.is_empty() {
+        return Ok(None);
     }
-    if every {
-        return Ok(Some(Vec::new()));
+    if changed
+        .iter()
+        .any(|path| path.starts_with(&format!("{SHARED_SPEC}/")))
+    {
+        return Ok(Some(SPECS.to_vec()));
     }
-    selected.sort();
-    selected.dedup();
-    Ok((!selected.is_empty()).then_some(selected))
+    let mut selected: Vec<Spec> = Vec::new();
+    for path in changed {
+        let Some(spec) = SPECS.iter().find(|spec| {
+            path.strip_prefix(spec.root)
+                .is_some_and(|rest| rest.starts_with('/'))
+        }) else {
+            return Err(
+                format!("Cannot identify the rule suite for changed Lean file {path}").into(),
+            );
+        };
+        if !selected
+            .iter()
+            .any(|found| found.executable == spec.executable)
+        {
+            selected.push(*spec);
+        }
+    }
+    Ok(Some(selected))
 }
 
-fn supports_filters(repo: &Path, commit: &str) -> bool {
-    git(
-        repo,
-        &[
-            "show",
-            &format!("{commit}:crates/ac-cli/src/journal/spec/Main.lean"),
-        ],
-    )
-    .is_ok_and(|source| source.contains(CASES_SUPPORTED))
+fn compare(repo: &Path, base: &str, commit: &str, specs: &[Spec]) -> super::Result<Option<String>> {
+    let before = worktree(repo, base.trim())?;
+    let after = worktree(repo, commit)?;
+    let before = samples(&before.path, specs)?;
+    let after = samples(&after.path, specs)?;
+    render_changes(&before, &after)
 }
 
 struct Worktree {
@@ -301,11 +355,21 @@ fn worktree(repo: &Path, commit: &str) -> super::Result<Worktree> {
     })
 }
 
-fn cases(worktree: &Path, filters: &[String]) -> super::Result<Value> {
+fn samples(worktree: &Path, specs: &[Spec]) -> super::Result<Value> {
+    let mut samples = Vec::new();
+    for spec in specs {
+        samples.extend(cases(worktree, spec, "cases")?);
+        if spec.receipts {
+            samples.extend(cases(worktree, spec, "receipt-cases")?);
+        }
+    }
+    Ok(Value::Array(samples))
+}
+
+fn cases(worktree: &Path, spec: &Spec, command: &str) -> super::Result<Vec<Value>> {
     let output = Command::new(lake())
-        .args(["exe", "journalspec", "cases"])
-        .args(filters)
-        .current_dir(worktree.join(CASES_PATH))
+        .args(["exe", spec.executable, command])
+        .current_dir(worktree.join(spec.root))
         .output()
         .map_err(|error| format!("Cannot run Lean rule samples: {error}"))?;
     if !output.status.success() {
@@ -319,10 +383,18 @@ fn cases(worktree: &Path, filters: &[String]) -> super::Result<Value> {
             .rev()
             .collect::<Vec<_>>()
             .join("\n");
-        return Err(format!("Cannot compare installed rule samples: {tail}").into());
+        return Err(format!(
+            "Cannot compare installed rule samples from {}: {tail}",
+            spec.executable
+        )
+        .into());
     }
-    serde_json::from_slice(&output.stdout)
-        .map_err(|error| format!("Installed rule samples are not valid JSON: {error}").into())
+    let samples: Value = serde_json::from_slice(&output.stdout)
+        .map_err(|error| format!("Installed rule samples are not valid JSON: {error}"))?;
+    samples
+        .as_array()
+        .cloned()
+        .ok_or_else(|| "Installed rule samples are not an array".into())
 }
 
 fn lake() -> PathBuf {
@@ -483,9 +555,9 @@ fn case_label(rule: &str, args: &[Value]) -> String {
                 "지명된 소비자 아님"
             },
             if args[1].as_bool() == Some(true) {
-                "그 소비자의 메인 재임 이력 있음"
+                "작업에 지명된 소비자의 메인 재임 이력 있음"
             } else {
-                "그 소비자의 메인 재임 이력 없음"
+                "작업에 지명된 소비자의 메인 재임 이력 없음"
             },
             if args[2].as_bool() == Some(true) {
                 "평가자가 현재 메인"
@@ -550,8 +622,8 @@ mod tests {
         let table = render_changes(&rows(false, true), &rows(true, true))
             .unwrap()
             .unwrap();
-        assert!(table.contains("| 평가자 자리 | 지명된 소비자 · 그 소비자의 메인 재임 이력 없음 · 평가자가 현재 메인 아님 · 평가자가 보고자 아님 | 평가 불가 | 평가 가능 |"));
-        assert!(table.contains("| 평가자 자리 | 지명된 소비자 아님 · 그 소비자의 메인 재임 이력 있음 · 평가자가 현재 메인 · 평가자가 보고자 | 평가 가능 | 평가 불가 |"));
+        assert!(table.contains("| 평가자 자리 | 지명된 소비자 · 작업에 지명된 소비자의 메인 재임 이력 없음 · 평가자가 현재 메인 아님 · 평가자가 보고자 아님 | 평가 불가 | 평가 가능 |"));
+        assert!(table.contains("| 평가자 자리 | 지명된 소비자 아님 · 작업에 지명된 소비자의 메인 재임 이력 있음 · 평가자가 현재 메인 · 평가자가 보고자 | 평가 가능 | 평가 불가 |"));
         assert_eq!(table.lines().count(), 4);
     }
 
@@ -564,15 +636,82 @@ mod tests {
     }
 
     #[test]
-    fn an_unknown_formal_file_compares_every_rule() {
-        assert_eq!(
-            filters(["crates/ac-cli/src/journal/spec/Workspace.lean"].into_iter()).unwrap(),
-            Some(Vec::new())
+    fn changed_formal_files_select_every_affected_suite() {
+        let journal = specs(&["crates/ac-cli/src/journal/spec/Workspace.lean".into()]).unwrap();
+        assert_eq!(journal.unwrap()[0].executable, "journalspec");
+        let schedule =
+            specs(&["crates/ac-cli/src/workspace/schedule/spec/Schedule.lean".into()]).unwrap();
+        assert_eq!(schedule.unwrap()[0].executable, "schedulespec");
+        let shared = specs(&["crates/ac-cli/spec/Translate.lean".into()]).unwrap();
+        assert_eq!(shared.unwrap().len(), SPECS.len());
+        assert!(
+            specs(&["crates/ac-cli/src/new/spec/Unknown.lean".into()])
+                .unwrap_err()
+                .to_string()
+                .contains("Cannot identify the rule suite")
         );
-        assert_eq!(
-            filters(["crates/ac-cli/src/journal/spec/Workspace/Seat.lean"].into_iter()).unwrap(),
-            Some(vec!["workspace::".into()])
+    }
+
+    #[test]
+    fn non_ascii_rule_paths_are_not_git_quoted_away() {
+        let temp = tempfile::tempdir().unwrap();
+        let repo = temp.path().join("repo");
+        fs::create_dir(&repo).unwrap();
+        git(&repo, &["init", "--quiet"]).unwrap();
+        git(&repo, &["config", "user.name", "Rule check"]).unwrap();
+        git(&repo, &["config", "user.email", "rule-check"]).unwrap();
+        git(&repo, &["commit", "--quiet", "--allow-empty", "-m", "Base"]).unwrap();
+        let file = repo.join("crates/ac-cli/src/journal/spec/Workspace/변경.lean");
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(&file, "-- changed\n").unwrap();
+        git(&repo, &["add", file.to_str().unwrap()]).unwrap();
+        git(&repo, &["commit", "--quiet", "-m", "Change a rule"]).unwrap();
+        let head = git(&repo, &["rev-parse", "HEAD"]).unwrap();
+        let inputs = inputs(&[format!("Install {}", head.trim()), "Hold".into()], &repo)
+            .unwrap()
+            .unwrap();
+        assert_eq!(inputs.specs.unwrap()[0].executable, "journalspec");
+    }
+
+    #[test]
+    fn both_git_object_id_lengths_are_installation_commits() {
+        assert!(valid_commit(&"a".repeat(40)));
+        assert!(valid_commit(&"b".repeat(64)));
+        assert!(!valid_commit(&"a".repeat(39)));
+        assert!(!valid_commit(&"a".repeat(65)));
+        assert!(
+            install_commit(&[
+                format!("Install {}", "a".repeat(40)),
+                format!("Install {}", "b".repeat(64))
+            ])
+            .unwrap_err()
+            .to_string()
+            .contains("only one installed commit")
         );
+    }
+
+    #[test]
+    fn cached_evidence_is_bound_to_its_comparison_inputs() {
+        let base = Inputs {
+            repo: PathBuf::from("repo"),
+            base: "a".repeat(40),
+            commit: "b".repeat(40),
+            specs: Some(vec![SPECS[0]]),
+        };
+        let different_suite = Inputs {
+            specs: Some(vec![SPECS[1]]),
+            repo: base.repo.clone(),
+            base: base.base.clone(),
+            commit: base.commit.clone(),
+        };
+        let different_base = Inputs {
+            repo: PathBuf::from("repo"),
+            base: "c".repeat(40),
+            commit: "b".repeat(40),
+            specs: Some(vec![SPECS[0]]),
+        };
+        assert_ne!(cache_key(&base), cache_key(&different_suite));
+        assert_ne!(cache_key(&base), cache_key(&different_base));
     }
 
     #[test]

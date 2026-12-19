@@ -323,7 +323,7 @@ test('an installation decision shows only the changed judge-seat rows on one pho
     const changed = card.locator('.rule-changes-html');
     await expect(changed.getByText('평가자 자리', { exact: true })).toHaveCount(2);
     await expect(changed.locator('tbody tr')).toHaveCount(2);
-    await expect(changed).toContainText('그 소비자의 메인 재임 이력 있음');
+    await expect(changed).toContainText('작업에 지명된 소비자의 메인 재임 이력 있음');
     await expect(changed).toContainText('평가자가 현재 메인');
     await expect(changed).toContainText('평가자가 보고자');
     await page.screenshot({ path: info.outputPath('rule-changes-390x844.png') });
