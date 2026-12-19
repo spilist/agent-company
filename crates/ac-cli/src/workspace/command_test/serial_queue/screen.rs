@@ -212,7 +212,7 @@ pub(super) fn web_trial_failure(
         &["push", "origin", &format!("+{merged}:refs/pull/7/merge")],
     );
     let failure = if later {
-        "later-browser-failure"
+        "partial-after-cleanup-failure"
     } else {
         "pause-driver"
     };
@@ -237,6 +237,7 @@ pub(super) fn web_trial_failure(
         assert!(retained.join("level0-390x844-touch.png").is_file());
         assert!(retained.join("rules.json").is_file());
         assert!(!captures.join(merged).join("after").exists());
+        restore_partial_cleanup(repo);
     } else {
         assert!(!captures.join(merged).join("before").exists());
         assert!(!captures.join(merged).join("after").exists());
@@ -255,6 +256,31 @@ pub(super) fn web_trial_failure(
     }
     fs::remove_file(root.join(failure)).unwrap();
 }
+
+#[cfg(unix)]
+fn restore_partial_cleanup(repo: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    let root = repo.join(".git/ac-screen-work");
+    let mut pending = vec![root];
+    let mut directories = Vec::new();
+    while let Some(path) = pending.pop() {
+        let Ok(entries) = fs::read_dir(&path) else {
+            continue;
+        };
+        directories.push(path);
+        for entry in entries.flatten() {
+            if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                pending.push(entry.path());
+            }
+        }
+    }
+    for directory in directories.into_iter().rev() {
+        let _ = fs::set_permissions(&directory, fs::Permissions::from_mode(0o700));
+    }
+}
+
+#[cfg(not(unix))]
+fn restore_partial_cleanup(_repo: &Path) {}
 
 pub(super) fn web_trial_build_failure(root: &Path, repo: &Path, merged: &str, ci: impl FnOnce()) {
     let log = || fs::read_to_string(root.join("server.stderr")).unwrap();

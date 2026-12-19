@@ -280,6 +280,75 @@ fn a_later_capture_failure_never_replaces_completed_pixels() {
 }
 
 #[test]
+fn retained_photographs_are_bound_to_their_original_side() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    fake(dir);
+    files(dir, &["web/src/reading.ts"]);
+    let root = dir.join("ac-screens").join(TRIAL);
+    let unavailable = json!({
+        "base":BASE,
+        "head":HEAD,
+        "merge":TRIAL,
+        "tree":TREE,
+        "outcome":"capture unavailable",
+        "reason":"browser unavailable",
+    });
+    photos(dir, true);
+    assert!(root.join("before/binding.json").is_file());
+    store(&root, "screens.json", unavailable.clone());
+    let original = fs::read(root.join("before/postit-390x844-touch.png")).unwrap();
+    let changed = fs::read(root.join("after/postit-390x844-touch.png")).unwrap();
+    assert_ne!(original, changed);
+    fs::write(root.join("before/postit-390x844-touch.png"), changed).unwrap();
+    fs::remove_dir_all(root.join("after")).unwrap();
+    fs::remove_file(root.join("difference-postit.png")).unwrap();
+    let binding: Value =
+        serde_json::from_slice(&fs::read(root.join("before/binding.json")).unwrap()).unwrap();
+    assert_ne!(
+        binding["photos"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|photo| photo["file"] == "postit-390x844-touch.png")
+            .unwrap()["digest"],
+        crate::storage::digest(&fs::read(root.join("before/postit-390x844-touch.png")).unwrap())
+    );
+    let error = run(dir, &workspace()).unwrap_err().to_string();
+    assert!(
+        error.contains("no longer matches its integration and photographs"),
+        "{error}"
+    );
+
+    fs::remove_dir_all(&root).unwrap();
+    photos(dir, false);
+    store(&root, "screens.json", unavailable);
+    fs::remove_dir_all(root.join("after")).unwrap();
+    let other = tempfile::tempdir().unwrap();
+    let foreign = "f".repeat(40);
+    screens::fixture(
+        other.path(),
+        &screens::Pair {
+            base: &foreign,
+            head: HEAD,
+            merge: TRIAL,
+            tree: TREE,
+        },
+        false,
+    )
+    .unwrap();
+    let foreign_before = other.path().join("ac-screens").join(TRIAL).join("before");
+    for entry in fs::read_dir(&foreign_before).unwrap().flatten() {
+        fs::copy(entry.path(), root.join("before").join(entry.file_name())).unwrap();
+    }
+    let error = run(dir, &workspace()).unwrap_err().to_string();
+    assert!(
+        error.contains("no longer matches its integration and photographs"),
+        "{error}"
+    );
+}
+
+#[test]
 fn one_pixel_requires_the_difference_on_the_latest_approval() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();

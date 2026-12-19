@@ -55,6 +55,16 @@ pub(super) fn run(root: &Path, program: &str, args: &[&str]) {
                 eprintln!("later browser unavailable");
                 exit(1);
             }
+            if root.join("partial-after-cleanup-failure").exists() && out.ends_with("after") {
+                use std::os::unix::fs::PermissionsExt;
+                let partial = out.join("partial");
+                fs::create_dir_all(&partial).unwrap();
+                fs::write(partial.join("unfinished"), "partial browser output").unwrap();
+                fs::set_permissions(&partial, fs::Permissions::from_mode(0o500)).unwrap();
+                writeln!(append(&root.join("failed-drivers")), "later driver").unwrap();
+                eprintln!("later browser unavailable");
+                exit(1);
+            }
             fs::write(env::var_os("AC_LOOK_MEASUREMENTS").unwrap(), READING).unwrap();
             for file in fs::read_dir(root.join("photos")).unwrap().flatten() {
                 fs::copy(file.path(), out.join(file.file_name())).unwrap();

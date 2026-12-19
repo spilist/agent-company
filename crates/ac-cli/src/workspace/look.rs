@@ -13,6 +13,7 @@ use std::{
     fmt, fs,
     io::{BufRead, BufReader, Read, Seek},
     net::TcpListener,
+    os::unix::process::CommandExt,
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::mpsc::Receiver,
@@ -220,20 +221,7 @@ fn web_dir(checkout: Option<&Path>) -> Result<PathBuf> {
     }
 }
 
-fn key_text(ac: &Path, copy: &Path) -> Result<String> {
-    let output = Command::new(ac)
-        .args(["workspace", "key"])
-        .arg(copy)
-        .output()?;
-    if !output.status.success() {
-        return Err(format!(
-            "The installed build could not read back the disposable store key: {}",
-            String::from_utf8_lossy(&output.stderr)
-        )
-        .into());
-    }
-    Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
-}
+use super::landing::{key_text, stop_child};
 
 pub fn run(args: &[&str]) -> Result<()> {
     match args {
@@ -375,6 +363,7 @@ pub(super) fn serve_and_capture_evidence(
         command.env("AC_REPOSITORIES", file);
     }
     // The parent death signal follows this thread, so it must outlive the child.
+    command.process_group(0);
     let mut child = command.spawn().map_err(CaptureFailure::unavailable)?;
     let stdout = child.stdout.take().expect("stdout is piped above");
     let mut validating = false;
@@ -443,10 +432,7 @@ pub(super) fn serve_and_capture_evidence(
     })();
     // On Linux the other build replaces the launcher and has the same PID.
     // Elsewhere wait closes the sole writer so the launcher can reap its child.
-    if cfg!(target_os = "linux") || direct {
-        let _ = child.kill();
-    }
-    let _ = child.wait();
+    stop_child(&mut child);
     match outcome {
         Ok(()) => Ok(()),
         Err(error) if validating => Err(CaptureFailure::invalid(error)),
@@ -484,10 +470,10 @@ pub(super) fn serve(_parent: &str, ac: &str, args: [&str; 4]) -> Result<()> {
         .args(["workspace", "serve"])
         .args(args)
         .stdin(Stdio::null())
+        .process_group(0)
         .spawn()?;
     let read = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink());
-    let _ = server.kill();
-    server.wait()?;
+    stop_child(&mut server);
     read?;
     Ok(())
 }

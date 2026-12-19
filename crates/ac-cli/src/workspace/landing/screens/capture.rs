@@ -1,8 +1,5 @@
 use super::{Pair, Path, Result, Value, fs, json};
-use crate::{
-    slots,
-    workspace::{Result as WorkspaceResult, look, store, upgrade},
-};
+use crate::workspace::{Result as WorkspaceResult, look, store, upgrade};
 use std::process::Command;
 
 enum CaptureFailure {
@@ -46,6 +43,15 @@ fn run(root: &Path, program: &str, args: &[&str]) -> WorkspaceResult<()> {
     super::super::bounded_diagnostic_for(command, &[], limit)
         .map_err(|e| format!("Screen build failed at {program} {}. {e}", args[0]))?;
     Ok(())
+}
+
+fn bounded_line(root: &Path, args: &[&str]) -> WorkspaceResult<String> {
+    let mut command = Command::new("git");
+    command.current_dir(root).args(args);
+    let output =
+        super::super::bounded_diagnostic_for(command, &[], std::time::Duration::from_secs(120))
+            .map_err(|error| format!("Screen build checkout failed: {error}"))?;
+    Ok(String::from_utf8(output)?.trim().to_owned())
 }
 
 // Build in the comparison's own clone so the queue never waits for a work slot.
@@ -95,7 +101,7 @@ pub fn capture(merge: &str) -> Result<Value> {
         return Err("Use a full merge commit ID in the primary checkout".into());
     }
     let repo = std::env::current_dir()?;
-    let ids = slots::line(&repo, &["show", "-s", "--format=%H %P %T", merge])?;
+    let ids = bounded_line(&repo, &["show", "-s", "--format=%H %P %T", merge])?;
     let [actual, base, head, tree] = &*ids.split_whitespace().collect::<Vec<_>>() else {
         return Err("Fetch the two-parent merge commit first".into());
     };
@@ -120,7 +126,7 @@ pub fn capture(merge: &str) -> Result<Value> {
 pub(in crate::workspace::landing) fn prepare(git: &Path, number: u64, pair: &Pair) -> Result<()> {
     let repo = git.parent().ok_or("Missing primary checkout")?;
     super::super::serial::fetch_ref(repo, &format!("refs/pull/{number}/merge"))?;
-    let ids = slots::line(repo, &["show", "-s", "--format=%H %P %T", "FETCH_HEAD"])?;
+    let ids = bounded_line(repo, &["show", "-s", "--format=%H %P %T", "FETCH_HEAD"])?;
     if ids != [pair.merge, pair.base, pair.head, pair.tree].join(" ") {
         return Err("Fetched merge, parents or tree differ from Verify".into());
     }
@@ -203,14 +209,16 @@ fn compare(
         .to_str()
         .ok_or("The checkout path must be UTF-8")
         .map_err(CaptureFailure::unavailable)?;
-    slots::line(&root, &["clone", "-q", "-n", "--shared", origin, "source"])
+    bounded_line(&root, &["clone", "-q", "-n", "--shared", origin, "source"])
         .map_err(CaptureFailure::unavailable)?;
     for (side, revision) in [("before", pair.base), ("after", pair.merge)] {
-        slots::line(&source, &["checkout", "-q", "-f", "--detach", revision])
+        bounded_line(&source, &["checkout", "-q", "-f", "--detach", revision])
             .map_err(CaptureFailure::unavailable)?;
         build(&source, &root.join(side)).map_err(CaptureFailure::unavailable)?;
     }
     seed(&store).map_err(CaptureFailure::unavailable)?;
+    let prepared = root.join("prepared");
+    fs::create_dir(&prepared).map_err(CaptureFailure::unavailable)?;
     for side in ["before", "after"] {
         let checkout = root.join(side);
         let captured = tempfile::tempdir_in(&root)
@@ -220,7 +228,7 @@ fn compare(
                     &store,
                     &checkout.join("ac"),
                     &checkout.join("workspace"),
-                    &out_path.join(side),
+                    &prepared.join(side),
                     scratch.path(),
                     Some(look::Fixture {
                         repositories: &repositories,
@@ -239,10 +247,6 @@ fn compare(
                 && let CaptureFailure::Unavailable(reason) = failure
             {
                 let _ = tmp.close();
-                let after = out_path.join("after");
-                if after.try_exists().map_err(CaptureFailure::invalid)? {
-                    fs::remove_dir_all(after).map_err(CaptureFailure::invalid)?;
-                }
                 let evidence = json!({
                     "base":pair.base,
                     "head":pair.head,
@@ -261,7 +265,9 @@ fn compare(
             }
             return Err(failure);
         }
-        super::validate_side(&out_path.join(side)).map_err(CaptureFailure::invalid)?;
+        super::validate_side(&prepared.join(side)).map_err(CaptureFailure::invalid)?;
+        super::bind_side(&prepared.join(side), pair, side).map_err(CaptureFailure::invalid)?;
+        fs::rename(prepared.join(side), out_path.join(side)).map_err(CaptureFailure::invalid)?;
     }
     let evidence = super::record(&out_path, pair).map_err(CaptureFailure::invalid)?;
     let _ = tmp.close();

@@ -458,10 +458,9 @@ MODE=routine
 
 For a comparison, inspect the changes first.
 The command runs both revisions' Rust and web builds locally, so only run it on trusted code.
-It builds both revisions in a private clone inside its staging directory under `.git/ac-screens`, so it needs no free work slot, and removes the builds when it finishes or fails.
+It builds both revisions in a private clone under `.git/ac-screen-work`, separate from the published evidence under `.git/ac-screens`, so it needs no free work slot, and removes the builds when it finishes or fails.
 Cargo also reads the primary checkout's `.cargo/config.toml` for these builds, so keep it at the committed version.
-An interrupted run leaves that staging directory, with its builds of about 2 GB, and the command names it as unfinished.
-Confirm that no Cargo, npm or browser process still runs under it before you remove it.
+An interrupted run can leave that private build directory, with its builds of about 2 GB. Confirm that no Cargo, npm or browser process still runs under the named `.git/ac-screen-work` directory before you remove it; do not remove published evidence from `.git/ac-screens`.
 The command stops at four running comparisons to bound the disk each build needs and never replaces existing photographs.
 A completed comparison keeps only its evidence, so a decision or install still waiting on it does not block the next one.
 After assessment, remove completed evidence as described below.
@@ -502,8 +501,8 @@ Only changed widths appear.
 Include further images as needed for other states, up to eight images in all.
 
 Use `MODE=decision` for any other visible effect or judgment the change needs, including motion, interactions, data outside the sample and changes outside the web tree.
-For these effects add the relevant captures with `pictures+=(--image-file "$BEFORE" --image-file "$AFTER")`.
-When `MODE=decision`, supply the grounds and pictures on the report's task conversation.
+For these effects, when captures are available, add the relevant pictures with `pictures+=(--image-file "$BEFORE" --image-file "$AFTER")`.
+When `MODE=decision`, supply the grounds on the report's task conversation and supply pictures only when the effect has available captures; unavailable capture does not require fabricated pictures.
 
 ### Who decides
 

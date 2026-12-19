@@ -165,7 +165,69 @@ pub(super) fn validate_side(dir: &Path) -> Result<()> {
     Ok(())
 }
 
-fn validate_retained_before(dir: &Path) -> Result<()> {
+pub(super) fn bind_side(dir: &Path, pair: &Pair, side: &str) -> Result<()> {
+    let mut files = Vec::new();
+    for page in SCREEN_PAGES {
+        for (size, _, _) in SCREEN_SIZES {
+            let name = format!("{page}-{size}.png");
+            let bytes = fs::read(dir.join(&name))?;
+            files.push(json!({"file":name,"digest":digest(&bytes)}));
+        }
+    }
+    fs::write(
+        dir.join("binding.json"),
+        serde_json::to_vec_pretty(&json!({
+            "base":pair.base,
+            "head":pair.head,
+            "merge":pair.merge,
+            "tree":pair.tree,
+            "side":side,
+            "photos":files,
+        }))?,
+    )?;
+    Ok(())
+}
+
+fn validate_binding(dir: &Path, pair: &Pair, side: &str) -> Result<()> {
+    let binding: Value = serde_json::from_slice(&fs::read(dir.join("binding.json"))?)?;
+    let photos = binding["photos"]
+        .as_array()
+        .ok_or("Retained screen side has no photograph binding")?;
+    let expected = SCREEN_PAGES
+        .iter()
+        .flat_map(|page| {
+            SCREEN_SIZES
+                .iter()
+                .map(move |(size, _, _)| format!("{page}-{size}.png"))
+        })
+        .collect::<BTreeSet<_>>();
+    let actual = photos
+        .iter()
+        .map(|photo| photo["file"].as_str().unwrap_or("").to_owned())
+        .collect::<BTreeSet<_>>();
+    let bound = binding["base"] == pair.base
+        && binding["head"] == pair.head
+        && binding["merge"] == pair.merge
+        && binding["tree"] == pair.tree
+        && binding["side"] == side
+        && photos.len() == expected.len()
+        && actual == expected;
+    let valid = bound
+        && photos.iter().all(|photo| {
+            photo["file"]
+                .as_str()
+                .and_then(|name| fs::read(dir.join(name)).ok())
+                .is_some_and(|bytes| photo["digest"] == digest(&bytes))
+        });
+    if !valid {
+        return Err(
+            "Retained screen side no longer matches its integration and photographs".into(),
+        );
+    }
+    Ok(())
+}
+
+fn validate_retained_before(dir: &Path, pair: &Pair) -> Result<()> {
     let before = dir.join("before");
     if !before.try_exists()? {
         return Ok(());
@@ -174,7 +236,11 @@ fn validate_retained_before(dir: &Path) -> Result<()> {
         return Err("Retained before screen side is not a directory".into());
     }
     validate_side(&before)?;
-    let report: Value = serde_json::from_slice(&fs::read(before.join("rules.json"))?)?;
+    validate_binding(&before, pair, "before")?;
+    let report: Value = serde_json::from_slice(
+        &fs::read(before.join("rules.json"))
+            .map_err(|error| format!("Retained before rule report is unreadable: {error}"))?,
+    )?;
     let screens = report["screens"]
         .as_array()
         .ok_or("Retained before rule report has no screens")?;
@@ -213,13 +279,13 @@ fn validate_retained_before(dir: &Path) -> Result<()> {
     Ok(())
 }
 
-fn validate_unavailable_files(dir: &Path) -> Result<()> {
+fn validate_unavailable_files(dir: &Path, pair: &Pair) -> Result<()> {
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
         let name = entry.file_name();
         match name.to_str() {
             Some("screens.json") => (),
-            Some("before") => validate_retained_before(dir)?,
+            Some("before") => validate_retained_before(dir, pair)?,
             _ => {
                 return Err(format!(
                     "Unavailable screen record includes unrelated evidence: {}",
@@ -285,7 +351,7 @@ fn read_record(git: &Path, pair: &Pair, web: bool) -> Result<Value> {
             if !unavailable(&saved) {
                 return Err("Incomplete or mixed unavailable screen record".into());
             }
-            validate_unavailable_files(&dir)?;
+            validate_unavailable_files(&dir, pair)?;
             saved
         } else {
             let actual = measure(&dir, pair, false)?;
@@ -404,5 +470,9 @@ pub(super) fn fixture(dir: &Path, pair: &Pair, change: bool) -> Result<Value> {
             )?;
         }
     }
-    record(&out, pair)
+    record(&out, pair).and_then(|evidence| {
+        bind_side(&out.join("before"), pair, "before")?;
+        bind_side(&out.join("after"), pair, "after")?;
+        Ok(evidence)
+    })
 }

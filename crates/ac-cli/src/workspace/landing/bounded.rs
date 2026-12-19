@@ -4,7 +4,8 @@ use std::{
     fs::File,
     io::{Read, Seek, Write},
     os::unix::process::CommandExt,
-    process::{Command, Stdio},
+    path::Path,
+    process::{Child, Command, Stdio},
 };
 
 pub(crate) fn bounded(command: Command, input: &[u8]) -> Result<Vec<u8>> {
@@ -53,6 +54,33 @@ pub(crate) fn bounded_diagnostic_for(
     }
 }
 
+pub(crate) fn key_text(ac: &Path, copy: &Path) -> Result<String> {
+    key_text_for(ac, copy, std::time::Duration::from_secs(30))
+}
+
+fn key_text_for(ac: &Path, copy: &Path, duration: std::time::Duration) -> Result<String> {
+    let mut command = Command::new(ac);
+    command.args(["workspace", "key"]).arg(copy);
+    let output = bounded_for(command, &[], duration)?;
+    Ok(String::from_utf8_lossy(&output).trim().to_string())
+}
+
+pub(crate) fn stop_child(child: &mut Child) {
+    if matches!(child.try_wait(), Ok(Some(_)) | Err(_)) {
+        return;
+    }
+    if let Some(pid) = rustix::process::Pid::from_raw(child.id() as i32) {
+        let _ = rustix::process::kill_process_group(pid, rustix::process::Signal::KILL);
+    }
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    while std::time::Instant::now() < until {
+        match child.try_wait() {
+            Ok(Some(_)) | Err(_) => return,
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(20)),
+        }
+    }
+}
+
 fn diagnostic(file: &File) -> std::io::Result<String> {
     let mut file = file.try_clone()?;
     let length = file.metadata()?.len();
@@ -66,6 +94,32 @@ fn diagnostic(file: &File) -> std::io::Result<String> {
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" "))
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::{key_text_for, stop_child};
+    use std::{os::unix::process::CommandExt, path::Path, process::Command, time::Duration};
+
+    #[test]
+    fn unbounded_key_output_is_stopped_without_echoing_it() {
+        let error = key_text_for(Path::new("yes"), Path::new("/tmp"), Duration::from_secs(1))
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("output exceeds limit"), "{error}");
+        assert!(!error.contains("workspace"), "{error}");
+    }
+
+    #[test]
+    fn hanging_capture_child_is_killed_and_reaped() {
+        let mut child = Command::new("sleep")
+            .arg("10")
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        stop_child(&mut child);
+        assert!(child.try_wait().unwrap().is_some());
+    }
 }
 
 fn remember(file: Option<&File>, bytes: &[u8]) {

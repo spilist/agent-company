@@ -1,4 +1,4 @@
-import { defineConfig, chromium, type BrowserContext, type Page, type Locator } from '@playwright/test';
+import { defineConfig, chromium, type BrowserContext, type Page, type Locator, type Request } from '@playwright/test';
 export default defineConfig({
   testDir: './tests', outputDir: '../target/web-test-results', fullyParallel: true, workers: process.env.CI ? 4 : undefined,
   use: { browserName: 'chromium', headless: true },
@@ -104,25 +104,39 @@ function errorText(error: unknown) {
 
 export type Transport = { reset(): void; failure(): Error | undefined };
 
+function relevantTransport(request: Request) {
+  try {
+    const url = new URL(request.url());
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
+    return ['document', 'script', 'stylesheet', 'font'].includes(request.resourceType())
+      || url.pathname === '/agent-company/api/state';
+  } catch {
+    return false;
+  }
+}
+
 export function trackTransport(page: Page): Transport {
-  const failures = new Map<string, Error>();
+  let epoch = 0;
+  const requestEpoch = new WeakMap<Request, number>();
+  const failures = new Map<Request, Error>();
+  page.on('request', request => requestEpoch.set(request, epoch));
   page.on('requestfailed', request => {
-    try {
-      const protocol = new URL(request.url()).protocol;
-      if (protocol === 'http:' || protocol === 'https:') {
-        failures.set(`${request.method()} ${request.url()}`, new Error(
-          `browser request failed: ${request.failure()?.errorText ?? 'transport lost'} (${request.url()})`,
-        ));
-      }
-    } catch {}
+    if (requestEpoch.get(request) !== epoch || !relevantTransport(request)) return;
+    failures.set(request, new Error(
+      `browser request failed: ${request.failure()?.errorText ?? 'transport lost'} (${request.url()})`,
+    ));
   });
   page.on('requestfinished', request => {
-    failures.delete(`${request.method()} ${request.url()}`);
+    for (const failed of failures.keys()) {
+      if (failed.method() === request.method() && failed.url() === request.url()) failures.delete(failed);
+    }
   });
   return {
-    reset() { failures.clear(); },
+    reset() { epoch += 1; failures.clear(); },
     failure() {
-      return failures.values().next().value;
+      for (const [request, failure] of failures) {
+        if (requestEpoch.get(request) === epoch) return failure;
+      }
     },
   };
 }
@@ -133,6 +147,12 @@ function isStrictProduct(error: unknown) {
 
 function isProductFailure(error: unknown) {
   return error instanceof Error && (error.name === 'TimeoutError' || error.message.includes('strict mode violation'));
+}
+
+function isIncompatibleControl(error: unknown) {
+  return error instanceof Error && [
+    'not an <input', 'not a <textarea', 'not a <select', 'not a <button', 'not an <a',
+  ].some(text => error.message.includes(text));
 }
 
 async function markObservation(observation: string | undefined, error: unknown) {
@@ -146,11 +166,15 @@ export async function observed<T>(observation: string | undefined, action: () =>
     if (isProductFailure(error)) {
       if (isStrictProduct(error)) {
         await markObservation(observation, error);
+      } else if (isIncompatibleControl(error)) {
+        await markObservation(observation, error);
       } else {
         const failed = transport?.failure();
         if (failed) throw failed;
         await markObservation(observation, error);
       }
+    } else if (isIncompatibleControl(error)) {
+      await markObservation(observation, error);
     }
     throw error;
   }

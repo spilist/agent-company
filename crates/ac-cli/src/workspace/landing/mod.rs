@@ -22,7 +22,9 @@ pub(super) mod step;
 pub mod supervisor;
 #[cfg(test)]
 mod tests;
-pub(crate) use bounded::{bounded, bounded_diagnostic_for, bounded_for, bounded_nested};
+pub(crate) use bounded::{
+    bounded, bounded_diagnostic_for, bounded_for, bounded_nested, key_text, stop_child,
+};
 
 use super::Result;
 use generated::Action;

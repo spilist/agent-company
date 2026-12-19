@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { started, open, pane } from './comment-fixture.ts';
-import { closeWithin, finishFailure, loadState, persistCapture, trackTransport, whole } from '../playwright.config.ts';
+import { closeWithin, finishFailure, loadState, observed, persistCapture, trackTransport, whole } from '../playwright.config.ts';
 
 test('phone shows a message partition and returns to unknown after an edit', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -104,7 +104,7 @@ test('browser-side state transport loss is not a product observation', async ({ 
     await loadState(origin, 'key', undefined);
     mode = 'reset';
     const transport = trackTransport(page);
-    const failed = page.waitForEvent('requestfailed');
+    const failed = page.waitForEvent('requestfailed', { timeout: 1000 });
     await page.goto(origin);
     await failed;
     await expect(whole(page, marker, transport)).rejects.toThrow('browser request failed');
@@ -164,6 +164,146 @@ test('a recovered transport failure does not hide duplicate controls', async ({ 
   }
 });
 
+test('an unrelated transport failure does not hide a missing region', async ({ browser }) => {
+  const dir = await mkdtemp(join(tmpdir(), 'capture-unrelated-'));
+  const marker = join(dir, 'observation');
+  const server = createServer((request, response) => {
+    if (request.url === '/agent-company/api/state') {
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end('{"boards":{"list":[]},"repositories":[]}');
+    } else if (request.url === '/optional') {
+      response.writeHead(200, { 'content-length': '100' });
+      response.write('{');
+      setTimeout(() => response.destroy(), 20);
+    } else {
+      response.writeHead(200, { 'content-type': 'text/html' });
+      response.end(`<script>addEventListener('load', async () => {
+        await fetch('/agent-company/api/state');
+        await fetch('/optional').catch(() => {});
+        document.body.innerHTML = '<div aria-label="Different screen">missing whiteboard</div>';
+      });</script>`);
+    }
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('Missing local server address');
+  const origin = `http://127.0.0.1:${address.port}`;
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  try {
+    const transport = trackTransport(page);
+    transport.reset();
+    const failed = page.waitForEvent('requestfailed');
+    await page.goto(origin);
+    await failed;
+    await page.waitForFunction(() => document.body.textContent?.includes('missing whiteboard'));
+    page.setDefaultTimeout(500);
+    await expect(whole(page, marker, transport)).rejects.toThrow(/locator.waitFor: Timeout/);
+    expect(await readFile(marker, 'utf8')).toContain('locator.waitFor: Timeout');
+  } finally {
+    await context.close();
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('a recovered state request still lets a missing region become an observation', async ({ browser }) => {
+  const dir = await mkdtemp(join(tmpdir(), 'capture-recovered-region-'));
+  const marker = join(dir, 'observation');
+  let requests = 0;
+  const server = createServer((request, response) => {
+    if (request.url === '/agent-company/api/state') {
+      requests += 1;
+      if (requests === 1) {
+        response.writeHead(200, { 'content-type': 'application/json', 'content-length': '1000' });
+        response.write('{"boards":');
+        setTimeout(() => response.destroy(), 20);
+      } else {
+        response.writeHead(200, { 'content-type': 'application/json' });
+        response.end('{"boards":{"list":[]},"repositories":[]}');
+      }
+    } else {
+      response.writeHead(200, { 'content-type': 'text/html' });
+      response.end(`<script>addEventListener('load', async () => {
+        await fetch('/agent-company/api/state').catch(() => {});
+        await fetch('/agent-company/api/state');
+        document.body.innerHTML = '<div aria-label="Different screen">missing whiteboard</div>';
+      });</script>`);
+    }
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('Missing local server address');
+  const origin = `http://127.0.0.1:${address.port}`;
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  try {
+    const transport = trackTransport(page);
+    transport.reset();
+    await page.goto(origin);
+    await page.waitForFunction(() => document.body.textContent?.includes('missing whiteboard'));
+    page.setDefaultTimeout(500);
+    await expect(whole(page, marker, transport)).rejects.toThrow(/locator.waitFor: Timeout/);
+    expect(await readFile(marker, 'utf8')).toContain('locator.waitFor: Timeout');
+  } finally {
+    await context.close();
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('a late failure from the previous navigation cannot explain the next screen', async ({ browser }) => {
+  const dir = await mkdtemp(join(tmpdir(), 'capture-previous-'));
+  const marker = join(dir, 'observation');
+  const server = createServer((request, response) => {
+    if (request.url === '/agent-company/api/state') {
+      response.writeHead(200, { 'content-type': 'application/json', 'content-length': '1000' });
+      response.write('{"boards":');
+      setTimeout(() => response.destroy(), 20);
+    } else if (request.url === '/first') {
+      response.writeHead(200, { 'content-type': 'text/html' });
+      response.end("<script>fetch('/agent-company/api/state');</script><div>first screen</div>");
+    } else {
+      response.writeHead(200, { 'content-type': 'text/html' });
+      response.end('<div aria-label="Different screen">missing whiteboard</div>');
+    }
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('Missing local server address');
+  const origin = `http://127.0.0.1:${address.port}`;
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  try {
+    const transport = trackTransport(page);
+    transport.reset();
+    await page.goto(`${origin}/first`);
+    transport.reset();
+    await page.goto(`${origin}/second`);
+    await page.waitForTimeout(30);
+    page.setDefaultTimeout(500);
+    await expect(whole(page, marker, transport)).rejects.toThrow(/locator.waitFor: Timeout/);
+    expect(await readFile(marker, 'utf8')).toContain('locator.waitFor: Timeout');
+  } finally {
+    await context.close();
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('an unusable access-key control is a product observation', async ({ page }) => {
+  const dir = await mkdtemp(join(tmpdir(), 'capture-control-'));
+  const marker = join(dir, 'observation');
+  try {
+    page.setDefaultTimeout(500);
+    await page.setContent('<label>Access key <span>not editable</span></label>');
+    await expect(observed(marker, () => page.getByText('not editable').fill('key'))).rejects.toThrow(/not an <input/);
+    expect(await readFile(marker, 'utf8')).toContain('not an <input');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test('an interrupted application script is transport loss', async ({ browser }) => {
   const dir = await mkdtemp(join(tmpdir(), 'capture-script-'));
   const marker = join(dir, 'observation');
@@ -196,8 +336,8 @@ test('an interrupted application script is transport loss', async ({ browser }) 
     interrupt = true;
     const transport = trackTransport(page);
     transport.reset();
-    const failed = page.waitForEvent('requestfailed');
-    await page.goto(origin);
+    const failed = page.waitForEvent('requestfailed', { timeout: 1000 });
+    await page.goto(origin, { timeout: 1000 });
     await failed;
     await expect(whole(page, marker, transport)).rejects.toThrow('browser request failed');
     await expect(readFile(marker, 'utf8')).rejects.toThrow();
