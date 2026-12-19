@@ -62,6 +62,29 @@ private def providerOutputCases : Translate.Module := {
   cases := fun () => [("source", pure [[toJson AcProvider.rustSource]])]
 }
 
+private def boardSourceCases : Translate.Module := {
+  source := ""
+  tests := ""
+  cases := fun () => [
+    ("tally", pure (phases.map fun phase => [toJson phase.name, toJson (AcBoard.tally phase).name])),
+    ("settled", pure ([false, true].flatMap fun closed =>
+      [false, true].map fun asked => [toJson closed, toJson asked, toJson (AcBoard.settled closed asked)])),
+    ("place", pure ([false, true].flatMap fun ran => [false, true].map fun goal =>
+      [toJson ran, toJson goal, toJson (AcBoard.place ran goal).name])),
+    ("additional_wait", pure ([false, true].flatMap fun viewer => [false, true].map fun counted =>
+      [toJson viewer, toJson counted, toJson (AcBoard.additionalWait viewer counted)])),
+    ("product_detail", pure ([false, true].map fun own => [toJson own, toJson (AcBoard.productDetail own)])),
+    ("product_line", pure ([false, true].flatMap fun goal => [false, true].flatMap fun working =>
+      [false, true].map fun waiting => [toJson goal, toJson working, toJson waiting,
+        toJson (AcBoard.productRow goal working waiting == .line)])),
+    ("dates_acceptance", pure ([false, true].flatMap fun accepted => [false, true].flatMap fun accepts =>
+      [false, true].map fun current => [toJson accepted, toJson accepts, toJson current,
+        toJson (AcBoard.datesAcceptance accepted accepts current)])),
+    ("accepted_rank", pure ([false, true].map fun dated => [toJson dated, toJson (AcBoard.acceptedRank dated)])),
+    ("shown", pure [[toJson AcBoard.latestShown, toJson AcBoard.moreShown]])
+  ]
+}
+
 private def deliveryStatusRows : List (List Json) :=
   [false, true].flatMap fun posted =>
     [false, true].flatMap fun assigned =>
@@ -125,7 +148,7 @@ def main (args : List String) : IO UInt32 := do
   | ["rules"] => (← IO.getStdout).putStr readable; return 0
   | "cases" :: wanted =>
     (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJsonFor wanted [("journal", translated), ("origin", AcSourceOrigin.rules), ("board", AcBoard.rules), ("workspace", AcWorkspace.rules), ("promise", AcPromise.rules),
-      ("delivery", AcDelivery.rules), ("wiki", AcPublication.rules), ("worker", AcWorker.rules), ("landing", AcLanding.rules), ("rotation", AcRotation.rules), ("compose", AcCompose.rules), ("repository", AcRepository.rules), ("provider", providerCases), ("delivery-manual", deliveryManualCases), ("workspace-manual", workspaceManualCases), ("generated-output::provider", providerOutputCases), ("generated-output::compose", composeOutputCases), ("generated-output::repository", repositoryOutputCases), ("generated-output::board", boardOutputCases), ("generated-output::delivery", deliveryOutputCases), ("generated-output::workspace", workspaceOutputCases)])).compress
+      ("delivery", AcDelivery.rules), ("wiki", AcPublication.rules), ("worker", AcWorker.rules), ("landing", AcLanding.rules), ("rotation", AcRotation.rules), ("compose", AcCompose.rules), ("repository", AcRepository.rules), ("provider", providerCases), ("delivery-manual", deliveryManualCases), ("workspace-manual", workspaceManualCases), ("board-source", boardSourceCases), ("generated-output::provider", providerOutputCases), ("generated-output::compose", composeOutputCases), ("generated-output::repository", repositoryOutputCases), ("generated-output::board", boardOutputCases), ("generated-output::delivery", deliveryOutputCases), ("generated-output::workspace", workspaceOutputCases)])).compress
     return 0
   | ["receipt-cases"] =>
     (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJson [("receipt", AcDelivery.receiptModule)])).compress

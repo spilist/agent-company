@@ -87,6 +87,12 @@ private def bridgeRules : Translate.Module := {
   ]
 }
 
+private def outputCases : Translate.Module := {
+  source := ""
+  tests := ""
+  cases := fun () => [("source", pure [[toJson rustSource]])]
+}
+
 def artifacts : List (String × String) := [
   ("crates/ac-cli/src/workspace/duty/generated.rs", "// Generated from workspace/duty/spec/Duty.lean.\n" ++
     "pub const RULES: &str = " ++ (Lean.Json.str readable).compress ++ ";\n\n" ++ rustSource ++ bridge ++ rules.rust),
@@ -98,7 +104,7 @@ def main (args : List String) : IO UInt32 := do
   | ["check-generated"] => Translate.checkGenerated artifacts
   | ["rules"] => (← IO.getStdout).putStr readable; return 0
   | ["cases"] =>
-    (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJson [("duty", rules), ("duty", bridgeRules)])).compress
+    (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJson [("duty", rules), ("duty", bridgeRules), ("generated-output::duty", outputCases)])).compress
     return 0
   | _ =>
     (← IO.getStderr).putStrLn "usage: dutyspec generate | check-generated | rules | cases"

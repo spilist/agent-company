@@ -517,7 +517,7 @@ fn render_changes(before: &Value, after: &Value) -> super::Result<Option<String>
             "provider" => changed.starts_with("provider::"),
             "compose" => changed.starts_with("compose::"),
             "repository" => changed.starts_with("repository::"),
-            "board" => changed.starts_with("board::"),
+            "board" => changed.starts_with("board::") || changed.starts_with("board-source::"),
             "delivery" => {
                 changed.starts_with("delivery::") || changed.starts_with("delivery-manual::")
             }
@@ -526,6 +526,7 @@ fn render_changes(before: &Value, after: &Value) -> super::Result<Option<String>
             }
             "docs" => changed.starts_with("docs::") || changed.starts_with("docs-manual::"),
             "issues" => changed.starts_with("issues::"),
+            "duty" => changed.starts_with("duty::"),
             _ => false,
         });
         if !covered {
