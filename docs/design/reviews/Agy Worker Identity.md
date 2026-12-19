@@ -1,4 +1,4 @@
-An agy worker could finish a direct prompt while its workspace task remained unassigned.
+An [agy worker](<../../../crates/ac-cli/src/workspace/worker/Worker Contract.md>) could finish a direct prompt while its workspace task remained unassigned.
 Login and a successful model response do not identify the process that should receive a task credential.
 
 ## Diagnosis
