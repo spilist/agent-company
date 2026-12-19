@@ -254,6 +254,7 @@ fn compare(
                     "tree":pair.tree,
                     "outcome":"capture unavailable",
                     "reason":reason,
+                    "retained":"before",
                 });
                 fs::write(
                     out_path.join("screens.json"),
@@ -268,11 +269,7 @@ fn compare(
         super::validate_side(&prepared.join(side)).map_err(CaptureFailure::invalid)?;
         super::bind_side(&prepared.join(side), pair, side).map_err(CaptureFailure::invalid)?;
         fs::rename(prepared.join(side), out_path.join(side)).map_err(CaptureFailure::invalid)?;
-        if side == "before" {
-            super::require_before(&out_path, pair).map_err(CaptureFailure::invalid)?;
-        }
     }
-    fs::remove_file(out_path.join("before.required")).map_err(CaptureFailure::invalid)?;
     let evidence = super::record(&out_path, pair).map_err(CaptureFailure::invalid)?;
     let _ = tmp.close();
     fs::rename(out.path(), &dir).map_err(CaptureFailure::invalid)?;
@@ -427,10 +424,10 @@ fn unavailable_capture_does_not_accept_loss_of_its_retained_side() {
     let unavailable = json!({
         "base":base,"head":head,"merge":merge,"tree":tree,
         "outcome":"capture unavailable","reason":"after browser failed",
+        "retained":"before",
     });
     fs::write(root.join("screens.json"), unavailable.to_string()).unwrap();
     fs::remove_dir_all(root.join("after")).unwrap();
-    super::require_before(&root, &pair).unwrap();
     fs::remove_dir_all(root.join("before")).unwrap();
     let error = super::read(dir, &pair, true).unwrap_err().to_string();
     assert!(

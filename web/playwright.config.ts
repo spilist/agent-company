@@ -104,31 +104,44 @@ function errorText(error: unknown) {
 
 export type Transport = { reset(): void; failure(): Error | undefined };
 
-function relevantTransport(page: Page, request: Request) {
+function transportIdentity(page: Page, request: Request, origin: string) {
   try {
     const url = new URL(request.url());
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
-    if (url.pathname === '/agent-company/api/state') return true;
-    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {
-      return url.pathname === '/agent-company' || url.pathname.startsWith('/agent-company/');
+    if (url.origin !== new URL(origin).origin || request.frame() !== page.mainFrame()) return false;
+    if (url.pathname === '/agent-company/api/state') {
+      if (!['fetch', 'xhr'].includes(request.resourceType())) return false;
+      const view = request.headers()['ac-view']?.toLowerCase();
+      if (view !== 'first' && view !== 'board') return false;
+      return `state ${request.method()} ${url.href} ${view}`;
+    }
+    if (request.isNavigationRequest()) {
+      return url.pathname === '/agent-company' || url.pathname.startsWith('/agent-company/')
+        ? `document ${request.method()} ${url.href}` : false;
     }
     const application = url.pathname.startsWith('/agent-company/_app/');
-    return (application && ['script', 'stylesheet'].includes(request.resourceType()))
+    const required = (application && ['script', 'stylesheet'].includes(request.resourceType()))
       || (url.pathname === '/agent-company/theme-init.js' && request.resourceType() === 'script');
+    return required ? `${request.resourceType()} ${request.method()} ${url.href}` : false;
   } catch {
     return false;
   }
 }
 
-export function trackTransport(page: Page): Transport {
+export function trackTransport(page: Page, origin: string): Transport {
   let epoch = 0;
   let sequence = 0;
   const requests = new WeakMap<Request, { epoch: number; sequence: number }>();
+  const statuses = new WeakMap<Request, number>();
+  const successes = new Map<string, number>();
   const failures = new Map<Request, { error: Error; sequence: number }>();
   page.on('request', request => requests.set(request, { epoch, sequence: ++sequence }));
+  page.on('response', response => statuses.set(response.request(), response.status()));
   page.on('requestfailed', request => {
     const requestOrder = requests.get(request);
-    if (requestOrder?.epoch !== epoch || !relevantTransport(page, request)) return;
+    const identity = transportIdentity(page, request, origin);
+    if (requestOrder?.epoch !== epoch || !identity) return;
+    if ((successes.get(identity) ?? 0) > requestOrder.sequence) return;
     failures.set(request, {
       sequence: requestOrder.sequence,
       error: new Error(
@@ -138,14 +151,17 @@ export function trackTransport(page: Page): Transport {
   });
   page.on('requestfinished', request => {
     const requestOrder = requests.get(request);
-    if (requestOrder?.epoch !== epoch) return;
+    const identity = transportIdentity(page, request, origin);
+    const status = statuses.get(request);
+    if (requestOrder?.epoch !== epoch || !identity || !status || status < 200 || status >= 400) return;
+    successes.set(identity, Math.max(successes.get(identity) ?? 0, requestOrder.sequence));
     for (const [failed, failure] of failures) {
       if (failure.sequence < requestOrder.sequence
-        && failed.method() === request.method() && failed.url() === request.url()) failures.delete(failed);
+        && transportIdentity(page, failed, origin) === identity) failures.delete(failed);
     }
   });
   return {
-    reset() { epoch += 1; failures.clear(); },
+    reset() { epoch += 1; failures.clear(); successes.clear(); },
     failure() {
       for (const [, failure] of failures) {
         return failure.error;
@@ -248,6 +264,17 @@ export async function whole(page: Page, observation?: string, transport?: Transp
   }, transport);
 }
 
+export async function missingRegion(page: Page, screen: Screen, observation: string | undefined) {
+  let failure = new Error(`screen ${screen.name} at ${page.url()}: expected region missing`);
+  await markObservation(observation, failure);
+  try {
+    const regions = await page.locator('[aria-label]').evaluateAll(all => all.map(el => el.getAttribute('aria-label')));
+    failure = new Error(`screen ${screen.name} at ${page.url()}: expected region missing; page regions: ${regions.join(', ')}`);
+  } catch {}
+  await markObservation(observation, failure);
+  throw failure;
+}
+
 async function openScreen(page: Page, screen: Screen, origin: string, observation: string | undefined, transport: Transport) {
   transport.reset();
   await page.goto(`${origin}${screen.goto}`);
@@ -258,10 +285,7 @@ async function openScreen(page: Page, screen: Screen, origin: string, observatio
     } catch (error) {
       if (!isProductFailure(error)) throw error;
       if (!isStrictProduct(error) && transport.failure()) throw transport.failure();
-      const regions = await page.locator('[aria-label]').evaluateAll(all => all.map(el => el.getAttribute('aria-label')));
-      const failure = new Error(`screen ${screen.name} at ${page.url()}: expected region missing; page regions: ${regions.join(', ')}`);
-      await markObservation(observation, failure);
-      throw failure;
+      await missingRegion(page, screen, observation);
     }
   };
   if (screen.open === 'files') {
@@ -292,7 +316,7 @@ if (import.meta.main) {
       const context = await browser.newContext(size);
       contexts.push(context);
       const page = await context.newPage();
-      const transport = trackTransport(page);
+      const transport = trackTransport(page, origin);
       transport.reset();
       await page.goto(`${origin}${root}`);
       await observed(observation, async () => {

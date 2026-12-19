@@ -66,7 +66,8 @@ pub(super) fn run(root: &Path, program: &str, args: &[&str]) {
                 exit(1);
             }
             fs::write(env::var_os("AC_LOOK_MEASUREMENTS").unwrap(), READING).unwrap();
-            for file in fs::read_dir(root.join("photos")).unwrap().flatten() {
+            let source = if root.join("photo-source").is_dir() { root.join("photo-source") } else { root.join("photos") };
+            for file in fs::read_dir(source).unwrap().flatten() {
                 fs::copy(file.path(), out.join(file.file_name())).unwrap();
             }
             if root.join("malformed-before").exists() {

@@ -11,12 +11,11 @@ pub(in crate::workspace) mod rules;
 use super::Result;
 use std::{
     fmt, fs,
-    io::{BufRead, BufReader},
+    io::Read,
     net::TcpListener,
     os::unix::process::CommandExt,
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::mpsc::Receiver,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
@@ -141,25 +140,47 @@ fn free_port() -> Result<u16> {
     Ok(listener.local_addr()?.port())
 }
 
-fn wait_listening(stdout: std::process::ChildStdout) -> Result<Receiver<String>> {
-    let (send, recv) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        for line in BufReader::new(stdout).lines() {
-            match line {
-                Ok(line) => {
-                    if send.send(line).is_err() {
-                        break;
-                    }
+fn scan_listening<R: Read>(mut reader: R, ready: impl FnOnce()) -> bool {
+    const MAX_LINE: usize = 4096;
+    const READY: &[u8] = b"Workspace listening on ";
+    let mut line = Vec::with_capacity(128);
+    let mut overlong = false;
+    let mut buffer = [0; 4096];
+    loop {
+        let count = match reader.read(&mut buffer) {
+            Ok(0) | Err(_) => return false,
+            Ok(count) => count,
+        };
+        for byte in &buffer[..count] {
+            if *byte == b'\n' {
+                if !overlong && line.starts_with(READY) {
+                    ready();
+                    let _ = std::io::copy(&mut reader, &mut std::io::sink());
+                    return true;
                 }
-                Err(_) => break,
+                line.clear();
+                overlong = false;
+            } else if !overlong && line.len() < MAX_LINE {
+                line.push(*byte);
+            } else {
+                line.clear();
+                overlong = true;
             }
         }
+    }
+}
+
+fn wait_listening(stdout: std::process::ChildStdout) -> Result<()> {
+    let (send, recv) = std::sync::mpsc::sync_channel(1);
+    std::thread::spawn(move || {
+        scan_listening(stdout, || {
+            let _ = send.send(());
+        });
     });
     let deadline = Instant::now() + Duration::from_secs(15);
     while let Some(left) = deadline.checked_duration_since(Instant::now()) {
         match recv.recv_timeout(left) {
-            Ok(line) if line.starts_with("Workspace listening on ") => return Ok(recv),
-            Ok(_) => (),
+            Ok(()) => return Ok(()),
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
                 return Err("The disposable server closed its output before readiness".into());
             }
@@ -450,7 +471,24 @@ pub(super) fn serve(_parent: &str, ac: &str, args: [&str; 4]) -> Result<()> {
         .process_group(0)
         .spawn()?;
     let read = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink());
-    stop_child(&mut server);
+    super::landing::stop_child_now(&mut server);
     read?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::scan_listening;
+
+    #[test]
+    fn readiness_discards_overlong_and_high_rate_prior_output() {
+        let mut input = vec![b'x'; 1_048_576];
+        input.push(b'\n');
+        input.extend("noise\n".repeat(100_000).bytes());
+        input.extend(b"Workspace listening on 127.0.0.1:1\n");
+        input.extend(vec![b'z'; 1_048_576]);
+        let mut ready = false;
+        assert!(scan_listening(std::io::Cursor::new(input), || ready = true));
+        assert!(ready);
+    }
 }

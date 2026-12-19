@@ -2,7 +2,7 @@ use super::Result;
 use regex::Regex;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::{collections::BTreeSet, fmt::Write, fs, path::Path};
+use std::{collections::BTreeSet, fmt::Write, fs, io::Read, path::Path};
 
 pub(in crate::workspace) const SCREEN_PAGES: [&str; 6] = [
     "level0",
@@ -145,6 +145,35 @@ pub(super) fn report(
             if complete { " (and the complete landing set)" } else { "" }
         )
         .into());
+    }
+    if !complete {
+        for screen in &readings {
+            let expected = SCREEN_SIZES
+                .iter()
+                .find(|(size, _, _)| *size == screen.size)
+                .ok_or("The capture used an unsupported screen size")?;
+            let name = format!("{}-{}.png", screen.screen, screen.size);
+            if screen.file != name {
+                return Err(format!("Named {} instead of {name}", screen.file).into());
+            }
+            let file = fs::File::open(out.join(&name))
+                .map_err(|error| format!("Missing captured photograph {name}: {error}"))?;
+            let mut header = [0; 24];
+            file.take(24)
+                .read_exact(&mut header)
+                .map_err(|error| format!("Incomplete captured photograph {name}: {error}"))?;
+            let dimensions = (
+                u32::from_be_bytes(header[16..20].try_into()?),
+                u32::from_be_bytes(header[20..24].try_into()?),
+            );
+            if &header[..8] != b"\x89PNG\r\n\x1a\n"
+                || &header[12..16] != b"IHDR"
+                || dimensions != (expected.1 as u32, expected.2 as u32)
+            {
+                let reason = format!("{name} is not a {}x{} PNG", expected.1, expected.2);
+                return Err(reason.into());
+            }
+        }
     }
     let fraction = Regex::new(r"([0-9]+)\s*/\s*([0-9]+)")?;
     let number = Regex::new("[0-9]+")?;
@@ -436,6 +465,35 @@ fn ordinary_capture_accepts_a_sparse_available_screen_set() {
         reading("links", "1280x800")
     ]);
     fs::write(&input, sparse.to_string()).unwrap();
+    let photo = |name: &str, width: u32, height: u32| {
+        let file = fs::File::create(dir.path().join(name)).unwrap();
+        let mut encoder = png::Encoder::new(file, width, height);
+        encoder.set_color(png::ColorType::Rgb);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder
+            .write_header()
+            .unwrap()
+            .write_image_data(&vec![255; width as usize * height as usize * 3])
+            .unwrap();
+    };
+    photo("level0-390x844-touch.png", 390, 844);
+    photo("level0-1280x800.png", 1280, 800);
+    photo("links-390x844-touch.png", 390, 844);
+    photo("links-1280x800.png", 1280, 800);
     assert!(report("http://o", dir.path(), &input, false).is_ok());
+    fs::remove_file(dir.path().join("level0-1280x800.png")).unwrap();
+    assert!(
+        report("http://o", dir.path(), &input, false)
+            .unwrap_err()
+            .to_string()
+            .contains("Missing captured photograph")
+    );
+    photo("level0-1280x800.png", 390, 844);
+    assert!(
+        report("http://o", dir.path(), &input, false)
+            .unwrap_err()
+            .to_string()
+            .contains("not a 1280x800 PNG")
+    );
     assert!(report("http://o", dir.path(), &input, true).is_err());
 }

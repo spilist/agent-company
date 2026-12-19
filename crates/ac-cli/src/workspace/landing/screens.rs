@@ -285,16 +285,6 @@ fn validate_unavailable_files(dir: &Path, pair: &Pair) -> Result<()> {
         let name = entry.file_name();
         match name.to_str() {
             Some("screens.json") => (),
-            Some("before.required") => {
-                let binding: Value =
-                    serde_json::from_slice(&fs::read(dir.join("before.required"))?)?;
-                if !bound(&binding, pair) || binding["side"] != "before" {
-                    return Err("Retained before marker does not match the integration".into());
-                }
-                if !dir.join("before").is_dir() {
-                    return Err("Retained before photographs are missing".into());
-                }
-            }
             Some("before") => validate_retained_before(dir, pair)?,
             _ => {
                 return Err(format!(
@@ -305,17 +295,6 @@ fn validate_unavailable_files(dir: &Path, pair: &Pair) -> Result<()> {
             }
         }
     }
-    Ok(())
-}
-
-pub(super) fn require_before(dir: &Path, pair: &Pair) -> Result<()> {
-    let binding = json!({
-        "base":pair.base,"head":pair.head,"merge":pair.merge,"tree":pair.tree,"side":"before",
-    });
-    fs::write(
-        dir.join("before.required"),
-        serde_json::to_vec_pretty(&binding)?,
-    )?;
     Ok(())
 }
 
@@ -339,10 +318,13 @@ fn unavailable(evidence: &Value) -> bool {
         && evidence["reason"]
             .as_str()
             .is_some_and(|reason| !reason.trim().is_empty())
+        && evidence
+            .get("retained")
+            .is_none_or(|retained| retained == "before")
         && object.keys().all(|key| {
             matches!(
                 key.as_str(),
-                "base" | "head" | "merge" | "tree" | "outcome" | "reason"
+                "base" | "head" | "merge" | "tree" | "outcome" | "reason" | "retained"
             )
         })
 }
@@ -371,6 +353,9 @@ fn read_record(git: &Path, pair: &Pair, web: bool) -> Result<Value> {
             }
             if !unavailable(&saved) {
                 return Err("Incomplete or mixed unavailable screen record".into());
+            }
+            if saved["retained"] == "before" && !dir.join("before").is_dir() {
+                return Err("Retained before photographs are missing".into());
             }
             validate_unavailable_files(&dir, pair)?;
             saved

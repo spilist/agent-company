@@ -410,6 +410,11 @@ fn main() {
                 eprintln!("last dependency failure");
                 std::thread::sleep(std::time::Duration::from_secs(30));
             }
+            ["key-fail"] => {
+                println!("secret-key");
+                eprintln!("key store unreadable");
+                exit(1);
+            }
             ["wrapper"] => {
                 use std::os::unix::process::CommandExt;
                 let mut server = std::process::Command::new(path)

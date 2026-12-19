@@ -6,31 +6,40 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { started, open, pane } from './comment-fixture.ts';
-import { closeWithin, finishFailure, loadState, observed, persistCapture, trackTransport, whole } from '../playwright.config.ts';
+import { closeWithin, finishFailure, loadState, missingRegion, observed, persistCapture, trackTransport, whole } from '../playwright.config.ts';
 
 function transportFixture() {
   const events = new EventEmitter();
-  return { events, page: { on: events.on.bind(events) } as unknown as Page };
+  const mainFrame = {};
+  return {
+    events, mainFrame,
+    page: { on: events.on.bind(events), mainFrame: () => mainFrame } as unknown as Page,
+  };
 }
 
-function stateRequest() {
+function stateRequest(frame: unknown, origin = 'http://look.test', view = 'board', resourceType = 'fetch') {
   return {
-    url: () => 'http://look.test/agent-company/api/state',
+    url: () => `${origin}/agent-company/api/state`,
     method: () => 'GET',
-    resourceType: () => 'fetch',
+    resourceType: () => resourceType,
+    headers: () => ({ 'ac-view': view }),
     failure: () => ({ errorText: 'connection reset' }),
     isNavigationRequest: () => false,
-    frame: () => null,
+    frame: () => frame,
   } as unknown as Request;
 }
 
+function responseTo(request: Request, status: number) {
+  return { request: () => request, status: () => status };
+}
+
 test('an old navigation completion cannot clear a current failure', () => {
-  const { events, page } = transportFixture();
-  const transport = trackTransport(page);
-  const old = stateRequest();
+  const { events, page, mainFrame } = transportFixture();
+  const transport = trackTransport(page, 'http://look.test');
+  const old = stateRequest(mainFrame);
   events.emit('request', old);
   transport.reset();
-  const current = stateRequest();
+  const current = stateRequest(mainFrame);
   events.emit('request', current);
   events.emit('requestfailed', current);
   events.emit('requestfinished', old);
@@ -38,14 +47,49 @@ test('an old navigation completion cannot clear a current failure', () => {
 });
 
 test('an older overlapping completion cannot clear a newer failure', () => {
-  const { events, page } = transportFixture();
-  const transport = trackTransport(page);
-  const old = stateRequest();
-  const current = stateRequest();
+  const { events, page, mainFrame } = transportFixture();
+  const transport = trackTransport(page, 'http://look.test');
+  const old = stateRequest(mainFrame);
+  const current = stateRequest(mainFrame);
   events.emit('request', old);
   events.emit('request', current);
   events.emit('requestfailed', current);
   events.emit('requestfinished', old);
+  expect(transport.failure()?.message).toContain('connection reset');
+});
+
+test('a failure older than a successful recovery cannot resurrect transport loss', () => {
+  const { events, page, mainFrame } = transportFixture();
+  const transport = trackTransport(page, 'http://look.test');
+  const old = stateRequest(mainFrame);
+  const recovered = stateRequest(mainFrame);
+  events.emit('request', old);
+  events.emit('request', recovered);
+  events.emit('response', responseTo(recovered, 200));
+  events.emit('requestfinished', recovered);
+  events.emit('requestfailed', old);
+  expect(transport.failure()).toBeUndefined();
+});
+
+test('foreign origins, optional state views, and HTTP errors cannot recover transport', () => {
+  const { events, page, mainFrame } = transportFixture();
+  const transport = trackTransport(page, 'http://look.test');
+  for (const request of [
+    stateRequest(mainFrame, 'http://foreign.test'),
+    stateRequest(mainFrame, 'http://look.test', 'stats'),
+    stateRequest(mainFrame, 'http://look.test', 'board', 'script'),
+  ]) {
+    events.emit('request', request);
+    events.emit('requestfailed', request);
+  }
+  expect(transport.failure()).toBeUndefined();
+  const failed = stateRequest(mainFrame);
+  const error = stateRequest(mainFrame);
+  events.emit('request', failed);
+  events.emit('requestfailed', failed);
+  events.emit('request', error);
+  events.emit('response', responseTo(error, 503));
+  events.emit('requestfinished', error);
   expect(transport.failure()?.message).toContain('connection reset');
 });
 
@@ -101,6 +145,21 @@ test('a disconnected browser does not become a product observation', async ({ br
   }
 });
 
+test('a diagnostic disconnect cannot erase a confirmed missing region', async ({ browser }) => {
+  const dir = await mkdtemp(join(tmpdir(), 'capture-primary-'));
+  const marker = join(dir, 'observation');
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  const screen = { name: 'level0', goto: '/agent-company/', wait: 'Everything else whiteboard' };
+  await context.close();
+  try {
+    await expect(missingRegion(page, screen, marker)).rejects.toThrow('expected region missing');
+    expect(await readFile(marker, 'utf8')).toContain('expected region missing');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test('ambiguous product controls are observations', async ({ browser }) => {
   const dir = await mkdtemp(join(tmpdir(), 'capture-ambiguous-'));
   const marker = join(dir, 'observation');
@@ -134,7 +193,7 @@ test('browser-side state transport loss is not a product observation', async ({ 
       return;
     }
     response.writeHead(200, { 'content-type': 'text/html' });
-    response.end('<script>fetch("/agent-company/api/state").catch(() => {})</script>');
+    response.end('<script>fetch("/agent-company/api/state", { headers: { "AC-View": "board" } }).catch(() => {})</script>');
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
@@ -146,10 +205,11 @@ test('browser-side state transport loss is not a product observation', async ({ 
   try {
     await loadState(origin, 'key', undefined);
     mode = 'reset';
-    const transport = trackTransport(page);
+    const transport = trackTransport(page, origin);
     const failed = page.waitForEvent('requestfailed', { timeout: 1000 });
-    await page.goto(origin);
+    await page.goto(origin, { timeout: 1000 });
     await failed;
+    page.setDefaultTimeout(50);
     await expect(whole(page, marker, transport)).rejects.toThrow('browser request failed');
     await expect(readFile(marker, 'utf8')).rejects.toThrow();
   } finally {
@@ -179,8 +239,8 @@ test('a recovered transport failure does not hide duplicate controls', async ({ 
     response.writeHead(200, { 'content-type': 'text/html' });
     response.end(`<script>
       addEventListener('load', async () => {
-        await fetch('/agent-company/api/state').catch(() => {});
-        await fetch('/agent-company/api/state');
+        await fetch('/agent-company/api/state', { headers: { 'AC-View': 'board' } }).catch(() => {});
+        await fetch('/agent-company/api/state', { headers: { 'AC-View': 'board' } });
         document.body.innerHTML = '<button>Open goals and conversations</button><button>Open goals and conversations</button>';
       });
     </script>`);
@@ -192,7 +252,7 @@ test('a recovered transport failure does not hide duplicate controls', async ({ 
   const context = await browser.newContext();
   const page = await context.newPage();
   try {
-    const transport = trackTransport(page);
+    const transport = trackTransport(page, origin);
     transport.reset();
     await page.goto(origin);
     await page.waitForFunction(() => document.querySelectorAll('button').length === 2);
@@ -221,7 +281,7 @@ test('an unrelated transport failure does not hide a missing region', async ({ b
     } else {
       response.writeHead(200, { 'content-type': 'text/html' });
       response.end(`<script>addEventListener('load', async () => {
-        await fetch('/agent-company/api/state');
+        await fetch('/agent-company/api/state', { headers: { 'AC-View': 'board' } });
         await fetch('/optional').catch(() => {});
         document.body.innerHTML = '<div aria-label="Different screen">missing whiteboard</div>';
       });</script>`);
@@ -234,7 +294,7 @@ test('an unrelated transport failure does not hide a missing region', async ({ b
   const context = await browser.newContext();
   const page = await context.newPage();
   try {
-    const transport = trackTransport(page);
+    const transport = trackTransport(page, origin);
     transport.reset();
     const failed = page.waitForEvent('requestfailed');
     await page.goto(origin);
@@ -278,7 +338,7 @@ test('optional scripts and fonts do not hide a missing region', async ({ browser
   const page = await context.newPage();
   page.on('requestfailed', request => { if (request.url().includes('optional.')) failed.push(request.url()); });
   try {
-    const transport = trackTransport(page);
+    const transport = trackTransport(page, origin);
     transport.reset();
     await page.goto(origin);
     await expect.poll(() => failed.length, { timeout: 2000 }).toBe(2);
@@ -310,8 +370,8 @@ test('a recovered state request still lets a missing region become an observatio
     } else {
       response.writeHead(200, { 'content-type': 'text/html' });
       response.end(`<script>addEventListener('load', async () => {
-        await fetch('/agent-company/api/state').catch(() => {});
-        await fetch('/agent-company/api/state');
+        await fetch('/agent-company/api/state', { headers: { 'AC-View': 'board' } }).catch(() => {});
+        await fetch('/agent-company/api/state', { headers: { 'AC-View': 'board' } });
         document.body.innerHTML = '<div aria-label="Different screen">missing whiteboard</div>';
       });</script>`);
     }
@@ -323,7 +383,7 @@ test('a recovered state request still lets a missing region become an observatio
   const context = await browser.newContext();
   const page = await context.newPage();
   try {
-    const transport = trackTransport(page);
+    const transport = trackTransport(page, origin);
     transport.reset();
     await page.goto(origin);
     await page.waitForFunction(() => document.body.textContent?.includes('missing whiteboard'));
@@ -347,7 +407,7 @@ test('a late failure from the previous navigation cannot explain the next screen
       setTimeout(() => response.destroy(), 20);
     } else if (request.url === '/first') {
       response.writeHead(200, { 'content-type': 'text/html' });
-      response.end("<script>fetch('/agent-company/api/state');</script><div>first screen</div>");
+      response.end("<script>fetch('/agent-company/api/state', { headers: { 'AC-View': 'board' } });</script><div>first screen</div>");
     } else {
       response.writeHead(200, { 'content-type': 'text/html' });
       response.end('<div aria-label="Different screen">missing whiteboard</div>');
@@ -360,7 +420,7 @@ test('a late failure from the previous navigation cannot explain the next screen
   const context = await browser.newContext();
   const page = await context.newPage();
   try {
-    const transport = trackTransport(page);
+    const transport = trackTransport(page, origin);
     transport.reset();
     await page.goto(`${origin}/first`);
     transport.reset();
@@ -424,7 +484,7 @@ test('an interrupted application script is transport loss', async ({ browser }) 
   try {
     await loadState(origin, 'key', undefined);
     interrupt = true;
-    const transport = trackTransport(page);
+    const transport = trackTransport(page, origin);
     transport.reset();
     const failed = page.waitForEvent('requestfailed', { timeout: 1000 });
     await page.goto(origin, { timeout: 1000 });

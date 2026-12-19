@@ -144,8 +144,16 @@ pub(crate) fn key_text(ac: &Path, copy: &Path) -> Result<String> {
 fn key_text_for(ac: &Path, copy: &Path, duration: std::time::Duration) -> Result<String> {
     let mut command = Command::new(ac);
     command.args(["workspace", "key"]).arg(copy);
-    let output = bounded_for(command, &[], duration)?;
-    Ok(String::from_utf8_lossy(&output).trim().to_string())
+    key_output(command, duration)
+}
+
+fn key_output(command: Command, duration: std::time::Duration) -> Result<String> {
+    let stderr = BoundedTail::default();
+    match bounded_mode(command, &[], duration, true, Some(&stderr), None) {
+        Ok(output) => Ok(String::from_utf8_lossy(&output).trim().to_string()),
+        Err(error) if stderr.text().is_empty() => Err(error),
+        Err(error) => Err(format!("{error}; stderr: {}", stderr.text()).into()),
+    }
 }
 
 pub(crate) fn stop_child(child: &mut Child) {
@@ -162,6 +170,19 @@ pub(crate) fn stop_child(child: &mut Child) {
             Ok(None) => std::thread::sleep(std::time::Duration::from_millis(20)),
         }
     }
+    terminate_child(child);
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn stop_child_now(child: &mut Child) {
+    if matches!(child.try_wait(), Ok(Some(_)) | Err(_)) {
+        return;
+    }
+    drop(child.stdin.take());
+    terminate_child(child);
+}
+
+fn terminate_child(child: &mut Child) {
     if let Some(pid) = rustix::process::Pid::from_raw(child.id() as i32) {
         let _ = rustix::process::kill_process_group(pid, rustix::process::Signal::KILL);
     }
@@ -192,6 +213,18 @@ mod tests {
             .to_string();
         assert!(error.contains("output exceeds limit"), "{error}");
         assert!(!error.contains("workspace"), "{error}");
+    }
+
+    #[test]
+    fn key_failure_keeps_stderr_without_echoing_stdout() {
+        let command = Command::new(crate::process_support::fixture_binary());
+        let mut command = command;
+        command.arg("key-fail");
+        let error = super::key_output(command, Duration::from_secs(2))
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("key store unreadable"), "{error}");
+        assert!(!error.contains("secret-key"), "{error}");
     }
 
     #[test]
