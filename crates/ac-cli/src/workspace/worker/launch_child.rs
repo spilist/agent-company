@@ -20,7 +20,6 @@ pub(in crate::workspace::worker) fn spawn(
     let (status, turn) = match spawned {
         Ok(mut child) => {
             if let Err(error) = write("agent", child.id().to_string()) {
-                // A child without its PID record cannot be followed by the starter.
                 let _ = child.kill();
                 let _ = child.wait();
                 record_not_started(error.to_string())?;

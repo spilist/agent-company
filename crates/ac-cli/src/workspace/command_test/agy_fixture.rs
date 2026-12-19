@@ -49,7 +49,12 @@ pub(crate) fn report_agy(w: &Workspace, name: &str, tree: &Path) {
     w.apply("agy-report",name,json!({"operation":"report","task":TASK,"expected":w.basis_for(TASK),"sortie":"ws-agy-take","summary":"Completed.","evidence":[{"reference":"fixture","observation":"One turn."}]}));
 }
 
-pub(super) const CLI: &str = r#"if [ "$*" = "acp --dangerously-skip-permissions" ]; then
+pub(super) const CLI: &str = r#"if [ "$1 $2" = "login --status" ]; then
+  [ "$AGY_CLI_FORCE_FILE_TOKEN_STORAGE" = "1" ] || exit 8
+  printf '%s\n' 'Signed in as account-private (Google OAuth).'
+  exit 0
+fi
+if [ "$*" = "acp --dangerously-skip-permissions" ]; then
   read -r init
   echo '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}'
   read -r new
@@ -65,8 +70,6 @@ pub(super) const CLI: &str = r#"if [ "$*" = "acp --dangerously-skip-permissions"
   exit 0
 fi"#;
 
-// Interrupt only the final registration reply. Keep the real worker enter
-// listener alive so another pass must recover without issuing another prompt.
 pub(crate) fn lose_ready(files: &Path) -> std::thread::JoinHandle<()> {
     use std::io::{BufRead, BufReader, Write};
     use std::os::unix::net::{UnixListener, UnixStream};

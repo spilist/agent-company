@@ -291,12 +291,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
                     return Err("Restart assignment changed before ACP retry".into());
                 }
                 r.confirm(&token, &files, &record, &base)?;
-                r.retry(
-                    endpoint,
-                    &worker_key,
-                    task_id,
-                    super::agy::read_generation(&files).ok_or("Missing ACP generation")?,
-                )?;
+                r.retry(endpoint, &worker_key, task_id, &files)?;
             }
         }
         (Act::Register, _, Some(session)) => {
@@ -305,14 +300,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
             }
             let thread = conversation(&view, &record["task"], name)?;
             if launch.is_some() {
-                let generation = thread["basis"]["task"]["expected"]["generation"]
-                    .as_u64()
-                    .ok_or("Missing ACP assignment generation")?;
-                let route = thread["generation"]
-                    .as_u64()
-                    .ok_or("Missing ACP route generation")?
-                    + u64::from(thread["session"] != json!(name));
-                super::agy::bind_generation(&token, &files, (generation, route))?;
+                super::agy::bind_thread(&token, &files, thread, name)?;
             }
             apply(
                 "register",
@@ -325,7 +313,6 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
             )?;
             if thread["session"] != json!(name) {
                 let mut assign = json!({"operation":"assign","thread":thread["id"],"generation":thread["generation"],"expected":thread["basis"]["task"]["expected"],"session":name,"reason":"Started as a worker for this task", "resume_report":record["resume_report"], "resume_trigger":record["resume_trigger"]});
-                // Only an explicit manual start or an exact restart may revise non-ready work.
                 let legacy_restart = record.get("seat_start").is_none()
                     && record["resume_report"].is_string()
                     && record["resume_trigger"].is_string();
@@ -350,12 +337,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
             }
             credentials::key(store, Some(name))?;
             if let Some(r) = launch {
-                r.retry(
-                    endpoint,
-                    &worker_key,
-                    task_id,
-                    super::agy::read_generation(&files).ok_or("Missing ACP generation")?,
-                )?;
+                r.retry(endpoint, &worker_key, task_id, &files)?;
             }
         }
         (Act::Exit, Some(pane), _) => {

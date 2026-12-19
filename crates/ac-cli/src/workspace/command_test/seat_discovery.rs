@@ -98,10 +98,7 @@ pub(crate) fn fake(bin: &Path) {
         format!(
             r#"#!/bin/sh
 {acp}
-if [ "$1 $2" = "login --status" ]; then
-  [ "$AGY_CLI_FORCE_FILE_TOKEN_STORAGE" = "1" ] || exit 8
-  printf '%s\n' 'Signed in as account-private (Google OAuth).'
-elif [ "$1 $2" = "usage --json" ]; then
+if [ "$1 $2" = "usage --json" ]; then
   echo probe >> "$HOME/checks"
   echo '{{"allowance":{allowance}}}'
 elif [ "$1" = "models" ]; then

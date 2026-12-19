@@ -123,7 +123,6 @@ fn peer_registration(mode: u8) {
         w.apply("retire", "commander", json!({"operation":"revoke","grant":format!("{name}-grant"),"reason":"Withdraw before retry"}));
         let result = peer.follow(&w);
         assert_ne!(result["act"], "register");
-        // The test-owned enter process is still waiting for permission.
         let mut child = child;
         child.kill().unwrap();
         child.wait().unwrap();

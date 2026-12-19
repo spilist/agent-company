@@ -33,7 +33,6 @@ pub(super) fn keep(store: &Path, name: &str, value: &str) -> Result<()> {
     }
 }
 
-/// Releases the slot only after the controller confirmed the finish.
 pub(super) fn finish(store: &Path, command: &[&str], name: &str, token: &str) -> Result<()> {
     let reply = ask(command, &json!({"op":"finish","name":name,"gone":true}))?;
     if reply["act"] != "finished" {
