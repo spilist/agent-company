@@ -1,6 +1,7 @@
 use super::*;
 use crate::journal::generated::Phase;
 use crate::workspace::generated;
+use rusqlite::OptionalExtension;
 
 fn phase(db: &Connection, thread: &str) -> Result<Option<Phase>> {
     let Target::Task { id } = threads::target(db, thread)? else {
@@ -156,5 +157,6 @@ pub(super) fn record(db: &Connection, request: &Request, at: &str) -> Result<Val
         "INSERT INTO workspace_answers(id,question) VALUES(?1,?2)",
         params![comment, question],
     )?;
+    crate::workspace::tailscale::record_choice(db, question)?;
     Ok(json!({"thread":thread,"question":question,"answer":comment,"recognition":recognition}))
 }

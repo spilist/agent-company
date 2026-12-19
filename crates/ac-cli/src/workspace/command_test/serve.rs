@@ -40,6 +40,8 @@ impl Workspace {
     }
 
     pub(super) fn start(&mut self) {
+        std::fs::create_dir_all(&self.store).unwrap();
+        std::fs::write(self.store.join("report-commit-fixture"), "").unwrap();
         let assets = self.directory.path().join("assets");
         std::fs::create_dir_all(&assets).unwrap();
         std::fs::write(assets.join("index.html"), "Fixture").unwrap();
@@ -63,6 +65,10 @@ impl Workspace {
             std::fs::write(&hosted, json!({"ac": home}).to_string()).unwrap();
         }
         server.env("AC_REPOSITORIES", &hosted);
+        server.env(
+            "AC_WORKER_LOADAVG_FILE",
+            self.directory.path().join("loadavg"),
+        );
         if self.directory.path().join("resume-enabled").exists() {
             server.env("AC_WORKER_RESUME_KEY", self.credential("z-main"));
             server.env("AC_WORKER_RESUME_TARGET", "%1");
@@ -177,6 +183,9 @@ impl Workspace {
         let root = self.directory.path();
         // Any fixture with a daemon can now survey worker configuration at startup.
         server.env("HOME", root);
+        if let Ok(base) = std::fs::read_to_string(root.join("tailscale-api")) {
+            server.env("AC_TAILSCALE_API", base.trim());
+        }
         server.env("CODEX_HOME", root.join("codex-home"));
         server.env("AC_WORKER_AGENTS", root.join("agents.json"));
         if root.join("discovery").exists() {

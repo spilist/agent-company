@@ -1,30 +1,8 @@
 use super::*;
 use std::process::Command;
 
-fn decisions(w: &Workspace) -> Value {
-    w.show()["decisions"].clone()
-}
-
-fn show_as_mending(w: &Workspace, actor: &str, thread: &str) -> Value {
-    let view = super::super::success(
-        Command::new(env!("CARGO_BIN_EXE_ac"))
-            .args(["workspace", "show"])
-            .arg(&w.endpoint)
-            .arg(w.credential(actor))
-            .output()
-            .unwrap(),
-    );
-    view["threads"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|t| t["id"] == thread)
-        .unwrap()["status"]
-        .clone()
-}
-
 #[test]
-fn grounds_render_safe_and_mend_holds_the_question_until_a_redo() {
+fn grounds_render_safe_and_bad_images_are_refused() {
     let w = Workspace::new();
     let main = start(&w);
     let mut ask = question(&w, &main, "commander");
@@ -32,7 +10,7 @@ fn grounds_render_safe_and_mend_holds_the_question_until_a_redo() {
         "**Tailnet** move.\n\n| col | row |\n|---|---|\n| a | b |\n\n<script>alert(1)</script>\n\n[x](javascript:alert(1))"
     );
     ask["images"] = json!([]);
-    let posted = w.apply("grounded", "worker-a", ask)["result"].clone();
+    w.apply("grounded", "worker-a", ask);
     let shown = w.show();
     let viewed = shown["questions"]
         .as_array()
@@ -67,40 +45,31 @@ fn grounds_render_safe_and_mend_holds_the_question_until_a_redo() {
         "refused grounds left no comment"
     );
 
-    w.apply("mend", "commander", json!({"operation":"request_mend","thread":main,"question":"grounded","reason":"Wording is unclear."}));
-    let mending = w.show()["questions"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|q| q["id"] == "grounded")
-        .unwrap()
-        .clone();
-    assert_eq!(mending["state"], json!("mending"));
-    assert_eq!(
-        decisions(&w),
-        json!([{"question":"grounded","thread":main,"goal":null,"repository":null}]),
-        "a mending question stays on the level-0 list with a redoing badge"
-    );
-    w.reject("answer-after-mend", "commander", json!({"operation":"answer","thread":main,"question":"grounded","basis":posted["response_basis"],"body":"Installation"}));
-
-    let mut redo = question(&w, &main, "commander");
-    redo["supersedes"] = json!("grounded");
-    let redone = w.apply("redo", "worker-a", redo)["result"].clone();
-    let past = w.show()["questions"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|q| q["id"] == "grounded")
-        .unwrap()
-        .clone();
-    assert_eq!(past["state"], json!("superseded"));
-    w.apply("answer-redo", "commander", json!({"operation":"answer","thread":main,"question":"redo","basis":redone["response_basis"],"body":"Installation"}));
-
-    let other = w.apply("other-discuss", "commander", json!({"operation":"discuss","target":{"kind":"main"},"body":"Another matter","session":null}))["result"]["thread"].as_str().unwrap().to_owned();
-    let wrong = w.command("mend-wrong-thread", "commander", json!({"operation":"request_mend","thread":other,"question":"redo","reason":"Wrong thread."})).output().unwrap();
+    let refused = w
+        .command(
+            "removed-mend",
+            "commander",
+            json!({"operation":"request_mend","thread":main,"question":"grounded","reason":"Wording is unclear."}),
+        )
+        .output()
+        .unwrap();
     assert!(
-        !wrong.status.success(),
-        "mend names one question in its own thread"
+        !refused.status.success(),
+        "the removed request_mend operation is refused"
+    );
+    let shown = w.show();
+    assert_eq!(
+        shown["questions"][0]["state"], "yours",
+        "the open question stays an ordinary decision"
+    );
+    assert_eq!(
+        shown["decisions"],
+        json!([{"question":"grounded","thread":main,"goal":null,"repository":null}])
+    );
+    assert_eq!(
+        shown["comments"].as_array().unwrap().len(),
+        2,
+        "refused redo left no comment"
     );
 }
 
@@ -174,37 +143,6 @@ fn asking_again_after_stale_supersedes_the_old_question() {
     assert!(final_shown["decisions"].as_array().unwrap().is_empty());
     assert_eq!(thread(&w, &task)["status"]["needs_me"], false);
     assert_eq!(thread(&w, &task)["status"]["also_needs_me"], false);
-}
-
-#[test]
-fn mending_a_stale_question_still_shows_stale() {
-    let w = Workspace::new();
-    let main = start(&w);
-    let (_, task) = create_work(&w, &main);
-    w.apply("asked", "worker-a", question(&w, &task, "commander"));
-    w.apply("mend", "commander", json!({ "operation": "request_mend", "thread": task, "question": "asked", "reason": "Wording is unclear." }));
-    w.apply(
-        "revise-changed",
-        "commander",
-        json!({ "operation": "revise", "task": task, "expected": thread(&w, &task)["basis"]["task"]["expected"], "title": "Repair the observed journey", "requirements": "Changed criteria after the mend.", "consumer": "worker-b", "reason": "The requirements changed." }),
-    );
-    assert_eq!(w.show()["questions"][0]["state"], "mending");
-    // The stale signal belongs to main, who re-asks; the commander sees the
-    // redoing card on level 0, not a stale todo beside it.
-    let main_stale = show_as_mending(&w, "worker-a", &task);
-    assert_eq!(main_stale["state"], "question_stale");
-    assert_eq!(main_stale["needs_me"], true);
-    assert_ne!(thread(&w, &task)["status"]["state"], "question_stale");
-    assert_eq!(thread(&w, &task)["status"]["needs_me"], false);
-    assert_eq!(
-        decisions(&w)
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|d| d["question"].as_str().unwrap())
-            .collect::<Vec<_>>(),
-        vec!["asked"]
-    );
 }
 
 #[test]

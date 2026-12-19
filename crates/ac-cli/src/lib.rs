@@ -1,5 +1,6 @@
 pub mod company;
 pub mod conversations;
+pub mod decisions;
 pub mod docs;
 mod frontmatter;
 pub mod issues;

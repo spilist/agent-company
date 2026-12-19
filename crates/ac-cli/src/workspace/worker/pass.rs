@@ -7,6 +7,9 @@ use super::generated::{Act, Facts};
 use super::lost_seat::{lost_to_other, route_left};
 use super::reclaim::{base, conversation, held, named, source};
 
+/// The refusal of an agent whose composer overlord cannot read, such as OpenCode.
+const UNREADABLE_COMPOSER: &str = "overlord: agent does not report whether its input is clear";
+
 pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> Result<Value> {
     let (token, tree, files, record) = held(name)?;
     let (base, admin) = (base()?, store.join("administration.key"));
@@ -331,13 +334,24 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
                         overlord::keys(&base, pane, Some(session), &request, exit)?
                     };
                     typed = json!(refused.as_deref().unwrap_or(exit));
-                    if let Some(reason) = refused {
+                    // An agent that cannot report a clear composer is never asked to exit;
+                    // its report or wait is recorded, so the pane is closed instead.
+                    if refused.as_deref() == Some(UNREADABLE_COMPOSER) && !displaced {
+                        if !overlord::sessions(&base)?.iter().any(|p| here(&p)) {
+                            return Err("The pane changed; nothing was closed".into());
+                        }
+                        overlord::close(&base, pane)?;
+                        typed = json!("closed the pane");
+                        false
+                    } else if let Some(reason) = refused {
                         if displaced {
                             slots::with_claim(&token, |_| fs::remove_file(&pending))??;
                         }
                         refusal = Some(reason);
+                        true
+                    } else {
+                        false
                     }
-                    refusal.is_some()
                 }
                 _ => status.is_none(),
             };
