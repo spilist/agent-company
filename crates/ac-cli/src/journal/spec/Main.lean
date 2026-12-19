@@ -126,7 +126,18 @@ private def repositoryOutputCases : Translate.Module := {
 private def boardOutputCases : Translate.Module := {
   source := ""
   tests := ""
-  cases := fun () => [("source", pure [[toJson AcBoard.tsSource]])]
+  cases := fun () => [
+    ("header", pure [[toJson "// Generated from journal/spec/Board/Work.lean.\n"]]),
+    ("tally", pure [[toJson AcBoard.tallyTs]]),
+    ("settled", pure [[toJson AcBoard.settledTs]]),
+    ("place", pure [[toJson AcBoard.placeTs]]),
+    ("additional_wait", pure [[toJson AcBoard.additionalWaitTs]]),
+    ("product_detail", pure [[toJson AcBoard.productDetailTs]]),
+    ("product_line", pure [[toJson AcBoard.productLineTs]]),
+    ("dates_acceptance", pure [[toJson AcBoard.datesAcceptanceTs]]),
+    ("accepted_rank", pure [[toJson AcBoard.acceptedRankTs]]),
+    ("shown", pure [[toJson AcBoard.shownTs]])
+  ]
 }
 
 private def deliveryOutputCases : Translate.Module := {

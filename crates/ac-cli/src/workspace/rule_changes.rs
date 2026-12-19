@@ -513,11 +513,17 @@ fn render_changes(before: &Value, after: &Value) -> super::Result<Option<String>
             .strip_prefix("generated-output::")
             .and_then(|rest| rest.split("::").next())
             .unwrap_or_default();
+        let specific = name
+            .strip_prefix(&format!("generated-output::{suite}::"))
+            .unwrap_or_default();
         let covered = changed_names.iter().any(|changed| match suite {
             "provider" => changed.starts_with("provider::"),
             "compose" => changed.starts_with("compose::"),
             "repository" => changed.starts_with("repository::"),
-            "board" => changed.starts_with("board::") || changed.starts_with("board-source::"),
+            "board" => {
+                changed == &format!("board-source::{specific}")
+                    || changed.starts_with(&format!("board::{specific}::"))
+            }
             "delivery" => {
                 changed.starts_with("delivery::") || changed.starts_with("delivery-manual::")
             }
@@ -843,6 +849,21 @@ mod tests {
         let table = render_changes(&before, &both).unwrap().unwrap();
         assert!(table.contains("| provider::category |"), "{table}");
         assert!(!table.contains("generated-output"), "{table}");
+
+        let board = json!([
+            ["generated-output::board::settled", [["old settled"]]],
+            ["board-source::shown", [[20]]]
+        ]);
+        let hidden_board_change = json!([
+            ["generated-output::board::settled", [["wrong settled"]]],
+            ["board-source::shown", [[21]]]
+        ]);
+        assert!(
+            render_changes(&board, &hidden_board_change)
+                .unwrap_err()
+                .to_string()
+                .contains("changed without a changed sampled rule")
+        );
     }
 
     #[test]
