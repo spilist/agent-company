@@ -229,7 +229,11 @@ export function mergeScreen(current: Workspace, next: Workspace & { screen?: tru
       .sort((a, b) => Number(a.sequence) - Number(b.sequence));
   }
   if (Array.isArray(update.owed_replies)) {
-    merged.owed_replies = rowsById((current.owed_replies ?? []) as unknown as Record<string, unknown>[], update.owed_replies as unknown as Record<string, unknown>[], 'comment', keptSummary);
+    const oldOwed = new Map(((current.owed_replies ?? []) as unknown as Record<string, unknown>[]).map(row => [JSON.stringify(row.comment), row]));
+    merged.owed_replies = (update.owed_replies as unknown as Record<string, unknown>[]).map(row => {
+      const before = oldOwed.get(JSON.stringify(row.comment));
+      return before ? keptSummary(before, { ...before, ...row }) : row;
+    });
   }
   if (update.wiki && typeof update.wiki === 'object') {
     const before = current.wiki, after = update.wiki as Workspace['wiki'];
@@ -250,7 +254,7 @@ export function mergeScreen(current: Workspace, next: Workspace & { screen?: tru
     merged.journal = { ...before, ...after, tasks, missions: after.missions ?? before.missions };
   }
   if (update.main_brief && typeof update.main_brief === 'object') {
-    merged.main_brief = { ...(current.main_brief ?? {}), ...(update.main_brief as Workspace['main_brief']) };
+    merged.main_brief = { ...current.main_brief, ...(update.main_brief as Workspace['main_brief']) };
   }
   return merged as unknown as Workspace;
 }

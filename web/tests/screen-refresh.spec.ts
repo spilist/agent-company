@@ -33,6 +33,7 @@ test('a board change at 1MB/s updates the screen without a reconnect banner or a
     const fullResponse = await page.request.get(`${f.origin}/agent-company/api/state`, { headers: { Authorization: `Bearer ${f.token}`, 'AC-View': 'board', 'AC-Refresh': '0' } });
     const fullBody = await fullResponse.body();
     const fullMs = Date.now() - fullStarted;
+    expect(fullMs).toBeGreaterThan(0);
     expect(fullResponse.ok()).toBe(true);
     expect(fullBody.length).toBeGreaterThan(10_000_000);
     const reads: { refresh: boolean; thread: string | undefined; bytes: number; ms: number; status: number }[] = [];
