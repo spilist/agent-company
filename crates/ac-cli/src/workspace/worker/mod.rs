@@ -2,62 +2,11 @@ use super::{Result, client, credentials, delivery::overlord};
 use crate::slots;
 use serde_json::{Value, json};
 use std::{fs, io::Write, path::Path};
-#[derive(Debug)]
-pub(super) struct StartFailure {
-    pub message: String,
-}
 
-impl StartFailure {
-    fn pre(message: String) -> Self {
-        Self { message }
-    }
-
-    fn held<E: std::fmt::Display>(error: E) -> Self {
-        Self {
-            message: error.to_string(),
-        }
-    }
-}
-
-impl std::fmt::Display for StartFailure {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.message)
-    }
-}
-
-impl std::error::Error for StartFailure {}
-
-impl From<String> for StartFailure {
-    fn from(message: String) -> Self {
-        Self::pre(message)
-    }
-}
-
-impl From<&str> for StartFailure {
-    fn from(message: &str) -> Self {
-        Self::pre(message.to_owned())
-    }
-}
-
-impl From<std::io::Error> for StartFailure {
-    fn from(error: std::io::Error) -> Self {
-        Self::pre(error.to_string())
-    }
-}
-
-impl From<serde_json::Error> for StartFailure {
-    fn from(error: serde_json::Error) -> Self {
-        Self::pre(error.to_string())
-    }
-}
-
-impl From<Box<dyn std::error::Error>> for StartFailure {
-    fn from(error: Box<dyn std::error::Error>) -> Self {
-        Self::pre(error.to_string())
-    }
-}
-
+mod binding;
 mod commands;
+mod start_failure;
+pub(super) use start_failure::StartFailure;
 mod exit_summary;
 pub use commands::{check, run};
 mod free_check;
@@ -80,6 +29,7 @@ mod pass;
 use pass::pass;
 pub(super) mod resume;
 mod resume_unreachable;
+mod roster;
 mod rotation;
 pub mod rotation_generated;
 pub(super) mod seat;
@@ -92,7 +42,6 @@ mod trust_alert;
 pub(super) mod usage;
 mod window;
 use window::{prompt_tail, window};
-
 mod help;
 use help::HELP;
 
@@ -171,25 +120,50 @@ fn start(
     let (requested, explicit) = requested
         .split_once(':')
         .map_or((requested, None), |(a, m)| (a, Some(m)));
+    let chosen = if requested.is_empty() {
+        None
+    } else {
+        Some(rotation::requested(&seat::agents_path()?, requested)?)
+    };
     let (selected, model) = if requested.is_empty() && explicit.is_none() {
         (Some(rotation::select(&store, &base)?), None)
     } else {
-        let worker = ac_agents::worker::worker(requested).ok_or("AGENT is not a known agent")?;
-        let model = launch::model(worker, explicit)?;
-        if ac_agents::agent(requested).is_none()
+        let chosen = chosen.as_ref().ok_or("AGENT is not a known agent")?;
+        let worker =
+            ac_agents::worker::worker(&chosen.agent).ok_or("AGENT is not a known agent")?;
+        let model = launch::direct_model(
+            worker,
+            chosen.profile.is_some(),
+            explicit,
+            chosen.model.as_deref(),
+        )?;
+        if ac_agents::agent(&chosen.agent).is_none()
             && !overlord::capabilities(&base).is_ok_and(|caps| overlord::observes(&caps, worker))
         {
-            return Err(format!("Refused: this Overlord needs an enabled built-in {requested} observer; no slot was claimed").into());
+            return Err(format!(
+                "Refused: this Overlord needs an enabled built-in {} observer; no slot was claimed",
+                chosen.agent
+            )
+            .into());
         }
         (None, model)
     };
-    let named = match &selected {
-        None if ac_agents::account::start_binds_its_login(requested)? => {
-            Some(rotation::named_binding(requested)?)
-        }
-        _ => None,
-    };
-    let agent = selected.as_ref().map_or(requested, |s| s.agent.as_str());
+    let (requested_agent, requested_profile, requested_worker) = chosen
+        .as_ref()
+        .map_or(("", None, ""), |chosen| chosen.selectors());
+    let named = binding::direct_binding(
+        chosen.as_ref(),
+        selected.is_some(),
+        requested_agent,
+        requested_profile,
+        requested_worker,
+    )?;
+    let agent = selected
+        .as_ref()
+        .map_or(requested_agent, |s| s.agent.as_str());
+    let worker_kind = selected
+        .as_ref()
+        .map_or(requested_worker, |s| s.worker.as_str());
     let delivery = overlord::capabilities(&base)
         .ok()
         .and_then(|caps| overlord::delivers(&caps, agent));
@@ -233,7 +207,10 @@ fn start(
     if is_seat {
         seat::record_start(&store, name, task)?;
     }
-    let mut record = json!({"task":task,"agent":agent,"seat_start":is_seat});
+    let mut record = json!({"task":task,"agent":agent,"worker":worker_kind,"seat_start":is_seat});
+    if let Some(profile) = requested_profile {
+        record["worker_profile"] = json!(profile);
+    }
     if let Some((report, trigger, commit)) = resume {
         record["resume_report"] = json!(report);
         record["resume_trigger"] = json!(trigger);

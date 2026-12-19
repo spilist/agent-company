@@ -1,5 +1,6 @@
 use super::*;
 use serde_json::json;
+use std::fs;
 
 fn muse_windows(now: u64) -> Value {
     let reset = now / 1000 + 600;
@@ -50,6 +51,38 @@ fn skips_exhausted_disabled_and_unknown_and_observes_config_changes() {
         sample["windows"][0]["resets_at"] = reset.clone();
         unknown(&sample);
     }
+}
+
+#[test]
+fn named_profiles_use_their_names_for_rotation_and_cli_skip_covers_both() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("worker-agents.json");
+    fs::write(
+        &path,
+        r#"[{"name":"codex","agent":"codex","profile":"-","account":"a","enabled":true},{"name":"codex-work","agent":"codex","profile":"work","account":"b","enabled":true}]"#,
+    )
+    .unwrap();
+    let now = UNIX_EPOCH.elapsed().unwrap().as_millis() as u64;
+    let quotas = json!({"accounts":[
+        {"id":"a","provider":"codex","updated_at":now,"windows":[{"remaining":10}]},
+        {"id":"b","provider":"codex","updated_at":now,"windows":[{"remaining":10}]}]});
+    let pick = |skip: &[String]| {
+        choose_with(
+            dir.path(),
+            &path,
+            &quotas,
+            || Ok(skip.to_vec()),
+            |_| true,
+            |_| UsageAdmitsInputs::default(),
+            |_| None,
+        )
+        .map(|(name, _)| name)
+    };
+    assert_eq!(pick(&[]).unwrap(), "codex");
+    assert_eq!(pick(&[]).unwrap(), "codex-work");
+    assert_eq!(pick(&[]).unwrap(), "codex");
+    let err = pick(&["codex".into()]).unwrap_err();
+    assert!(err.to_string().contains("No enabled worker CLI"), "{err}");
 }
 
 #[test]
@@ -186,6 +219,62 @@ fn a_free_route_starts_while_go_is_exhausted_or_unknown_and_opens_go_only_when_p
     )
     .unwrap();
     assert!(pick(&exhausted).is_err());
+}
+
+#[test]
+fn every_picked_opencode_profile_is_checked_after_an_earlier_check_fails() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("worker-agents.json");
+    fs::write(
+        &path,
+        r#"[{"name":"opencode","agent":"opencode","profile":"-","account":"go:a","enabled":true},{"name":"opencode-b","agent":"opencode","profile":"b","account":"go:b","enabled":true}]"#,
+    )
+    .unwrap();
+    let now = UNIX_EPOCH.elapsed().unwrap().as_millis() as u64;
+    let quotas = json!({"accounts":[
+        {"id":"go:a","provider":"go","updated_at":now,"windows":[{"label":"5h","remaining":50}]},
+        {"id":"go:b","provider":"go","updated_at":now,"windows":[{"label":"5h","remaining":50}]}]});
+    let run = |fails: &dyn Fn(usize) -> bool| {
+        let mut checked: Vec<String> = Vec::new();
+        let picked = settle(
+            |excluded, _| {
+                choose_with(
+                    dir.path(),
+                    &path,
+                    &quotas,
+                    || Ok(vec![]),
+                    |entry| !excluded.contains(entry.name.as_str()),
+                    |_| UsageAdmitsInputs {
+                        free: true,
+                        ..UsageAdmitsInputs::default()
+                    },
+                    |_| None,
+                )
+            },
+            |name, _| {
+                let failing = fails(checked.len());
+                checked.push(name.to_string());
+                if failing {
+                    Err(format!("{name} lists no model"))
+                } else {
+                    Ok(())
+                }
+            },
+        );
+        (picked, checked)
+    };
+    let (picked, checked) = run(&|_| false);
+    assert_eq!(checked, [picked.unwrap().0]);
+    let (picked, checked) = run(&|n| n == 0);
+    assert_eq!(checked.len(), 2, "{checked:?}");
+    assert_ne!(checked[0], checked[1]);
+    assert_eq!(picked.unwrap().0, checked[1]);
+    let (picked, checked) = run(&|_| true);
+    let err = picked.unwrap_err().to_string();
+    assert_eq!(checked.len(), 2);
+    for name in ["opencode", "opencode-b"] {
+        assert!(err.contains(&format!("{name} model check")), "{err}");
+    }
 }
 
 #[test]

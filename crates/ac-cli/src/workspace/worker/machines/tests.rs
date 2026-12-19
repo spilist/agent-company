@@ -1,8 +1,9 @@
 use super::*;
+use crate::{journal::Journal, workspace::types::Session};
 use serde_json::json;
 use std::fs;
 
-fn reports(records: &[(&str, &str, &str)]) -> (Journal, [Session; 1]) {
+pub(super) fn reports(records: &[(&str, &str, &str)]) -> (Journal, [Session; 1]) {
     let basis = json!({"mission_revision":1,"revision":1,"generation":1});
     let task = |id: &str, outcome: &str, owner: &str| {
         serde_json::from_value(json!({
@@ -58,12 +59,16 @@ fn a_later_probe_or_wait_cannot_replace_work_and_conflicting_hosts_are_unknown()
     let read = || history::collect(root, &journal, &sessions, "local", &peers);
     fs::write(&path, serde_json::to_vec(&notes).unwrap()).unwrap();
     let rows = read();
-    let row = &rows[&("remote".into(), "codex".into())];
+    let row = &rows[&("remote".into(), "codex".into(), "codex".into(), "".into())];
     assert_eq!(json!(row.last)["task"], "2");
     assert_eq!(json!(row.test)["task"], "3");
     assert!(!row.automatic_work && !row.automatic_test);
     let local = || history::collect(root, &journal, &sessions, "remote", &BTreeMap::new());
-    let origin = || json!(local()[&("remote".into(), "codex".into())].last)["seat_start"].clone();
+    let origin = || {
+        json!(local()[&("remote".into(), "codex".into(), "codex".into(), "".into())].last)
+            ["seat_start"]
+            .clone()
+    };
     seat::record_start(root, "s", "2").unwrap();
     seat::confirm_start(root, "s").unwrap();
     assert_eq!(origin(), true);
@@ -97,7 +102,7 @@ fn a_remote_start_counts_only_after_its_peer_registration() {
     note();
     let seat_start = || {
         let rows = history::collect(root, &journal, &sessions, "local", &peers);
-        let row = &rows[&("remote".into(), "codex".into())];
+        let row = &rows[&("remote".into(), "codex".into(), "codex".into(), "".into())];
         (row.automatic_work, json!(row.last)["seat_start"].clone())
     };
     assert_eq!(
@@ -251,10 +256,10 @@ fn a_peer_with_a_free_route_is_fit_while_go_is_exhausted() {
             "quota":null,"route":{"profile":profile,"provider":"gate","readable":readable,"listed":listed}}))
         .unwrap()
     };
-    assert!(routed("og", false, true).fit("codex", false, true, at));
-    assert!(!routed("og", false, true).fit("claude", false, true, at));
-    assert!(!routed("og", false, false).fit("codex", false, true, at));
-    assert!(!routed("og", true, true).fit("codex", false, true, at));
+    assert!(routed("work", false, true).fit("codex", false, true, at));
+    assert!(!routed("work", false, true).fit("claude", false, true, at));
+    assert!(!routed("work", false, false).fit("codex", false, true, at));
+    assert!(!routed("work", true, true).fit("codex", false, true, at));
     assert!(!routed("o g", false, true).fit("codex", false, true, at));
     let pi = serde_json::from_value::<Reading>(json!({
         "profile":"recognized","observer":true,"configured":true,"quota":null,
@@ -389,7 +394,6 @@ fn between_surveys_only_the_host_facts_are_read_again() {
     assert_eq!(after["machine"]["observed_at"], 9);
     after["machine"] = before["machine"].clone();
     assert_eq!((after, peers.clone()), (before, vec!["peer".to_owned()]));
-
     // A fixed or unknown host goes back to the survey's cadence.
     for mobility in [Mobility::Fixed, Mobility::Unknown] {
         assert_eq!(

@@ -173,7 +173,7 @@ fn setting(key: &str) -> Result<Option<String>> {
         .map_err(Into::into)
 }
 
-fn plain(value: &str) -> bool {
+pub(super) fn plain(value: &str) -> bool {
     !value.is_empty()
         && value.trim() == value
         && !value.starts_with('-')
@@ -269,19 +269,65 @@ pub(super) fn entry_quotas(record: &Value) -> Option<Value> {
     overlord::quotas(record["quota_base"].as_str()?).ok()
 }
 
-/// What an automatic start of WORKER uses. OpenCode needs the installation's pair and has no
-/// built-in default; the other CLIs follow their setting or the CLI default.
 pub(super) fn automatic(
     worker: &ac_agents::worker::Worker,
 ) -> Result<(Option<String>, Option<Pair>)> {
+    automatic_named(worker, None)
+}
+
+pub(super) fn named_model_value(worker: &ac_agents::worker::Worker, value: &str) -> Result<String> {
+    if worker.name == "pi" && value != PI_MODEL {
+        return Err(format!("Pi is pinned to {PI_MODEL}; refusing model {value}").into());
+    }
+    if !plain(value) {
+        return Err(format!("Invalid model for {}", worker.name).into());
+    }
+    Ok(value.to_owned())
+}
+
+pub(super) fn automatic_named(
+    worker: &ac_agents::worker::Worker,
+    entry_model: Option<&str>,
+) -> Result<(Option<String>, Option<Pair>)> {
     if worker.name != "opencode" {
-        return Ok((model(worker, None)?, None));
+        let value = match entry_model {
+            Some(value) => Some(named_model_value(worker, value)?),
+            None => model(worker, None)?,
+        };
+        return Ok((value, None));
     }
     let (Some(free), Some(go)) = (setting(FREE_MODEL)?, setting(GO_MODEL)?) else {
         return Err(format!("Automatic OpenCode needs {FREE_MODEL} and {GO_MODEL}").into());
     };
     let pair = Pair::parse(&free, &go)?;
     Ok((Some(pair.free.clone()), Some(pair)))
+}
+
+pub(super) fn named_model(
+    worker: &ac_agents::worker::Worker,
+    explicit: Option<&str>,
+    entry_model: Option<&str>,
+) -> Result<Option<String>> {
+    if explicit.is_some() || entry_model.is_none() {
+        return model(worker, explicit);
+    }
+    let value = entry_model.unwrap();
+    Ok(Some(named_model_value(worker, value)?))
+}
+
+pub(super) fn direct_model(
+    worker: &ac_agents::worker::Worker,
+    named: bool,
+    explicit: Option<&str>,
+    entry_model: Option<&str>,
+) -> Result<Option<String>> {
+    if worker.name == "opencode" && explicit.is_none() {
+        return Ok(None);
+    }
+    if worker.name == "opencode" && named {
+        return Err("OpenCode direct starts do not accept --model in this slice; omit MODEL or use the CLI-scoped pair".into());
+    }
+    named_model(worker, explicit, entry_model)
 }
 
 pub(super) fn begin(
@@ -297,7 +343,12 @@ pub(super) fn begin(
     }
     let profile = record["account_binding"]["route"]["profile"].as_str();
     let prompt = files.join("prompt.txt");
-    if worker.name == "opencode" && !record["account_binding"].is_null() {
+    if worker.name == "opencode"
+        && (record["go_model"].is_string()
+            || (record.get("worker").is_none()
+                && !record["account_binding"].is_null()
+                && record["model"].is_string()))
+    {
         // An automatic start opens only the recorded pair, whatever the global configuration says.
         let pair = Pair::parse(
             model.unwrap_or_default(),

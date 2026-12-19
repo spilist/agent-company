@@ -4,9 +4,13 @@ use super::{
     rotation_generated::{self as rules, Mobility},
     seat,
 };
-use crate::{journal::Journal, storage, workspace::types::Session};
-use ac_agents::{account::RouteProblem, worker::WORKERS};
+use crate::{storage, workspace::types::Session};
+use ac_agents::{
+    account::{Binding, RouteProblem},
+    worker::{WORKERS, worker},
+};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::{
     collections::BTreeMap,
     path::Path,
@@ -15,11 +19,15 @@ use std::{
 
 mod facts;
 mod lane;
-use lane::{Lane, availability, profiled};
+#[cfg(test)]
+use lane::availability;
+use lane::{Lane, profiled};
 mod history;
 pub(super) mod host;
 pub(in crate::workspace) use host::retire;
 pub(super) mod network;
+mod project;
+pub(crate) use project::{Machine, project};
 mod settings;
 pub(crate) use settings::{settings, unknown_skip};
 pub(super) mod peer;
@@ -84,6 +92,8 @@ pub(super) struct Survey {
     host: String,
     checked_at: u64,
     agents: BTreeMap<String, Reading>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    workers: BTreeMap<String, Reading>,
     /// What the host read about itself, with its own time; absent from older peers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     machine: Option<facts::Facts>,
@@ -92,9 +102,15 @@ pub(super) struct Survey {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Reading {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    agent: Option<String>,
     profile: Profile,
     observer: Option<bool>,
     configured: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    off: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    explicit_profile: Option<String>,
     quota: Option<rotation::Quota>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     missing_cli_at: Option<u64>,
@@ -123,6 +139,84 @@ pub(super) fn now() -> u64 {
     UNIX_EPOCH.elapsed().unwrap_or_default().as_millis() as u64
 }
 
+struct Feed<'a> {
+    accounts: &'a [Value],
+    quotas: &'a Value,
+    checked_at: u64,
+}
+
+fn reading_for(
+    spec: &ac_agents::worker::Worker,
+    binding: ac_agents::Result<Binding>,
+    automatic: ac_agents::Result<(Option<String>, Option<super::launch::Pair>)>,
+    observer: Option<bool>,
+    flags: (bool, Option<bool>),
+    feed: &Feed<'_>,
+    declared_profile: Option<&str>,
+) -> Reading {
+    let (listed, configured) = flags;
+    let profile = match &binding {
+        Ok(b) if b.verify(rotation::PROVIDER_KEYS).is_ok() => Profile::Recognized,
+        Err(e) if e.to_string() == "Worker CLI is not installed" => Profile::Missing,
+        Err(e) if e.is::<ac_agents::account::GoLogin>() => Profile::GoLogin,
+        Err(e) => match e.downcast_ref::<RouteProblem>() {
+            Some(RouteProblem::Profile) => Profile::Unresolved,
+            Some(RouteProblem::Auth) => Profile::Auth,
+            Some(RouteProblem::Own) => Profile::Own,
+            Some(RouteProblem::Key) => Profile::Keyless,
+            Some(RouteProblem::Unchosen) => Profile::Unchosen,
+            Some(RouteProblem::Opengateway) => Profile::Auth,
+            None => Profile::Unverified,
+        },
+        _ => Profile::Unverified,
+    };
+    let account = binding
+        .as_ref()
+        .ok()
+        .filter(|_| profile == Profile::Recognized)
+        .map(|b| b.account());
+    let free = automatic.as_ref().is_ok_and(|(_, pair)| pair.is_some());
+    let route = binding
+        .as_ref()
+        .ok()
+        .filter(|_| profile == Profile::Recognized)
+        .and_then(|b| Lane::read(b, listed));
+    // A profile alone can explain a failed probe, never authorize a start.
+    let missing = format!("{} CLI not found by the service", spec.name);
+    let profile_only = if account.is_none() && feed.accounts.iter().any(|a| a["error"] == missing) {
+        ac_agents::account::profile_account_for(
+            spec.name,
+            declared_profile,
+            rotation::PROVIDER_KEYS,
+        )
+        .ok()
+    } else {
+        None
+    };
+    let local = account
+        .or(profile_only.as_deref())
+        .and_then(|id| rotation::matching_account(feed.accounts, id, spec.provider));
+    let quota = local
+        .filter(|_| profile == Profile::Recognized)
+        .and_then(|a| rotation::observed(a, feed.checked_at));
+    // A failed refresh can retain older windows and their timestamp.
+    let missing_cli_at = local
+        .filter(|a| a["error"] == missing)
+        .and_then(|_| feed.quotas["updated_at"].as_u64());
+    Reading {
+        agent: Some(spec.name.to_owned()),
+        profile,
+        observer,
+        configured,
+        off: configured.map(|value| !value),
+        explicit_profile: None,
+        quota,
+        missing_cli_at,
+        free,
+        route,
+    }
+}
+
 pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
     let roster = overlord::roster(base)?;
     let caps = overlord::capabilities(base).ok();
@@ -131,72 +225,84 @@ pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
     let config = seat::agents_path()
         .and_then(|path| rotation::configured(&path))
         .ok();
+    let configured_roster = seat::agents_path()
+        .and_then(|path| rotation::roster(&path))
+        .ok();
     let checked_at = now();
+    let feed = Feed {
+        accounts,
+        quotas: &quotas,
+        checked_at,
+    };
     let mut agents = BTreeMap::new();
     for spec in WORKERS {
         let binding = rotation::discovered_binding(spec.name);
         let observer = caps.as_ref().map(|caps| rotation::observable(caps, spec));
-        let profile = match &binding {
-            Ok(b) if b.verify(rotation::PROVIDER_KEYS).is_ok() => Profile::Recognized,
-            Err(e) if e.to_string() == "Worker CLI is not installed" => Profile::Missing,
-            Err(e) if e.is::<ac_agents::account::GoLogin>() => Profile::GoLogin,
-            Err(e) => match e.downcast_ref::<RouteProblem>() {
-                Some(RouteProblem::Profile) => Profile::Unresolved,
-                Some(RouteProblem::Auth) => Profile::Auth,
-                Some(RouteProblem::Own) => Profile::Own,
-                Some(RouteProblem::Key) => Profile::Keyless,
-                Some(RouteProblem::Unchosen) => Profile::Unchosen,
-                Some(RouteProblem::Opengateway) => Profile::Auth,
-                None => Profile::Unverified,
-            },
-            _ => Profile::Unverified,
-        };
-        let account = binding
+        let verified = binding
             .as_ref()
             .ok()
-            .filter(|_| profile == Profile::Recognized)
-            .map(|b| b.account());
+            .filter(|b| b.verify(rotation::PROVIDER_KEYS).is_ok());
+        let account = verified.map(|b| b.account());
         let automatic = super::launch::automatic(spec);
-        let free = automatic.as_ref().is_ok_and(|(_, pair)| pair.is_some());
         let listed = matches!((&config, account), (Some(Some(entries)), Some(account))
-            if rotation::enabled_entry_names(entries, spec.name, account));
+            if rotation::enabled_legacy(entries, spec.name, account));
         let configured = config
             .as_ref()
             .map(|entries| automatic.is_ok() && (entries.is_none() || listed));
-        let route = binding
-            .as_ref()
-            .ok()
-            .filter(|_| profile == Profile::Recognized)
-            .and_then(|b| Lane::read(b, listed));
-        // A profile alone can explain a failed probe, never authorize a start.
-        let missing = format!("{} CLI not found by the service", spec.name);
-        let profile_only = if account.is_none() && accounts.iter().any(|a| a["error"] == missing) {
-            ac_agents::account::profile_account(spec.name, rotation::PROVIDER_KEYS).ok()
-        } else {
-            None
-        };
-        let local = account
-            .or(profile_only.as_deref())
-            .and_then(|id| rotation::matching_account(accounts, id, spec.provider));
-        let quota = local
-            .filter(|_| profile == Profile::Recognized)
-            .and_then(|a| rotation::observed(a, checked_at));
-        // A failed refresh can retain older windows and their timestamp.
-        let missing_cli_at = local
-            .filter(|a| a["error"] == missing)
-            .and_then(|_| quotas["updated_at"].as_u64());
-        agents.insert(
-            spec.name.to_owned(),
-            Reading {
-                profile,
-                observer,
-                configured,
-                quota,
-                missing_cli_at,
-                free,
-                route,
-            },
+        let mut reading = reading_for(
+            spec,
+            binding,
+            automatic,
+            observer,
+            (listed, configured),
+            &feed,
+            None,
         );
+        reading.off = None;
+        agents.insert(spec.name.to_owned(), reading);
+    }
+    let mut workers = BTreeMap::new();
+    if let Some((discovery, entries)) = configured_roster {
+        for entry in &entries {
+            let Some(spec) = worker(&entry.agent) else {
+                continue;
+            };
+            let binding = rotation::discovered_profile_binding(spec.name, entry.profile.as_deref());
+            let observer = caps.as_ref().map(|caps| rotation::observable(caps, spec));
+            let verified = binding
+                .as_ref()
+                .ok()
+                .filter(|b| b.verify(rotation::PROVIDER_KEYS).is_ok());
+            let listed = !discovery
+                && entry.enabled
+                && verified.is_some_and(|b| {
+                    rotation::enabled_for_binding(
+                        &entries,
+                        &entry.name,
+                        &entry.agent,
+                        b.account(),
+                        b.route().map(|route| route.profile.as_str()),
+                    )
+                });
+            let automatic = super::launch::automatic_named(spec, entry.model.as_deref());
+            let configured = Some(if discovery {
+                automatic.is_ok()
+            } else {
+                automatic.is_ok() && listed
+            });
+            let mut reading = reading_for(
+                spec,
+                binding,
+                automatic,
+                observer,
+                (listed, configured),
+                &feed,
+                entry.profile.as_deref(),
+            );
+            reading.off = Some(!entry.enabled);
+            reading.explicit_profile = entry.profile.clone();
+            workers.insert(entry.name.clone(), reading);
+        }
     }
     Ok((
         Survey {
@@ -204,6 +310,7 @@ pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
             host: roster.local,
             checked_at,
             agents,
+            workers,
         },
         roster.peers.into_keys().collect(),
     ))
@@ -266,41 +373,6 @@ fn load<T: serde::de::DeserializeOwned>(root: &Path, file: &str) -> Option<T> {
         return None;
     }
     serde_json::from_reader(std::io::BufReader::new(input)).ok()
-}
-
-#[derive(Debug, Serialize)]
-pub(crate) struct Machine {
-    host: String,
-    local: bool,
-    checked_at: Option<u64>,
-    fresh: bool,
-    /// What the host read about itself; `fresh` judges its own `observed_at`.
-    facts: Option<Observed>,
-    agents: Vec<Agent>,
-}
-
-#[derive(Debug, Serialize)]
-struct Observed {
-    #[serde(flatten)]
-    facts: facts::Facts,
-    fresh: bool,
-}
-
-#[derive(Debug, Serialize)]
-struct Agent {
-    name: &'static str,
-    label: &'static str,
-    profile: Option<Profile>,
-    route: Option<Lane>,
-    /// Whether the machine's own worker configuration enables this CLI, as its current survey
-    /// read it; absent without a current survey, never a default.
-    configured: Option<bool>,
-    /// Whether the central seat switch skips this CLI on this machine.
-    skipped: bool,
-    availability: &'static str,
-    pickup: rules::Pickup,
-    last: Option<history::Work>,
-    test: Option<history::Work>,
 }
 
 impl Reading {
@@ -369,6 +441,7 @@ pub(crate) fn tag(root: &Path) -> String {
                 current,
                 s.agents
                     .values()
+                    .chain(s.workers.values())
                     .map(|r| {
                         (
                             r.quota.as_ref().is_some_and(|q| q.fresh(time)),
@@ -398,96 +471,7 @@ pub(crate) fn tag(root: &Path) -> String {
     )
 }
 
-pub(crate) fn project(
-    root: &Path,
-    journal: &Journal,
-    sessions: &[Session],
-    status: &seat::Status,
-) -> Vec<Machine> {
-    let (local, remote) = readings(root);
-    let named = local.is_some();
-    let here = local
-        .as_ref()
-        .map_or("This machine".into(), |s| s.host.clone());
-    let ready = seat::checked_version(root) == Some(status.version);
-    let history = history::collect(root, journal, sessions, &here, &remote);
-    let time = now();
-    std::iter::once((here, local))
-        .chain(remote)
-        .enumerate()
-        .map(|(i, (host, survey))| {
-            let local = i == 0;
-            let checked_at = survey.as_ref().map(|s| s.checked_at);
-            let fresh = checked_at.is_some_and(|t| rules::reading_fresh(t, time, None));
-            let facts = survey
-                .as_ref()
-                .and_then(|s| s.machine.clone())
-                .map(|facts| Observed {
-                    fresh: rules::reading_fresh(facts.observed_at, time, None),
-                    facts,
-                });
-            // Without a local reading this machine's roster name is unread, so a CLI that
-            // any entry skips shows as skipped here instead of being guessed on.
-            let skips = if local && !named {
-                status.seat.skipped_anywhere()
-            } else {
-                status.seat.skipped_for(&host)
-            };
-            let agents = WORKERS
-                .iter()
-                .map(|spec| {
-                    let name = spec.name;
-                    let read = survey.as_ref().and_then(|s| s.agents.get(name));
-                    let skipped = skips.iter().any(|s| s == name);
-
-                    let records = history
-                        .get(&(host.clone(), name.into()))
-                        .cloned()
-                        .unwrap_or_default();
-                    // The local loop reads this CLI's configuration directly, so a
-                    // disabled CLI is off there. A remote configuration is a survey
-                    // reading that expires; a stored one never authorizes or refuses a
-                    // peer start, which checks the survey sent with its request. It
-                    // stays in readiness instead of turning automatic pickup off.
-                    let configured = local && read.is_some_and(|r| r.configured == Some(false));
-                    let enabled =
-                        rules::enabled_for_rotation(status.enabled && !configured, skipped);
-                    let fit = read.is_some_and(|r| r.fit(name, skipped, fresh, time));
-                    // Only the local seat tick observes a start loop running now. A peer's
-                    // timer is not observed here, so a peer stays unconfirmed however fresh
-                    // its survey; its automatic reports keep their own origin and time.
-                    let pickup = rules::pickup(
-                        enabled,
-                        local && ready,
-                        fit,
-                        records.automatic_work,
-                        records.automatic_test,
-                    );
-                    Agent {
-                        name,
-                        label: spec.label,
-                        profile: read.filter(|_| fresh).map(|r| r.profile),
-                        route: read.filter(|_| fresh).and_then(|r| r.lane(name)).cloned(),
-                        configured: read.filter(|_| fresh).and_then(|r| r.configured),
-                        skipped,
-                        availability: availability(name, read, skipped, fresh, time, fit),
-                        pickup,
-                        last: records.last,
-                        test: records.test,
-                    }
-                })
-                .collect();
-            Machine {
-                host,
-                local,
-                checked_at,
-                fresh,
-                facts,
-                agents,
-            }
-        })
-        .collect()
-}
-
+#[cfg(test)]
+mod history_tests;
 #[cfg(test)]
 mod tests;

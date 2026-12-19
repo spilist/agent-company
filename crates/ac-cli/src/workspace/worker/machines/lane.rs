@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Lane {
-    profile: String,
+    pub(super) profile: String,
     provider: String,
     pub(super) readable: bool,
     pub(super) listed: bool,
