@@ -483,6 +483,7 @@ done < <(jq -r '.images[].file' "$dir/screens.json")
 
 The [comparison](<design/reviews/Manual Landing.md#screen-comparison>) uses a single sample workspace, a sample repository and still images with motion disabled.
 Inspect the photographs and both rule reports.
+A failed fixed rule on the candidate build stops the comparison before it can report `no visible change` and names the failed rule; a rule failure on the base build alone is recorded and does not stop the comparison.
 For `no visible change` across all twelve pairs, skip the question unless a separate judgment is needed.
 A difference at either width requires a decision.
 In `GROUNDS`, identify the affected screens and explain the sheets in order.

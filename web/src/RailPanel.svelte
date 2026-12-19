@@ -1,5 +1,6 @@
 <script lang="ts">
   import Machines from './Machines.svelte';
+  import Notice from './Notice.svelte';
   import QuotaBar from '../../vendor/overlord/web/src/QuotaBar.svelte';
   import { parseQuotas, type Quotas } from '../../vendor/overlord/web/src/quotas';
   import { isFirst, type First, type Listing, type Workspace } from './workspace.ts';
@@ -49,10 +50,11 @@
 
 {#snippet tokens()}
   {#if quotas && (quotas.accounts.length || quotas.sharedAccounts.length)}
-    {#if quotaError}<p class="refresh">Tokens stale · refresh failed</p>{/if}
+    {#if quotaError}<Notice id="sidebar-quota-error" class="refresh tokens-line">Tokens stale · refresh failed</Notice>{/if}
     <QuotaBar showOtherLimits snapshots={[quotas]} now={quotaNow} columns="min(35%, var(--width-quota-label)) repeat(4, minmax(0, 1fr))" />
   {:else if data.overlord}
-    <p>Tokens: {quotas || quotaError ? 'not connected' : '…'}</p>
+    {#if quotaError}<Notice id="sidebar-quota-error" class="refresh tokens-line">Tokens: {quotas || quotaError ? 'not connected' : '…'}</Notice>
+    {:else}<p>Tokens: {quotas ? 'not connected' : '…'}</p>{/if}
   {/if}
   {#if data.actor === 'commander'}
     <details bind:open={usage} ontoggle={e => { if (e.currentTarget.open && !full) whole?.(); }}>
@@ -60,7 +62,7 @@
       {#if usage}
         {#await import('./Usage.svelte') then module}
           <module.default {root} {token} {data} />
-        {:catch}Usage unavailable.{/await}
+        {:catch}<Notice id="usage-unavailable" class="tokens-line">Usage unavailable.</Notice>{/await}
       {/if}
     </details>
   {/if}
@@ -68,7 +70,7 @@
 
 <div id="RailPanel" class="rail-row rail-panel" hidden={!active}>
   {#if data.overlord || data.actor === 'commander'}
-    <div class="display tokens" role="status" hidden={active !== 'Tokens'}>{@render tokens()}</div>
+    <div class="display tokens" hidden={active !== 'Tokens'}><Notice id="sidebar-tokens" tag="div">{@render tokens()}</Notice></div>
   {/if}
   {#if data.seat?.machines}
     <div class="display" hidden={active !== 'Machines'}><Machines {data} {open} reach={`${root.replace(/\/$/, '')}/api/reach`} {token} /></div>
@@ -82,7 +84,8 @@
   .tokens details { padding: var(--g2) var(--g3); }
   .tokens summary { cursor: pointer; line-height: 20px; }
   .tokens p { margin: 0; padding: var(--g2) var(--g4); font: var(--fs-meta)/1.5 var(--mono); color: var(--dim); }
-  .tokens .refresh, .tokens :global(.stale .name) { color: var(--err); }
+  .tokens :global(.tokens-line) { margin: 0; padding: var(--g2) var(--g4); font: var(--fs-meta)/1.5 var(--mono); color: var(--dim); }
+  .tokens :global(.refresh), .tokens :global(.stale .name) { color: var(--err); }
   .tokens :global(.stale .label)::after { content: 'stale'; font-size: var(--fs-tag); color: var(--err); }
   .tokens :global(.label), .tokens :global(.window) { padding-right: 0; }
   .tokens :global(.window:has([aria-label="0% remaining"])) { color: var(--err); opacity: 1; font-weight: 700; }
