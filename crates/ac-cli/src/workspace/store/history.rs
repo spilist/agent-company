@@ -31,6 +31,26 @@ pub(super) fn read(
     })
 }
 
+/// The screen refresh keeps the acknowledgements, owed replies and promises the page draws,
+/// without reconstructing the cited source JSON or every outcome and partition of the history.
+pub(super) fn preview(
+    tx: &Connection,
+    session: Option<&str>,
+    comments: &mut [Comment],
+    promises: Vec<Promise>,
+) -> Result<History> {
+    acknowledgements(tx, comments)?;
+    let mut owed_replies = workspace::owed::all(tx)?;
+    owed_replies.retain(|reply| session.is_none_or(|s| s == reply.session));
+    Ok(History {
+        work_sources: vec![],
+        owed_replies,
+        promises,
+        message_outcomes: vec![],
+        message_partitions: vec![],
+    })
+}
+
 // The primary key is (session, comment). Walk it once in session order
 // instead of scanning every acknowledgement for each visible comment.
 fn acknowledgements(db: &Connection, comments: &mut [Comment]) -> Result<()> {
@@ -64,7 +84,24 @@ pub(in crate::workspace) fn journal(
     tx: &Connection,
     root: &std::path::Path,
 ) -> Result<journal::Journal> {
-    let mut journal = journal::store::show_in(tx, root, None)?;
+    journal_with(tx, root, true)
+}
+
+/// The same enriched journal documents without replaying every committed audit entry.
+pub(super) fn journal_current(tx: &Connection, root: &std::path::Path) -> Result<journal::Journal> {
+    journal_with(tx, root, false)
+}
+
+fn journal_with(
+    tx: &Connection,
+    root: &std::path::Path,
+    entries: bool,
+) -> Result<journal::Journal> {
+    let mut journal = if entries {
+        journal::store::show_in(tx, root, None)?
+    } else {
+        journal::store::current_in(tx, root, None)?
+    };
     for revision in journal.missions.iter_mut().flat_map(|m| &mut m.revisions) {
         revision.amended = workspace::amendments::later(tx, &revision.source)?;
     }

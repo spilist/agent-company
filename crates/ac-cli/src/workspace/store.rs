@@ -180,6 +180,12 @@ pub(super) fn snapshot(
     build(root, session, viewer, task, first, measured, None)
 }
 
+#[derive(Clone, Copy)]
+struct Screen<'a> {
+    selected: Option<&'a str>,
+    after: Option<i64>,
+}
+
 fn build(
     root: &Path,
     session: Option<&str>,
@@ -187,7 +193,7 @@ fn build(
     task: Option<&str>,
     first: bool,
     measured: &mut dyn FnMut(Phase),
-    screen: Option<Option<&str>>,
+    screen: Option<Screen<'_>>,
 ) -> Result<View> {
     let mut db = storage::read_database(&root.join("journal.sqlite3"))?;
     let tx = db.transaction()?;
@@ -203,7 +209,11 @@ fn build(
         "SELECT document FROM workspace_interpretations ORDER BY sequence",
         [],
     )?;
-    let mut journal = history::journal(&tx, root)?;
+    let mut journal = if screen.is_some() {
+        history::journal_current(&tx, root)?
+    } else {
+        history::journal(&tx, root)?
+    };
     measured(Phase::Journal);
     let sessions = sessions(&tx)?;
     let every = super::threads::all(&tx)?;
@@ -218,13 +228,13 @@ fn build(
         task.map(|task| task_view::thread_ids(&every, &interpretations, &journal, task));
     let threads = task_view::visible_threads(&every, session, task_threads.as_deref());
     let mut comments = match screen {
-        Some(selected) => comments::preview(&tx, &threads, selected)?,
+        Some(screen) => comments::preview(&tx, &threads, screen.selected, screen.after)?,
         None => read_comments(&tx, &threads)?,
     };
     task_view::drop_controller_notices(viewer, &mut comments);
     measured(Phase::Conversations);
     let wiki = match screen {
-        Some(selected) => wiki::preview(&tx, root, &threads, selected)?,
+        Some(screen) => wiki::preview(&tx, root, &threads, screen.selected)?,
         None => wiki::project(&tx, root, &threads)?,
     };
     measured(Phase::Wiki);
@@ -281,6 +291,13 @@ fn build(
     // Neither thread status nor the phone menu uses reply or source history.
     let history = if first {
         None
+    } else if screen.is_some() {
+        Some(history::preview(
+            &tx,
+            session,
+            &mut comments,
+            promises.clone(),
+        )?)
     } else {
         let sources = task_view::history_sources(&interpretations, task);
         let mut history = history::read(
@@ -451,7 +468,12 @@ fn build(
 /// A board refresh: the same derived rows as the board, with preview comments and summary wiki
 /// rows, built without the whole snapshot's comment and wiki projections. The open conversation
 /// keeps its complete rows. Returned as JSON with `screen: true` so the browser merges it.
-pub(super) fn screen_view(root: &Path, viewer: &str, selected: Option<&str>) -> Result<Value> {
+pub(super) fn screen_view(
+    root: &Path,
+    viewer: &str,
+    selected: Option<&str>,
+    after: Option<i64>,
+) -> Result<Value> {
     let shown = build(
         root,
         None,
@@ -459,7 +481,7 @@ pub(super) fn screen_view(root: &Path, viewer: &str, selected: Option<&str>) -> 
         None,
         false,
         &mut |_| {},
-        Some(selected),
+        Some(Screen { selected, after }),
     )?;
     let mut value = serde_json::to_value(&shown)?;
     value["screen"] = serde_json::json!(true);
@@ -595,37 +617,57 @@ pub(super) fn screen_view(root: &Path, viewer: &str, selected: Option<&str>) -> 
             {
                 continue;
             }
-            if task.as_object().is_some() {
-                task.as_object_mut().map(|row| row.remove("reference"));
-            }
-            for report in task["reports"].as_array_mut().into_iter().flatten() {
-                if let Some(row) = report.as_object_mut() {
-                    row.remove("evidence");
-                    if let Some(summary) = row.get("summary").and_then(Value::as_str)
-                        && summary.chars().count() > 500
-                    {
-                        let short: String = summary.chars().take(500).collect();
-                        row.insert("summary".into(), Value::String(short));
-                        row.insert("summary_preview".into(), Value::Bool(true));
+            if let Some(row) = task.as_object_mut() {
+                row.remove("reference");
+                row.remove("sorties");
+                if let Some(revisions) = row.get_mut("revisions").and_then(Value::as_array_mut)
+                    && let Some(last) = revisions.last().cloned()
+                {
+                    let mut short = serde_json::Map::new();
+                    for key in ["revision", "mission_revision", "title"] {
+                        if let Some(value) = last.get(key) {
+                            short.insert(key.into(), value.clone());
+                        }
                     }
+                    *revisions = vec![Value::Object(short)];
                 }
-            }
-            for revision in task["revisions"].as_array_mut().into_iter().flatten() {
-                if let Some(row) = revision.as_object_mut() {
-                    row.remove("authority");
-                    row.remove("reason");
-                }
-            }
-            for assessment in task["assessments"].as_array_mut().into_iter().flatten() {
-                if let Some(row) = assessment.as_object_mut() {
-                    row.remove("evidence");
-                    if let Some(summary) = row.get("summary").and_then(Value::as_str)
-                        && summary.chars().count() > 500
-                    {
-                        let short: String = summary.chars().take(500).collect();
-                        row.insert("summary".into(), Value::String(short));
-                        row.insert("summary_preview".into(), Value::Bool(true));
+                if let Some(reports) = row.get_mut("reports").and_then(Value::as_array_mut)
+                    && let Some(last) = reports.last().cloned()
+                {
+                    let mut short = serde_json::Map::new();
+                    for key in ["id", "outcome", "actor", "recorded_at", "commit"] {
+                        if let Some(value) = last.get(key) {
+                            short.insert(key.into(), value.clone());
+                        }
                     }
+                    if let Some(summary) = last.get("summary").and_then(Value::as_str) {
+                        let truncated = summary.chars().count() > 200;
+                        let text: String = summary.chars().take(200).collect();
+                        short.insert("summary".into(), Value::String(text));
+                        if truncated {
+                            short.insert("summary_preview".into(), Value::Bool(true));
+                        }
+                    }
+                    *reports = vec![Value::Object(short)];
+                }
+                if let Some(assessments) = row.get_mut("assessments").and_then(Value::as_array_mut)
+                    && let Some(last) = assessments.last().cloned()
+                {
+                    let mut short = serde_json::Map::new();
+                    for key in ["id", "report", "verdict", "consumer", "recorded_at"] {
+                        if let Some(value) = last.get(key) {
+                            short.insert(key.into(), value.clone());
+                        }
+                    }
+                    if let Some(summary) = last.get("summary").and_then(Value::as_str) {
+                        let truncated = summary.chars().count() > 200;
+                        let text: String = summary.chars().take(200).collect();
+                        short.insert("summary".into(), Value::String(text));
+                        if truncated {
+                            short.insert("summary_preview".into(), Value::Bool(true));
+                        }
+                    }
+                    *assessments = vec![Value::Object(short)];
                 }
             }
         }

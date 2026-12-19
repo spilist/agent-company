@@ -73,6 +73,7 @@ pub(in crate::workspace) fn preview(
     tx: &Connection,
     _threads: &[Thread],
     selected: Option<&str>,
+    after: Option<i64>,
 ) -> Result<Vec<Comment>> {
     use std::collections::{BTreeMap, BTreeSet};
     #[derive(Default)]
@@ -115,7 +116,7 @@ pub(in crate::workspace) fn preview(
     if let Some(thread) = selected {
         let mut selected_rows = Vec::new();
         let mut statement = tx.prepare(
-            "SELECT id,actor,length(body) FROM workspace_comments WHERE thread=?1 ORDER BY sequence",
+            "SELECT id,actor,sequence,length(body) FROM workspace_comments WHERE thread=?1 ORDER BY sequence",
         )?;
         let mut rows = statement.query([thread])?;
         while let Some(row) = rows.next()? {
@@ -123,32 +124,45 @@ pub(in crate::workspace) fn preview(
                 row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?,
                 row.get::<_, i64>(2)?,
+                row.get::<_, i64>(3)?,
             ));
         }
         let mut first = 0;
-        for (id, actor, _) in &selected_rows {
+        for (id, actor, _, _) in &selected_rows {
             if actor != "controller" && first < 2 {
                 chosen.insert(id.clone());
                 first += 1;
             }
         }
-        if let Some((id, _, _)) = selected_rows
+        if let Some((id, _, _, _)) = selected_rows
             .iter()
             .rev()
-            .find(|(_, actor, _)| actor == "commander")
+            .find(|(_, actor, _, _)| actor == "commander")
         {
             chosen.insert(id.clone());
         }
+        // The newest row is always sent even when it is larger than the recent-window budget.
+        if let Some((id, _, _, _)) = selected_rows.last() {
+            chosen.insert(id.clone());
+        }
+        if let Some(after) = after {
+            for (id, _, sequence, _) in &selected_rows {
+                if *sequence > after {
+                    chosen.insert(id.clone());
+                }
+            }
+        }
         let mut budget: i64 = 32 * 1024;
-        for (id, _, bytes) in selected_rows.iter().rev() {
+        for (id, _, _, bytes) in selected_rows.iter().rev() {
             if chosen.contains(id) {
                 continue;
             }
-            if budget.saturating_sub(*bytes) < 0 && !chosen.is_empty() {
+            if budget >= *bytes {
+                budget -= *bytes;
+                chosen.insert(id.clone());
+            } else {
                 break;
             }
-            budget = budget.saturating_sub(*bytes);
-            chosen.insert(id.clone());
         }
     }
     let mut answers = tx.prepare("SELECT id FROM workspace_answers ORDER BY id")?;

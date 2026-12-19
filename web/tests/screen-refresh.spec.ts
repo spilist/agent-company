@@ -75,17 +75,18 @@ test('a board change at 1MB/s updates the screen without a reconnect banner or a
 test('merging a preview keeps the full message and report text already held', () => {
   const long = 'x'.repeat(700);
   const before = {
-    comments: [{ id: 'c', sequence: 1, thread: 't', actor: 'commander', body: long, images: [{ id: 'i' }] }],
+    comments: [{ id: 'c', sequence: 1, thread: 't', actor: 'commander', body: long, images: [{ id: 'i' }], acknowledged_by: ['main'] }],
     journal: { tasks: [{ id: 'task', mission: 'm', reports: [{ id: 'r', summary: long, evidence: [{ reference: 'r', observation: 'kept' }] }], revisions: [], assessments: [], sorties: [] }] },
   } as unknown as Workspace;
   const after = {
     screen: true,
-    comments: [{ id: 'c', sequence: 1, thread: 't', actor: 'commander', body: 'x'.repeat(512) + '…', preview: true, images: [] }],
+    comments: [{ id: 'c', sequence: 1, thread: 't', actor: 'commander', body: 'x'.repeat(512) + '…', preview: true, images: [], acknowledged_by: [] }],
     journal: { tasks: [{ id: 'task', mission: 'm', reports: [{ id: 'r', summary: 'x'.repeat(500), summary_preview: true }], revisions: [], assessments: [], sorties: [] }] },
   } as unknown as Workspace & { screen: true };
   const merged = mergeScreen(before, after);
   expect(merged.comments[0]!.body).toBe(long);
   expect(merged.comments[0]!.images).toEqual([{ id: 'i' }]);
+  expect(merged.comments[0]!.acknowledged_by).toEqual([]);
   expect(merged.journal.tasks[0]!.reports[0]!.summary).toBe(long);
   expect(merged.journal.tasks[0]!.reports[0]!.evidence).toEqual([{ reference: 'r', observation: 'kept' }]);
 });

@@ -193,7 +193,8 @@
     try {
       const refresh = !firstOnly && !!data && !nextFull;
       nextFull = false;
-      const response = await fetch(`${endpoint}/state`, { headers: { 'AC-View': firstOnly ? 'first' : 'board', Authorization: `Bearer ${sent}`, ...(known ? { 'If-None-Match': known } : {}), ...(refresh ? { 'AC-Refresh': '1', ...(selected ? { 'AC-Thread': selected } : {}) } : {}) }, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]) });
+      const after = selected && data ? Math.max(0, ...data.comments.filter(comment => comment.thread === selected).map(comment => comment.sequence)) : 0;
+      const response = await fetch(`${endpoint}/state`, { headers: { 'AC-View': firstOnly ? 'first' : 'board', Authorization: `Bearer ${sent}`, ...(known ? { 'If-None-Match': known } : {}), ...(refresh ? { 'AC-Refresh': '1', ...(selected ? { 'AC-Thread': selected, ...(after > 0 ? { 'AC-After': String(after) } : {}) } : {}) } : {}) }, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]) });
       // An answer to a key no longer in use belongs to nobody on this page.
       if (controller.signal.aborted || token !== sent) return;
       if (response.status === 401) { rejected = true; clearAccess(); }

@@ -95,6 +95,10 @@ pub(super) async fn snapshot(
         .get("ac-thread")
         .and_then(|value| value.to_str().ok())
         .map(str::to_owned);
+    let after = headers
+        .get("ac-after")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse::<i64>().ok());
     let prepared = blocking_value(move || {
         // The board's statistics follow the clock: this view's tag changes once per refresh
         // interval and with nothing else, so an unchanged interval answers 304 without reading
@@ -138,7 +142,7 @@ pub(super) async fn snapshot(
             return Ok(Prepared::NotModified { tag });
         }
         if screen_refresh && kind == "board" && selection.task.is_none() && selection.session.is_none() && omit.is_none() {
-            let mut value = store::screen_view(&app.root, &actor.0, selected.as_deref())?;
+            let mut value = store::screen_view(&app.root, &actor.0, selected.as_deref(), after)?;
             if let Some(((_, page), host)) = overlord {
                 value["files"] = json!(format!("{page}/f/{host}"));
                 value["overlord"] = json!(page);

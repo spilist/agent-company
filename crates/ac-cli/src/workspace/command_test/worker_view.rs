@@ -554,6 +554,42 @@ fn the_screen_refresh_is_small_does_not_grow_with_records_and_reads_no_full_snap
         open.len(),
         full.len()
     );
+    let open: Value = serde_json::from_slice(&open).unwrap();
+    let cursor = open["comments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|c| c["sequence"].as_i64())
+        .max()
+        .unwrap();
+    let large = format!("worker-large {}", "w".repeat(40_000));
+    w.apply(
+        "worker-large",
+        "worker-a",
+        json!({"operation":"comment","thread":thread,"body":large}),
+    );
+    let (_, follow) = read_headers(
+        &w,
+        "commander",
+        "state",
+        &[
+            ("ac-view", "board"),
+            ("ac-refresh", "1"),
+            ("ac-thread", &thread),
+            ("ac-after", &cursor.to_string()),
+        ],
+    );
+    let follow: Value = serde_json::from_slice(&follow).unwrap();
+    assert!(
+        follow["comments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["body"]
+                .as_str()
+                .is_some_and(|b| b.len() > 40_000 && b.starts_with("worker-large"))),
+        "the large new worker message must be in the open conversation refresh"
+    );
     let full_len = full.len();
     let screen_len = serde_json::to_vec(&screen).unwrap().len();
     assert!(
@@ -586,6 +622,51 @@ fn the_screen_refresh_is_small_does_not_grow_with_records_and_reads_no_full_snap
         "screen grew {} -> {}",
         screen_len,
         screen_after.len()
+    );
+    // Growing task history (revisions with long requirements) grows the board but not the refresh.
+    let screen_before_revisions = screen_after.len();
+    let full_before_revisions = full_after.len();
+    let task = w.show()["journal"]["tasks"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    for n in 0..6 {
+        let shown = w.show();
+        let task_row = &shown["journal"]["tasks"][0];
+        let state = task_row["state"].clone();
+        let mission_revision =
+            task_row["revisions"].as_array().unwrap().last().unwrap()["mission_revision"].clone();
+        w.apply(
+            &format!("revision-{n}"),
+            "commander",
+            json!({
+                "operation":"revise",
+                "task":task,
+                "expected":{
+                    "mission_revision":mission_revision,
+                    "revision":state["revision"],
+                    "generation":state["generation"]
+                },
+                "title":"Recover browser intent",
+                "requirements":"x".repeat(5_000),
+                "consumer":"commander",
+                "reason":"A growing record",
+            }),
+        );
+    }
+    let (_, full_revisions) = read_headers(&w, "commander", "state", &[("ac-view", "board")]);
+    let (_, screen_revisions) = read_headers(
+        &w,
+        "commander",
+        "state",
+        &[("ac-view", "board"), ("ac-refresh", "1")],
+    );
+    assert!(full_revisions.len() > full_before_revisions + 20_000);
+    assert!(
+        screen_revisions.len() < screen_before_revisions + 2_048,
+        "screen grew with task revisions {} -> {}",
+        screen_before_revisions,
+        screen_revisions.len()
     );
 
     // A damaged old-middle comment stops the full snapshot but not the screen refresh: the

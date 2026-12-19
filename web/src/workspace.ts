@@ -188,13 +188,20 @@ const keptSummary = (before: Record<string, unknown>, row: Record<string, unknow
   delete row.preview;
   return row;
 };
+const commentDigest = (row: Record<string, unknown>) => {
+  const amended = row.amended as { digest?: string } | undefined;
+  const source = row.source as { snapshot?: string } | undefined;
+  return amended?.digest ?? source?.snapshot ?? '';
+};
 const mergeComment = (before: Record<string, unknown>, row: Record<string, unknown>) => {
   if (row.preview === true) {
-    if (typeof before.body === 'string' && typeof row.body === 'string' && row.body.endsWith('…') && before.body.length > row.body.length && before.body.startsWith(row.body.slice(0, -1))) {
-      row = { ...row, body: before.body };
+    if (commentDigest(before) === commentDigest(row)) {
+      if (typeof before.body === 'string' && typeof row.body === 'string' && row.body.endsWith('…') && before.body.length > row.body.length && before.body.startsWith(row.body.slice(0, -1))) {
+        row = { ...row, body: before.body };
+      }
+      if (before.amended && row.amended) row = { ...row, amended: before.amended };
     }
     if (Array.isArray(before.images) && before.images.length && !(Array.isArray(row.images) && row.images.length)) row = { ...row, images: before.images };
-    if (Array.isArray(before.acknowledged_by) && before.acknowledged_by.length && !(Array.isArray(row.acknowledged_by) && row.acknowledged_by.length)) row = { ...row, acknowledged_by: before.acknowledged_by };
   }
   delete row.preview;
   return row;
@@ -212,6 +219,11 @@ export function mergeScreen(current: Workspace, next: Workspace & { screen?: tru
   const update: Record<string, unknown> = { ...next };
   delete update.screen;
   const merged: Record<string, unknown> = { ...current, ...update };
+  for (const key of ['message_outcomes', 'message_partitions', 'work_sources']) {
+    if (Array.isArray(update[key]) && (update[key] as unknown[]).length === 0 && current[key as keyof Workspace] !== undefined) {
+      merged[key] = current[key as keyof Workspace];
+    }
+  }
   if (Array.isArray(update.comments)) {
     merged.comments = rowsById(current.comments as unknown as Record<string, unknown>[], update.comments as Record<string, unknown>[], 'id', mergeComment)
       .sort((a, b) => Number(a.sequence) - Number(b.sequence));
@@ -224,7 +236,11 @@ export function mergeScreen(current: Workspace, next: Workspace & { screen?: tru
     merged.wiki = {
       ...before, ...after,
       proposals: rowsById(before.proposals as unknown as Record<string, unknown>[], after.proposals as unknown as Record<string, unknown>[], 'id'),
-      publications: rowsById(before.publications as unknown as Record<string, unknown>[], after.publications as unknown as Record<string, unknown>[], 'id'),
+      publications: rowsById(before.publications as unknown as Record<string, unknown>[], after.publications as unknown as Record<string, unknown>[], 'id').map(row => ({
+        ...row,
+        raised: Array.isArray(row.raised) ? row.raised : [],
+        decisions: Array.isArray(row.decisions) ? row.decisions : [],
+      })),
     };
   }
   if (update.journal && typeof update.journal === 'object') {
