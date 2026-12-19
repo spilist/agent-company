@@ -125,7 +125,7 @@ pub(super) fn catch_up(
     if receipt.session != session {
         return (
             failed(
-                import_state,
+                "failed",
                 "recorded source log holds a different session".into(),
             ),
             None,
@@ -140,7 +140,7 @@ pub(super) fn catch_up(
     if receipt.deferred_bytes > 0 {
         return (
             failed(
-                import_state,
+                "failed",
                 format!(
                     "recorded source has {} deferred bytes after its last complete record",
                     receipt.deferred_bytes
@@ -190,7 +190,7 @@ pub(super) fn catch_up(
     {
         return (
             failed(
-                import_state,
+                "failed",
                 "archive source head did not match the imported complete snapshot".into(),
             ),
             None,

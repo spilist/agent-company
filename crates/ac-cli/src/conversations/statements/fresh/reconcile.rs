@@ -46,7 +46,7 @@ pub(super) fn reconcile(rows: &[HookRow], archived: &[ArchivedUser]) -> u64 {
             continue;
         };
         let found = events.iter().enumerate().find(|(index, (second, text))| {
-            !used[*index] && second.abs_diff(at) <= 5 && compatible_text(&row.text, text)
+            !used[*index] && *second >= at && *second - at <= 5 && compatible_text(&row.text, text)
         });
         match found {
             Some((index, _)) => used[index] = true,

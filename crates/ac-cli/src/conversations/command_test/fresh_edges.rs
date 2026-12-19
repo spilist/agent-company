@@ -233,3 +233,88 @@ fn codex_log_from_hook_source_catches_up_through_the_same_path() {
     assert_eq!(shown["freshness"]["captured_later"], 0, "{shown}");
     assert_eq!(shown["freshness"]["sources"][0]["agent"], "codex");
 }
+
+#[test]
+fn reconcile_requires_forward_capture_window_and_dated_rows() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let store = root.join("store");
+    let state_a = state(root);
+    let log = root.join("main.jsonl");
+    write_log(&log, &[typed(SESSION, "a-1", 1, "Archived words.")]);
+    run_import(&store, &log);
+    deliveries(&store, &[]);
+    let source = log.to_str().unwrap();
+    hook_row(
+        &state_a,
+        SESSION,
+        "claude",
+        Some(source),
+        Some(at(2)),
+        "Archived words.",
+    );
+    let older = status(&store, &state_a, SESSION);
+    assert_eq!(events(&older), ["a-1"], "{older}");
+    assert!(older["freshness"]["captured_later"].is_null(), "{older}");
+    let unread = older["freshness"]["unread"].as_array().unwrap();
+    assert!(
+        unread
+            .iter()
+            .any(|row| row.as_str().unwrap().contains("could not be matched")),
+        "{older}"
+    );
+    std::fs::remove_file(state_a.join("agent-company/codex-inputs.sqlite3")).unwrap();
+    hook_row(
+        &state_a,
+        SESSION,
+        "claude",
+        Some(source),
+        None,
+        "Archived words.",
+    );
+    let undated = status(&store, &state_a, SESSION);
+    assert!(
+        undated["freshness"]["captured_later"].is_null(),
+        "{undated}"
+    );
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let store = root.join("store");
+    let state_b = state(root);
+    let log = root.join("main.jsonl");
+    write_log(&log, &[typed(SESSION, "a-1", 10, "Future words.")]);
+    run_import(&store, &log);
+    deliveries(&store, &[]);
+    let source = log.to_str().unwrap();
+    hook_row(
+        &state_b,
+        SESSION,
+        "claude",
+        Some(source),
+        Some(at(1)),
+        "Future words.",
+    );
+    let outside = status(&store, &state_b, SESSION);
+    assert!(
+        outside["freshness"]["captured_later"].is_null(),
+        "{outside}"
+    );
+    let unread = outside["freshness"]["unread"].as_array().unwrap();
+    assert!(
+        unread
+            .iter()
+            .any(|row| row.as_str().unwrap().contains("could not be matched")),
+        "{outside}"
+    );
+    std::fs::remove_file(state_b.join("agent-company/codex-inputs.sqlite3")).unwrap();
+    hook_row(
+        &state_b,
+        SESSION,
+        "claude",
+        Some(source),
+        Some(at(10)),
+        "Future words.",
+    );
+    let matched = status(&store, &state_b, SESSION);
+    assert_eq!(matched["freshness"]["captured_later"], 0, "{matched}");
+}
