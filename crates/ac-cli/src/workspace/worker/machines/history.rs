@@ -142,7 +142,7 @@ pub(super) struct Work {
 
 #[derive(Clone, Default)]
 pub(super) struct Records {
-    pub running: usize,
+    pub running: Vec<String>,
     pub last: Option<Work>,
     pub test: Option<Work>,
     pub automatic_work: bool,
@@ -221,7 +221,8 @@ pub(super) fn collect(
         {
             out.entry((run.host.clone(), run.agent.clone()))
                 .or_default()
-                .running += 1;
+                .running
+                .push(task.id.clone());
         }
     }
     let mut reports = journal

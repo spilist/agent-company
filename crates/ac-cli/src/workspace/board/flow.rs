@@ -36,14 +36,8 @@ fn reason(w: &GoalWork, report: Option<&Report>) -> String {
     if let Some(hold) = &w.start {
         return format!("{} · {}", hold.by, short(&hold.grounds));
     }
-    if w.phase == Phase::Waiting
-        && let Some(why) = &w.why
-    {
-        return format!(
-            "{} · resume when {}",
-            report.map_or_else(|| short(&w.standing), |r| short(&r.summary)),
-            short(why)
-        );
+    if w.phase == Phase::Waiting {
+        return report.map_or_else(|| short(&w.standing), |r| short(&r.summary));
     }
     if missing_handoff(w, report) {
         return format!("outside queue · missing ac:queue · {}", short(&w.standing));
@@ -58,7 +52,8 @@ pub(in crate::workspace) fn project(view: &View) -> Flow {
         .iter()
         .map(|t| (t.id.as_str(), t))
         .collect();
-    let (mut ready, mut waiting, mut reported, mut running) = (0, 0, 0, 0usize);
+    let (mut ready, mut waiting, mut reported) = (0, 0, 0);
+    let mut unmapped = Vec::new();
     let mut tasks = Vec::new();
     let mut queue = Vec::new();
     let mut warnings = Vec::new();
@@ -95,7 +90,21 @@ pub(in crate::workspace) fn project(view: &View) -> Flow {
             Phase::Waiting => waiting += 1,
             Phase::Reported => reported += 1,
             Phase::Running => {
-                running += 1;
+                if !view.seat.machines.iter().any(|m| m.assigned(&w.task)) {
+                    let owner = records
+                        .get(w.task.as_str())
+                        .and_then(|t| {
+                            t.sorties
+                                .iter()
+                                .find(|s| Some(&s.id) == t.current_sortie.as_ref())
+                        })
+                        .map_or("unknown owner", |s| &s.owner);
+                    unmapped.push(format!(
+                        "{} · {} · assignment without machine record · check worker",
+                        short(&w.title),
+                        owner
+                    ));
+                }
                 if let Some(at) = w.since.as_deref()
                     && let Some(c) = notices.get(w.task.as_str())
                     && c.recorded_at.as_str() >= at
@@ -123,7 +132,7 @@ pub(in crate::workspace) fn project(view: &View) -> Flow {
         let owner = if w.undecided {
             "decision pending"
         } else if w.phase == Phase::Waiting {
-            report.map_or("main", |r| r.actor.as_str())
+            "main · resume"
         } else if w.phase == Phase::Ready {
             "main · pickup"
         } else if view.main_brief.main_session.as_ref() == Some(&w.judge) {
@@ -137,7 +146,11 @@ pub(in crate::workspace) fn project(view: &View) -> Flow {
             short(&w.title),
             owner,
             reason(w, report),
-            age(w.since.as_deref().unwrap_or(""))
+            age(if w.queued || w.standing.starts_with("Queue blocked ·") {
+                report.map_or("", |r| r.recorded_at.as_str())
+            } else {
+                w.since.as_deref().unwrap_or("")
+            })
         );
         if (w.queued || w.standing.starts_with("Queue blocked ·"))
             && let Some(r) = report
@@ -148,49 +161,54 @@ pub(in crate::workspace) fn project(view: &View) -> Flow {
             || missing_handoff(w, report)
             || w.held
         {
-            urgent.push(line);
+            urgent.push((w.phase != Phase::Waiting, &w.since, line));
         } else {
             tasks.push(line);
         }
     }
+    urgent.sort_unstable();
     if !urgent.is_empty() {
-        warnings.push(urgent.remove(0));
+        warnings.insert(0, urgent.remove(0).2);
     }
-    urgent.append(&mut tasks);
-    let mut tasks = urgent;
+    let mut tasks: Vec<_> = urgent
+        .into_iter()
+        .map(|(_, _, line)| line)
+        .chain(tasks)
+        .collect();
     queue.sort_unstable();
-    let head = if queue.is_empty() {
+    let mut head = if queue.is_empty() {
         "Queue · no pending report shown".into()
     } else {
-        format!("Queue head · {}", queue.remove(0).2)
+        format!("Queue head · {} since report", queue.remove(0).2)
     };
     tasks.extend(queue.into_iter().map(|(_, _, line)| line));
-    let mut assigned = 0;
-    let mut machines = view
+    if let Some(red) = view
+        .conditions
+        .iter()
+        .find(|c| c.subject == "red main" && c.level == Level::Attention && !c.stale)
+    {
+        head.push_str(&format!(
+            " · red main · {} · frozen for {}",
+            short(&red.summary),
+            age(&red.since)
+        ));
+    }
+    let machines = view
         .seat
         .machines
         .iter()
-        .map(|m| {
-            let (n, row) = m.activity(linux);
-            assigned += n;
-            row
-        })
-        .collect::<Vec<_>>();
-    if assigned < running {
-        machines.insert(
-            0,
-            format!(
-                "{} running without a known host or agent · idle readings incomplete",
-                running - assigned
-            ),
-        );
+        .map(|m| m.activity(linux, unmapped.is_empty()))
+        .collect();
+    if !unmapped.is_empty() {
+        warnings.push(unmapped.remove(0));
+        tasks.extend(unmapped);
     }
     warnings.extend(
         view.conditions
             .iter()
             .filter(|c| {
                 c.level != Level::Ok
-                    && (c.subject == "red main"
+                    && ((c.subject == "red main" && (c.level != Level::Attention || c.stale))
                         || c.subject.contains("worker")
                         || c.subject.starts_with("Worker ")
                         || c.subject == "Integration PR lifecycle")
@@ -242,7 +260,7 @@ pub(in crate::workspace) fn project(view: &View) -> Flow {
     let requests = requests.into_iter().rev().take(12).collect();
     Flow {
         summary: format!(
-            "{ready} ready · {waiting} waiting · {reported} reported · {count} commander threads to check"
+            "{ready} ready · {waiting} waiting · {reported} reported · Commander threads to check {count}"
         ),
         queue: head,
         seat: format!(

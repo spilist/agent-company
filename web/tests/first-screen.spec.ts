@@ -610,6 +610,8 @@ test('phone home shows decisions, promises, blocked work, recent change and goal
     await expect(page.getByRole('button', { name: 'Open goals and conversations', exact: true })).toBeVisible();
     const main = page.locator('main.workspace');
     await expect(main.locator('[data-decision]')).toContainText('Which scope should be reserved for this observation?');
+    await expect(main.locator('[data-decision]')).toBeInViewport();
+    await expect(main.getByRole('region', { name: 'Work flow' })).toContainText('Need a reading.');
     const promises = main.getByRole('region', { name: 'Promises', exact: true });
     await expect(promises.locator('[data-overdue="true"]')).toContainText('Overdue');
     await expect(promises.locator('[data-promise]')).toHaveCount(2);

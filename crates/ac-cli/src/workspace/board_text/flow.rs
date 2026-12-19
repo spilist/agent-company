@@ -1,4 +1,4 @@
-use super::{TEXT_CAP, Value, array, drill, item_lines, text};
+use super::{Value, array, drill, item_lines, text};
 pub(super) fn append(lines: &mut Vec<String>, flow: Option<&Value>) {
     let Some(flow) = flow else { return };
     lines.push(format!(
@@ -13,7 +13,7 @@ pub(super) fn append(lines: &mut Vec<String>, flow: Option<&Value>) {
             lines,
             array(&flow[key]),
             &format!(".home.flow.{key}"),
-            TEXT_CAP,
+            if key == "machines" { 4 } else { 2 },
             |v| format!("{key} {}", text(v)),
         );
     }

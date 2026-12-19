@@ -413,6 +413,7 @@ fn only_current_assignments_count_as_running() {
         history::collect(root, j, &sessions, "local", &BTreeMap::new())
             [&("local".into(), "codex".into())]
             .running
+            .len()
     };
     assert_eq!(count(&journal), 0);
     journal.tasks[0].current_sortie = Some("start".into());

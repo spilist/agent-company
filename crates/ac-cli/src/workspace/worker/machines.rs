@@ -293,7 +293,7 @@ struct Observed {
 #[derive(Debug, Serialize)]
 struct Agent {
     #[serde(skip)]
-    running: usize,
+    running: Vec<String>,
     name: &'static str,
     label: &'static str,
     profile: Option<Profile>,

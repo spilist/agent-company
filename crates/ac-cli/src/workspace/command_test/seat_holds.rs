@@ -189,6 +189,11 @@ fn flow_explains_waiting_worker_and_queue_freeze_in_look() {
         "worker-a",
         json!({"operation":"take","task":task,"expected":w.basis()}),
     );
+    let unknown = w.show()["home"]["flow"]["alerts"].to_string();
+    assert!(
+        unknown.contains("worker-a") && unknown.contains("assignment without machine record"),
+        "{unknown}"
+    );
     w.apply("pause", "worker-a", json!({"operation":"wait","task":task,"expected":w.basis(),"sortie":take["result"]["key"],"reason":"Waiting for main","resume_when":"main releases the slot","uncertain":false}));
     w.apply("faults","worker-b",json!({"operation":"observe","valid_seconds":600,"readings":[
         {"subject":"red main","level":"attention","summary":"merges frozen"},
@@ -205,7 +210,7 @@ fn flow_explains_waiting_worker_and_queue_freeze_in_look() {
     let lines = String::from_utf8(output.stdout).unwrap();
     for expected in [
         "0 ready · 1 waiting",
-        "main releases the slot",
+        "Waiting for main",
         "restart limit reached",
         "red main",
         "merges frozen",

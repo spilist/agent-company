@@ -1,14 +1,22 @@
 use super::{BTreeMap, Machine, now};
 impl Machine {
-    pub(in crate::workspace) fn activity(&self, linux: usize) -> (usize, String) {
+    pub(in crate::workspace) fn assigned(&self, task: &str) -> bool {
+        self.agents
+            .iter()
+            .any(|a| a.running.iter().any(|id| id == task))
+    }
+    pub(in crate::workspace) fn activity(&self, linux: usize, complete: bool) -> String {
         let mut groups = BTreeMap::<_, Vec<_>>::new();
-        let mut running = 0;
+        let idle = if complete {
+            "idle"
+        } else {
+            "assignment unknown"
+        };
         for a in &self.agents {
-            running += a.running;
-            let state = match (a.running, a.availability) {
-                (0, "Fit") => "idle · available".into(),
-                (0, reason) => format!("idle · {reason}"),
-                (n, "Fit") => format!("{n} running"),
+            let state = match (a.running.len(), a.availability) {
+                (0, "Fit") => format!("{idle} · available"),
+                (0, reason) => format!("{idle} · {reason}"),
+                (n, "Fit") => format!("{n} assigned"),
                 (n, reason) => format!("{n} assigned · {reason}"),
             };
             groups.entry(state).or_default().push(a.label);
@@ -40,6 +48,6 @@ impl Machine {
                 .into_iter()
                 .map(|(state, agents)| format!("{} {state}", agents.join(", "))),
         );
-        (running, parts.join(" · "))
+        parts.join(" · ")
     }
 }
