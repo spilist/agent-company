@@ -9,4 +9,11 @@ reviewer_runner:
   result: parent-delivered
   perspectives: 2
   unavailable: defer
+  provider: distinct-when-configured
+  eligible_providers:
+    - codex
+    - claude
+    - open-gateway-pi
+    - opencode
+    - agy
   model: inherit
