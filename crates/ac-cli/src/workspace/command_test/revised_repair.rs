@@ -264,7 +264,6 @@ fn rejected_repair(case: Repair) {
     assert!(!w.credential(name).exists());
     assert!(grant_live(&w, &grant));
     if matches!(case, Repair::RelievedAfterReject) {
-        // The launch the previous main began is its own to reclaim for the main that replaced it.
         relieve();
     }
     let mut intent = "Finished";
