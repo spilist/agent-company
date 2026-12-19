@@ -346,6 +346,9 @@ mod replay;
 #[path = "commander_action_mcp.rs"]
 mod mcp_ask;
 
+#[path = "commander_action_successor.rs"]
+mod successor;
+
 #[test]
 fn a_vault_value_cut_in_half_by_truncation_is_never_sent() {
     let (w, thread, mock) = setup("claude");

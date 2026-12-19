@@ -339,8 +339,8 @@ The task and look reads use two bounded attempts of 30 seconds, with a short jit
 One read transaction builds the complete thread list once. A session inbox shows its assigned threads and filters `owed_replies` by receiver. Main retains its peer requests even when another session owns the thread. Delivery selection, main instructions, main waiting deliveries and board decisions use the complete list. Open work and waiting tasks follow the visible journal.
 No thread list or prepared unread query survives the read. A later request observes changes in assignment, acknowledgements and amendments.
 `workspace ask` reads `GET /api/question-context?thread=ID` before sending and to check the returned question for staleness.
-One authenticated read returns the thread basis and the latest question's ID and viewer state, both null before the first question.
-An earlier unanswered, unwithdrawn question has a successor, so only the latest can be stale.
+One authenticated read returns the thread basis and one question's ID and viewer state, both null before the first question.
+It returns the latest question when that one is stale, otherwise the newest stale question on the thread, otherwise the latest question; with `alongside` questions an older stale question can therefore be returned while the latest is current.
 The write checks the basis again.
 `GET /api/state` carries an `ETag` and answers `304` without the snapshot when `If-None-Match` names it; except for `AC-View: stats` below, the tag changes with any stored change, a reading turning stale, an occurrence leaving the seven-day count, a published file's or an area catalogue's size or modification time, the reader, the selected session, the requested view and a controller restart.
 The web board requests `AC-View: board` to omit audit entries and read only mission IDs and revision titles from the journal alongside complete tasks. Without that header the full journal remains available.

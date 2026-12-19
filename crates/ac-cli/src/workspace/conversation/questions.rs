@@ -248,8 +248,10 @@ pub(in crate::workspace) fn create(db: &Connection, request: &Request, at: &str)
                 same,
                 existing.state,
             );
-            if replacement == Replacement::Replace && stored.alongside && supersedes.is_none() {
-                replacement = Replacement::Fresh;
+            if stored.alongside && supersedes.is_none() {
+                if replacement == Replacement::Replace {
+                    replacement = Replacement::Fresh;
+                }
                 alongside = true;
             }
             if super::super::landing::generated::displaces_commander(
