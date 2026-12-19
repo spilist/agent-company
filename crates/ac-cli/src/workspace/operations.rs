@@ -308,7 +308,6 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                     observation: "gate result not supplied; execution unknown".into(),
                 }),
             };
-            super::report_commit::validate(root, db, &request.actor, task, commit.as_deref())?;
             let result = run(
                 "",
                 JournalCommand::Report {

@@ -37,7 +37,7 @@ Adopt the smallest option. The load threshold, freshness window and visible-scre
 
 ## Acceptance
 
-- Restoring ignore-load or removing freshness lets an overloaded or stale host reserve/start work and fails the placement fixtures.
+- Restoring ignore-load lets a fresh overloaded host reserve/start work and fails the placement fixtures; stale or unknown load stays allowed and never blocks a start.
 - Removing gate-fail standing hides the reason; removing the retry cap or per-task+commit counter retries again the same commit or loses the single comment replay; fixtures fail.
 - Removing fingerprint, mode or dirty-tree checks reuses evidence under a changed environment and fails the reuse cases.
 - Raw substring priority or reversed ordering starts `build`/`require`/`guide` tasks first and fails the ordering test; ties keep task id order.

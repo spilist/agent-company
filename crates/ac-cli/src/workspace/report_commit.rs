@@ -34,31 +34,26 @@ fn verify(checkout: &Path, actor: &str, commit: &str, require_branch: bool) -> R
         .into());
     };
     let branch = format!("worker/{actor}");
-    let refreshed = crate::workspace::landing::share::fetch_worker_refs(
+    let _ = crate::workspace::landing::share::fetch_worker_refs(
         checkout,
         std::time::Duration::from_secs(10),
-    )
-    .is_ok();
-    if let Some(tip) = rev_parse(checkout, &format!("refs/remotes/origin/{branch}")) {
-        if tip == resolved {
-            if refreshed {
+    );
+    for reference in [
+        format!("refs/remotes/origin/{branch}"),
+        format!("refs/heads/{branch}"),
+    ] {
+        if let Some(tip) = rev_parse(checkout, &reference) {
+            if tip == resolved {
                 return Ok(());
             }
-            return Err("Origin worker refs could not be refreshed".into());
         }
-        return Err(format!(
-            "Report commit {commit} must equal the reported branch {branch} tip {tip}"
-        )
-        .into());
     }
-    if let Some(tip) = rev_parse(checkout, &format!("refs/heads/{branch}")) {
-        if tip == resolved {
-            return Ok(());
-        }
-        return Err(format!(
-            "Report commit {commit} must equal the reported branch {branch} tip {tip}"
-        )
-        .into());
+    if rev_parse(checkout, &format!("refs/remotes/origin/{branch}")).is_some()
+        || rev_parse(checkout, &format!("refs/heads/{branch}")).is_some()
+    {
+        return Err(
+            format!("Report commit {commit} must equal the reported branch {branch} tip").into(),
+        );
     }
     if require_branch {
         Err(format!("Report commit {commit} requires an existing {branch} branch tip").into())

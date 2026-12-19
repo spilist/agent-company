@@ -44,6 +44,10 @@ fn fingerprint(slot: bool) -> String {
         hash.update([0]);
     };
     add("scope", scope().to_owned());
+    add(
+        "worktree",
+        super::git(&["rev-parse", "--show-toplevel"]).unwrap_or_default(),
+    );
     add("os", env::consts::OS.to_owned());
     add("arch", env::consts::ARCH.to_owned());
     add("slot", slot.to_string());
@@ -155,6 +159,10 @@ pub(super) fn record(tree: &str, slot: bool, millis: u128) -> Result<()> {
 
 #[allow(dead_code)]
 pub(super) fn verify_macos() -> Result {
+    if super::slot()? {
+        super::prepare::own_tools()?;
+        super::prepare::tools_share()?;
+    }
     super::phase("Rust format", super::format_rust)?;
     super::verify_docs()?;
     super::phase("Web checks", super::web::checks)?;
