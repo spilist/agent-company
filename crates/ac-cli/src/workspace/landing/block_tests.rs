@@ -26,5 +26,19 @@ fn blocking_a_report_releases_the_lane_and_keeps_its_reason() {
             |r| r.get(0),
         )
         .unwrap();
-    assert_eq!(saved, "{\"blocked\":\"could not resolve commit\"}");
+    let saved: serde_json::Value = serde_json::from_str(&saved).unwrap();
+    assert_eq!(saved["blocked"], "could not resolve commit");
+    assert!(saved["blocked_until"].as_u64().unwrap() > 0);
+    let pass = checks::Pass::default();
+    let now = serde_json::json!({"blocked":"reason","blocked_until": u64::MAX});
+    let priority = pass
+        .priority(None, std::path::Path::new("."), "m", &work, &now)
+        .unwrap();
+    assert!(matches!(priority, checks::Priority::Parked(None)));
+    let expired = serde_json::json!({"blocked":"reason","blocked_until": 1});
+    assert!(matches!(
+        pass.priority(None, std::path::Path::new("."), "m", &work, &expired)
+            .unwrap(),
+        checks::Priority::Eligible(_)
+    ));
 }

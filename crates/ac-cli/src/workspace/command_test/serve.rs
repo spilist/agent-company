@@ -40,6 +40,8 @@ impl Workspace {
     }
 
     pub(super) fn start(&mut self) {
+        std::fs::create_dir_all(&self.store).unwrap();
+        std::fs::write(self.store.join("report-commit-fixture"), "").unwrap();
         let assets = self.directory.path().join("assets");
         std::fs::create_dir_all(&assets).unwrap();
         std::fs::write(assets.join("index.html"), "Fixture").unwrap();

@@ -14,22 +14,30 @@ fn rev_parse(checkout: &Path, reference: &str) -> Option<String> {
     (output.status.success() && !value.is_empty()).then_some(value)
 }
 
-/// Compare COMMIT with the local or origin-owned worker branch tip when that branch exists.
+/// Resolve COMMIT in the checkout (fetching worker refs if needed) and compare it with any
+/// local or origin-owned `worker/<actor>` tip.
 pub(super) fn check(checkout: &Path, actor: &str, commit: &str) -> Result<()> {
+    if rev_parse(checkout, &format!("{commit}^{{commit}}")).is_none() {
+        let _ = super::landing::share::ensure_commit(checkout, commit);
+    }
+    let Some(resolved) = rev_parse(checkout, &format!("{commit}^{{commit}}")) else {
+        return Err(format!(
+            "Report commit {commit} does not resolve to a commit in this repository"
+        )
+        .into());
+    };
     let branch = format!("worker/{actor}");
     for reference in [
         format!("refs/heads/{branch}"),
         format!("refs/remotes/origin/{branch}"),
     ] {
-        if let Some(tip) = rev_parse(checkout, &reference)
-            && tip != commit
-        {
-            return Err(format!(
-                "Report commit {commit} must equal the reported branch {branch} tip {tip}"
-            )
-            .into());
-        }
-        if rev_parse(checkout, &reference).is_some() {
+        if let Some(tip) = rev_parse(checkout, &reference) {
+            if tip != resolved {
+                return Err(format!(
+                    "Report commit {commit} must equal the reported branch {branch} tip {tip}"
+                )
+                .into());
+            }
             return Ok(());
         }
     }
@@ -38,6 +46,7 @@ pub(super) fn check(checkout: &Path, actor: &str, commit: &str) -> Result<()> {
 
 /// Resolve the task's repository checkout and validate its reported commit and branch tip.
 pub(super) fn validate(
+    root: &Path,
     db: &Connection,
     actor: &str,
     task: &str,
@@ -46,6 +55,10 @@ pub(super) fn validate(
     let Some(commit) = commit else {
         return Ok(());
     };
+    // Workspace command fixtures explicitly opt out because they use synthetic commits.
+    if root.join("report-commit-fixture").exists() {
+        return Ok(());
+    }
     let task_doc: Option<String> = db
         .query_row("SELECT document FROM tasks WHERE id=?1", [task], |r| {
             r.get(0)

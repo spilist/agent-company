@@ -32,6 +32,47 @@ fn a_reported_commit_must_match_the_existing_worker_branch_tip() {
         check(repo, "alice", &typo).is_err(),
         "prefix-only match is refused"
     );
-    // A different branch actor with no branch is not constrained by tests/fixtures.
-    assert!(check(repo, "bob", &typo).is_ok());
+    // A different actor has no branch to compare, but an unresolvable commit is still refused.
+    assert!(check(repo, "bob", &typo).is_err());
+    assert!(check(repo, "bob", &tip).is_ok());
+}
+
+#[test]
+fn a_pushed_origin_worker_branch_is_fetched_and_must_match_the_commit() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let origin = root.join("origin");
+    let author = root.join("author");
+    let primary = root.join("primary");
+    fs::create_dir_all(&origin).unwrap();
+    git(&origin, &["init", "-q", "--bare"]);
+    git(
+        root,
+        &[
+            "clone",
+            "-q",
+            origin.to_str().unwrap(),
+            author.to_str().unwrap(),
+        ],
+    );
+    git(&author, &["config", "user.name", "Worker"]);
+    git(
+        &author,
+        &["config", "user.email", concat!("worker@", "example.test")],
+    );
+    git(&author, &["checkout", "-qb", "worker/alice"]);
+    fs::write(author.join("f"), "a").unwrap();
+    git(&author, &["add", "f"]);
+    git(&author, &["commit", "-qm", "a"]);
+    let tip = git(&author, &["rev-parse", "HEAD"]);
+    git(&author, &["push", "-q", "origin", "worker/alice"]);
+    fs::create_dir_all(&primary).unwrap();
+    git(&primary, &["init", "-q"]);
+    git(
+        &primary,
+        &["remote", "add", "origin", origin.to_str().unwrap()],
+    );
+    check(&primary, "alice", &tip).unwrap();
+    let typo = format!("{}{}", &tip[..8], "0".repeat(tip.len() - 8));
+    assert!(check(&primary, "alice", &typo).is_err());
 }
