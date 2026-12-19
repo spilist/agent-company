@@ -67,7 +67,6 @@ pub(super) struct Survey {
     host: String,
     checked_at: u64,
     agents: BTreeMap<String, Reading>,
-    /// Named workers, additive to the legacy CLI map above.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     workers: BTreeMap<String, Reading>,
     /// What the host read about itself, with its own time; absent from older peers.
@@ -85,8 +84,6 @@ struct Reading {
     configured: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     off: Option<bool>,
-    /// The configured worker's declared profile (`-` for own sign-in); absent on legacy
-    /// CLI readings and older surveys.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     explicit_profile: Option<String>,
     quota: Option<rotation::Quota>,
@@ -235,7 +232,6 @@ pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
             &feed,
             None,
         );
-        // The legacy CLI map carries eligibility only; disabled/off is reported per named worker.
         reading.off = None;
         agents.insert(spec.name.to_owned(), reading);
     }

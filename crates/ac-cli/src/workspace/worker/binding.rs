@@ -30,8 +30,6 @@ pub(super) fn bare_binding(
     Ok(binding)
 }
 
-/// A direct start of an explicit named entry requires that enabled entry's account and profile
-/// before any checkout, record or slot claim, even when usage is readable.
 pub(super) fn named_entry_binding(entry: &Entry) -> Result<Binding> {
     if !entry.enabled {
         return Err(format!(

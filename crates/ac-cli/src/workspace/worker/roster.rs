@@ -185,8 +185,6 @@ pub(super) fn defaults() -> Vec<Entry> {
         .collect()
 }
 
-/// Discovery defaults, or configured entries plus every known CLI not represented by a
-/// same-named entry, so unused workers remain visible as disabled.
 pub(super) fn roster(path: &Path) -> Result<(bool, Vec<Entry>)> {
     let Some(entries) = configured(path)? else {
         return Ok((true, defaults()));
@@ -223,7 +221,6 @@ impl Requested {
     }
 }
 
-/// Resolve the user-facing AGENT selector: an exact named entry first, then the CLI registry.
 pub(super) fn requested(path: &Path, requested: &str) -> Result<Requested> {
     match configured(path) {
         Ok(Some(entries)) => {

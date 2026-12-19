@@ -29,11 +29,8 @@ struct Agent {
     label: String,
     profile: Option<super::Profile>,
     route: Option<super::lane::Lane>,
-    /// Whether the machine's own worker configuration enables this worker, as its current
-    /// survey read it; absent without a current survey, never a default.
     configured: Option<bool>,
     off: bool,
-    /// Whether the central seat switch skips this CLI or named worker on this machine.
     skipped: bool,
     availability: &'static str,
     pickup: rules::Pickup,
@@ -99,8 +96,6 @@ pub(crate) fn project(
                     fresh: rules::reading_fresh(facts.observed_at, time, None),
                     facts,
                 });
-            // Without a local reading this machine's roster name is unread, so a CLI or worker
-            // that any entry skips shows as skipped here instead of being guessed on.
             let skips = if is_local && !named {
                 status.seat.skipped_anywhere()
             } else {
@@ -154,8 +149,6 @@ pub(crate) fn project(
                             profile_key.clone(),
                         ))
                         .or_else(|| {
-                            // Empty-profile rows are legacy CLI history; attach them only to a
-                            // legacy unnamed reading, never to a named explicit-profile row.
                             (!profile_key.is_empty() && unique_agent && legacy_unnamed).then(
                                 || {
                                     history.get(&(

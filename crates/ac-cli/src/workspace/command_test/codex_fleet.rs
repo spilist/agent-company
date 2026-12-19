@@ -277,7 +277,6 @@ fn default_named_codex_overrides_ambient_profile_and_model() {
         "running",
         json!({"pid":77,"started":5,"cwd":root.join("slots/1")}),
     )]);
-    // ac() deliberately sets AC_WORKER_PROFILE_CODEX=work; the entry's explicit "-" wins.
     let started = start(&root, &w, "codex");
     assert!(started.status.success(), "{started:?}");
     let (_, record) = super::super::delivery::worker_helpers::worker_record(&stand, TASK);

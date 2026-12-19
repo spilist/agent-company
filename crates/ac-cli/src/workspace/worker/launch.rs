@@ -120,8 +120,6 @@ pub(super) fn entry_quotas(record: &Value) -> Option<Value> {
     overlord::quotas(record["quota_base"].as_str()?).ok()
 }
 
-/// What an automatic start of WORKER uses. OpenCode needs the installation's pair and has no
-/// built-in default; the other CLIs follow the entry model, setting or CLI default.
 pub(super) fn automatic(
     worker: &ac_agents::worker::Worker,
 ) -> Result<(Option<String>, Option<Pair>)> {
@@ -164,8 +162,6 @@ pub(super) fn named_model(
     Ok(Some(value.to_owned()))
 }
 
-/// The model for a direct requested start: named OpenCode entries use the standalone path and
-/// refuse an unsupported `:MODEL` in this slice; other entries keep the existing precedence.
 pub(super) fn direct_model(
     worker: &ac_agents::worker::Worker,
     named: bool,

@@ -234,7 +234,6 @@ fn every_picked_opencode_profile_is_checked_after_an_earlier_check_fails() {
     let quotas = json!({"accounts":[
         {"id":"go:a","provider":"go","updated_at":now,"windows":[{"label":"5h","remaining":50}]},
         {"id":"go:b","provider":"go","updated_at":now,"windows":[{"label":"5h","remaining":50}]}]});
-    // `fails` says whether the nth model check (from 0) fails; returns the outcome and every check.
     let run = |fails: &dyn Fn(usize) -> bool| {
         let mut checked: Vec<String> = Vec::new();
         let picked = settle(
@@ -266,12 +265,10 @@ fn every_picked_opencode_profile_is_checked_after_an_earlier_check_fails() {
     };
     let (picked, checked) = run(&|_| false);
     assert_eq!(checked, [picked.unwrap().0]);
-    // The first check fails whichever profile the cursor reaches first; the other is checked too.
     let (picked, checked) = run(&|n| n == 0);
     assert_eq!(checked.len(), 2, "{checked:?}");
     assert_ne!(checked[0], checked[1]);
     assert_eq!(picked.unwrap().0, checked[1]);
-    // When both fail nothing starts and the refusal names each rejected profile.
     let (picked, checked) = run(&|_| true);
     let err = picked.unwrap_err().to_string();
     assert_eq!(checked.len(), 2);

@@ -77,7 +77,6 @@ struct UsageAdmitsInputs {
 type Automatic = (Option<String>, Option<launch::Pair>);
 type BindingChoice = (Binding, Automatic);
 
-/// One automatic choice: the named worker, its CLI, bound login and what it may run.
 pub(super) struct Selected {
     pub worker: String,
     pub agent: String,
@@ -111,7 +110,6 @@ pub(super) fn select(store: &Path, base: &str) -> Result<Selected> {
     })
 }
 
-/// Selects including named workers: the local switch and direct starts.
 pub(super) fn select_with(
     store: &Path,
     base: &str,
@@ -120,7 +118,6 @@ pub(super) fn select_with(
     select_mode(store, base, skips, true)
 }
 
-/// Selects only CLI-named entries for the legacy peer path; named peer reservations are a later slice.
 pub(super) fn select_cli_with(
     store: &Path,
     base: &str,
@@ -268,9 +265,6 @@ fn select_mode(
     })
 }
 
-/// Chooses a worker and verifies the models of every OpenCode binding it picks before it starts.
-/// A worker whose check fails is excluded by name and the next pick is checked the same way, so a
-/// later profile of the same CLI never starts without its own check.
 fn settle(
     mut choose: impl FnMut(&HashSet<String>, bool) -> Result<(String, bool)>,
     mut check: impl FnMut(&str, bool) -> std::result::Result<(), String>,
