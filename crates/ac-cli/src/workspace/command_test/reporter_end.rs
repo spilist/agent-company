@@ -116,8 +116,6 @@ fn an_ended_reporter_leaves_only_its_named_report_and_a_later_one_stands() {
         1
     );
 
-    // Once main is bound, the silent reporters still shown are told on the operational
-    // conversation the commander did not open, and the ended one never.
     let thread = main(&w);
     until("the two shown outages are told", 30, || {
         posts_by(&w, "controller").len() == 2

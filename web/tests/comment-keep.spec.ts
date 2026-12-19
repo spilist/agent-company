@@ -367,14 +367,19 @@ for (const width of [390, 1280]) {
       const thread = await f.say(page, 'Open this conversation header.');
       const owner = pane(page).locator('.owner');
       const controls = () => owner.locator('button, a').evaluateAll(els => els.map(el => el.getAttribute('aria-label') ?? el.textContent?.trim() ?? ''));
-      expect(await controls()).toEqual(['Close conversation']);
-      await expect(owner.getByRole('link', { name: 'Open the terminal', exact: true })).toHaveCount(0);
       let linked = false;
       await page.route('**/api/state*', async route => {
         const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '' } });
+        const state = await response.json();
         const panes = linked ? { [thread]: { host: 'fixture', pane: '%1' } } : {};
-        await route.fulfill({ response, json: { ...await response.json(), overlord: 'https://overlord.test', panes } });
+        const seat = { enabled: false, skip: [], version: 0, reason: null, machines: [{ host: 'fixture', local: true, fresh: true, checked_at: Date.now(), agents: [] }] };
+        await route.fulfill({ response, json: { ...state, overlord: 'https://overlord.test', seat, panes } });
       });
+      await page.evaluate(() => window.dispatchEvent(new Event('online')));
+      await expect(page.getByRole('button', { name: 'Tokens', exact: true })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Machines', exact: true })).toBeVisible();
+      expect(await controls()).toEqual(['Close conversation']);
+      await expect(owner.getByRole('link', { name: 'Open the terminal', exact: true })).toHaveCount(0);
       linked = true;
       await page.evaluate(() => window.dispatchEvent(new Event('online')));
       await expect(owner.getByRole('link', { name: 'Open the terminal', exact: true })).toBeVisible();

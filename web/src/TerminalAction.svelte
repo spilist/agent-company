@@ -2,7 +2,6 @@
   import { isLandingRecord, terminalLink, type Thread, type Workspace } from './workspace.ts';
   import { terminals } from './terminal.svelte.ts';
   let { data, thread, here }: { data: Workspace; thread: Thread; here: string } = $props();
-  // The header offers a terminal only when this conversation's receiver has a screen attached to it.
   const receiver = $derived(terminalLink(data, thread, here));
   const shown = $derived(data.panes?.[thread.id]);
   let error = $state('');

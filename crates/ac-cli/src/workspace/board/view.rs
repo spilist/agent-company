@@ -36,13 +36,9 @@ pub struct ThreadView {
     #[serde(flatten)]
     pub thread: Thread,
     pub status: Status,
-    /// The first ordinary message came from the commander (not a controller notice or landing record).
     pub opened_by_commander: bool,
-    /// Task work reached an accepted or cancelled phase.
     pub finished: bool,
-    /// An open question still belongs to the commander on this conversation.
     pub commander_share: bool,
-    /// Commander view only: factual folding from finished work, commander share and the seen digest.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub done: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]

@@ -31,9 +31,6 @@
     };
   }
   let mode = $state('conversation');
-  // Opening a finished conversation records the commander's last-seen digest, and so does reading
-  // another author's newer post while it is open. Folding itself is derived from finished work,
-  // commander share and whether any post is newer than this digest.
   let opened = $state(false), firstOpen = true, marked = '';
   async function markSeen(force = false) {
     if (!opened || data.actor !== 'commander' || !thread.finished || thread.done) return;
@@ -52,7 +49,7 @@
       });
       if (response.ok) await refresh();
       else if (response.status === 409) marked = '';
-    } catch { marked = ''; /* A later poll retries; seeing it is not a user-facing error. */ }
+    } catch { marked = ''; }
   }
   $effect(() => {
     if (!opened) return;

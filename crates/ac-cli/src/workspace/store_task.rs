@@ -102,8 +102,6 @@ pub(super) fn history_sources(interpretations: &[Value], task: Option<&str>) -> 
     interpretations.iter().filter(keep).cloned().collect()
 }
 
-/// Older controller notices were posted into the commander's main conversation. The commander
-/// reads their own conversation as their words, replies and handling, not controller operations.
 pub(super) fn drop_controller_notices(viewer: Option<&str>, comments: &mut Vec<Comment>) {
     if viewer != Some("commander") {
         return;

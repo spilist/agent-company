@@ -1,4 +1,3 @@
-//! Commander view facts for factual folding: finished work, commander share and the seen digest.
 use super::super::drafts::generated as compose;
 use super::*;
 use crate::journal::generated::Phase;

@@ -155,10 +155,6 @@ fn prune(db: &Connection) -> Result<()> {
     Ok(())
 }
 
-/// The operational conversation on main that controller notices go to: a main-target,
-/// main-role conversation that the commander did not open. Commander-opened conversations
-/// contain only the commander's words, replies and their handling. When no such conversation
-/// exists, a write path creates one stable conversation for the current main session.
 fn operational_conversation(db: &Connection) -> Result<Option<String>> {
     Ok(db
         .query_row(
@@ -174,13 +170,10 @@ fn operational_conversation(db: &Connection) -> Result<Option<String>> {
         .optional()?)
 }
 
-/// The conversation where a reporter outage and an ownerless check are raised.
 pub fn main_conversation(db: &Connection) -> Result<Option<String>> {
     operational_conversation(db)
 }
 
-/// Resolve the operational conversation for a write, creating a stable one for the current main
-/// session when the workspace has only commander-opened main conversations.
 pub fn ensure_main_conversation(db: &Connection) -> Result<Option<String>> {
     if let Some(thread) = operational_conversation(db)? {
         return Ok(Some(thread));

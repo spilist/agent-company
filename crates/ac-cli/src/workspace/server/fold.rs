@@ -1,5 +1,3 @@
-// A commander conversation fact: the last-seen message digest is recorded when the commander
-// opens a conversation, and folding is derived from finished work, commander share and unseen posts.
 use super::{Actor, ApiResult, App, Arc, Extension, Json, State, StatusCode, blocking, json};
 use crate::{
     journal, storage,
@@ -14,8 +12,6 @@ pub(super) struct Fold {
     thread: String,
     digest: String,
     revision: i64,
-    // Older clients sent a manual Done flag. Folding is now derived from facts; the field is
-    // accepted only so an in-flight old tab can still record itself as having seen these messages.
     #[serde(default, rename = "done")]
     _done: Option<bool>,
 }
