@@ -71,7 +71,7 @@ impl Workspace {
             .http
             .post(format!("{}/api/commands", self.endpoint))
             .header("Authorization", self.authorization(actor))
-            .send_json(&json!({"key": key, "command": command}))
+            .send_json(json!({"key": key, "command": command}))
             .unwrap();
         workspace_json(response, key)
     }
