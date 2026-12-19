@@ -37,7 +37,7 @@ test('overview summarizes boards and zoom reveals their conversations and condit
     await expect(plot.locator('[data-square="unmet"]')).toHaveCount(3);
     await expect(plot.locator('[data-square="unmet"]').first()).toHaveText('□');
     await expect(plot.locator('.conditions li')).toHaveCount(3);
-    for (const area of ['The board', "The company's work"]) await expect(page.locator('[data-kind="area"]', { hasText: area })).toHaveCount(1);
+    for (const area of ['화이트보드', '중대']) await expect(page.locator('[data-kind="area"]', { hasText: area })).toHaveCount(1);
     await plot.getByRole('link', { name: 'First use works', exact: true }).click();
     const drawn = page.getByRole('region', { name: 'First use works whiteboard', exact: true });
     for (const task of [first, second]) await expect(drawn.locator(`[data-thread="${f.show().threads.find(t => t.target.kind === 'task' && t.target.id === task)!.id}"]`)).toHaveCount(1);
@@ -226,7 +226,7 @@ test('area cards count placed goals and zoom keeps closed goals behind their own
       await expect(card).toContainText('1 open · 1 closed');
       await expect(page.locator('[data-board="area:ac:conversation"]')).toContainText('0 goals');
       await card.screenshot({ path: info.outputPath(`area-card-${width}.png`) });
-      await card.getByRole('link', { name: 'The board' }).click();
+      await card.getByRole('link', { name: '화이트보드' }).click();
       const area = page.locator('[data-zoom="area:ac:board"]');
       const active = area.getByRole('link', { name: 'Readable board on a phone' });
       const archived = area.getByRole('link', { name: 'Earlier layout' });

@@ -490,11 +490,19 @@ test.describe('standalone keyboard', () => {
       await reachable(send(page));
       await expect(image).toBeInViewport({ ratio: 1 });
       expect(await pane(page).locator('.pane-body').evaluate(el => el.clientHeight)).toBeGreaterThanOrEqual(83);
-      await tokens.tap();
       await page.setViewportSize({ width: 844, height: 390 });
       await expect(page.locator('.vkb-bottom')).toBeInViewport({ ratio: 1 });
+      await expect(page.locator('.tokens')).toBeVisible();
+      const cap = await page.locator('.tokens').evaluate(el => ({
+        height: el.getBoundingClientRect().height,
+        max: parseFloat(getComputedStyle(el).maxHeight),
+        tap: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--tap')),
+      }));
+      expect(cap.max).toBeCloseTo(cap.tap, 0);
+      expect(cap.height).toBeLessThanOrEqual(cap.tap + 1);
       await reachable(field);
       await reachable(send(page));
+      await shot(page, info, 'landscape-keyboard-tokens');
     } finally { await page.unrouteAll({ behavior: 'wait' }); await f.close(); }
   });
 });

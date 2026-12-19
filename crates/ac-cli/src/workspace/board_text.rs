@@ -6,12 +6,13 @@
 //! disclosure). Every number comes from the same `View` the human page draws
 //! from. Unknown stays unknown and never fails the board.
 //!
-//! What it carries (same source as the human level-0 page): decisions with per-item respondent and waited, owed counts, goals, conditions, waiting
-//! tasks, held work, active sessions (workers and main split), gate counts, installed state-build time (`perf`),
-//! unclosed rows (terminal tasks, main excluded, pane shown), unknown rows, push devices, live panes, openings.
+//! What it carries (same source as the human level-0 page): decisions with per-item respondent and waited, owed counts, goals and their
+//! home summaries, conditions, open promise counts/ids/threads/deadlines/overdue flags, the recent accepted change, stalled flags,
+//! blocked/waiting rows, waiting tasks, held work, active sessions (workers and main split), gate counts, installed state-build level
+//! (`perf`; its hash stays in the drill), unclosed rows (terminal tasks, main excluded, pane shown), unknown rows, push devices, live panes, openings.
 //!
 //! What it omits and where: question and owed bodies (`.questions`,
-//! `.owed_replies`), boards, threads, comments, delivery, promises,
+//! `.owed_replies`), boards, threads, comments, delivery, promise bodies,
 //! main brief, retro, stats, schedules, wiki, links and charts (their own
 //! `show` sections; the installed capture owns images and pixels).
 
@@ -62,7 +63,7 @@ mod questions;
 
 const TEXT_CAP: usize = 12;
 
-const OMITTED_JQ: &str = ".questions, .owed_replies, .boards, .threads, .comments, .delivery, .promises, .retro, .main_brief, .stats, .schedules, .wiki, .links, .repositories";
+const OMITTED_JQ: &str = ".questions, .owed_replies, .boards, .threads, .comments, .delivery, .promises[].body, .retro, .main_brief, .stats, .schedules, .wiki, .links, .repositories";
 
 /// A thread bound to a task (the only threads that become item lines).
 fn bound_task(thread: &Value) -> bool {
@@ -96,16 +97,6 @@ pub(super) fn board_lines(view: &Value, endpoint: &str, credential: &str) -> Vec
         v.as_u64()
             .map_or_else(|| "기록 없음".to_owned(), |n| n.to_string())
     };
-    let delivery = &view["push_delivery"];
-    lines.push(format!(
-        "push devices {} decision-enabled {} retrying {} uncertain {} rejected (all time) {} {}",
-        number(&view["push_devices"]),
-        number(&view["push_decisions"]),
-        number(&delivery["retrying"]),
-        number(&delivery["uncertain"]),
-        number(&delivery["rejected"]),
-        drill("{push_devices, push_decisions, push_delivery}")
-    ));
     // Non-question attention: the page's `also` list beside decisions.
     let also: Vec<Value> = array(&view["threads"])
         .iter()
@@ -132,6 +123,82 @@ pub(super) fn board_lines(view: &Value, endpoint: &str, credential: &str) -> Vec
         },
     );
 
+    if let Some(home) = view.get("home").and_then(Value::as_object) {
+        let promises = array(&home["promises"]);
+        let overdue = promises
+            .iter()
+            .filter(|p| p["overdue"].as_bool() == Some(true))
+            .count();
+        lines.push(format!(
+            "promises open {} overdue {} {}",
+            promises.len(),
+            overdue,
+            drill(".promises[] | select(.status == \"open\")")
+        ));
+        item_lines(
+            &mut lines,
+            promises,
+            ".promises[] | select(.status == \"open\")",
+            TEXT_CAP,
+            |promise| {
+                format!(
+                    "promise {} thread {} due {} overdue {}",
+                    text(&promise["id"]),
+                    text(&promise["thread"]),
+                    text(&promise["deadline"]),
+                    promise["overdue"].as_bool() == Some(true)
+                )
+            },
+        );
+        if let Some(recent) = home.get("recent").and_then(Value::as_object) {
+            lines.push(format!(
+                "recent {} thread {} at {} {}",
+                text(&recent["title"]),
+                text(&recent["thread"]),
+                text(&recent["at"]),
+                drill(".home.recent")
+            ));
+        }
+        let stalled = &home["stalled"];
+        if stalled["main_missing"].as_bool() == Some(true) {
+            lines.push("stalled main missing (the company lead has no active receiver)".into());
+        }
+        if stalled["wip_full"].as_bool() == Some(true) {
+            lines.push(format!(
+                "stalled wip full {}/{} {}",
+                number(&stalled["wip_open"]),
+                number(&stalled["wip_limit"]),
+                drill(".wip")
+            ));
+        }
+        let attention = stalled["conditions_attention"].as_u64().unwrap_or(0);
+        let unknown = stalled["conditions_unknown"].as_u64().unwrap_or(0);
+        if attention + unknown > 0 {
+            lines.push(format!(
+                "stalled conditions attention {attention} unknown {unknown} {}",
+                drill(".conditions | map(select(.level != \"ok\"))")
+            ));
+        }
+        let blocked = array(&home["blocked"]);
+        lines.push(format!(
+            "blocked {} {}",
+            blocked.len(),
+            drill(".home.blocked")
+        ));
+        item_lines(&mut lines, blocked, ".home.blocked", TEXT_CAP, |row| {
+            format!(
+                "blocked {} {} {} thread {} since {} who {} main {} former {}",
+                text(&row["state"]),
+                text(&row["task"]),
+                text(&row["title"]),
+                text(&row["thread"]),
+                text(&row["since"]),
+                text(&row["who"]),
+                row["main"].as_bool().unwrap_or(false),
+                row["former"].as_bool().unwrap_or(false)
+            )
+        });
+    }
     // Goals and their conditions, one line per open goal.
     let goals = array(&view["goals"]);
     let open: Vec<&Value> = goals
@@ -144,21 +211,67 @@ pub(super) fn board_lines(view: &Value, endpoint: &str, credential: &str) -> Vec
         goals.len() - open.len(),
         drill(".goals")
     ));
-    item_lines(
-        &mut lines,
-        &open.iter().map(|v| (*v).clone()).collect::<Vec<_>>(),
-        ".goals[] | select(.closed != true)",
-        TEXT_CAP,
-        |goal| {
+    if let Some(home_goals) = view
+        .get("home")
+        .and_then(|home| home.get("goals"))
+        .and_then(Value::as_array)
+    {
+        item_lines(&mut lines, home_goals, ".home.goals", TEXT_CAP, |goal| {
+            let last = goal
+                .get("last")
+                .and_then(Value::as_object)
+                .map(|last| {
+                    format!(
+                        " last {} thread {}",
+                        text(&last["title"]),
+                        text(&last["thread"])
+                    )
+                })
+                .unwrap_or_default();
             format!(
-                "goal {} {} met {} work {}",
+                "goal {} {} met {} of {} accepted working {} ready {} reported {} waiting {} held {} queued {} open {}{}",
                 text(&goal["mission"]),
                 text(&goal["title"]),
                 goal["met"].as_u64().unwrap_or(0),
-                len(&goal["work"])
+                goal["total"].as_u64().unwrap_or(0),
+                goal["working"].as_u64().unwrap_or(0),
+                goal["ready"].as_u64().unwrap_or(0),
+                goal["reported"].as_u64().unwrap_or(0),
+                goal["waiting"].as_u64().unwrap_or(0),
+                goal["held"].as_u64().unwrap_or(0),
+                goal["queued"].as_u64().unwrap_or(0),
+                goal["open"].as_u64().unwrap_or(0),
+                last
             )
-        },
-    );
+        });
+    } else {
+        item_lines(
+            &mut lines,
+            &open.iter().map(|v| (*v).clone()).collect::<Vec<_>>(),
+            ".goals[] | select(.closed != true)",
+            TEXT_CAP,
+            |goal| {
+                format!(
+                    "goal {} {} met {} work {}",
+                    text(&goal["mission"]),
+                    text(&goal["title"]),
+                    goal["met"].as_u64().unwrap_or(0),
+                    len(&goal["work"])
+                )
+            },
+        );
+    }
+
+    let delivery = &view["push_delivery"];
+    lines.push(format!(
+        "push devices {} decision-enabled {} retrying {} uncertain {} rejected (all time) {} {}",
+        number(&view["push_devices"]),
+        number(&view["push_decisions"]),
+        number(&delivery["retrying"]),
+        number(&delivery["uncertain"]),
+        number(&delivery["rejected"]),
+        drill("{push_devices, push_decisions, push_delivery}")
+    ));
 
     // Standing conditions needing attention or unknown.
     let conditions = array(&view["conditions"]);
@@ -236,8 +349,11 @@ pub(super) fn board_lines(view: &Value, endpoint: &str, credential: &str) -> Vec
         .iter()
         .partition(|t| array(&finished).contains(&t["state"]["phase"]));
     super::board_time::push_gate_lines(&mut lines, &open, &done, TEXT_CAP);
-    let perf = super::perf::summary(view);
-    lines.push(format!("state-build {perf} {}", drill(".perf")));
+    lines.push(format!(
+        "state-build {} {}",
+        text(&view["perf"]["level"]),
+        drill(".perf")
+    ));
 
     let ids: std::collections::HashSet<_> =
         closed.iter().filter_map(|t| t["id"].as_str()).collect();
@@ -374,7 +490,7 @@ pub(super) fn board_lines(view: &Value, endpoint: &str, credential: &str) -> Vec
     ));
 
     lines.push(format!(
-        "omitted: bodies, boards, threads, comments, delivery, promises, main brief, retro, stats, schedules, wiki, links, charts {}",
+        "omitted: bodies, boards, threads, comments, delivery, promise bodies, main brief, retro, stats, schedules, wiki, links, charts {}",
         drill(OMITTED_JQ)
     ));
     lines
