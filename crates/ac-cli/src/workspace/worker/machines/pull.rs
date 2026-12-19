@@ -327,15 +327,13 @@ pub(in crate::workspace::worker) fn pull(
                 "command":{"operation":"assign","thread":task,"session":session,
                 "generation":thread["generation"],"expected":expected,
                 "reason":format!("Peer offer from {host} checked at {checked} for {}",offer.agent)}});
-            client::json_call(endpoint, key, "commands", Some(&request))?;
-            if let Err(error) = history::save(
+            history::save(
                 root,
                 session,
                 &json!({"task":task,"agent":offer.agent}),
                 host,
-            ) {
-                return Err(format!("Assigned, but machine attribution failed: {error}").into());
-            }
+            )?;
+            client::json_call(endpoint, key, "commands", Some(&request))?;
             return Ok(
                 json!({"act":"assigned","session":session,"host":host,"task":task,"checked_at":checked}),
             );

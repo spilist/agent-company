@@ -34,19 +34,19 @@ fn verify(checkout: &Path, actor: &str, commit: &str, require_branch: bool) -> R
         .into());
     };
     let branch = format!("worker/{actor}");
-    let _ = crate::workspace::landing::share::fetch_worker_refs(
+    let refreshed = crate::workspace::landing::share::fetch_worker_refs(
         checkout,
         std::time::Duration::from_secs(10),
-    );
-    for reference in [
-        format!("refs/remotes/origin/{branch}"),
-        format!("refs/heads/{branch}"),
-    ] {
-        if let Some(tip) = rev_parse(checkout, &reference) {
-            if tip == resolved {
-                return Ok(());
-            }
-        }
+    )
+    .is_ok();
+    if refreshed
+        && rev_parse(checkout, &format!("refs/remotes/origin/{branch}")).as_deref()
+            == Some(&resolved)
+    {
+        return Ok(());
+    }
+    if rev_parse(checkout, &format!("refs/heads/{branch}")).as_deref() == Some(&resolved) {
+        return Ok(());
     }
     if rev_parse(checkout, &format!("refs/remotes/origin/{branch}")).is_some()
         || rev_parse(checkout, &format!("refs/heads/{branch}")).is_some()
