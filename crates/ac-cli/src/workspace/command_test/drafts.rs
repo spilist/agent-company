@@ -73,6 +73,26 @@ fn a_draft_is_its_authors_alone_stays_out_of_the_message_record_and_leaves_exact
         delivery
     };
     assert_eq!(sent(&view), sent(&before), "a draft changes no delivery");
+    let receivers = |view: &Value| {
+        view["delivery"]["receivers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|receiver| {
+                let mut stable = receiver.clone();
+                let fields = stable.as_object_mut().unwrap();
+                for changing in ["receiver", "label", "detail", "observed_at"] {
+                    fields.remove(changing);
+                }
+                stable
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        receivers(&view),
+        receivers(&before),
+        "a draft changes no receiver session or refused message"
+    );
     assert_eq!(view["journal"]["entries"], before["journal"]["entries"]);
     assert_eq!(w.show_as("worker-a")["drafts"], json!([]));
 
