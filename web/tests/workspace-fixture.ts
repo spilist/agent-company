@@ -244,9 +244,19 @@ export class Fixture {
   async say(page: Page, body = 'Make first use work without my help.') {
     const form = await this.fresh(page);
     await form.getByRole('textbox', { name: 'New post-it', exact: true }).fill(body);
-    await form.getByRole('button', { name: 'Send', exact: true }).click();
+    const [receipt] = await Promise.all([
+      page.waitForResponse(response => {
+        if (response.url() !== this.origin + '/agent-company/api/commands' || response.request().method() !== 'POST') return false;
+        const command = response.request().postDataJSON()?.command;
+        return command?.operation === 'discuss' && command.body === body;
+      }),
+      form.getByRole('button', { name: 'Send', exact: true }).click(),
+    ]);
+    expect(receipt.ok()).toBe(true);
+    const thread: unknown = (await receipt.json()).result?.thread;
+    if (typeof thread !== 'string' || !thread) throw new Error('The sent request has no conversation in its receipt');
     await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true })).toBeVisible();
-    return (await this.state()).comments.at(-1)!.thread;
+    return thread;
   }
   /** Zooms into a whiteboard from level 0, and opens a conversation on it when one is named. */
   async zoom(page: Page, board = 'Everything else', thread?: string) {
@@ -286,8 +296,7 @@ export class Fixture {
     await expect.poll(async () => (await this.state()).delivery.receivers.some(r => r.session === 'fixture-codex' && r.receiver === 'unconfigured')).toBe(true);
   }
   async enroll() {
-    await this.apply('commander', { operation: 'commission', role: 'main', sessions: ['fixture-codex','fixture-claude'], scope: { kind: 'company' }, capabilities: ['create','work','manage','assess','publish'], source: (await this.state()).comments[0].source, reason: 'Fixture standing responsibility; not a real provider or human acceptance.' });
-    const commission = (await this.state()).commissions[0];
+    const { result: commission } = await this.apply('commander', { operation: 'commission', role: 'main', sessions: ['fixture-codex','fixture-claude'], scope: { kind: 'company' }, capabilities: ['create','work','manage','assess','publish'], source: (await this.state()).comments[0].source, reason: 'Fixture standing responsibility; not a real provider or human acceptance.' });
     await this.apply('fixture-codex', { operation: 'bind', commission: commission.id, generation: 0, session: 'fixture-codex', reason: 'Initial enrolled owner', evidence: [{ reference: 'fixture', observation: 'Registered identity and current generation' }] });
   }
   async frame(thread: string, title = 'First use, without the friction') {
