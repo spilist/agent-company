@@ -59,7 +59,7 @@ fn named_profiles_use_their_names_for_rotation_and_cli_skip_covers_both() {
     let path = dir.path().join("worker-agents.json");
     fs::write(
         &path,
-        r#"[{"name":"codex","agent":"codex","profile":"-","account":"a","enabled":true},{"name":"codex-og","agent":"codex","profile":"og","account":"b","enabled":true}]"#,
+        r#"[{"name":"codex","agent":"codex","profile":"-","account":"a","enabled":true},{"name":"codex-work","agent":"codex","profile":"work","account":"b","enabled":true}]"#,
     )
     .unwrap();
     let now = UNIX_EPOCH.elapsed().unwrap().as_millis() as u64;
@@ -79,7 +79,7 @@ fn named_profiles_use_their_names_for_rotation_and_cli_skip_covers_both() {
         .map(|(name, _)| name)
     };
     assert_eq!(pick(&[]).unwrap(), "codex");
-    assert_eq!(pick(&[]).unwrap(), "codex-og");
+    assert_eq!(pick(&[]).unwrap(), "codex-work");
     assert_eq!(pick(&[]).unwrap(), "codex");
     let err = pick(&["codex".into()]).unwrap_err();
     assert!(err.to_string().contains("No enabled worker CLI"), "{err}");

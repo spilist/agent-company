@@ -58,6 +58,7 @@ impl From<Box<dyn std::error::Error>> for StartFailure {
     }
 }
 
+mod binding;
 mod exit_summary;
 mod free_check;
 mod fresh;
@@ -177,35 +178,36 @@ fn start(
     let (selected, model) = if requested.is_empty() && explicit.is_none() {
         (Some(rotation::select(&store, &base)?), None)
     } else {
-        let (cli, profile, _, entry_model) = chosen.as_ref().ok_or("AGENT is not a known agent")?;
-        let worker = ac_agents::worker::worker(cli).ok_or("AGENT is not a known agent")?;
-        let model =
-            launch::direct_model(worker, profile.is_some(), explicit, entry_model.as_deref())?;
-        if ac_agents::agent(cli).is_none()
+        let chosen = chosen.as_ref().ok_or("AGENT is not a known agent")?;
+        let worker =
+            ac_agents::worker::worker(&chosen.agent).ok_or("AGENT is not a known agent")?;
+        let model = launch::direct_model(
+            worker,
+            chosen.profile.is_some(),
+            explicit,
+            chosen.model.as_deref(),
+        )?;
+        if ac_agents::agent(&chosen.agent).is_none()
             && !overlord::capabilities(&base).is_ok_and(|caps| overlord::observes(&caps, worker))
         {
-            return Err(format!("Refused: this Overlord needs an enabled built-in {cli} observer; no slot was claimed").into());
+            return Err(format!(
+                "Refused: this Overlord needs an enabled built-in {} observer; no slot was claimed",
+                chosen.agent
+            )
+            .into());
         }
         (None, model)
     };
-    let (requested_agent, requested_profile, requested_worker) = match &chosen {
-        Some((cli, profile, name, _)) => (cli.as_str(), profile.as_deref(), name.as_str()),
-        None => ("", None, ""),
-    };
-    let named = match &selected {
-        None if ac_agents::account::start_binds_its_login_profile(
-            requested_agent,
-            requested_profile,
-        )? =>
-        {
-            Some(rotation::named_binding(
-                requested_agent,
-                requested_profile,
-                requested_worker,
-            )?)
-        }
-        _ => None,
-    };
+    let (requested_agent, requested_profile, requested_worker) = chosen
+        .as_ref()
+        .map_or(("", None, ""), |chosen| chosen.selectors());
+    let named = binding::direct_binding(
+        chosen.as_ref(),
+        selected.is_some(),
+        requested_agent,
+        requested_profile,
+        requested_worker,
+    )?;
     let agent = selected
         .as_ref()
         .map_or(requested_agent, |s| s.agent.as_str());

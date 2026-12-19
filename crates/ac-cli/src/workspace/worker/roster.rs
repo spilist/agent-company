@@ -14,6 +14,7 @@ pub(super) struct Entry {
     pub model: Option<String>,
     pub account: String,
     pub enabled: bool,
+    pub explicit_name: bool,
 }
 
 #[derive(Deserialize)]
@@ -89,6 +90,7 @@ fn parse(raw: RawEntry) -> Result<Entry> {
         model: raw.model,
         account: raw.account,
         enabled: raw.enabled,
+        explicit_name: named,
     })
 }
 
@@ -178,6 +180,7 @@ pub(super) fn defaults() -> Vec<Entry> {
             model: None,
             account: String::new(),
             enabled: true,
+            explicit_name: false,
         })
         .collect()
 }
@@ -198,26 +201,40 @@ pub(super) fn roster(path: &Path) -> Result<(bool, Vec<Entry>)> {
                 model: None,
                 account: String::new(),
                 enabled: false,
+                explicit_name: false,
             });
         }
     }
     Ok((false, all))
 }
 
+#[derive(Debug, Clone)]
+pub(super) struct Requested {
+    pub agent: String,
+    pub profile: Option<String>,
+    pub name: String,
+    pub model: Option<String>,
+    pub matched: Option<Entry>,
+}
+
+impl Requested {
+    pub(super) fn selectors(&self) -> (&str, Option<&str>, &str) {
+        (&self.agent, self.profile.as_deref(), &self.name)
+    }
+}
+
 /// Resolve the user-facing AGENT selector: an exact named entry first, then the CLI registry.
-pub(super) fn requested(
-    path: &Path,
-    requested: &str,
-) -> Result<(String, Option<String>, String, Option<String>)> {
+pub(super) fn requested(path: &Path, requested: &str) -> Result<Requested> {
     match configured(path) {
         Ok(Some(entries)) => {
             if let Some(entry) = entries.iter().find(|entry| entry.name == requested) {
-                return Ok((
-                    entry.agent.clone(),
-                    entry.profile.clone(),
-                    entry.name.clone(),
-                    entry.model.clone(),
-                ));
+                return Ok(Requested {
+                    agent: entry.agent.clone(),
+                    profile: entry.profile.clone(),
+                    name: entry.name.clone(),
+                    model: entry.model.clone(),
+                    matched: Some(entry.clone()),
+                });
             }
         }
         Ok(None) => {}
@@ -244,7 +261,13 @@ pub(super) fn requested(
         }
     }
     if ac_agents::worker::worker(requested).is_some() {
-        return Ok((requested.to_owned(), None, requested.to_owned(), None));
+        return Ok(Requested {
+            agent: requested.to_owned(),
+            profile: None,
+            name: requested.to_owned(),
+            model: None,
+            matched: None,
+        });
     }
     Err("AGENT is not a known agent".into())
 }

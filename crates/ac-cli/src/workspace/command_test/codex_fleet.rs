@@ -42,19 +42,19 @@ fn fixture(root: &Path) {
     )
     .unwrap();
     let profile = "model_provider = \"gate\"\n[model_providers.gate]\nbase_url = \"https://gate.test/v1\"\nenv_key = \"GATE_KEY\"\n";
-    fs::write(root.join("codex-home/og.config.toml"), profile).unwrap();
+    fs::write(root.join("codex-home/work.config.toml"), profile).unwrap();
     fs::write(root.join("codex-home/alt.config.toml"), profile).unwrap();
     fs::write(root.join("codex-home/bad.config.toml"), profile).unwrap();
     vault(root, &format!("export GATE_KEY='{KEY}'\n"));
 }
 
-fn entries(root: &Path, default: bool, og: bool, alt: bool) {
+pub(super) fn entries(root: &Path, default: bool, work: bool, alt: bool) {
     let mut rows = Vec::new();
     if default {
         rows.push(json!({"name":"codex","agent":"codex","profile":"-","model":"model-default","account":"codex:1a40d318853e04e906f7","enabled":true}));
     }
-    if og {
-        rows.push(json!({"name":"codex-og","agent":"codex","profile":"og","model":"model-og","account":gate_account(),"enabled":true}));
+    if work {
+        rows.push(json!({"name":"codex-work","agent":"codex","profile":"work","model":"model-work","account":gate_account(),"enabled":true}));
     }
     if alt {
         rows.push(json!({"name":"codex-alt","agent":"codex","profile":"alt","account":gate_account(),"enabled":false}));
@@ -63,7 +63,7 @@ fn entries(root: &Path, default: bool, og: bool, alt: bool) {
     fs::write(root.join("agents.json"), Value::Array(rows).to_string()).unwrap();
 }
 
-fn ac(root: &Path, args: &[&str]) -> Command {
+pub(super) fn ac(root: &Path, args: &[&str]) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_ac"));
     command
         .args(args)
@@ -72,7 +72,7 @@ fn ac(root: &Path, args: &[&str]) -> Command {
         .env("PATH", "/usr/bin:/bin")
         .env("SHELL", "/bin/sh")
         .env("CODEX_HOME", root.join("codex-home"))
-        .env("AC_WORKER_PROFILE_CODEX", "og")
+        .env("AC_WORKER_PROFILE_CODEX", "work")
         .env("AC_WORKER_AGENTS", root.join("agents.json"))
         .env("AC_REPOSITORIES", root.join("repositories.json"))
         .env("AC_SLOTS", root.join("slots"))
@@ -83,7 +83,7 @@ fn ac(root: &Path, args: &[&str]) -> Command {
     command
 }
 
-fn start(root: &Path, w: &Workspace, name: &str) -> std::process::Output {
+pub(super) fn start(root: &Path, w: &Workspace, name: &str) -> std::process::Output {
     let mut command = ac(root, &["worker", "start"]);
     command
         .arg(&w.store)
@@ -124,7 +124,7 @@ fn entry_name(stand: &Overlord) -> String {
         .to_owned()
 }
 
-fn setup() -> (Workspace, std::path::PathBuf, Overlord) {
+pub(super) fn setup() -> (Workspace, std::path::PathBuf, Overlord) {
     let w = Workspace::empty();
     let root = w.directory.path().to_path_buf();
     seat_loop::project(&root);
@@ -145,8 +145,8 @@ fn named_entries_require_explicit_profiles_and_keep_models_and_consent_separate(
     assert_eq!(row("codex")["agent"], "codex");
     assert_eq!(row("codex")["model"], "model-default");
     assert!(row("codex")["route"].is_null(), "{}", row("codex"));
-    assert_eq!(row("codex-og")["model"], "model-og");
-    assert_eq!(row("codex-og")["route"]["profile"], "og");
+    assert_eq!(row("codex-work")["model"], "model-work");
+    assert_eq!(row("codex-work")["route"]["profile"], "work");
     assert_eq!(row("codex-alt")["configured"], false);
 
     let surveyed = ac(&root, &["worker", "survey"]).output().unwrap();
@@ -160,10 +160,10 @@ fn named_entries_require_explicit_profiles_and_keep_models_and_consent_separate(
     let workers = &survey["workers"];
     assert!(workers["codex"]["route"].is_null(), "{workers}");
     assert_eq!(workers["codex"]["configured"], true);
-    assert_eq!(workers["codex-og"]["configured"], true);
+    assert_eq!(workers["codex-work"]["configured"], true);
     assert_eq!(
-        workers["codex-og"]["route"],
-        json!({"profile":"og","provider":"gate","readable":false,"listed":true})
+        workers["codex-work"]["route"],
+        json!({"profile":"work","provider":"gate","readable":false,"listed":true})
     );
     assert_eq!(workers["codex-alt"]["configured"], false);
     assert_eq!(workers["codex-alt"]["off"], true);
@@ -178,7 +178,7 @@ fn named_entries_require_explicit_profiles_and_keep_models_and_consent_separate(
         json!({"profile":"bad","provider":"gate","readable":false,"listed":false})
     );
     assert_eq!(workers["codex"]["explicit_profile"], "-");
-    assert_eq!(workers["codex-og"]["explicit_profile"], "og");
+    assert_eq!(workers["codex-work"]["explicit_profile"], "work");
     assert_eq!(workers["muse"]["configured"], false);
     assert_eq!(workers["muse"]["off"], true);
 
@@ -196,15 +196,15 @@ fn named_entries_require_explicit_profiles_and_keep_models_and_consent_separate(
         let agents = view["seat"]["machines"][0]["agents"].as_array()?.clone();
         agents
             .iter()
-            .any(|a| a["name"] == "codex-og" && !a["profile"].is_null())
+            .any(|a| a["name"] == "codex-work" && !a["profile"].is_null())
             .then_some(agents)
     });
     let agent = |name: &str| board.iter().find(|a| a["name"] == name).unwrap();
     assert_eq!(agent("codex")["agent"], "codex");
     assert_eq!(agent("codex")["route"], Value::Null);
     assert_eq!(agent("codex")["configured"], true);
-    assert_eq!(agent("codex-og")["agent"], "codex");
-    assert_eq!(agent("codex-og")["availability"], "Fit");
+    assert_eq!(agent("codex-work")["agent"], "codex");
+    assert_eq!(agent("codex-work")["availability"], "Fit");
     assert_eq!(agent("codex-alt")["availability"], "Profile not allowed");
     assert_eq!(agent("codex-alt")["off"], true);
     assert_eq!(agent("codex-wrong")["availability"], "Profile not allowed");
@@ -215,7 +215,7 @@ fn named_entries_require_explicit_profiles_and_keep_models_and_consent_separate(
     let refused = start(&root, &w, "codex-alt");
     assert!(!refused.status.success(), "{refused:?}");
     assert!(
-        String::from_utf8_lossy(&refused.stderr).contains("ac cannot read its usage"),
+        String::from_utf8_lossy(&refused.stderr).contains("disabled"),
         "{refused:?}"
     );
     assert!(stand.posts(201).is_empty());
@@ -223,7 +223,7 @@ fn named_entries_require_explicit_profiles_and_keep_models_and_consent_separate(
 }
 
 #[test]
-fn named_codex_og_starts_by_name_with_its_profile_model_and_key() {
+fn named_codex_profile_starts_by_name_with_its_profile_model_and_key() {
     let (mut w, root, stand) = setup();
     entries(&root, false, true, false);
     w.start();
@@ -235,13 +235,13 @@ fn named_codex_og_starts_by_name_with_its_profile_model_and_key() {
         "running",
         json!({"pid":77,"started":5,"cwd":root.join("slots/1")}),
     )]);
-    let started = start(&root, &w, "codex-og");
+    let started = start(&root, &w, "codex-work");
     assert!(started.status.success(), "{started:?}");
     let (_, record) = super::super::delivery::worker_helpers::worker_record(&stand, TASK);
     assert_eq!(record["agent"], "codex");
-    assert_eq!(record["worker"], "codex-og");
-    assert_eq!(record["model"], "model-og");
-    assert_eq!(record["account_binding"]["route"]["profile"], "og");
+    assert_eq!(record["worker"], "codex-work");
+    assert_eq!(record["model"], "model-work");
+    assert_eq!(record["account_binding"]["route"]["profile"], "work");
     assert!(!record.to_string().contains(KEY));
     let name = entry_name(&stand);
     fs::write(root.join("slots/1/go"), "").unwrap();
@@ -254,8 +254,8 @@ fn named_codex_og_starts_by_name_with_its_profile_model_and_key() {
             .position(|arg| *arg == needle)
             .unwrap_or_else(|| panic!("{needle} missing from {argv:?}"))
     };
-    assert_eq!(argv[position("--profile") + 1], "og");
-    assert_eq!(argv[position("--model") + 1], "model-og");
+    assert_eq!(argv[position("--profile") + 1], "work");
+    assert_eq!(argv[position("--model") + 1], "model-work");
     let variables = fs::read_to_string(root.join("slots/1/seen.env")).unwrap();
     assert!(
         variables.lines().any(|name| name == "GATE_KEY"),
@@ -277,7 +277,7 @@ fn default_named_codex_overrides_ambient_profile_and_model() {
         "running",
         json!({"pid":77,"started":5,"cwd":root.join("slots/1")}),
     )]);
-    // ac() deliberately sets AC_WORKER_PROFILE_CODEX=og; the entry's explicit "-" wins.
+    // ac() deliberately sets AC_WORKER_PROFILE_CODEX=work; the entry's explicit "-" wins.
     let started = start(&root, &w, "codex");
     assert!(started.status.success(), "{started:?}");
     let (_, record) = super::super::delivery::worker_helpers::worker_record(&stand, TASK);

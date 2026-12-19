@@ -134,7 +134,7 @@ for (const width of [390, 1280]) {
       const opencode = { ...codex, quota: null };
       write('worker-local.json', [{ host: 'local', checked_at, agents: { codex, claude, muse: codex, agy: missing } }, ['laptop', 'server']]);
       const laptop = { host: 'laptop', checked_at, agents: { codex, opencode, muse: { ...missing, profile: 'unchosen' }, claude: { ...missing, profile: 'keyless' } } };
-      const route = { profile: 'og', provider: 'gate', readable: false, listed: true };
+      const route = { profile: 'work', provider: 'gate', readable: false, listed: true };
       const server = { host: 'server', checked_at, agents: { codex: { ...codex, quota: null, route }, claude: { ...codex, quota: null, route }, opencode: missing, muse: { ...missing, profile: 'auth' } } };
       write('worker-peers.json', { laptop, server });
       await page.clock.install();
@@ -647,9 +647,9 @@ test('Machines shows disabled unused workers as Off and changed external account
     await f.start();
     const checked_at = Date.now();
     const disabledMissing = { agent: 'muse', profile: 'missing', observer: false, configured: false, off: true, quota: null, missing_cli_at: checked_at };
-    const changed = { agent: 'codex', profile: 'recognized', observer: true, configured: true, off: false, explicit_profile: 'og', quota: null, route: { profile: 'og', provider: 'gate', readable: false, listed: false } };
-    const ready = { agent: 'codex', profile: 'recognized', observer: true, configured: true, off: false, explicit_profile: 'og2', quota: { positive: true, updated_at: checked_at, reset_at: null }, route: { profile: 'og2', provider: 'gate', readable: false, listed: true } };
-    writeFileSync(join(f.store, 'worker-local.json'), JSON.stringify([{ host: 'desk', checked_at, agents: {}, workers: { codex: changed, 'codex-og': ready, muse: disabledMissing } }, []]));
+    const changed = { agent: 'codex', profile: 'recognized', observer: true, configured: true, off: false, explicit_profile: 'work', quota: null, route: { profile: 'work', provider: 'gate', readable: false, listed: false } };
+    const ready = { agent: 'codex', profile: 'recognized', observer: true, configured: true, off: false, explicit_profile: 'work2', quota: { positive: true, updated_at: checked_at, reset_at: null }, route: { profile: 'work2', provider: 'gate', readable: false, listed: true } };
+    writeFileSync(join(f.store, 'worker-local.json'), JSON.stringify([{ host: 'desk', checked_at, agents: {}, workers: { codex: changed, 'codex-work': ready, muse: disabledMissing } }, []]));
     await page.clock.install();
     await f.connect(page);
     await page.getByRole('button', { name: 'Machines', exact: true }).click();
@@ -660,10 +660,10 @@ test('Machines shows disabled unused workers as Off and changed external account
     await expect(off).not.toHaveClass(/warn/);
     const changedCell = panel.getByRole('button', { name: /Codex, Not allowed/ }).first();
     await expect(changedCell).toContainText('Not allowed');
-    const readyCell = panel.getByRole('button', { name: /codex-og, Ready/ }).first();
+    const readyCell = panel.getByRole('button', { name: /codex-work, Ready/ }).first();
     await expect(readyCell).toContainText('Ready');
-    const namedHeader = panel.locator('th[scope="row"][aria-label="codex-og"]');
+    const namedHeader = panel.locator('th[scope="row"][aria-label="codex-work"]');
     await expect(namedHeader).toHaveCount(1);
-    await expect(namedHeader).toContainText('codex-og');
+    await expect(namedHeader).toContainText('codex-work');
   } finally { await f.close(); await page.close(); }
 });

@@ -20,32 +20,6 @@ use std::{
 pub(super) const PROVIDER_KEYS: ac_agents::account::ProviderKeys =
     &crate::workspace::vault::worker_provider_key;
 
-pub(super) fn named_binding(
-    agent: &str,
-    profile: Option<&str>,
-    worker_name: &str,
-) -> Result<Binding> {
-    let binding = Binding::discover_profile(agent, profile, PROVIDER_KEYS)?;
-    let unreadable = usage_unreadable(&binding);
-    let listed = unreadable
-        && configured(&seat::agents_path()?)?.is_some_and(|entries| {
-            enabled_for_binding(
-                &entries,
-                worker_name,
-                agent,
-                binding.account(),
-                binding.route().map(|route| route.profile.as_str()),
-            )
-        });
-    if !rotation_generated::named_admits(unreadable, listed) {
-        return Err(format!(
-            "Refused: another provider bills the {agent} profile, so ac cannot read its usage, and no enabled {agent} entry of this machine's worker-agents.json names the account `ac worker list` prints here; nothing was started"
-        )
-        .into());
-    }
-    Ok(binding)
-}
-
 pub(super) fn observable(caps: &Value, spec: &ac_agents::worker::Worker) -> bool {
     overlord::observes(caps, spec)
         && (spec.provider != "muse" || overlord::builtin(caps, "muse-quota", "quota"))

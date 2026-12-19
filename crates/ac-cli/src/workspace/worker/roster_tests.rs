@@ -6,9 +6,9 @@ fn named_entries_need_explicit_distinct_profiles_and_models_are_plain() {
     let path = dir.path().join("agents.json");
     for bad in [
         r#"[{"name":"codex","agent":"codex","account":"a","enabled":true}]"#,
-        r#"[{"name":"a","agent":"codex","profile":"og","account":"a","enabled":true},{"name":"b","agent":"codex","profile":"og","account":"b","enabled":true}]"#,
-        r#"[{"name":"a","agent":"codex","profile":"og","account":"a","enabled":true},{"agent":"codex","account":"b","enabled":true}]"#,
-        r#"[{"name":"a","agent":"codex","profile":"og","model":"-x","account":"a","enabled":true}]"#,
+        r#"[{"name":"a","agent":"codex","profile":"work","account":"a","enabled":true},{"name":"b","agent":"codex","profile":"work","account":"b","enabled":true}]"#,
+        r#"[{"name":"a","agent":"codex","profile":"work","account":"a","enabled":true},{"agent":"codex","account":"b","enabled":true}]"#,
+        r#"[{"name":"a","agent":"codex","profile":"work","model":"-x","account":"a","enabled":true}]"#,
         r#"[{"name":"opencode","agent":"opencode","profile":"-","model":"m","account":"a","enabled":true}]"#,
         r#"[{"agent":"codex","account":"a","enabled":true},{"agent":"codex","account":"b","enabled":true}]"#,
         r#"[{"name":"bad","agent":"not-a-cli","profile":"-","account":"a","enabled":true}]"#,
@@ -18,7 +18,7 @@ fn named_entries_need_explicit_distinct_profiles_and_models_are_plain() {
     }
     fs::write(
         &path,
-        r#"[{"name":"codex","agent":"codex","profile":"-","model":"m","account":"a","enabled":true},{"name":"codex-og","agent":"codex","profile":"og","account":"b","enabled":true}]"#,
+        r#"[{"name":"codex","agent":"codex","profile":"-","model":"m","account":"a","enabled":true},{"name":"codex-work","agent":"codex","profile":"work","account":"b","enabled":true}]"#,
     )
     .unwrap();
     let entries = configured(&path).unwrap().unwrap();
