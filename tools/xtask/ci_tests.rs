@@ -402,22 +402,23 @@ pub fn cases() -> Result {
     Ok(())
 }
 
-/// Whether a TypeScript file names a relative module that is a spec file.
-/// The name must end a quoted specifier, so prose and `.special` never match,
-/// and an apostrophe elsewhere in the file cannot hide a real import.
+/// Whether a TypeScript file names a quoted module that is a spec file.
+/// The specifier must hold `.spec` as a whole name part with no whitespace, so
+/// prose and `.special` never match and an apostrophe elsewhere cannot hide an import.
 fn imports_spec(text: &str) -> bool {
+    let quote = |c: char| matches!(c, '\'' | '"' | '`');
     text.match_indices(".spec").any(|(at, found)| {
-        let rest = &text[at + found.len()..];
-        let rest = rest
-            .strip_prefix(".ts")
-            .or(rest.strip_prefix(".js"))
-            .unwrap_or(rest);
-        let quote = |c: char| matches!(c, '\'' | '"' | '`');
-        rest.starts_with(quote)
-            && text[..at]
-                .rsplit(quote)
-                .next()
-                .is_some_and(|path| path.starts_with('.') && !path.contains(char::is_whitespace))
+        let before = text[..at].rsplit(quote).next().unwrap_or("");
+        let after = text[at + found.len()..].split(quote).next().unwrap_or("");
+        let end = after
+            .chars()
+            .next()
+            .is_none_or(|c| matches!(c, '.' | '?' | '#'));
+        let plain = |part: &str| !part.contains(char::is_whitespace) && !part.contains(['\n', ';']);
+        end && plain(before)
+            && plain(after)
+            && text[at + found.len()..].len() > after.len()
+            && !before.is_empty()
     })
 }
 
@@ -429,4 +430,7 @@ fn spec_import_cases() {
     ));
     assert!(!imports_spec("import { a } from './a.special.ts';"));
     assert!(!imports_spec("import { a } from '@playwright/test';"));
+    assert!(imports_spec("import { a } from './b.spec.mts';"));
+    assert!(imports_spec("import { a } from '@/tests/b.spec';"));
+    assert!(imports_spec("import { a } from './b.spec.ts?x';"));
 }
