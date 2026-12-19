@@ -83,8 +83,7 @@ pub(super) fn for_options_in(
         &inputs.base,
         &inputs.commit,
         specs,
-        &inputs.generated,
-        inputs.rule_sources,
+        inputs.generated,
     )?))
 }
 
@@ -93,8 +92,7 @@ struct Inputs {
     base: String,
     commit: String,
     specs: Option<Vec<Spec>>,
-    generated: Vec<String>,
-    rule_sources: bool,
+    generated: bool,
 }
 
 fn inputs(options: &[String], cwd: &Path) -> super::Result<Option<Inputs>> {
@@ -120,10 +118,9 @@ fn inputs(options: &[String], cwd: &Path) -> super::Result<Option<Inputs>> {
         .filter(|path| !path.is_empty())
         .map(str::to_owned)
         .collect::<Vec<_>>();
-    let generated = generated_requirements(&changed)?;
+    let generated = changed.iter().any(|path| generated_path(path));
     let selected = specs(&changed)?;
-    let rule_sources = selected.is_some();
-    let specs = if !generated.is_empty() {
+    let specs = if generated {
         Some(SPECS.to_vec())
     } else {
         selected
@@ -134,63 +131,15 @@ fn inputs(options: &[String], cwd: &Path) -> super::Result<Option<Inputs>> {
         commit: commit.to_owned(),
         specs,
         generated,
-        rule_sources,
     }))
 }
 
-fn generated_requirements(changed: &[String]) -> super::Result<Vec<String>> {
-    let mut suites = Vec::new();
-    for path in changed {
-        let suite = if path == ".github/ISSUE_TEMPLATE/Design.md"
-            || path == "crates/ac-cli/src/issues/generated.rs"
-        {
-            Some("issues")
-        } else if path == "web/src/compose.generated.ts"
-            || path == "crates/ac-cli/src/workspace/drafts/generated.rs"
-        {
-            Some("compose")
-        } else if path == "web/src/repository.generated.ts"
-            || path == "crates/ac-cli/src/workspace/repositories/generated.rs"
-        {
-            Some("repository")
-        } else if path == "web/src/board.generated.ts"
-            || path == "crates/ac-cli/src/workspace/board/generated.rs"
-        {
-            Some("board")
-        } else if path == "web/src/input-status.generated.ts"
-            || path == "crates/ac-cli/src/workspace/delivery/generated.rs"
-        {
-            Some("delivery")
-        } else if path == "crates/ac-cli/src/workspace/provider/generated.rs" {
-            Some("provider")
-        } else if path == "crates/ac-cli/src/workspace/generated.rs" {
-            Some("workspace")
-        } else if path == "crates/ac-cli/src/docs/generated.rs"
-            || path == "tools/xtask/generated.rs"
-        {
-            Some("docs")
-        } else if path == "crates/ac-cli/src/workspace/duty/generated.rs" {
-            Some("duty")
-        } else if path == "crates/ac-cli/src/workspace/schedule/generated.rs" {
-            Some("schedule")
-        } else if path.ends_with("/generated.rs")
-            || path.ends_with("_generated.rs")
-            || path.ends_with("generated.ts")
-            || path.contains("/generated/")
-        {
-            return Err(
-                format!("Cannot attribute changed generated file {path} to a rule suite").into(),
-            );
-        } else {
-            None
-        };
-        if let Some(suite) = suite
-            && !suites.iter().any(|found| found == suite)
-        {
-            suites.push(suite.to_owned());
-        }
-    }
-    Ok(suites)
+fn generated_path(path: &str) -> bool {
+    path == ".github/ISSUE_TEMPLATE/Design.md"
+        || path.ends_with("/generated.rs")
+        || path.ends_with("_generated.rs")
+        || path.ends_with("generated.ts")
+        || path.contains("/generated/")
 }
 
 pub(super) fn has_install_option(options: &[String]) -> bool {
@@ -218,8 +167,7 @@ pub(super) fn prepare(
             &inputs.base,
             &inputs.commit,
             specs,
-            &inputs.generated,
-            inputs.rule_sources,
+            inputs.generated,
         )?
         .unwrap_or_default()
     } else {
@@ -412,14 +360,18 @@ fn compare(
     base: &str,
     commit: &str,
     specs: &[Spec],
-    generated: &[String],
-    rule_sources: bool,
+    generated: bool,
 ) -> super::Result<Option<String>> {
     let before = worktree(repo, base.trim())?;
     let after = worktree(repo, commit)?;
+    if generated {
+        for spec in specs {
+            check_generated(&after.path, spec)?;
+        }
+    }
     let before = samples(&before.path, specs)?;
     let after = samples(&after.path, specs)?;
-    render_changes_with_generated(&before, &after, generated, rule_sources)
+    render_changes(&before, &after)
 }
 
 struct Worktree {
@@ -477,6 +429,30 @@ fn samples(worktree: &Path, specs: &[Spec]) -> super::Result<Value> {
         }
     }
     Ok(Value::Array(samples))
+}
+
+fn check_generated(worktree: &Path, spec: &Spec) -> super::Result<()> {
+    let output = Command::new(lake())
+        .args(["-d", spec.root, "exe", spec.executable, "check-generated"])
+        .current_dir(worktree)
+        .output()
+        .map_err(|error| {
+            format!(
+                "Cannot check generated output for {}: {error}",
+                spec.executable
+            )
+        })?;
+    if output.status.success() {
+        return Ok(());
+    }
+    let error = String::from_utf8_lossy(&output.stderr);
+    let detail = error.lines().rev().take(12).collect::<Vec<_>>();
+    let detail = detail.into_iter().rev().collect::<Vec<_>>().join("\n");
+    Err(format!(
+        "Committed generated output does not match {}: {detail}",
+        spec.executable
+    )
+    .into())
 }
 
 fn cases(worktree: &Path, spec: &Spec, command: &str) -> super::Result<Vec<Value>> {
@@ -593,17 +569,7 @@ fn rule_rows(samples: &Value) -> super::Result<Rules> {
     Ok(result)
 }
 
-#[cfg(test)]
 fn render_changes(before: &Value, after: &Value) -> super::Result<Option<String>> {
-    render_changes_with_generated(before, after, &[], false)
-}
-
-fn render_changes_with_generated(
-    before: &Value,
-    after: &Value,
-    generated_files: &[String],
-    rule_source_changed: bool,
-) -> super::Result<Option<String>> {
     validate_assemblies(before)?;
     validate_assemblies(after)?;
     let before = rule_rows(before)?;
@@ -620,20 +586,6 @@ fn render_changes_with_generated(
         .filter(|name| before.get(*name) != after.get(*name))
         .cloned()
         .collect::<Vec<_>>();
-    for suite in generated_files {
-        let covered = changed_names.iter().any(|name| {
-            name.starts_with(&format!("generated-output::{suite}::")) && before.contains_key(name)
-        });
-        let baseline = before
-            .keys()
-            .any(|name| name.starts_with(&format!("generated-output::{suite}::")));
-        if !covered && (baseline || !rule_source_changed) {
-            return Err(format!(
-                "Generated files for {suite} changed without a changed generated-output sample"
-            )
-            .into());
-        }
-    }
     for name in changed_names
         .iter()
         .filter(|name| name.starts_with("generated-output::"))
@@ -704,7 +656,9 @@ fn render_changes_with_generated(
                 "duty" => changed.starts_with("duty::"),
                 "issues" => match specific {
                     "minimum" => changed == "issues::minimum_alternatives",
-                    "design" | "note" => changed == "issues::minimum_alternatives",
+                    "note_encoded" | "source" | "design" | "note" => {
+                        changed == "issues::minimum_alternatives"
+                    }
                     _ => false,
                 },
                 "schedule" => changed.starts_with("schedule::"),
@@ -768,7 +722,12 @@ fn render_changes_with_generated(
 }
 
 fn validate_output_source(before: &Rules, after: &Rules, name: &str) -> super::Result<()> {
-    if name == "generated-output::issues::design" || name == "generated-output::issues::note" {
+    if matches!(
+        name,
+        "generated-output::issues::source"
+            | "generated-output::issues::design"
+            | "generated-output::issues::note"
+    ) {
         let old = issues_template_source(before, name);
         let new = issues_template_source(after, name);
         if old.is_some() && old != new {
@@ -799,6 +758,10 @@ fn validate_output_source(before: &Rules, after: &Rules, name: &str) -> super::R
 
 fn issues_template_source(rules: &Rules, name: &str) -> Option<String> {
     let source = generated_result(rules, name)?;
+    if name == "generated-output::issues::source" {
+        let note = generated_result(rules, "generated-output::issues::note_encoded")?;
+        return Some(source.replace(note, "@NOTE_TEMPLATE@"));
+    }
     let minimum = rules
         .get("generated-output::issues::minimum")?
         .values()
@@ -1085,24 +1048,21 @@ mod tests {
             base: "a".repeat(40),
             commit: "b".repeat(40),
             specs: Some(vec![SPECS[0]]),
-            generated: Vec::new(),
-            rule_sources: false,
+            generated: false,
         };
         let different_suite = Inputs {
             specs: Some(vec![SPECS[1]]),
             repo: base.repo.clone(),
             base: base.base.clone(),
             commit: base.commit.clone(),
-            generated: Vec::new(),
-            rule_sources: false,
+            generated: false,
         };
         let different_base = Inputs {
             repo: PathBuf::from("repo"),
             base: "c".repeat(40),
             commit: "b".repeat(40),
             specs: Some(vec![SPECS[0]]),
-            generated: Vec::new(),
-            rule_sources: false,
+            generated: false,
         };
         assert_ne!(cache_key(&base), cache_key(&different_suite));
         assert_ne!(cache_key(&base), cache_key(&different_base));
@@ -1225,17 +1185,13 @@ mod tests {
     }
 
     #[test]
-    fn generated_files_alone_require_a_rule_sample() {
-        let unchanged = json!([
-            ["generated-output::issues::source", [["generated"]]],
-            ["issues::placed", [[true, false]]]
-        ]);
-        assert!(
-            render_changes_with_generated(&unchanged, &unchanged, &["issues".to_owned()], false,)
-                .unwrap_err()
-                .to_string()
-                .contains("without a changed generated-output sample")
-        );
+    fn every_generated_form_is_checked_before_sampling() {
+        assert!(generated_path(".github/ISSUE_TEMPLATE/Design.md"));
+        assert!(generated_path("crates/ac-cli/src/company/generated.rs"));
+        assert!(generated_path(
+            "crates/ac-cli/src/journal/spec/generated/ScheduleRules.tla"
+        ));
+        assert!(generated_path("web/src/compose.generated.ts"));
     }
 
     #[test]
@@ -1278,6 +1234,11 @@ mod tests {
     fn a_changed_issue_alternative_count_keeps_its_templates() {
         let before = json!([
             ["generated-output::issues::minimum", [[2]]],
+            ["generated-output::issues::note_encoded", [["note 2"]]],
+            [
+                "generated-output::issues::source",
+                [["heading\nnote 2\nfooter"]]
+            ],
             [
                 "generated-output::issues::design",
                 [
@@ -1298,6 +1259,11 @@ mod tests {
         ]);
         let after = json!([
             ["generated-output::issues::minimum", [[3]]],
+            ["generated-output::issues::note_encoded", [["note 3"]]],
+            [
+                "generated-output::issues::source",
+                [["heading\nnote 3\nfooter"]]
+            ],
             [
                 "generated-output::issues::design",
                 [[
