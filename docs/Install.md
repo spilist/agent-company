@@ -149,6 +149,38 @@ Check that slots work there:
 ac slot list
 ```
 
+## Remote MCP by farm name and board-approved access
+
+The HTTP MCP entry stays `ac workspace mcp-http` on a loopback port with its token, thread and `read`/`write` mode. To reach it through a tailnet without tying the client to a machine name, use a Tailscale Service (`svc:NAME`) and let the board apply the access rule:
+
+```sh
+ac workspace mcp-http 127.0.0.1:4819 TOKEN_FILE http://127.0.0.1:4817/agent-company SESSION_CREDENTIAL THREAD read
+```
+
+1. Open the service setup decision so the service definition, tagged host, serve command and fixed URL are recorded on the board:
+
+   ```sh
+   ac tailscale service propose ENDPOINT KEY THREAD svc:ac 10000 TAILNET
+   ```
+
+   Follow its exact steps: define Service `svc:ac` with endpoint `tcp:10000` in the Tailscale Services page (or the services API with `services` scope), tag the host device because a Service host must use a tagged identity, approve the host if needed, and on the host run:
+
+   ```sh
+   sudo tailscale serve --bg --service=svc:ac --https=10000 --set-path /mcp http://127.0.0.1:4819/mcp
+   ```
+
+   The client address is always `https://ac.TAILNET:10000/mcp` (`ac tailscale url svc:ac 10000 TAILNET` prints it). Changing the serving machine does not change this address.
+
+2. Apply the access rule through the board. The first `acl propose` with no vault credential opens an exact one-time OAuth setup decision: in Tailscale Trust credentials create an OAuth client with scopes `policy_file` (Write), `devices:posture_attributes` (Write) and `devices:core:read` (Read), then on the workspace host run the setup card's `read -rsp` recipe to send `TAILSCALE_OAUTH_CLIENT_ID` and `TAILSCALE_OAUTH_CLIENT_SECRET` on stdin to `ac vault import ac tailscale`. Answering `했다` with the vault populated opens the ACL rule decision automatically.
+
+   ```sh
+   ac tailscale acl propose ENDPOINT KEY THREAD tag:grokbot svc:ac 10000
+   ```
+
+   The decision card shows the changed policy lines before anything is sent. Selecting `적용` applies the grant `src: tag:grokbot`, `dst: svc:ac`, `ip: tcp:10000` while preserving existing `acls`, `tagOwners`, groups and the existing `tag:grokbot` rule. The update is sent with the approved ETag and `If-Match`; if another change wins first, ac does not overwrite it and opens a new decision with the newly computed diff. The OAuth secret and access token never enter the journal or board; only the vault and the API request hold them. `나중에` applies nothing.
+
+3. Give the client the fixed URL and the token header `Authorization: Bearer TOKEN`. Keep the token in a file readable only by its owner; removing it closes the entry. From the client side check that no header and a wrong token return `401` and the right token returns the result. The existing machine-name Serve path in the operations guide remains valid for existing deployments.
+
 ## This machine's CLI and account
 
 The seat loop discovers installed CLIs and their logged-in accounts on `NEW`.

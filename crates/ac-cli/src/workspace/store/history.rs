@@ -2,6 +2,7 @@
 use crate::journal;
 use crate::workspace::{
     self, Result,
+    promises::Promise,
     types::{Comment, History, Thread},
 };
 use rusqlite::Connection;
@@ -11,25 +12,17 @@ use std::collections::HashMap;
 #[path = "terminal.rs"]
 pub(in crate::workspace) mod terminal;
 
-pub fn load_session(db: &Connection, id: &str) -> Result<crate::workspace::types::Session> {
-    journal::store::load(
-        db,
-        "SELECT document FROM workspace_sessions WHERE id = ?1",
-        id,
-    )
-}
-
 pub(super) fn read(
     tx: &Connection,
     session: Option<&str>,
     threads: &[Thread],
     interpretations: &[Value],
     comments: &mut [Comment],
+    promises: Vec<Promise>,
 ) -> Result<History> {
     acknowledgements(tx, comments)?;
     let mut owed_replies = workspace::owed::all(tx)?;
     owed_replies.retain(|reply| session.is_none_or(|s| s == reply.session));
-    let promises = workspace::promises::project(tx, threads)?;
     let message_outcomes = workspace::promises::outcomes(tx, threads)?;
     let message_partitions = workspace::partition::project(tx, threads)?;
     Ok(History {

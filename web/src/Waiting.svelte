@@ -56,7 +56,7 @@
   <section class="waiting board-section" aria-label="Waiting">
     <p class="head section-title"><strong>Waiting</strong><span class="count">{rows.length}{#if moved}{` · ${moved} more under their goals`}{/if}</span></p>
     {#each rows as row (row.key)}
-      {@const label = [row.who, row.what, row.why, row.waiting ? (row.queued ? `reported ${row.waiting} ago` : `Waiting ${row.waiting}`) : '(time not recorded)'].filter(Boolean).join(' · ')}
+      {@const label = [row.who, row.what, row.waiting ? (row.queued ? `reported ${row.waiting} ago` : `Waiting ${row.waiting} ago`) : '(time not recorded)'].filter(Boolean).join(' · ')}
       <p class="row" data-kind={row.kind}>
         {#if row.href && row.go}<a href={row.href} onclick={e => { const go = row.go; if (go) inside(e, go); }}>{label} ↗</a>{:else}{label}{/if}
       </p>

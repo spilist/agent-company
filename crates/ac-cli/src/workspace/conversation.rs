@@ -1,23 +1,13 @@
 use super::board::generated::{self as board, Replacement};
 use super::{Result, authority, generated::Facts, operations, threads, types::*, wiki};
 use crate::journal::{self, Command as JournalCommand, Request as JournalRequest};
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 use std::path::Path;
 
 mod questions;
 mod recognition;
-pub(super) use questions::{question, questions};
-
-pub(super) fn latest_question(db: &Connection, thread: &str) -> Result<Option<String>> {
-    Ok(db
-        .query_row(
-            "SELECT id FROM workspace_questions WHERE thread=?1 ORDER BY sequence DESC LIMIT 1",
-            [thread],
-            |r| r.get(0),
-        )
-        .optional()?)
-}
+pub(super) use questions::{latest_question, question, questions};
 
 pub fn authority(db: &Connection, request: &Request, facts: &mut Facts) -> Result<()> {
     match &request.command {
@@ -158,6 +148,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             grounds,
             images,
             evidence_html,
+            tailscale,
         } => {
             nonblank(body, "Question")?;
             operations::validate_consumer(db, respondent)?;
@@ -203,7 +194,8 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                     && stored.about == *about
                     && stored.grounds == grounds_text
                     && stored.images == image_ids
-                    && stored.evidence_html == evidence_text;
+                    && stored.evidence_html == evidence_text
+                    && stored.tailscale == *tailscale;
                 let replacement = board::replacement(
                     supersedes.is_some(),
                     supersedes.as_ref() == Some(&id),
@@ -251,9 +243,12 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 mend_reason: None,
                 withdrawal: None,
                 recognition: None,
+                tailscale: tailscale.clone(),
+                tailscale_approval_digest: None,
             };
             let doc = serde_json::to_value(q)?;
             db.execute("INSERT INTO workspace_questions(id,thread,supersedes,document) VALUES(?1,?2,?3,?4)",params![request.key,thread,replaces,doc.to_string()])?;
+            super::tailscale::record_plan(db, &request.key, tailscale.as_ref())?;
             if let Some(id) = replaces {
                 db.execute("UPDATE workspace_questions SET document=json_remove(document,'$.mending') WHERE id=?1 AND json_extract(document,'$.mending')", [id])?;
             }
@@ -292,6 +287,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 "INSERT INTO workspace_answers(id,question) VALUES(?1,?2)",
                 params![request.key, question],
             )?;
+            super::tailscale::record_choice(db, question)?;
             Ok(json!({"thread":thread,"question":question,"answer":request.key}))
         }
         Command::RecognizeAnswer { .. } => recognition::record(db, request, at),

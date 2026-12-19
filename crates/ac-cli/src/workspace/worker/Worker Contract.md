@@ -21,7 +21,7 @@ In ac it also names the `member` skill in `.agents/skills/member`, which owns wh
 For up to eight seconds after launch, `start` checks the recorded live agent pane for a recognized Codex or Claude folder trust dialog; `pass` checks again while the session is unregistered. On detection, it uses the starter’s manage authority to record one commander question on the task, shown in Decisions. A failed publication appears in `trust_notice` and can be retried with `pass`. A slow launch or an unrecognized dialog remains `unseen`; absence of a session alone does not establish why it stopped.
 `enter` starts the CLI with only `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TERM`, `COLORTERM`, `TERM_PROGRAM`, `LANG`, `LC_*`, `TMUX`, `TMUX_PANE` and the names its adapter lists, `CODEX_HOME` or `CLAUDE_CONFIG_DIR`.
 A pane is the recorded one while overlord lists its id with the recorded shell's pid and start time or, until the exit status is written, with the pid in the `agent` mark; overlord lists the agent's own pid and start time while one runs.
-The exit mark is written only when overlord accepted the typed exit or the agent had already exited, and a pane is closed only after a second reading still shows it as recorded.
+The exit mark is written only when overlord accepted the typed exit, the agent had already exited, or `pass` closed a pane whose composer overlord cannot read after the report, and a pane is closed only after a second reading still shows it as recorded.
 
 ## Exit warnings
 
@@ -39,7 +39,7 @@ Counter writes and warning updates remain best effort across failures.
 ## Coordinating active work
 
 Use the receiver's [workspace delivery](<../delivery/Delivery Contract.md>) first.
-OpenCode cannot report a clear composer, so guarded tmux typing is refused for it: exit text, nudges and shortcuts (`queue`/`steer`) remain unavailable, and its pane is still quit by a person. An idle registered OpenCode session on Linux started in standalone mode receives ac message deliveries through Overlord's pane `delivery: "prompt"` channel: Overlord checks the exact session, idle state and reported questions, then posts an idempotent queued prompt to the private `serve --stdio` server without touching the composer. A pane without that runtime channel keeps the guarded-input refusal. `ac worker list` shows `delivery` before start; false means no path on this host, null means the daemon did not report it.
+OpenCode cannot report a clear composer, so guarded tmux typing is refused for it: exit text, nudges and shortcuts (`queue`/`steer`) remain unavailable. A `pass` that finds its report or wait recorded types no exit for such a pane; it closes the pane through Overlord's close keys and writes the exit mark, so the window and slot are released on the next pass. Text left unsent in that composer is lost, and an exact restart still waits for a person. An idle registered OpenCode session on Linux started in standalone mode receives ac message deliveries through Overlord's pane `delivery: "prompt"` channel: Overlord checks the exact session, idle state and reported questions, then posts an idempotent queued prompt to the private `serve --stdio` server without touching the composer. A pane without that runtime channel keeps the guarded-input refusal. `ac worker list` shows `delivery` before start; false means no path on this host, null means the daemon did not report it.
 During active work the worker follows its prompt (in ac, the member skill) and reads corrections at explicit checkpoints using `ac workspace task`, then acknowledges each text with its session credential.
 This is delayed delivery. A worker pass cannot wake an idle model this way. For an idle worker, have the same worker resume the reading procedure. After a report, route later work through the task owner. A successor can only acknowledge for itself.
 
@@ -328,7 +328,7 @@ A worker's CLI is always started in its no-ask mode, and what cannot be undone i
 The launchers use `claude --dangerously-skip-permissions`, `codex --dangerously-bypass-approvals-and-sandbox`, `muse --yolo --workspace TREE`, `opencode --auto --standalone --prompt` or [`agy --dangerously-skip-permissions -i`](https://antigravity.google/docs/learn/permissions-and-unattended-runs/).
 These workers have the access of the local user.
 To exit, ac sends `/exit` for Muse, Codex and Claude, `exit` for OpenCode and [Ctrl+D](https://antigravity.google/docs/cheatsheet/) for agy, with a matching idle session required.
-Overlord refuses that text for OpenCode, whose input it cannot vouch for, so a person quits an OpenCode worker.
+Overlord refuses that text for OpenCode, whose input it cannot vouch for, so a local `pass` closes its pane instead and a person quits a peer or restarting OpenCode worker.
 The automated launcher tests use stand-ins for agy and OpenCode.
 What remains is the allowlisted environment above, the grant of `work` on the one task, and the member skill's rule to stop and raise an act that cannot be undone, which is an instruction to the worker and not an enforced bound.
 
@@ -377,8 +377,8 @@ A screen reader cannot replace that check. OpenCode 2.5.1 keeps an unsent draft 
 On a Mac, main saw a draft scrolled above blank visible rows reappear with Up, so blank rows on screen do not prove an empty prompt.
 Overlord's input lock also excludes only its own requests, not a person typing into the pane between its check and the Enter that follows a paste by 150 ms, and main saw a simulated keypress joined as `exitHUMAN567`.
 A reader of the visible box was therefore withdrawn (main's review of PR #567).
-What is guaranteed: no exit, delivery or nudge is typed into OpenCode, and its pane is closed only after its own exit or a refused registration.
-What is not automated: an OpenCode worker's exit. After its report it keeps its slot until a person copies out any unsent text and quits the agent in its pane. `enter` then writes the exit status and the pane ends, and the next `pass` or peer tick releases the slot (`stand` in [Worker.lean](../../journal/spec/Worker.lean)), unless the slot holds uncommitted work.
+What is guaranteed: no exit, delivery or nudge is typed into OpenCode; its pane is closed after its own exit, a refused registration, or, for a local worker, once its report is recorded and Overlord refuses the guarded exit because it cannot read the composer (as for agy and Pi).
+That close discards any unsent composer text and is not done for an exact restart or for a peer worker, whose OpenCode pane keeps its slot until a person copies out any unsent text and quits the agent in its pane. `enter` then writes the exit status and the pane ends, and the next `pass` or peer tick releases the slot (`stand` in [Worker.lean](../../journal/spec/Worker.lean)), unless the slot holds uncommitted work.
 After a take or report with no exit mark, a missing pane without that status releases nothing regardless of who holds the conversation, because a tmux error gives Overlord an empty listing while the agent still runs. So closing the window, which kills `enter` first, leaves the slot held as `vanished`.
 Confirm a real provider turn, the session ID and exit behavior on the target host before enabling unattended use.
 
@@ -791,6 +791,7 @@ The report link opens the task conversation.
 A report does not establish acceptance or slot release.
 The report field `seat_start` is true for a confirmed local seat-loop start or, on a peer, a registered or finished peer start for the same session and task.
 It is false when the readable ledger has no matching record.
+It is absent when the [history](machines/history.rs#collect) ledger could not be read or a peer's registration is unfinished, and Machines then shows **Start unknown**.
 Automatic resumes, manual launches and peer pickup can lack that record.
 Every peer start writes the controller's peer ledger, so its absence means none was recorded.
 A missing local seat ledger, an unreadable ledger or a peer reservation whose registration was not recorded as complete leaves the delivery's origin unknown (`null`).

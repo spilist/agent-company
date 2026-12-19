@@ -181,6 +181,9 @@ impl Workspace {
         let root = self.directory.path();
         // Any fixture with a daemon can now survey worker configuration at startup.
         server.env("HOME", root);
+        if let Ok(base) = std::fs::read_to_string(root.join("tailscale-api")) {
+            server.env("AC_TAILSCALE_API", base.trim());
+        }
         server.env("CODEX_HOME", root.join("codex-home"));
         server.env("AC_WORKER_AGENTS", root.join("agents.json"));
         if root.join("discovery").exists() {

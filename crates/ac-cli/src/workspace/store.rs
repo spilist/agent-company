@@ -4,13 +4,14 @@ use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 use std::{fs, path::Path};
 
+mod comments;
 mod history;
 mod replay;
 mod seat_view;
 #[path = "store_task.rs"]
 mod task_view;
+pub(super) use comments::{comments_for, read_comments};
 pub(super) use history::journal as read_journal;
-pub use history::load_session;
 pub(super) use history::terminal;
 use replay::replay;
 pub(super) use seat_view::seat_view;
@@ -234,13 +235,21 @@ pub(super) fn snapshot(
                     .any(|t| i["thread"] == t.id || i["object"] == t.id)
         })
         .collect();
+    let promises = super::promises::project(&tx, &threads)?;
     measured(Phase::Board);
     // Neither thread status nor the phone menu uses reply or source history.
     let history = if first {
         None
     } else {
         let sources = task_view::history_sources(&interpretations, task);
-        let mut history = history::read(&tx, session, &threads, &sources, &mut comments)?;
+        let mut history = history::read(
+            &tx,
+            session,
+            &threads,
+            &sources,
+            &mut comments,
+            promises.clone(),
+        )?;
         let commander = viewer == Some("commander") && session.is_none() && task.is_none();
         history.terminal = terminal::read(&tx, root, commander, &mains, &sessions, &journal)?;
         task_view::owed_replies(&mut history, task_threads.as_deref());
@@ -335,6 +344,17 @@ pub(super) fn snapshot(
     let idle_offer =
         super::idle_offer::project(&tx, &journal, threads.iter().map(|t| &t.thread), &goals)?;
     let links = super::links::all(&boards, &wiki, &repositories);
+    let wip = super::wip::view(&tx)?;
+    let home = super::board::home(
+        &goals,
+        &threads,
+        &promises,
+        &conditions,
+        &boards,
+        &main_brief,
+        &wip,
+        installed.as_ref(),
+    );
     let counts = super::push::devices::counts_readonly(root);
     Ok(View {
         task: task.map(str::to_owned),
@@ -365,7 +385,8 @@ pub(super) fn snapshot(
         own_report_sequence,
         occurrences: super::duty::count(&tx)?,
         main_conversation: super::duty::main_conversation(&tx)?,
-        wip: super::wip::view(&tx)?,
+        wip,
+        home,
         idle_offer,
         retro: super::retro::view(&tx)?,
         seat,
@@ -431,62 +452,13 @@ pub fn tag(root: &Path, view: &str, revision: Option<i64>) -> Result<String> {
     ))
 }
 
-pub(super) fn read_comments<C>(tx: &Connection, threads: &[Thread<C>]) -> Result<Vec<Comment>> {
-    comments_for(
-        tx,
-        &threads.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
+pub fn load_session(db: &Connection, id: &str) -> Result<Session> {
+    journal::store::load(
+        db,
+        "SELECT document FROM workspace_sessions WHERE id = ?1",
+        id,
     )
 }
-
-pub(super) fn comments_for(tx: &Connection, ids: &[&str]) -> Result<Vec<Comment>> {
-    // Order narrow sequence numbers before loading message bodies and attachments.
-    let mut comments = Vec::new();
-    let mut statement = tx.prepare(&format!(
-        "WITH latest AS (SELECT comment, MAX(sequence) AS seq FROM workspace_amendments GROUP BY comment)
-         SELECT {},
-                c.sequence,c.id,c.thread,c.actor,c.recorded_at,c.digest,c.source,c.report,c.report_commit
-         FROM workspace_comments c LEFT JOIN latest ON latest.comment=c.id
-         LEFT JOIN workspace_amendments a ON a.sequence=latest.seq
-         WHERE c.sequence IN (SELECT sequence FROM workspace_comments
-                              WHERE thread IN (SELECT t.id FROM json_each(?1) j JOIN workspace_threads t ON t.id=j.value))
-         ORDER BY c.sequence",
-        super::amendments::FIELDS,
-    ))?;
-    let mut rows = statement.query([serde_json::to_string(ids)?])?;
-    while let Some(row) = rows.next()? {
-        let thread = row.get_ref("thread")?.as_str()?;
-        let source: crate::conversations::Event =
-            serde_json::from_str(row.get_ref("source")?.as_str()?)?;
-        let amended = super::amendments::read(row)?;
-        comments.push(Comment {
-            sequence: row.get("sequence")?,
-            id: row.get("id")?,
-            thread: thread.into(),
-            actor: row.get("actor")?,
-            body: match &amended {
-                Some(a) => a.body.clone(),
-                None => row.get("original")?,
-            },
-            recorded_at: row.get("recorded_at")?,
-            source: journal::Source {
-                session: "ac.workspace".into(),
-                event: row.get("id")?,
-                snapshot: row.get("digest")?,
-            },
-            acknowledged_by: vec![],
-            images: super::images::from_content(source.content),
-            landing_review: source.kind == "landing_review",
-            source_kind: source.kind,
-            report: row.get("report")?,
-            report_commit: row.get("report_commit")?,
-            amended,
-            mark: super::board::generated::Mark::Covered,
-            main_at_write: source.record["main"] == true,
-        });
-    }
-    Ok(comments)
-}
-
 fn sessions(tx: &Connection) -> Result<Vec<Session>> {
     journal::store::query(
         tx,

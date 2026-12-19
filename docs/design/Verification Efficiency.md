@@ -35,10 +35,11 @@ The total includes the work before and after both suites, so adding individual p
 
 ## Machine-wide verification lanes
 
-The accepted CPU-fit rule above is local to one process: it sizes Rust test threads and browser workers and explicitly does not cap a whole execution or its memory. Separate checkouts on the same machine shared nothing, so five complete runs could each apply that rule to the whole host budget and exceed it together.
+The accepted CPU-fit rule above is local to one process: it sizes Rust test threads and browser workers and explicitly does not cap a whole execution or its memory. Separate checkouts run by the same OS account on one machine shared nothing, so five complete runs could each apply that rule to the whole host budget and exceed it together.
 The [Linux admission boundary](../../tools/xtask/verify.rs) now reads the machine's online CPUs, keeps up to four CPUs outside verification when that does not reduce the number of ten-CPU lanes, and divides the rest into disjoint lanes.
 The lane count comes from those CPUs, so a 36-CPU host has lanes 0-10, 11-21 and 22-31 with CPUs 32-35 outside verification; a 20-CPU host has two lanes of ten; a ten-CPU host keeps its one ten-CPU lane; and a two-CPU host has one lane and retains the other CPU for interactive work.
-A run waits for one lane lock in the user's persistent per-account directory, then restricts itself to the intersection of that lane and any CPU affinity it inherited.
+A run waits for one lane lock in the user's persistent per-account directory, which separates same-account deployments from other OS accounts on the host, then restricts itself to the intersection of that lane and any CPU affinity it inherited.
+The lease descriptor is passed to child processes without `FD_CLOEXEC`, so every descendant holding it shares the same `flock` open file description; the lease stays held until the last such process exits, even when xtask is stopped by SIGTERM or SIGKILL. A child that explicitly closes inherited descriptors is outside this guarantee.
 The restriction is set on the verification process before it starts workers, so threads and every later child inherit it.
 This covers the parts the local thread rule cannot bound: Cargo builds, TLC JVM processes, native test runners and browser processes.
 The existing generated thread count still receives the lane's effective CPU count through `available_parallelism`; the Lean proof and translation comparison for that selection remain unchanged.
@@ -46,8 +47,8 @@ The existing generated thread count still receives the lane's effective CPU coun
 On the 36-CPU host, four simultaneous reservation probes held their leases for 2.5 seconds.
 Three entered lanes 0-10, 11-21 and 22-31 with zero wait and every grandchild reported exactly its parent's mask.
 The fourth waited 2.60 seconds for lane 0-10 to become free, then entered the same lane; all four succeeded.
-Locks are released by the operating system when a holder exits, so an interrupted run leaves no claim to recover.
-The boundary is Linux-specific because a full local verification already requires Linux; the non-Linux path still serializes full verification, and CI runs the lane cases as part of `ci-test`.
+Locks are released by the operating system when the last process holding the inherited descriptor exits, so an interrupted run may keep its lane until its remaining children finish and leaves no stale claim to recover after they end.
+The boundary is Linux-specific because a full local verification already requires Linux; the non-Linux path still serializes full verification with its single machine lock and does not inherit the lease descriptor, and CI runs the lane cases as part of `ci-test`.
 
 ## Hosted measurement
 
