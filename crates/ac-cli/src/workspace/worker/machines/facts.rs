@@ -33,6 +33,54 @@ pub(in crate::workspace::worker) struct Facts {
     pub intent: Intent,
     /// Declared, never observed: how the operator uses this machine.
     pub server: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub load_per_mille: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cpus: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub os: Option<String>,
+}
+
+impl Facts {
+    pub(in crate::workspace::worker) fn overloaded(&self, now: u64) -> bool {
+        let (Some(load), Some(_)) = (self.load_per_mille, self.cpus) else {
+            return false;
+        };
+        let age = now.saturating_sub(self.observed_at);
+        let ahead = self.observed_at.saturating_sub(now);
+        crate::workspace::worker::generated::load_fresh(age, ahead)
+            && !crate::workspace::worker::generated::load_admits(load)
+    }
+}
+
+pub(super) fn load_per_mille(loadavg: &str, cpus: Option<u32>) -> Option<u64> {
+    let field = loadavg.split_whitespace().next()?;
+    let (whole, fraction) = field.split_once('.').unwrap_or((field, ""));
+    let whole: u64 = whole.parse().ok()?;
+    let mut fraction = fraction.chars().take(2).collect::<String>();
+    while fraction.len() < 2 {
+        fraction.push('0');
+    }
+    let fraction: u64 = fraction.parse().ok()?;
+    let hundredths = whole.checked_mul(100)?.checked_add(fraction)?;
+    let cpus = cpus.filter(|n| *n > 0)?;
+    Some(hundredths.saturating_mul(10) / u64::from(cpus))
+}
+
+fn current_load() -> (Option<u64>, Option<u32>) {
+    let cpus = std::thread::available_parallelism()
+        .ok()
+        .and_then(|n| u32::try_from(n.get()).ok());
+    let override_path = std::env::var_os("AC_WORKER_LOADAVG_FILE").map(std::path::PathBuf::from);
+    #[cfg(target_os = "linux")]
+    let path = Some(override_path.unwrap_or_else(|| std::path::PathBuf::from("/proc/loadavg")));
+    #[cfg(not(target_os = "linux"))]
+    let path = override_path;
+    let Some(path) = path else {
+        return (None, cpus);
+    };
+    let text = fs::read_to_string(path).ok();
+    (text.as_deref().and_then(|t| load_per_mille(t, cpus)), cpus)
 }
 
 /// The one file an operator writes, `machine.json` beside the worker configuration (by default in
@@ -190,16 +238,32 @@ fn facts(hardware: Hardware, declared: (Intent, Option<bool>), at: u64) -> Facts
         charging: hardware.charging,
         intent: declared.0,
         server: declared.1,
+        load_per_mille: None,
+        cpus: None,
+        os: None,
     }
 }
 
 /// Reads this host as HOST, the name its Overlord roster gives it.
 pub(in crate::workspace::worker) fn observe(host: &str, at: u64) -> Facts {
-    facts(
+    let mut observed = facts(
         hardware(),
         declared(declaration_path().as_deref(), host),
         at,
-    )
+    );
+    let (load_per_mille, cpus) = current_load();
+    observed.load_per_mille = load_per_mille;
+    observed.cpus = cpus;
+    observed.os = Some(std::env::consts::OS.to_owned());
+    observed
+}
+
+pub(super) fn overloaded_reading(load: Option<u64>) -> bool {
+    load.is_some_and(|value| !crate::workspace::worker::generated::load_admits(value))
+}
+
+pub(in crate::workspace::worker) fn overloaded_now() -> bool {
+    overloaded_reading(current_load().0)
 }
 
 #[cfg(test)]

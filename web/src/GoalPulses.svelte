@@ -17,7 +17,7 @@
   const pulseOf = (row: HomeGoal): Pulse => cards.find(g => g.mission === row.mission)?.pulse ?? { met: row.met, total: row.total, last: row.last, latest_known: row.latest_known, turns: [], more: row.more };
   const sessionName = (session: string) => { const label = actorName(data, session); if (label !== session) return label; const engine = (data.sessions.find(s => s.id === session) as { engine?: string; } | undefined)?.engine; return engine ? `${engine[0].toUpperCase()}${engine.slice(1)} worker` : session; };
   const whoText = (row: NonNullable<Listing['home']>['blocked'][number]) => row.state === 'on_hold' && !row.who ? '' : row.who ? `${row.main ? 'main' : row.former ? `${sessionName(row.who)} (former main)` : sessionName(row.who)}` : '';
-  const stateLabel = (value: string) => value === 'on_hold' ? 'On hold' : value === 'queued' ? 'Queued' : 'Waiting';
+  const stateLabel = (value: string) => value === 'on_hold' ? 'On hold' : value === 'queued' ? 'Queued' : value === 'verify_failed' || value === 'queue_blocked' ? 'Blocked' : 'Waiting';
   const when = (at: string | null) => at ? elapsed(at, clock) : '';
   const promiseLink = (thread: string) => { const found = threadOf(thread); return found ? threadLink(found) : null; };
 </script>
@@ -58,7 +58,7 @@
         {@const thread = threadOf(row.thread)}
         {@const target = thread ? threadLink(thread) : { href: addressOf(data, root, `mission:${row.mission}`), run: () => zoom(`mission:${row.mission}`) }}
         <p class="blocked-row" data-blocked={row.task} data-state={row.state}>
-          <b>{stateLabel(row.state)}</b> · <a href={target.href} onclick={e => inside(e, target.run)}>{row.title} ↗</a>{#if whoText(row)}{` · ${whoText(row)}`}{/if}{#if row.since}{` · ${when(row.since)}`}{/if}
+          <b>{stateLabel(row.state)}</b> · <a href={target.href} onclick={e => inside(e, target.run)}>{row.title} ↗</a>{#if whoText(row)}{` · ${whoText(row)}`}{/if}{#if row.since}{` · ${when(row.since)}`}{/if}{#if row.reason}{` · ${row.reason}`}{/if}
         </p>
       {/each}
     </section>

@@ -1,0 +1,55 @@
+use super::{Result, bounded_for, oid};
+use std::{path::Path, process::Command, time::Duration};
+
+pub(crate) fn fetch_worker_refs(repo: &Path, duration: Duration) -> Result<()> {
+    let mut command = Command::new("git");
+    command
+        .current_dir(repo)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .args([
+            "fetch",
+            "--no-tags",
+            "origin",
+            "+refs/heads/worker/*:refs/remotes/origin/worker/*",
+        ]);
+    bounded_for(command, &[], duration)?;
+    Ok(())
+}
+
+fn present(repo: &Path, commit: &str) -> bool {
+    Command::new("git")
+        .current_dir(repo)
+        .args(["cat-file", "-e", &format!("{commit}^{{commit}}")])
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
+pub(crate) fn ensure_commit(repo: &Path, commit: &str) -> Result<()> {
+    if commit == "HEAD" {
+        return Ok(());
+    }
+    if !oid(commit) {
+        return Err("A shared commit must be a full Git object ID".into());
+    }
+    if present(repo, commit) {
+        return Ok(());
+    }
+    let fetched = fetch_worker_refs(repo, Duration::from_secs(60));
+    if present(repo, commit) {
+        return Ok(());
+    }
+    match fetched {
+        Err(error) => Err(format!(
+            "Commit {commit} is unavailable here and its worker ref could not be fetched: {error}"
+        )
+        .into()),
+        Ok(_) => Err(format!(
+            "Commit {commit} is unavailable here; the reporting worker did not push its worker/NAME handoff ref"
+        )
+        .into()),
+    }
+}
+
+#[cfg(test)]
+#[path = "share_tests.rs"]
+mod tests;
