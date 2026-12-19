@@ -31,7 +31,7 @@
       <div class="board-card">
         <strong>{flow.summary}</strong>
         <p>{flow.queue}</p>
-        {#each flow.alerts.slice(0, 2) as alert}<p class="alert">{alert}</p>{/each}
+        {#each flow.alerts.slice(0, 2) as alert}<Notice id="workspace-work-flow" class="alert">{alert}</Notice>{/each}
         <p>{flow.seat}</p>
         {#each flow.machines as machine}<p>{machine}</p>{/each}
         {#snippet request(id: string)}
@@ -44,7 +44,7 @@
         {#each flow.requests.slice(0, 1) as id}{@render request(id)}{/each}
         {#if flow.requests.length > 1 || flow.alerts.length > 2}
           <details><summary>More alerts and conversations</summary>
-            {#each flow.alerts.slice(2) as alert}<p class="alert">{alert}</p>{/each}
+            {#each flow.alerts.slice(2) as alert}<Notice id="workspace-work-flow" class="alert">{alert}</Notice>{/each}
             {#each flow.requests.slice(1) as id}{@render request(id)}{/each}
           </details>
         {/if}
@@ -129,7 +129,7 @@
 <style>
   .flow { font-size: var(--fs-ui); overflow-wrap: anywhere; }
   .flow p { margin-block: var(--g1); }
-  .flow .alert { color: var(--need); }
+  .flow :global(.alert) { margin-block: var(--g1); color: var(--need); }
   .flow summary { cursor: pointer; line-height: var(--tap); }
 
   .count { color: var(--dim); }
