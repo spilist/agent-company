@@ -336,6 +336,7 @@ test('an installation decision shows only the changed judge-seat rows on one pho
       const bounds = element.getBoundingClientRect();
       return bounds.left >= 0 && bounds.right <= innerWidth;
     })).toBe(true);
+    expect(await changedRowsProblems(card)).toEqual([]);
     await changed.locator('tbody').evaluate(tbody => {
       const row = tbody.querySelector('tr')!;
       for (let index = 0; index < 18; index += 1) tbody.append(row.cloneNode(true));
