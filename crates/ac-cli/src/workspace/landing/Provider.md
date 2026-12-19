@@ -51,8 +51,9 @@ Return a single JSON object on stdout with `head`, `provider`, `verdict` (pass, 
 An adapter must return defer for unread scope that can change the verdict.
 
 [Arrival](arrival.rs) rotates the starting route by integration hash and skips the registered report author's engine.
-Up to two reports run concurrently outside the publication lane. Each configured alternative gets up to 90 seconds. Failure, defer or invalid output advances to the next independent route.
-Exhaustion holds that report for five minutes. Preparation errors yield both slots to other reports for one minute. A missing route holds the report until configuration changes.
+Up to two reports run concurrently outside the publication lane. Shared Git fetches take the landing lock, released during the provider call. Each configured alternative gets up to 90 seconds. Failure, defer or invalid output advances to the next independent route.
+Requests over 512 KiB of diff and task data defer before any provider call. Split oversized changes.
+Exhaustion holds the report without automatic repeat calls on that base. After correcting the cause and approving another attempt, stop the supervisor, move only the matching defer receipt to a private archive, then resume it. Preparation errors yield both slots to other reports for one minute. A missing route holds the report until configuration changes.
 Inspect the private store's `arrival-*.json` for the report, commit, base, tree, reviewer attempts and result.
 A blocker takes the existing bounded repair path before creating a branch or pull request. A pass still requires a match on the freshly fetched integration and all existing external checks.
 Moving main invalidates the review. Installation already in flight retains its fence and recovery path.

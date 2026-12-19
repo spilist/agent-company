@@ -95,9 +95,12 @@ pub(super) fn stage(
                 }
                 return Ok(result);
             }
-            if file.metadata()?.modified()?.elapsed()? < Duration::from_secs(300) {
-                return Err(format!("Arrival deferred: {}", row["attempts"]).into());
-            }
+            return Err(format!(
+                "Arrival deferred. Inspect {} before retry: {}",
+                file.display(),
+                row["attempts"]
+            )
+            .into());
         }
     }
     let permit = Permit::reserve(receipt(root, work, "running"))?;
@@ -135,17 +138,24 @@ pub(super) fn stage(
     Err("Preparing arrival review".into())
 }
 
+fn checkout_lock(root: &Path) -> Result<super::LandingLock> {
+    let file = super::lock_file(root)?;
+    file.lock()?;
+    Ok(super::LandingLock(file))
+}
+
 fn prepare(root: &Path, repo: &Path, work: &Work, author: &str, request: &Value) -> Result<()> {
+    let lock = checkout_lock(root)?;
     github_publish::verify_remote(Path::new("git"), repo, REPO)?;
     let base = serial::fetch(repo)?;
     let file = receipt(root, work, &base);
-    if file.try_exists()?
-        && serde_json::from_slice::<Value>(&fs::read(&file)?)?["verdict"] != "defer"
-    {
+    if file.try_exists()? {
         return Ok(());
     }
     share::ensure_commit(repo, &work.commit)?;
-    let mut row = if let Some((head, tree)) = serial::integrate(repo, &base, &work.commit)? {
+    let integration = serial::integrate(repo, &base, &work.commit)?;
+    drop(lock);
+    let mut row = if let Some((head, tree)) = integration {
         let mut row = review(repo, author, request, &base, &head)?;
         row["head"] = json!(head);
         row["tree"] = json!(tree);
@@ -153,8 +163,11 @@ fn prepare(root: &Path, repo: &Path, work: &Work, author: &str, request: &Value)
     } else {
         json!({"verdict":"conflict"})
     };
-    if row["verdict"] == "block" && serial::fetch(repo)? != base {
-        return Ok(());
+    if row["verdict"] == "block" {
+        let _lock = checkout_lock(root)?;
+        if serial::fetch(repo)? != base {
+            return Ok(());
+        }
     }
     row["author"] = json!(author);
     row["report"] = json!(work.report);
@@ -210,6 +223,11 @@ fn review(repo: &Path, author: &str, request: &Value, base: &str, head: &str) ->
         &tree,
         &["diff", "--no-ext-diff", "--no-textconv", base, head, "--"],
     )?;
+    if diff.len() + request.to_string().len() > 512 * 1024 {
+        return Ok(
+            json!({"verdict":"defer","attempts":["Input exceeds 512 KiB. Split the report."]}),
+        );
+    }
     let prompt = dir.path().join("request");
     let mut attempts = Vec::new();
     for provider in routes(author, u8::from_str_radix(&head[..2], 16)?) {
@@ -254,6 +272,15 @@ Merged diff:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preparation_excludes_a_publication_fetch_until_git_is_done() {
+        let dir = tempfile::tempdir().unwrap();
+        let lock = checkout_lock(dir.path()).unwrap();
+        assert!(super::super::lock(dir.path()).is_err());
+        drop(lock);
+        assert!(super::super::lock(dir.path()).is_ok());
+    }
 
     #[test]
     fn failed_preparations_yield_both_slots_to_other_reports() {

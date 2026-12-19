@@ -282,7 +282,7 @@ fn tick(
                 .collect(),
         );
         let main = super::notice::Main::new();
-        let mut blockers = Vec::new();
+        let mut blockers = std::collections::BTreeMap::new();
         let holds =
             checks::select(
                 &tx,
@@ -311,7 +311,7 @@ fn tick(
                             work,
                             super::notice::fetched(&main).ok(),
                         )? {
-                            blockers.push((work.clone(), block));
+                            blockers.insert(work.report.clone(), (work.clone(), block));
                             return Ok(checks::Priority::Parked(None));
                         }
                         Ok(rank)
@@ -325,7 +325,7 @@ fn tick(
                 },
             )?;
         pass.reasons.extend(holds);
-        for (work, block) in blockers {
+        for (work, block) in blockers.into_values() {
             repair::review_comment(&tx, root, &actor, &work, &block)?;
             super::step::retry(&tx, root, &actor, &work, &block)?;
         }
