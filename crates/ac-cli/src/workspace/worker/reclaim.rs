@@ -219,8 +219,6 @@ pub fn unsent_subject(name: &str) -> String {
     format!("Worker {name} unsent text not preserved")
 }
 
-/// A closed unreadable composer discards any draft the TUI kept only in memory.
-/// This notice intentionally outlives the slot claim so the board keeps it visible.
 #[allow(clippy::too_many_arguments)]
 pub fn show_unsent_lost(
     endpoint: &str,

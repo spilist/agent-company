@@ -34,13 +34,13 @@ pub(super) fn cleanup_authority(ctx: &turn::Ctx<'_>, task: &str) -> Result<()> {
     if reclaim::named(
         &fresh["grants"],
         "id",
-        &json!(format!("{}-grant", ctx.name)),
+        &json!(format!("{}-turn-grant", ctx.name)),
     )
     .is_some_and(|grant| grant["revoked_at"].is_null())
     {
         ctx.admin_call(
             format!("{}-turn-revoke", ctx.name),
-            json!({"operation":"revoke","grant":format!("{}-grant", ctx.name),
+            json!({"operation":"revoke","grant":format!("{}-turn-grant", ctx.name),
                 "reason":"The turn worker session ended"}),
         )?;
     }

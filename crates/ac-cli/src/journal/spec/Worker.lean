@@ -431,18 +431,14 @@ theorem a_pane_is_closed_exactly_when_marked_matching_and_owing_no_report :
       ((f.assigned = true ∧ f.alive = false ∧ f.exited = true) ∨ (f.taken = false ∨ f.reported = true)) := by facts
 
 theorem a_slot_is_released_exactly_after_its_dead_pane_is_gone_with_no_uncommitted_work :
-    ∀ f : Facts, (stand f).act = .release ↔ f.dirty = false ∧ ((f.gone = true ∧ (f.marked = true ∨ f.closing = true ∨ (f.reported = false ∧ f.assigned = true ∧ (f.taken = false ∨ f.exited = true)) ∨ (f.reported = true ∧ f.exited = true))) ∨ (f.gone = false ∧ f.matching = true ∧ f.assigned = true ∧ f.alive = false ∧ f.exited = true ∧ f.marked = false)) := by
-  facts
-
+    ∀ f : Facts, (stand f).act = .release ↔ f.dirty = false ∧ ((f.gone = true ∧ (f.marked = true ∨ f.closing = true ∨ (f.reported = false ∧ f.assigned = true ∧ (f.taken = false ∨ f.exited = true)) ∨ (f.reported = true ∧ f.exited = true))) ∨ (f.gone = false ∧ f.matching = true ∧ f.assigned = true ∧ f.alive = false ∧ f.exited = true ∧ f.marked = false)) := by facts
 /-- A missing pane cannot establish exit after a take, a report or loss of assignment. -/
 theorem a_missing_pane_alone_never_releases_a_worker :
     ∀ f : Facts, f.gone = true → f.marked = false → f.closing = false → (f.taken = true ∨ f.reported = true ∨ f.assigned = false) → f.exited = false →
       (stand f).act ≠ .release := by facts
-
 theorem a_recorded_close_intent_releases_a_clean_gone_pane (f : Facts)
     (gone : f.gone = true) (closing : f.closing = true) (clean : f.dirty = false) :
-    (stand f).act = .release := by
-  simp [stand, gone, closing, clean, Standing.act]
+    (stand f).act = .release := by simp [stand, gone, closing, clean, Standing.act]
 
 theorem a_pass_waits_exactly_for_an_unseen_or_unrested_agent_and_otherwise_acts_or_asks_a_person :
     ∀ f : Facts, (stand f).act = .wait ↔ f.gone = false ∧ f.matching = true ∧ f.marked = false ∧

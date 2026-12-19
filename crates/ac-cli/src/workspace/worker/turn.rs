@@ -1,4 +1,3 @@
-//! Recorded paneless turn workers: one non-interactive CLI process per turn.
 use super::{Result, client, reclaim, slots, turn_run};
 use crate::journal::store::validate_key;
 use crate::workspace::settings::environment_value;

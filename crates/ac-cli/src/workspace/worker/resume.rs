@@ -135,6 +135,14 @@ pub(crate) fn pending_deadline(
     }
 }
 
+pub(crate) fn exhausted(store: &Path, trigger: &str) -> Result<Vec<(String, String)>> {
+    let db = attempts_db(store)?;
+    let mut statement =
+        db.prepare("SELECT task,report FROM attempts WHERE trigger=?1 AND count>=2")?;
+    let rows = statement.query_map([trigger], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
 pub(crate) fn until_text(deadline: i64) -> String {
     time::OffsetDateTime::from_unix_timestamp(deadline)
         .map(|t| {

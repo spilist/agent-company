@@ -45,7 +45,11 @@ fn ensure_worker(ctx: &turn::Ctx<'_>, task: &str, agent: &str, session: &str) ->
         }
     }
     let view = ctx.view(task)?;
-    let grant = reclaim::named(&view["grants"], "id", &json!(format!("{}-grant", ctx.name)));
+    let grant = reclaim::named(
+        &view["grants"],
+        "id",
+        &json!(format!("{}-turn-grant", ctx.name)),
+    );
     if grant.is_none_or(|value| !value["revoked_at"].is_null()) {
         let source = reclaim::source(&view, &json!(task))?;
         ctx.admin_call(
@@ -308,7 +312,7 @@ pub(super) fn drive(
     let pid_file = turn::pid_path(ctx.store, ctx.name);
     let _ = fs::remove_file(&pid_file);
     let resume = record["provider_session"].as_str().map(str::to_owned);
-    let mut launch = turn_exec::spawn(
+    let mut launch = match turn_exec::spawn(
         &binding,
         &agent,
         profile.as_deref(),
@@ -318,12 +322,36 @@ pub(super) fn drive(
         resume.as_deref(),
         provider_key.as_ref(),
         &pid_file,
-    )?;
+    ) {
+        Ok(launch) => launch,
+        Err(error) => {
+            record["status"] = json!("failed");
+            record["owner_pid"] = Value::Null;
+            record["owner_start"] = Value::Null;
+            record["error"] = json!(error.to_string());
+            turn::save(ctx.store, ctx.name, record)?;
+            let _ = turn::release_clean_slot(ctx, record)?;
+            return Err(error);
+        }
+    };
     record["pid"] = json!(launch.pid);
     record["start_ticks"] = json!(launch.start);
     record["status"] = json!("running");
-    turn::save(ctx.store, ctx.name, record)?;
-    turn_exec::release(&mut launch)?;
+    if let Err(error) = turn::save(ctx.store, ctx.name, record) {
+        turn_exec::kill_group_pid(launch.pid);
+        record["status"] = json!("failed");
+        record["owner_pid"] = Value::Null;
+        record["owner_start"] = Value::Null;
+        record["error"] = json!(error.to_string());
+        let _ = turn::save(ctx.store, ctx.name, record);
+        return Err(error);
+    }
+    if let Err(error) = turn_exec::release(&mut launch) {
+        record["owner_pid"] = Value::Null;
+        record["owner_start"] = Value::Null;
+        turn::save(ctx.store, ctx.name, record)?;
+        return Err(error);
+    }
     drop(lock);
     let log_path = record["log"].as_str().unwrap_or_default().to_owned();
     let mut observed = record["provider_session"].as_str().map(str::to_owned);
@@ -341,16 +369,33 @@ pub(super) fn drive(
         observed = Some(session.to_owned());
         Ok(())
     };
-    let exec = turn_exec::collect(
+    let exec = match turn_exec::collect(
         launch,
         turn::turn_seconds(),
         Path::new(&log_path),
         &mut on_session,
-    )?;
-    let _lock = turn::lock_worker(ctx.store, ctx.name)?;
+    ) {
+        Ok(exec) => exec,
+        Err(error) => {
+            record["owner_pid"] = Value::Null;
+            record["owner_start"] = Value::Null;
+            turn::save(ctx.store, ctx.name, record)?;
+            return Err(error);
+        }
+    };
     let _ = fs::remove_file(&pid_file);
+    let _lock = match turn::lock_worker(ctx.store, ctx.name) {
+        Ok(lock) => lock,
+        Err(error) => {
+            record["owner_pid"] = Value::Null;
+            record["owner_start"] = Value::Null;
+            let _ = turn::save(ctx.store, ctx.name, record);
+            return Err(error);
+        }
+    };
     record["owner_pid"] = Value::Null;
     record["owner_start"] = Value::Null;
+    turn::save(ctx.store, ctx.name, record)?;
     if let Some(session) = observed.or(exec.session.clone()) {
         record["provider_session"] = json!(session);
     }

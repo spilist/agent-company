@@ -38,7 +38,6 @@ pub struct Binding {
 }
 
 pub type ProviderKeys<'a> = &'a dyn Fn(&Path, &str, &str) -> Option<String>;
-/// One value lookup for worker profile and model settings.
 pub type Setting<'a> = &'a dyn Fn(&str) -> Result<Option<String>>;
 
 struct Identity {
@@ -59,7 +58,6 @@ impl Identity {
     }
 }
 
-/// A setting read only from the process environment.
 pub fn environment_setting(key: &str) -> Result<Option<String>> {
     match std::env::var_os(key).filter(|v| !v.is_empty()) {
         None => Ok(None),

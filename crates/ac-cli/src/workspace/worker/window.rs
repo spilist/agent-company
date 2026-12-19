@@ -36,7 +36,6 @@ pub(super) fn markers(token: &str, files: &Path) -> Result<Markers> {
     slots::with_claim(token, |_| (status, marked, child, closing))
 }
 
-/// A durable claim-bound write: rename plus sync so an interruption leaves the old or new bytes.
 pub(super) fn write_durable(token: &str, path: PathBuf, value: impl AsRef<[u8]>) -> Result<()> {
     Ok(slots::with_claim(token, |_| -> std::io::Result<()> {
         let staged = path.with_extension("new");
@@ -51,7 +50,6 @@ pub(super) fn write_durable(token: &str, path: PathBuf, value: impl AsRef<[u8]>)
     })??)
 }
 
-/// Only the exact claim, worker, request, pane and process identity recorded now can close.
 pub(super) fn close_intent_matches(
     intent: &serde_json::Value,
     token: &str,

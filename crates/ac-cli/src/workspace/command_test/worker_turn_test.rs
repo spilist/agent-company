@@ -154,7 +154,13 @@ fn a_real_ac_task_finishes_in_two_noninteractive_turns_with_a_correction() {
     assert!(report_summary(&f.w).contains("CORRECTION: use the dated note"), "{view}");
     let comment = view["comments"].as_array().unwrap().iter().find(|c| c["id"] == "correction").unwrap();
     assert!(comment["acknowledged_by"].as_array().unwrap().iter().any(|a| a == "w-turn"), "{comment}");
-    assert!(view["grants"].as_array().unwrap().iter().filter(|g| g["id"] == "w-turn-grant").all(|g| g["revoked_at"].is_string()));
+    let grant = view["grants"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|grant| grant["id"] == "w-turn-turn-grant")
+        .expect("the turn worker grant is recorded");
+    assert!(grant["revoked_at"].is_string(), "{grant}");
     assert!(!f.w.credential("w-turn").exists());
     let argv: Vec<Value> = fs::read_to_string(f.w.store.join("turn-argv.txt"))
         .unwrap()
@@ -372,7 +378,13 @@ fn a_failure_after_the_session_event_keeps_the_failed_record() {
     let view = f.w.show();
     let thread = &view["threads"][0];
     assert_ne!(thread["session"], "w-turn", "{thread}");
-    assert!(view["grants"].as_array().unwrap().iter().filter(|g| g["id"] == "w-turn-grant").all(|g| !g["revoked_at"].is_null()));
+    let grant = view["grants"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|grant| grant["id"] == "w-turn-turn-grant")
+        .expect("the failed turn worker grant is recorded");
+    assert!(!grant["revoked_at"].is_null(), "{grant}");
     assert!(!f.w.credential("w-turn").exists());
 }
 

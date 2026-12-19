@@ -283,7 +283,8 @@ fn start(
             reason == rules::PeerPick::Select
         });
         let Some(choice) = choice else {
-            let mut wait = json!({"act":"idle","reason":reason,"held":reply["held"]});
+            let mut wait = json!({"act":"idle","reason":reason,"held":reply["held"],
+                "restart_limits":reply["restart_limits"]});
             if reason == rules::PeerPick::Held {
                 let task = blocked.ok_or("Missing held task")?;
                 wait["act"] = json!("look");
@@ -297,6 +298,7 @@ fn start(
         // Discovery can outlive the path it started on. Do not claim an offer on a restricted link.
         if let Some(mut hold) = network::hold(store) {
             hold["held"] = reply["held"].take();
+            hold["restart_limits"] = reply["restart_limits"].take();
             return Ok(hold);
         }
         let claim = json!({"op":"reserve","choice":choice,"survey":survey,"repositories":[choice["repository"]],"free_slots":seat::free_slots()?});

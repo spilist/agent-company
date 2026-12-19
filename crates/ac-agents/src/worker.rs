@@ -79,7 +79,6 @@ pub fn worker(name: &str) -> Option<&'static Worker> {
     WORKERS.iter().find(|w| w.name == name)
 }
 
-/// The CLI whose non-interactive work-turn recipe ac implements first.
 pub fn turn_agent() -> &'static Worker {
     WORKERS
         .iter()
@@ -88,7 +87,6 @@ pub fn turn_agent() -> &'static Worker {
 }
 
 impl Worker {
-    /// Whether ac has a non-interactive work-turn recipe for this CLI.
     pub fn turn_recipe(&self) -> bool {
         self.name == "codex"
     }

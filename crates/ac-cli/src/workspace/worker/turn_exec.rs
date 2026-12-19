@@ -1,4 +1,3 @@
-//! Bounded one-shot CLI execution for a paneless turn, with a PID handshake before exec.
 use super::Result;
 use serde_json::{Value, json};
 use std::{
@@ -74,9 +73,6 @@ fn read_pid(path: &Path, child: &mut Child) -> Result<(u32, Option<String>)> {
     Err("Timed out waiting for the turn launcher pid".into())
 }
 
-/// Hidden `ac worker _turn-exec` launcher: record this PID, wait for one `go`
-/// line on stdin, then replace this process with the CLI. A parent that dies
-/// closes stdin, so the CLI never starts.
 pub(super) fn wrapper(args: &[String]) -> Result<()> {
     if args.len() < 2 {
         return Err("usage: ac worker _turn-exec PIDFILE PROGRAM [ARG...]".into());
