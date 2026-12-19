@@ -220,6 +220,9 @@ impl Bridge<'_> {
             }
             command["secret"] = json!({"slug":parts[0],"destination":parts[1],"name":parts[2]});
         }
+        if supersede.is_none() {
+            command["alongside"] = json!(true);
+        }
         let request = json!({"key":key,"command":command});
         client::session_call(self.endpoint, self.credential, "commands", Some(&request))
     }

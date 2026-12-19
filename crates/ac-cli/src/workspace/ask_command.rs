@@ -38,8 +38,26 @@ pub fn run(thread: &str, body: &str, tail: &[&str]) -> Result<()> {
     let mut grounds_file: Option<String> = None;
     let mut evidence_file: Option<String> = None;
     let mut respondent = "commander".to_string();
+    let mut alongside = false;
+    let mut explicit_supersedes: Option<String> = None;
     let mut i = 0;
     while i < tail.len() {
+        if tail[i] == "--alongside" {
+            alongside = true;
+            i += 1;
+            continue;
+        }
+        if tail[i] == "--supersedes" {
+            if i + 1 >= tail.len() {
+                return Err("--supersedes requires a question id".into());
+            }
+            if explicit_supersedes.is_some() {
+                return Err("Give --supersedes only once".into());
+            }
+            explicit_supersedes = Some(tail[i + 1].to_string());
+            i += 2;
+            continue;
+        }
         if tail[i] == "--secret" {
             if i + 3 >= tail.len() {
                 return Err("--secret requires SLUG DESTINATION NAME".into());
@@ -99,6 +117,9 @@ pub fn run(thread: &str, body: &str, tail: &[&str]) -> Result<()> {
         }
         i += 2;
     }
+    if alongside && explicit_supersedes.is_some() {
+        return Err("Give either --alongside or --supersedes, not both".into());
+    }
     if options.len() > 8 {
         return Err(
             "Keep a question to at most eight alternatives; written answers are always available"
@@ -138,6 +159,8 @@ pub fn run(thread: &str, body: &str, tail: &[&str]) -> Result<()> {
         grounds_text.as_deref(),
         evidence_text.as_deref(),
         (&images, &image_files),
+        alongside,
+        explicit_supersedes.as_deref(),
     )
 }
 
@@ -152,6 +175,8 @@ fn send(
     grounds: Option<&str>,
     evidence_html: Option<&str>,
     (images, image_files): (&[String], &[String]),
+    alongside: bool,
+    explicit_supersedes: Option<&str>,
 ) -> Result<()> {
     crate::journal::store::validate_key(thread)?;
     let (endpoint, credential) = reply_config::read(thread)?;
@@ -182,9 +207,14 @@ fn send(
         Err(error) => return Err(error.into()),
     };
     crate::journal::store::validate_key(&key)?;
-    let (sent_basis, sent_supersede) = ask_view(&endpoint, Path::new(&credential), thread)?;
+    let (sent_basis, auto_supersede) = ask_view(&endpoint, Path::new(&credential), thread)?;
+    let resolve = |auto: Option<String>| explicit_supersedes.map(str::to_owned).or(auto);
+    let sent_supersede = resolve(auto_supersede);
     let send = |basis: serde_json::Value, supersedes: &Option<String>| {
         let mut command = serde_json::json!({"operation":"question", "thread":thread, "basis": basis, "body":body, "options":options, "respondent":respondent, "affects":[], "supersedes":supersedes});
+        if alongside {
+            command["alongside"] = serde_json::json!(true);
+        }
         if let Some(subject) = &about {
             command["about"] = serde_json::to_value(subject)?;
         }
@@ -235,8 +265,9 @@ fn send(
                 .to_string()
                 .contains("The authenticated actor lacks authority") =>
         {
-            let (current_basis, current_supersede) =
+            let (current_basis, current_auto) =
                 ask_view(&endpoint, Path::new(&credential), thread)?;
+            let current_supersede = resolve(current_auto);
             if sent_basis == current_basis && sent_supersede == current_supersede {
                 return Err(hint(error));
             }

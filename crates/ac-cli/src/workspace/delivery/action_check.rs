@@ -1,7 +1,6 @@
 use super::super::{Result, board::generated::Asking, conversation::question, types::QuestionView};
 use rusqlite::Connection;
 use serde_json::{Value, json};
-use std::collections::BTreeSet;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Kind {
@@ -114,61 +113,6 @@ const MAIN_MARKERS: &[&str] = &[
     "기록했습니다",
     "상황 보고",
 ];
-const STOP_EN: &[&str] = &[
-    "the",
-    "and",
-    "for",
-    "with",
-    "this",
-    "that",
-    "you",
-    "your",
-    "from",
-    "into",
-    "have",
-    "will",
-    "can",
-    "are",
-    "not",
-    "but",
-    "please",
-    "need",
-    "must",
-    "should",
-    "commander",
-    "and",
-    "then",
-    "after",
-    "before",
-    "when",
-    "what",
-    "which",
-    "use",
-    "using",
-    "add",
-    "make",
-    "just",
-    "only",
-    "here",
-    "there",
-    "they",
-    "them",
-    "its",
-    "our",
-    "all",
-    "any",
-];
-const STOP_KO: &[&str] = &[
-    "사령", "령관", "관님", "해주", "주세", "세요", "합니", "니다", "필요", "요합", "해요", "하세",
-    "시요", "주십", "십시", "시오", "부탁", "드립", "립니", "바랍", "랍니", "생각", "문제", "경우",
-    "대해", "대한", "위해", "통해", "하시", "있습", "없습", "그리", "리고", "하지", "하는", "한번",
-    "다시", "이거", "그거", "저거", "이것", "그것", "저것", "것을", "것은", "수가", "있어", "없어",
-    "그때", "때문", "정도", "하고", "하면", "해서", "에서", "으로", "로는", "와는", "과는", "보다",
-    "처럼", "두가", "가지", "같은", "다른", "모든", "아직", "이미", "지금", "오늘", "내일", "관이",
-    "관은", "관을", "관도", "관만", "관께", "관에", "님이", "님은", "님을", "님도", "일은", "것은",
-    "것을", "것이", "일이", "개를", "개가", "번째", "매우", "아주",
-];
-
 pub(super) fn segments(text: &str) -> Vec<(Kind, String)> {
     let mut found = Vec::new();
     let mut carry: Option<Kind> = None;
@@ -211,10 +155,10 @@ pub(super) fn segments(text: &str) -> Vec<(Kind, String)> {
                 && INTERROGATIVE_CHOICE_CUES
                     .iter()
                     .any(|cue| lower.contains(cue)));
-        let direct = if action {
-            Some(Kind::Action)
-        } else if choice {
+        let direct = if choice {
             Some(Kind::Choice)
+        } else if action {
+            Some(Kind::Action)
         } else {
             None
         };
@@ -254,47 +198,9 @@ pub(super) fn requests_action(text: &str) -> bool {
     !segments(text).is_empty()
 }
 
-pub(super) fn tokens(text: &str) -> BTreeSet<String> {
-    let mut out = BTreeSet::new();
-    for raw in text.split(|c: char| !c.is_alphanumeric()) {
-        let word = raw.to_lowercase();
-        if word.is_empty() || word.chars().all(|c| c.is_ascii_digit()) {
-            continue;
-        }
-        if word.is_ascii() {
-            if word.len() >= 3 && !STOP_EN.contains(&word.as_str()) {
-                out.insert(word);
-            }
-        } else {
-            let chars: Vec<char> = word.chars().collect();
-            if chars.len() >= 2 {
-                for pair in chars.windows(2) {
-                    let gram: String = pair.iter().collect();
-                    if !STOP_KO.contains(&gram.as_str()) {
-                        out.insert(gram);
-                    }
-                }
-            }
-        }
-    }
-    out
-}
-
-pub(super) fn matches(text: &str, candidate: &str) -> bool {
-    let left = tokens(text);
-    let right = tokens(candidate);
-    left.iter().any(|token| right.contains(token))
-}
-
-fn strong_matches(text: &str, candidate: &str) -> bool {
-    let left = tokens(text);
-    let right = tokens(candidate);
-    if left.is_empty() {
-        return false;
-    }
-    let shared = left.intersection(&right).count();
-    shared >= 1 && shared * 3 >= left.len() * 2
-}
+#[path = "action_check_tokens.rs"]
+mod text;
+use text::{shares_token, strong_matches, tokens};
 
 pub(super) fn evidence_text(view: &QuestionView) -> String {
     let q = &view.question;
@@ -319,7 +225,7 @@ pub(super) fn relevance_order(open: &[QuestionView], text: &str) -> Vec<usize> {
                 .count();
             let loose = found
                 .iter()
-                .filter(|(_, segment)| matches(segment, &q_text))
+                .filter(|(_, segment)| shares_token(segment, &q_text))
                 .count();
             (strong * 1000 + loose * 100 + shared, index)
         })
@@ -422,7 +328,7 @@ pub(super) fn structural_mismatch(open: &[QuestionView], text: &str) -> Option<V
     for (kind, segment) in &found {
         let matching: Vec<&QuestionView> = open
             .iter()
-            .filter(|view| matches(segment, &question_text(view)))
+            .filter(|view| strong_matches(segment, &question_text(view)))
             .collect();
         if !matching.is_empty() && !matching.iter().any(|view| valid_match(*kind, view)) {
             let excerpt: String = segment.chars().take(160).collect();
@@ -438,7 +344,7 @@ pub(super) fn uncovered(open: &[QuestionView], text: &str) -> Option<Value> {
     segments(text).into_iter().find_map(|(kind, segment)| {
         let covered = open
             .iter()
-            .any(|view| matches(&segment, &question_text(view)) && valid_match(kind, view));
+            .any(|view| strong_matches(&segment, &question_text(view)) && valid_match(kind, view));
         (!covered).then(|| {
             json!({
                 "required": true, "matched": false, "kind": format!("{kind:?}").to_lowercase(),
@@ -453,7 +359,7 @@ pub(super) fn detail(text: &str, open: &[QuestionView]) -> (String, String) {
     for (kind, segment) in &found {
         let covered = open
             .iter()
-            .any(|view| matches(segment, &question_text(view)) && valid_match(*kind, view));
+            .any(|view| strong_matches(segment, &question_text(view)) && valid_match(*kind, view));
         if !covered {
             return (
                 format!("{kind:?}").to_lowercase(),

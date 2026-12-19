@@ -143,6 +143,7 @@ fn main_stop_hook_uses_decisions_api_and_blocks_until_steps_and_done_option_are_
     let reason = blocked["reason"].as_str().unwrap();
     assert!(reason.contains("ac workspace ask"), "{reason}");
     assert!(reason.contains(&thread), "{reason}");
+    assert!(reason.contains("--alongside"), "{reason}");
     let seen = mock.requests();
     assert_eq!(seen.len(), 1);
     assert_eq!(seen[0].authorization, "bearer test-secret-key");
@@ -338,6 +339,9 @@ fn an_empty_board_and_a_failing_decisions_service_still_block_an_uncovered_actio
 
 #[path = "commander_action_repair.rs"]
 mod repair;
+
+#[path = "commander_action_replay.rs"]
+mod replay;
 
 #[test]
 fn a_vault_value_cut_in_half_by_truncation_is_never_sent() {

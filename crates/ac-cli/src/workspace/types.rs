@@ -181,6 +181,8 @@ pub struct Question {
     pub respondent: String,
     pub affects: Vec<Target>,
     pub supersedes: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub alongside: bool,
     pub recorded_at: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub grounds: String,

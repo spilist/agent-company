@@ -128,7 +128,16 @@ pub fn commander_action(root: &Path, actor: &str, text: &str) -> Result<Value> {
         return Ok(json!({"required": false}));
     }
     let open = action_check::open_questions(&tx)?;
-    let (input, full, complete) = judge_input(text, &open);
+    let (input, full, board_complete) = judge_input(text, &open);
+    let seen_turn = fit_tail(text, TURN_BYTES);
+    let omitted_len = text.len() - seen_turn.len();
+    let turn_complete = omitted_len == 0;
+    let hidden_uncovered = if turn_complete {
+        None
+    } else {
+        action_check::uncovered(&open, &text[..omitted_len])
+    };
+    let complete = board_complete && turn_complete;
     let probability = crate::decisions::screen(&Value::String(full))
         .and_then(|()| {
             crate::decisions::predicate(
@@ -143,17 +152,11 @@ pub fn commander_action(root: &Path, actor: &str, text: &str) -> Result<Value> {
     let covered = action_check::all_covered(&open, text);
     let high = probability.is_some_and(|value| value >= COMMANDER_ACTION_THRESHOLD);
     let required = if high {
-        if structural.is_some() {
-            true
-        } else if !complete && covered {
-            false
-        } else {
-            true
-        }
+        structural.is_some() || complete || !covered
     } else if probability.is_none() {
         structural.is_some() || uncovered.is_some()
     } else {
-        structural.is_some()
+        structural.is_some() || hidden_uncovered.is_some()
     };
     if !required {
         return Ok(json!({"required": false, "probability": probability}));
@@ -231,10 +234,10 @@ pub(super) fn action_block(agent: &dyn Agent, hook: &Hook, response: &Value) -> 
     let kind = action["kind"].as_str().unwrap_or("action");
     let excerpt = action["segment"].as_str().unwrap_or("");
     let hint = if kind == "choice" {
-        format!("ac workspace ask {thread} \"...\" --option OPTION_A --option OPTION_B")
+        format!("ac workspace ask {thread} \"...\" --alongside --option OPTION_A --option OPTION_B")
     } else {
         format!(
-            "ac workspace ask {thread} \"...\" --option 했다 --option 나중에 --step \"exact step\""
+            "ac workspace ask {thread} \"...\" --alongside --option 했다 --option 나중에 --step \"exact step\""
         )
     };
     let reason = format!(

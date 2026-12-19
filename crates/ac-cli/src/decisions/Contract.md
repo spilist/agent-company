@@ -40,7 +40,10 @@ omitted or truncated questions are marked as unknown coverage, not absent. The l
 check reads every open question: on a complete board a positive probability blocks as before;
 when the judge input is incomplete, a positive probability does not block only when every
 nonempty line of the turn is a directed segment closely covered by a valid open card, and
-otherwise blocks, including prose that local cue detection does not recognize.
+otherwise blocks, including prose that local cue detection does not recognize. Turn truncation is
+tracked separately from board projection: when only the tail of the turn is sent, a low
+probability about that tail does not waive a locally uncovered directed segment in the omitted
+prefix.
 
 Known limits, stated so nobody assumes more: the guard matches a vault value as it is written,
 inside decoded strings and the encoded body. It does not match a value that the turn re-encoded

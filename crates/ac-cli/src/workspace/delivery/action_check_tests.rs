@@ -1,5 +1,4 @@
 use super::*;
-use super::*;
 
 fn cases() -> Value {
     serde_json::from_str(include_str!("../fixtures/commander_action_cases.json")).unwrap()
@@ -125,8 +124,21 @@ fn guard_and_local_segment_helpers_are_measured() {
     ));
     assert!(!requests_action("괜찮으신지 확인했습니다. 할 일 없다."));
     assert!(!requests_action("검토 pass와 설치 결정을 기록했습니다."));
-    assert!(matches(
+    assert_eq!(
+        segments("배포 지역을 선택해 주세요.")[0].0,
+        Kind::Choice,
+        "an explicit selection request with choices is a choice, not an action"
+    );
+    assert!(strong_matches(
         "Tailscale 접근 규칙에 한 줄을 추가해 주세요.",
-        "Tailscale 접근 규칙 추가 단계"
+        "Tailscale 접근 규칙에 한 줄을 추가해 주세요. Tailscale 콘솔에서 한 줄 추가"
+    ));
+    assert!(!strong_matches(
+        "장치 B에 로그인해 주세요.",
+        "장치 A에 로그인해 주세요. 장치 A에서 ac 로그인"
+    ));
+    assert!(!strong_matches(
+        "peer-b에 로그인해 주세요.",
+        "peer-a에 로그인해 주세요. peer-a에서 ac 로그인"
     ));
 }

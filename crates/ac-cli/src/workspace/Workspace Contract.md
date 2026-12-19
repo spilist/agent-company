@@ -252,8 +252,8 @@ A written answer without an alternative is still accepted.
 **Comment** posts text for main to review. The question stays open until someone answers or main records its judgment.
 **Note only** sends a `comment` with `opinion_only: true` to exclude it from answer recognition.
 A conversation holds at most one unsettled question across all respondents.
-Within the workspace write transaction a new question replaces the previous unsettled one, including a controller question, even when the request omits `supersedes`.
-An explicit `supersedes` names the last question in this conversation and can also correct its answer, preserving the original answer.
+Within the workspace write transaction a new question replaces the previous unsettled one, including a controller question, even when the request omits `supersedes`; an `alongside` question stays open with the others instead, and later questions do not implicitly supersede it.
+An explicit `supersedes` names the last question in this conversation or a current open question and can also correct its answer, preserving the original answer.
 On older stores the next question in the same conversation also closes an unanswered predecessor that lacks an explicit successor, even after the new question is answered.
 Explicit links between retro periods take precedence.
 The same projection checks old answer links, decision lists, push capture and goal conditions.

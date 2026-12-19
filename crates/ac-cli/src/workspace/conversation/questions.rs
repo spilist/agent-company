@@ -2,7 +2,7 @@ use super::validate_links;
 use crate::journal;
 use crate::workspace::{
     Result,
-    board::generated::{self as board, Replacement},
+    board::generated::{self as board, Asking, Replacement},
     operations, threads,
     types::{Command, Question, QuestionSubject, QuestionView, Request, Thread},
     wiki,
@@ -53,7 +53,7 @@ pub(in crate::workspace) fn question(
         )
         .optional()?;
     let later = db.query_row(
-        "SELECT id FROM workspace_questions WHERE thread=?1 AND sequence>(SELECT sequence FROM workspace_questions WHERE id=?2) ORDER BY sequence LIMIT 1",
+        "SELECT id FROM workspace_questions WHERE thread=?1 AND sequence>(SELECT sequence FROM workspace_questions WHERE id=?2) AND supersedes IS NULL AND COALESCE(json_extract(document,'$.alongside'),0)=0 ORDER BY sequence LIMIT 1",
         params![q.thread, id], |r| r.get(0),
     ).optional()?;
     let withdrawn = q.withdrawal.is_some();
@@ -120,6 +120,7 @@ pub(in crate::workspace) fn create(db: &Connection, request: &Request, at: &str)
         evidence_html,
         steps,
         secret,
+        alongside,
         tailscale,
     } = &request.command
     else {
@@ -176,6 +177,10 @@ pub(in crate::workspace) fn create(db: &Connection, request: &Request, at: &str)
     fields.extend(steps_text.iter().map(String::as_str));
     super::super::vault::question_secret::reject_known_leaks_many(db, &fields)?;
     super::super::images::content(db, &image_ids)?;
+    let alongside = alongside.unwrap_or(false);
+    if alongside && supersedes.is_some() {
+        return Err("Give alongside or supersedes, not both".into());
+    }
     let last = latest_question(db, thread)?;
     let mut replaces = None;
     if let Some(id) = last {
@@ -196,26 +201,61 @@ pub(in crate::workspace) fn create(db: &Connection, request: &Request, at: &str)
             && stored.steps == steps_text
             && stored.secret == *secret
             && stored.tailscale.as_ref() == tailscale.as_deref();
-        let replacement = board::replacement(
-            supersedes.is_some(),
-            supersedes.as_ref() == Some(&id),
-            same,
-            existing.state,
-        );
-        if super::super::landing::generated::displaces_commander(
-            replacement == Replacement::Replace,
-            stored.respondent == "commander",
-            respondent == "commander",
-        ) {
-            return Err("Only a question for the commander can replace the commander's question in this conversation".into());
-        }
-        match replacement {
-            Replacement::Refuse => {
+        if alongside {
+            if same && matches!(existing.state, Asking::Waiting | Asking::Yours) {
+                return Ok(serde_json::to_value(stored)?);
+            }
+        } else if let Some(target) = supersedes.as_deref()
+            && target != id
+        {
+            let target_stored: Option<Question> = db
+                .query_row(
+                    "SELECT document FROM workspace_questions WHERE id=?1 AND thread=?2",
+                    params![target, thread],
+                    |row| row.get(0),
+                )
+                .optional()?
+                .map(|text: String| serde_json::from_str(&text))
+                .transpose()?;
+            let Some(target_stored) = target_stored else {
+                return Err("Replace only the last eligible question in this conversation".into());
+            };
+            let target_view = question(db, target, None)?;
+            if !matches!(target_view.state, Asking::Waiting | Asking::Yours) {
                 return Err("Replace only the last eligible question in this conversation".into());
             }
-            Replacement::Reuse => return Ok(serde_json::to_value(stored)?),
-            Replacement::Replace => replaces = Some(id),
-            Replacement::Fresh => (),
+            if super::super::landing::generated::displaces_commander(
+                true,
+                target_stored.respondent == "commander",
+                respondent == "commander",
+            ) {
+                return Err("Only a question for the commander can replace the commander's question in this conversation".into());
+            }
+            replaces = Some(target.to_owned());
+        } else {
+            let replacement = board::replacement(
+                supersedes.is_some(),
+                supersedes.as_ref() == Some(&id),
+                same,
+                existing.state,
+            );
+            if super::super::landing::generated::displaces_commander(
+                replacement == Replacement::Replace,
+                stored.respondent == "commander",
+                respondent == "commander",
+            ) {
+                return Err("Only a question for the commander can replace the commander's question in this conversation".into());
+            }
+            match replacement {
+                Replacement::Refuse => {
+                    return Err(
+                        "Replace only the last eligible question in this conversation".into(),
+                    );
+                }
+                Replacement::Reuse => return Ok(serde_json::to_value(stored)?),
+                Replacement::Replace => replaces = Some(id),
+                Replacement::Fresh => (),
+            }
         }
     } else if supersedes.is_some() {
         return Err("This conversation has no question to replace".into());
@@ -232,6 +272,7 @@ pub(in crate::workspace) fn create(db: &Connection, request: &Request, at: &str)
         respondent: respondent.clone(),
         affects: affects.clone(),
         supersedes: replaces.clone(),
+        alongside,
         recorded_at: at.into(),
         about: about.clone(),
         grounds: grounds_text,

@@ -11,6 +11,7 @@ fn question() -> Value {
         "respondent":"commander","affects":[{"kind":"task","id":"task"}],"supersedes":"stale",
         "about":{"kind":"thread","id":"t"},"grounds":"Because","images":["image"],
         "evidence_html":"<p>page</p>","steps":["Step"],"secret":{"slug":"ac","destination":"preview","name":"TOKEN"},
+        "alongside":true,
         "tailscale":{"kind":"setup","source":"tag:grokbot","service":"svc:ac","port":10000}}}))
     .unwrap();
     serde_json::from_str(&serde_json::to_string(&request).unwrap()).unwrap()

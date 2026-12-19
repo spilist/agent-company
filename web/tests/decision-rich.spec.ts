@@ -231,13 +231,13 @@ test('commander sees steps and a one-time vault reveal on the phone, and the fir
     execFileSync(binary, ['vault', 'import', 'ac', 'preview'], { input: `GROK_TOKEN='${secret}'\n`, env: { ...process.env, HOME: f.directory } });
     const second = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Choose the Codex profile.', session: null })).result.thread as string;
     const asked = await f.apply('fixture-codex', {
-      operation: 'question', thread: first, basis: f.thread(first).basis,
+      operation: 'question', thread: first, basis: (await f.thread(first)).basis,
       body: 'Open the Grok console and register the bot.', options: ['했다', '나중에'], respondent: 'commander', affects: [], supersedes: null,
       grounds: 'Use the vault token.', steps: ['Open Tailscale Access controls', 'Add the Grok Bot token'],
       secret: { slug: 'ac', destination: 'preview', name: 'GROK_TOKEN' },
     });
     const question = (asked as { key: string }).key;
-    await f.apply('fixture-codex', { operation: 'question', thread: second, basis: f.thread(second).basis, body: 'Switch peer-b to opengateway?', options: ['Keep', 'Switch'], respondent: 'commander', affects: [], supersedes: null });
+    await f.apply('fixture-codex', { operation: 'question', thread: second, basis: (await f.thread(second)).basis, body: 'Switch peer-b to opengateway?', options: ['Keep', 'Switch'], respondent: 'commander', affects: [], supersedes: null });
 
     await page.goto(`${f.origin}/agent-company/`);
     const decisions = page.getByRole('region', { name: 'Decisions waiting for you', exact: true });
@@ -254,7 +254,7 @@ test('commander sees steps and a one-time vault reveal on the phone, and the fir
     await full.getByRole('button', { name: 'Reveal secret once', exact: true }).tap();
     await expect(full.getByText(secret, { exact: true })).toBeVisible();
     expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain(secret);
-    expect(JSON.stringify(f.show())).not.toContain(secret);
+    expect(JSON.stringify(await f.state())).not.toContain(secret);
     await page.screenshot({ path: info.outputPath('commander-secret-revealed-390x844.png') });
 
     await page.reload();
@@ -263,7 +263,7 @@ test('commander sees steps and a one-time vault reveal on the phone, and the fir
     if (await again.getByRole('link', { name: /Read grounds/ }).isVisible()) await again.getByRole('link', { name: /Read grounds/ }).click();
     await expect(decisions.getByText('Secret GROK_TOKEN was already revealed once.')).toBeVisible();
     await expect(decisions.getByText(secret, { exact: true })).toHaveCount(0);
-    expect(JSON.stringify(f.show())).not.toContain(secret);
+    expect(JSON.stringify(await f.state())).not.toContain(secret);
     const reopened = decisions.locator(`[data-decision="${question}"]`);
     await expect(reopened.getByRole('button', { name: 'Copy', exact: true })).toHaveCount(0);
     const answerInConversation = reopened.getByRole('button', { name: 'Answer in the conversation ↗', exact: true });
@@ -273,7 +273,7 @@ test('commander sees steps and a one-time vault reveal on the phone, and the fir
     await expect(pane.locator(`[data-decision-target="${question}"]`)).toContainText('Response recorded');
     await pane.getByRole('button', { name: 'Close conversation', exact: true }).click();
     await expect(decisions.locator('.head')).toContainText('1 waiting');
-    expect(f.show().questions.find(q => q.id === question)!.state).toBe('answered');
+    expect((await f.state()).questions.find(q => q.id === question)!.state).toBe('answered');
 
     const workerKey = readFileSync(resolve(f.store, 'credentials/fixture-codex.key'), 'utf8').trim();
     const workerContext = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
