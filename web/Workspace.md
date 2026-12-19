@@ -92,7 +92,7 @@ Home returns to the top of the company even when the desktop stage has scrolled 
 On a phone, Boards opens the list over the stage.
 On desktop, use the arrow on the bottom edge of the list to collapse or expand it.
 The virtual keyboard control appears on touch devices.
-**Recent** lists each conversation once by your latest message, newest first. Find still searches everyone's words.
+**Recent** lists each conversation once by your latest message, newest first, and beside them what you typed to a main in a terminal, each marked **Terminal**. Those come only to your own view from the conversation archive of every session that held main, through the same person attribution as `ac conversations statements`, so deliveries and pasted notices stay out. A terminal statement says **Goal opened** or **Main commissioned** when a record cites it, and otherwise **No goal linked**, which does not say it went unanswered. When the prompt hook has captured input for a main after what its archive holds, the server imports that main's own provider log first (the log path comes from the hook's record), so new words show without a hand import. Each main is counted against its own archive, so Recent says how many newer inputs the prompt hook captured that are still not shown, or that it could not count; one main's later import never hides another's pending input. Find still searches everyone's words.
 As commander, select **Done** beside the conversation title to fold its card on the board.
 Select the one-line card to read it or **Reopen** to restore it across browsers.
 A new or edited message restores the card. A question needing you or a kept draft stays visible.

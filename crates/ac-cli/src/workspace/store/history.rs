@@ -8,6 +8,17 @@ use rusqlite::Connection;
 use serde_json::Value;
 use std::collections::HashMap;
 
+#[path = "terminal.rs"]
+pub(in crate::workspace) mod terminal;
+
+pub fn load_session(db: &Connection, id: &str) -> Result<crate::workspace::types::Session> {
+    journal::store::load(
+        db,
+        "SELECT document FROM workspace_sessions WHERE id = ?1",
+        id,
+    )
+}
+
 pub(super) fn read(
     tx: &Connection,
     session: Option<&str>,
@@ -27,6 +38,7 @@ pub(super) fn read(
         promises,
         message_outcomes,
         message_partitions,
+        terminal: None,
     })
 }
 
