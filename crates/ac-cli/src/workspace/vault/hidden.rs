@@ -1,4 +1,3 @@
-//! Shell-independent hidden input for `ac vault set`.
 use super::Result;
 use std::{
     fs::File,
@@ -32,7 +31,6 @@ impl Prompt {
             .ok_or(
                 "Cannot read terminal settings with stty; redirect one value per line instead",
             )?;
-        // Without isig, Ctrl-C reaches us as a byte, so the echo is always restored.
         let status = Command::new("stty")
             .args(["-echo", "-isig"])
             .stdin(tty()?)
@@ -91,8 +89,6 @@ impl Drop for Prompt {
         }
     }
 }
-
-/// Quote a value so `decode` and `settings` read it back unchanged.
 pub fn encode(value: &str) -> String {
     let plain = |c: char| !c.is_whitespace() && !"'\"`\\$#".contains(c);
     if value.chars().all(plain) {
