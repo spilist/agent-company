@@ -1,4 +1,3 @@
-//! Fresh per-host agy login readings for the controller's login decision.
 use super::{Profile, Survey, now, readings};
 use crate::workspace::worker::rotation_generated as rules;
 use std::path::Path;

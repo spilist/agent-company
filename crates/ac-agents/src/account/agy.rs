@@ -1,4 +1,3 @@
-//! Bind the Antigravity CLI 1.6.0 login without opening its token storage.
 use super::{Identity, Result, identity as account_identity, shell};
 use sha2::{Digest, Sha256};
 use std::{
@@ -15,7 +14,6 @@ pub(super) const FORCE_FILE: &str = "AGY_CLI_FORCE_FILE_TOKEN_STORAGE";
 const LIMIT: Duration = Duration::from_secs(5);
 const OUTPUT_LIMIT: usize = 64 * 1024;
 
-/// The CLI is installed but its account is missing or expired.
 #[derive(Debug)]
 pub struct LoginRequired;
 

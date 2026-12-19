@@ -1,4 +1,3 @@
-//! One controller-owned board decision per host for an agy login that needs a person.
 use super::super::{
     Result,
     delivery::overlord,
