@@ -135,11 +135,20 @@ The entry starts only on a loopback address, with a session credential, an exist
   [run](mcp_http.rs#run) serves without a graceful shutdown, so stopping the process ends it at once, without waiting for open connections: nothing is held between requests, and a stalled caller must not delay a stop.
 - `read` offers and runs only the tools without arguments; `write` adds `record_statement`, `propose_goal` and `suggest_answer`.
 - `status` also carries `board`, the lines of `ac workspace look` for the connected session without the local endpoint and credential path.
+  The [controller](server/state.rs#snapshot) renders the board and selects the connected thread, frames and interpretations together on the authenticated look path.
+  An older controller returns ordinary look data, which the bridge rejects without retrying a full snapshot.
   The board names goals, tasks, sessions, panes, conversations, questions, standing conditions and reports across the company, with their states, counts, waiting reasons and build timing, and holds no message text.
 - Each admitted JSON-RPC message writes one line to standard error with its method, the tool name or the requested protocol version and client name, and the number of requests refused since the previous admitted message, not counting the refusals written as their own line.
   A request with the token that is refused for its `Origin` or protocol version writes one line with that value, quoted and cut to 80 characters, or `undecodable`.
   A request refused without the token writes nothing and is only counted.
   Arguments, results and the token are not written.
+
+The [local watch check](mcp_check.rs#run) uses the existing token on loopback without redirects or proxies.
+It validates initialization and tool discovery, then compares the authenticated initialization metadata with the local digest of the executable device and inode captured at startup.
+Run both through the same installed file. A separate copy counts as different even with identical bytes.
+A mismatch or missing identity leaves the read unverified and avoids polling a legacy full snapshot.
+Only a successful tool result with the expected thread and board confirms the local read.
+[Supervision](../../../../docs/Install.md#supervise-a-local-mcp-entry) routes a fixed diagnostic through watch and keeps external client confirmation separate.
 
 The entry carries the role of its session, so a holder of the token writes in the thread as that session whatever role it later receives.
 The [process test](command_test/mcp_http.rs) runs the entry on a real socket and checks near-miss tokens against real reads and writes, refusal before an unsent body, reconnection, origins and protocol versions with and without the token, work from another conversation on the board without its text, a reply read back, a token replaced or removed while an admitted request's body is awaited, token replacement, file access and links, what the entry writes about itself, read mode and the start refusals.
