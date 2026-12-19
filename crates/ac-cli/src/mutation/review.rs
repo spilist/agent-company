@@ -58,20 +58,10 @@ pub(super) struct Listing {
     head: String,
     date: String,
     files: Vec<Value>,
-    /// Entries of `test_review.carried` that still count as unreviewed at `head`.
     open: usize,
     carried: Vec<Value>,
 }
 
-/// Candidates a past review listed but did not settle stay in `test_review.carried`, so the next
-/// review still sees them after `reviewed` moved past the change that introduced them. Each entry
-/// names a `path` and the `needle` line it pins (`count` times, default once) and the `owner` and
-/// `source` of the open question. At `head` an entry is `open` while its line is present, `kept`
-/// while a reason records that the line is a real boundary, `settled` only when the line is gone
-/// and a recorded `settled` reason says why, and `changed` when the line or file is gone without
-/// that record. Everything but `kept` and `settled` counts as unreviewed; `carried_unlocated`
-/// counts candidates a review could not point at a line. A malformed entry is an error, so the
-/// reading is unknown instead of zero.
 fn carried(dir: &Path, review: &Value, head: &str) -> Result<(usize, Vec<Value>), String> {
     let mut open = review["carried_unlocated"].as_u64().map_or(
         if review.get("carried_unlocated").is_none_or(Value::is_null) {

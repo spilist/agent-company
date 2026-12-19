@@ -368,7 +368,6 @@ fn a_carried_candidate_outlives_the_review_that_moved_past_it_until_a_dispositio
         review::review(dir, &registry, "HEAD")
     };
     let entry = json!({"path":"src/a.rs","needle":pin,"owner":"main","source":"cand-1"});
-    // The range is clean, yet the carried line keeps the reading at attention and counted.
     let (reading, detail, _) = read(json!([entry]));
     assert_eq!(reading["level"], "attention");
     assert_eq!(detail["carried"][0]["status"], "open");
@@ -378,7 +377,6 @@ fn a_carried_candidate_outlives_the_review_that_moved_past_it_until_a_dispositio
             .unwrap()
             .contains("1 unreviewed")
     );
-    // Moving the reviewed commit is not a resolution: the entry is untouched by advance.
     let registry = dir.join("registry.json");
     fs::write(
         &registry,
@@ -387,7 +385,6 @@ fn a_carried_candidate_outlives_the_review_that_moved_past_it_until_a_dispositio
     .unwrap();
     let data = review::advance(dir, &registry, "read the diff", "HEAD", "day2").unwrap();
     assert_eq!(data["test_review"]["carried"], json!([entry]));
-    // A boundary kept with a reason is shown but no longer unreviewed.
     let mut kept = entry.clone();
     kept["kept"] = "refused write boundary".into();
     let (reading, detail, _) = read(json!([kept]));
@@ -398,7 +395,6 @@ fn a_carried_candidate_outlives_the_review_that_moved_past_it_until_a_dispositio
         ),
         (Some("ok"), Some("kept"))
     );
-    // The line goes: without a recorded reason it is `changed` and still counted; with one it is settled.
     commit(
         dir,
         &[(
@@ -418,7 +414,6 @@ fn a_carried_candidate_outlives_the_review_that_moved_past_it_until_a_dispositio
     settled["settled"] = "positive assertion on the next line catches the same fault".into();
     let (_, detail, _) = read(json!([settled]));
     assert_eq!(detail["carried"][0]["status"], "settled");
-    // A removed file is never settled, and candidates no one could locate still count.
     commit(dir, &[("src/a.rs", None)]);
     let (_, detail, _) = read(json!([settled]));
     assert_eq!(detail["carried"][0]["status"], "changed");
@@ -429,7 +424,6 @@ fn a_carried_candidate_outlives_the_review_that_moved_past_it_until_a_dispositio
             .unwrap()
             .contains("3 unlocated")
     );
-    // A malformed list reads unknown, never zero.
     let (reading, _, _) = read(json!([{"path":"src/a.rs"}]));
     assert_eq!(reading["level"], "unknown");
 }
