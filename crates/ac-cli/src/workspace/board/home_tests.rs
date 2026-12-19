@@ -71,6 +71,11 @@ fn context_brief() -> Brief {
         open_promises: vec![],
         waiting_delivery: vec![],
         waiting_tasks: vec![],
+        officer: crate::workspace::brief::Officer {
+            state: "seated",
+            left: vec![],
+            latest: None,
+        },
     }
 }
 
