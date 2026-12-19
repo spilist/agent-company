@@ -64,6 +64,14 @@ private def providerOutputCases : Translate.Module := {
   source := ""
   tests := ""
   cases := fun () => [
+    ("maximum_length", pure [[toJson (toString AcProvider.maxLength)]]),
+    ("category", pure [[toJson AcProvider.categoryTable]]),
+    ("transition", pure [[toJson AcProvider.transitionTable]]),
+    ("invalid_category", pure [[toJson (toString AcProvider.invalidCategory)]]),
+    ("start_state", pure [[toJson (toString AcProvider.startState)]]),
+    ("accept_state", pure [[toJson (toString AcProvider.acceptState)]]),
+    ("vectors", pure [[toJson AcProvider.expectedVectors]]),
+    ("shell", pure [[toJson (AcProvider.tableShell ++ AcProvider.wrapperShell)]]),
     ("table", pure [[toJson AcProvider.tableSource]]),
     ("wrapper", pure [[toJson AcProvider.wrapperSource]]),
     ("assembled", pure [[toJson AcProvider.rustSource]])

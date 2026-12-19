@@ -83,6 +83,8 @@ pub(super) fn for_options_in(
         &inputs.base,
         &inputs.commit,
         specs,
+        inputs.generated,
+        inputs.rule_sources,
     )?))
 }
 
@@ -91,6 +93,8 @@ struct Inputs {
     base: String,
     commit: String,
     specs: Option<Vec<Spec>>,
+    generated: bool,
+    rule_sources: bool,
 }
 
 fn inputs(options: &[String], cwd: &Path) -> super::Result<Option<Inputs>> {
@@ -116,12 +120,29 @@ fn inputs(options: &[String], cwd: &Path) -> super::Result<Option<Inputs>> {
         .filter(|path| !path.is_empty())
         .map(str::to_owned)
         .collect::<Vec<_>>();
+    let generated = changed.iter().any(|path| generated_path(path));
+    let selected = specs(&changed)?;
+    let rule_sources = selected.is_some();
+    let specs = if generated && selected.is_none() {
+        Some(SPECS.to_vec())
+    } else {
+        selected
+    };
     Ok(Some(Inputs {
         repo,
         base,
         commit: commit.to_owned(),
-        specs: specs(&changed)?,
+        specs,
+        generated,
+        rule_sources,
     }))
+}
+
+fn generated_path(path: &str) -> bool {
+    path.ends_with("/generated.rs")
+        || path.ends_with("_generated.rs")
+        || path.ends_with("generated.ts")
+        || path.contains("/generated/")
 }
 
 pub(super) fn has_install_option(options: &[String]) -> bool {
@@ -144,7 +165,15 @@ pub(super) fn prepare(
         return Ok(None);
     };
     let table = if let Some(specs) = &inputs.specs {
-        compare(&inputs.repo, &inputs.base, &inputs.commit, specs)?.unwrap_or_default()
+        compare(
+            &inputs.repo,
+            &inputs.base,
+            &inputs.commit,
+            specs,
+            inputs.generated,
+            inputs.rule_sources,
+        )?
+        .unwrap_or_default()
     } else {
         String::new()
     };
@@ -240,7 +269,7 @@ fn cache_store(root: &Path, key: &str, table: &str) -> super::Result<()> {
         .unwrap_or_default()
         .as_nanos();
     let temporary = directory.join(format!(".{key}-{}-{stamp}.tmp", std::process::id()));
-    let digest = digest(table.as_bytes());
+    let digest = digest(format!("{key}\0{table}").as_bytes());
     fs::write(&temporary, format!("{digest}\n{table}"))?;
     fs::rename(temporary, directory.join(format!("{key}.md")))?;
     Ok(())
@@ -253,7 +282,7 @@ fn cache_read(root: &Path, key: &str) -> super::Result<Option<String>> {
             let (digest, table) = text
                 .split_once('\n')
                 .ok_or("The prepared rule changes have no content digest; use workspace ask")?;
-            if digest != self::digest(table.as_bytes()) {
+            if digest != self::digest(format!("{key}\0{table}").as_bytes()) {
                 return Err(
                     "The prepared rule changes do not match their content digest; use workspace ask"
                         .into(),
@@ -330,12 +359,19 @@ fn specs(changed: &[String]) -> super::Result<Option<Vec<Spec>>> {
     Ok(Some(selected))
 }
 
-fn compare(repo: &Path, base: &str, commit: &str, specs: &[Spec]) -> super::Result<Option<String>> {
+fn compare(
+    repo: &Path,
+    base: &str,
+    commit: &str,
+    specs: &[Spec],
+    generated: bool,
+    rule_sources: bool,
+) -> super::Result<Option<String>> {
     let before = worktree(repo, base.trim())?;
     let after = worktree(repo, commit)?;
     let before = samples(&before.path, specs)?;
     let after = samples(&after.path, specs)?;
-    render_changes(&before, &after)
+    render_changes_with_generated(&before, &after, generated, rule_sources)
 }
 
 struct Worktree {
@@ -509,7 +545,19 @@ fn rule_rows(samples: &Value) -> super::Result<Rules> {
     Ok(result)
 }
 
+#[cfg(test)]
 fn render_changes(before: &Value, after: &Value) -> super::Result<Option<String>> {
+    render_changes_with_generated(before, after, false, false)
+}
+
+fn render_changes_with_generated(
+    before: &Value,
+    after: &Value,
+    generated_file_changed: bool,
+    rule_source_changed: bool,
+) -> super::Result<Option<String>> {
+    validate_assemblies(before)?;
+    validate_assemblies(after)?;
     let before = rule_rows(before)?;
     let after = rule_rows(after)?;
     let mut names = before
@@ -524,10 +572,23 @@ fn render_changes(before: &Value, after: &Value) -> super::Result<Option<String>
         .filter(|name| before.get(*name) != after.get(*name))
         .cloned()
         .collect::<Vec<_>>();
+    let generated_baseline = before
+        .keys()
+        .any(|name| name.starts_with("generated-output::"));
+    let generated_changed = changed_names
+        .iter()
+        .any(|name| name.starts_with("generated-output::") && before.contains_key(name));
+    if generated_file_changed && !generated_changed && (generated_baseline || !rule_source_changed)
+    {
+        return Err("Generated files changed without a changed generated-output sample".into());
+    }
     for name in changed_names
         .iter()
         .filter(|name| name.starts_with("generated-output::"))
     {
+        if !before.contains_key(name) {
+            continue;
+        }
         let suite = name
             .strip_prefix("generated-output::")
             .and_then(|rest| rest.split("::").next())
@@ -542,8 +603,25 @@ fn render_changes(before: &Value, after: &Value) -> super::Result<Option<String>
         } else {
             changed_names.iter().any(|changed| match suite {
                 "provider" => match specific {
-                    "wrapper" => changed == "provider::valid",
-                    "table" => changed.starts_with("provider::") && changed != "provider::valid",
+                    "table" => {
+                        changed == "provider::maximum_length"
+                            || changed == "provider::category"
+                            || changed == "provider::advance"
+                            || changed == "provider::invalid_category"
+                    }
+                    "wrapper" => {
+                        changed == "provider::category"
+                            || changed == "provider::advance"
+                            || changed == "provider::start_state"
+                            || changed == "provider::accept_state"
+                    }
+                    "maximum_length" => changed == "provider::maximum_length",
+                    "category" => changed == "provider::category",
+                    "transition" => changed == "provider::advance",
+                    "invalid_category" => changed == "provider::invalid_category",
+                    "start_state" => changed == "provider::start_state",
+                    "accept_state" => changed == "provider::accept_state",
+                    "vectors" => changed == "provider::category" || changed == "provider::advance",
                     _ => false,
                 },
                 "compose" => match specific {
@@ -563,8 +641,8 @@ fn render_changes(before: &Value, after: &Value) -> super::Result<Option<String>
                 "delivery" => specific == "status" && changed == "delivery-manual::status",
                 "workspace" => changed == "workspace-manual::command_descriptions",
                 "docs" => changed.starts_with("docs::") || changed.starts_with("docs-manual::"),
-                "issues" => changed.starts_with("issues::"),
                 "duty" => changed.starts_with("duty::"),
+                "issues" => false,
                 _ => false,
             })
         };
@@ -622,6 +700,47 @@ fn render_changes(before: &Value, after: &Value) -> super::Result<Option<String>
         return Err("The changed-row table is too large for one installation decision".into());
     }
     Ok(Some(table))
+}
+
+fn validate_assemblies(samples: &Value) -> super::Result<()> {
+    let rules = rule_rows(samples)?;
+    for (name, rows) in &rules {
+        let Some(suite) = name
+            .strip_prefix("generated-output::")
+            .and_then(|rest| rest.split("::").next())
+        else {
+            continue;
+        };
+        if !name.ends_with("::assembled") {
+            continue;
+        }
+        let assembled = rows
+            .values()
+            .find_map(|(_, result)| result.as_str())
+            .ok_or_else(|| format!("Generated output {name} is not a string"))?;
+        let prefix = format!("generated-output::{suite}::");
+        for (fragment_name, fragment_rows) in &rules {
+            if fragment_name == name
+                || !fragment_name.starts_with(&prefix)
+                || fragment_name.ends_with("::shell")
+            {
+                continue;
+            }
+            for (_, result) in fragment_rows.values() {
+                if let Some(fragment) = result.as_str()
+                    && !fragment.is_empty()
+                    && !assembled.contains(fragment)
+                {
+                    return Err(format!(
+                        "Generated output {assembled_name} omits its changed fragment {fragment_name}",
+                        assembled_name = name
+                    )
+                    .into());
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 fn rule_label(rule: &str) -> String {
@@ -815,18 +934,24 @@ mod tests {
             base: "a".repeat(40),
             commit: "b".repeat(40),
             specs: Some(vec![SPECS[0]]),
+            generated: false,
+            rule_sources: false,
         };
         let different_suite = Inputs {
             specs: Some(vec![SPECS[1]]),
             repo: base.repo.clone(),
             base: base.base.clone(),
             commit: base.commit.clone(),
+            generated: false,
+            rule_sources: false,
         };
         let different_base = Inputs {
             repo: PathBuf::from("repo"),
             base: "c".repeat(40),
             commit: "b".repeat(40),
             specs: Some(vec![SPECS[0]]),
+            generated: false,
+            rule_sources: false,
         };
         assert_ne!(cache_key(&base), cache_key(&different_suite));
         assert_ne!(cache_key(&base), cache_key(&different_base));
@@ -841,6 +966,18 @@ mod tests {
             Some("complete rows")
         );
         fs::write(temp.path().join("rule-changes/key.md"), "digest\ntruncated").unwrap();
+        assert!(
+            cache_read(temp.path(), "key")
+                .unwrap_err()
+                .to_string()
+                .contains("content digest")
+        );
+        cache_store(temp.path(), "other", "another complete table").unwrap();
+        fs::copy(
+            temp.path().join("rule-changes/other.md"),
+            temp.path().join("rule-changes/key.md"),
+        )
+        .unwrap();
         assert!(
             cache_read(temp.path(), "key")
                 .unwrap_err()
@@ -879,11 +1016,11 @@ mod tests {
     #[test]
     fn a_changed_generator_without_its_rule_rows_is_refused() {
         let before = json!([
-            ["generated-output::provider::table", [["old table"]]],
+            ["generated-output::provider::category", [["old category"]]],
             ["provider::category", [[97, 0]]]
         ]);
         let generated_only = json!([
-            ["generated-output::provider::table", [["wrong table"]]],
+            ["generated-output::provider::category", [["wrong category"]]],
             ["provider::category", [[97, 0]]]
         ]);
         assert!(
@@ -893,7 +1030,7 @@ mod tests {
                 .contains("changed without a changed sampled rule")
         );
         let both = json!([
-            ["generated-output::provider::table", [["new table"]]],
+            ["generated-output::provider::category", [["new category"]]],
             ["provider::category", [[97, 1]]]
         ]);
         let table = render_changes(&before, &both).unwrap().unwrap();
@@ -913,6 +1050,40 @@ mod tests {
                 .unwrap_err()
                 .to_string()
                 .contains("changed without a changed sampled rule")
+        );
+    }
+
+    #[test]
+    fn an_assembled_output_must_retain_every_fragment() {
+        let before = json!([
+            ["generated-output::compose::one", [["one"]]],
+            ["generated-output::compose::two", [["two"]]],
+            ["generated-output::compose::assembled", [["onetwo"]]]
+        ]);
+        let omitted = json!([
+            ["generated-output::compose::one", [["one"]]],
+            ["generated-output::compose::two", [["two"]]],
+            ["generated-output::compose::assembled", [["one"]]]
+        ]);
+        assert!(
+            render_changes(&before, &omitted)
+                .unwrap_err()
+                .to_string()
+                .contains("omits its changed fragment generated-output::compose::two")
+        );
+    }
+
+    #[test]
+    fn generated_files_alone_require_a_rule_sample() {
+        let unchanged = json!([
+            ["generated-output::issues::source", [["generated"]]],
+            ["issues::placed", [[true, false]]]
+        ]);
+        assert!(
+            render_changes_with_generated(&unchanged, &unchanged, true, false)
+                .unwrap_err()
+                .to_string()
+                .contains("without a changed generated-output sample")
         );
     }
 
