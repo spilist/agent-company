@@ -100,13 +100,13 @@ Preserve an existing positive hold and verify the result.
   For the standard service run `systemctl --user restart agent-company-workspace.service`, reload the settings, verify service health and repeat the authenticated board and routing checks.
   Inspect the service journal after a queue tick for credential errors.
   Report any unresolved queue problem separately and keep manual landings paused.
-- Read `delivery.receivers`, `delivery.pending` and `delivery.attempts` for `ME`.
-  Report receiver readiness separately from authority and distinguish sent from seen.
+- Read `delivery.receivers`, `delivery.pending` and `delivery.attempts` for `ME`, and `main_brief.main_receiver` and `main_brief.waiting_delivery`.
+  Report receiver readiness separately from authority and distinguish sent from seen; `delivery.receivers[].action` names the action now needed and `main_brief.waiting_delivery[].messages` carries main's pending IDs, latest text, latest digest and amendment time at handoff.
   A missing observation is unknown and `approximate` cannot receive typed input.
   For exact pane identification this version of Overlord needs both `--no-daemon` and the [configured title](../../../web/Workspace.md#deliver-input-through-overlord).
   Changing only the title cannot qualify a default launch.
-  While delivery is degraded, use `ac workspace show ENDPOINT KEY` to read pending commander messages and corrections.
-  For each pending message read manually, send `acknowledge` with `KEY`, a fresh request key, `thread`, `comment` (its ID) and `digest` (`amended.digest` if present, otherwise `source.snapshot` from that same read).
+  While delivery is degraded, use `ac workspace show ENDPOINT KEY` to read `delivery.pending[].messages` (each pending ID, actor, latest original text, latest digest and `amended_at`) and `main_brief`; the board's home status and `ac workspace look` repeat the main receiver reason and action for a person.
+  For each pending message read manually, send `acknowledge` with `KEY`, a fresh request key, `thread`, the row's `id` and latest `digest` from that same `delivery.pending[].messages` row (a stale digest leaves the latest correction pending).
   Recheck for corrections and handle owed replies with `in_reply_to`.
   Never bulk-acknowledge history or discard messages by age.
   Do not post a test comment.

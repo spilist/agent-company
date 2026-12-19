@@ -2,6 +2,7 @@ use super::{Boards, Goal, ThreadView, generated};
 use crate::journal::generated::Phase;
 use crate::workspace::{
     brief::Brief,
+    delivery::generated::Receiver,
     perf::Installed,
     promises::Promise,
     types::{Condition, Level, Wip},
@@ -67,8 +68,21 @@ pub struct HomeBlock {
 }
 
 #[derive(Debug, Clone, Serialize)]
+pub struct HomeMainReceiver {
+    pub session: String,
+    pub receiver: Receiver,
+    pub label: String,
+    pub detail: String,
+    pub action: String,
+    pub pending: u64,
+    pub observed_at: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct HomeStalled {
     pub main_missing: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub main_receiver: Option<HomeMainReceiver>,
     pub wip_full: bool,
     pub wip_open: u64,
     pub wip_limit: u64,
@@ -312,6 +326,24 @@ pub fn home(
         .iter()
         .find(|b| b.kind == "area" && !b.readings.is_empty())
         .map(|b| b.key.clone());
+    let main_pending: u64 = brief
+        .waiting_delivery
+        .iter()
+        .filter_map(|p| p["count"].as_u64())
+        .sum();
+    let main_receiver = brief.main_receiver.as_ref().and_then(|r| {
+        (main_pending > 0
+            && crate::workspace::delivery::generated::receiver_needs_action(r.receiver))
+        .then(|| HomeMainReceiver {
+            session: r.session.clone(),
+            receiver: r.receiver,
+            label: r.label.clone(),
+            detail: r.detail.clone(),
+            action: r.action.clone(),
+            pending: main_pending,
+            observed_at: r.observed_at.clone(),
+        })
+    });
     Home {
         promises,
         recent,
@@ -319,6 +351,7 @@ pub fn home(
         blocked,
         stalled: HomeStalled {
             main_missing: brief.main_session.is_none(),
+            main_receiver,
             wip_full: wip.full,
             wip_open: wip.open_goals,
             wip_limit: wip.max_open_goals,
