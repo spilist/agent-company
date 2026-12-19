@@ -307,7 +307,7 @@ pub(crate) fn merge_entries(
                 }
                 continue;
             }
-            if parsed.status == "failed" {
+            if parsed.status == "failed" || parsed.status == "timeout" {
                 failed.insert(parsed.id.clone());
                 marker_raw.insert(parsed.id.clone(), raw);
                 by_id.insert(parsed.id.clone(), parsed);

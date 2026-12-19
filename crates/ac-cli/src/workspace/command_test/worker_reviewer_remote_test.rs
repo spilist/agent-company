@@ -225,3 +225,23 @@ fn a_remote_multipart_failure_is_visible_and_completion_clears_it() {
     assert_eq!(row["status"], "succeeded");
     assert_eq!(row["verified"], false);
 }
+
+#[test]
+fn a_peer_reviewer_timeout_is_visible_in_the_endpoint_machines_list() {
+    let f = fixture();
+    let commit = format!("commit:{}", f.head);
+    let peer = f.root.join("peer-store");
+    std::fs::create_dir_all(&peer).unwrap();
+    std::fs::write(f.root.join("fake-mode"), "sleep").unwrap();
+    let args = ["codex", "--subject", commit.as_str(), "--tree", f.repo.to_str().unwrap(), "--seconds", "1", "--id", "reviewer-remote-timeout"];
+    let out = reviewer_at(&f, &peer, &f.w.endpoint, &args);
+    assert!(!out.status.success());
+    let run = success_json(&out);
+    assert_eq!(run["status"], "timeout");
+    assert_eq!(run["receipt"], Value::Null);
+    let view = f.w.show();
+    let row = view["reviewers"].as_array().unwrap().iter().find(|r| r["id"] == "reviewer-remote-timeout").unwrap();
+    assert_eq!(row["status"], "timeout");
+    assert_eq!(row["verified"], false);
+    assert!(row["reason"].as_str().unwrap().contains("시간 제한"), "{}", row["reason"]);
+}
