@@ -68,6 +68,8 @@ fn landing_ready_reports_block_starts_at_the_tick() {
             json!({"operation":"report","task":task,"expected":w.basis_for(task),"sortie":sortie,"summary":format!("Landed {i}"),"commit":"a".repeat(40),"evidence":[{"reference":"fixture","observation":"Reported"}]}),
         );
     }
+    let flow = &w.show()["home"]["flow"];
+    assert_eq!(flow.to_string().matches("missing ac:queue").count(), 3);
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
     db.execute_batch("CREATE TABLE landing_checks(report TEXT PRIMARY KEY,snapshot TEXT);
         CREATE TABLE landing_progress(task TEXT PRIMARY KEY, report TEXT, status TEXT);
@@ -173,5 +175,42 @@ fn ten_recorded_slots_count_only_the_claimable_five() {
         .find(|w| w["task"] == task)
         .unwrap();
     assert_eq!(row["start"]["grounds"], grounds);
+    assert!(view["home"]["flow"].to_string().contains(&grounds));
     w.stop();
+}
+
+#[test]
+fn flow_explains_waiting_worker_and_queue_freeze_in_look() {
+    let w = Workspace::new();
+    w.open();
+    let task = "ws-request-task";
+    let take = w.apply(
+        "pick",
+        "worker-a",
+        json!({"operation":"take","task":task,"expected":w.basis()}),
+    );
+    w.apply("pause", "worker-a", json!({"operation":"wait","task":task,"expected":w.basis(),"sortie":take["result"]["key"],"reason":"Waiting for main","resume_when":"main releases the slot","uncertain":false}));
+    w.apply("faults","worker-b",json!({"operation":"observe","valid_seconds":600,"readings":[
+        {"subject":"red main","level":"attention","summary":"merges frozen"},
+        {"subject":"Remote worker · peer","level":"attention","summary":"service PATH missing CLI · 403"}
+    ]}));
+    let db = rusqlite::Connection::open(w.store.join("worker-resume.sqlite")).unwrap();
+    db.execute_batch("CREATE TABLE seat_state(key TEXT PRIMARY KEY,value TEXT); INSERT INTO seat_state VALUES('reason','exhausted');").unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .args(["workspace", "look"])
+        .arg(&w.endpoint)
+        .arg(w.credential("commander"))
+        .output()
+        .unwrap();
+    let lines = String::from_utf8(output.stdout).unwrap();
+    for expected in [
+        "0 ready · 1 waiting",
+        "main releases the slot",
+        "restart limit reached",
+        "red main",
+        "merges frozen",
+        "PATH missing CLI · 403",
+    ] {
+        assert!(lines.contains(expected), "{expected} missing in {lines}");
+    }
 }

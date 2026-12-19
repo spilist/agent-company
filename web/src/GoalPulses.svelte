@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import GoalPulse from './GoalPulse.svelte';
   import Notice from './Notice.svelte';
-  import { actorName, addressOf, elapsed, placeOf, type HomeGoal, type Listing, type Pulse, type Thread } from './workspace.ts';
+  import { actorName, threadTitle, addressOf, elapsed, placeOf, type HomeGoal, type Listing, type Pulse, type Thread } from './workspace.ts';
   // The goals of a phone's first read: each goal still on the goal overview carries its pulse, the same
   // rows the goal cards of the full board draw, so progress and stalls read before anything else loads.
   let { data, root, open, zoom }: { data: Listing; root: string; open: (thread: string) => void; zoom: (key: string) => void } = $props();
@@ -24,6 +24,38 @@
 </script>
 
 {#if home}
+  {#if home.flow}
+    {@const flow = home.flow}
+    <section class="flow board-section" aria-label="Work flow">
+      <p class="head section-title"><strong>Work flow</strong></p>
+      <div class="board-card">
+        <strong>{flow.summary}</strong>
+        <p>{flow.queue}</p>
+        {#each flow.alerts.slice(0, 2) as alert}<p class="alert">{alert}</p>{/each}
+        <p>{flow.seat}</p>
+        {#each flow.machines as machine}<p>{machine}</p>{/each}
+        {#snippet request(id: string)}
+          {@const thread = threadOf(id)}
+          {#if thread}
+            {@const link = threadLink(thread)}
+            <p>Check for new work · <a href={link.href} onclick={e => inside(e, link.run)}>{threadTitle(data, thread)} ↗</a></p>
+          {/if}
+        {/snippet}
+        {#each flow.requests.slice(0, 1) as id}{@render request(id)}{/each}
+        {#if flow.requests.length > 1 || flow.alerts.length > 2}
+          <details><summary>More alerts and conversations</summary>
+            {#each flow.alerts.slice(2) as alert}<p class="alert">{alert}</p>{/each}
+            {#each flow.requests.slice(1) as id}{@render request(id)}{/each}
+          </details>
+        {/if}
+        {#if flow.tasks.length}
+          <details><summary>Task owners and reasons</summary>
+            {#each flow.tasks as task}<p>{task}</p>{/each}
+          </details>
+        {/if}
+      </div>
+    </section>
+  {/if}
   {#if home.stalled.main_missing || home.stalled.wip_full || home.stalled.conditions_attention || home.stalled.conditions_unknown}
     <section class="home-stalled board-section" aria-label="Company status">
       {#if home.stalled.main_missing}<Notice id="workspace-main-wait" class="stall need" data-stall="main">No company lead is connected. Your message stays on the board until an owner connects.</Notice>{/if}
@@ -95,6 +127,11 @@
 {/if}
 
 <style>
+  .flow { font-size: var(--fs-ui); overflow-wrap: anywhere; }
+  .flow p { margin-block: var(--g1); }
+  .flow .alert { color: var(--need); }
+  .flow summary { cursor: pointer; line-height: var(--tap); }
+
   .count { color: var(--dim); }
   :global(.stall) { margin: var(--g2) 0; padding: var(--g2) var(--g3); border-left: 3px solid var(--line-strong); font-size: var(--fs-ui); overflow-wrap: anywhere; }
   :global(.stall.need) { border-color: var(--need); color: var(--need); background: var(--need-bg); }

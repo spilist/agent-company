@@ -373,7 +373,7 @@ pub(super) fn snapshot(
         installed.as_ref(),
     );
     let counts = super::push::devices::counts_readonly(root);
-    Ok(View {
+    let mut view = View {
         task: task.map(str::to_owned),
         history,
         schema: "ac.workspace.v3",
@@ -413,7 +413,11 @@ pub(super) fn snapshot(
         push_delivery: super::push::delivery_status(&tx, None).ok(),
         perf,
         installed,
-    })
+    };
+    if task.is_none() && session.is_none() {
+        view.home.flow = Some(super::board::flow::project(&view));
+    }
+    Ok(view)
 }
 
 fn standing(db: &Connection, root: &Path) -> Result<Vec<Condition>> {

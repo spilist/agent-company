@@ -398,3 +398,43 @@ fn between_surveys_only_the_host_facts_are_read_again() {
         );
     }
 }
+
+#[test]
+fn only_current_assignments_count_as_running() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut journal, sessions) = reports(&[("one", "delivered", "s")]);
+    let root = dir.path();
+    fs::write(
+        root.join("worker-runs.json"),
+        r#"[{"host":"local","agent":"codex","session":"s","task":"one","test":false}]"#,
+    )
+    .unwrap();
+    let count = |j: &Journal| {
+        history::collect(root, j, &sessions, "local", &BTreeMap::new())
+            [&("local".into(), "codex".into())]
+            .running
+    };
+    assert_eq!(count(&journal), 0);
+    journal.tasks[0].current_sortie = Some("start".into());
+    journal.tasks[0].state.phase = crate::journal::generated::Phase::Running;
+    assert_eq!(count(&journal), 1);
+}
+
+#[test]
+fn peer_failure_survives_a_successful_poll_until_the_refusal_expires() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let read = |time| settings::peer_state(root, "peer", time);
+    host::note(root, "peer", "request", Some("PATH missing"), None);
+    assert_eq!(read(now()), Some("peer service PATH failure"));
+    host::note(
+        root,
+        "peer",
+        "refusal",
+        Some("HTTP 403 private detail"),
+        None,
+    );
+    host::note(root, "peer", "request", None, None);
+    assert_eq!(read(now()), Some("peer refused · HTTP 403"));
+    assert_eq!(read(now() + 121_000), None);
+}

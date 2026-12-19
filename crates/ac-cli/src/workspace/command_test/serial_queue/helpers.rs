@@ -452,6 +452,8 @@ pub(super) fn check_wait(view: &Value, task: &str, standing: &str, queued: bool)
     assert_eq!(turn["next"], if queued { "queue" } else { "assess" });
     if queued {
         assert_eq!(turn["step"], row["standing"]);
+        let head = view["home"]["flow"]["queue"].as_str().unwrap();
+        assert!(head.starts_with("Queue head ·"));
     }
 }
 

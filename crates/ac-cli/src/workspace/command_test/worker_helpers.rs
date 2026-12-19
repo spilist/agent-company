@@ -307,6 +307,8 @@ pub(crate) fn check_limits(
     stand.set(vec![main.clone()]);
     let limit = "OpenCode Go limit (429)";
     let post = delivered(limit, 0);
+    let flow = &w.show()["home"]["flow"];
+    assert!(flow["alerts"].to_string().contains(limit), "{flow}");
     assert_eq!(post["pane"], "%90");
     let text = post["text"].as_str().unwrap();
     assert!(

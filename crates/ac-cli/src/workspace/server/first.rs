@@ -84,6 +84,13 @@ pub(super) fn project(view: &Value, work: &[Task], messages: &[Comment]) -> Resu
     // result) link to their own conversations, so those rows must survive the first read even when
     // the conversation does not otherwise need the viewer or carry a decision.
     let home = &view["home"];
+    let requests: BTreeSet<_> = home["flow"]["requests"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(text)
+        .collect();
+    threads.extend(requests.iter().cloned());
     for key in ["promises", "blocked"] {
         for row in home[key].as_array().into_iter().flatten() {
             threads.extend(text(&row["thread"]));
@@ -190,7 +197,9 @@ pub(super) fn project(view: &Value, work: &[Task], messages: &[Comment]) -> Resu
         .filter(|t| t["target"]["kind"] != "task" || t["target"]["id"] != t["id"])
         .filter(|t| {
             t["status"]["also_needs_me"] == true
-                || t["id"].as_str().is_some_and(|id| subjects.contains(id))
+                || t["id"]
+                    .as_str()
+                    .is_some_and(|id| subjects.contains(id) || requests.contains(id))
         })
         .filter_map(|t| text(&t["id"]))
         .collect();

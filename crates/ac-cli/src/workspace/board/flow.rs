@@ -1,0 +1,258 @@
+use super::GoalWork;
+use crate::journal::{generated::Phase, types::Report};
+use crate::workspace::types::{Level, Target, View};
+use serde::Serialize;
+use std::collections::HashMap;
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Flow {
+    pub summary: String,
+    pub queue: String,
+    pub seat: String,
+    pub machines: Vec<String>,
+    pub alerts: Vec<String>,
+    pub requests: Vec<String>,
+    pub tasks: Vec<String>,
+}
+
+fn short(s: &str) -> String {
+    let mut chars = s.chars().map(|c| if c.is_control() { ' ' } else { c });
+    let mut line: String = chars.by_ref().take(120).collect();
+    if chars.next().is_some() {
+        line.push('…');
+    }
+    line
+}
+
+fn missing_handoff(w: &GoalWork, report: Option<&Report>) -> bool {
+    w.phase == Phase::Reported
+        && w.repository == "ac"
+        && report.is_some_and(|r| {
+            r.commit.is_some() && !r.evidence.iter().any(|e| e.reference == "ac:queue")
+        })
+}
+
+fn reason(w: &GoalWork, report: Option<&Report>) -> String {
+    if let Some(hold) = &w.start {
+        return format!("{} · {}", hold.by, short(&hold.grounds));
+    }
+    if w.phase == Phase::Waiting
+        && let Some(why) = &w.why
+    {
+        return format!(
+            "{} · resume when {}",
+            report.map_or_else(|| short(&w.standing), |r| short(&r.summary)),
+            short(why)
+        );
+    }
+    if missing_handoff(w, report) {
+        return format!("outside queue · missing ac:queue · {}", short(&w.standing));
+    }
+    short(&w.standing)
+}
+
+pub(in crate::workspace) fn project(view: &View) -> Flow {
+    let records: HashMap<_, _> = view
+        .journal
+        .tasks
+        .iter()
+        .map(|t| (t.id.as_str(), t))
+        .collect();
+    let (mut ready, mut waiting, mut reported, mut running) = (0, 0, 0, 0usize);
+    let mut tasks = Vec::new();
+    let mut queue = Vec::new();
+    let mut warnings = Vec::new();
+    let notices: HashMap<_, _> = view
+        .comments
+        .iter()
+        .filter(|c| {
+            c.source_kind == "wait_notice"
+                && (c.id.starts_with("worker-limit-") || c.id.starts_with("worker-idle-"))
+        })
+        .map(|c| (c.thread.as_str(), c))
+        .collect();
+    let mut linux = 0;
+    let mut urgent = Vec::new();
+    let age = |at: &str| {
+        crate::workspace::board_time::waited(
+            &at.into(),
+            &view.idle_offer.observed_at.as_str().into(),
+        )
+    };
+    for w in view.goals.iter().flat_map(|g| &g.work) {
+        match w.phase {
+            Phase::Ready => {
+                ready += 1;
+                if let Some(task) = records.get(w.task.as_str()) {
+                    let rev = task.requirements();
+                    if crate::workspace::worker::seat_policy::requires_linux(
+                        &serde_json::json!({"title":rev.title,"requirements":rev.requirements}),
+                    ) {
+                        linux += 1;
+                    }
+                }
+            }
+            Phase::Waiting => waiting += 1,
+            Phase::Reported => reported += 1,
+            Phase::Running => {
+                running += 1;
+                if let Some(at) = w.since.as_deref()
+                    && let Some(c) = notices.get(w.task.as_str())
+                    && c.recorded_at.as_str() >= at
+                {
+                    let event = c
+                        .body
+                        .strip_prefix(&format!("Task {} worker ", w.task))
+                        .unwrap_or(&c.body);
+                    warnings.push(format!(
+                        "{} · last notice {} ago · {}",
+                        short(&w.title),
+                        age(&c.recorded_at),
+                        short(event)
+                    ));
+                }
+                continue;
+            }
+            _ => continue,
+        }
+        let report = records.get(w.task.as_str()).and_then(|t| {
+            t.reports
+                .iter()
+                .find(|r| Some(&r.id) == t.latest_report.as_ref())
+        });
+        let owner = if w.undecided {
+            "decision pending"
+        } else if w.phase == Phase::Waiting {
+            report.map_or("main", |r| r.actor.as_str())
+        } else if w.phase == Phase::Ready {
+            "main · pickup"
+        } else if view.main_brief.main_session.as_ref() == Some(&w.judge) {
+            "main"
+        } else {
+            &w.judge
+        };
+        let line = format!(
+            "{} · {} · {} · {} · {}",
+            w.label,
+            short(&w.title),
+            owner,
+            reason(w, report),
+            age(w.since.as_deref().unwrap_or(""))
+        );
+        if (w.queued || w.standing.starts_with("Queue blocked ·"))
+            && let Some(r) = report
+        {
+            queue.push((&r.recorded_at, &r.id, line));
+        } else if w.phase == Phase::Waiting
+            || w.start.is_some()
+            || missing_handoff(w, report)
+            || w.held
+        {
+            urgent.push(line);
+        } else {
+            tasks.push(line);
+        }
+    }
+    if !urgent.is_empty() {
+        warnings.push(urgent.remove(0));
+    }
+    urgent.append(&mut tasks);
+    let mut tasks = urgent;
+    queue.sort_unstable();
+    let head = if queue.is_empty() {
+        "Queue · no pending report shown".into()
+    } else {
+        format!("Queue head · {}", queue.remove(0).2)
+    };
+    tasks.extend(queue.into_iter().map(|(_, _, line)| line));
+    let mut assigned = 0;
+    let mut machines = view
+        .seat
+        .machines
+        .iter()
+        .map(|m| {
+            let (n, row) = m.activity(linux);
+            assigned += n;
+            row
+        })
+        .collect::<Vec<_>>();
+    if assigned < running {
+        machines.insert(
+            0,
+            format!(
+                "{} running without a known host or agent · idle readings incomplete",
+                running - assigned
+            ),
+        );
+    }
+    warnings.extend(
+        view.conditions
+            .iter()
+            .filter(|c| {
+                c.level != Level::Ok
+                    && (c.subject == "red main"
+                        || c.subject.contains("worker")
+                        || c.subject.starts_with("Worker ")
+                        || c.subject == "Integration PR lifecycle")
+            })
+            .map(|c| {
+                format!(
+                    "{} · {} · {} · {}",
+                    short(&c.subject),
+                    c.level.name(),
+                    short(&c.summary),
+                    age(&c.since)
+                )
+            }),
+    );
+    let latest: HashMap<_, _> = view
+        .comments
+        .iter()
+        .filter(|c| c.actor == "commander")
+        .map(|c| (c.thread.as_str(), c.recorded_at.as_str()))
+        .collect();
+    let requests: Vec<_> =
+        view.threads
+            .iter()
+            .filter(|t| {
+                !t.finished
+                    && !matches!(t.thread.target, Target::Task { .. })
+                    && !view.questions.iter().any(|q| {
+                        q.current && q.answer.is_none() && q.question.thread == t.thread.id
+                    })
+            })
+            .filter(|t| {
+                latest.get(t.thread.id.as_str()).is_some_and(|at| {
+                    t.derived
+                        .iter()
+                        .all(|d| d.interpretation.at.as_deref().is_none_or(|made| made < *at))
+                })
+            })
+            .map(|t| t.thread.id.clone())
+            .collect();
+    let last = view.seat.reason.as_deref().unwrap_or("no tick recorded");
+    let explanation = match last.split_whitespace().next() {
+        Some("landing") => "unlanded reports at capacity · ",
+        Some("exhausted") => "restart limit reached · ",
+        Some("slots_full") => "no free slots · ",
+        Some("no_work") => "no ready tasks · ",
+        _ => "",
+    };
+    let count = requests.len();
+    let requests = requests.into_iter().rev().take(12).collect();
+    Flow {
+        summary: format!(
+            "{ready} ready · {waiting} waiting · {reported} reported · {count} commander threads to check"
+        ),
+        queue: head,
+        seat: format!(
+            "Auto {} · last check {explanation}{}",
+            if view.seat.enabled { "on" } else { "off" },
+            short(last)
+        ),
+        machines,
+        alerts: warnings,
+        requests,
+        tasks,
+    }
+}
