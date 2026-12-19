@@ -27,6 +27,22 @@ fn question_stale(endpoint: &str, credential: &Path, thread: &str, id: &str) -> 
     context(endpoint, credential, thread).is_ok_and(|v| v["id"] == id && v["state"] == "stale")
 }
 
+pub(super) fn prepare(
+    endpoint: &str,
+    credential: &Path,
+    thread: &str,
+    options: &[String],
+) -> Result<Option<String>> {
+    let response = client::json_call_timed(
+        endpoint,
+        credential,
+        "rule-changes",
+        Some(&serde_json::json!({"thread": thread, "options": options})),
+        300,
+    )?;
+    Ok(response["rule_changes"].as_str().map(str::to_owned))
+}
+
 pub fn run(thread: &str, body: &str, tail: &[&str]) -> Result<()> {
     let mut options: Vec<String> = Vec::new();
     let mut images: Vec<String> = Vec::new();
@@ -109,7 +125,6 @@ pub fn run(thread: &str, body: &str, tail: &[&str]) -> Result<()> {
     {
         return Err("Question evidence page must contain at most 262144 bytes; split it into Markdown grounds and images instead".into());
     }
-    let rule_changes = super::rule_changes::for_options(&options)?;
     send(
         (thread, &respondent),
         body,
@@ -117,7 +132,6 @@ pub fn run(thread: &str, body: &str, tail: &[&str]) -> Result<()> {
         about,
         Evidence {
             grounds: grounds_text.as_deref(),
-            rule_changes: rule_changes.as_deref(),
             evidence_html: evidence_text.as_deref(),
             images: &images,
             image_files: &image_files,
@@ -127,7 +141,6 @@ pub fn run(thread: &str, body: &str, tail: &[&str]) -> Result<()> {
 
 struct Evidence<'a> {
     grounds: Option<&'a str>,
-    rule_changes: Option<&'a str>,
     evidence_html: Option<&'a str>,
     images: &'a [String],
     image_files: &'a [String],
@@ -140,7 +153,6 @@ fn send(
     about: Option<types::QuestionSubject>,
     Evidence {
         grounds,
-        rule_changes,
         evidence_html,
         images,
         image_files,
@@ -148,6 +160,9 @@ fn send(
 ) -> Result<()> {
     crate::journal::store::validate_key(thread)?;
     let (endpoint, credential) = reply_config::read(thread)?;
+    if super::rule_changes::has_install_option(options) {
+        prepare(&endpoint, Path::new(&credential), thread, options)?;
+    }
     let mut image_ids: Vec<String> = Vec::new();
     for id in images {
         image_ids.push(id.clone());
@@ -183,9 +198,6 @@ fn send(
         }
         if let Some(grounds) = grounds {
             command["grounds"] = serde_json::json!(grounds);
-        }
-        if let Some(rule_changes) = rule_changes {
-            command["rule_changes"] = serde_json::json!(rule_changes);
         }
         if let Some(evidence_html) = evidence_html {
             command["evidence_html"] = serde_json::json!(evidence_html);

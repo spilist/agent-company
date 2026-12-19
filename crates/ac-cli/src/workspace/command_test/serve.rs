@@ -8,6 +8,41 @@ use std::{
 };
 
 impl Workspace {
+    pub(super) fn install_repository(&self) -> Vec<String> {
+        let root = self.directory.path().join("install-repository");
+        std::fs::create_dir(&root).unwrap();
+        let git = |args: &[&str]| {
+            let output = Command::new("git")
+                .args(args)
+                .current_dir(&root)
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            String::from_utf8(output.stdout).unwrap()
+        };
+        git(&["init", "--quiet"]);
+        git(&["config", "user.name", "Rule fixture"]);
+        git(&["config", "user.email", "rule-fixture"]);
+        git(&["commit", "--quiet", "--allow-empty", "-m", "Base"]);
+        let mut heads = Vec::new();
+        for message in ["First installation", "Second installation"] {
+            git(&["commit", "--quiet", "--allow-empty", "-m", message]);
+            heads.push(git(&["rev-parse", "HEAD"]).trim().to_owned());
+        }
+        std::fs::write(
+            self.directory.path().join("repositories.json"),
+            json!({"ac": root}).to_string(),
+        )
+        .unwrap();
+        heads
+    }
+
     // Keep background writes out of comparisons between otherwise identical reads.
     pub(super) fn hold_revision(&self) -> rusqlite::Connection {
         let journal = rusqlite::Connection::open(self.store.join("journal.sqlite3")).unwrap();

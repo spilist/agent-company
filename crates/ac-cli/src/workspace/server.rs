@@ -192,6 +192,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         .route("/repo-files", get(repo_files::list))
         .route("/repo-file", get(repo_files::read))
         .route("/question-context", get(question_context))
+        .route("/rule-changes", post(prepare_rule_changes))
         .route("/commands", post(command))
         .route("/push/vapid", get(push::vapid))
         .route(
@@ -356,6 +357,31 @@ async fn question_context(
             .map(|k| question(&tx, k, Some(&actor.0)).map(|q| q.state))
             .transpose()?;
         Ok(json!({"basis":basis, "id":id, "state":state}))
+    })
+    .await
+}
+
+#[derive(serde::Deserialize)]
+struct RuleChanges {
+    thread: String,
+    options: Vec<String>,
+}
+
+async fn prepare_rule_changes(
+    State(app): State<Arc<App>>,
+    Extension(_actor): Extension<Actor>,
+    Json(RuleChanges { thread, options }): Json<RuleChanges>,
+) -> ApiResult {
+    blocking(move || {
+        crate::journal::store::validate_key(&thread)?;
+        if options.len() > 8 || options.iter().any(|option| option.trim().is_empty()) {
+            return Err("Keep a question to at most eight nonblank alternatives".into());
+        }
+        let mut db = storage::read_database(&app.root.join("journal.sqlite3"))?;
+        let tx = db.transaction()?;
+        store::schema(&tx)?;
+        let table = super::rule_changes::prepare(&tx, &app.root, &thread, &options)?;
+        Ok(json!({"rule_changes": table}))
     })
     .await
 }

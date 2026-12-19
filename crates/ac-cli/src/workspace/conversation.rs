@@ -172,7 +172,8 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             let grounds_text = grounds.clone().unwrap_or_default();
             let image_ids = images.clone().unwrap_or_default();
             let evidence_text = evidence_html.clone().unwrap_or_default();
-            let rule_changes_text = super::rule_changes::question(rule_changes.as_deref())?;
+            let rule_changes_text =
+                super::rule_changes::verify(db, root, thread, options, rule_changes.as_deref())?;
             if grounds_text.len() > 65536 {
                 return Err("Question grounds must contain at most 65536 bytes".into());
             }

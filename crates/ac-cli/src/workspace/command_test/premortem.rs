@@ -59,7 +59,7 @@ fn main_pending(w: &Workspace) -> u64 {
 
 #[test]
 fn premortem_follows_report_through_install_wait_delivery_and_assessment() {
-    let (mut w, task) = one_question::reported_install();
+    let (mut w, task, heads) = one_question::reported_install();
     let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
     let report = "ws-report-install";
     db.execute_batch("CREATE TABLE IF NOT EXISTS landing_progress(task TEXT PRIMARY KEY,report TEXT,status TEXT);").unwrap();
@@ -79,7 +79,7 @@ fn premortem_follows_report_through_install_wait_delivery_and_assessment() {
     assert_eq!(w.show()["schedules"][0]["interval_seconds"], 10800);
     db.execute("UPDATE tasks SET document=json_set(document,'$.reports[0].recorded_at',strftime('%Y-%m-%dT%H:%M:%fZ','now','-3 hours')) WHERE id=?1",[&task]).unwrap();
     let mut q = question(&w, &task, "commander");
-    let install = "Install 0123456789abcdef0123456789abcdef01234567";
+    let install = format!("Install {}", heads[0]);
     db.execute_batch("CREATE TABLE IF NOT EXISTS landing_checks(report TEXT PRIMARY KEY,snapshot TEXT NOT NULL);").unwrap();
     let head = "a".repeat(40);
     let saved = json!({"head":head,"base":"b".repeat(40),"ready":true,"publishing":true,"reason":"private"});
@@ -88,14 +88,14 @@ fn premortem_follows_report_through_install_wait_delivery_and_assessment() {
         [report, &saved.to_string()],
     )
     .unwrap();
-    q["options"] = json!([install, "Hold"]);
+    q["options"] = json!([install.clone(), "Hold"]);
     w.apply("install", "worker-a", q);
     let waiting = sample(&mut w, 2);
     assert_eq!(waiting["reports"][report]["pause"]["question"], "install");
     assert!(waiting["reports"][report]["notice"].is_null());
-    w.apply("release","commander",json!({"operation":"answer","thread":task,"question":"install","basis":thread(&w,&task)["basis"],"body":install}));
+    w.apply("release","commander",json!({"operation":"answer","thread":task,"question":"install","basis":thread(&w,&task)["basis"],"body":install.clone()}));
     let mut own = question(&w, &task, "worker-a");
-    own["options"] = json!([install, "Hold"]);
+    own["options"] = json!([install.clone(), "Hold"]);
     own["grounds"] = json!("Routine decision with a linked report.");
     w.apply("own", "worker-a", own);
     w.apply("own-hold","worker-a",json!({"operation":"answer","thread":task,"question":"own","basis":thread(&w,&task)["basis"],"body":"Hold"}));
@@ -107,7 +107,7 @@ fn premortem_follows_report_through_install_wait_delivery_and_assessment() {
     let notice = &outstanding["reports"][report]["notice"];
     assert!(notice.is_string(), "{outstanding}");
     let mut next = question(&w, &task, "commander");
-    next["options"] = json!([install, "Hold"]);
+    next["options"] = json!([install.clone(), "Hold"]);
     next["body"] = json!("Check this installation again?");
     w.apply("check-again", "worker-a", next);
     let paused = sample(&mut w, 4);
@@ -186,14 +186,14 @@ fn premortem_follows_report_through_install_wait_delivery_and_assessment() {
 
 #[test]
 fn premortem_suppresses_delayed_delivery_on_hold_and_after_assessment() {
-    let (mut w, task) = one_question::reported_install();
+    let (mut w, task, heads) = one_question::reported_install();
     let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
     db.execute("UPDATE tasks SET document=json_set(document,'$.reports[0].recorded_at',strftime('%Y-%m-%dT%H:%M:%fZ','now','-4 hours')) WHERE id=?1",[&task]).unwrap();
     let before = main_pending(&w);
     let first = sample(&mut w, 1);
     assert_eq!(main_pending(&w), before + 1);
     let mut q = question(&w, &task, "commander");
-    q["options"] = json!(["Install 0123456789abcdef0123456789abcdef01234567", "Hold"]);
+    q["options"] = json!([format!("Install {}", heads[0]), "Hold"]);
     w.apply("install", "worker-a", q);
     assert_eq!(main_pending(&w), before);
     w.apply("hold","commander",json!({"operation":"answer","thread":task,"question":"install","basis":thread(&w,&task)["basis"],"body":"Hold"}));

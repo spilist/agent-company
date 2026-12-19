@@ -155,10 +155,11 @@ fn recognize(w: &Workspace, task: &str, question: &str, comment: &str, choice: &
            "basis":thread(w,task)["basis"],"comment":comment,"digest":c["source"]["snapshot"],"choice":choice})
 }
 
-pub(super) fn reported_install() -> (Workspace, String) {
+pub(super) fn reported_install() -> (Workspace, String, Vec<String>) {
     let w = Workspace::new();
     let main = start(&w);
     let (_, task) = create_work(&w, &main);
+    let heads = w.install_repository();
     let expected = || thread(&w, &task)["basis"]["task"]["expected"].clone();
     w.apply(
         "take-install",
@@ -166,17 +167,18 @@ pub(super) fn reported_install() -> (Workspace, String) {
         json!({"operation":"take","task":task,"expected":expected()}),
     );
     w.apply("report-install","worker-a",json!({"operation":"report","task":task,"expected":expected(),"sortie":"ws-take-install","summary":"Delivered.","evidence":[{"reference":"test","observation":"Observed."}],"commit":"0123456789abcdef0123456789abcdef01234567"}));
-    (w, task)
+    (w, task, heads)
 }
 
 #[test]
 fn install_comment_closes_only_the_offered_head_on_the_current_report() {
-    let (w, task) = reported_install();
-    let choice = "Install 1111111111111111111111111111111111111111";
+    let (w, task, heads) = reported_install();
+    let choice = format!("Install {}", heads[0]);
     let ask = |id: &str, options: Value| {
         let mut q = question(&w, &task, "commander");
         q["options"] = options;
         q["body"] = json!("Install this change?");
+        q["rule_changes"] = json!("");
         w.apply(id, "worker-a", q);
     };
     let post = |id: &str, actor: &str, body: &str| {
@@ -186,21 +188,14 @@ fn install_comment_closes_only_the_offered_head_on_the_current_report() {
             json!({"operation":"comment","thread":task,"body":body}),
         );
     };
-    ask(
-        "ambiguous",
-        json!([
-            choice,
-            "Install 2222222222222222222222222222222222222222",
-            "Hold"
-        ]),
-    );
+    ask("previous", json!([choice.clone(), "Wait"]));
     post("early", "commander", "설치 승인");
-    let mut ambiguous = recognize(&w, &task, "ambiguous", "early", choice);
-    ambiguous["rationale"] = json!("This reason cannot disambiguate multiple versions.");
-    w.reject("multiple", "worker-a", ambiguous);
-    ask("install", json!([choice, "Hold"]));
+    let mut early = recognize(&w, &task, "previous", "early", &choice);
+    early["rationale"] = json!("The commander did not select this offered build.");
+    w.reject("early-choice", "worker-a", early);
+    ask("install", json!([choice.clone(), "Hold"]));
     let record = |id: &str| {
-        let mut cmd = recognize(&w, &task, "install", id, choice);
+        let mut cmd = recognize(&w, &task, "install", id, &choice);
         cmd["rationale"] = json!("The commander confirmed this report's only offered build.");
         cmd
     };
@@ -354,10 +349,11 @@ fn an_open_question_records_the_entire_original_comment() {
 
 #[test]
 fn main_reviews_all_later_comments_in_order_without_a_language_filter() {
-    let (w, task) = reported_install();
-    let choice = "Install 1111111111111111111111111111111111111111";
+    let (w, task, heads) = reported_install();
+    let choice = format!("Install {}", heads[0]);
     let mut q = question(&w, &task, "commander");
-    q["options"] = json!([choice, "Hold"]);
+    q["options"] = json!([choice.clone(), "Hold"]);
+    q["rule_changes"] = json!("");
     w.apply("ask", "worker-a", q);
     let post = |id: &str, body: &str| {
         w.apply(
@@ -367,14 +363,14 @@ fn main_reviews_all_later_comments_in_order_without_a_language_filter() {
         );
     };
     let reviewed = |id: &str, later: &[&str]| {
-        let mut cmd = recognize(&w, &task, "ask", id, choice);
+        let mut cmd = recognize(&w, &task, "ask", id, &choice);
         cmd["reviewed"] = json!(later);
         cmd["rationale"] = json!(
             "The commander selected this build. The follow-ups concern progress and notification."
         );
         cmd
     };
-    post("before", choice);
+    post("before", &choice);
     w.apply(
         "note-before-veto",
         "commander",
@@ -388,7 +384,7 @@ fn main_reviews_all_later_comments_in_order_without_a_language_filter() {
         "worker-a",
         reviewed("before", &["wait", "second"]),
     );
-    post("first", choice);
+    post("first", &choice);
     post("edited", "Wait");
     w.apply(
         "edit",
@@ -434,6 +430,7 @@ fn ordinary_install_wording_does_not_imply_a_release() {
     let mut ask = question(&w, &main, "commander");
     let head = "Install 1111111111111111111111111111111111111111";
     ask["options"] = json!([head, "Install locally", "Use hosted"]);
+    ask["rule_changes"] = json!("");
     w.apply("ask", "worker-a", ask);
     for (key, body) in [("unreported", head), ("local", "Install locally")] {
         w.apply(

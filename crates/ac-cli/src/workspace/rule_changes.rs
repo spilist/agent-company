@@ -10,10 +10,6 @@ use std::{
 const CASES_PATH: &str = "crates/ac-cli/src/journal/spec";
 const CASES_SUPPORTED: &str = "| \"cases\" :: wanted =>";
 
-pub(super) fn for_options(options: &[String]) -> super::Result<Option<String>> {
-    for_options_in(options, Path::new("."))
-}
-
 pub(super) fn question(value: Option<&str>) -> super::Result<String> {
     let text = value.unwrap_or_default().to_owned();
     if text.len() > 65536 {
@@ -22,7 +18,35 @@ pub(super) fn question(value: Option<&str>) -> super::Result<String> {
     Ok(text)
 }
 
-fn for_options_in(options: &[String], cwd: &Path) -> super::Result<Option<String>> {
+pub(super) fn for_options_in(
+    options: &[String],
+    cwd: &Path,
+) -> super::Result<Option<Option<String>>> {
+    let Some(inputs) = inputs(options, cwd)? else {
+        return Ok(None);
+    };
+    let Some(filters) = inputs.filters else {
+        return Ok(Some(None));
+    };
+    let Inputs {
+        repo, base, commit, ..
+    } = inputs;
+    let filtered = supports_filters(&repo, base.trim()) && supports_filters(&repo, &commit);
+    let before = worktree(&repo, base.trim())?;
+    let after = worktree(&repo, &commit)?;
+    let before = cases(&before.path, if filtered { &filters } else { &[] })?;
+    let after = cases(&after.path, if filtered { &filters } else { &[] })?;
+    Ok(Some(render_changes(&before, &after)?))
+}
+
+struct Inputs {
+    repo: PathBuf,
+    base: String,
+    commit: String,
+    filters: Option<Vec<String>>,
+}
+
+fn inputs(options: &[String], cwd: &Path) -> super::Result<Option<Inputs>> {
     let Some(commit) = install_commit(options)? else {
         return Ok(None);
     };
@@ -41,32 +65,136 @@ fn for_options_in(options: &[String], cwd: &Path) -> super::Result<Option<String
             "crates/ac-cli/spec",
         ],
     )?;
-    let Some(filters) = filters(changed.lines())? else {
-        return Ok(None);
-    };
-    let filtered = supports_filters(&repo, base.trim()) && supports_filters(&repo, commit);
-    let before = worktree(&repo, base.trim())?;
-    let after = worktree(&repo, commit)?;
-    let before = cases(&before.path, if filtered { &filters } else { &[] })?;
-    let after = cases(&after.path, if filtered { &filters } else { &[] })?;
-    render_changes(&before, &after)
+    Ok(Some(Inputs {
+        repo,
+        base,
+        commit: commit.to_owned(),
+        filters: filters(changed.lines())?,
+    }))
 }
 
-fn install_commit(options: &[String]) -> super::Result<Option<&str>> {
+pub(super) fn has_install_option(options: &[String]) -> bool {
+    options
+        .iter()
+        .filter_map(|option| option.strip_prefix("Install "))
+        .any(valid_commit)
+}
+
+pub(super) fn prepare(
+    db: &rusqlite::Connection,
+    root: &Path,
+    thread: &str,
+    options: &[String],
+) -> super::Result<Option<String>> {
+    let Some(checkout) = checkout(db, thread, options)? else {
+        return Ok(None);
+    };
+    let table = for_options_in(options, &checkout)?
+        .flatten()
+        .unwrap_or_default();
+    if table.len() > 65536 {
+        return Err("Question rule changes must contain at most 65536 bytes".into());
+    }
+    let commit = install_commit(options)?.ok_or("An installation question must name a commit")?;
+    cache_store(root, commit, &table)?;
+    Ok(Some(table))
+}
+
+pub(super) fn verify(
+    db: &rusqlite::Connection,
+    root: &Path,
+    thread: &str,
+    options: &[String],
+    supplied: Option<&str>,
+) -> super::Result<String> {
+    if !has_install_option(options) {
+        return question(supplied);
+    }
+    let Some(checkout) = checkout(db, thread, options)? else {
+        return question(supplied);
+    };
+    let compared = inputs(options, &checkout)?
+        .and_then(|inputs| inputs.filters)
+        .is_some();
+    let expected = if compared {
+        let commit =
+            install_commit(options)?.ok_or("An installation question must name a commit")?;
+        cache_read(root, commit)?.ok_or(
+            "The installation rule changes have not been prepared by the server; use workspace ask",
+        )?
+    } else {
+        String::new()
+    };
+    if expected.len() > 65536 {
+        return Err("Question rule changes must contain at most 65536 bytes".into());
+    }
+    if let Some(text) = supplied
+        && text != expected
+    {
+        return Err("The supplied rule changes do not match the offered commit".into());
+    }
+    Ok(expected)
+}
+
+fn checkout(
+    db: &rusqlite::Connection,
+    thread: &str,
+    options: &[String],
+) -> super::Result<Option<PathBuf>> {
+    if !has_install_option(options) {
+        return Ok(None);
+    }
+    let super::types::Target::Task { id } = super::threads::target(db, thread)? else {
+        return Ok(None);
+    };
+    let task: Value =
+        crate::journal::store::load(db, "SELECT document FROM tasks WHERE id=?1", &id)?;
+    let repository = super::landing::supervisor::task_repository(db, &task)?;
+    let checkout = super::repositories::checkout(&repository).ok_or_else(|| {
+        format!("Cannot check installation rules: repository {repository} has no host checkout")
+    })?;
+    Ok(Some(checkout))
+}
+
+fn cache_store(root: &Path, commit: &str, table: &str) -> super::Result<()> {
+    let directory = root.join("rule-changes");
+    fs::create_dir_all(&directory)?;
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let temporary = directory.join(format!(".{commit}-{}-{stamp}.tmp", std::process::id()));
+    fs::write(&temporary, table)?;
+    fs::rename(temporary, directory.join(format!("{commit}.md")))?;
+    Ok(())
+}
+
+fn cache_read(root: &Path, commit: &str) -> super::Result<Option<String>> {
+    let path = root.join("rule-changes").join(format!("{commit}.md"));
+    match fs::read_to_string(path) {
+        Ok(text) => Ok(Some(text)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error.into()),
+    }
+}
+
+pub(super) fn install_commit(options: &[String]) -> super::Result<Option<&str>> {
     let mut found = options
         .iter()
         .filter_map(|option| option.strip_prefix("Install "))
-        .filter(|commit| {
-            commit.len() == 40
-                && commit
-                    .bytes()
-                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-        });
+        .filter(|commit| valid_commit(commit));
     let commit = found.next();
     if found.next().is_some() {
         return Err("An installation question can name only one installed commit".into());
     }
     Ok(commit)
+}
+
+fn valid_commit(commit: &str) -> bool {
+    commit.len() == 40
+        && commit
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
 fn filters<'a>(paths: impl Iterator<Item = &'a str>) -> super::Result<Option<Vec<String>>> {
@@ -101,7 +229,10 @@ fn filters<'a>(paths: impl Iterator<Item = &'a str>) -> super::Result<Option<Vec
                 every = true;
                 break;
             }
-            _ => continue,
+            _ => {
+                every = true;
+                break;
+            }
         };
         selected.push(format!("{name}::"));
     }
@@ -227,7 +358,7 @@ type Rules = BTreeMap<String, BTreeMap<String, (Vec<Value>, Value)>>;
 
 fn rule_rows(samples: &Value) -> super::Result<Rules> {
     let rules = samples.as_array().ok_or("Rule samples must be an array")?;
-    let mut result = BTreeMap::new();
+    let mut result: Rules = BTreeMap::new();
     for rule in rules {
         let pair = rule.as_array().ok_or("Each sampled rule must be a pair")?;
         let name = pair
@@ -239,16 +370,40 @@ fn rule_rows(samples: &Value) -> super::Result<Rules> {
             .get(1)
             .and_then(Value::as_array)
             .ok_or("Sampled rule has no rows")?;
-        let mut indexed = BTreeMap::new();
+        let mut indexed: BTreeMap<String, (Vec<Value>, Value)> = BTreeMap::new();
         for row in rows {
             let row = row
                 .as_array()
                 .ok_or("A sampled rule row must be an array")?;
             let (result, args) = row.split_last().ok_or("A sampled rule row is empty")?;
             let key = serde_json::to_string(args)?;
+            if let Some(previous) = indexed.get(&key) {
+                if previous.1 != *result {
+                    return Err(format!(
+                        "Sampled rule {name} has conflicting results for one case"
+                    )
+                    .into());
+                }
+                continue;
+            }
             indexed.insert(key, (args.to_vec(), result.clone()));
         }
-        result.insert(name, indexed);
+        if let Some(previous) = result.get_mut(&name) {
+            for (key, row) in indexed {
+                if let Some(old) = previous.get(&key) {
+                    if old.1 != row.1 {
+                        return Err(format!(
+                            "Sampled rule {name} has conflicting results for one case"
+                        )
+                        .into());
+                    }
+                } else {
+                    previous.insert(key, row);
+                }
+            }
+        } else {
+            result.insert(name, indexed);
+        }
     }
     Ok(result)
 }
@@ -323,24 +478,24 @@ fn case_label(rule: &str, args: &[Value]) -> String {
     {
         return [
             if args[0].as_bool() == Some(true) {
-                "지명됨"
+                "지명된 소비자"
             } else {
-                "지명 안 됨"
+                "지명된 소비자 아님"
             },
             if args[1].as_bool() == Some(true) {
-                "전 메인"
+                "그 소비자의 메인 재임 이력 있음"
             } else {
-                "전 메인 아님"
+                "그 소비자의 메인 재임 이력 없음"
             },
             if args[2].as_bool() == Some(true) {
-                "현재 메인"
+                "평가자가 현재 메인"
             } else {
-                "현재 메인 아님"
+                "평가자가 현재 메인 아님"
             },
             if args[3].as_bool() == Some(true) {
-                "보고자"
+                "평가자가 보고자"
             } else {
-                "보고자 아님"
+                "평가자가 보고자 아님"
             },
         ]
         .join(" · ");
@@ -395,10 +550,8 @@ mod tests {
         let table = render_changes(&rows(false, true), &rows(true, true))
             .unwrap()
             .unwrap();
-        assert!(table.contains("| 평가자 자리 | 지명됨 · 전 메인 아님 · 현재 메인 아님 · 보고자 아님 | 평가 불가 | 평가 가능 |"));
-        assert!(table.contains(
-            "| 평가자 자리 | 지명 안 됨 · 전 메인 · 현재 메인 · 보고자 | 평가 가능 | 평가 불가 |"
-        ));
+        assert!(table.contains("| 평가자 자리 | 지명된 소비자 · 그 소비자의 메인 재임 이력 없음 · 평가자가 현재 메인 아님 · 평가자가 보고자 아님 | 평가 불가 | 평가 가능 |"));
+        assert!(table.contains("| 평가자 자리 | 지명된 소비자 아님 · 그 소비자의 메인 재임 이력 있음 · 평가자가 현재 메인 · 평가자가 보고자 | 평가 가능 | 평가 불가 |"));
         assert_eq!(table.lines().count(), 4);
     }
 
@@ -411,7 +564,67 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "builds the Lean rules in two disposable Git worktrees"]
+    fn an_unknown_formal_file_compares_every_rule() {
+        assert_eq!(
+            filters(["crates/ac-cli/src/journal/spec/Workspace.lean"].into_iter()).unwrap(),
+            Some(Vec::new())
+        );
+        assert_eq!(
+            filters(["crates/ac-cli/src/journal/spec/Workspace/Seat.lean"].into_iter()).unwrap(),
+            Some(vec!["workspace::".into()])
+        );
+    }
+
+    #[test]
+    fn duplicate_sampled_identities_are_refused() {
+        let duplicate_case = json!([[
+            "workspace::judges",
+            [
+                [true, false, false, false, false],
+                [true, false, false, false, true]
+            ]
+        ]]);
+        assert!(
+            render_changes(&duplicate_case, &duplicate_case)
+                .unwrap_err()
+                .to_string()
+                .contains("conflicting results")
+        );
+        let duplicate_rule = json!([
+            ["workspace::judges", [[true, false, false, false, false]]],
+            ["workspace::judges", [[true, false, false, false, true]]]
+        ]);
+        assert!(
+            render_changes(&duplicate_rule, &duplicate_rule)
+                .unwrap_err()
+                .to_string()
+                .contains("conflicting results")
+        );
+    }
+
+    #[test]
+    fn an_install_with_no_rule_change_is_checked_not_absent() {
+        let temp = tempfile::tempdir().unwrap();
+        let repo = temp.path().join("repo");
+        fs::create_dir(&repo).unwrap();
+        git(&repo, &["init", "--quiet"]).unwrap();
+        git(&repo, &["config", "user.name", "Rule check"]).unwrap();
+        git(&repo, &["config", "user.email", "rule-check"]).unwrap();
+        git(&repo, &["commit", "--quiet", "--allow-empty", "-m", "Base"]).unwrap();
+        git(
+            &repo,
+            &["commit", "--quiet", "--allow-empty", "-m", "Change"],
+        )
+        .unwrap();
+        let head = git(&repo, &["rev-parse", "HEAD"]).unwrap();
+        assert_eq!(for_options_in(&["Hold".into()], &repo).unwrap(), None);
+        assert_eq!(
+            for_options_in(&[format!("Install {}", head.trim()), "Hold".into()], &repo).unwrap(),
+            Some(None)
+        );
+    }
+
+    #[test]
     fn a_real_judge_seat_change_becomes_two_korean_rows() {
         let temp = tempfile::tempdir().unwrap();
         let repo = temp.path().join("repo");
@@ -467,11 +680,11 @@ mod tests {
         let head = git(&repo, &["rev-parse", "HEAD"]).unwrap();
         let table = for_options_in(&[format!("Install {}", head.trim()), "Hold".into()], &repo)
             .unwrap()
+            .unwrap()
             .unwrap();
+        let fixture =
+            fs::read_to_string(source.join("web/tests/fixtures/judge-rule-changes.md")).unwrap();
+        assert_eq!(table, fixture);
         assert_eq!(table.lines().count(), 4);
-        assert!(table.contains("| 평가자 자리 | 지명 안 됨 · 전 메인 · 현재 메인 · 보고자 아님 | 평가 가능 | 평가 불가 |"));
-        assert!(table.contains(
-            "| 평가자 자리 | 지명 안 됨 · 전 메인 · 현재 메인 · 보고자 | 평가 불가 | 평가 가능 |"
-        ));
     }
 }

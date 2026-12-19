@@ -5,6 +5,99 @@ fn decisions(w: &Workspace) -> Value {
     w.show()["decisions"].clone()
 }
 
+#[test]
+fn the_server_derives_and_guards_install_rule_changes() {
+    let w = Workspace::new();
+    let main = start(&w);
+    let (_, task) = create_work(&w, &main);
+    let view = w.show();
+    let task_thread = view["threads"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|thread| thread["id"] == task)
+        .unwrap();
+    assert_eq!(task_thread["target"], json!({"kind":"task","id":task}));
+    let heads = w.install_repository();
+    let mut ask = question(&w, &task, "commander");
+    ask["options"] = json!([format!("Install {}", heads[0]), "Hold"]);
+    w.apply("checked-no-change", "worker-a", ask.clone());
+    let shown = w.show();
+    let first = shown["questions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|question| question["id"] == "checked-no-change")
+        .unwrap();
+    assert!(first.get("rule_changes").is_none());
+
+    ask["rule_changes"] =
+        json!("| 규칙 | 경우 | 전 | 후 |\n|---|---|---|---|\n| fabricated | case | old | new |");
+    ask["basis"] = thread(&w, &task)["basis"].clone();
+    let refused = w
+        .command("fabricated-install", "worker-a", ask)
+        .output()
+        .unwrap();
+    let error = String::from_utf8_lossy(&refused.stderr);
+    let output = String::from_utf8_lossy(&refused.stdout);
+    assert!(
+        !refused.status.success(),
+        "stderr: {error}\nstdout: {output}"
+    );
+    assert!(error.contains("do not match the offered commit"), "{error}");
+}
+
+#[test]
+fn a_changed_rule_file_cannot_skip_server_preparation() {
+    let w = Workspace::new();
+    let main = start(&w);
+    let (_, task) = create_work(&w, &main);
+    let heads = w.install_repository();
+    let repo = w.directory.path().join("install-repository");
+    let file = repo.join("crates/ac-cli/src/journal/spec/Workspace/Unprepared.lean");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, "-- an uncompiled changed rule fixture\n").unwrap();
+    for args in [
+        vec!["add", file.to_str().unwrap()],
+        vec![
+            "commit",
+            "--quiet",
+            "--allow-empty",
+            "-m",
+            "Change a rule file",
+        ],
+    ] {
+        assert!(
+            Command::new("git")
+                .args(args)
+                .current_dir(&repo)
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
+    let head = String::from_utf8(
+        Command::new("git")
+            .args(["rev-parse", "HEAD"])
+            .current_dir(&repo)
+            .output()
+            .unwrap()
+            .stdout,
+    )
+    .unwrap();
+    assert_ne!(head.trim(), heads[0]);
+
+    let mut ask = question(&w, &task, "commander");
+    ask["options"] = json!([format!("Install {}", head.trim()), "Hold"]);
+    let refused = w.command("unprepared", "worker-a", ask).output().unwrap();
+    let error = String::from_utf8_lossy(&refused.stderr);
+    assert!(!refused.status.success(), "{error}");
+    assert!(
+        error.contains("have not been prepared by the server"),
+        "{error}"
+    );
+}
+
 fn show_as_mending(w: &Workspace, actor: &str, thread: &str) -> Value {
     let view = super::super::success(
         Command::new(env!("CARGO_BIN_EXE_ac"))

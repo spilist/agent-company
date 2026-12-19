@@ -89,6 +89,7 @@ export class Fixture {
   private stopServer: (() => Promise<void>) | null = null;
   serial = 0;
   commanderLogin: string | undefined;
+  acCheckout = resolve('..');
   /** Overlord's daemon and page for the server; without them the server never reads Overlord and frames nothing. */
   overlord: { base: string; page: string } | undefined;
   async start() {
@@ -118,7 +119,7 @@ export class Fixture {
     mkdirSync(join(other, 'docs'), { recursive: true });
     writeFileSync(join(other, 'docs/Areas.yaml'), 'areas:\n  - id: terminals\n    name: Terminals\n');
     writeFileSync(join(other, 'docs/Panes.md'), 'The panes of every machine.\n');
-    writeFileSync(file, JSON.stringify({ ac: resolve('..'), overlord: other }));
+    writeFileSync(file, JSON.stringify({ ac: this.acCheckout, overlord: other }));
     return file;
   }
   private async serve() {
@@ -161,6 +162,10 @@ export class Fixture {
     return JSON.parse(execFileSync(binary, ['workspace', ...args], { encoding: 'utf8' }));
   }
   inbox(session: string): Workspace { return JSON.parse(execFileSync(binary, ['workspace', 'inbox', this.origin + '/agent-company', join(this.store, 'commander.key'), session], { encoding: 'utf8' })); }
+  prepareRuleChanges(actor: string, thread: string, options: string[]) {
+    const credential = join(this.store, actor === 'commander' ? 'commander.key' : `credentials/${actor}.key`);
+    return JSON.parse(execFileSync(binary, ['workspace', 'rule-changes', `${this.origin}/agent-company`, credential, thread, ...options.flatMap(option => ['--option', option])], { encoding: 'utf8', stdio: 'pipe' }));
+  }
   look(): string { return execFileSync(binary, ['workspace', 'look', this.origin + '/agent-company', join(this.store, 'commander.key')], { encoding: 'utf8' }); }
   show(): Workspace & { journal: Journal } { return JSON.parse(execFileSync(binary, ['workspace', 'show', `${this.origin}/agent-company`, join(this.store, 'commander.key')], { encoding: 'utf8' })); }
   async documentPreview(page: Page) {
