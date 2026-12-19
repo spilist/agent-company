@@ -347,8 +347,7 @@ fn recovery_after_noise_sets_the_close_event() {
 }
 
 #[test]
-fn replayed_noise_episodes_open_nothing_before_and_five_incidents_after() {
-    // Five calm/noisy install pairs as the incidents recorded them: every phase about 1.6x.
+fn replayed_noise_episodes_were_five_slow_samples_and_now_open_nothing() {
     let noisy = [330, 990, 500, 660, 160];
     let (mut old_rule, mut new_rule) = (0, State::default());
     let mut opened = 0;
@@ -378,4 +377,35 @@ fn contention_that_recovers_leaves_nothing_pinned() {
         &[(2500.0, [330, 990, 500, 660, 160]), (1550.0, CALM)],
     );
     assert!(state.deferred.is_none() && state.slow_streak == 0);
+}
+
+#[test]
+fn queue_wait_without_cpu_growth_is_contention_but_flat_wait_is_not() {
+    let mut waited = row("w", 2500.0, CALM);
+    waited.build = Some(
+        to_raw_value(&json!({"thread_cpu_us": waited_cpu(), "run_queue_us": 900_000})).unwrap(),
+    );
+    let calm = row("c", 1500.0, CALM);
+    assert!(shape::contention(Some(&calm), &waited));
+    let mut unwaited = waited.clone();
+    unwaited.build =
+        Some(to_raw_value(&json!({"thread_cpu_us": waited_cpu(), "run_queue_us": 1000})).unwrap());
+    assert!(!shape::contention(Some(&calm), &unwaited));
+}
+
+fn waited_cpu() -> serde_json::Value {
+    let cpu: serde_json::Map<String, serde_json::Value> = PHASES
+        .iter()
+        .zip(CALM)
+        .map(|(name, ms)| (name.to_string(), json!(ms * 1000)))
+        .collect();
+    cpu.into()
+}
+
+#[test]
+fn slow_fast_slow_does_not_count_as_persistent() {
+    let mut state = State::default();
+    let slow = (2500.0, [330, 990, 500, 660, 160]);
+    feed(&mut state, &[slow, (1500.0, CALM), slow, slow]);
+    assert!(state.active.is_none() && state.slow_streak == 2);
 }

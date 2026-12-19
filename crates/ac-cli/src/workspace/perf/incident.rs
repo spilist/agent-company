@@ -337,6 +337,8 @@ impl Event {
             [self.key()],
             |r| r.get(0),
         )?;
+        let task = format!("ws-{PREFIX}{}", self.baseline.id);
+        let done = done && (!self.recovered || close::settled(db, &task, &self.id)?);
         let valid = if first && !done {
             match self.baseline.origin.as_deref() {
                 Some(origin) => valid_origin(db, origin)?,

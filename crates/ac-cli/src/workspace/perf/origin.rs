@@ -1,10 +1,7 @@
-//! Whether an incident origin names a task and its own conversation.
 use crate::{storage, workspace::types::Target};
 use rusqlite::OptionalExtension;
 use std::path::Path;
 
-// Missing records and mismatched targets are configuration errors. A failed
-// database read is different: leave outstanding work intact and retry later.
 pub(super) fn valid_origin(db: &rusqlite::Connection, origin: &str) -> super::Result<bool> {
     let task: bool = db.query_row(
         "SELECT EXISTS(SELECT 1 FROM tasks WHERE id=?1)",

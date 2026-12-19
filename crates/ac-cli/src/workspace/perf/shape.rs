@@ -1,4 +1,3 @@
-//! Tells a host-wide slowdown from one phase getting slower, using the private build timings.
 use super::{Row, slow};
 use crate::workspace::duty::generated::{contention_limit, sample_alarm};
 use serde::Deserialize;
@@ -7,6 +6,7 @@ use std::collections::BTreeMap;
 const MIN_PHASE_US: f64 = 1000.0;
 const OUT_OF_LINE: f64 = 1.5;
 const SHARE_OF_BASELINE: f64 = 0.25;
+const QUEUED_SHARE: f64 = 0.25;
 
 #[derive(Deserialize)]
 struct Timing {
@@ -24,7 +24,6 @@ fn timing(row: &Row) -> Option<Timing> {
     serde_json::from_str(row.build.as_ref()?.get()).ok()
 }
 
-/// CPU growth per phase that both rows measured, with the median growth as the host factor.
 type Growth = (Vec<(String, f64, f64)>, f64);
 
 fn growth(previous: &Row, current: &Row) -> Option<Growth> {
@@ -47,19 +46,22 @@ fn growth(previous: &Row, current: &Row) -> Option<Growth> {
     Some((phases, host))
 }
 
-/// True only when every phase grew alike; unknown timings never claim contention.
 pub(super) fn contention(previous: Option<&Row>, current: &Row) -> bool {
-    let Some((phases, host)) = previous.and_then(|p| growth(p, current)) else {
+    let Some((phases, raw)) = previous.and_then(|p| growth(p, current)) else {
         return false;
     };
+    let host = raw.max(1.0);
     let total: f64 = phases.iter().map(|(_, b, _)| b).sum();
-    host > 1.0
+    let queued = timing(current)
+        .and_then(|t| t.run_queue_us)
+        .zip(previous.map(|p| current.ms - p.ms))
+        .is_some_and(|(wait, grew)| wait as f64 >= QUEUED_SHARE * grew * 1000.0);
+    (raw > 1.0 || queued)
         && !phases.iter().any(|(_, base, cur)| {
             *cur > OUT_OF_LINE * host * base && cur - host * base >= SHARE_OF_BASELINE * total
         })
 }
 
-/// One line for the incident: per-phase growth and the load around the sample.
 pub(super) fn clue(previous: Option<&Row>, current: &Row) -> Option<String> {
     let (phases, host) = growth(previous?, current)?;
     let list: Vec<String> = phases
@@ -81,7 +83,6 @@ pub(super) fn clue(previous: Option<&Row>, current: &Row) -> Option<String> {
     ))
 }
 
-/// Whether a slow sample may open work, and the run of slow installs it extends.
 pub(super) fn judge(
     previous: Option<&Row>,
     current: &Row,

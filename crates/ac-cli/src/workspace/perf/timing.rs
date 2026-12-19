@@ -67,7 +67,6 @@ fn load1_milli() -> Option<u64> {
     Some((load * 1000.0) as u64)
 }
 
-/// Repeated runs see the same data, so the fastest one is the one least disturbed by the host.
 pub(super) fn measure(root: &Path) -> Result<(f64, Build)> {
     let mut best = measure_once(root)?;
     for _ in 1..RUNS {
