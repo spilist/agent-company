@@ -1,3 +1,4 @@
+The [worker contract](<../../../crates/ac-cli/src/workspace/worker/Worker Contract.md>) relies on identifying the signed-in account.
 The [account fixture](../../../crates/ac-agents/src/account/agy.rs) must deliver a simulated login status to the account reader before the test can check identity and redaction.
 
 ## Failed launch
