@@ -19,6 +19,11 @@ fn a_relieved_main_continues_a_launch_the_previous_main_began() {
 }
 
 #[test]
+fn a_relieved_main_reclaims_the_slot_of_a_launch_the_previous_main_began_once_main_rejected_it() {
+    rejected_repair(Repair::RelievedAfterReject);
+}
+
+#[test]
 fn a_committed_repair_assignment_keeps_its_slot() {
     rejected_repair(Repair::Returned);
     rejected_repair(Repair::AssignedThenRevised);
@@ -37,6 +42,7 @@ enum Repair {
     Revised,
     Reported,
     Relieved,
+    RelievedAfterReject,
     Claimed,
     Returned,
     AssignedThenRevised,
@@ -131,18 +137,30 @@ fn rejected_repair(case: Repair) {
         )
     };
     stand.set(vec![agent("native")]);
-    let run = || super::worker_ended_test::pass_raw(&w, name);
+    let main = std::cell::Cell::new(STARTER);
+    let run = || super::worker_ended_test::pass_as(&w, main.get(), name);
     let grant = format!("{name}-grant");
     let closed = || stand.posts(200).iter().any(|p| p["text"] == "x");
     let reject = |w: &Workspace| {
         w.apply("reject", "commander", json!({"operation":"assess","task":TASK,"expected":w.basis(),"report":"ws-old-report","verdict":"reject","summary":"Repair differently","evidence":[{"reference":"fixture","observation":"CI failed"}]}));
     };
+    // The previous main wrote the restart trigger and began the launch; another main replaces it.
+    let relieve = || {
+        let source = w.show()["comments"][0]["source"].clone();
+        w.apply("main-ends", "commander", json!({"operation":"revoke_commission","commission":"main-commission","reason":"Relieved"}));
+        w.apply("next-main", "commander", json!({"operation":"register","session":"next-main","engine":"codex","provider_session":"next-main","label":"next-main"}));
+        assert!(Command::new(env!("CARGO_BIN_EXE_ac")).args(["workspace", "key"]).arg(&w.store).arg("next-main").output().unwrap().status.success());
+        w.apply("next-commission", "commander", json!({"operation":"commission","role":"main","sessions":["next-main"],"scope":{"kind":"company"},"capabilities":["manage","work"],"source":source,"reason":"Relieve main"}));
+        w.apply("next-bind", "next-main", json!({"operation":"bind","commission":"next-commission","generation":0,"session":"next-main","reason":"Relieved","evidence":[{"reference":"fixture","observation":"Registered"}]}));
+        main.set("next-main");
+    };
     if matches!(case, Repair::Relieved) {
         let source = w.show()["comments"][0]["source"].clone();
         let reason = "Started as a worker for this task";
-        let proof = ["old-worker", "old-worker"];
+        let proof = [STARTER, STARTER];
         assert!(administer(&w,&format!("{name}-register"),proof,json!({"operation":"register","session":name,"engine":"codex","provider_session":"native","label":name})).status.success());
         assert!(administer(&w,&grant,proof,json!({"operation":"grant","session":name,"scope":{"kind":"target","key":format!("task:{TASK}")},"capabilities":["work"],"source":source,"reason":reason})).status.success());
+        relieve();
         let first = run();
         assert!(first.status.success(), "{}", String::from_utf8_lossy(&first.stderr));
         assert!(w.credential(name).exists());
@@ -254,6 +272,10 @@ fn rejected_repair(case: Repair) {
     );
     assert!(!w.credential(name).exists());
     assert!(grant_live(&w, &grant));
+    if matches!(case, Repair::RelievedAfterReject) {
+        // The launch the previous main began is its own to reclaim for the main that replaced it.
+        relieve();
+    }
     let mut intent = "Finished";
     if matches!(case, Repair::Revised) {
         w.apply("changed", STARTER, json!({"operation":"revise","task":TASK,"expected":w.basis(),"title":"Changed","requirements":"New intent","consumer":"commander","reason":"Updated"}));
@@ -296,7 +318,7 @@ fn rejected_repair(case: Repair) {
     assert!(run().status.success());
     assert_eq!(stand.posts(200).last().unwrap()["text"], "x");
     stand.set(vec![]);
-    super::revised_wait::released(&mut w, &stand, &root, shell, &agent, name, &revised, intent);
+    super::revised_wait::released(&mut w, &stand, &root, shell, &agent, name, &revised, intent, main.get());
 }
 
 #[test]

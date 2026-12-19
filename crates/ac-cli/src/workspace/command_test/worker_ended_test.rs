@@ -74,7 +74,11 @@ fn seed_rows(w: &Workspace, root: &std::path::Path) {
 }
 
 pub(super) fn pass_raw(w: &Workspace, name: &str) -> std::process::Output {
-    let (store, key) = (w.store.to_str().unwrap(), w.credential(STARTER));
+    pass_as(w, STARTER, name)
+}
+
+pub(super) fn pass_as(w: &Workspace, main: &str, name: &str) -> std::process::Output {
+    let (store, key) = (w.store.to_str().unwrap(), w.credential(main));
     let args = ["pass", store, &w.endpoint, key.to_str().unwrap(), name];
     worker(w, "", &args).output().unwrap()
 }

@@ -195,7 +195,7 @@ fn revised_wait(case: Recovery) {
             .success()
         );
     }
-    released(&mut w, &stand, &root, shell, &agent, name, &revised, intent);
+    released(&mut w, &stand, &root, shell, &agent, name, &revised, intent, STARTER);
 }
 
 /// The displaced attempt's release revokes its grant and frees the slot, so one other worker
@@ -210,10 +210,11 @@ pub(super) fn released(
     name: &str,
     revised: &Value,
     intent: &str,
+    main: &str,
 ) {
     use std::{collections::BTreeSet, fs};
     let grant = format!("{name}-grant");
-    let run = || super::worker_ended_test::pass_raw(w, name);
+    let run = || super::worker_ended_test::pass_as(w, main, name);
     let cwd = root.join("slots/1");
     let tree = cwd.join("tree");
     assert!(run().status.success());
@@ -231,7 +232,7 @@ pub(super) fn released(
             .as_array()
             .unwrap()
             .iter()
-            .any(|t| t["id"] == TASK && t["session"] == STARTER)
+            .any(|t| t["id"] == TASK && t["session"] == main)
     );
     assert!(!w.credential(name).exists());
     // Start the next controller with the switch already on. The live switch has its own pickup test.
