@@ -176,6 +176,17 @@ pub(crate) fn event_with_kind(
     if let Some(comment) = amends {
         record["amends"] = json!(comment);
     }
+    if matches!(
+        request.command,
+        Command::Comment {
+            request_reply: Some(true),
+            ..
+        }
+    ) && request.key.starts_with("mcp-")
+        && crate::workspace::mcp::relay(thread, &request.key, body).is_some()
+    {
+        record["relay"] = json!(true);
+    }
     record["main"] = json!(is_main_author(db, &request.actor));
     let event = Event {
         id: request.key.clone(),

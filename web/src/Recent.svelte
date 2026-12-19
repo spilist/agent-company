@@ -10,6 +10,17 @@
   };
   const groups = $derived.by(() => {
     const threads = new Map(data.threads.map(t => [t.id, t]));
+    const relayReplies = new Set<string>();
+    const relays = data.comments.flatMap(message => {
+      const thread = threads.get(message.thread);
+      if (!thread || !message.relay) return [];
+      const owner = data.owed_replies?.find(r => r.comment === message.id)?.session;
+      const outcomes = messageOutcomes(data, message.id);
+      for (const outcome of outcomes) if (outcome.kind === 'answered') relayReplies.add(outcome.reference);
+      const answer = outcomes.findLast(o => o.kind === 'answered');
+      const reply = answer && data.comments.find(c => c.thread === thread.id && c.id === answer.reference);
+      return [{ thread, message, relay: message.relay, owner, reply }];
+    }).reverse();
     const byThread = new Map<string, Comment[]>();
     for (const comment of data.comments) {
       if (comment.actor !== data.actor || isLandingRecord(comment)) continue;
@@ -21,7 +32,7 @@
       const thread = threads.get(id)!;
       const comments = data.comments.filter(c => c.thread === id && !isLandingRecord(c) && !(thread.opened_by_commander && isControllerNotice(c)));
       const latest = comments.at(-1);
-      const reply = comments.filter(c => c.actor !== data.actor).at(-1);
+      const reply = comments.filter(c => c.actor !== data.actor && !c.relay && !relayReplies.has(c.id)).at(-1);
       const first = comments.find(c => c.actor !== 'controller' && !isLandingRecord(c));
       const opened = thread.opened_by_commander ?? first?.actor === data.actor;
       return [{
@@ -36,6 +47,7 @@
       }];
     }).sort((a, b) => b.latestAt.localeCompare(a.latestAt));
     return {
+      relays,
       opened: items.filter(item => !item.finished && item.opened),
       replies: items.filter(item => !item.finished && !item.opened),
       finished: items.filter(item => item.finished),
@@ -73,7 +85,23 @@
 
 <section aria-label="Recent conversations" class="recent-view">
   <h2>Recent</h2>
-  {#if !groups.opened.length && !groups.replies.length && !groups.finished.length}<p class="muted">No messages from you yet.</p>{/if}
+  {#if groups.relays.length}
+    <section aria-label="Unverified relays">
+      <h3>Unverified relays</h3>
+      <p class="muted">Only received messages appear here. Sender identity and missing messages are unconfirmed.</p>
+      {#each groups.relays as { thread, message, relay, owner, reply } (message.id)}
+        <article class="recent" data-relay={message.id}>
+          <a class="body" href={addressOf(data, root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}>
+            <span class="title"><b>{relay.conversation} · {relay.event} · v{relay.revision}</b><time datetime={message.recorded_at}>{when.format(new Date(message.recorded_at))}</time></span>
+            <span class="quote">{relay.text}</span>
+            <span class="standing">{actorName(data, message.actor)} · {owner ? `Reply due from ${actorName(data, owner)}` : outcomeSummary(data, message.id)}</span>
+            {#if reply && !owner}<span class="response"><strong>{actorName(data, reply.actor)}</strong> · {firstLine(reply.body)}</span>{/if}
+          </a>
+        </article>
+      {/each}
+    </section>
+  {/if}
+  {#if !groups.relays.length && !groups.opened.length && !groups.replies.length && !groups.finished.length}<p class="muted">No messages from you yet.</p>{/if}
   {#if groups.opened.length}
     <section aria-label="Conversations started by you"><h3>Started by you</h3>{#each groups.opened as item (item.id)}{@render card(item, 'opened')}{/each}</section>
   {/if}
@@ -89,6 +117,7 @@
 </section>
 
 <style>
+  .quote { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-ui); }
   .recent-view h2 { margin: var(--g3) 0 0; padding: var(--g2) var(--g4); background: var(--row); font-size: var(--fs-ui); letter-spacing: .05em; text-transform: uppercase; color: var(--dim); }
   h3 { margin: 0; padding: var(--g3) var(--g4) var(--g1); font-size: var(--fs-meta); font-weight: 700; letter-spacing: .04em; color: var(--dim); }
   .recent { padding: var(--g2) var(--g4); border-bottom: 1px solid var(--line); display: grid; gap: var(--g1); min-width: 0; }

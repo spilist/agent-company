@@ -34,6 +34,7 @@ struct Entry {
     credential: PathBuf,
     thread: String,
     read: bool,
+    conversation: Option<String>,
     refused: AtomicU64,
 }
 
@@ -45,6 +46,7 @@ impl Entry {
             thread: &self.thread,
             read: self.read,
             board: true,
+            conversation: self.conversation.as_deref(),
         }
     }
     fn token(&self) -> Option<String> {
@@ -180,6 +182,11 @@ pub(in crate::workspace) fn run(
         credential: credential.to_owned(),
         thread: thread.to_owned(),
         read,
+        conversation: match std::env::var("AC_MCP_CONVERSATION") {
+            Ok(id) if !id.trim().is_empty() => Some(id),
+            Err(std::env::VarError::NotPresent) => None,
+            _ => return Err("Expected a nonblank AC_MCP_CONVERSATION".into()),
+        },
         refused: AtomicU64::new(0),
     });
     entry.bridge().call(&serde_json::json!({"name":"status"}))?;

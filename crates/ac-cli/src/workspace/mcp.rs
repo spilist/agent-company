@@ -16,6 +16,7 @@ struct Bridge<'a> {
     read: bool,
     /// Add the first-screen board to `status`.
     board: bool,
+    conversation: Option<&'a str>,
 }
 
 struct Tool {
@@ -57,7 +58,44 @@ const TOOLS: &[Tool] = &[
     },
 ];
 
+const RELAY: Tool = Tool {
+    name: "record_statement",
+    description: "Request a reply to one unverified original user message from the configured conversation. Supply role=user, provider-qualified conversation, stable original event, revision and exact text. Never forward bot replies, quotations or guesses. Missing IDs, failed calls and unsent messages are unconfirmed.",
+    fields: &["conversation", "event", "revision", "text", "role"],
+};
+
+const LABEL: &str = "Unverified user quote relayed by a session";
+
+fn statement_id(args: &Value) -> Value {
+    json!([args["conversation"], args["event"], args["revision"]])
+}
+
+fn request_key(thread: &str, tool: &str, identity: Value) -> Result<String> {
+    let digest = crate::storage::digest(&serde_json::to_vec(&json!([thread, tool, identity]))?);
+    Ok(format!("mcp-{digest}"))
+}
+
+pub(super) fn relay(thread: &str, key: &str, body: &str) -> Option<Value> {
+    let (label, payload) = body.split_once('\n')?;
+    let (metadata, text) = payload.split_once("\n\n")?;
+    let mut args: Value = serde_json::from_str(metadata).ok()?;
+    args.as_object_mut()?.insert("text".into(), json!(text));
+    (label == LABEL
+        && RELAY.valid(&args)
+        && args["role"] == "user"
+        && request_key(thread, RELAY.name, statement_id(&args)).ok()? == key)
+        .then_some(args)
+}
+
 impl Tool {
+    fn valid(&self, args: &Value) -> bool {
+        args.as_object().map(Map::len) == Some(self.fields.len())
+            && self
+                .fields
+                .iter()
+                .all(|&field| args[field].as_str().is_some_and(|s| !s.trim().is_empty()))
+    }
+
     fn reads(&self) -> bool {
         self.fields.is_empty()
     }
@@ -67,11 +105,14 @@ impl Tool {
         } else {
             ""
         };
-        let properties: Map<_, _> = self
+        let mut properties: Map<_, _> = self
             .fields
             .iter()
             .map(|s| (s.to_string(), json!({"type":"string","minLength":1})))
             .collect();
+        if self.fields.contains(&"role") {
+            properties.insert("role".into(), json!({"type":"string","const":"user"}));
+        }
         json!({"name":self.name,"description":format!("{}{board}", self.description),
             "inputSchema":{"type":"object","properties":properties,"required":self.fields,"additionalProperties":false},
             "annotations":{"readOnlyHint":self.reads()}})
@@ -79,21 +120,28 @@ impl Tool {
 }
 
 impl Bridge<'_> {
-    fn offers(&self, tool: &Tool) -> bool {
-        !self.read || tool.reads()
+    fn tools(&self) -> impl Iterator<Item = &'static Tool> {
+        TOOLS
+            .iter()
+            .filter(|tool| !self.read || tool.reads())
+            .map(|tool| {
+                if self.conversation.is_some() && tool.name == RELAY.name {
+                    &RELAY
+                } else {
+                    tool
+                }
+            })
     }
     fn call(&self, params: &Value) -> Result<Value> {
-        let tool = TOOLS
-            .iter()
-            .find(|tool| params["name"] == tool.name && self.offers(tool))
+        let tool = self
+            .tools()
+            .find(|tool| params["name"] == tool.name)
             .ok_or("Unknown tool")?;
         let empty = json!({});
         let args = params.get("arguments").unwrap_or(&empty);
-        if args.as_object().map(Map::len) != Some(tool.fields.len())
-            || !tool
-                .fields
-                .iter()
-                .all(|&field| args[field].as_str().is_some_and(|s| !s.trim().is_empty()))
+        let dedicated = self.conversation.filter(|_| tool.name == RELAY.name);
+        if !tool.valid(args)
+            || dedicated.is_some_and(|id| args["conversation"] != id || args["role"] != "user")
         {
             return Err("Expected exactly the declared nonblank string arguments".into());
         }
@@ -119,10 +167,38 @@ impl Bridge<'_> {
                         "ENDPOINT",
                         "SESSION_CREDENTIAL"
                     ));
+                    status["statements"] = json!({
+                        "reply_requests": !self.read && self.conversation.is_some(),
+                        "coverage": "Unconfirmed for unsent messages, missing original IDs or failed calls. Source and identity are unverified."
+                    });
                 }
                 return Ok(status);
             }
-            "evidence" => return Ok(json!(related("comments").collect::<Vec<_>>())),
+            "evidence" => {
+                let Some(id) = self.conversation else {
+                    return Ok(json!(related("comments").collect::<Vec<_>>()));
+                };
+                let mut records = Vec::new();
+                for c in related("comments").filter(|c| c["relay"]["conversation"] == id) {
+                    let mut record = c.clone();
+                    record["outcomes"] = Value::Array(
+                        related("message_outcomes")
+                            .filter(|o| o["source"] == c["id"])
+                            .map(|o| {
+                                let mut outcome = o.clone();
+                                if o["kind"] == "answered" {
+                                    outcome["reply"] = json!(
+                                        related("comments").find(|r| r["id"] == o["reference"])
+                                    );
+                                }
+                                outcome
+                            })
+                            .collect(),
+                    );
+                    records.push(record);
+                }
+                return Ok(Value::Array(records));
+            }
             "decisions" => {
                 return Ok(json!(
                     related("questions")
@@ -133,10 +209,7 @@ impl Bridge<'_> {
                         .collect::<Vec<_>>()
                 ));
             }
-            "record_statement" => (
-                json!([args["conversation"], args["event"], args["revision"]]),
-                "Unverified user quote relayed by a session",
-            ),
+            "record_statement" => (statement_id(args), LABEL),
             "propose_goal" => (args["key"].clone(), "Session goal proposal"),
             "suggest_answer" => {
                 if !related("questions").any(|q| q["id"] == args["question"]) {
@@ -146,13 +219,18 @@ impl Bridge<'_> {
             }
             _ => return Err("Unknown tool".into()),
         };
-        let digest = crate::storage::digest(&serde_json::to_vec(&json!([
-            self.thread,
-            tool.name,
-            identity
-        ]))?);
-        let request = json!({"key":format!("mcp-{digest}"),"command":{"operation":"comment","thread":self.thread,
-            "body":format!("{label}\n{args}")}});
+        let key = request_key(self.thread, tool.name, identity)?;
+        let mut command = json!({"operation":"comment", "thread":self.thread});
+        if dedicated.is_some() {
+            let metadata = json!({"conversation":args["conversation"], "event":args["event"],
+                "revision":args["revision"], "role":args["role"]});
+            let text = args["text"].as_str().ok_or("Missing user text")?;
+            command["body"] = json!(format!("{label}\n{metadata}\n\n{text}"));
+            command["request_reply"] = json!(true);
+        } else {
+            command["body"] = json!(format!("{label}\n{args}"));
+        }
+        let request = json!({"key":key,"command":command});
         client::session_call(self.endpoint, self.credential, "commands", Some(&request))
     }
 }
@@ -205,11 +283,13 @@ impl Phase {
                 return Some(error(id, -32002, "Initialize first"));
             }
             "tools/list" => {
-                json!({"tools":TOOLS.iter().filter(|tool| bridge.offers(tool)).map(|tool| tool.schema(bridge.board)).collect::<Vec<_>>()})
+                json!({"tools":bridge.tools().map(|tool| tool.schema(bridge.board)).collect::<Vec<_>>()})
             }
             "tools/call" => {
                 let (failed, text) = match bridge.call(&msg["params"]) {
                     Ok(value) => (false, value.to_string()),
+                    Err(_) if bridge.conversation.is_some() && msg["params"]["name"] == RELAY.name =>
+                        (true, "Unconfirmed statement. Check the configured conversation, role=user, original event, revision, text and existing evidence. Retry only the identical message.".into()),
                     Err(e) => (true, e.to_string()),
                 };
                 json!({"isError":failed,"content":[{"type":"text","text":text}]})
@@ -227,6 +307,7 @@ pub(super) fn run(endpoint: &str, credential: &Path, thread: &str) -> Result<()>
         thread,
         read: false,
         board: false,
+        conversation: None,
     };
     let mut input = io::stdin().lock();
     let mut output = io::stdout().lock();
