@@ -68,16 +68,6 @@ pub fn authority(db: &Connection, request: &Request, facts: &mut Facts) -> Resul
         let q = question(db, id, None)?;
         facts.proposal = board::can_withdraw(q.question.thread == *thread, q.state);
     }
-    if let Command::RequestMend {
-        thread,
-        question: id,
-        ..
-    } = &request.command
-    {
-        let q = question(db, id, Some(&request.actor))?;
-        facts.respondent = q.question.respondent == request.actor;
-        facts.proposal = q.question.thread == *thread && q.current && !q.question.mending;
-    }
     Ok(())
 }
 
@@ -239,8 +229,6 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 grounds: grounds_text,
                 images: image_ids,
                 evidence_html: evidence_text,
-                mending: false,
-                mend_reason: None,
                 withdrawal: None,
                 recognition: None,
                 tailscale: tailscale.clone(),
@@ -249,9 +237,6 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             let doc = serde_json::to_value(q)?;
             db.execute("INSERT INTO workspace_questions(id,thread,supersedes,document) VALUES(?1,?2,?3,?4)",params![request.key,thread,replaces,doc.to_string()])?;
             super::tailscale::record_plan(db, &request.key, tailscale.as_ref())?;
-            if let Some(id) = replaces {
-                db.execute("UPDATE workspace_questions SET document=json_remove(document,'$.mending') WHERE id=?1 AND json_extract(document,'$.mending')", [id])?;
-            }
             Ok(doc)
         }
         Command::Answer {
@@ -268,12 +253,10 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                     return Err("This question's work was cancelled".into());
                 }
             }
-            // Defense in depth: the authority check can race a mend since.
+            // Defense in depth: the authority check can race a premise change since.
             let view = self::question(db, question, Some(&request.actor))?;
-            if view.question.mending || !view.current {
-                return Err(
-                    "This question is being redone or changed; open the conversation".into(),
-                );
+            if !view.current {
+                return Err("This question changed; open the conversation".into());
             }
             operations::append_with_images(
                 db,
@@ -302,50 +285,8 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 reason: reason.clone(),
                 recorded_at: at.into(),
             };
-            db.execute("UPDATE workspace_questions SET document=json_set(json_remove(document,'$.mending'),'$.withdrawal',json(?1)) WHERE id=?2",params![serde_json::to_string(&withdrawal)?,id])?;
+            db.execute("UPDATE workspace_questions SET document=json_set(document,'$.withdrawal',json(?1)) WHERE id=?2",params![serde_json::to_string(&withdrawal)?,id])?;
             Ok(json!({"thread":thread,"question":id,"withdrawal":withdrawal}))
-        }
-        Command::RequestMend {
-            thread,
-            question: question_id,
-            reason,
-        } => {
-            nonblank(reason, "Mend reason")?;
-            let view = question(db, question_id, Some(&request.actor))?;
-            if view.question.thread != *thread {
-                return Err("Mend a question in this conversation only".into());
-            }
-            if view.answer.is_some()
-                || view.superseded_by.is_some()
-                || !view.current
-                || view.question.mending
-            {
-                return Err(
-                    "Mend an open current question that is not already being redone".into(),
-                );
-            }
-            if view.question.respondent != request.actor {
-                return Err("Only the respondent may ask for a redo".into());
-            }
-            operations::append_comment(
-                db,
-                request,
-                thread,
-                &format!("Redo this decision: {reason}"),
-                at,
-            )?;
-            let mut document: serde_json::Value = journal::store::load(
-                db,
-                "SELECT document FROM workspace_questions WHERE id=?1",
-                question_id,
-            )?;
-            document["mending"] = json!(true);
-            document["mend_reason"] = json!(reason);
-            db.execute(
-                "UPDATE workspace_questions SET document=?1 WHERE id=?2",
-                params![document.to_string(), question_id],
-            )?;
-            Ok(document)
         }
         Command::Interpret {
             thread,

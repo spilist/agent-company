@@ -103,7 +103,7 @@ fn ask(
         None,
     )?;
     let supersede = match view["state"].as_str() {
-        Some("stale" | "mending") => view["id"].as_str().map(str::to_owned),
+        Some("stale") => view["id"].as_str().map(str::to_owned),
         _ => None,
     };
     let basis = view
