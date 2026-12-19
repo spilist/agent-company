@@ -494,7 +494,7 @@ fn serve(
 }
 
 #[cfg(test)]
-pub(in crate::workspace) use selection::selected_ids;
+pub(in crate::workspace) use selection::{receipt_fact_selected_ids, selected_ids};
 
 #[cfg(test)]
 mod tests;

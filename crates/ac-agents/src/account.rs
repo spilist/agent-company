@@ -3,7 +3,6 @@
 //! These identities follow overlord's quota adapters. The raw account identifier stays in the
 //! CLI's configuration; only the same short digest that overlord exposes is recorded.
 use super::{Result, worker::worker};
-use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -15,6 +14,11 @@ use std::{
 #[path = "../../../vendor/overlord/src/quota_collect/go_store.rs"]
 mod go_store;
 pub use go_store::GO_METERS;
+mod free_exhausted;
+mod route;
+mod route_schema;
+mod shell;
+pub use route::{Route, RouteProblem, label};
 
 #[derive(Deserialize, Serialize)]
 pub struct Binding {
@@ -28,6 +32,85 @@ pub struct Binding {
     path: Option<String>,
     #[serde(default)]
     opencode_db: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    route: Option<Route>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    own_sign_in_chosen: bool,
+}
+
+pub type ProviderKeys<'a> = &'a dyn Fn(&Path, &str, &str) -> Option<String>;
+
+struct Identity {
+    account: String,
+    opencode_db: bool,
+    route: Option<Route>,
+    secret: Option<(String, String)>,
+}
+
+impl Identity {
+    fn plain(account: String, opencode_db: bool) -> Self {
+        Self {
+            account,
+            opencode_db,
+            route: None,
+            secret: None,
+        }
+    }
+}
+
+pub fn profile_setting(agent: &str) -> Result<Option<String>> {
+    let key = format!("AC_WORKER_PROFILE_{}", agent.to_ascii_uppercase());
+    match std::env::var_os(&key).filter(|v| !v.is_empty()) {
+        None => Ok(None),
+        Some(value) => Ok(Some(
+            value
+                .into_string()
+                .map_err(|_| format!("{key} must be UTF-8"))?,
+        )),
+    }
+}
+
+fn profile_directory(spec: &super::worker::Worker, home: &Path, config: Option<&Path>) -> PathBuf {
+    match config {
+        Some(dir) => dir.to_owned(),
+        None => home.join(Path::new(spec.profile).parent().unwrap_or(Path::new(""))),
+    }
+}
+
+fn default_sign_in_allowed(
+    agent: &str,
+    home: &Path,
+    config: Option<&Path>,
+    own: bool,
+) -> Result<()> {
+    let spec = worker(agent).ok_or("Unknown worker CLI")?;
+    if !own && spec.profile_arg.is_some() && route::any(&profile_directory(spec, home, config)) {
+        return Err(RouteProblem::Unchosen.into());
+    }
+    if spec.profile_arg.is_some() {
+        route::evaluate(&profile_directory(spec, home, config), None, &|_| None)?;
+    }
+    Ok(())
+}
+
+fn profile_and_own_sign_in(
+    agent: &str,
+    home: &Path,
+    config: Option<&Path>,
+) -> Result<(Option<String>, bool)> {
+    let setting = profile_setting(agent)?;
+    let own = setting.as_deref() == Some(route::OWN_SIGN_IN);
+    match setting {
+        Some(name) if !own => Ok((Some(name), false)),
+        _ => default_sign_in_allowed(agent, home, config, own).map(|()| (None, own)),
+    }
+}
+
+pub fn start_binds_its_login(agent: &str) -> Result<bool> {
+    let (home, config) = profile_paths(agent)?;
+    let (profile, own) = profile_and_own_sign_in(agent, &home, config.as_deref())?;
+    let profile_arg = worker(agent).is_some_and(|spec| spec.profile_arg.is_some());
+    Ok(profile.is_some() || own || profile_arg)
 }
 
 fn nonempty_absolute(value: Option<std::ffi::OsString>, name: &str) -> Result<Option<PathBuf>> {
@@ -54,13 +137,46 @@ impl std::fmt::Display for GoLogin {
 
 impl std::error::Error for GoLogin {}
 
-fn read_identity(agent: &str, home: &Path, config: Option<&Path>) -> Result<(String, bool)> {
+fn read_identity(
+    agent: &str,
+    home: &Path,
+    config: Option<&Path>,
+    profile: Option<&str>,
+    keys: ProviderKeys,
+) -> Result<Identity> {
     let spec = worker(agent).ok_or("Unknown worker CLI")?;
+    let profile = match profile {
+        None => {
+            if spec.profile_arg.is_some() {
+                route::evaluate(&profile_directory(spec, home, config), None, &|_| None)?;
+            }
+            None
+        }
+        Some(_) if spec.profile_arg.is_none() => {
+            return Err(format!("{agent} takes no profile; unset its AC_WORKER_PROFILE").into());
+        }
+        Some(name) => {
+            let dir = profile_directory(spec, home, config);
+            let outcome =
+                route::evaluate(&dir, Some(name), &|variable| keys(home, agent, variable))?;
+            if let Some(billed) = outcome.billed {
+                return Ok(Identity {
+                    account: identity(spec.provider, &Sha256::digest(&billed))?,
+                    opencode_db: false,
+                    route: outcome.route,
+                    secret: outcome.secret,
+                });
+            }
+            outcome.route
+        }
+    };
+    let route = profile;
+    let secret = None;
     if agent == "opencode" {
         match go_store::profile(home) {
             go_store::Profile::Legacy => {}
             go_store::Profile::Key(key) => {
-                return Ok((
+                return Ok(Identity::plain(
                     identity(spec.provider, &Sha256::digest(key.as_bytes()))?,
                     true,
                 ));
@@ -109,7 +225,12 @@ fn read_identity(agent: &str, home: &Path, config: Option<&Path>) -> Result<(Str
             .ok_or("CLI account has no verifiable native identifier")?;
         Sha256::digest(native.as_bytes())
     };
-    Ok((identity(spec.provider, &digest)?, false))
+    Ok(Identity {
+        account: identity(spec.provider, &digest)?,
+        opencode_db: false,
+        route,
+        secret,
+    })
 }
 
 fn identity(provider: &str, digest: &[u8]) -> Result<String> {
@@ -133,29 +254,38 @@ fn profile_paths(agent: &str) -> Result<(PathBuf, Option<PathBuf>)> {
 }
 
 /// A survey can identify the daemon's account even if the starter cannot launch it.
-pub fn profile_account(agent: &str) -> Result<String> {
+pub fn profile_account(agent: &str, keys: ProviderKeys) -> Result<String> {
     let (home, config) = profile_paths(agent)?;
-    Ok(read_identity(agent, &home, config.as_deref())?.0)
+    let (profile, _) = profile_and_own_sign_in(agent, &home, config.as_deref())?;
+    Ok(read_identity(agent, &home, config.as_deref(), profile.as_deref(), keys)?.account)
 }
 
 impl Binding {
     /// Capture the environment of the starter, not the potentially different tmux server.
-    pub fn discover(agent: &str) -> Result<Self> {
-        use std::os::unix::fs::PermissionsExt;
+    pub fn discover(agent: &str, keys: ProviderKeys) -> Result<Self> {
         let (home, config) = profile_paths(agent)?;
         let path = std::env::var("PATH").map_err(|_| "Missing or non-UTF8 worker PATH")?;
-        let executable = std::env::split_paths(&path)
-            .filter(|dir| dir.is_absolute())
-            .map(|dir| dir.join(agent))
-            .find(|p| {
-                p.metadata()
-                    .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+        let choice = profile_and_own_sign_in(agent, &home, config.as_deref());
+        let own_sign_in_chosen = choice.as_ref().is_ok_and(|(_, own)| *own);
+        let identity = choice.and_then(|(profile, _)| {
+            read_identity(agent, &home, config.as_deref(), profile.as_deref(), keys)
+        });
+        let signed_in = identity
+            .as_ref()
+            .map_or_else(|e| e.is::<RouteProblem>(), |_| true);
+        let (executable, path) = shell::executable(&path, agent)
+            .map(|found| (found, path))
+            .or_else(|| {
+                let path = signed_in.then(|| shell::login_path(&home)).flatten()?;
+                Some((shell::executable(&path, agent)?, path))
             })
             .ok_or("Worker CLI is not installed")?;
-        let (account, opencode_db) = read_identity(agent, &home, config.as_deref())?;
+        let identity = identity?;
         Ok(Self {
-            account,
-            opencode_db,
+            account: identity.account,
+            opencode_db: identity.opencode_db,
+            route: identity.route,
+            own_sign_in_chosen,
             agent: agent.into(),
             home,
             config,
@@ -166,6 +296,10 @@ impl Binding {
 
     pub fn account(&self) -> &str {
         &self.account
+    }
+
+    pub fn route(&self) -> Option<&Route> {
+        self.route.as_ref()
     }
 
     /// Whether the OpenCode login lives in its v2 database, whose commands run `--standalone`.
@@ -184,52 +318,28 @@ impl Binding {
     }
 
     /// Re-read immediately before spawning: a login may have changed since selection.
-    pub fn verify(&self) -> Result<()> {
-        let (account, opencode_db) =
-            read_identity(&self.agent, &self.home, self.config.as_deref())?;
-        if account != self.account || opencode_db != self.opencode_db {
+    pub fn verify(&self, keys: ProviderKeys) -> Result<()> {
+        self.verified_provider_key(keys).map(drop)
+    }
+
+    pub fn verified_provider_key(&self, keys: ProviderKeys) -> Result<Option<(String, String)>> {
+        let profile = self.route.as_ref().map(|r| r.profile.as_str());
+        let config = self.config.as_deref();
+        if profile.is_none() {
+            default_sign_in_allowed(&self.agent, &self.home, config, self.own_sign_in_chosen)?;
+        }
+        let read = read_identity(&self.agent, &self.home, config, profile, keys)?;
+        if read.account != self.account
+            || read.opencode_db != self.opencode_db
+            || read.route != self.route
+        {
             return Err(format!(
                 "The {} login does not match its configured quota account",
                 self.agent
             )
             .into());
         }
-        Ok(())
-    }
-
-    /// Whether this OpenCode login's shared local database records a typed free-limit 429
-    /// on the current UTC day. Unknown or unreadable evidence stays false.
-    pub fn free_exhausted_today(&self, now_ms: u64) -> bool {
-        if self.agent != "opencode" {
-            return false;
-        }
-        let path = self.home.join(".local/share/opencode/opencode.db");
-        let Ok(db) = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY) else {
-            return false;
-        };
-        let _ = db.busy_timeout(std::time::Duration::ZERO);
-        if !db.table_exists(None, "session_message").unwrap_or(false) {
-            return false;
-        }
-        let (Ok(day_start), Ok(now)) = (
-            i64::try_from(now_ms.saturating_sub(now_ms % 86_400_000)),
-            i64::try_from(now_ms),
-        ) else {
-            return false;
-        };
-        db.query_row(
-            "SELECT EXISTS(SELECT 1 FROM session_message
-             WHERE type='idle'
-               AND CASE WHEN time_created >= 100000000000000
-                        THEN time_created / 1000 ELSE time_created END BETWEEN ?1 AND ?2
-               AND json_valid(data)
-               AND json_extract(data,'$.outcome')='failed'
-               AND json_extract(data,'$.error.type')='provider.free-limit'
-               AND json_extract(data,'$.error.status')=429)",
-            [day_start, now],
-            |row| row.get::<_, i64>(0),
-        )
-        .is_ok_and(|found| found != 0)
+        Ok(read.secret)
     }
 
     /// Override the pane's HOME and provider directory after the usual environment allowlist.
@@ -255,6 +365,20 @@ impl Binding {
 }
 
 #[cfg(test)]
+fn no_keys(_: &Path, _: &str, _: &str) -> Option<String> {
+    None
+}
+
+#[cfg(test)]
+mod route_tests;
+
+#[cfg(test)]
+mod own_tests;
+
+#[cfg(test)]
+mod schema_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
@@ -269,7 +393,9 @@ mod tests {
             json!({"tokens":{"account_id":"account-private"}}).to_string(),
         )
         .unwrap();
-        let id = read_identity("codex", dir.path(), None).unwrap().0;
+        let id = read_identity("codex", dir.path(), None, None, &no_keys)
+            .unwrap()
+            .account;
         let binding = Binding {
             agent: "codex".into(),
             account: id.clone(),
@@ -278,128 +404,28 @@ mod tests {
             executable: None,
             path: None,
             opencode_db: false,
+            route: None,
+            own_sign_in_chosen: false,
         };
         assert_eq!(id, "codex:1a40d318853e04e906f7");
-        binding.verify().unwrap();
+        binding.verify(&no_keys).unwrap();
         std::fs::write(auth, json!({"tokens":{"account_id":"another"}}).to_string()).unwrap();
-        assert!(binding.verify().is_err());
+        assert!(binding.verify(&no_keys).is_err());
         std::fs::write(
             dir.path().join(".claude.json"),
             json!({"oauthAccount":{"accountUuid":"claude-user"}}).to_string(),
         )
         .unwrap();
         assert_eq!(
-            read_identity("claude", dir.path(), None).unwrap().0,
+            read_identity("claude", dir.path(), None, None, &no_keys)
+                .unwrap()
+                .account,
             "claude:1b746b8b0a0c647f3686"
         );
-        assert!(read_identity("muse", dir.path(), None).is_err());
+        assert!(read_identity("muse", dir.path(), None, None, &no_keys).is_err());
         std::fs::create_dir_all(dir.path().join(".config/muse")).unwrap();
         std::fs::write(dir.path().join(".config/muse/auth.json"), "null").unwrap();
-        assert!(read_identity("muse", dir.path(), None).is_err());
-    }
-
-    #[test]
-    fn free_exhaustion_today_requires_typed_429_in_the_current_utc_day() {
-        let dir = tempfile::tempdir().unwrap();
-        let data = dir.path().join(".local/share/opencode");
-        std::fs::create_dir_all(&data).unwrap();
-        let db = Connection::open(data.join("opencode.db")).unwrap();
-        db.execute_batch(
-            "CREATE TABLE credential(integration_id TEXT, active INTEGER, value TEXT);
-             CREATE TABLE session_message(id TEXT, session_id TEXT, type TEXT, seq INTEGER,
-               time_created INTEGER, time_updated INTEGER, data TEXT);",
-        )
-        .unwrap();
-        let binding = Binding {
-            agent: "opencode".into(),
-            account: "go:test".into(),
-            home: dir.path().into(),
-            config: None,
-            executable: None,
-            path: None,
-            opencode_db: true,
-        };
-        let day = 86_400_000u64;
-        let now = day * 20_000 + 1_000;
-        let add = |at: u64, data: Value| {
-            db.execute(
-                "INSERT INTO session_message VALUES('m','s','idle',1,?1,?1,?2)",
-                rusqlite::params![at as i64, data.to_string()],
-            )
-            .unwrap();
-        };
-        assert!(!binding.free_exhausted_today(now));
-        add(
-            now - day,
-            json!({"outcome":"failed","error":{"type":"provider.free-limit","status":429}}),
-        );
-        assert!(!binding.free_exhausted_today(now), "yesterday is not today");
-        add(
-            now,
-            json!({"outcome":"failed","error":{"type":"provider.rate-limit","status":429}}),
-        );
-        assert!(!binding.free_exhausted_today(now));
-        add(
-            now * 1000,
-            json!({"outcome":"failed","error":{"type":"provider.free-limit","status":429}}),
-        );
-        assert!(
-            binding.free_exhausted_today(now),
-            "microsecond timestamps count"
-        );
-        db.execute("DELETE FROM session_message", []).unwrap();
-        add(
-            (now - day) * 1000,
-            json!({"outcome":"failed","error":{"type":"provider.free-limit","status":429}}),
-        );
-        assert!(
-            !binding.free_exhausted_today(now),
-            "yesterday in microseconds is not today"
-        );
-        add(
-            now,
-            json!({"outcome":"failed","error":{"type":"provider.free-limit","status":429}}),
-        );
-        assert!(binding.free_exhausted_today(now));
-        db.execute(
-            "INSERT INTO session_message VALUES('bad','s','idle',2,?1,?1,'not json')",
-            [now as i64],
-        )
-        .unwrap();
-        assert!(binding.free_exhausted_today(now));
-        db.execute("DELETE FROM session_message WHERE id != 'bad'", [])
-            .unwrap();
-        assert!(
-            !binding.free_exhausted_today(now),
-            "malformed JSON is not evidence"
-        );
-        add(
-            now,
-            json!({"outcome":"failed","error":{"type":"provider.free-limit","status":429}}),
-        );
-        let legacy = Binding {
-            opencode_db: false,
-            ..serde_json::from_value(json!({
-                "agent":"opencode","account":"go:test","home":dir.path()
-            }))
-            .unwrap()
-        };
-        assert!(
-            legacy.free_exhausted_today(now),
-            "legacy auth.json logins share the same evidence"
-        );
-        assert!(!binding.free_exhausted_today(now + day));
-        db.execute("DROP TABLE session_message", []).unwrap();
-        assert!(
-            !binding.free_exhausted_today(now),
-            "missing schema is not evidence"
-        );
-        drop(db);
-        std::fs::remove_file(data.join("opencode.db")).unwrap();
-        assert!(
-            !binding.free_exhausted_today(now),
-            "missing database is not evidence"
-        );
+        assert!(read_identity("muse", dir.path(), None, None, &no_keys).is_err());
     }
 
     #[test]
@@ -412,9 +438,9 @@ mod tests {
             json!({"oauthAccount":{"accountUuid":"private"}}).to_string(),
         )
         .unwrap();
-        let account = read_identity("claude", dir.path(), Some(&custom))
+        let account = read_identity("claude", dir.path(), Some(&custom), None, &no_keys)
             .unwrap()
-            .0;
+            .account;
         let binding = Binding {
             agent: "claude".into(),
             account,
@@ -423,6 +449,8 @@ mod tests {
             executable: None,
             path: None,
             opencode_db: false,
+            route: None,
+            own_sign_in_chosen: false,
         };
         let serialized = serde_json::to_vec(&binding).unwrap();
         assert!(
@@ -431,7 +459,7 @@ mod tests {
                 .contains("private")
         );
         let loaded: Binding = serde_json::from_slice(&serialized).unwrap();
-        loaded.verify().unwrap();
+        loaded.verify(&no_keys).unwrap();
         let mut command = Command::new("claude");
         command
             .env("HOME", "/wrong")
@@ -447,6 +475,6 @@ mod tests {
             Some(custom.as_os_str())
         );
         std::fs::write(custom.join(".claude.json"), "{}").unwrap();
-        assert!(loaded.verify().is_err());
+        assert!(loaded.verify(&no_keys).is_err());
     }
 }

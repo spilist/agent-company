@@ -256,7 +256,7 @@ fn ready(
     let task = record["task"].as_str().ok_or("the worker has no task")?;
     authorize(&view, task, sortie["id"].as_str(), ctx.name)?;
     binding
-        .verify()
+        .verify(super::rotation::PROVIDER_KEYS)
         .map_err(|_| "the OpenCode login no longer matches the start")?;
     let credit = launch::go_credit(&binding, snapshot.as_ref());
     Ok((pair, credit))

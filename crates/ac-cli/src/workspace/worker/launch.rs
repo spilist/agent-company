@@ -255,6 +255,7 @@ pub(super) fn begin(
     let worker = ac_agents::worker::worker(record["agent"].as_str().unwrap_or_default())
         .ok_or("AGENT is not a known agent")?;
     let model = record["model"].as_str();
+    let profile = record["account_binding"]["route"]["profile"].as_str();
     let prompt = files.join("prompt.txt");
     if worker.name == "opencode" && !record["account_binding"].is_null() {
         // An automatic start opens only the recorded pair, whatever the global configuration says.
@@ -274,9 +275,9 @@ pub(super) fn begin(
         } else {
             pair.free.as_str()
         });
-        return Ok((worker.start(tree, &prompt, argument), Some(pair)));
+        return Ok((worker.start(tree, &prompt, argument, profile), Some(pair)));
     }
-    Ok((worker.start(tree, &prompt, model), None))
+    Ok((worker.start(tree, &prompt, model, profile), None))
 }
 
 #[test]
@@ -284,13 +285,18 @@ fn model_is_one_argument_even_when_the_cli_has_a_default() {
     for worker in ac_agents::worker::WORKERS {
         for value in ["first", "second model"] {
             let chosen = model(worker, Some(value)).unwrap();
-            let start = worker.start(Path::new("/tree"), Path::new("/prompt"), chosen.as_deref());
+            let (tree, prompt) = (Path::new("/tree"), Path::new("/prompt"));
+            let start = worker.start(tree, prompt, chosen.as_deref(), Some("named"));
             assert_eq!(start.argv.iter().filter(|a| *a == "--model").count(), 1);
             assert_eq!(start.argv[2], value);
+            let profile: Vec<_> = start.argv[3..5].iter().collect();
+            let declared = worker.profile_arg.is_some();
+            assert_eq!(profile == ["--profile", "named"], declared);
+            assert_eq!(start.argv.contains(&"named".into()), declared);
         }
     }
     let opencode = ac_agents::worker::worker("opencode").unwrap();
-    let named = opencode.start(Path::new("/tree"), Path::new("/prompt"), None);
+    let named = opencode.start(Path::new("/tree"), Path::new("/prompt"), None, None);
     assert_eq!(&named.argv[1..4], ["--auto", "--standalone", "--prompt"]);
     assert!(model(opencode, Some("-x")).is_err());
 }
