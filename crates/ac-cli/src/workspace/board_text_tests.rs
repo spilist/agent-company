@@ -83,6 +83,37 @@ fn zero_decisions_with_open_questions_stays_visible_with_short_drills() {
 }
 
 #[test]
+fn home_lines_read_one_projection_without_message_body_or_installed_hash() {
+    let mut view = fixture();
+    view["home"] = json!({
+        "promises": [
+            {"id":"p1","thread":"t1","actor":"s1","body":"a promise body that board text must not print","deadline":"2026-12-01T00:00:00Z","overdue":true},
+            {"id":"p2","thread":"t1","actor":"s1","body":"another body","deadline":"2099-01-01T00:00:00Z","overdue":false}
+        ],
+        "recent": {"mission":"m1","task":"task0","title":"Latest accepted change","thread":"t1","at":"2026-12-11T00:00:00Z","by":"s1"},
+        "goals": [{"mission":"m1","repository":"ac","title":"Open goal","closed":false,"met":2,"total":3,"last":{"mission":"m1","task":"task0","title":"Latest accepted change","thread":"t1","at":"2026-12-11T00:00:00Z","by":"s1"},"latest_known":true,"open":2,"moving":1,"waiting":1,"held":0,"queued":0,"more":0}],
+        "blocked": [{"mission":"m1","goal_title":"Open goal","task":"task9","title":"Blocked task","thread":"t1","state":"on_hold","who":null,"main":false,"former":false,"since":"2026-12-11T00:00:00Z"}],
+        "stalled": {"main_missing":false,"wip_full":true,"wip_open":5,"wip_limit":5,"conditions_attention":1,"conditions_unknown":0,"conditions_board":"area:ac:company"},
+        "installed": {"rev":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","confirmed":true}
+    });
+    let all = board_lines(&view, "E", "K").join("\n");
+    assert!(all.contains("promises open 2 overdue 1"));
+    assert!(all.contains("promise p1 thread t1 due 2026-12-01T00:00:00Z overdue true"));
+    assert!(all.contains("recent Latest accepted change thread t1 at 2026-12-11T00:00:00Z"));
+    assert!(all.contains("goal m1 Open goal met 2 of 3 accepted moving 1 waiting 1 held 0 queued 0 open 2 last Latest accepted change"));
+    assert!(all.contains("blocked 1"));
+    assert!(
+        all.contains("blocked on_hold task9 Blocked task thread t1 since 2026-12-11T00:00:00Z")
+    );
+    assert!(all.contains("stalled wip full 5/5"));
+    assert!(all.contains("stalled conditions attention 1 unknown 0"));
+    assert!(!all.contains("a promise body that board text must not print"));
+    assert!(!all.contains("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"));
+    assert!(!all.contains("Accepted does not mean installed"));
+    assert!(all.contains("state-build 기록 없음"));
+}
+
+#[test]
 fn missing_optional_fields_print_as_unknown() {
     let mut view = fixture();
     view["push_devices"] = Value::Null;

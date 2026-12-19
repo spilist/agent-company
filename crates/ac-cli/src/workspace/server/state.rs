@@ -101,6 +101,7 @@ pub(super) async fn snapshot(
                 "questions": &shown.questions,
                 "decisions": &shown.decisions,
                 "waiting": &shown.waiting,
+                "home": &shown.home,
                 "goals": &shown.goals,
                 "threads": &shown.threads,
                 "journal": {"tasks": &shown.journal.tasks},

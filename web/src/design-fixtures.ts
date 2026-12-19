@@ -13,6 +13,11 @@ const condition = (subject: string, level: Condition['level'], summary: string, 
 export const ATLAS_THREADS = { decision: 'atlas-decision', plain: 'atlas-plain' };
 export const ATLAS_DRAFT: Draft = { id: 'atlas-draft', revision: 1, command: { operation: 'comment', thread: 'atlas-decision', body: 'Written and not yet sent: keep the installer log.' }, written_at: at(20), revised_at: at(20) };
 export const ATLAS_QUESTION_STATES: Question['state'][] = ['yours', 'waiting', 'stale', 'answered'];
+const ATLAS_REPOSITORIES: Workspace['repositories'] = [
+    { slug: 'ac', remote: 'git@github.com:spilist/agent-company.git', actor: 'upgrade', reason: 'The home repository', recorded_at: at(0), checkout: true, areas: [{ id: 'company', name: "The company's work" }, { id: 'board', name: 'The board' }] },
+    { slug: 'overlord', remote: null, actor: 'commander', reason: 'The terminals of every machine', recorded_at: at(5), checkout: true, areas: [] },
+];
+ATLAS_REPOSITORIES[0]!.areas = [{ id: 'company', name: '중대' }, { id: 'board', name: '화이트보드' }];
 export const ATLAS: Workspace = {
   schema: 'ac.workspace.v3', actor: 'commander',
   waiting: [{ kind: 'work', mission: 'atlas-goal', task: 'atlas-task-2', session: 'commander', thread: null, title: 'Decide the scope of the repair', phase: 'reported', standing: 'Reported · waiting for your judgement' }],
@@ -43,16 +48,13 @@ export const ATLAS: Workspace = {
     { mission: 'atlas-goal-new', repository: 'overlord', title: 'The board reads as one product with overlord', closed: false, met: 0, dropped: 0, untouched: true, work: [{ task: 'atlas-task-4', repository: 'overlord', title: 'Take the tokens', judge: 'atlas-judge', phase: 'ready', label: 'Ready for pickup', standing: 'Ready for pickup', undecided: false, conditions: [{ text: 'The first line of what is asked', square: 'unmet' }, { text: 'The second line of what is asked', square: 'unmet' }] }] },
     { mission: 'atlas-goal-done', repository: 'ac', title: 'Addresses survive reload', closed: true, met: 2, dropped: 1, untouched: false, work: [] },
   ],
-  repositories: [
-    { slug: 'ac', remote: 'git@github.com:spilist/agent-company.git', actor: 'upgrade', reason: 'The home repository', recorded_at: at(0), checkout: true, areas: [{ id: 'company', name: "The company's work" }, { id: 'board', name: 'The board' }] },
-    { slug: 'overlord', remote: null, actor: 'commander', reason: 'The terminals of every machine', recorded_at: at(5), checkout: true, areas: [] },
-  ],
+  repositories: ATLAS_REPOSITORIES,
   links: [{ group: 'Whiteboards', repository: 'ac', title: 'First use works', text: 'A goal and its conversations', board: 'mission:atlas-goal', page: null, path: null }, { group: 'Pages', repository: null, title: 'Specimens', text: 'Every part of the board drawn from fixtures', board: null, page: 'design', path: null }, { group: 'Designs', repository: 'ac', title: 'End Picture', text: 'The end picture of ac as one web product.', board: null, page: null, path: '/docs/design/End Picture.md' }],
   boards: { no_area: { goals: 3, threads: 4 }, list: [
     { key: 'mission:atlas-goal', kind: 'goal', repository: 'ac', title: 'First use works', threads: ['atlas-decision', 'atlas-aged'], goals: [], readings: [] },
     { key: 'mission:atlas-goal-new', kind: 'goal', repository: 'overlord', title: 'The board reads as one product with overlord', threads: [], goals: [], readings: [] },
-    { key: 'area:ac:company', kind: 'area', repository: 'ac', title: "The company's work", threads: [], goals: [], readings: ['deployment', 'runner', 'main branch', 'disk'] },
-    { key: 'area:ac:board', kind: 'area', repository: 'ac', title: 'The board', threads: [], goals: [], readings: [] },
+    { key: 'area:ac:company', kind: 'area', repository: 'ac', title: '중대', threads: [], goals: [], readings: ['deployment', 'runner', 'main branch', 'disk'] },
+    { key: 'area:ac:board', kind: 'area', repository: 'ac', title: '화이트보드', threads: [], goals: [], readings: [] },
     { key: 'other', kind: 'other', repository: null, title: 'Everything else', threads: ['atlas-plain', 'atlas-done'], goals: [], readings: [] },
     { key: 'mission:atlas-goal-done', kind: 'goal', repository: 'ac', title: 'Addresses survive reload', threads: [], goals: [], readings: [] },
   ] },

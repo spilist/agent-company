@@ -88,7 +88,14 @@ type BoardJournal = Omit<Journal, 'entries' | 'missions'> & {
   missions: { id: string; revisions: { title: string }[] }[];
 };
 
+export interface HomePromise { id: string; thread: string; actor: string; body: string; deadline: string; overdue: boolean }
+export interface HomeResult { mission: string; task: string; title: string; thread: string | null; at: string | null; by: string | null }
+export interface HomeGoal { mission: string; repository: string; title: string; closed: boolean; met: number; total: number; last: HomeResult | null; latest_known: boolean; open: number; moving: number; waiting: number; held: number; queued: number; more: number }
+export interface HomeBlock { mission: string; goal_title: string; task: string; title: string; thread: string | null; state: 'on_hold' | 'queued' | 'waiting'; who: string | null; main: boolean; former: boolean; since: string | null }
+export interface HomeStalled { main_missing: boolean; wip_full: boolean; wip_open: number; wip_limit: number; conditions_attention: number; conditions_unknown: number; conditions_board: string | null }
+export interface Home { promises: HomePromise[]; recent: HomeResult | null; goals: HomeGoal[]; blocked: HomeBlock[]; stalled: HomeStalled; installed: Installed | null }
 export interface Workspace {
+  home?: Home;
   read_publications?: string[];
   waiting?: BoardWait[];
   push_decisions?: number | null;
@@ -118,6 +125,7 @@ export interface Workspace {
 and so does the first read of a phone, which carries nothing else. */
 export interface Listing {
   actor: string; overlord?: string | null;
+  home?: Home;
   sessions: Pick<Session, 'id' | 'label' | 'engine'>[];
   questions: Question[]; decisions?: Decision[]; threads: Thread[];
   /** Every goal by name; a goal still on the goal overview also carries its pulse. */
