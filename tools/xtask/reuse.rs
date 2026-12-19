@@ -98,6 +98,19 @@ fn installed(hash: &mut Sha256, path: &Path) -> Result {
     Ok(())
 }
 
+fn playwright_inputs(
+    cli: &str,
+    linux: bool,
+    shell: impl FnOnce() -> Result<PathBuf>,
+) -> Result<(String, Option<String>)> {
+    let version = output(command(cli).arg("--version"))?;
+    if version.trim().is_empty() {
+        return Err("missing Playwright version".into());
+    }
+    let browser = linux.then(|| browser_key(&shell()?)).transpose()?;
+    Ok((version, browser))
+}
+
 pub(super) fn fingerprint(slot: bool) -> Option<String> {
     let mut hash = Sha256::new();
     let mut add = |name: &str, value: String| {
@@ -142,15 +155,15 @@ pub(super) fn fingerprint(slot: bool) -> Option<String> {
     ] {
         add(name, tool_version(program, args));
     }
-    if !cfg!(target_os = "macos") {
-        add(
-            "playwright",
-            output(command("web/node_modules/.bin/playwright").arg("--version")).ok()?,
-        );
-        add(
-            "chromium-headless-shell",
-            browser_key(&browser_install().ok()?).ok()?,
-        );
+    let (version, browser) = playwright_inputs(
+        "web/node_modules/.bin/playwright",
+        cfg!(target_os = "linux"),
+        browser_install,
+    )
+    .ok()?;
+    add("playwright", version);
+    if let Some(key) = browser {
+        add("chromium-headless-shell", key);
     }
     Some(format!("{:x}", hash.finalize()))
 }
@@ -268,9 +281,24 @@ pub(super) fn cases() -> Result {
     let original = observe()?;
     fs::write(&executable, "new")?;
     assert!(!reuse_ok(&saved, &tree, &original, &observe()?, true, true));
+    let cli = dir.path().join("playwright");
+    let path = cli.to_str().ok_or("invalid fixture path")?;
+    let inputs = |linux| playwright_inputs(path, linux, || Ok(shell.clone()));
+    use std::os::unix::fs::PermissionsExt;
+    let package = "#!/bin/sh\n[ \"$1\" = --version ] && echo 'Version 1'\n";
+    fs::write(&cli, package)?;
+    fs::set_permissions(&cli, fs::Permissions::from_mode(0o700))?;
+    assert_eq!(inputs(true)?.1, Some(observe()?));
+    fs::remove_file(&cli)?;
+    assert!(inputs(false).is_err() && inputs(true).is_err());
+    fs::write(&cli, "#!/bin/sh\nexit 1\n")?;
+    fs::set_permissions(&cli, fs::Permissions::from_mode(0o700))?;
+    assert!(inputs(false).is_err());
+    fs::write(&cli, package)?;
     fs::remove_file(executable)?;
     assert!(!reuse_ok(&saved, &tree, &original, &observe()?, true, true));
     fs::remove_dir(&shell)?;
-    assert!(observe().is_err());
+    assert!(inputs(true).is_err());
+    assert_eq!(inputs(false)?, ("Version 1".into(), None));
     Ok(())
 }
