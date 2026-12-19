@@ -354,3 +354,76 @@ fn overlord_exchange_counts_vendor_changes_until_the_reviewed_line_is_restamped(
     commit(dir, &[(notes_path, Some("# Notes\n"))]);
     assert_eq!(daily::local(dir), None);
 }
+
+#[test]
+fn a_carried_candidate_outlives_the_review_that_moved_past_it_until_a_disposition_is_recorded() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    review::git(dir, &["init", "-q"]).unwrap();
+    let pin = "assert!(!out.contains(\"banner\"));";
+    let body = format!("#[test]\nfn a() {{\n    {pin}\n    assert_eq!(1, 1);\n}}\n");
+    let day1 = commit(dir, &[("src/a.rs", Some(&body))]);
+    let read = |carried: Value| {
+        let registry = json!({"test_review":{"reviewed":day1,"carried":carried}});
+        review::review(dir, &registry, "HEAD")
+    };
+    let entry = json!({"path":"src/a.rs","needle":pin,"owner":"main","source":"cand-1"});
+    let (reading, detail, _) = read(json!([entry]));
+    assert_eq!(reading["level"], "attention");
+    assert_eq!(detail["carried"][0]["status"], "open");
+    assert!(
+        reading["summary"]
+            .as_str()
+            .unwrap()
+            .contains("1 unreviewed")
+    );
+    let registry = dir.join("registry.json");
+    fs::write(
+        &registry,
+        serde_json::to_vec(&json!({"test_review":{"reviewed":day1,"carried":[entry]}})).unwrap(),
+    )
+    .unwrap();
+    let data = review::advance(dir, &registry, "read the diff", "HEAD", "day2").unwrap();
+    assert_eq!(data["test_review"]["carried"], json!([entry]));
+    let mut kept = entry.clone();
+    kept["kept"] = "refused write boundary".into();
+    let (reading, detail, _) = read(json!([kept]));
+    assert_eq!(
+        (
+            reading["level"].as_str(),
+            detail["carried"][0]["status"].as_str()
+        ),
+        (Some("ok"), Some("kept"))
+    );
+    commit(
+        dir,
+        &[(
+            "src/a.rs",
+            Some("#[test]\nfn a() {\n    assert_eq!(1, 1);\n}\n"),
+        )],
+    );
+    let (reading, detail, _) = read(json!([entry]));
+    assert_eq!(
+        (
+            reading["level"].as_str(),
+            detail["carried"][0]["status"].as_str()
+        ),
+        (Some("attention"), Some("changed"))
+    );
+    let mut settled = entry.clone();
+    settled["settled"] = "positive assertion on the next line catches the same fault".into();
+    let (_, detail, _) = read(json!([settled]));
+    assert_eq!(detail["carried"][0]["status"], "settled");
+    commit(dir, &[("src/a.rs", None)]);
+    let (_, detail, _) = read(json!([settled]));
+    assert_eq!(detail["carried"][0]["status"], "changed");
+    let registry = json!({"test_review":{"reviewed":day1,"carried_unlocated":3}});
+    assert!(
+        review::review(dir, &registry, "HEAD").0["summary"]
+            .as_str()
+            .unwrap()
+            .contains("3 unlocated")
+    );
+    let (reading, _, _) = read(json!([{"path":"src/a.rs"}]));
+    assert_eq!(reading["level"], "unknown");
+}

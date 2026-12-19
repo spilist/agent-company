@@ -46,6 +46,7 @@ The daily job is the smallest form of that audit that can run every day.
 | The survivor registry and mutation runner | Handwritten | Mutation and Cargo require file and process access | Check the runner status on unregistered survivors and stale registry entries |
 | Publication of a completed run and propagation of failures | Handwritten | The launcher handles atomic file replacement and process exit codes around the existing slot and workspace commands | [Service and board probes](<reviews/Mutation Publication.md>) and `many_survivors_keep_the_test_review_and_its_unknown_never_fails_the_run` |
 | Whether the daily test review reads clear and whether its reviewed commit may advance | Lean | | `testReviewClear` and `testReviewAdvances` in the shared compare |
+| Counting carried candidates, whose line presence and recorded disposition decide whether each still counts | Handwritten | The count reads the file at the checked revision and the registry; the Lean rule only receives the sum | `a_carried_candidate_outlives_the_review_that_moved_past_it_until_a_disposition_is_recorded` |
 | Listing test candidates, selecting a repeated source path and recording an advance in the registry | Handwritten | Reading git objects and writing the registry need file and process access | `each_day_shows_changed_test_files_until_a_reasoned_review_moves_the_reviewed_commit` and the retro command test |
 
 ## Recommendation
@@ -112,6 +113,11 @@ Review the listed diffs: a negative assertion that follows a refused action, suc
 Commit the deletions and rewrites, then run `ac mutation review --advance REASON [--to COMMIT]`, which moves the reviewed commit to COMMIT (HEAD by default, so what merged after the reader looked can stay listed) only when the [rule](../../crates/ac-cli/src/docs/spec/Contract.lean) `testReviewAdvances` holds for an observed range and a stated reason, and appends the range, the file count and the reason to `test_review.history`, writing the registry with sorted keys.
 The command exits nonzero only when the range cannot be observed; unreviewed files are the expected daily state.
 If the reviewed commit stops being an ancestor of main, as after a rewritten history, the reading stays unknown until a reviewed change sets `test_review.reviewed` by hand to the commit through which the tests were actually reviewed, with the reason in its commit message.
+Candidates that a review listed but did not settle stay in `test_review.carried`, so moving the reviewed commit never drops them.
+An entry names a `path`, the `needle` line it pins (`count` times, default once), its `owner` and `source`.
+At the checked revision an entry is `open` while the line is present, `kept` while a `kept` reason records that it is a real boundary, `settled` only when the line is gone and a `settled` reason says why, and `changed` when the line is gone, repeated differently or its file is missing without that reason.
+`open` and `changed` entries and the `carried_unlocated` count, for quoted candidates that no longer match a line verbatim, are added to the unreviewed number the Lean rule receives, so a clean range with carried candidates still reads attention.
+`ac mutation review --advance` leaves the list untouched; only a reviewed commit that writes `kept` or `settled` with its reason removes an entry from the count, and a malformed list reads unknown, never zero.
 Past registry rows and history are never counted in the day's reading.
 The commit that records the review cannot name itself, so its own test edits are listed the next day.
 The first reviewed commit is `aec3c558`, the last registry audit, because no later test was reviewed.

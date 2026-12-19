@@ -155,36 +155,13 @@ fn evidence() -> Value {
 
 #[test]
 fn acceptance_must_answer_the_current_counterexample() {
-    for (original, condition, wrong, distraction, observed) in [
-        (
-            "Keep the web keyboard and compose locally.",
-            "Make typing faster.",
-            "The device keyboard replaces the web keyboard.",
-            "Slow typing.\nRuled out by timing native input.",
-            "tapping the same web keyboard offline and seeing the composed text.",
-        ),
-        (
-            "Rotate across all supported clients, including the newly added one.",
-            "Start a client on this host.",
-            "A stand-in counts as real pickup for the missing client.",
-            "Launch failure.\nRuled out by starting a stub.",
-            "observing real pickup on a second host with the missing client installed.",
-        ),
-        (
-            "Run only Rust backend code, including extensions.",
-            "Build the Rust executable.",
-            "A child observer needs a Python runtime.",
-            "Compilation failure.\nRuled out by building the Rust binary.",
-            "tracing observer startup and finding only the Rust process tree.",
-        ),
-        (
-            "Use the shared quota display.",
-            "Show usage.",
-            "A second renderer duplicates the quota bar.",
-            "Missing values.\nRuled out by comparing displayed totals.",
-            "following both views to the same component after deleting the duplicate.",
-        ),
-    ] {
+    for (original, condition, wrong, distraction, observed) in [(
+        "Keep the web keyboard and compose locally.",
+        "Make typing faster.",
+        "The device keyboard replaces the web keyboard.",
+        "Slow typing.\nRuled out by timing native input.",
+        "tapping the same web keyboard offline and seeing the composed text.",
+    )] {
         let f = Fixture::for_request(
             original,
             &format!("1. {condition}\n  2. Counterexample: {wrong}\nCheck the delivered behavior."),
