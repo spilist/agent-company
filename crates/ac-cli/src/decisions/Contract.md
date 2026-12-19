@@ -1,0 +1,40 @@
+`ac_cli::decisions` is the only outbound Decisions HTTP adapter, and the commander permits raw text behind its boundary under [Who decides](<../../../../docs/Landing.md#who-decides>). Every `evaluate` and
+`predicate` request crosses `guard_body` after encoding and immediately before the POST.
+Callers must not construct another Decisions HTTP client.
+
+The guard reads the API credential and a complete inventory of every nonempty value in every
+local vault scope under one shared vault lock. It refuses the request when any value occurs in
+a JSON string, another part of the decoded body, or the exact encoded body. It does not replace
+the value with a marker or truncate the request: changing judge inputs can change the answer.
+Refusal returns a value-free `Withheld` error before any connection is opened. The credential
+still appears only in the authorization header, never in the JSON body or an error.
+
+Vault writes add a private scope marker beside each ciphertext. The inventory requires a one-to-
+one match between ciphertext files and valid markers. If a legacy ciphertext lacks a marker, a
+file is unreadable, or authentication fails, the inventory is incomplete and the guard refuses.
+Re-importing or rotating that vault scope creates its marker. This fail-closed migration avoids
+sending text while an unknown vault value cannot be checked.
+
+The commander permits the main turn and board text to be sent only behind this boundary. When
+`withheld` is true, a caller that has a local rule uses that rule instead of escalating the
+guard error. The reviewed commander-action Stop check uses its existing structural decision;
+an uncovered action still blocks for a board question. Smells and promises must use this same
+adapter when they add Decisions calls and must not recreate or weaken the boundary.
+
+A caller that shortens its input must call `screen` on the whole text first. A cut can leave only
+a prefix or suffix of a vault value, which the check after encoding no longer recognises. The
+commander-action Stop check does so, and it treats every failure of the outside judge (withheld,
+timeout, HTTP error, refusal, malformed answer) the same way: no probability, so the local
+structural decision still runs and an outage never switches the check off. With no probability the
+check also treats any directed action or choice that the cue detector recognises and no valid open
+question covers as a mismatch, so an outage on an empty board still blocks those turns; phrasing
+the detector does not know passes, which is why the outside judge is the primary check. The turn
+the hook sends is cut to its last 32000 characters and the judge input to the last 16000 bytes, so
+a fragment left by the first cut is dropped by the second unless a vault value is itself longer
+than 16000 bytes; keep the second limit below the first.
+
+Known limits, stated so nobody assumes more: the guard matches a vault value as it is written,
+inside decoded strings and the encoded body. It does not match a value that the turn re-encoded
+(base64, hex, percent-encoding), reversed or split, nor a fragment of a value that the text
+itself already contained in pieces. A very short vault value (such as `1`) matches most text and
+makes the judge unavailable, so the local decision applies.

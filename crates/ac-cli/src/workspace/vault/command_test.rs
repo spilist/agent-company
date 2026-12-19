@@ -33,6 +33,10 @@ fn only(dir: &Path) -> PathBuf {
     let files: Vec<_> = fs::read_dir(dir)
         .unwrap()
         .map(|e| e.unwrap().path())
+        .filter(|path| {
+            path.extension()
+                .is_none_or(|extension| extension != "scope")
+        })
         .collect();
     assert_eq!(files.len(), 1);
     let path = &files[0];
