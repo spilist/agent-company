@@ -39,6 +39,7 @@ mod images;
 mod landing;
 mod lifecycle;
 mod links;
+mod login;
 pub mod look;
 mod mcp;
 mod operations;
