@@ -12,14 +12,16 @@ private partial def normalizeRustAux (chars : List Char) (mode : Nat) (escaped :
     (output : List Char) : List Char :=
   match mode, escaped, chars with
   | _, _, [] => output
-  | 1, _, '\n' :: rest => normalizeRustAux rest 0 false (' ' :: output)
+  | 1, _, '\n' :: rest =>
+    if output.head? == some ' ' then normalizeRustAux rest 0 false output
+    else normalizeRustAux rest 0 false (' ' :: output)
   | 1, _, _ :: rest => normalizeRustAux rest 1 false output
   | 2, _, '*' :: '/' :: rest => normalizeRustAux rest 0 false output
   | 2, _, _ :: rest => normalizeRustAux rest 2 false output
-  | 3, true, _ :: rest => normalizeRustAux rest 3 false output
-  | 3, false, '\\' :: rest => normalizeRustAux rest 3 true output
+  | 3, true, char :: rest => normalizeRustAux rest 3 false (char :: output)
+  | 3, false, '\\' :: rest => normalizeRustAux rest 3 true ('\\' :: output)
   | 3, false, '\"' :: rest => normalizeRustAux rest 0 false ('\"' :: output)
-  | 3, false, _ :: rest => normalizeRustAux rest 3 false output
+  | 3, false, char :: rest => normalizeRustAux rest 3 false (char :: output)
   | 0, _, '/' :: '/' :: rest => normalizeRustAux rest 1 false output
   | 0, _, '/' :: '*' :: rest => normalizeRustAux rest 2 false output
   | 0, _, '\"' :: rest => normalizeRustAux rest 3 false ('\"' :: output)
@@ -31,7 +33,9 @@ private partial def normalizeRustAux (chars : List Char) (mode : Nat) (escaped :
   | _, _, _ :: rest => normalizeRustAux rest mode false output
 
 private def normalizeRust (source : String) : String :=
-  String.ofList (normalizeRustAux source.toList 0 false [] |>.reverse)
+  let withoutHelp := String.intercalate "\n" ((source.splitOn "\n").filter fun line =>
+    (line.splitOn "let help =").length == 1)
+  String.ofList (normalizeRustAux withoutHelp.toList 0 false [] |>.reverse)
 
 private def outputCases (consumer generated : String) : Translate.Module := {
   source := ""

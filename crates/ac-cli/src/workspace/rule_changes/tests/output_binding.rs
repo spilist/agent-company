@@ -245,7 +245,7 @@ fn a_committed_artifact_needs_the_computed_output_and_rule_change() {
         ],
         [
             "generated-output::promise::artifact",
-            [["committed\nold deadline check"]]
+            [["computed\nold deadline check"]]
         ],
         [
             "generated-output::promise::rule_promise_overdue",
@@ -260,7 +260,7 @@ fn a_committed_artifact_needs_the_computed_output_and_rule_change() {
         ],
         [
             "generated-output::promise::artifact",
-            [["committed\nchanged by artifact expression\nold deadline check"]]
+            [["transformed\nold deadline check"]]
         ],
         [
             "generated-output::promise::rule_promise_overdue",
@@ -272,7 +272,7 @@ fn a_committed_artifact_needs_the_computed_output_and_rule_change() {
         render_changes(&before, &transformed)
             .unwrap_err()
             .to_string()
-            .contains("changed without a changed sampled rule for promise")
+            .contains("does not match its computed assembly")
     );
     let explained = json!([
         [
@@ -281,7 +281,7 @@ fn a_committed_artifact_needs_the_computed_output_and_rule_change() {
         ],
         [
             "generated-output::promise::artifact",
-            [["committed\nnew deadline check"]]
+            [["computed\nnew deadline check"]]
         ],
         [
             "generated-output::promise::rule_promise_overdue",
@@ -291,6 +291,36 @@ fn a_committed_artifact_needs_the_computed_output_and_rule_change() {
     ]);
     let table = render_changes(&before, &explained).unwrap().unwrap();
     assert!(table.contains("| promise::promise_overdue |"), "{table}");
+}
+
+#[test]
+fn a_regenerated_provider_artifact_uses_its_sampled_category() {
+    let before = json!([
+        [
+            "generated-output::provider::assembled",
+            [["old generated provider\nold table"]]
+        ],
+        [
+            "generated-output::provider::artifact",
+            [["old generated provider\nold table"]]
+        ],
+        ["generated-output::provider::category", [["old table"]]],
+        ["provider::category", [[96, "lower"]]]
+    ]);
+    let after = json!([
+        [
+            "generated-output::provider::assembled",
+            [["new generated provider\nnew table"]]
+        ],
+        [
+            "generated-output::provider::artifact",
+            [["new generated provider\nnew table"]]
+        ],
+        ["generated-output::provider::category", [["new table"]]],
+        ["provider::category", [[96, "changed"]]]
+    ]);
+    let table = render_changes(&before, &after).unwrap().unwrap();
+    assert!(table.contains("| provider::category |"), "{table}");
 }
 
 #[test]
