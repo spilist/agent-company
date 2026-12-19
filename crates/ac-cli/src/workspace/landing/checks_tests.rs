@@ -303,7 +303,7 @@ fn only_a_current_answer_gets_one_recheck_before_fresh_reports() {
         let saved = snapshot(&db, &chosen).unwrap();
         assert_eq!(saved["publishing"], true);
         if chosen.report == work.report {
-            assert_eq!(saved, json!({"publishing":true}));
+            assert_eq!(saved, json!({"publishing":true,"claim_version":1}));
         }
         record(&db, &chosen, &json!({"terminal_hold":true})).unwrap();
         chosen.report
@@ -326,4 +326,46 @@ fn only_a_current_answer_gets_one_recheck_before_fresh_reports() {
     assert_eq!(turn(answered.clone(), base, "fifth"), "report");
     assert_eq!(attempts(&db, &work.report), 3);
     assert_eq!(turn(answered, base, "fifth"), "fifth-report");
+}
+
+#[test]
+fn probe_completed_review_wait_allows_another_report() {
+    let (_dir, db) = open();
+    let mut initial = deliver(&db, &["first", "second"]);
+    select(&db, &mut initial, false, ordinary).unwrap();
+    let first = initial.remove(0).1;
+    record(
+        &db,
+        &first,
+        &json!({"action":"wait","flight":true,"review_request":"complete review awaits main"}),
+    )
+    .unwrap();
+    let mut next = queue(&["first", "second"]);
+    select(&db, &mut next, false, ordinary).unwrap();
+    assert_eq!(next[0].1.report, "first-report");
+    yield_lane(&db, &first).unwrap();
+    let (mut view, mut check) = manual::tests::parked_choice(false);
+    view["comments"] = json!([]);
+    check["review_wait"] = json!(true);
+    let work = Work {
+        task: "task".into(),
+        report: "report".into(),
+        commit: "a".repeat(40),
+    };
+    db.execute("INSERT INTO journal(key) VALUES('report')", [])
+        .unwrap();
+    claim(&db, &work).unwrap();
+    record(&db, &work, &json!({"check":check})).unwrap();
+    let pass = Pass::default();
+    pass.main
+        .set(Ok(check["base"].as_str().unwrap().into()))
+        .unwrap();
+    pass.view.set(Ok(view)).unwrap();
+    let mut items = queue(&["second"]);
+    items.push((String::new(), work));
+    select(&db, &mut items, false, |w, c| {
+        pass.priority(Some(&db), _dir.path(), "main", w, c).unwrap()
+    })
+    .unwrap();
+    assert_eq!(items[0].1.report, "second-report");
 }

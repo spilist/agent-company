@@ -1,0 +1,9 @@
+# Review decision wait investigation
+
+A completed external review awaiting a main decision can retain the serial publication lane. The consumer needs another independent report to reach verification or repair without allowing an in-flight or uncertain publication to be overtaken. The incident report describes a prolonged wait, but this investigation did not observe the running supervisor during that incident.
+
+In the original code, `manual::submit` returns `review_request` for a complete receipt whose main verdict is unknown. `serial::publish` maps that result to `flight`, and `checks::record` keeps the publication lane. An isolated SQLite selection probe injected those facts and selected the original report again instead of the next report. This demonstrates the scheduling transition, not the live incident's cause.
+
+A distinct completed-review wait needs matching fresh receipt reads, completed Verify, an unchanged report and integration, and a positive absence of a main decision. Pending external review, explicit unknown or amended decisions, unreadable evidence and installation holds cannot be treated as absence. A saved receipt schedules a new preflight; it never authorizes a merge.
+
+Recovery is not yet established. In particular, a pre-upgrade publishing holder can lack a saved base and head even if a push or PR creation was attempted. A safe implementation must recover its exact identity from complete observations or keep it held, distinguish new no-effect claims from legacy holders, preserve uncertain bindings across failures, and bound re-entry across review and installation waits. When main has moved, historical evidence cannot use the live PR base as the original tested base. The existing full gate and final independent implementation reviews remain outstanding.

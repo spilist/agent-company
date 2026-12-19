@@ -260,6 +260,15 @@ theorem reentry_preserves_every_recorded_hold (p s r h u : Bool) (c m : Option B
     simp [serialParked, hn] at free
     exact ⟨rfl, rfl, rfl, rfl, rfl, free.1, free.2⟩
 
+/-- Only a completed, stable external review with no main decision may yield its lane. -/
+def serialReviewWait (external absent stable current mergeable noHold : Bool) : Bool :=
+  external && absent && stable && current && mergeable && noHold
+
+theorem serial_review_wait_requires_evidence (e a s c m h : Bool) :
+    serialReviewWait e a s c m h = true ↔
+      e = true ∧ a = true ∧ s = true ∧ c = true ∧ m = true ∧ h = true := by
+  cases e <;> cases a <;> cases s <;> cases c <;> cases m <;> cases h <;> decide
+
 /-- A current explicit choice buys one preflight, never readiness. -/
 def serialPriority (ready clear approved current : Bool) : Nat :=
   if ready then 2 else if clear && approved && current then 1 else 0
@@ -456,6 +465,7 @@ rust_module rules where
   emit_fn installClear
   emit_fn needsMainInstall
   emit_fn serialParked
+  emit_fn serialReviewWait
   emit_type Retirement
   emit_fn retirement
   emit_fn retirementDue

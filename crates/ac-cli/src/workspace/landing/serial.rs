@@ -150,6 +150,7 @@ fn publish(
     repo: &Path,
     gh: &GitHub,
     actor: &str,
+    key: &Path,
     work: &Work,
     check: &Value,
 ) -> Result<Value> {
@@ -165,11 +166,42 @@ fn publish(
             "hold_reason":"Landing held. Inspect .git/ac-landing-pending and run ac worker merged"}));
     }
     clean(repo)?;
-    let base = fetch(repo)?;
+    let fetched = fetch(repo)?;
+    let base = check["binding"]["base"]
+        .as_str()
+        .unwrap_or(&fetched)
+        .to_owned();
     super::share::ensure_commit(repo, &work.commit)?;
     let Some((head, tree)) = integrate(repo, &base, &work.commit)? else {
         return Ok(json!({"conflict":true,"base":base}));
     };
+    {
+        let mut db = storage::database(&root.join("journal.sqlite3"))?;
+        let tx = crate::journal::store::begin(&mut db)?;
+        let current: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM tasks WHERE id=?1 AND json_extract(document,'$.state.phase')='reported' AND json_extract(document,'$.latest_report')=?2)",
+            params![work.task, work.report], |r| r.get(0))?;
+        let authenticated =
+            crate::workspace::credentials::authenticate(root, fs::read_to_string(key)?.trim())
+                .as_deref()
+                == Some(actor);
+        let authorized = crate::workspace::authority::find(
+            &tx,
+            actor,
+            Some(&format!("task:{}", work.task)),
+            crate::workspace::generated::Capability::Manage,
+        )?
+        .is_some();
+        if !current
+            || !authenticated
+            || !authorized
+            || crate::workspace::lifecycle::main_session(&tx)?.as_deref() != Some(actor)
+        {
+            return Err("Publication authority changed before binding".into());
+        }
+        super::checks::bind(&tx, work, &base, &head)?;
+        tx.commit()?;
+    }
     let identity = storage::digest(format!("{}:{base}", work.report).as_bytes());
     let published = github_publish::publish(
         REPO,
@@ -238,6 +270,9 @@ fn publish(
         Ok(progress) if progress["terminal_hold"].is_string() => Ok(json!({
             "terminal_hold":true, "review_detail":label,
             "hold_reason":format!("Queue {label} held. {}", progress["terminal_hold"].as_str().unwrap())
+        })),
+        Ok(progress) if progress["review_wait"] == true => Ok(json!({
+            "review_detail":label, "review_request":progress["review_request"], "check":progress
         })),
         Ok(progress) if progress["review_request"].is_string() => Ok(json!({
             "flight":true, "review_request": progress["review_request"], "hold_reason":progress["review_request"]
@@ -348,7 +383,13 @@ fn install(root: &Path, repo: &Path, work: &Work, sha: &str, receipt: &Value) ->
     Ok(())
 }
 
-pub(super) fn advance(root: &Path, actor: &str, work: &Work, check: &Value) -> Result<Value> {
+pub(super) fn advance(
+    root: &Path,
+    actor: &str,
+    key: &Path,
+    work: &Work,
+    check: &Value,
+) -> Result<Value> {
     let repo = checkout()?;
     let gh = GitHub {
         repository: REPO,
@@ -398,7 +439,7 @@ pub(super) fn advance(root: &Path, actor: &str, work: &Work, check: &Value) -> R
         );
         match action {
             Action::Open => {
-                facts = observe(publish(root, &repo, &gh, actor, work, check));
+                facts = observe(publish(root, &repo, &gh, actor, key, work, check));
                 held = pending.try_exists()?;
             }
             Action::Wait | Action::Retry => {

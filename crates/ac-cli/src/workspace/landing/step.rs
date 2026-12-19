@@ -140,11 +140,14 @@ pub(super) fn step(
             }
         }
         // An unknown outcome must resume this publication on the next pass.
-        observed = match serial::advance(root, actor, work, &check) {
+        observed = match serial::advance(root, actor, key, work, &check) {
             Ok(value) => value,
             Err(error) => {
                 let tx = journal::store::begin(&mut db)?;
-                super::block::block(&tx, work, &error.to_string())?;
+                let current = checks::snapshot(&tx, work)?;
+                if current["binding"].is_null() && current["claim_version"] == 1 {
+                    super::block::block(&tx, work, &error.to_string())?;
+                }
                 if !hold_present(root) {
                     super::block::release_fence(&tx, work)?;
                 }
