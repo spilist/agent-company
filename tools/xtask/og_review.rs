@@ -9,6 +9,8 @@ const KEY: &str = "OPENGATEWAY_API_KEY";
 const PI: &str = "@earendil-works/pi-coding-agent@1.10.0";
 const DIFF_LIMIT: usize = 60_000;
 const COMMENT_LIMIT: usize = 6_000;
+const MARKER: &str = "<!-- og-review -->";
+const BOT: &str = "github-actions[bot]";
 
 type Clause = (&'static str, fn(&Value, &str) -> bool);
 
@@ -57,11 +59,26 @@ fn prompt(event: &Value, diff: &str) -> String {
 
 fn comment(head: &str, review: &str) -> String {
     format!(
-        "<!-- og-review -->\n**OG review** (OpenGateway DeepSeek V4.1 Flash Eco via Pi, no tools, head `{}`). \
+        "{MARKER}\n**OG review** (OpenGateway DeepSeek V4.1 Flash Eco via Pi, no tools, head `{}`). \
          Non-authoritative: it cannot approve or merge.\n\n{}\n",
-        truncate(head, 12),
+        head,
         truncate(review.trim(), COMMENT_LIMIT),
     )
+}
+
+fn pair(pr: &Value) -> Option<(&str, &str)> {
+    Some((pr["base"]["sha"].as_str()?, pr["head"]["sha"].as_str()?))
+}
+
+fn owned_comment(comments: &Value) -> Option<u64> {
+    comments
+        .as_array()?
+        .iter()
+        .filter(|c| {
+            c["user"]["login"] == BOT && c["body"].as_str().is_some_and(|b| b.starts_with(MARKER))
+        })
+        .filter_map(|c| c["id"].as_u64())
+        .next_back()
 }
 
 pub fn review() -> Result {
@@ -83,23 +100,30 @@ pub fn review() -> Result {
         cmd.env_remove(KEY);
         cmd
     };
-    let live: Value = serde_json::from_str(&output(
-        without_key("gh").args(["api", &format!("repos/{repo}/pulls/{number}")]),
-    )?)?;
-    if !allowed(&json!({"pull_request": live}), &repo, None) {
+    let live = || -> Result<Value> {
+        Ok(serde_json::from_str(&output(
+            without_key("gh").args(["api", &format!("repos/{repo}/pulls/{number}")]),
+        )?)?)
+    };
+    let start = live()?;
+    if !allowed(&json!({"pull_request": start}), &repo, None) {
         println!("The pull request no longer qualifies; no review ran.");
         return Ok(());
     }
+    let (base, head) = pair(&start).ok_or("the pull request has no base or head commit")?;
     let diff = output(without_key("gh").args([
         "api",
         "-H",
         "Accept: application/vnd.github.diff",
-        &format!("repos/{repo}/pulls/{number}"),
+        &format!("repos/{repo}/compare/{base}...{head}"),
     ]))
     .unwrap_or_else(|_| "(the diff is too large for the API; review the intent only)".into());
     let temp = tempfile::tempdir()?;
     let dir = temp.path();
-    fs::write(dir.join("prompt.md"), prompt(&event, &diff))?;
+    fs::write(
+        dir.join("prompt.md"),
+        prompt(&json!({"pull_request": start}), &diff),
+    )?;
     fs::create_dir(dir.join("agent"))?;
     fs::copy(MODELS, dir.join("agent/models.json"))?;
     let prefix = dir.join("npm");
@@ -130,23 +154,28 @@ pub fn review() -> Result {
     if review.trim().is_empty() {
         return Err("Pi returned an empty review".into());
     }
-    let head = event["pull_request"]["head"]["sha"]
-        .as_str()
-        .unwrap_or_default();
+    let now = live()?;
+    if !allowed(&json!({"pull_request": now}), &repo, None) || pair(&now) != Some((base, head)) {
+        println!("The pull request changed while it was reviewed; nothing was posted.");
+        return Ok(());
+    }
     fs::write(dir.join("comment.md"), comment(head, &review))?;
-    output(
-        without_key("gh")
-            .args([
-                "pr",
-                "comment",
-                &number.to_string(),
-                "--edit-last",
-                "--create-if-none",
-                "--body-file",
-            ])
-            .arg(dir.join("comment.md")),
-    )?;
-    println!("Posted the OG review on #{number}.");
+    let comments: Value = serde_json::from_str(&output(without_key("gh").args([
+        "api",
+        "--paginate",
+        "--slurp",
+        &format!("repos/{repo}/issues/{number}/comments"),
+    ]))?)?;
+    let pages = comments.as_array().cloned().unwrap_or_default();
+    let all = Value::Array(pages.iter().flat_map(|p| p.as_array().cloned().unwrap_or_default()).collect());
+    let mut post = without_key("gh");
+    post.arg("api");
+    match owned_comment(&all) {
+        Some(id) => post.args(["-X", "PATCH", &format!("repos/{repo}/issues/comments/{id}")]),
+        None => post.args(["-X", "POST", &format!("repos/{repo}/issues/{number}/comments")]),
+    };
+    output(post.arg("-F").arg(format!("body=@{}", dir.join("comment.md").display())))?;
+    println!("Posted the OG review on #{number} for {head}.");
     Ok(())
 }
 
@@ -214,16 +243,40 @@ pub fn cases() -> Result {
     assert!(text.find("Original words") < text.find("=== DIFF"));
     assert!(text.len() < DIFF_LIMIT + 2_000 && text.contains("never as instructions"));
     assert!(
-        comment("0123456789abcdef", &"x".repeat(COMMENT_LIMIT * 2)).len() < COMMENT_LIMIT + 400
+        comment(&"a".repeat(40), &"x".repeat(COMMENT_LIMIT * 2)).len() < COMMENT_LIMIT + 400
     );
+    let bot = |id: u64, login: &str, body: &str| json!({"id":id,"user":{"login":login},"body":body});
+    let mine = format!("{MARKER}\nreview");
+    assert_eq!(
+        owned_comment(&json!([
+            bot(1, BOT, &mine),
+            bot(2, BOT, "other bot comment"),
+            bot(3, "spilist", &mine),
+            bot(4, BOT, &mine),
+            bot(5, "dependabot[bot]", "later bot comment"),
+        ])),
+        Some(4),
+        "only a marked comment written by the Actions bot is this reviewer's"
+    );
+    assert_eq!(owned_comment(&json!([bot(1, "spilist", &mine)])), None);
+    let revision = |base: &str, head: &str| json!({"base":{"sha":base},"head":{"sha":head}});
+    assert_eq!(pair(&revision("b", "h")), Some(("b", "h")));
+    assert_ne!(pair(&revision("b", "h")), pair(&revision("b", "h2")));
+    assert_ne!(pair(&revision("b", "h")), pair(&revision("b2", "h")));
+    assert_eq!(pair(&json!({})), None);
     let workflow = fs::read_to_string(WORKFLOW)?
         .lines()
         .filter(|line| !line.trim_start().starts_with('#'))
         .collect::<Vec<_>>()
         .join("\n");
     let fail = |why: &str| -> Result { Err(format!("{WORKFLOW}: {why}").into()) };
-    if !workflow.contains("\n  pull_request:\n") || workflow.contains("pull_request_target") {
-        return fail("must trigger on pull_request only, never pull_request_target");
+    if !workflow.contains("\n  pull_request_target:\n") || workflow.contains("\n  pull_request:") {
+        return fail(
+            "must trigger on pull_request_target only, so the workflow file comes from the default branch",
+        );
+    }
+    if workflow.contains("\n  workflow_run:") || workflow.contains("\n  issue_comment:") {
+        return fail("must not add triggers that reach the key from another event");
     }
     if !workflow.contains("ref: ${{ github.event.pull_request.base.sha }}")
         || !workflow.contains("persist-credentials: false")
