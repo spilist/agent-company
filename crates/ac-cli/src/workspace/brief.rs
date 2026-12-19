@@ -74,8 +74,8 @@ pub const QUOTE_LABEL: &str = "Unverified user quote relayed by a session";
 pub struct Officer {
     /// `seated` while a main is bound, `vacant` otherwise.
     pub state: &'static str,
-    /// While vacant, every input and routine check no main has held at its latest text, once each.
-    /// While seated the same facts are `waiting_delivery`.
+    /// Every input and routine check no main has held at its latest text, once each, whether or
+    /// not the seat is held; a seated main's typed but unacknowledged input is still listed.
     pub left: Vec<Left>,
     /// The newest request from the commander or a relayed quote, with its first source and reply.
     pub latest: Option<Latest>,
@@ -97,6 +97,8 @@ pub struct Latest {
     pub comment: String,
     pub digest: String,
     pub origin: &'static str,
+    /// An outcome such as an answer or a decline already settles this text.
+    pub settled: bool,
     pub body: String,
     /// The comment's recorded source, which names where its words first came from.
     pub source: serde_json::Value,
@@ -116,10 +118,9 @@ fn origin(actor: &str, body: &str) -> &'static str {
         "commander"
     } else if actor == "controller" {
         "routine"
-    } else if body.starts_with(QUOTE_LABEL) {
-        "unverified_quote"
     } else {
-        "peer"
+        debug_assert!(body.starts_with(QUOTE_LABEL));
+        "unverified_quote"
     }
 }
 
@@ -156,7 +157,7 @@ fn officer(db: &Connection, journal: &journal::Journal, main: Option<&str>) -> R
             ));
         }
         // An outcome recorded for the text, such as an answer or a decline, settles it.
-        if main.is_none() && row.get::<_, bool>(9)? && outcome_id(db, &thread, &id)?.is_none() {
+        if row.get::<_, bool>(9)? && outcome_id(db, &thread, &id)?.is_none() {
             left.push(Left {
                 thread,
                 comment: id,
@@ -174,11 +175,12 @@ fn officer(db: &Connection, journal: &journal::Journal, main: Option<&str>) -> R
                 [&comment],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )?;
+            let kind = origin(&actor, &body);
             let (body, digest) = latest_text(db, &comment, (&body, &digest))?;
             let reply = db
                 .query_row(
-                    "SELECT id,actor FROM workspace_comments WHERE thread=?1 AND sequence>?2
-                     AND actor NOT IN ('commander','controller',?3) ORDER BY sequence LIMIT 1",
+                    "SELECT id,actor FROM delivery_posts WHERE thread=?1 AND sequence>?2
+                     AND main_author AND actor<>?3 ORDER BY sequence LIMIT 1",
                     params![thread, sequence, actor],
                     |r| {
                         Ok(Reply {
@@ -208,7 +210,8 @@ fn officer(db: &Connection, journal: &journal::Journal, main: Option<&str>) -> R
                 }
             }
             Some(Latest {
-                origin: origin(&actor, &body),
+                origin: kind,
+                settled: outcome_id(db, &thread, &comment)?.is_some(),
                 source: serde_json::from_str(&source)?,
                 thread,
                 comment,

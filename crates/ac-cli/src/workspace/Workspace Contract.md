@@ -99,11 +99,12 @@ Connect a client only when it may read the full thread and post as that session.
   `decisions` pairs each question with its recorded answer and actor if present.
 - `status` also carries `officer`, the operations-officer seat read from `main_brief.officer`, and it is the same fact whether or not anyone holds the seat.
   `state` is `seated` while a main is bound and `vacant` otherwise.
-  While vacant, `left` lists every input and routine check on a conversation routed to main that no main has held at its latest text, once per comment and in order, each with its `origin`: `commander` for the commander's own message, `unverified_quote` for a `record_statement` relay, which no one has proved, and `routine` for a retro, a live premortem or a live assessment notice.
+  `left` lists every input and routine check on a conversation routed to main that no main has held at its latest text, once per comment and in order, each with its `origin`: `commander` for the commander's own message, `unverified_quote` for a `record_statement` relay, which no one has proved, and `routine` for a retro, a live premortem or a live assessment notice.
   A correction replaces a row's digest and never adds one; a main's hand acknowledgement of the latest digest, or its delivery evidence, removes it, and a later correction opens it again once.
-  While seated the same facts are `waiting_delivery`, so `left` is empty.
-  `latest` is the newest commander message or relayed quote, with its recorded `source` (where the words first came from), the first later reply by another session and the work opened from its conversation with its phase.
-  Another conversation's `latest` reaches the bridge as ids only, never its words.
+  It is filled whether the seat is vacant or held: a bound main that is closed or stalled leaves its unheld inputs listed here, and `waiting_delivery` counts what delivery has not yet typed to it.
+  It does not re-derive delivery's retirement of stale notices, so a stale retro can stay listed after delivery drops it.
+  `latest` is the newest commander message or relayed quote, with its recorded `source` (where the words first came from), the first later reply written by a main and the work opened from its conversation with its phase; `settled` is true when an outcome already answered or declined it.
+  Another conversation's `latest` reaches the bridge as ids and work phases only, never its words, reply or titles.
   Reading, replying through `record_statement` or posting from a connection that is not bound as main discharges nothing: the seat is held only through the ordinary `relieve` binding, so responsibility cannot become two or none.
   A routine check outside those three kinds stays on the board and in delivery.
   The [command test](command_test/brief.rs) checks vacancy, a relayed quote, a correction, a hold, a revoke and a reopening against a disposable store; the [bridge test](command_test/mcp.rs) checks that another conversation's words stay out.

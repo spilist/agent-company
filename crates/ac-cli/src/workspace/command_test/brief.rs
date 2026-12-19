@@ -225,7 +225,8 @@ fn a_vacant_officer_seat_keeps_what_is_left_once_and_clears_only_when_a_main_hol
         json!({"operation":"bind","commission":"seat-commission","generation":0,"session":"worker-a","reason":"Fixture main","evidence":[{"reference":"fixture","observation":"Session enrolled"}]}),
     );
     assert_eq!(officer(&w)["state"], "seated");
-    assert_eq!(officer(&w)["left"], json!([]));
+    // A bound main that has not held the texts still leaves them listed, connected or not.
+    assert_eq!(left(&w).len(), 3);
     // The main holds the corrected text by hand and replies; relief then leaves nothing behind.
     let digest = before[0].2.clone();
     w.apply(
@@ -239,6 +240,7 @@ fn a_vacant_officer_seat_keeps_what_is_left_once_and_clears_only_when_a_main_hol
         json!({"operation":"comment","thread":thread,"body":"받았습니다"}),
     );
     assert_eq!(officer(&w)["latest"]["reply"]["actor"], "worker-a");
+    assert_eq!(officer(&w)["latest"]["settled"], false);
     w.apply(
         "seat-revoke",
         "commander",

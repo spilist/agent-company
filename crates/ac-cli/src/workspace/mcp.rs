@@ -123,6 +123,12 @@ impl Bridge<'_> {
                     let source = &latest["source"];
                     let kept = json!({"id":source["id"],"kind":source["kind"],"origin":source["origin"],"timestamp":source["timestamp"]});
                     latest.insert("source".into(), kept);
+                    latest.remove("reply");
+                    if let Some(work) = latest.get_mut("work").and_then(Value::as_array_mut) {
+                        work.iter_mut().for_each(|w| {
+                            w.as_object_mut().map(|w| w.remove("title"));
+                        });
+                    }
                 }
                 status["officer"] = officer;
                 if self.board {
