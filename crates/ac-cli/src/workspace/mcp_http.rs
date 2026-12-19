@@ -35,7 +35,31 @@ struct Entry {
     thread: String,
     read: bool,
     refused: AtomicU64,
+    executable: String,
 }
+
+fn token(path: &Path) -> Option<String> {
+    let file = fs::symlink_metadata(path).ok()?;
+    if !file.is_file() || file.mode() & 0o077 != 0 {
+        return None;
+    }
+    let token = fs::read_to_string(path).ok()?;
+    let token = token.trim_end();
+    credentials::valid(token.strip_prefix("mcp-")?).then(|| token.to_owned())
+}
+
+fn executable() -> std::io::Result<String> {
+    #[cfg(target_os = "linux")]
+    let file = fs::metadata("/proc/self/exe")?;
+    #[cfg(not(target_os = "linux"))]
+    let file = fs::metadata(std::env::current_exe()?)?;
+    Ok(storage::digest(
+        format!("{}:{}", file.dev(), file.ino()).as_bytes(),
+    ))
+}
+
+#[path = "mcp_check.rs"]
+pub(in crate::workspace) mod check;
 
 impl Entry {
     fn bridge(&self) -> Bridge<'_> {
@@ -47,18 +71,9 @@ impl Entry {
             board: true,
         }
     }
-    fn token(&self) -> Option<String> {
-        let file = fs::symlink_metadata(&self.token).ok()?;
-        if !file.is_file() || file.mode() & 0o077 != 0 {
-            return None;
-        }
-        let token = fs::read_to_string(&self.token).ok()?;
-        let token = token.trim_end();
-        credentials::valid(token.strip_prefix("mcp-")?).then(|| token.to_owned())
-    }
     fn admits(&self, headers: &HeaderMap) -> bool {
         credentials::bearer(headers)
-            .zip(self.token())
+            .zip(token(&self.token))
             .is_some_and(|(given, token)| {
                 storage::digest(given.as_bytes()) == storage::digest(token.as_bytes())
             })
@@ -89,7 +104,11 @@ impl Entry {
             self.refused.swap(0, Ordering::Relaxed)
         );
         let mut phase = if start { Phase::New } else { Phase::Ready };
-        phase.respond(&self.bridge(), msg)
+        let mut answer = phase.respond(&self.bridge(), msg)?;
+        if start && answer.get("result").is_some() {
+            answer["result"]["_meta"] = serde_json::json!({"ac/executable":self.executable});
+        }
+        Some(answer)
     }
 }
 
@@ -181,12 +200,13 @@ pub(in crate::workspace) fn run(
         thread: thread.to_owned(),
         read,
         refused: AtomicU64::new(0),
+        executable: executable()?,
     });
     entry.bridge().call(&serde_json::json!({"name":"status"}))?;
     if !token.exists() {
         credentials::create(token, &format!("mcp-{}", credentials::secret()?))?;
     }
-    if entry.token().is_none() {
+    if self::token(token).is_none() {
         return Err("TOKEN_FILE must be an owner-only regular file holding an mcp- token; remove it to have one created".into());
     }
     let runtime = tokio::runtime::Builder::new_multi_thread()
