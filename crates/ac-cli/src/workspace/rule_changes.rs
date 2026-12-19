@@ -672,7 +672,7 @@ fn render_changes(before: &Value, after: &Value) -> super::Result<Option<String>
                     "tla" => false,
                     _ => false,
                 },
-                "conversations" | "slots" | "publication" | "journal" => false,
+                "conversations" | "slots" | "receipt" | "publication" | "journal" => false,
                 _ => false,
             })
         };

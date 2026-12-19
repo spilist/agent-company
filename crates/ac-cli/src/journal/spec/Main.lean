@@ -194,7 +194,6 @@ private def composeOutputCases : Translate.Module := {
     ("keeps_tag", pure [[toJson AcCompose.keepsTagTs]]),
     ("reads_again", pure [[toJson AcCompose.readsAgainTs]]),
     ("limits", pure [[toJson AcCompose.limitsTs]])
-    ,("tla", pure [[toJson AcCompose.tlaSource]])
     ,("assembled", pure [[toJson AcCompose.tsSource]])
   ]
 }
@@ -203,6 +202,12 @@ private def publicationModelCases : Translate.Module := {
   source := ""
   tests := ""
   cases := fun () => [("tla", pure [[toJson AcPublication.tlaSource]])]
+}
+
+private def receiptModelCases : Translate.Module := {
+  source := ""
+  tests := ""
+  cases := fun () => [("tla", pure [[toJson AcCompose.tlaSource]])]
 }
 
 private def journalModelCases : Translate.Module := {
@@ -267,7 +272,7 @@ def main (args : List String) : IO UInt32 := do
   | ["rules"] => (← IO.getStdout).putStr readable; return 0
   | "cases" :: wanted =>
     (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJsonFor wanted [("journal", translated), ("origin", AcSourceOrigin.rules), ("board", AcBoard.rules), ("workspace", AcWorkspace.rules), ("promise", AcPromise.rules),
-      ("delivery", AcDelivery.rules), ("wiki", AcPublication.rules), ("worker", AcWorker.rules), ("landing", AcLanding.rules), ("rotation", AcRotation.rules), ("compose", AcCompose.rules), ("repository", AcRepository.rules), ("provider", providerCases), ("delivery-manual", deliveryManualCases), ("workspace-manual", workspaceManualCases), ("board-source", boardSourceCases), ("repository-source", repositorySourceCases), ("compose-source", composeSourceCases), ("generated-output::provider", providerOutputCases), ("generated-output::compose", composeOutputCases), ("generated-output::repository", repositoryOutputCases), ("generated-output::board", boardOutputCases), ("generated-output::delivery", deliveryOutputCases), ("generated-output::workspace", workspaceOutputCases), ("generated-output::publication", publicationModelCases), ("generated-output::journal", journalModelCases)])).compress
+      ("delivery", AcDelivery.rules), ("wiki", AcPublication.rules), ("worker", AcWorker.rules), ("landing", AcLanding.rules), ("rotation", AcRotation.rules), ("compose", AcCompose.rules), ("repository", AcRepository.rules), ("provider", providerCases), ("delivery-manual", deliveryManualCases), ("workspace-manual", workspaceManualCases), ("board-source", boardSourceCases), ("repository-source", repositorySourceCases), ("compose-source", composeSourceCases), ("generated-output::provider", providerOutputCases), ("generated-output::compose", composeOutputCases), ("generated-output::repository", repositoryOutputCases), ("generated-output::board", boardOutputCases), ("generated-output::delivery", deliveryOutputCases), ("generated-output::workspace", workspaceOutputCases), ("generated-output::receipt", receiptModelCases), ("generated-output::publication", publicationModelCases), ("generated-output::journal", journalModelCases)])).compress
     return 0
   | ["receipt-cases"] =>
     (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJson [("receipt", AcDelivery.receiptModule)])).compress
