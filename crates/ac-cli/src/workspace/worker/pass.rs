@@ -281,11 +281,39 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
         says = "Waiting for agy to exit and its pane to disappear".into();
     }
     match (act, record["pane"].as_str(), certain.as_deref()) {
+        (Act::Wait, _, Some(session))
+            if standing == super::generated::Standing::Working
+                && pre_take
+                && registered == Some(session) =>
+        {
+            if let Some(mut r) = launch {
+                if record["resume_report"].is_string() && !restart.assigned(&view)? {
+                    return Err("Restart assignment changed before ACP retry".into());
+                }
+                r.confirm(&token, &files, &record, &base)?;
+                r.retry(
+                    endpoint,
+                    &worker_key,
+                    task_id,
+                    super::agy::read_generation(&files).ok_or("Missing ACP generation")?,
+                )?;
+            }
+        }
         (Act::Register, _, Some(session)) => {
             if let Some(r) = launch.as_mut() {
                 r.confirm(&token, &files, &record, &base)?;
             }
             let thread = conversation(&view, &record["task"], name)?;
+            if launch.is_some() {
+                let generation = thread["basis"]["task"]["expected"]["generation"]
+                    .as_u64()
+                    .ok_or("Missing ACP assignment generation")?;
+                let route = thread["generation"]
+                    .as_u64()
+                    .ok_or("Missing ACP route generation")?
+                    + u64::from(thread["session"] != json!(name));
+                super::agy::bind_generation(&token, &files, (generation, route))?;
+            }
             apply(
                 "register",
                 json!({"operation":"register","session":name,"engine":record["agent"],"provider_session":session,"label":name}),
@@ -322,7 +350,12 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
             }
             credentials::key(store, Some(name))?;
             if let Some(r) = launch {
-                r.ready()?;
+                r.retry(
+                    endpoint,
+                    &worker_key,
+                    task_id,
+                    super::agy::read_generation(&files).ok_or("Missing ACP generation")?,
+                )?;
             }
         }
         (Act::Exit, Some(pane), _) => {

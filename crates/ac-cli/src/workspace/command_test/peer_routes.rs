@@ -139,6 +139,8 @@ pub(super) fn observed(w: &Workspace, name: &str, task: &str) -> Value {
         "assigned": assigned,
         "routed": live_grant && assigned,
         "phase": entry.as_ref().map(|t| t["state"]["phase"].clone()).unwrap_or(Value::Null),
+        "generation": entry.as_ref().map(|t| t["state"]["generation"].clone()).unwrap_or(Value::Null),
+        "route_generation": view["threads"].as_array().unwrap().iter().find(|t| t["id"] == task && t["session"] == me).map(|t| t["generation"].clone()).unwrap_or(Value::Null),
         "provider_session": session["provider_session"],
     });
     if let Some(t) = entry.filter(|t| t["state"]["phase"] == "running")

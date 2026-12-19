@@ -64,3 +64,28 @@ pub(super) const CLI: &str = r#"if [ "$*" = "acp --dangerously-skip-permissions"
   if read -r extra; then exit 1; fi
   exit 0
 fi"#;
+
+// Interrupt only the final registration reply. Keep the real worker enter
+// listener alive so another pass must recover without issuing another prompt.
+pub(crate) fn lose_ready(files: &Path) -> std::thread::JoinHandle<()> {
+    use std::io::{BufRead, BufReader, Write};
+    use std::os::unix::net::{UnixListener, UnixStream};
+    let socket = files.join("acp");
+    let original = files.join("old");
+    fs::rename(&socket, &original).unwrap();
+    let proxy = UnixListener::bind(&socket).unwrap();
+    std::thread::spawn(move || {
+        for attempt in 1..=3 {
+            let (mut pass, _) = proxy.accept().unwrap();
+            let origin = UnixStream::connect(&original).unwrap();
+            let mut identity = String::new();
+            BufReader::new(origin).read_line(&mut identity).unwrap();
+            assert!(!identity.is_empty());
+            if attempt == 3 {
+                fs::rename(&original, &socket).unwrap();
+                pass.shutdown(std::net::Shutdown::Read).unwrap();
+            }
+            pass.write_all(identity.as_bytes()).unwrap();
+        }
+    })
+}

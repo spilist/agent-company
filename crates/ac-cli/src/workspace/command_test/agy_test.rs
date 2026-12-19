@@ -3,11 +3,27 @@ use crate::seat_tick_test::discovery;
 
 #[test]
 fn agy_peer_registers_only_the_live_acp_child_and_releases_after_eof() {
+    peer_registration(0);
+}
+
+#[test]
+fn agy_peer_never_retries_a_revoked_launch() {
+    peer_registration(1);
+}
+
+#[test]
+fn agy_peer_never_retries_a_rerouted_launch() {
+    peer_registration(2);
+}
+
+fn peer_registration(mode: u8) {
     let w = controller(&["fixture"], &["second"]);
     let peer = Peer::new(&w);
     peer.capacity.set("1");
     discovery::install(&peer.root, &peer.stand, "agy");
-    fs::rename(peer.root.join(".gemini"), peer.root.join("home/.gemini")).unwrap();
+    if peer.root.join(".gemini").exists() {
+        fs::rename(peer.root.join(".gemini"), peer.root.join("home/.gemini")).unwrap();
+    }
     let tree = peer.slot().join("tree");
     let shell = pane(
         "%5",
@@ -67,8 +83,55 @@ fn agy_peer_registers_only_the_live_acp_child_and_releases_after_eof() {
     let mut missing = live.clone();
     missing["session_id"] = Value::Null;
     peer.stand.set(vec![missing]);
-    let registration = peer.follow(&w);
-    assert_eq!(registration["act"], "register", "{registration}");
+    let cut = discovery::lose_ready(&files);
+    let failed: Value = serde_json::from_slice(&peer.tick(&w).stdout).unwrap();
+    cut.join().unwrap();
+    assert!(
+        failed["says"].as_str().unwrap().contains("Broken pipe"),
+        "{failed}"
+    );
+    assert!(key.exists() && !tree.join(".worker/seen").exists());
+    peer.stand.set(vec![live.clone(), live.clone()]);
+    peer.follow(&w);
+    assert!(!tree.join(".worker/seen").exists());
+    peer.stand.set(vec![live.clone()]);
+    let generation_file = files.join("acp-generation");
+    let generation = fs::read_to_string(&generation_file).unwrap();
+    let (task_generation, route_generation) = generation.split_once(':').unwrap();
+    let other = task_generation.parse::<u64>().unwrap() + 1;
+    fs::write(&generation_file, format!("{other}:{route_generation}")).unwrap();
+    assert_ne!(peer.follow(&w)["act"], "register");
+    assert!(!tree.join(".worker/seen").exists());
+    let other_route = route_generation.parse::<u64>().unwrap() + 1;
+    fs::write(&generation_file, format!("{task_generation}:{other_route}")).unwrap();
+    assert_ne!(peer.follow(&w)["act"], "register");
+    assert!(!tree.join(".worker/seen").exists());
+    fs::write(&generation_file, generation).unwrap();
+    if mode == 2 {
+        let initial = thread(&w.show(), TASK);
+        w.apply("return-early", MAIN, json!({"operation":"return_thread","thread":TASK,"generation":initial["generation"],"session":name}));
+        let back = thread(&w.show(), TASK);
+        w.apply("assign-again", MAIN, json!({"operation":"assign","thread":TASK,"generation":back["generation"],"expected":back["basis"]["task"]["expected"],"session":name,"reason":"Fixture reassigns"}));
+        assert_ne!(peer.follow(&w)["act"], "register");
+        assert!(!tree.join(".worker/seen").exists());
+        let mut child = child;
+        child.kill().unwrap();
+        child.wait().unwrap();
+        return;
+    }
+    if mode == 1 {
+        w.apply("retire", "commander", json!({"operation":"revoke","grant":format!("{name}-grant"),"reason":"Withdraw before retry"}));
+        let result = peer.follow(&w);
+        assert_ne!(result["act"], "register");
+        // The test-owned enter process is still waiting for permission.
+        let mut child = child;
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert!(!tree.join(".worker/seen").exists());
+        return;
+    }
+    let recovery = peer.follow(&w);
+    assert_eq!(recovery["act"], "register", "{recovery}");
     assert_eq!(observed(&w, name, TASK)["provider_session"], "acp-session");
     assert_eq!(thread(&w.show(), TASK)["session"], name);
     assert_eq!(

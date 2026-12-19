@@ -87,7 +87,9 @@ fn pickup_through(
         before_enter(&root, &stand, &record);
         if cli == "agy" {
             let (child, live) = discovery::start_agy(&root, &entry_name);
+            let cut = discovery::lose_ready(&worker_files);
             stand.set(vec![live]);
+            cut.join().unwrap();
             discovery::report_agy(&w, &entry_name, &cwd);
             std::fs::write(worker_files.join("done"), "").unwrap();
             assert!(child.wait_with_output().unwrap().status.success());

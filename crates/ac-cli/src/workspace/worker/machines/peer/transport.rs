@@ -10,7 +10,12 @@ const ANSWER: Duration = Duration::from_secs(120);
 
 /// Read only this worker's facts. A missing key before registration is normal.
 /// A failed keyed read cannot authorize cleanup.
-pub(super) fn facts(endpoint: &str, key: &Path, task: &Value, release: bool) -> Result<Value> {
+pub(in crate::workspace::worker) fn facts(
+    endpoint: &str,
+    key: &Path,
+    task: &Value,
+    release: bool,
+) -> Result<Value> {
     if !key.try_exists()? {
         return Ok(Value::Null);
     }

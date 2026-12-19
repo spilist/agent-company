@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use std::{fs, path::Path, sync::Arc};
 
 mod key;
-mod transport;
+pub(in crate::workspace::worker) mod transport;
 use key::{finish, keep, key_path};
 use transport::ask;
 
@@ -95,6 +95,8 @@ fn own_facts(root: &Path, session: &str, task: &str, release: bool) -> Result<Va
         "assigned": route.is_some(),
         "routed": authority == Some(false) && task.as_ref().is_some_and(|t| route.as_deref() == Some(t.id.as_str())),
         "phase": task.as_ref().map(|t| &t.state.phase),
+        "generation": task.as_ref().map(|t| t.state.generation),
+        "route_generation": tx.query_row("SELECT generation FROM workspace_threads WHERE id=?1 AND session=?2", [task.as_ref().map(|t| t.id.as_str()).unwrap_or(""), session], |r| r.get::<_, i64>(0)).optional()?,
         "provider_session": registered.as_ref().map(|s| &s.provider_session),
     });
     if rules::peer_silent(cancelled, authority == Some(true))
@@ -238,6 +240,14 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
         act = generated::Act::Wait;
         says = "Waiting for agy to exit and its pane to disappear".into();
     }
+    if agy::retry_peer(
+        standing,
+        launch.as_ref(),
+        &seen,
+        agy::read_generation(&files),
+    ) {
+        act = generated::Act::Register;
+    }
     match (act, pane_id, certain.as_deref()) {
         (generated::Act::Register, _, Some(session)) => {
             if let Some(r) = launch.as_mut() {
@@ -259,9 +269,23 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
                 if let Some(r) = launch.as_mut() {
                     r.confirm(&token, &files, &record, base)?;
                 }
+                if launch.is_some() {
+                    let generation = reply["generation"]
+                        .as_u64()
+                        .ok_or("Missing ACP reservation generation")?;
+                    let route = reply["route_generation"]
+                        .as_u64()
+                        .ok_or("Missing ACP route generation")?;
+                    agy::bind_generation(&token, &files, (generation, route))?;
+                }
                 keep(store, name, reply["key"].as_str().unwrap_or_default())?;
                 if let Some(r) = launch {
-                    r.ready()?;
+                    r.retry(
+                        endpoint,
+                        &key,
+                        &record["task"],
+                        agy::read_generation(&files).ok_or("Missing ACP generation")?,
+                    )?;
                 }
             } else if acp {
                 act = generated::Act::Look;

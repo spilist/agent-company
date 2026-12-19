@@ -107,6 +107,8 @@ fn await_registration(child: &mut Child, files: &Path, session: &str) -> Result<
         }
         match listener.accept() {
             Ok((mut peer, _)) => {
+                // Darwin may inherit the nonblocking listener mode on accept.
+                peer.set_nonblocking(false)?;
                 peer.set_read_timeout(Some(Duration::from_secs(5)))?;
                 if writeln!(peer, "{}", json!([child.id(), session])).is_err() {
                     continue;
@@ -182,9 +184,76 @@ impl Registration {
         Ok(())
     }
 
+    // Only a live, still waiting launch can supply another registration stream.
+    // A saved credential alone establishes neither authority nor prompt delivery.
+    fn pending(&self, seen: &Value, binding: (u64, u64)) -> bool {
+        seen["generation"] == binding.0
+            && seen["route_generation"] == binding.1
+            && seen["provider_session"] == self.session
+            && seen["routed"] == true
+            && seen["retiring"] != true
+            && seen["phase"] == "ready"
+            && seen["taken"] == false
+            && seen["reported"] == false
+    }
+
+    pub fn retry(
+        self,
+        endpoint: &str,
+        key: &Path,
+        task: &Value,
+        binding: (u64, u64),
+    ) -> Result<()> {
+        let fresh = super::machines::peer::transport::facts(endpoint, key, task, false)?;
+        if !self.pending(&fresh, binding) {
+            return Err("Worker authority changed before ACP retry".into());
+        }
+        self.ready()
+    }
+
     pub fn ready(mut self) -> Result<()> {
         Ok(self.stream.write_all(&[1])?)
     }
+}
+
+// A claim-bound, write-once record links a retry to the generation assigned to this launch.
+pub(super) fn bind_generation(token: &str, files: &Path, binding: (u64, u64)) -> Result<()> {
+    use std::io::Write as _;
+    let path = files.join("acp-generation");
+    crate::slots::with_claim(token, |_| -> Result<()> {
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+        {
+            Ok(mut file) => file.write_all(format!("{}:{}", binding.0, binding.1).as_bytes())?,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                if read_generation(files) != Some(binding) {
+                    return Err("ACP launch generation changed".into());
+                }
+            }
+            Err(e) => return Err(e.into()),
+        }
+        Ok(())
+    })??;
+    Ok(())
+}
+
+pub(super) fn read_generation(files: &Path) -> Option<(u64, u64)> {
+    let text = std::fs::read_to_string(files.join("acp-generation")).ok()?;
+    let (task, route) = text.split_once(':')?;
+    Some((task.parse().ok()?, route.parse().ok()?))
+}
+
+// Let the controller replay the reservation checks and validate the kept key.
+pub(super) fn retry_peer(
+    standing: super::generated::Standing,
+    launch: Option<&Registration>,
+    seen: &Value,
+    generation: Option<(u64, u64)>,
+) -> bool {
+    standing == super::generated::Standing::Working
+        && generation.is_some_and(|g| launch.is_some_and(|r| r.pending(seen, g)))
 }
 
 pub(super) fn observe<'a>(
