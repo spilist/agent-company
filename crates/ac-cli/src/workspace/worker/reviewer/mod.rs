@@ -1,7 +1,8 @@
 use super::{Result, client};
-use crate::{storage, workspace::types::Comment};
+use crate::workspace::types::Comment;
 use check::{Args, now_ms};
 use record::record_json;
+use seen::{Reader, Seen, local_journal};
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -11,6 +12,7 @@ mod ledger;
 mod output;
 mod prepare;
 mod record;
+mod seen;
 #[cfg(test)]
 mod tests;
 pub(crate) use execute::run;
@@ -79,59 +81,6 @@ fn fail(
     Err(note.unwrap_or(reason).into())
 }
 
-/// What one read of a thread comment showed. Only `Body` and `Absent` are evidence; a read that
-/// failed says nothing about the comment, so it is never treated as a change.
-enum Seen {
-    Body(String),
-    Absent,
-    Unreadable,
-}
-
-fn seen_comment(args: &Args, id: &str) -> Seen {
-    let journal = args.store.join("journal.sqlite3");
-    if journal.exists() {
-        let Ok(db) = storage::read_database(&journal) else {
-            return Seen::Unreadable;
-        };
-        return match db.query_row(
-            "SELECT body FROM workspace_comments WHERE id=?1 AND thread=?2",
-            rusqlite::params![id, args.thread],
-            |row| row.get::<_, String>(0),
-        ) {
-            Ok(body) => Seen::Body(body),
-            Err(rusqlite::Error::QueryReturnedNoRows) => Seen::Absent,
-            Err(_) => Seen::Unreadable,
-        };
-    }
-    // A peer holds no workspace journal: ask the endpoint that took the post.
-    let Ok(view) = client::call(&args.endpoint, &args.key, "state", None) else {
-        return Seen::Unreadable;
-    };
-    let Some(comments) = view["comments"].as_array() else {
-        return Seen::Unreadable;
-    };
-    match comments
-        .iter()
-        .find(|comment| comment["id"] == id && comment["thread"] == args.thread.as_str())
-    {
-        Some(comment) => comment["body"]
-            .as_str()
-            .map_or(Seen::Unreadable, |body| Seen::Body(body.to_owned())),
-        None => Seen::Absent,
-    }
-}
-
-fn local_comment_body(args: &Args, id: &str) -> Option<String> {
-    match seen_comment(args, id) {
-        Seen::Body(body) => Some(body),
-        Seen::Absent | Seen::Unreadable => None,
-    }
-}
-
-fn local_journal(args: &Args) -> bool {
-    args.store.join("journal.sqlite3").exists()
-}
-
 #[allow(clippy::too_many_arguments)]
 fn publish_failed(
     args: &Args,
@@ -176,6 +125,7 @@ fn resume_publish(
     let (mut ready, bodies) = record::render_success(&base, result)
         .map_err(|e| -> Box<dyn std::error::Error> { e.into() })?;
     let parts = bodies.len() as u64;
+    let reader = Reader::open(args);
     for (index, body) in bodies.iter().enumerate() {
         let part = index as u64 + 1;
         let key = if part == 1 {
@@ -183,7 +133,7 @@ fn resume_publish(
         } else {
             format!("{}-p{part}", saved.id)
         };
-        if let Some(existing) = local_comment_body(args, &key)
+        if let Seen::Body(existing) = reader.seen(&key)
             && existing != *body
         {
             return publish_failed(
@@ -214,8 +164,9 @@ fn resume_publish(
             format!("{}-p{part}", saved.id)
         };
         if part <= posted {
-            if let Some(existing) = local_comment_body(args, &key) {
-                if existing != *body {
+            match reader.seen(&key) {
+                Seen::Body(existing) if existing == *body => continue,
+                Seen::Body(_) => {
                     return publish_failed(
                         args,
                         ready.clone(),
@@ -227,7 +178,15 @@ fn resume_publish(
                         format!("기존 댓글 조각 {part}/{parts} 내용이 다름"),
                     );
                 }
-                continue;
+                // Not reading a part is no evidence it is missing: leave the ledger alone.
+                Seen::Unreadable => {
+                    return Err(format!(
+                        "댓글 조각 {part}/{parts}를 {}에서 읽지 못해 확인하지 못함; 기록은 바꾸지 않았으니 다시 시도",
+                        args.endpoint
+                    )
+                    .into());
+                }
+                Seen::Absent => {}
             }
             posted = part - 1;
             first = if posted > 0 {
@@ -248,7 +207,13 @@ fn resume_publish(
                 format!("댓글 조각 {part}/{parts} 게시 실패: {error} (posted {posted})"),
             );
         }
-        if local_journal(args) && local_comment_body(args, &key).as_deref() != Some(body.as_str()) {
+        if local_journal(args)
+            && match Reader::open(args).seen(&key) {
+                Seen::Body(seen) => seen != *body,
+                Seen::Absent => true,
+                Seen::Unreadable => false,
+            }
+        {
             return publish_failed(
                 args,
                 ready.clone(),
@@ -346,6 +311,7 @@ fn existing_id(
             .and_then(|result| record::render_success(saved, result).ok())
             .map(|(_, bodies)| bodies);
         // None: the stored result no longer renders; Some(None): a comment could not be read.
+        let reader = Reader::open(args);
         let verdict = bodies.as_ref().map(|bodies| {
             let mut unread = false;
             for (index, body) in bodies.iter().enumerate() {
@@ -354,7 +320,7 @@ fn existing_id(
                 } else {
                     format!("{}-p{}", saved.id, index + 1)
                 };
-                match seen_comment(args, &key) {
+                match reader.seen(&key) {
                     Seen::Body(seen) if seen == *body => {}
                     Seen::Body(_) | Seen::Absent => return Some(false),
                     Seen::Unreadable => unread = true,
