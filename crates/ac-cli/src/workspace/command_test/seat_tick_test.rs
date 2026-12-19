@@ -301,3 +301,27 @@ fn an_unskipped_cli_returns_after_a_failed_file_replacement() {
     });
     w.stop();
 }
+
+#[test]
+fn overloaded_local_seat_defers_starts_with_a_visible_reason() {
+    let mut w = Workspace::empty();
+    let root = w.directory.path().to_path_buf();
+    seat_loop::project(&root);
+    std::fs::write(root.join("loadavg"), "125.50 100.00 80.00 1/100 1\n").unwrap();
+    let stand = Overlord::start(&w, vec![]);
+    w.start();
+    seat_loop::ready_task(&w);
+    seat_loop::enable(&w);
+    let view = until("overloaded reason", || {
+        let seen = w.show();
+        seen["seat"]["reason"]
+            .as_str()
+            .is_some_and(|r| r.starts_with("overloaded"))
+            .then_some(seen)
+    });
+    assert!(!view["seat"]["enabled"].is_null());
+    assert!(
+        stand.posts(201).is_empty(),
+        "overloaded host starts no window"
+    );
+}

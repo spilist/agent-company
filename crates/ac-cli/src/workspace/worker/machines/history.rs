@@ -1,6 +1,7 @@
 use super::{Path, Result, load, rules, seat, storage};
 use crate::journal::types::Outcome;
 use crate::{journal::Journal, workspace::types::Session};
+use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
@@ -47,6 +48,20 @@ pub(in crate::workspace::worker) fn registered(
     save(root, name, record, &host)
 }
 
+pub(super) fn host_of(root: &Path, session: &str) -> Result<Option<String>> {
+    if !root.join(DB).try_exists()? {
+        return Ok(None);
+    }
+    let db = storage::read_database(&root.join(DB))?;
+    Ok(db
+        .query_row(
+            "SELECT host FROM worker_runs WHERE session=?1",
+            [session],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
 pub(super) fn save(root: &Path, name: &str, record: &serde_json::Value, host: &str) -> Result<()> {
     let db = storage::database(&root.join(DB))?;
     db.execute_batch("CREATE TABLE IF NOT EXISTS worker_runs(session TEXT PRIMARY KEY, task TEXT NOT NULL, agent TEXT NOT NULL, worker TEXT NOT NULL DEFAULT '', worker_profile TEXT NOT NULL DEFAULT '', host TEXT NOT NULL) STRICT;")?;
@@ -67,7 +82,8 @@ pub(super) fn save(root: &Path, name: &str, record: &serde_json::Value, host: &s
         .or_else(|| record["account_binding"]["route"]["profile"].as_str())
         .unwrap_or_default();
     db.execute(
-        "INSERT OR IGNORE INTO worker_runs(session,task,agent,worker,worker_profile,host) VALUES(?1,?2,?3,?4,?5,?6)",
+        "INSERT INTO worker_runs(session,task,agent,worker,worker_profile,host) VALUES(?1,?2,?3,?4,?5,?6)
+         ON CONFLICT(session) DO UPDATE SET task=excluded.task,agent=excluded.agent,worker=excluded.worker,worker_profile=excluded.worker_profile,host=excluded.host",
         rusqlite::params![
             name,
             record["task"].as_str(),

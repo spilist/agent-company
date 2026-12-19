@@ -85,6 +85,7 @@ pub mod rotation_generated;
 pub(super) mod seat;
 mod seat_backoff;
 mod seat_idle;
+pub(crate) mod seat_policy;
 pub(super) mod seat_settings;
 mod seat_skip;
 mod trust_alert;
@@ -252,6 +253,7 @@ fn start(
     {
         return Err("A repair must name the exact reported commit object".into());
     }
+    super::landing::share::ensure_commit(&checkout, commit)?;
     let is_seat = automatic && resume.is_none();
     if is_seat {
         seat::record_start(&store, name, task)?;

@@ -7,8 +7,10 @@ mod hook;
 mod main_receiver;
 mod overlord;
 mod pins;
+mod platform;
 #[path = "../prepare.rs"]
 mod prepare;
+mod reuse;
 mod verify;
 mod web;
 
@@ -361,6 +363,7 @@ fn clean_tree() -> Option<String> {
     }
 }
 
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 fn verify_local() -> Result {
     phase("Isolation", || isolation(false))?;
     let slot = slot()?;
@@ -436,6 +439,7 @@ fn main() -> Result {
         ["journal-view", store, task @ ..] if task.len() <= 1 => web::journal(store, task),
         ["workspace-view"] => web::workspace(),
         ["doctor"] => pins::doctor(),
+        ["non-linux-build"] => platform::non_linux_build(),
         ["structural"] => structural(),
         ["formal"] => formal::build(),
         ["generate"] => {
