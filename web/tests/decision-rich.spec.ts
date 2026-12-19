@@ -316,6 +316,7 @@ test('an installation decision shows only the changed judge-seat rows on one pho
     const thread = (await f.apply('fixture-codex', { operation: 'work', thread: first, basis: f.thread(first).basis, mission: goal.result.object, mission_revision: 1, title: 'Read changing rules', requirements: 'Changed rows fit one phone screen.', consumer: 'commander', session: 'fixture-codex' })).result.object as string;
     const head = rules.head;
     f.prepareRuleChanges('fixture-codex', thread, [`Install ${head}`, 'Hold']);
+    await f.restart();
     const asked = await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Install this change?', options: [`Install ${head}`, 'Hold'], respondent: 'commander', affects: [], supersedes: null, rule_changes: changedJudgeSeatRows });
     const question = (asked as { key: string }).key;
     await page.goto(`${f.origin}/agent-company/ac/mission:${goal.result.object}/${thread}?decision=${question}`);
