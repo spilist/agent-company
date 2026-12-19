@@ -4,7 +4,6 @@ use super::*;
 fn a_remote_reviewer_replays_its_success_against_the_endpoint_that_took_the_post() {
     let f = fixture();
     let commit = format!("commit:{}", f.head);
-    // The reviewer ledger lives on this peer; the workspace journal lives behind the endpoint.
     let peer = f.root.join("peer-store");
     std::fs::create_dir_all(&peer).unwrap();
     let args = ["codex", "--subject", commit.as_str(), "--tree", f.repo.to_str().unwrap(), "--id", "reviewer-remote-replay"];
@@ -21,7 +20,6 @@ fn a_remote_reviewer_replays_its_success_against_the_endpoint_that_took_the_post
     let db = rusqlite::Connection::open(peer.join("worker-reviewers.sqlite")).unwrap();
     let status: String = db.query_row("SELECT status FROM runs WHERE id='reviewer-remote-replay'", [], |r| r.get(0)).unwrap();
     assert_eq!(status, "succeeded");
-    // A remote body that really differs is still refused.
     let db = rusqlite::Connection::open(f.w.store.join("journal.sqlite3")).unwrap();
     db.execute("UPDATE workspace_comments SET body = replace(body, 'fake result', 'tampered result') WHERE id='reviewer-remote-replay'", []).unwrap();
     let tampered = reviewer_at(&f, &peer, &f.w.endpoint, &args);

@@ -178,7 +178,6 @@ fn resume_publish(
                         format!("기존 댓글 조각 {part}/{parts} 내용이 다름"),
                     );
                 }
-                // Not reading a part is no evidence it is missing: leave the ledger alone.
                 Seen::Unreadable => {
                     return Err(format!(
                         "댓글 조각 {part}/{parts}를 {}에서 읽지 못해 확인하지 못함; 기록은 바꾸지 않았으니 다시 시도",
@@ -310,7 +309,6 @@ fn existing_id(
             .as_deref()
             .and_then(|result| record::render_success(saved, result).ok())
             .map(|(_, bodies)| bodies);
-        // None: the stored result no longer renders; Some(None): a comment could not be read.
         let reader = Reader::open(args);
         let verdict = bodies.as_ref().map(|bodies| {
             let mut unread = false;
@@ -329,7 +327,6 @@ fn existing_id(
             if unread { None } else { Some(true) }
         });
         if verdict == Some(None) {
-            // Reading failed, so nothing shows the post changed: leave the row and ledger alone.
             let mut unverified = saved.clone();
             unverified.verified = false;
             unverified.comment = None;

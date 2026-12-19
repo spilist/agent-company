@@ -2,16 +2,12 @@ use super::{Result, check::Args, client};
 use crate::storage;
 use serde_json::Value;
 
-/// What one read of a thread comment showed. Only `Body` and `Absent` are evidence; a read that
-/// failed says nothing about the comment, so it is never treated as a change.
 pub(super) enum Seen {
     Body(String),
     Absent,
     Unreadable,
 }
 
-/// One read source for a replay: the local workspace journal, or one `state` snapshot fetched
-/// from the endpoint that took the posts (a peer holds no journal).
 pub(super) struct Reader<'a> {
     args: &'a Args,
     remote: Option<Result<Value>>,
@@ -40,7 +36,6 @@ impl<'a> Reader<'a> {
             .iter()
             .find(|comment| comment["id"] == id && comment["thread"] == args.thread.as_str())
         {
-            // An amended comment serves the amendment as `body`; the post is the original.
             Some(comment) => comment["amended"]["original"]
                 .as_str()
                 .or_else(|| comment["body"].as_str())
