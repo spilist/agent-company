@@ -13,6 +13,9 @@ pub(super) fn covered(changed_names: &[String], suite: &str, specific: &str) -> 
                 }),
         );
     }
+    if suite == "company" && specific == "consumer_source" {
+        return Some(false);
+    }
     let module = rust_module(suite, specific)?;
     if specific == "assembled" {
         return Some(fragment_changed(changed_names, suite));
@@ -33,6 +36,7 @@ fn rust_module(suite: &str, specific: &str) -> Option<&'static str> {
         "docs" if is_rust_fragment(specific) => "docs",
         "docs-build" if is_rust_fragment(specific) => "build",
         "duty" if is_rust_fragment(specific) => "duty",
+        "journal" if is_rust_fragment(specific) => "journal",
         "compose-rust" => "compose",
         "repository-rust" => "repository",
         "board-rust" => "board",
@@ -49,28 +53,25 @@ fn rust_module(suite: &str, specific: &str) -> Option<&'static str> {
 }
 
 fn manual_covered(changed_names: &[String], suite: &str, specific: &str) -> Option<bool> {
-    let rules: &[&str] =
-        match (suite, specific) {
-            ("duty", "manual_duty_key") => &["duty::duty_key"],
-            ("duty", "manual_key_allowed") => &["duty::key_allowed"],
-            ("duty", "manual_hidden") => &["duty::hidden_ranges"],
-            ("duty", "manual_bridge") => &[
-                "duty::duty_key",
-                "duty::key_allowed",
-                "duty::reserved_prefix",
-                "duty::key_prefix",
-                "duty::hidden_ranges",
-            ],
-            ("docs", "manual_relation") => &["docs-manual::relation_rule"],
-            ("docs", name) if name.starts_with("manual_profile_") => {
-                let profile = name.strip_prefix("manual_profile_")?;
-                let checks = format!("docs-manual::profile_{profile}");
-                return Some(changed_names.iter().any(|changed| {
-                    changed == &checks || changed == "docs-manual::profile_required"
-                }));
-            }
-            _ => return None,
-        };
+    let rules: &[&str] = match (suite, specific) {
+        ("duty", "manual_duty_key") => &["duty::duty_key"],
+        ("duty", "manual_key_allowed") => &["duty::key_allowed"],
+        ("duty", "manual_hidden") => &["duty::hidden_ranges"],
+        ("duty", "manual_bridge") => &[
+            "duty::duty_key",
+            "duty::key_allowed",
+            "duty::reserved_prefix",
+            "duty::key_prefix",
+            "duty::hidden_ranges",
+        ],
+        ("docs", "manual_relation") => &["docs-manual::relation_rule"],
+        ("docs", name) if name.starts_with("manual_profile_") => {
+            let profile = name.strip_prefix("manual_profile_")?;
+            let source = format!("docs-manual::profile_source_{profile}");
+            return Some(changed_names.iter().any(|changed| changed == &source));
+        }
+        _ => return None,
+    };
     Some(
         changed_names
             .iter()

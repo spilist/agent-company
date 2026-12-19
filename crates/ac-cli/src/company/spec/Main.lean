@@ -5,11 +5,12 @@ open AcCompany
 rust_module rules where
   emit_fn visible
 
-private def outputCases : Translate.Module := {
+private def outputCases (consumer : String) : Translate.Module := {
   source := ""
   tests := ""
   cases := fun () => ("assembled", pure [[Lean.toJson
-    ("// Generated from company/spec/Contract.lean.\n" ++ rules.rust)]]) :: rules.rustCases
+    ("// Generated from company/spec/Contract.lean.\n" ++ rules.rust)]]) ::
+    ("consumer_source", pure [[Lean.toJson consumer]]) :: rules.rustCases
 }
 
 def main (args : List String) : IO UInt32 := do
@@ -20,8 +21,12 @@ def main (args : List String) : IO UInt32 := do
   | ["generate"] => Translate.generate artifacts
   | ["check-generated"] => Translate.checkGenerated artifacts
   | ["cases"] =>
+    let cwd ← IO.currentDir
+    let path := if cwd.toString.endsWith "/company/spec" then "../mod.rs" else "src/company/mod.rs"
+    let consumer ← IO.FS.readFile path
     (← IO.getStdout).putStrLn (← IO.ofExcept
-      (Translate.casesJson [("company", rules), ("generated-output::company", outputCases)])).compress
+      (Translate.casesJson
+        [("company", rules), ("generated-output::company", outputCases consumer)])).compress
     return 0
   | _ =>
     (← IO.getStderr).putStrLn "usage: companyspec generate | check-generated | cases"

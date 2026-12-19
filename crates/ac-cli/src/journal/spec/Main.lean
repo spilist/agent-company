@@ -37,10 +37,13 @@ def outputs : List (String × String) := [
   ("crates/ac-cli/src/journal/spec/generated/PublicationRules.tla", AcPublication.tlaSource),
   ("crates/ac-cli/src/journal/spec/generated/JournalRules.tla", tlaSource)]
 
-def artifacts : List (String × String) :=
+private def journalRustOutput : String :=
   let path := "crates/ac-cli/src/journal/generated.rs"
   let paths := (toJson (path :: outputs.map Prod.fst)).compress
-  (path, rustSource ++ "\n#[rustfmt::skip]\npub const OUTPUTS: &[&str] = &" ++ paths ++ ";\n") :: outputs
+  rustSource ++ "\n#[rustfmt::skip]\npub const OUTPUTS: &[&str] = &" ++ paths ++ ";\n"
+
+def artifacts : List (String × String) :=
+  ("crates/ac-cli/src/journal/generated.rs", journalRustOutput) :: outputs
 
 private def providerCases : Translate.Module := {
   source := ""
@@ -277,7 +280,8 @@ private def receiptModelCases : Translate.Module := {
 private def journalModelCases : Translate.Module := {
   source := ""
   tests := ""
-  cases := fun () => [("tla", pure [[toJson tlaSource]])]
+  cases := fun () => ("assembled", pure [[toJson journalRustOutput]]) ::
+    AcJournal.translated.rustCases ++ [("tla", pure [[toJson tlaSource]])]
 }
 
 private def repositoryOutputCases : Translate.Module := {

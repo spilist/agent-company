@@ -58,9 +58,14 @@ rust_module buildRules where
 private def manualCases : Translate.Module := {
   source := ""
   tests := ""
-  cases := fun () => checkedProfiles.map (fun profile =>
-      ("profile_" ++ profile.name, pure (profile.checks.zipIdx.map fun (rule, index) =>
-        [toJson index, Rule.json rule]))) ++ [
+  cases := fun () => checkedProfiles.flatMap (fun profile => [
+    ("profile_" ++ profile.name, pure (profile.checks.zipIdx.map fun (rule, index) =>
+      [toJson index, Rule.json rule])),
+    ("profile_source_" ++ profile.name, pure [[
+      toJson profile.name,
+      match profile.required with | none => toJson "optional" | some rule => Rule.json rule,
+      toJson (profile.checks.map Rule.json)]])
+  ]) ++ [
     ("profile_required", pure (checkedProfiles.zipIdx.map fun (profile, index) =>
       [toJson index, toJson profile.name,
         match profile.required with | none => toJson "optional" | some rule => Rule.json rule])),

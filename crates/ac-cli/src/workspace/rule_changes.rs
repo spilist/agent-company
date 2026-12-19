@@ -251,6 +251,7 @@ fn cache_key(inputs: &Inputs) -> String {
     digest.update(include_bytes!("rule_changes/audit.rs"));
     digest.update(include_bytes!("rule_changes/sampling.rs"));
     digest.update(include_bytes!("rule_changes/render.rs"));
+    digest.update(include_bytes!("rule_changes/rust_outputs.rs"));
     digest.update(inputs.base.trim().as_bytes());
     digest.update(b"\0");
     digest.update(inputs.commit.as_bytes());

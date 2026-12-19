@@ -384,10 +384,12 @@ fn validate_assemblies(samples: &Value) -> Result<()> {
             .ok_or_else(|| format!("Generated output {name} is not a string"))?;
         let prefix = format!("generated-output::{suite}::");
         for (fragment_name, fragment_rows) in &rules {
+            let Some(fragment_specific) = fragment_name.strip_prefix(&prefix) else {
+                continue;
+            };
             if fragment_name == name
-                || !fragment_name.starts_with(&prefix)
                 || fragment_name.ends_with("::shell")
-                || (name.ends_with("::assembled") && fragment_name.ends_with("::tla"))
+                || (name.ends_with("::assembled") && !assembly_fragment(suite, fragment_specific))
                 || (tla && !fragment_name.starts_with(&format!("{name}_")))
             {
                 continue;
@@ -407,6 +409,14 @@ fn validate_assemblies(samples: &Value) -> Result<()> {
         }
     }
     Ok(())
+}
+
+fn assembly_fragment(suite: &str, specific: &str) -> bool {
+    !matches!(
+        (suite, specific),
+        ("docs", "document") | ("issues", "design" | "note") | ("company", "consumer_source")
+    ) && specific != "tla"
+        && !specific.starts_with("tla_")
 }
 
 fn rule_label(rule: &str) -> String {
