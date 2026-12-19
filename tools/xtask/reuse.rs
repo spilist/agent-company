@@ -284,21 +284,20 @@ pub(super) fn cases() -> Result {
     let cli = dir.path().join("playwright");
     let path = cli.to_str().ok_or("invalid fixture path")?;
     let inputs = |linux| playwright_inputs(path, linux, || Ok(shell.clone()));
-    use std::os::unix::fs::PermissionsExt;
-    let package = "#!/bin/sh\n[ \"$1\" = --version ] && echo 'Version 1'\n";
-    fs::write(&cli, package)?;
-    fs::set_permissions(&cli, fs::Permissions::from_mode(0o700))?;
-    assert_eq!(inputs(true)?.1, Some(observe()?));
+    let install = || std::os::unix::fs::symlink("/bin/echo", &cli);
+    install()?;
+    let version = output(command("/bin/echo").arg("--version"))?;
+    assert_eq!(inputs(true)?, (version.clone(), Some(observe()?)));
     fs::remove_file(&cli)?;
     assert!(inputs(false).is_err() && inputs(true).is_err());
-    fs::write(&cli, "#!/bin/sh\nexit 1\n")?;
-    fs::set_permissions(&cli, fs::Permissions::from_mode(0o700))?;
+    fs::write(&cli, "unusable package")?;
     assert!(inputs(false).is_err());
-    fs::write(&cli, package)?;
+    fs::remove_file(&cli)?;
+    install()?;
     fs::remove_file(executable)?;
     assert!(!reuse_ok(&saved, &tree, &original, &observe()?, true, true));
     fs::remove_dir(&shell)?;
     assert!(inputs(true).is_err());
-    assert_eq!(inputs(false)?, ("Version 1".into(), None));
+    assert_eq!(inputs(false)?, (version, None));
     Ok(())
 }
