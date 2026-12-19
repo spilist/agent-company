@@ -28,7 +28,7 @@
 
   $effect(() => {
     const item = list.children[active + 1] as HTMLElement;
-    if (!item || !list.clientHeight) return;
+    if (!item || (!expanded && !list.clientHeight)) return;
     if (item.offsetTop < list.scrollTop) list.scrollTop = item.offsetTop;
     else if (item.offsetTop + item.offsetHeight > list.scrollTop + list.clientHeight) {
       list.scrollTop = item.offsetTop + item.offsetHeight - list.clientHeight;

@@ -11,6 +11,7 @@
   let busy = $state(true);
   let error = $state('');
   let notice = $state('');
+  let noticeRevision = $state(0);
   onMount(() => {
     void (async () => {
       try { device = pushDevice(); const status = await readPushSettings(endpoint, root, token, device); settings = { route: status.route, decisions: status.decisions, comments: status.comments }; delivery = status.delivery; subscriptionMissing = !!status.subscriptionMissing; transportError = status.transportError ?? '';  }
@@ -27,12 +28,14 @@
         const destination = await enrollOverlord(overlord);
         settings = await savePushSettings(endpoint, root, token, device, next, destination);
         notice = 'Notification settings saved for this device.';
+        noticeRevision += 1;
         return;
       }
       settings = await savePushSettings(endpoint, root, token, device, next);
       transportError = '';
       if (next.route === 'ac') subscriptionMissing = false;
       notice = 'Notification settings saved for this device.';
+      noticeRevision += 1;
     } catch (cause) { error = cause instanceof Error ? cause.message : String(cause); }
     finally { busy = false; }
   }
@@ -45,6 +48,7 @@
       settings = { route: 'off', decisions: true, comments: true };
       subscriptionMissing = false;
       notice = 'This device was forgotten.';
+      noticeRevision += 1;
     } catch (cause) { error = cause instanceof Error ? cause.message : String(cause); }
     finally { busy = false; }
   }
@@ -70,7 +74,7 @@
   <button type="button" disabled={busy || !device} onclick={forget}>Forget this device</button>
   <p>Choosing Overlord opens enrollment there. The route changes only after enrollment succeeds.</p>
   {#if error}<Notice id="push-save-error" class="push-settings-line">{error}</Notice>{/if}
-  {#if notice}<Notice id="push-notice" class="push-settings-line" onclear={() => notice = ''}>{notice}</Notice>{/if}
+  {#if notice}<Notice id="push-notice" class="push-settings-line" revision={noticeRevision} onclear={() => notice = ''}>{notice}</Notice>{/if}
 </section>
 
 <style>

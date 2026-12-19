@@ -237,6 +237,7 @@ pub(super) struct Fixture<'a> {
     pub repositories: &'a Path,
     pub checkout: &'a Path,
     pub automatic: bool,
+    pub enforce: bool,
 }
 
 pub(super) fn serve_and_capture(
@@ -285,6 +286,7 @@ pub(super) fn serve_and_capture(
         command.arg("--exit-on-stdin-close");
     }
     let automatic = fixture.as_ref().is_some_and(|f| f.automatic);
+    let enforce = fixture.as_ref().is_some_and(|f| f.enforce);
     if automatic {
         command.stderr(Stdio::null());
     }
@@ -329,7 +331,7 @@ pub(super) fn serve_and_capture(
             )
             .into());
         }
-        let failed = finish_capture(&origin, out, &measurements, automatic)?;
+        let failed = finish_capture(&origin, out, &measurements, enforce)?;
         // The queue's comparison keeps the service output quiet, as the driver's own output is.
         if !automatic {
             for line in failed {
@@ -352,10 +354,10 @@ fn finish_capture(
     origin: &str,
     out: &Path,
     measurements: &Path,
-    automatic: bool,
+    enforce: bool,
 ) -> Result<Vec<String>> {
     let failed = rules::report(origin, out, measurements)?;
-    if automatic && !failed.is_empty() {
+    if enforce && !failed.is_empty() {
         return Err(format!("Screen rules failed: {}", failed.join("; ")).into());
     }
     Ok(failed)

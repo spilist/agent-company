@@ -310,6 +310,35 @@ test.describe('push notification open', () => {
     } finally { await f.close(); }
   });
 
+  test('a cold push deep link shows a skeleton while identity is read and leaves it for the key form without identity', async ({ page, browser }, info) => {
+    const f = new Fixture();
+    try {
+      await f.start();
+      const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Push target', session: 'fixture-codex' })).result.thread as string;
+      await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Cold push target' });
+      const path = pushPath(f, thread);
+      await page.route('**/api/identity', route => route.fulfill({ json: { credential: f.token } }));
+      const held = Promise.withResolvers<void>();
+      await page.route('**/api/state', async route => { await held.promise; await route.continue(); });
+      await page.goto(f.origin + path);
+      const skeleton = page.locator('[data-notice="workspace-target-loading"]');
+      await expect(skeleton).toBeVisible();
+      await expect(page.getByLabel('Access key', { exact: true })).toHaveCount(0);
+      await info.attach('push-cold-skeleton', { body: await shot(page, info, 'push-cold-skeleton-390'), contentType: 'image/png' });
+      held.resolve();
+      await expect(page.getByRole('complementary', { name: 'Selected conversation' })).toContainText('Cold push target');
+      await expect(skeleton).toHaveCount(0);
+      const anonymous = await browser.newContext(pushPhone);
+      const login = await anonymous.newPage();
+      try {
+        await login.route('**/api/identity', route => route.fulfill({ status: 404, json: { error: 'No commander identity accompanies this request.' } }));
+        await login.goto(f.origin + path);
+        await expect(login.getByLabel('Access key', { exact: true })).toBeVisible();
+        await expect(login.locator('[data-notice="workspace-target-loading"]')).toHaveCount(0);
+      } finally { await anonymous.close(); }
+    } finally { await f.close(); }
+  });
+
   test('a push click on the already open conversation replaces stale content with a skeleton', async ({ page }, info) => {
     const f = new Fixture();
     try {

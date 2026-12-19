@@ -84,34 +84,36 @@ fn a_notice_without_a_lifetime_condition_is_rejected() {
 
 #[test]
 fn notice_text_roles_and_unknown_ids_outside_notice_are_rejected() {
-    let contains = |source: &str, needle: &str| {
+    let single = |source: &str, needle: &str| {
         let messages = audit(source);
-        assert!(
-            messages.iter().any(|message| message.contains(needle)),
-            "{source}: {messages:?}"
-        );
+        assert_eq!(messages.len(), 1, "{source}: {messages:?}");
+        assert!(messages[0].contains(needle), "{source}: {messages:?}");
     };
-    contains(
+    single(
         "<p class=\"muted\">Could not save</p>",
         "must render through <Notice>",
     );
-    contains("<p>Save failed</p>", "must render through <Notice>");
-    contains(
+    single("<p>Save failed</p>", "must render through <Notice>");
+    single(
         "<p role=\"alert\">Saved</p>",
         "raw role=\"alert\" must be emitted by <Notice>",
     );
-    contains(
+    single(
         "<div class=\"warning\">Heads up</div>",
         "notice class \"warning\" must render through <Notice>",
     );
-    contains(
+    single(
         "<Notice id=\"unknown\">Nope</Notice>",
         "is not in src/notices.json",
     );
-    contains("<Notice>Nope</Notice>", "<Notice> needs a static id");
-    contains(
+    single("<Notice>Nope</Notice>", "<Notice> needs a static id");
+    single(
         "<span data-notice=\"missing\">Nope</span>",
         "data-notice=\"missing\" is not in src/notices.json",
+    );
+    single(
+        "<p>{`${problem}`}</p>",
+        "error/notice expression \"problem\" must render through <Notice>",
     );
     assert!(audit("<Notice id=\"known\">Saved</Notice>").is_empty());
     assert!(audit("<p data-label=\"status\">Ready</p>").is_empty());

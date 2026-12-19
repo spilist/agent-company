@@ -171,6 +171,7 @@
   let editComposing = $state('');
   let editInput = $state<AnswerInput>();
   let removed = $state<Draft | null>(null);
+  let removedRevision = $state(0);
   type Held = { id: string; body: string; images: ImageRef[] };
   let keeping = $state<Held | null>(null);
   let unkept = $state('');
@@ -311,7 +312,7 @@
     if (!await outbox.revise(item.id, revision)) { if (outbox.reason) unkept = `The edit was not kept; it is still open. ${outbox.reason}`; return false; }
     editing = ''; return true;
   }
-  async function remove(item: Draft) { unkept = ''; if (await outbox.remove(item.id)) removed = item; else if (outbox.reason) unkept = `The written message was not deleted. ${outbox.reason}`; }
+  async function remove(item: Draft) { unkept = ''; if (await outbox.remove(item.id)) { removed = item; removedRevision += 1; } else if (outbox.reason) unkept = `The written message was not deleted. ${outbox.reason}`; }
   async function restore() { if (!removed) return; unkept = ''; if (await outbox.write($state.snapshot(removed.command))) removed = null; else unkept = `The deleted message was not restored. ${outbox.reason}`; }
   // Ctrl/⌘+Enter keeps the text as written; with Shift it also sends everything written. Escape leaves an edit, not the conversation.
   function keyed(e: KeyboardEvent, save: () => Promise<boolean>) {
@@ -348,7 +349,7 @@
       </div>
     {/each}
     {#if arriving}<div class="written arriving" role="group" aria-label="Message being written"><p class="state">Writing…</p><p class="prose">{arriving.body}</p>{#if arriving.images.length}<div class="thumbs">{#each arriving.images as image}{@render thumb(image.id)}{/each}</div>{/if}</div>{/if}
-    {#if removed}<Notice id="composer-removed" class="undo" onclear={() => removed = null}>Written message deleted. <button type="button" onclick={() => void restore()}>Undo delete</button></Notice>{/if}
+    {#if removed}<Notice id="composer-removed" class="undo" revision={removedRevision} onclear={() => removed = null}>Written message deleted. <button type="button" onclick={() => void restore()}>Undo delete</button></Notice>{/if}
   </div>{/if}
   {@render recovery?.()}
   <textarea class="text" aria-label={label} bind:this={editor!} value={shown} use:grow={shown} inputmode={keyboardOpen ? "none" : "text"}

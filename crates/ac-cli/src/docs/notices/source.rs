@@ -1,6 +1,5 @@
-use super::{
-    DATA_NOTICE, ERROR_IDENTIFIER, FORBIDDEN_CLASSES, Issue, NoticeEntry, VOID_TAGS, error_text,
-};
+use super::expressions::{expression_error, matching_brace};
+use super::{DATA_NOTICE, FORBIDDEN_CLASSES, Issue, NoticeEntry, VOID_TAGS, error_text};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone)]
@@ -8,53 +7,6 @@ enum AttrValue {
     None,
     Static(String),
     Dynamic(String),
-}
-
-fn expression_error(expression: &str) -> Option<String> {
-    let chars: Vec<char> = expression.chars().collect();
-    let mut i = 0;
-    while i < chars.len() {
-        let c = chars[i];
-        if c == '\'' || c == '"' || c == '`' {
-            let quote = c;
-            let mut value = String::new();
-            i += 1;
-            while i < chars.len() && chars[i] != quote {
-                if chars[i] == '\\' && i + 1 < chars.len() {
-                    value.push(chars[i + 1]);
-                    i += 2;
-                } else {
-                    value.push(chars[i]);
-                    i += 1;
-                }
-            }
-            i += 1;
-            if quote == '`' {
-                if error_text(&value) {
-                    return Some("template text".into());
-                }
-            } else {
-                let word = value.trim().to_lowercase();
-                if word != "available" && word != "unavailable" && error_text(&value) {
-                    return Some(value);
-                }
-            }
-            continue;
-        }
-        if c.is_ascii_alphabetic() || c == '_' {
-            let start = i;
-            while i < chars.len() && (chars[i].is_ascii_alphanumeric() || chars[i] == '_') {
-                i += 1;
-            }
-            let name: String = chars[start..i].iter().collect();
-            if ERROR_IDENTIFIER.is_match(&name) {
-                return Some(name);
-            }
-            continue;
-        }
-        i += 1;
-    }
-    None
 }
 
 fn line_at(chars: &[char], position: usize) -> usize {
@@ -77,35 +29,6 @@ fn attr_static(value: &AttrValue) -> Option<&str> {
         AttrValue::Static(text) => Some(text),
         _ => None,
     }
-}
-
-fn matching_brace(chars: &[char], start: usize) -> usize {
-    let mut depth = 0usize;
-    let mut quote: Option<char> = None;
-    let mut i = start;
-    while i < chars.len() {
-        let c = chars[i];
-        if let Some(q) = quote {
-            if c == '\\' {
-                i += 2;
-                continue;
-            }
-            if c == q {
-                quote = None;
-            }
-        } else if matches!(c, '\'' | '"' | '`') {
-            quote = Some(c);
-        } else if c == '{' {
-            depth += 1;
-        } else if c == '}' {
-            depth -= 1;
-            if depth == 0 {
-                return i;
-            }
-        }
-        i += 1;
-    }
-    chars.len().saturating_sub(1)
 }
 
 fn matching_angle(chars: &[char], start: usize) -> usize {

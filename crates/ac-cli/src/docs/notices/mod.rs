@@ -7,6 +7,7 @@ use std::{
 };
 
 mod catalog;
+mod expressions;
 mod source;
 mod workspace;
 pub use catalog::validate_catalog;
