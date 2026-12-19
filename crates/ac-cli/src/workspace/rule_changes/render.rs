@@ -198,6 +198,7 @@ pub(super) fn render_changes(before: &Value, after: &Value) -> Result<Option<Str
         }
     }
     output_binding::validate_assembly_changes(&before, &after, &changed_names)?;
+    output_binding::validate_data_fragments(&before, &after, &changed_names)?;
     names.retain(|name| !name.starts_with("generated-output::"));
     let mut table = String::from("| 규칙 | 경우 | 전 | 후 |\n|---|---|---|---|\n");
     let mut changed = 0;

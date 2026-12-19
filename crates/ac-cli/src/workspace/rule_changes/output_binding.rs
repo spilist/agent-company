@@ -61,6 +61,29 @@ pub(super) fn validate_assembly_changes(
     Ok(())
 }
 
+pub(super) fn validate_data_fragments(
+    before: &Rules,
+    after: &Rules,
+    changed_names: &[String],
+) -> Result<()> {
+    let scalars = changed_scalars(before, after);
+    for name in changed_names {
+        if !name.starts_with("generated-output::docs::manual_profile_") {
+            continue;
+        }
+        let old = generated_result(before, name)
+            .ok_or_else(|| format!("Generated output {name} is not a string"))?;
+        let new = generated_result(after, name)
+            .ok_or_else(|| format!("Generated output {name} is not a string"))?;
+        if scalar_skeleton(old, &scalars, false) != scalar_skeleton(new, &scalars, true) {
+            return Err(
+                format!("Generated output {name} changes outside its sampled rule values").into(),
+            );
+        }
+    }
+    Ok(())
+}
+
 fn assembly_skeleton(
     rules: &Rules,
     suite: &str,
@@ -139,6 +162,14 @@ fn changed_scalars(before: &Rules, after: &Rules) -> Vec<(String, String, String
             .then_with(|| left.0.cmp(&right.0))
     });
     changes
+}
+
+fn scalar_skeleton(text: &str, scalars: &[(String, String, String)], after: bool) -> String {
+    let mut skeleton = text.to_owned();
+    for (marker, old, new) in scalars {
+        skeleton = skeleton.replace(if after { new } else { old }, marker);
+    }
+    skeleton
 }
 
 fn changed_values(

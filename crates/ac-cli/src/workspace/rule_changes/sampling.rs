@@ -55,32 +55,126 @@ pub(super) fn worktree(repo: &Path, commit: &str) -> Result<Worktree> {
     })
 }
 
-pub(super) fn samples(worktree: &Path, specs: &[Spec]) -> Result<Value> {
+pub(super) fn samples(worktree: &Path, specs: &[Spec], consumers: &[String]) -> Result<Value> {
     let mut samples = Vec::new();
     for spec in specs {
         samples.extend(cases(worktree, spec, "cases")?);
         if spec.receipts {
             samples.extend(cases(worktree, spec, "receipt-cases")?);
         }
-        if spec.executable == "journalspec" {
-            samples.extend(consumer_cases(worktree)?);
+        if spec.executable == "journalspec" && !consumers.is_empty() {
+            samples.extend(consumer_cases(worktree, consumers)?);
         }
     }
     Ok(Value::Array(samples))
 }
 
-fn consumer_cases(worktree: &Path) -> Result<Vec<Value>> {
-    super::CONSUMERS
+fn consumer_cases(worktree: &Path, consumers: &[String]) -> Result<Vec<Value>> {
+    consumers
         .iter()
-        .map(|(path, suite, name)| {
+        .enumerate()
+        .map(|(index, path)| {
             let source = fs::read_to_string(worktree.join(path))
                 .map_err(|error| format!("Cannot read generated-rule consumer {path}: {error}"))?;
             Ok(json!([
-                format!("generated-output::{suite}::consumer_{name}"),
-                [[source]]
+                format!("generated-output::consumers::consumer_{index}"),
+                [[normalize_consumer(&source)]]
             ]))
         })
         .collect()
+}
+
+pub(super) fn normalize_consumer(source: &str) -> String {
+    let chars = source.chars().collect::<Vec<_>>();
+    let mut output = String::new();
+    let mut index = 0;
+    let mut space = false;
+    let mut block_depth = 0;
+    let mut line_comment = false;
+    let mut string = false;
+    while index < chars.len() {
+        let char = chars[index];
+        if line_comment {
+            index += 1;
+            if char == '\n' {
+                line_comment = false;
+                space = true;
+            }
+            continue;
+        }
+        if block_depth > 0 {
+            if char == '/' && chars.get(index + 1) == Some(&'*') {
+                block_depth += 1;
+                index += 2;
+            } else if char == '*' && chars.get(index + 1) == Some(&'/') {
+                block_depth -= 1;
+                index += 2;
+            } else {
+                index += 1;
+            }
+            space = true;
+            continue;
+        }
+        if string {
+            output.push(char);
+            index += 1;
+            if char == '\\' && index < chars.len() {
+                output.push(chars[index]);
+                index += 1;
+            } else if char == '"' {
+                string = false;
+            }
+            continue;
+        }
+        if char == '/' && chars.get(index + 1) == Some(&'/') {
+            line_comment = true;
+            index += 2;
+        } else if char == '/' && chars.get(index + 1) == Some(&'*') {
+            block_depth = 1;
+            index += 2;
+        } else if char == '"' {
+            if space && !output.is_empty() {
+                output.push(' ');
+            }
+            space = false;
+            output.push(char);
+            index += 1;
+            string = true;
+        } else if char.is_whitespace() {
+            space = true;
+            index += 1;
+        } else {
+            if space && !output.is_empty() {
+                output.push(' ');
+            }
+            space = false;
+            output.push(char);
+            index += 1;
+        }
+    }
+    output
+}
+
+pub(super) fn references_generated(source: &str) -> bool {
+    let normalized = normalize_consumer(source);
+    let mut code = String::new();
+    let mut chars = normalized.chars();
+    let mut string = false;
+    while let Some(char) = chars.next() {
+        if string {
+            if char == '\\' {
+                chars.next();
+            } else if char == '"' {
+                string = false;
+            }
+        } else if char == '"' {
+            string = true;
+            code.push(' ');
+        } else {
+            code.push(char);
+        }
+    }
+    code.contains("generated::") || code.contains("generated as ")
 }
 
 pub(super) fn check_generated(worktree: &Path, spec: &Spec) -> Result<()> {

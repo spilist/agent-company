@@ -68,74 +68,6 @@ const SPECS: &[Spec] = &[
 ];
 const SHARED_SPEC: &str = "crates/ac-cli/spec";
 
-pub(super) const CONSUMERS: &[(&str, &str, &str)] = &[
-    (
-        "crates/ac-cli/src/workspace/promises.rs",
-        "promise",
-        "promises",
-    ),
-    (
-        "crates/ac-cli/src/workspace/promise_outcomes.rs",
-        "promise",
-        "promise_outcomes",
-    ),
-    (
-        "crates/ac-cli/src/workspace/schedule/mod.rs",
-        "promise",
-        "schedule_promise",
-    ),
-    (
-        "crates/ac-cli/src/workspace/mod.rs",
-        "promise",
-        "promise_rules",
-    ),
-    (
-        "crates/ac-cli/src/workspace/mod.rs",
-        "rotation",
-        "rotation_rules",
-    ),
-    (
-        "crates/ac-cli/src/workspace/delivery/store/selection.rs",
-        "workspace",
-        "delivery_selection",
-    ),
-    (
-        "crates/ac-cli/src/workspace/worker/launch.rs",
-        "rotation",
-        "rotation_launch",
-    ),
-    (
-        "crates/ac-cli/src/workspace/worker/machines.rs",
-        "rotation",
-        "rotation_machines",
-    ),
-    (
-        "crates/ac-cli/src/workspace/worker/rotation.rs",
-        "rotation",
-        "rotation",
-    ),
-    (
-        "crates/ac-cli/src/workspace/worker/seat.rs",
-        "rotation",
-        "rotation_seat",
-    ),
-    (
-        "crates/ac-cli/src/workspace/worker/seat_settings.rs",
-        "rotation",
-        "rotation_seat_settings",
-    ),
-    (
-        "crates/ac-cli/src/workspace/worker/seat_skip.rs",
-        "rotation",
-        "rotation_seat_skip",
-    ),
-    (
-        "crates/ac-cli/src/workspace/worker/usage.rs",
-        "rotation",
-        "rotation_usage",
-    ),
-];
-
 pub(super) fn question(value: Option<&str>) -> super::Result<String> {
     let text = value.unwrap_or_default().to_owned();
     if text.len() > 65536 {
@@ -161,6 +93,7 @@ pub(super) fn for_options_in(
         &inputs.commit,
         specs,
         inputs.generated,
+        &inputs.consumers,
     )?))
 }
 
@@ -169,6 +102,7 @@ struct Inputs {
     base: String,
     commit: String,
     specs: Option<Vec<Spec>>,
+    consumers: Vec<String>,
     generated: bool,
 }
 
@@ -196,7 +130,19 @@ fn inputs(options: &[String], cwd: &Path) -> super::Result<Option<Inputs>> {
         .map(str::to_owned)
         .collect::<Vec<_>>();
     let generated = changed.iter().any(|path| generated_path(path));
-    let selected = specs(&changed)?;
+    let consumers = consumers(&repo, base.trim(), commit, &changed)?;
+    let mut selected = specs(&changed)?;
+    if !consumers.is_empty() && !generated {
+        let selected = selected.get_or_insert_with(Vec::new);
+        if !selected.iter().any(|spec| spec.executable == "journalspec") {
+            selected.push(
+                *SPECS
+                    .iter()
+                    .find(|spec| spec.executable == "journalspec")
+                    .expect("the journal spec exists"),
+            );
+        }
+    }
     let specs = if generated {
         Some(SPECS.to_vec())
     } else {
@@ -207,6 +153,7 @@ fn inputs(options: &[String], cwd: &Path) -> super::Result<Option<Inputs>> {
         base,
         commit: commit.to_owned(),
         specs,
+        consumers,
         generated,
     }))
 }
@@ -217,6 +164,33 @@ fn generated_path(path: &str) -> bool {
         || path.ends_with("_generated.rs")
         || path.ends_with("generated.ts")
         || path.contains("/generated/")
+}
+
+fn consumers(
+    repo: &Path,
+    base: &str,
+    commit: &str,
+    changed: &[String],
+) -> super::Result<Vec<String>> {
+    let mut consumers = Vec::new();
+    for path in changed {
+        if !path.ends_with(".rs") || generated_path(path) {
+            continue;
+        }
+        let reads_generated = [base, commit].into_iter().any(|revision| {
+            git(repo, &["show", &format!("{revision}:{path}")])
+                .ok()
+                .is_some_and(|source| uses_generated(&source))
+        });
+        if reads_generated {
+            consumers.push(path.clone());
+        }
+    }
+    Ok(consumers)
+}
+
+fn uses_generated(source: &str) -> bool {
+    sampling::references_generated(source)
 }
 
 pub(super) fn has_install_option(options: &[String]) -> bool {
@@ -245,6 +219,7 @@ pub(super) fn prepare(
             &inputs.commit,
             specs,
             inputs.generated,
+            &inputs.consumers,
         )?
         .unwrap_or_default()
     } else {
@@ -447,19 +422,7 @@ fn specs(changed: &[String]) -> super::Result<Option<Vec<Spec>>> {
 }
 
 fn consumer_spec(path: &str) -> Option<Spec> {
-    if path == "crates/ac-cli/src/company/mod.rs" {
-        return Some(SPECS[0]);
-    }
-    CONSUMERS
-        .iter()
-        .any(|(consumer, _, _)| *consumer == path)
-        .then(|| {
-            SPECS
-                .iter()
-                .find(|spec| spec.executable == "journalspec")
-                .copied()
-        })
-        .flatten()
+    (path == "crates/ac-cli/src/company/mod.rs").then(|| SPECS[0])
 }
 
 fn compare(
@@ -468,6 +431,7 @@ fn compare(
     commit: &str,
     specs: &[Spec],
     generated: bool,
+    consumers: &[String],
 ) -> super::Result<Option<String>> {
     let before = worktree(repo, base.trim())?;
     let after = worktree(repo, commit)?;
@@ -476,8 +440,8 @@ fn compare(
             check_generated(&after.path, spec)?;
         }
     }
-    let before = samples(&before.path, specs)?;
-    let after = samples(&after.path, specs)?;
+    let before = samples(&before.path, specs, consumers)?;
+    let after = samples(&after.path, specs, consumers)?;
     render::render_changes(&before, &after)
 }
 

@@ -43,8 +43,19 @@ fn changed_formal_files_select_every_affected_suite() {
     assert_eq!(shared.unwrap().len(), SPECS.len());
     let consumer = specs(&["crates/ac-cli/src/company/mod.rs".into()]).unwrap();
     assert_eq!(consumer.unwrap()[0].executable, "companyspec");
-    let promise = specs(&["crates/ac-cli/src/workspace/promises.rs".into()]).unwrap();
-    assert_eq!(promise.unwrap()[0].executable, "journalspec");
+    assert!(uses_generated(
+        "if !promise_generated::promise_allowed(is_human, same_thread, true) {}"
+    ));
+    assert!(uses_generated(
+        "use crate::slots::generated as rules; rules::valid()"
+    ));
+    assert!(!uses_generated(
+        "// generated:: ignored\nconst TEXT: &str = \"generated::\";"
+    ));
+    assert_eq!(
+        sampling::normalize_consumer("fn check() { /* ignored */ generated::valid() // ignored\n}"),
+        "fn check() { generated::valid() }"
+    );
     assert!(
         specs(&["crates/ac-cli/src/new/spec/Unknown.lean".into()])
             .unwrap_err()
@@ -107,6 +118,41 @@ fn a_rule_file_moved_out_of_its_suite_is_still_compared() {
 }
 
 #[test]
+fn every_changed_direct_generated_consumer_selects_comparison_evidence() {
+    let temp = tempfile::tempdir().unwrap();
+    let repo = temp.path().join("repo");
+    fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "--quiet"]).unwrap();
+    git(&repo, &["config", "user.name", "Rule check"]).unwrap();
+    git(&repo, &["config", "user.email", "rule-check"]).unwrap();
+    let consumer = repo.join("crates/ac-cli/src/slots/mod.rs");
+    fs::create_dir_all(consumer.parent().unwrap()).unwrap();
+    fs::write(
+        &consumer,
+        "fn count() -> bool { generated::valid_count(1) }\n",
+    )
+    .unwrap();
+    git(&repo, &["add", "."]).unwrap();
+    git(&repo, &["commit", "--quiet", "-m", "Base"]).unwrap();
+    fs::write(
+        &consumer,
+        "fn count() -> bool { generated::valid_count(1) && true }\n",
+    )
+    .unwrap();
+    git(
+        &repo,
+        &["commit", "--quiet", "-am", "Bypass one generated rule"],
+    )
+    .unwrap();
+    let head = git(&repo, &["rev-parse", "HEAD"]).unwrap();
+    let found = inputs(&[format!("Install {}", head.trim())], &repo)
+        .unwrap()
+        .unwrap();
+    assert_eq!(found.consumers, vec!["crates/ac-cli/src/slots/mod.rs"]);
+    assert_eq!(found.specs.unwrap()[0].executable, "journalspec");
+}
+
+#[test]
 fn both_git_object_id_lengths_are_installation_commits() {
     assert!(valid_commit(&"a".repeat(40)));
     assert!(valid_commit(&"b".repeat(64)));
@@ -130,6 +176,7 @@ fn cached_evidence_is_bound_to_its_comparison_inputs() {
         base: "a".repeat(40),
         commit: "b".repeat(40),
         specs: Some(vec![SPECS[0]]),
+        consumers: Vec::new(),
         generated: false,
     };
     let different_suite = Inputs {
@@ -137,6 +184,7 @@ fn cached_evidence_is_bound_to_its_comparison_inputs() {
         repo: base.repo.clone(),
         base: base.base.clone(),
         commit: base.commit.clone(),
+        consumers: Vec::new(),
         generated: false,
     };
     let different_base = Inputs {
@@ -144,6 +192,7 @@ fn cached_evidence_is_bound_to_its_comparison_inputs() {
         base: "c".repeat(40),
         commit: "b".repeat(40),
         specs: Some(vec![SPECS[0]]),
+        consumers: Vec::new(),
         generated: false,
     };
     assert_ne!(cache_key(&base), cache_key(&different_suite));

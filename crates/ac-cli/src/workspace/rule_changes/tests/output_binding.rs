@@ -374,6 +374,47 @@ fn a_direct_generated_rule_consumer_needs_no_change_through_install_evidence() {
 }
 
 #[test]
+fn a_docs_profile_change_cannot_mask_an_unrelated_emitter_change() {
+    let before = json!([
+        [
+            "generated-output::docs::manual_profile_files",
+            [["if !suffix(x) {}\nif !at_most(x, 102400) { \"no greater than 102400\" }"]]
+        ],
+        [
+            "docs-manual::profile_source_files",
+            [[{"limit": 102400, "message": "no greater than 102400"}]]
+        ]
+    ]);
+    let valid = json!([
+        [
+            "generated-output::docs::manual_profile_files",
+            [["if !suffix(x) {}\nif !at_most(x, 102401) { \"no greater than 102401\" }"]]
+        ],
+        [
+            "docs-manual::profile_source_files",
+            [[{"limit": 102401, "message": "no greater than 102401"}]]
+        ]
+    ]);
+    assert!(render_changes(&before, &valid).unwrap().is_some());
+    let masked = json!([
+        [
+            "generated-output::docs::manual_profile_files",
+            [["if suffix(x) {}\nif !at_most(x, 102401) { \"no greater than 102401\" }"]]
+        ],
+        [
+            "docs-manual::profile_source_files",
+            [[{"limit": 102401, "message": "no greater than 102401"}]]
+        ]
+    ]);
+    assert!(
+        render_changes(&before, &masked)
+            .unwrap_err()
+            .to_string()
+            .contains("changes outside its sampled rule values")
+    );
+}
+
+#[test]
 fn a_handwritten_consumer_change_is_refused() {
     let before = json!([
         [
@@ -400,14 +441,26 @@ fn a_handwritten_consumer_change_is_refused() {
 #[test]
 fn a_docs_manual_profile_needs_its_own_sample() {
     let before = json!([
-        ["generated-output::docs::assembled", [["header\nold adr"]]],
-        ["generated-output::docs::manual_profile_adr", [["old adr"]]],
+        [
+            "generated-output::docs::assembled",
+            [["header\nold profile"]]
+        ],
+        [
+            "generated-output::docs::manual_profile_adr",
+            [["old profile"]]
+        ],
         ["docs::sourceAllowed", [[true]]],
         ["docs-manual::profile_source_adr", [["old profile"]]]
     ]);
     let hidden = json!([
-        ["generated-output::docs::assembled", [["header\nnew adr"]]],
-        ["generated-output::docs::manual_profile_adr", [["new adr"]]],
+        [
+            "generated-output::docs::assembled",
+            [["header\nnew profile"]]
+        ],
+        [
+            "generated-output::docs::manual_profile_adr",
+            [["new profile"]]
+        ],
         ["docs::sourceAllowed", [[false]]],
         ["docs-manual::profile_source_adr", [["old profile"]]]
     ]);
@@ -418,8 +471,14 @@ fn a_docs_manual_profile_needs_its_own_sample() {
             .contains("changed without a changed sampled rule for docs")
     );
     let explained = json!([
-        ["generated-output::docs::assembled", [["header\nnew adr"]]],
-        ["generated-output::docs::manual_profile_adr", [["new adr"]]],
+        [
+            "generated-output::docs::assembled",
+            [["header\nnew profile"]]
+        ],
+        [
+            "generated-output::docs::manual_profile_adr",
+            [["new profile"]]
+        ],
         ["docs::sourceAllowed", [[true]]],
         ["docs-manual::profile_source_adr", [["new profile"]]]
     ]);
