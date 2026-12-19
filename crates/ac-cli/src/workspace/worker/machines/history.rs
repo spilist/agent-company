@@ -61,7 +61,8 @@ pub(super) fn save(root: &Path, name: &str, record: &serde_json::Value, host: &s
     let db = storage::database(&root.join(DB))?;
     db.execute_batch("CREATE TABLE IF NOT EXISTS worker_runs(session TEXT PRIMARY KEY, task TEXT NOT NULL, agent TEXT NOT NULL, host TEXT NOT NULL) STRICT;")?;
     db.execute(
-        "INSERT OR IGNORE INTO worker_runs(session,task,agent,host) VALUES(?1,?2,?3,?4)",
+        "INSERT INTO worker_runs(session,task,agent,host) VALUES(?1,?2,?3,?4)
+         ON CONFLICT(session) DO UPDATE SET task=excluded.task,agent=excluded.agent,host=excluded.host",
         rusqlite::params![
             name,
             record["task"].as_str(),

@@ -102,9 +102,13 @@ pub(super) fn validate(
     let mission: Value = serde_json::from_str(&mission_doc)?;
     let slug = task["repository"]
         .as_str()
-        .or_else(|| mission["repository"].as_str())
         .filter(|slug| !slug.is_empty())
-        .ok_or("Report task has no repository")?
+        .or_else(|| {
+            mission["repository"]
+                .as_str()
+                .filter(|slug| !slug.is_empty())
+        })
+        .unwrap_or("ac")
         .to_owned();
     let checkout = super::repositories::checkout(&slug).ok_or_else(|| {
         format!("Report repository {slug} has no checkout to validate its commit")
