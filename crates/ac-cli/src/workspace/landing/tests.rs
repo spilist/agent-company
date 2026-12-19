@@ -461,12 +461,9 @@ fn provider_exit_and_pipe_eof_are_independent() {
     assert!(run("inherited").unwrap().is_empty());
     assert!(start.elapsed() < std::time::Duration::from_secs(2));
     // EOF alone must not certify a still-running provider.
-    assert!(
-        run("close")
-            .unwrap_err()
-            .to_string()
-            .contains("provider failed")
-    );
+    let closed = run("close").unwrap_err().to_string();
+    assert!(closed.contains("provider failed"), "{closed}");
+    assert!(closed.contains("exit status: 1"), "{closed}");
     assert!(
         run("diagnostic")
             .unwrap_err()

@@ -8,6 +8,7 @@ pub(super) fn run(root: &Path, program: &str, args: &[&str]) {
         ("cargo", ["build", ..]) => {
             if !root.join("screen-ac").exists() {
                 writeln!(append(&root.join("failed-builds")), "build").unwrap();
+                eprintln!("fixture build unavailable: missing npm dependency");
                 exit(1);
             }
             fs::create_dir_all("target/debug").unwrap();

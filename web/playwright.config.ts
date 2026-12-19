@@ -98,18 +98,42 @@ function measure(page: Page) {
   });
 }
 
+function errorText(error: unknown) {
+  return error instanceof Error ? error.message : String(error);
+}
+
+async function observed<T>(observation: string | undefined, action: () => Promise<T>) {
+  try {
+    return await action();
+  } catch (error) {
+    if (observation) await writeFile(observation, errorText(error));
+    throw error;
+  }
+}
+
+export async function closeQuietly(closable: { close(): Promise<unknown> }) {
+  await closable.close().catch(() => undefined);
+}
+
+export async function persistAndClose(output: string, report: unknown, browser: { close(): Promise<unknown> }) {
+  await writeFile(output, JSON.stringify(report));
+  await closeQuietly(browser);
+}
+
 // A phone at the root first reads only its decisions and boards; the stills are of the full board.
-async function whole(page: Page) {
+export async function whole(page: Page, observation?: string) {
   const rest = page.getByRole('button', { name: /^Open (new request, )?goals and conversations$/ });
   const board = page.getByRole('region', { name: 'Everything else whiteboard', exact: true });
-  await board.or(rest).first().waitFor({ state: 'visible' });
-  if (await rest.isVisible()) await rest.click();
-  await board.waitFor({ state: 'visible' });
+  await observed(observation, async () => {
+    await board.or(rest).first().waitFor({ state: 'visible' });
+    if (await rest.isVisible()) await rest.click();
+    await board.waitFor({ state: 'visible' });
+  });
 }
 
 async function openScreen(page: Page, screen: Screen, origin: string, observation?: string) {
   await page.goto(`${origin}${screen.goto}`);
-  if (screen.goto === root && !screen.open) await whole(page);
+  if (screen.goto === root && !screen.open) await whole(page, observation);
   const until = async (locate: Locator) => {
     try {
       await locate.waitFor({ state: 'visible' });
@@ -121,10 +145,10 @@ async function openScreen(page: Page, screen: Screen, origin: string, observatio
     }
   };
   if (screen.open === 'files') {
-    await page.getByRole('button', { name: 'Files', exact: true }).click();
+    await observed(observation, () => page.getByRole('button', { name: 'Files', exact: true }).click());
     await until(page.getByRole('dialog', { name: 'Project files', exact: true }));
   } else if (screen.open === 'links') {
-    await page.getByRole('button', { name: 'Links' }).click();
+    await observed(observation, () => page.getByRole('button', { name: 'Links' }).click());
     await until(page.getByRole('region', { name: 'Links', exact: true }));
   } else {
     await until(page.getByRole(screen.role ?? 'region', { name: screen.wait, exact: true }));
@@ -149,19 +173,22 @@ if (import.meta.main) {
       const context = await browser.newContext(size);
       const page = await context.newPage();
       await page.goto(`${origin}${root}`);
-      await page.getByLabel('Access key', { exact: true }).fill(token);
-      await page.getByRole('button', { name: 'Connect', exact: true }).click();
-      await whole(page);
+      await observed(observation, async () => {
+        await page.getByLabel('Access key', { exact: true }).fill(token);
+        await page.getByRole('button', { name: 'Connect', exact: true }).click();
+      });
+      await whole(page, observation);
       for (const screen of screensOf) {
         await openScreen(page, screen, origin, observation);
         const file = `${screen.name}-${size.name}.png`;
         await page.screenshot({ path: join(outdir, file) });
         report.push({ screen: screen.name, size: size.name, file, ...await measure(page) });
       }
-      await context.close();
+      await closeQuietly(context);
     }
-  } finally {
-    await browser.close();
+  } catch (error) {
+    await closeQuietly(browser);
+    throw error;
   }
-  await writeFile(output, JSON.stringify(report));
+  await persistAndClose(output, report, browser);
 }

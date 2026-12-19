@@ -170,7 +170,10 @@ pub(crate) fn bounded_mode(
             }
             if !status.success() {
                 remember(stdout_note, &bytes);
-                return Err("landing provider failed; re-observe before retry".into());
+                return Err(format!(
+                    "landing provider failed with {status}; re-observe before retry"
+                )
+                .into());
             }
             return Ok(bytes);
         }

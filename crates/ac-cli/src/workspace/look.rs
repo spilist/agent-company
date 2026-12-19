@@ -11,7 +11,7 @@ mod rules;
 use super::Result;
 use std::{
     fmt, fs,
-    io::{BufRead, BufReader},
+    io::{BufRead, BufReader, Read, Seek},
     net::TcpListener,
     path::{Path, PathBuf},
     process::{Command, Stdio},
@@ -44,6 +44,38 @@ impl fmt::Display for CaptureFailure {
 }
 
 impl std::error::Error for CaptureFailure {}
+
+fn diagnostic(file: &std::fs::File) -> String {
+    let Ok(mut file) = file.try_clone() else {
+        return String::new();
+    };
+    let Ok(length) = file.metadata().map(|meta| meta.len()) else {
+        return String::new();
+    };
+    if file
+        .seek(std::io::SeekFrom::Start(length.saturating_sub(4096)))
+        .is_err()
+    {
+        return String::new();
+    }
+    let mut bytes = Vec::new();
+    if file.take(4096).read_to_end(&mut bytes).is_err() {
+        return String::new();
+    }
+    String::from_utf8_lossy(&bytes)
+        .chars()
+        .map(|character| {
+            if character.is_control() {
+                ' '
+            } else {
+                character
+            }
+        })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
 
 pub const HELP: &str = "usage: ac workspace look STORE [OUTDIR]
 
@@ -319,9 +351,12 @@ pub(super) fn serve_and_capture_evidence(
         command.arg("--exit-on-stdin-close");
     }
     let automatic = fixture.as_ref().is_some_and(|f| f.automatic);
-    if automatic {
-        command.stderr(Stdio::null());
-    }
+    let server_error = tempfile::tempfile().map_err(CaptureFailure::unavailable)?;
+    command.stderr(Stdio::from(
+        server_error
+            .try_clone()
+            .map_err(CaptureFailure::unavailable)?,
+    ));
     if let Some(fixture) = &fixture {
         command.env("AC_REPOSITORIES", fixture.repositories);
     } else if let Some(file) = super::repositories::host_file() {
@@ -332,7 +367,14 @@ pub(super) fn serve_and_capture_evidence(
     let stdout = child.stdout.take().expect("stdout is piped above");
     let mut validating = false;
     let outcome = (|| -> Result<()> {
-        let _lines = wait_listening(stdout)?;
+        if let Err(error) = wait_listening(stdout) {
+            let note = diagnostic(&server_error);
+            return Err(if note.is_empty() {
+                error
+            } else {
+                format!("{error}; server stderr: {note}").into()
+            });
+        }
         let token = key_text(ac, &copy)?;
         let web = web_dir(fixture.map(|f| f.checkout))?;
         fs::create_dir_all(out)?;

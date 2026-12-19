@@ -11,15 +11,15 @@ mod screen;
 use helpers::{pause, twice, wait};
 #[test]
 fn automatic_queue_reviews_only_the_integration_and_waits_through_install() {
-    exercise_queue(false, false);
+    exercise_queue(false, None);
 }
 
 #[test]
 fn closing_the_exact_integration_before_verify_lets_the_next_report_publish() {
-    exercise_queue(true, false);
+    exercise_queue(true, None);
 }
 
-fn exercise_queue(close_first: bool, failed_screen: bool) {
+fn exercise_queue(close_first: bool, capture_failure: Option<bool>) {
     let mut w = workspace();
     let root = w.directory.path().canonicalize().unwrap();
     let repo = root.join("builtin-checkout");
@@ -303,10 +303,10 @@ fn exercise_queue(close_first: bool, failed_screen: bool) {
         };
         // One wrong snapshot, then a fresh verified merge on the replacement base.
         if turn == 6 {
-            if failed_screen {
-                screen::web_trial_failure(&root, &repo, &merged, verified);
-            } else {
-                screen::web_trial_success(&w, &root, &repo, &head, &merged, verified);
+            match capture_failure {
+                Some(true) => screen::web_trial_failure(&root, &repo, &merged, verified),
+                Some(false) => screen::web_trial_build_failure(&root, &repo, &merged, verified),
+                None => screen::web_trial_success(&w, &root, &repo, &head, &merged, verified),
             }
             pause(&w, task, "pause-merge", "worker-b");
         } else {
@@ -364,13 +364,13 @@ fn exercise_queue(close_first: bool, failed_screen: bool) {
                 current,
                 &head,
                 failed_screen_head.as_deref().unwrap(),
-                failed_screen,
+                capture_failure,
             );
         }
         wait(&root, "merge", || root.join("sent").exists());
         git(&["push", "origin", &format!("{merged}:refs/heads/main")]);
         if index == 1 {
-            screen::assert_record(&hold, &merged, failed_screen);
+            screen::assert_record(&hold, &merged, capture_failure);
         }
         if turn == 6 {
             reply(&mut comments);
@@ -468,7 +468,7 @@ fn exercise_queue(close_first: bool, failed_screen: bool) {
             !hold.exists() && fs::read_to_string(&revision).ok() == Some(merged.clone())
         });
         assert_eq!(git(&["rev-parse", "main"]), merged);
-        if failed_screen && index == 1 {
+        if capture_failure.is_some() && index == 1 {
             failed_screen_install = Some(merged.clone());
         }
         let requests = fs::read(root.join("sent")).unwrap();
@@ -487,7 +487,7 @@ fn exercise_queue(close_first: bool, failed_screen: bool) {
     );
     assert!(!repo.join("manual").exists());
     retired::check(&root);
-    screen::assert_installed(&w.store, failed_screen_install.as_deref());
+    screen::assert_installed(&w.store, failed_screen_install.as_deref(), capture_failure);
     let view = w.show();
     helpers::check_wait(&view, "ws-first-task", "Awaiting judgement", false);
     helpers::check_repair(&w);

@@ -5,7 +5,12 @@ use std::{fs, path::Path};
 
 #[test]
 fn automatic_browser_failure_reaches_approval_and_install() {
-    super::exercise_queue(false, true);
+    super::exercise_queue(false, Some(true));
+}
+
+#[test]
+fn automatic_build_failure_reaches_approval_and_install() {
+    super::exercise_queue(false, Some(false));
 }
 
 fn held_captures(repo: &Path) -> (std::path::PathBuf, Vec<String>) {
@@ -185,6 +190,37 @@ pub(super) fn web_trial_failure(root: &Path, repo: &Path, merged: &str, ci: impl
     fs::remove_file(root.join("pause-driver")).unwrap();
 }
 
+pub(super) fn web_trial_build_failure(root: &Path, repo: &Path, merged: &str, ci: impl FnOnce()) {
+    let log = || fs::read_to_string(root.join("server.stderr")).unwrap();
+    let captures = repo.join(".git/ac-screens");
+    let before = fs::read_dir(&captures).map_or(0, |entries| entries.count());
+    let (captures, held) = held_captures(repo);
+    photos_and_link(root);
+    fs::remove_file(root.join("screen-ac")).unwrap();
+    run(
+        repo,
+        &["push", "origin", &format!("+{merged}:refs/pull/7/merge")],
+    );
+    ci();
+    let evidence = captures.join(merged).join("screens.json");
+    wait(root, "build unavailable record", || evidence.is_file());
+    let saved: Value = serde_json::from_slice(&fs::read(&evidence).unwrap()).unwrap();
+    let reason = saved["reason"].as_str().unwrap();
+    assert!(
+        reason.contains("Screen build failed at cargo build"),
+        "{saved}"
+    );
+    assert!(reason.contains("fixture build unavailable"), "{saved}");
+    assert!(!root.join("failed-drivers").exists());
+    assert!(!root.join("sent").exists());
+    assert!(!repo.join(".git/ac-landing-pending").exists());
+    assert_eq!(
+        fs::read_dir(&captures).unwrap().count(),
+        before + held.len() + 1
+    );
+    assert!(!log().contains(&format!("Screen comparison for {merged} failed")));
+}
+
 pub(super) fn handoff(
     w: &mut Workspace,
     root: &Path,
@@ -192,12 +228,12 @@ pub(super) fn handoff(
     report: &str,
     head: &str,
     prior: &str,
-    failed: bool,
+    failure: Option<bool>,
 ) {
     handoff_while_waiting(w, root, task, report, head, prior);
-    if !failed {
+    let Some(failure) = failure else {
         return;
-    }
+    };
     let view = w.show();
     let row = view["goals"]
         .as_array()
@@ -207,24 +243,27 @@ pub(super) fn handoff(
         .find(|work| work["task"] == task)
         .unwrap();
     assert!(
-        row["standing"]
-            .as_str()
-            .unwrap()
-            .contains("screen unavailable: Screen browser failed"),
+        row["standing"].as_str().unwrap().contains(if failure {
+            "screen unavailable: Screen browser failed"
+        } else {
+            "screen unavailable: Screen build failed at cargo build"
+        }),
         "{row}"
     );
     assert!(
-        row["standing"]
-            .as_str()
-            .unwrap()
-            .contains("fixture browser unavailable"),
+        row["standing"].as_str().unwrap().contains(if failure {
+            "fixture browser unavailable"
+        } else {
+            "fixture build unavailable"
+        }),
         "{row}"
     );
     assert!(
-        row["standing"]
-            .as_str()
-            .unwrap()
-            .contains("cannot open shared object file"),
+        row["standing"].as_str().unwrap().contains(if failure {
+            "cannot open shared object file"
+        } else {
+            "missing npm dependency"
+        }),
         "{row}"
     );
     let main = w.show()["main_brief"]["main_session"]
@@ -237,7 +276,7 @@ pub(super) fn handoff(
         &main,
         json!({"operation":"question","thread":task,"basis":basis,
             "body":"Install with the recorded screen failure?",
-            "grounds":"Screen capture was unavailable because the browser failed; review passed.",
+            "grounds":"Screen capture was unavailable because its environment failed; review passed.",
             "options":[format!("Install {head}"),"Hold"],"respondent":main,"affects":[],"supersedes":null}),
     );
     w.apply(
@@ -266,23 +305,25 @@ pub(super) fn handoff(
         .find(|work| work["task"] == task)
         .unwrap();
     assert!(
-        row["standing"]
-            .as_str()
-            .unwrap()
-            .contains("fixture browser unavailable"),
+        row["standing"].as_str().unwrap().contains(if failure {
+            "fixture browser unavailable"
+        } else {
+            "fixture build unavailable"
+        }),
         "{row}"
     );
     assert!(
-        row["standing"]
-            .as_str()
-            .unwrap()
-            .contains("cannot open shared object file"),
+        row["standing"].as_str().unwrap().contains(if failure {
+            "cannot open shared object file"
+        } else {
+            "missing npm dependency"
+        }),
         "{row}"
     );
 }
 
-pub(super) fn assert_record(path: &Path, merged: &str, failed: bool) {
-    if !failed {
+pub(super) fn assert_record(path: &Path, merged: &str, failure: Option<bool>) {
+    if failure.is_none() {
         let saved: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
         assert_eq!(saved["screens"]["merge"], merged);
         assert_eq!(saved["screens"]["outcome"], "no visible change");
@@ -293,16 +334,23 @@ pub(super) fn assert_record(path: &Path, merged: &str, failed: bool) {
     let screens = &saved["screens"];
     assert_eq!(screens["merge"], merged);
     assert_eq!(screens["outcome"], "capture unavailable");
-    assert!(
-        screens["reason"]
-            .as_str()
-            .unwrap()
-            .contains("cannot open shared object file")
-    );
+    let expected = if failure == Some(true) {
+        "cannot open shared object file"
+    } else {
+        "fixture build unavailable"
+    };
+    assert!(screens["reason"].as_str().unwrap().contains(expected));
 }
 
-pub(super) fn assert_installed(store: &Path, installed: Option<&str>) {
-    let Some(installed) = installed else { return };
+pub(super) fn assert_installed(store: &Path, installed: Option<&str>, failure: Option<bool>) {
+    let (Some(installed), Some(failure)) = (installed, failure) else {
+        return;
+    };
+    let expected = if failure {
+        "fixture browser unavailable"
+    } else {
+        "fixture build unavailable"
+    };
     let db = rusqlite::Connection::open(store.join("journal.sqlite3")).unwrap();
     let mut installed_detail = db
         .prepare(
@@ -321,9 +369,7 @@ pub(super) fn assert_installed(store: &Path, installed: Option<&str>) {
             body.contains("보고 ws-second-report의 독립 검토")
                 && body.contains(&format!("Installed {installed}"))
                 && body.contains("capture unavailable")
-                && body.contains("Screen browser failed")
-                && body.contains("fixture browser unavailable")
-                && body.contains("cannot open shared object file")
+                && body.contains(expected)
         }),
         "installed screen failure reason missing for {installed}: {details:?}"
     );
