@@ -164,6 +164,12 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     every(2, state.clone(), "resume waiting workers", move |store| {
         super::worker::resume::configured(store, &resume_endpoint)
     });
+    every(
+        2,
+        state.clone(),
+        "apply approved Tailscale access rules",
+        super::tailscale::tick,
+    );
     clock::landing(&state);
     every(
         2,
