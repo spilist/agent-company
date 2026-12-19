@@ -204,6 +204,13 @@ fn peer_pull_offer_requires_an_exact_idle_pane_and_omits_checkout_paths() {
     let w = Workspace::new();
     let stand = Overlord::start(&w, vec![]);
     let root = w.directory.path();
+    let checkout = root.join("ac-checkout");
+    fs::create_dir_all(&checkout).unwrap();
+    fs::write(
+        root.join("repositories.json"),
+        json!({"ac": checkout}).to_string(),
+    )
+    .unwrap();
     fs::write(root.join("agents.json"), "[]").unwrap();
     let check = || {
         Command::new(env!("CARGO_BIN_EXE_ac"))
