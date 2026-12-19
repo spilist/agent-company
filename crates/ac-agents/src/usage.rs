@@ -260,11 +260,14 @@ pub enum Record {
         model: String,
         provider: String,
         counts: Counts,
+        gap: bool,
     },
     Messages {
+        call: Option<String>,
         rows: Vec<(String, String, String, Counts)>,
         gap: bool,
     },
+    SubagentStarted(String),
     Gap,
     Skip,
 }
@@ -283,11 +286,13 @@ pub fn record(cli: &str, id: &str, v: &Value) -> Result<Record> {
             if key.is_empty() || usage["input"].as_u64().is_none() {
                 return Ok(Record::Gap);
             }
+            let counts = ["input", "cacheRead", "cacheWrite", "output"].map(|k| usage[k].as_u64());
             Record::Message {
                 key: key.into(),
                 model: label(&message["model"]),
                 provider: label(&message["provider"]),
-                counts: ["input", "cacheRead", "cacheWrite", "output"].map(|k| usage[k].as_u64()),
+                gap: counts.iter().any(Option::is_none),
+                counts,
             }
         }
         ("pi", Some("message")) if v["message"]["role"] == "toolResult" => {
@@ -302,6 +307,7 @@ pub fn record(cli: &str, id: &str, v: &Value) -> Result<Record> {
                 .as_str()
                 .or_else(|| v["id"].as_str())
                 .unwrap_or_default();
+            let call = (!call.is_empty()).then(|| call.to_owned());
             let mut messages = Vec::new();
             let mut gap = results.is_empty();
             for (index, result) in results.iter().enumerate() {
@@ -317,16 +323,19 @@ pub fn record(cli: &str, id: &str, v: &Value) -> Result<Record> {
                 let usage = &result["usage"];
                 let counts =
                     ["input", "cacheRead", "cacheWrite", "output"].map(|key| usage[key].as_u64());
-                if counts.iter().all(Option::is_none) || call.is_empty() {
+                if counts.iter().all(Option::is_none) || call.is_none() {
                     gap = true;
                     continue;
+                }
+                if counts.iter().any(Option::is_none) {
+                    gap = true;
                 }
                 if result["status"].as_str() != Some("completed") {
                     gap = true;
                 }
                 let step = result["step"].as_u64().unwrap_or(index as u64);
                 messages.push((
-                    format!("{call}:{step}:{index}"),
+                    format!("{}:{step}:{index}", call.as_deref().unwrap_or_default()),
                     label(&Value::String(model.into())),
                     label(&Value::String(provider.into())),
                     counts,
@@ -336,10 +345,16 @@ pub fn record(cli: &str, id: &str, v: &Value) -> Result<Record> {
                 Record::Gap
             } else {
                 Record::Messages {
+                    call,
                     rows: messages,
                     gap,
                 }
             }
+        }
+        ("pi", Some("tool_execution_start"))
+            if v["toolName"] == "subagent" && v["toolCallId"].is_string() =>
+        {
+            Record::SubagentStarted(v["toolCallId"].as_str().unwrap_or_default().into())
         }
         ("codex", Some("session_meta")) => {
             if p["id"] != id {
@@ -377,6 +392,7 @@ pub fn record(cli: &str, id: &str, v: &Value) -> Result<Record> {
                     "output_tokens",
                 ]
                 .map(|k| u[k].as_u64()),
+                gap: false,
             }
         }
         _ => Record::Skip,
@@ -421,6 +437,7 @@ pub fn messages(
                     model,
                     provider,
                     counts,
+                    gap: false,
                 },
             )?;
         }
@@ -472,6 +489,7 @@ mod tests {
                 model,
                 provider,
                 counts,
+                ..
             } => {
                 assert_eq!(key, "response-parent");
                 assert_eq!(provider, "opengateway");
@@ -531,11 +549,37 @@ mod tests {
             }
         });
         match record("pi", "session", &child).unwrap() {
-            Record::Messages { rows, gap } => {
+            Record::Messages { rows, gap, .. } => {
                 assert_eq!(rows.len(), 2);
                 assert!(gap);
             }
             _ => panic!("interrupted child did not preserve its usage"),
+        }
+    }
+    #[test]
+    fn completed_pi_child_with_a_missing_counter_is_incomplete() {
+        let child = json!({
+            "id": "event-tool",
+            "type": "message",
+            "message": {
+                "role": "toolResult",
+                "toolName": "subagent",
+                "toolCallId": "call-partial",
+                "details": {"results": [{
+                    "provider": "opengateway",
+                    "model": "deepseek/deepseek-v4.1-flash-eco",
+                    "status": "completed",
+                    "usage": {"input": 10}
+                }]}
+            }
+        });
+        match record("pi", "session", &child).unwrap() {
+            Record::Messages { rows, gap, .. } => {
+                assert_eq!(rows.len(), 1);
+                assert_eq!(rows[0].3, [Some(10), None, None, None]);
+                assert!(gap);
+            }
+            _ => panic!("partial child usage was not retained with a gap"),
         }
     }
 }

@@ -190,6 +190,19 @@ function getFinalOutput(messages: Message[]): string {
 	return "";
 }
 
+function getTerminalOutput(messages: Message[]): string {
+	for (let i = messages.length - 1; i >= 0; i--) {
+		const message = messages[i];
+		if (message.role !== "assistant") continue;
+		if (message.stopReason !== "stop") return "";
+		for (const part of message.content) {
+			if (part.type === "text" && part.text.trim()) return part.text;
+		}
+		return "";
+	}
+	return "";
+}
+
 function isFailedResult(result: SingleResult): boolean {
 	return result.status === "failed" || result.status === "aborted";
 }
@@ -515,10 +528,14 @@ async function runSingleAgent(
 			};
 
 			try {
+				const key = (
+					globalThis as typeof globalThis & { [key: symbol]: unknown }
+				)[Symbol.for("ac.pi.opengatewayKey")];
 				proc = spawn(invocation.command, invocation.args, {
 					cwd: effectiveCwd,
 					shell: false,
 					stdio: ["ignore", "pipe", "pipe"],
+					env: typeof key === "string" ? { ...process.env, OPENGATEWAY_API_KEY: key } : process.env,
 				});
 			} catch (error) {
 				finish({
@@ -575,6 +592,9 @@ async function runSingleAgent(
 			currentResult.status = "aborted";
 		} else if (currentResult.stopReason === "error") {
 			currentResult.status = "failed";
+		} else if (!getTerminalOutput(currentResult.messages)) {
+			currentResult.status = "failed";
+			currentResult.errorMessage ||= "Subagent exited without a terminal assistant response";
 		} else {
 			currentResult.status = "completed";
 		}
@@ -906,7 +926,7 @@ export default function (pi: ExtensionAPI) {
 					content: [
 						{
 							type: "text",
-							text: truncateModelOutput(getFinalOutput(result.messages) || "(no output)"),
+							text: truncateModelOutput(getTerminalOutput(result.messages)),
 						},
 					],
 					details: makeDetails("single")([result]),

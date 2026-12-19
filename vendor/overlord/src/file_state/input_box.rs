@@ -43,7 +43,7 @@ pub(crate) fn input_clear(agent: Agent, screen: &Screen) -> Option<bool> {
         let matches = edge(screen.cursor.y - 1)
             .zip(edge(screen.cursor.y + 1))
             .is_some_and(|(above, below)| above == below);
-        let footer: String = row_cells(&screen.text, screen.cursor.y + 2)
+        let footer: String = row_cells(&screen.text, screen.cursor.y + 3)
             .into_iter()
             .map(|(c, _)| c)
             .collect();
@@ -141,16 +141,17 @@ mod tests {
 
     #[test]
     fn pi_requires_an_empty_composer_between_equal_rules() {
+        let directory = "~/.cache/agent-company/slots/3/tree (worker)";
         let footer = "0.0%/1.0M (auto) deepseek/deepseek-v4.1-flash-eco";
-        let rows = [RULE, "", RULE, footer];
+        let rows = [RULE, "", RULE, directory, footer];
         assert_eq!(input_clear(Agent::Pi, &screen(&rows, 0, 1)), Some(true));
         assert_eq!(input_clear(Agent::Pi, &screen(&rows, 1, 1)), Some(false));
-        assert_eq!(input_clear(Agent::Pi, &screen(&[RULE, "draft", RULE], 0, 1)), Some(false));
-        assert_eq!(input_clear(Agent::Pi, &screen(&["menu", "", RULE, footer], 0, 1)), Some(false));
-        assert_eq!(input_clear(Agent::Pi, &screen(&[RULE, "draft", RULE, footer], 5, 1)), Some(false));
-        assert_eq!(input_clear(Agent::Pi, &screen(&["───", "", "────", footer], 0, 1)), Some(false));
+        assert_eq!(input_clear(Agent::Pi, &screen(&[RULE, "draft", RULE, directory, footer], 0, 1)), Some(false));
+        assert_eq!(input_clear(Agent::Pi, &screen(&["menu", "", RULE, directory, footer], 0, 1)), Some(false));
+        assert_eq!(input_clear(Agent::Pi, &screen(&[RULE, "draft", RULE, directory, footer], 5, 1)), Some(false));
+        assert_eq!(input_clear(Agent::Pi, &screen(&["───", "", "────", directory, footer], 0, 1)), Some(false));
         assert_eq!(input_clear(Agent::Pi, &screen(&[RULE, "", RULE, "dialog controls"], 0, 1)), Some(false));
-        let dim = [RULE, "draft", RULE, footer];
+        let dim = [RULE, "draft", RULE, directory, footer];
         assert_eq!(input_clear(Agent::Pi, &screen(&dim, 0, 1)), Some(false));
     }
 }

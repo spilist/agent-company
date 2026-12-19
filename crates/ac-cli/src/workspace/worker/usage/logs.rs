@@ -2,7 +2,7 @@ use super::{Connection, Path, Result, Value, json, params, rules, storage};
 use ac_agents::usage::{self, Counts, Record, Sessions, Spans};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     io::{BufRead, BufReader, Read, Seek, SeekFrom},
 };
 
@@ -111,6 +111,7 @@ struct Cursor {
     model: String,
     provider: String,
     gaps: bool,
+    open_calls: BTreeSet<String>,
     #[serde(skip)]
     pending: bool,
 }
@@ -180,7 +181,11 @@ pub(super) fn collect(
             continue;
         }
         db.execute_batch("RELEASE observe")?;
-        if cursor.gaps || cursor.pending || !discovery.complete(&cli) {
+        if cursor.gaps
+            || cursor.pending
+            || !cursor.open_calls.is_empty()
+            || !discovery.complete(&cli)
+        {
             count[2] += 1
         }
         db.execute(
@@ -287,7 +292,9 @@ impl Reader<'_> {
                 model,
                 provider,
                 counts,
+                gap,
             } => {
+                self.cursor.gaps |= gap;
                 self.cursor.provider = provider;
                 self.cursor.model = model;
                 self.save(
@@ -297,7 +304,10 @@ impl Reader<'_> {
                     subtotal(counts),
                 )
             }
-            Record::Messages { rows, gap } => {
+            Record::Messages { call, rows, gap } => {
+                if let Some(call) = call {
+                    self.cursor.open_calls.remove(&call);
+                }
                 for (key, model, provider, counts) in rows {
                     self.cursor.provider = provider;
                     self.cursor.model = model;
@@ -311,6 +321,10 @@ impl Reader<'_> {
                 if gap {
                     self.cursor.gaps = true;
                 }
+                Ok(())
+            }
+            Record::SubagentStarted(call) => {
+                self.cursor.open_calls.insert(call);
                 Ok(())
             }
             _ => Err("expected usage".into()),
@@ -364,6 +378,37 @@ fn subtotal([input, _, write, _]: [Option<u64>; 4]) -> Option<u64> {
                 .saturating_add(write.unwrap_or_default()),
         ),
     }
+}
+
+#[test]
+fn an_open_subagent_call_is_cleared_only_by_its_reported_result() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let db = super::database(dir.path())?;
+    db.execute("INSERT INTO sources VALUES('test','cli',NULL)", [])?;
+    let mut cursor = Cursor::default();
+    let mut reader = Reader {
+        db: &db,
+        source: "test",
+        since: 0,
+        cursor: &mut cursor,
+    };
+    reader.observe(100, Record::SubagentStarted("call-one".into()))?;
+    assert!(reader.cursor.open_calls.contains("call-one"));
+    reader.observe(
+        101,
+        Record::Messages {
+            call: Some("call-one".into()),
+            rows: vec![(
+                "response".into(),
+                "model".into(),
+                "provider".into(),
+                [Some(1), Some(0), Some(0), Some(1)],
+            )],
+            gap: false,
+        },
+    )?;
+    assert!(reader.cursor.open_calls.is_empty());
+    Ok(())
 }
 
 #[test]

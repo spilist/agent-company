@@ -145,13 +145,13 @@ fn install_at(root: &Path) -> Result<BTreeMap<&'static str, &'static str>> {
             Ok(current) if digest(&current) == wanted => {}
             Ok(current) => {
                 let current = digest(&current);
-                let old_owned = owned.0.contains_key(relative);
                 let known_legacy = LEGACY
                     .iter()
                     .any(|(name, hash)| *name == relative && *hash == current);
-                if !old_owned && !known_legacy {
+                let unchanged_owned = owned.0.get(relative).is_some_and(|hash| *hash == current);
+                if !unchanged_owned && !known_legacy {
                     return Err(format!(
-                        "Refused modified Pi file {}; move it aside or restore it before installing",
+                        "Refused modified Pi file {}; move it aside or restore the reviewed version before installing",
                         path.display()
                     )
                     .into());
@@ -245,22 +245,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn repeat_is_unchanged_and_owned_drift_is_repaired() {
+    fn repeat_is_unchanged_and_local_drift_is_preserved() {
         let root = tempfile::tempdir().unwrap();
         let first = install_at(root.path()).unwrap();
         assert_eq!(first.len(), FILES.len());
         assert!(install_at(root.path()).unwrap().is_empty());
         let agents = root.path().join("extensions/subagent/agents.ts");
-        fs::write(&agents, "changed").unwrap();
-        let repaired = install_at(root.path()).unwrap();
-        assert_eq!(
-            repaired.get("extensions/subagent/agents.ts"),
-            Some(&"replaced")
-        );
-        assert_eq!(
-            digest(&fs::read(agents).unwrap()),
-            digest(FILES[1].1.as_bytes())
-        );
+        fs::write(&agents, "my local change").unwrap();
+        let error = install_at(root.path()).err().unwrap().to_string();
+        assert!(error.contains("Refused modified Pi file"));
+        assert_eq!(fs::read_to_string(&agents).unwrap(), "my local change");
     }
 
     #[test]
