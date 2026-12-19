@@ -331,7 +331,6 @@ fn a_conversation_shows_the_one_certain_pane_of_its_receiver_and_the_state_tag_f
     stand.rounds();
     assert_eq!(state(&w, &tag).0, 304);
     assert_eq!(w.show()["overlord"], "https://overlord.test");
-    // The watch window's lapse is checked with an injected clock in delivery/panes.rs.
     until("the pane to stay", || (shown() == one).then_some(()));
     for page in [
         "https://overlord.test/",

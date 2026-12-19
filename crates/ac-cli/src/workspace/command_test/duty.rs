@@ -309,7 +309,6 @@ fn a_reporter_that_stops_is_one_outage_that_the_controller_raises_to_main_once()
     let age = "SELECT CAST(ROUND((julianday(c.recorded_at)-julianday(r.observed_at))*86400000) AS INTEGER)
         FROM workspace_comments c JOIN workspace_readings r ON r.source='probe' WHERE c.id='duty-occurrence-1-controller'";
     let ms = stored(&w, age);
-    // Never earlier than valid + unknown + settle; how much later is the machine's load.
     assert!(ms >= 24_000, "alert at age {ms} ms");
     delivered_once(&restart_with_main(&mut w), "Reporter probe has gone quiet");
     // Re-enter settlement before replacing the stale row, even on an idle controller.
@@ -450,8 +449,6 @@ fn silence_does_not_count_toward_the_time_a_condition_stays_unknown() {
     w.start();
     assert_eq!(w.show()["occurrences"]["began"], 0);
     assert_eq!(posts_by(&w, "controller").len(), 1);
-    // A reading valid for longer than any reporter gap: a slow machine delays the
-    // next report but must not count as new silence and restart the unknown time.
     let mut steady = report.clone();
     steady["valid_seconds"] = json!(600);
     sustain(

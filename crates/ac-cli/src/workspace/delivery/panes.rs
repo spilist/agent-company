@@ -24,8 +24,6 @@ impl Watch {
                 .collect()
         });
     }
-    /// One watch pass at `now`: the panes are read only while someone asked within the
-    /// watched window. A test supplies the clock and the read; the daemon passes the real ones.
     fn observe_at(&self, now: Instant, read: impl FnOnce() -> Panes) {
         let asked = *self.asked.lock().unwrap();
         let panes = if asked
@@ -57,7 +55,6 @@ mod tests {
         watch.observe_at(at(10), || panic!("the window has lapsed"));
         *watch.asked.lock().unwrap() = Some(asked);
         assert!(watch.seen.lock().unwrap().is_empty());
-        // Asking again opens the window for the next pass.
         let again = at(30);
         *watch.asked.lock().unwrap() = Some(again);
         watch.observe_at(again, pane);
