@@ -14,10 +14,13 @@ pub(super) fn meta(args: &[&str]) -> Option<Result> {
     let [target] = args else { return None };
     Some(match MetaCommand::parse(target)? {
         MetaCommand::Plan => plan(),
-        MetaCommand::Test => cases().and_then(|()| super::verify::cases()),
+        MetaCommand::Test => cases()
+            .and_then(|()| super::og_review::cases())
+            .and_then(|()| super::verify::cases()),
         MetaCommand::Aggregate => aggregate(),
         MetaCommand::Record => record(),
         MetaCommand::SeedRequest => seed_request(),
+        MetaCommand::OgReview => super::og_review::review(),
     })
 }
 

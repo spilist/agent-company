@@ -70,6 +70,14 @@ A report or assessment can supersede an in-progress proposal.
 After acceptance a participant reads the latest thread basis, proposes the settled Markdown and obtains the required reviews and dispositions.
 The scoped publisher uses `publish` with the proposal ID and digest and checks in `workspace show` that the resulting publication is current and the obligation has cleared.
 
+## OG review of the commander's PRs
+
+`.github/workflows/og-review.yml` gives each ready pull request that `spilist` opened from this repository one independent comment from Pi running OpenGateway DeepSeek Eco without tools.
+It reads the PR's intent section and diff through the API, checks out nothing, and holds the `OPENGATEWAY_API_KEY` Actions secret in a single step that runs only after its gate passed.
+A draft, a fork, another author or a closed PR never reaches the key; `cargo xtask-meta ci-test` runs the gate against those payloads and rejects a workflow that drops a clause.
+The comment is non-authoritative: it cannot approve or merge, and it adds a provider to review without replacing the queue's external review.
+The secret must be set once by a repository admin; without it the job records that no review ran.
+
 ## PR friction
 
 For manual and queued PRs, before reporting, leave one optional private task comment per cause.
