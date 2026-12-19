@@ -435,6 +435,7 @@ rust_module rules where
   emit_fn conditionSquare
   emit_fn unsettled
   emit_fn successor
+  emit_fn correctable
   emit_fn canWithdraw
   emit_type Replacement
   emit_fn replacement

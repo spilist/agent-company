@@ -21,6 +21,7 @@ fn answering_the_replacement_never_revives_an_earlier_decision() {
     );
     let mut new = question(&w, &main, "commander");
     new["body"] = json!("Keep the schedule?");
+    new["supersedes"] = json!("goals");
     let next = w.apply("schedule", "worker-a", new)["result"].clone();
     assert_eq!(next["supersedes"], "goals");
     let show = w.show();
@@ -55,17 +56,74 @@ fn answering_the_replacement_never_revives_an_earlier_decision() {
         "commander",
         json!({"operation":"comment","thread":main,"body":"Already decided."}),
     );
+    // Without a link nothing hides the earlier decision: a later question alone settles nothing.
+    assert_eq!(w.show()["decisions"][0]["question"], "goals");
+    assert_eq!(w.show()["questions"][0]["state"], "yours");
+    w.apply("legacy-late", "commander", late);
     assert_eq!(w.show()["decisions"], json!([]));
-    assert_eq!(w.show()["questions"][0]["state"], "superseded");
-    assert_eq!(
-        inbox(&w, "worker-a")["main_brief"]["possible_answers"],
-        json!([])
-    );
-    w.reject("legacy-late", "commander", late);
     w.apply("new-ask", "worker-a", question(&w, &main, "commander"));
     let mut wrong = question(&w, &main, "commander");
     wrong["supersedes"] = json!("schedule");
     w.reject("wrong-target", "worker-a", wrong);
+}
+
+#[test]
+fn an_unrelated_new_question_leaves_the_earlier_decision_open_and_answerable() {
+    let mut w = Workspace::new();
+    let main = start(&w);
+    let ask = |w: &Workspace, key: &str, body: &str, supersedes: Option<&str>| {
+        let mut q = question(w, &main, "commander");
+        q["body"] = json!(body);
+        q["supersedes"] = json!(supersedes);
+        w.apply(key, "worker-a", q)["result"].clone()
+    };
+    let answer = |w: &Workspace, q: &Value, text: &str| {
+        w.apply(
+            &format!("answer-{}", q["id"].as_str().unwrap()),
+            "commander",
+            json!({"operation":"answer","thread":main,"question":q["id"],"basis":q["response_basis"],"body":text}),
+        );
+    };
+    let decisions = |w: &Workspace| -> Vec<String> {
+        let mut ids: Vec<String> = w.show()["decisions"].as_array().unwrap().iter()
+            .map(|d| d["question"].as_str().unwrap().to_owned()).collect();
+        ids.sort();
+        ids
+    };
+    let a = ask(&w, "a", "Hold the first change?", None);
+    let b = ask(&w, "b", "Install the second change?", None);
+    assert_eq!(b["supersedes"], Value::Null);
+    assert_eq!(decisions(&w), ["a", "b"]);
+    // The same text again is one question; a named correction replaces the older one, even when
+    // another question was asked after it.
+    assert_eq!(ask(&w, "a-again", "Hold the first change?", None)["id"], "a");
+    let c = ask(&w, "c", "Hold the first change, after the fix?", Some("a"));
+    assert_eq!(c["supersedes"], "a");
+    assert_eq!(decisions(&w), ["b", "c"]);
+    let stale = json!({"operation":"answer","thread":main,"question":"a","basis":a["response_basis"],"body":"Yes"});
+    w.reject("a-late", "commander", stale);
+    // Answer the later one first, restart, and the earlier one is still decidable and undecided.
+    answer(&w, &b, "Install");
+    w.stop();
+    w.start();
+    assert_eq!(decisions(&w), ["c"]);
+    let show = w.show();
+    let state = |id: &str| show["questions"].as_array().unwrap().iter().find(|q| q["id"] == id).unwrap()["state"].clone();
+    assert_eq!(state("c"), "yours");
+    assert_eq!(state("b"), "answered");
+    assert_eq!(state("a"), "superseded");
+    // Alternate: a new question after an answer, then settle the open ones in either order.
+    let d = ask(&w, "d", "Retire the old role?", None);
+    assert_eq!(decisions(&w), ["c", "d"]);
+    answer(&w, &d, "Keep it");
+    assert_eq!(decisions(&w), ["c"]);
+    answer(&w, &c, "Hold");
+    assert_eq!(decisions(&w), Vec::<String>::new());
+    w.reject("not-last", "worker-a", {
+        let mut q = question(&w, &main, "commander");
+        q["supersedes"] = json!("b");
+        q
+    });
 }
 
 #[test]

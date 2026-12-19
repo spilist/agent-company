@@ -245,19 +245,24 @@ pub fn unsettled(x: Asking) -> bool {
     }
 }
 
-/// An explicit link can cross retro periods. Older stores also have unlinked questions.
+/// Only an explicit link, a withdrawal or an answer settles a question; a later question in the
+/// same conversation never does, because a conversation may hold several independent decisions.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn successor(answered: bool, withdrawn: bool, linked: &Option<String>, later: &Option<String>) -> Option<String> {
+pub fn successor(withdrawn: bool, linked: &Option<String>) -> Option<String> {
     if withdrawn {
         None
-    } else if linked.is_some() {
-        linked.to_owned()
-    } else if answered {
-        None
     } else {
-        later.to_owned()
+        linked.to_owned()
     }
+}
+
+/// A correction can name any unsettled question of the conversation, or the last answered one when
+/// no other ask intervened.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn correctable(is_last: bool, state: Asking) -> bool {
+    unsettled(state) || (is_last && (state == Asking::Answered))
 }
 
 #[rustfmt::skip]
@@ -274,22 +279,32 @@ pub enum Replacement {
     Fresh,
 }
 
-/// A correction can still cite the last answered question when no other ask intervened.
+/// `explicit` is a named correction and `eligible` says whether its target is correctable.
+/// Otherwise `twin` is the state of the newest question with the same text, and `same` says whether
+/// everything else is equal too. An unsettled twin that is still asked and unchanged is reused, a
+/// changed or stale one is replaced, and any other question opens beside what is already open.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn replacement(explicit: bool, matches_last: bool, same_content: bool, state: Asking) -> Replacement {
+pub fn replacement(explicit: bool, eligible: bool, same: bool, twin: Option<Asking>) -> Replacement {
     if explicit {
-        if matches_last && (unsettled(state) || (state == Asking::Answered)) {
+        if eligible {
             Replacement::Replace
         } else {
             Replacement::Refuse
         }
-    } else if !unsettled(state) {
-        Replacement::Fresh
-    } else if same_content && ((state == Asking::Waiting) || (state == Asking::Yours)) {
-        Replacement::Reuse
     } else {
-        Replacement::Replace
+        match twin {
+            None => Replacement::Fresh,
+            Some(s) => {
+                if !unsettled(s) {
+                    Replacement::Fresh
+                } else if same && ((s == Asking::Waiting) || (s == Asking::Yours)) {
+                    Replacement::Reuse
+                } else {
+                    Replacement::Replace
+                }
+            }
+        }
     }
 }
 
@@ -1328,7 +1343,8 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "area_of" => area_of(&<Option<String>>::read(&args[0]), &<Vec<(String, String)>>::read(&args[1])).show(),
         "condition_square" => condition_square(Case::read(&args[0]), Case::read(&args[1])).show(),
         "unsettled" => unsettled(Case::read(&args[0])).show(),
-        "successor" => successor(Case::read(&args[0]), Case::read(&args[1]), &<Option<String>>::read(&args[2]), &<Option<String>>::read(&args[3])).show(),
+        "successor" => successor(Case::read(&args[0]), &<Option<String>>::read(&args[1])).show(),
+        "correctable" => correctable(Case::read(&args[0]), Case::read(&args[1])).show(),
         "can_withdraw" => can_withdraw(Case::read(&args[0]), Case::read(&args[1])).show(),
         "replacement" => replacement(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "review_answers" => review_answers(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),

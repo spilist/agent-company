@@ -7,7 +7,7 @@ use std::path::Path;
 
 mod questions;
 mod recognition;
-pub(super) use questions::{latest_question, question, questions};
+pub(super) use questions::{latest_question, question, questions, thread_questions};
 
 pub fn authority(db: &Connection, request: &Request, facts: &mut Facts) -> Result<()> {
     match &request.command {
@@ -168,30 +168,52 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 return Err("Question evidence page must contain at most 262144 bytes".into());
             }
             super::images::content(db, &image_ids)?;
-            let last = latest_question(db, thread)?;
+            let asked = thread_questions(db, thread)?;
             let mut replaces = None;
-            if let Some(id) = last {
-                let existing = question(db, &id, None)?;
-                let stored: Question = journal::store::load(
-                    db,
-                    "SELECT document FROM workspace_questions WHERE id=?1",
-                    &id,
-                )?;
-                let same = stored.body == *body
-                    && stored.respondent == *respondent
+            if asked.is_empty() && supersedes.is_some() {
+                return Err("This conversation has no question to replace".into());
+            }
+            // Independent decisions share a conversation: only a named correction or a question
+            // with the same text touches an earlier one, and any other question opens beside it.
+            let same_content = |stored: &Question| {
+                stored.respondent == *respondent
                     && stored.options == *options
                     && stored.affects == *affects
                     && stored.about == *about
                     && stored.grounds == grounds_text
                     && stored.images == image_ids
                     && stored.evidence_html == evidence_text
-                    && stored.tailscale == *tailscale;
-                let replacement = board::replacement(
-                    supersedes.is_some(),
-                    supersedes.as_ref() == Some(&id),
-                    same,
-                    existing.state,
-                );
+                    && stored.tailscale == *tailscale
+            };
+            let mut target: Option<(String, Question, board::Asking)> = None;
+            for id in &asked {
+                let named = supersedes.as_ref().map(|s| s == id);
+                if named == Some(false) {
+                    continue;
+                }
+                let state = question(db, id, None)?.state;
+                let stored: Question = journal::store::load(
+                    db,
+                    "SELECT document FROM workspace_questions WHERE id=?1",
+                    id,
+                )?;
+                let twin = stored.body == *body && board::unsettled(state);
+                if named == Some(true) || twin {
+                    target = Some((id.clone(), stored, state));
+                    break;
+                }
+            }
+            let explicit = supersedes.is_some();
+            let eligible = target.as_ref().is_some_and(|(id, _, state)| {
+                board::correctable(asked.first() == Some(id), *state)
+            });
+            let replacement = board::replacement(
+                explicit,
+                eligible,
+                target.as_ref().is_some_and(|(_, stored, _)| same_content(stored)),
+                target.as_ref().map(|(_, _, state)| *state),
+            );
+            if let Some((id, stored, _)) = &target {
                 if super::landing::generated::displaces_commander(
                     replacement == Replacement::Replace,
                     stored.respondent == "commander",
@@ -201,16 +223,14 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 }
                 match replacement {
                     Replacement::Refuse => {
-                        return Err(
-                            "Replace only the last eligible question in this conversation".into(),
-                        );
+                        return Err("Replace only an unsettled question or the last answered one in this conversation".into());
                     }
                     Replacement::Reuse => return Ok(serde_json::to_value(stored)?),
-                    Replacement::Replace => replaces = Some(id),
+                    Replacement::Replace => replaces = Some(id.clone()),
                     Replacement::Fresh => (),
                 }
-            } else if supersedes.is_some() {
-                return Err("This conversation has no question to replace".into());
+            } else if explicit {
+                return Err("Replace only an unsettled question or the last answered one in this conversation".into());
             }
             operations::append_comment(db, request, thread, body, at)?;
             let q = Question {

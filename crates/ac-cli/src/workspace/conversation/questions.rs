@@ -1,6 +1,6 @@
 use super::{Question, QuestionView, Result, Thread, board, threads, wiki};
 use crate::journal;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension};
 
 pub(in crate::workspace) fn latest_question(
     db: &Connection,
@@ -13,6 +13,14 @@ pub(in crate::workspace) fn latest_question(
             |r| r.get(0),
         )
         .optional()?)
+}
+
+/// The conversation's questions, newest first.
+pub(in crate::workspace) fn thread_questions(db: &Connection, thread: &str) -> Result<Vec<String>> {
+    Ok(db
+        .prepare("SELECT id FROM workspace_questions WHERE thread=?1 ORDER BY sequence DESC")?
+        .query_map([thread], |r| r.get(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?)
 }
 
 pub(in crate::workspace) fn question(
@@ -44,12 +52,8 @@ pub(in crate::workspace) fn question(
             |r| r.get(0),
         )
         .optional()?;
-    let later = db.query_row(
-        "SELECT id FROM workspace_questions WHERE thread=?1 AND sequence>(SELECT sequence FROM workspace_questions WHERE id=?2) ORDER BY sequence LIMIT 1",
-        params![q.thread, id], |r| r.get(0),
-    ).optional()?;
     let withdrawn = q.withdrawal.is_some();
-    let superseded_by = board::successor(answer.is_some(), withdrawn, &linked, &later);
+    let superseded_by = board::successor(withdrawn, &linked);
     let current = answer.is_none()
         && !withdrawn
         && superseded_by.is_none()
