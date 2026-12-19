@@ -308,6 +308,9 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
     if attempted_pass || sweep::may_have_worker_rows(&view) {
         sweep::sweep_ended(endpoint, &key);
     }
+    if super::machines::overloaded_now() {
+        return Ok(Some(Duration::from_secs(2)));
+    }
     let active = held_all(store)?;
     let policy = super::machines::pull::policy(store)?;
     for task in tasks {

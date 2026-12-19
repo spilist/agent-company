@@ -51,6 +51,19 @@ fn fingerprint(slot: bool) -> String {
         "RUST_TEST_THREADS",
         format!("{:?}", env::var_os("RUST_TEST_THREADS")),
     );
+    for name in [
+        "PATH",
+        "RUSTFLAGS",
+        "CARGO_ENCODED_RUSTFLAGS",
+        "CARGO_BUILD_TARGET",
+        "CARGO_TARGET_DIR",
+        "NODE_OPTIONS",
+        "PLAYWRIGHT_BROWSERS_PATH",
+        "PLAYWRIGHT_BROWSERS_PATH0",
+        "LD_LIBRARY_PATH",
+    ] {
+        add(name, format!("{:?}", env::var_os(name)));
+    }
     for (name, program, args) in [
         ("rustc", "rustc", &["--version"][..]),
         ("cargo", "cargo", &["--version"][..]),
