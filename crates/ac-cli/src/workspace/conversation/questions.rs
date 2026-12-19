@@ -2,6 +2,19 @@ use super::{Question, QuestionView, Result, Thread, board, threads, wiki};
 use crate::journal;
 use rusqlite::{Connection, OptionalExtension, params};
 
+pub(in crate::workspace) fn latest_question(
+    db: &Connection,
+    thread: &str,
+) -> Result<Option<String>> {
+    Ok(db
+        .query_row(
+            "SELECT id FROM workspace_questions WHERE thread=?1 ORDER BY sequence DESC LIMIT 1",
+            [thread],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
 pub(in crate::workspace) fn question(
     db: &Connection,
     id: &str,

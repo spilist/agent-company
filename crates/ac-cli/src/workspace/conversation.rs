@@ -1,23 +1,13 @@
 use super::board::generated::{self as board, Replacement};
 use super::{Result, authority, generated::Facts, operations, threads, types::*, wiki};
 use crate::journal::{self, Command as JournalCommand, Request as JournalRequest};
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 use std::path::Path;
 
 mod questions;
 mod recognition;
-pub(super) use questions::{question, questions};
-
-pub(super) fn latest_question(db: &Connection, thread: &str) -> Result<Option<String>> {
-    Ok(db
-        .query_row(
-            "SELECT id FROM workspace_questions WHERE thread=?1 ORDER BY sequence DESC LIMIT 1",
-            [thread],
-            |r| r.get(0),
-        )
-        .optional()?)
-}
+pub(super) use questions::{latest_question, question, questions};
 
 pub fn authority(db: &Connection, request: &Request, facts: &mut Facts) -> Result<()> {
     match &request.command {

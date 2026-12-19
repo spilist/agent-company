@@ -1,6 +1,7 @@
 use super::*;
 use crate::journal::generated::Phase;
 use crate::workspace::generated;
+use rusqlite::OptionalExtension;
 
 fn phase(db: &Connection, thread: &str) -> Result<Option<Phase>> {
     let Target::Task { id } = threads::target(db, thread)? else {
