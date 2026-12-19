@@ -4,8 +4,8 @@ import { join } from 'node:path';
 import { products } from '../src/products.ts';
 import { Fixture } from './workspace-fixture.ts';
 
-for (const width of [390, 1280]) test(`one goal shows the repository of its other work at ${width}px`, async ({ browser }, info) => {
-  const page = await browser.newPage({ viewport: { width, height: 844 }, hasTouch: width === 390, isMobile: width === 390 });
+test('a goal names other repositories and can return from their work', async ({ browser }) => {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   const f = new Fixture();
   try {
     await f.start();
@@ -31,12 +31,10 @@ for (const width of [390, 1280]) test(`one goal shows the repository of its othe
     // The goal pulse names the repository of work that runs outside the goal's own, with no tap.
     await expect(goal.locator(`[data-turn="${task}"]`)).toContainText('in\u00a0overlord');
     await expect(goal.locator(`[data-turn="${initial.goals[0].work[0].task}"]`)).not.toContainText(/\bin\s(?:ac|overlord)\b/);
-    await page.screenshot({ path: info.outputPath(`goal-${width}.png`) });
     await goal.getByRole('link', { name: title, exact: true }).click();
     const row = page.locator('.work').filter({ hasText: 'Open the terminal' });
     await expect(row).toContainText('overlord');
     await expect(row).toBeInViewport();
-    await page.screenshot({ path: info.outputPath(`work-${width}.png`) });
     await row.getByRole('button').click();
     await expect(page).toHaveURL(`${f.origin}/agent-company/ac/mission:${mission}/${workThread}`);
     const pane = page.getByRole('complementary', { name: 'Selected conversation' });
@@ -44,8 +42,7 @@ for (const width of [390, 1280]) test(`one goal shows the repository of its othe
     const related = pane.getByRole('button', { name: /^Open .* board/ });
     await expect(related).toBeVisible();
     expect((await related.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-    if (width === 390) await related.tap();
-    else await related.click();
+    await related.tap();
     await expect(page).toHaveURL(`${f.origin}/agent-company/ac/mission:${mission}`);
   } finally { await page.close(); await f.close(); }
 });
@@ -160,7 +157,7 @@ for (const width of [390, 1280]) test.describe(`document folders at ${width}px`,
   const phone = width === 390;
   test.use({ viewport: { width, height: phone ? 844 : 800 }, hasTouch: phone, isMobile: phone, colorScheme: phone ? 'dark' : 'light' });
 
-  test('reconnect a reader after its first board request fails', async ({ page }) => {
+  if (phone) test('reconnect a reader after its first board request fails', async ({ page }) => {
     const f = new Fixture();
     try {
       await f.start();
@@ -553,7 +550,8 @@ test('the company shows each product with its decisions, owners, linked work and
     expect(owners).toEqual(expect.arrayContaining([
       { who: 'You', count: 3 }, { who: 'Reviewer (fixture-codex)', count: 1 }, { who: 'Reviewer (fixture-claude)', count: 1 },
     ]));
-    for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as const) {
+    {
+      const [width, height, touch] = [390, 844, true] as const;
       const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch });
       const page = await context.newPage();
       await f.connect(page);

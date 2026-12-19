@@ -121,7 +121,13 @@ fn workflow(text: &str) -> Result<u64> {
                     .is_some_and(|command| {
                         matches!(
                             command.strip_prefix("cargo xtask-meta "),
-                            Some("ci-plan" | "ci-test" | "ci-aggregate" | "ci-record")
+                            Some(
+                                "ci-plan"
+                                    | "ci-test"
+                                    | "ci-aggregate"
+                                    | "ci-record"
+                                    | "ci-seed-request"
+                            )
                         ) || command.strip_prefix("cargo xtask ").is_some_and(|target| {
                             target == "web-browser --with-deps"
                                 || (!target.is_empty()
@@ -389,6 +395,7 @@ fn workflow_only_accepts_direct_build_calls_and_the_install_exception_is_exact()
     let check = |cmd: &str| workflow(&format!("steps:\n  - run: {cmd}\n")).unwrap();
     assert_eq!(check("cargo xtask ci-rust"), 0);
     assert_eq!(check("cargo xtask-meta ci-test"), 0);
+    assert_eq!(check("cargo xtask-meta ci-seed-request"), 0);
     for bad in [
         "cargo xtask-meta ci-rust",
         "cargo xtask-meta ci-plan && true",

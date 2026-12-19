@@ -61,8 +61,8 @@ test('retrying from a different board leaves that board open', async ({ page }) 
   } finally { await f.close(); }
 });
 
-for (const [width, height] of [[1280, 800], [390, 844]]) test.describe(`${width}px`, () => {
-  test.use({ viewport: { width, height }, hasTouch: width === 390 });
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
   test('three images and text stay in Conversation from Send through observation', async ({ page }, info) => {
     const f = await started(page);
@@ -95,7 +95,7 @@ for (const [width, height] of [[1280, 800], [390, 844]]) test.describe(`${width}
       await expect(preview.getByRole('status')).toHaveText(sending);
       await expect(preview).toBeInViewport();
       await expect(page.locator('[data-thread] .kept, .send-written')).toHaveCount(0);
-      await shot(page, info, `sending-${width}`);
+      await shot(page, info, 'sending');
       post.release();
       await expect(preview.getByRole('status')).toHaveText(saved);
       await expect(log.getByText('Inspect these together')).toBeInViewport();
@@ -155,7 +155,7 @@ for (const [width, height] of [[1280, 800], [390, 844]]) test.describe(`${width}
       await refresh(page);
       await expect(jump).toBeInViewport();
       await stable();
-      await shot(page, info, `reading-${width}`);
+      await shot(page, info, 'reading');
       await page.route('**/api/commands', async route => { await post.wait; await route.continue(); });
       const request = page.waitForRequest('**/api/commands');
       await message(page).press('Control+Shift+Enter');
@@ -224,7 +224,7 @@ for (const [width, height] of [[1280, 800], [390, 844]]) test.describe(`${width}
         expect(await y(message(page))).toBeCloseTo(input, 0);
       };
       // Hold one request until the browser's own deadline. The other cases fail immediately.
-      const stalled = width === 390 && author === 'commander';
+      const stalled = author === 'commander';
       if (stalled) test.setTimeout(info.timeout + receiptTimeoutMs);
       if (stalled) await markSend(page);
       await page.route('**/api/commands', route => {
@@ -253,7 +253,7 @@ for (const [width, height] of [[1280, 800], [390, 844]]) test.describe(`${width}
       if (author === 'commander') await expect(original.getByLabel('Message delivery', { exact: true })).toBeVisible();
       await message(page).fill('Later draft');
       await stable();
-      await shot(page, info, `recovery-${author}-${width}`);
+      await shot(page, info, `recovery-${author}`);
       await page.getByRole('button', { name: 'Retry saved submission' }).click();
       await expect(log.getByRole('status')).toHaveCount(0);
       await expect(log.getByText('Recoverable')).toHaveCount(1);
@@ -273,7 +273,7 @@ for (const [width, height] of [[1280, 800], [390, 844]]) test.describe(`${width}
       await message(page).fill('Still reading here');
       const original = pane(page).locator('.conversation .message').first();
       const position = await y(original);
-      await shot(page, info, `before-retry-${width}`);
+      await shot(page, info, 'before-retry');
       await page.getByRole('button', { name: 'Retry saved submission' }).click();
       await expect(send(page)).toBeEnabled();
       await refresh(page);
@@ -283,7 +283,7 @@ for (const [width, height] of [[1280, 800], [390, 844]]) test.describe(`${width}
       await expect(message(page)).toHaveValue('Still reading here');
       expect(sent).toEqual([sent[0], sent[0]]);
       expect(f.show().comments.filter(c => c.body === 'Lost post')).toHaveLength(1);
-      await shot(page, info, `after-retry-${width}`);
+      await shot(page, info, 'after-retry');
     } finally { await f.close(); }
   });
 

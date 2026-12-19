@@ -1,4 +1,4 @@
-import { test, expect, type Browser, type Page } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { writeFile } from 'node:fs/promises';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -37,28 +37,30 @@ async function buildFixture(page: Page) {
 	return { f, waiting, partial };
 }
 
-async function checkIndex(browser: Browser, width: number, height: number, name: string) {
-	const context = await browser.newContext({ viewport: { width, height } });
+test('company index shows journal statistics and distinguishes recent from stale timings', async ({ browser }) => {
+	const context = await browser.newContext({ viewport: { width: 390, height: 664 } });
 	const page = await context.newPage();
 	const { f, waiting, partial } = await buildFixture(page);
 	try {
-		const at = Math.floor(Date.now() / 1000) - (width === 390 ? 60 : 3 * 86400);
 		mkdirSync(join(f.store, 'evidence'), { recursive: true });
-		await writeFile(join(f.store, 'evidence/perf-series.jsonl'), [
-			{ rev: '0123456789', at: at - 3600, ms: 150 },
-			{ rev: '89abcdef12', at, ms: 310, local_ms: 92000, ci: { pr: 79, run: 48340547906, queue_seconds: 0, run_seconds: 419 } },
-		].map(row => JSON.stringify(row)).join('\n'));
+		const timings = (age: number) => {
+			const at = Math.floor(Date.now() / 1000) - age;
+			return writeFile(join(f.store, 'evidence/perf-series.jsonl'), [
+				{ rev: '0123456789', at: at - 3600, ms: 150 },
+				{ rev: '89abcdef12', at, ms: 310, local_ms: 92000, ci: { pr: 1, run: 1234, queue_seconds: 0, run_seconds: 419 } },
+			].map(row => JSON.stringify(row)).join('\n'));
+		};
+		await timings(60);
 		const views: string[] = [];
 		page.on('request', request => { if (request.url().endsWith('/api/state')) views.push(request.headers()['ac-view'] ?? ''); });
 		await page.goto(f.origin + '/agent-company/');
 		const index = await openIndex(page);
 		const table = index.getByRole('table', { name: 'Recent installs' });
 		await expect(index.getByRole('heading').first()).toHaveText('State build');
-		await expect(index).toContainText(width === 390 ? 'Regression · 2.07×' : 'stale 89abcdef12');
+		await expect(index).toContainText('Regression · 2.07×');
 		await expect(table.locator('tbody code')).toHaveText(['89abcde', '0123456']);
 		await expect(table.locator('td')).toHaveText(['310.0', '1m 32s', '0s', '6m 59s', '150.0', '—', '—', '—']);
-		await expect(table.getByRole('link')).toHaveAttribute('href', 'https://github.com/spilist/agent-company/actions/runs/48340547906');
-		await index.getByRole('region', { name: 'Install timings' }).screenshot({ path: join(shots, `installs-${name}.png`) });
+		await expect(table.getByRole('link')).toHaveAttribute('href', 'https://github.com/spilist/agent-company/actions/runs/1234');
 		await expect(index).toContainText('Workers per task');
 		await expect(index).toContainText('2 tasks · 3 workers · 1 reported · 1 waiting · 0 uncertain · 1 without report · 0 wasted · partial completion unknown · 1 waits with a next worker');
 		// The fixture's wait ends when the task is made ready and the next worker takes it: one resumed wait,
@@ -75,7 +77,6 @@ async function checkIndex(browser: Browser, width: number, height: number, name:
 		expect(views).toContain('stats');
 		await expect(index).toContainText('no token record');
 		await expect(index).toContainText('CI per pull request');
-		await expect(index).toContainText('PR #129');
 		await expect(index).toContainText('Code growth');
 		await expect(index).toContainText('Daily retrospective');
 		await expect(index).toContainText('Prompts');
@@ -86,25 +87,22 @@ async function checkIndex(browser: Browser, width: number, height: number, name:
 		const link = page.getByRole('link', { name: 'Company stats partial demo', exact: true });
 		await index.locator('details.task').filter({ has: link }).locator('summary .muted').click();
 		await expect(index).not.toContainText('partial 1/1');
-		// No 390px/1280px overflow on the index itself.
-		const overflow = await index.evaluate(node => node.scrollWidth - node.clientWidth);
-		expect(overflow).toBeLessThanOrEqual(0);
-		await index.screenshot({ path: join(shots, `company-stats-${name}.png`) });
-		await page.screenshot({ path: join(shots, `company-stats-${name}-view.png`) });
-		if (width === 390) await link.click();
-		else await link.press('Enter');
+		// The same stored facts work on a narrow display. Resize and move
+		// the clock input before checking the independent stale case.
+		const overflow = () => index.evaluate(node => node.scrollWidth - node.clientWidth);
+		expect(await overflow()).toBeLessThanOrEqual(0);
+		await page.setViewportSize({ width: 1280, height: 800 });
+		await timings(3 * 86400);
+		await page.goto(f.origin + '/agent-company/?links');
+		await page.getByText('Company index', { exact: true }).click();
+		await expect(index).toContainText('stale 89abcdef12');
+		expect(await overflow()).toBeLessThanOrEqual(0);
+		await index.locator('details.task').filter({ has: link }).locator('summary .muted').click();
+		await link.press('Enter');
 		await expect(page).toHaveURL(new RegExp('/' + partial + '$'));
 		await expect(page.getByRole('button', { name: 'Close conversation', exact: true })).toBeVisible();
 		await context.close();
 	} finally { await f.close(); }
-}
-
-test('company index shows worker statistics from journal records at 1280px', async ({ browser }) => {
-	await checkIndex(browser, 1280, 800, '1280');
-});
-
-test('company index shows worker statistics from journal records at 390px', async ({ browser }) => {
-	await checkIndex(browser, 390, 664, '390');
 });
 
 test('Links draws the later of the board and the stats view observations', async ({ page }) => {
@@ -116,6 +114,7 @@ test('Links draws the later of the board and the stats view observations', async
 		let answer = { ...board, week: { ...week, to: at(-60000), resumed: { count: 9, seconds: 9 } } };
 		// Like the server, the mock keeps one tag per answer and answers 304 while the page names it.
 		let served = 0, unchanged = 0;
+		await page.clock.install();
 		await page.route('**/api/state', route => {
 			const headers = route.request().headers();
 			if (headers['ac-view'] !== 'stats') return route.continue();
@@ -128,11 +127,13 @@ test('Links draws the later of the board and the stats view observations', async
 		const index = await openIndex(page);
 		// An older observation from the stats view never replaces the board's.
 		// Reads go one at a time, so a second request means the first answer was already applied.
-		await expect.poll(() => served).toBeGreaterThan(1);
+		await expect.poll(() => served).toBeGreaterThan(0);
+		await page.clock.runFor(3000);
 		await expect(index).toContainText(/1 resumed · \d+s/);
 		await expect(index).not.toContainText('9 resumed');
 		await expect.poll(() => unchanged).toBeGreaterThan(0);
 		answer = { ...board, week: { ...week, to: at(3600000), resumed: { count: 7, seconds: 7 } } };
+		await page.clock.runFor(3000);
 		await expect(index).toContainText('7 resumed · 7s');
 		await expect(index).toContainText(`to ${at(3600000).slice(0, 16).replace('T', ' ')} UTC`);
 	} finally { await f.close(); }

@@ -121,7 +121,7 @@ fn slot() -> Result<bool> {
     Ok(git(&["rev-parse", "--absolute-git-dir"])?
         != git(&["rev-parse", "--path-format=absolute", "--git-common-dir"])?)
 }
-fn docs() -> Result {
+fn docs() -> Result<String> {
     if slot()? {
         phase("Web dependencies", prepare::share)?;
     }
@@ -136,11 +136,11 @@ fn docs() -> Result {
     ] {
         run(command(&binary).arg("docs").args(args.split_whitespace()))?;
     }
-    run(command("awiki").args(["lint", "-root", ".", "-recursive"]))
+    run(command("awiki").args(["lint", "-root", ".", "-recursive"]))?;
+    Ok(binary)
 }
 
-fn structural() -> Result {
-    pins::doctor()?;
+fn structural_checks() -> Result {
     run(command(pins::nose()?.as_deref().unwrap_or("nose")).args(["query", "crates", "all"]))?;
     cargo(&["shear", "--locked", "--deny-warnings", "."])?;
     cargo(&[
@@ -294,7 +294,7 @@ fn clippy() -> Result {
     tools("clippy", &["--", "-D", "warnings"])
 }
 
-fn phase(name: &str, f: impl FnOnce() -> Result) -> Result {
+fn phase<T>(name: &str, f: impl FnOnce() -> Result<T>) -> Result<T> {
     eprintln!("== {name} ==");
     let start = Instant::now();
     let result = f();
@@ -348,11 +348,11 @@ fn verify_suites(hosted: bool) -> Result {
 }
 
 fn verify_docs() -> Result {
-    phase("Documentation", docs)?;
-    run(command(&ac()?)
+    let binary = phase("Documentation", docs)?;
+    run(command(&binary)
         .args(["company", "describe", "--json"])
         .stdout(Stdio::null()))?;
-    phase("Structural checks", structural)
+    phase("Structural checks", structural_checks)
 }
 
 fn clean_tree() -> Option<String> {
@@ -431,7 +431,6 @@ fn main() -> Result {
         ["web-browser", flags @ ..] => {
             web::browser(&[&["install"][..], flags, &["chromium"]].concat())
         }
-        ["web-browser-deps"] => web::browser(&["install-deps", "chromium"]),
         ["webkit-phone"] => web::webkit(),
         ["web-checks"] => web::checks(),
         ["web-verify"] => web::verify(false),
@@ -440,7 +439,7 @@ fn main() -> Result {
         ["workspace-view"] => web::workspace(),
         ["doctor"] => pins::doctor(),
         ["non-linux-build"] => platform::non_linux_build(),
-        ["structural"] => structural(),
+        ["structural"] => pins::doctor().and_then(|()| structural_checks()),
         ["formal"] => formal::build(),
         ["generate"] => {
             formal::build()?;
@@ -461,7 +460,7 @@ fn main() -> Result {
             formal::broken(specs)
         }
         ["format-docs"] => run(command("awiki").args(["format", "-root", ".", "-recursive"])),
-        ["docs-verify"] => docs(),
+        ["docs-verify"] => docs().map(drop),
         ["mutation"] => run(command(&ac()?).args(["mutation", "daily", ".worker"])),
         ["ci-seed-request"] => ci::seed_request(),
         ["ci-plan"] => ci::plan(),

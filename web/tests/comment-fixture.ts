@@ -1,4 +1,6 @@
 import { expect, type Locator, type Page, type TestInfo } from '@playwright/test';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { Fixture } from './workspace-fixture.ts';
 
 /** Two phone heights with touch and one desktop size; each name starts its screenshots. */
@@ -25,11 +27,17 @@ export async function started(page: Page, bodies = ['Alpha plan', 'Beta plan']) 
     throw error;
   }
 }
-/** A screenshot kept with the test's results and, when AC_SHOTS names a folder, there for the report. */
-export async function shot(page: Page, info: TestInfo, name: string) {
-  const capture = await page.screenshot({ path: info.outputPath(`${name}.png`) });
-  if (process.env.AC_SHOTS) await page.screenshot({ path: `${process.env.AC_SHOTS}/${name}.png` });
+// Explicit attachments always capture. Named screenshots used only for inspection
+// stay available locally and via AC_SHOTS, but are not rendered on every hosted pass.
+export async function captureShot(page: Page, info: TestInfo, name: string) {
+  const file = `${name}.png`;
+  const capture = await page.screenshot({ path: info.outputPath(file) });
+  if (process.env.AC_SHOTS) await writeFile(join(process.env.AC_SHOTS, file), capture);
   return capture;
+}
+
+export async function shot(page: Page, info: TestInfo, name: string) {
+  if (!process.env.CI || process.env.AC_SHOTS) await captureShot(page, info, name);
 }
 /** Whether an element lies wholly inside the visible page. */
 export const onScreen = (page: Page, selector: ReturnType<Page['locator']>) => selector.evaluate(el => { const r = el.getBoundingClientRect(); return r.height > 0 && r.top >= 0 && r.bottom <= innerHeight + 0.5 && r.left >= 0 && r.right <= innerWidth + 0.5; });

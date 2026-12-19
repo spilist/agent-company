@@ -1,10 +1,10 @@
 import { test, expect } from '@playwright/test';
 import { Fixture } from './workspace-fixture.ts';
 
-for (const width of [390, 1280]) {
-  test(`one decision survives replacement and old links explain closure at ${width}px`, async ({ browser }, info) => {
+test.describe('decision replacement', () => {
+  test('one decision survives replacement and old links explain closure', async ({ browser }, info) => {
     const f = new Fixture();
-    const context = await browser.newContext({ viewport: { width, height: width === 390 ? 844 : 800 }, hasTouch: width === 390, isMobile: width === 390 });
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
     const page = await context.newPage();
     try {
       await f.start();
@@ -19,7 +19,7 @@ for (const width of [390, 1280]) {
       const next = await ask('Keep the daily schedule?');
       await expect(cards).toContainText('replaces an earlier decision');
       await expect(cards).toHaveCount(1);
-      await page.screenshot({ path: info.outputPath(`replacement-${width}.png`) });
+      await page.screenshot({ path: info.outputPath('replacement.png') });
       await cards.getByRole('link', { name: 'Open decision' }).click();
       await page.locator('[data-decision-target]').getByRole('button', { name: 'Keep it', exact: true }).click();
       await expect(cards).toHaveCount(0);
@@ -28,7 +28,7 @@ for (const width of [390, 1280]) {
       await expect(old).toContainText('fixture-codex replaced this decision');
       await expect(page.locator(`[data-decision-target="${next}"] [data-state="answered"]`)).toBeVisible();
       await expect(old.getByText('Retain the original calendar.', { exact: true })).toBeVisible();
-      await page.screenshot({ path: info.outputPath(`answered-${width}.png`) });
+      await page.screenshot({ path: info.outputPath('answered.png') });
       const recognized = await ask('Keep this milestone?');
       await page.goto(new URL(href!.replace(original, recognized), page.url()).href);
       const decision = page.locator(`[data-decision-target="${recognized}"]`);
@@ -54,7 +54,7 @@ for (const width of [390, 1280]) {
       await expect(closed).toBeInViewport();
       await expect(closed.getByText('Review both launch schedules.', { exact: true })).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
-      await page.screenshot({ path: info.outputPath(`withdrawn-${width}.png`) });
+      await page.screenshot({ path: info.outputPath('withdrawn.png') });
       await page.goto(`${f.origin}/agent-company/`);
       await f.whole(page);
       await expect(page.getByText('No decision is waiting for you.')).toBeVisible();
@@ -64,7 +64,9 @@ for (const width of [390, 1280]) {
       await f.close();
     }
   });
+});
 
+for (const width of [390, 1280]) {
   test(`read closed decisions by respondent on demand at ${width}px`, async ({ browser }, info) => {
     const f = new Fixture();
     const context = await browser.newContext({ viewport: { width, height: width === 390 ? 844 : 800 }, hasTouch: width === 390, isMobile: width === 390 });

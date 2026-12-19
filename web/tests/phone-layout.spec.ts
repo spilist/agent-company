@@ -1,11 +1,12 @@
 import { test, expect, type Page, type Locator } from '@playwright/test';
 import { started, open, pane, message, send, kept, shot, longBoard, readingPosition } from './comment-fixture.ts';
-import { Fixture, OVERLORD, listed, pauseClock, serveEmbed, type Answer } from './workspace-fixture.ts';
+import { Fixture, OVERLORD, listed, nextPoll, pauseClock, serveEmbed, type Answer } from './workspace-fixture.ts';
 
 /** iOS Safari zooms into any focused field under 16px, which offsets every later tap (the typos). */
 test('every writing field is at least 16px on a phone', async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: 'light' });
   const page = await context.newPage();
+  await pauseClock(page);
   const f = await started(page);
   try {
     await page.getByRole('button', { name: 'Boards and decisions', exact: true }).tap();
@@ -47,7 +48,8 @@ test('writing keeps its text while the board refreshes', async ({ browser }) => 
     await kbd.getByRole('button', { name: 'ㅏ', exact: true }).tap();
     await kbd.getByRole('button', { name: 'ㄴ', exact: true }).tap();
     await f.apply('fixture-codex', { operation: 'comment', thread: f.show().comments[0].thread, body: 'Main arrives while you type.' });
-    await page.waitForTimeout(6500);
+    await nextPoll(page);
+    await expect(pane(page).getByText('Main arrives while you type.')).toBeVisible();
     await expect(message(page)).toHaveValue('한');
     const state = await page.evaluate(() => {
       const search = document.querySelector('input[aria-label="Find a conversation"]');
