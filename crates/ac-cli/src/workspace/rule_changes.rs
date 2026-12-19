@@ -83,7 +83,7 @@ pub(super) fn for_options_in(
         &inputs.base,
         &inputs.commit,
         specs,
-        inputs.generated,
+        &inputs.generated,
         inputs.rule_sources,
     )?))
 }
@@ -93,7 +93,7 @@ struct Inputs {
     base: String,
     commit: String,
     specs: Option<Vec<Spec>>,
-    generated: bool,
+    generated: Vec<String>,
     rule_sources: bool,
 }
 
@@ -120,10 +120,10 @@ fn inputs(options: &[String], cwd: &Path) -> super::Result<Option<Inputs>> {
         .filter(|path| !path.is_empty())
         .map(str::to_owned)
         .collect::<Vec<_>>();
-    let generated = changed.iter().any(|path| generated_path(path));
+    let generated = generated_requirements(&changed)?;
     let selected = specs(&changed)?;
     let rule_sources = selected.is_some();
-    let specs = if generated && selected.is_none() {
+    let specs = if !generated.is_empty() && selected.is_none() {
         Some(SPECS.to_vec())
     } else {
         selected
@@ -138,11 +138,57 @@ fn inputs(options: &[String], cwd: &Path) -> super::Result<Option<Inputs>> {
     }))
 }
 
-fn generated_path(path: &str) -> bool {
-    path.ends_with("/generated.rs")
-        || path.ends_with("_generated.rs")
-        || path.ends_with("generated.ts")
-        || path.contains("/generated/")
+fn generated_requirements(changed: &[String]) -> super::Result<Vec<String>> {
+    let mut suites = Vec::new();
+    for path in changed {
+        let suite = if path == ".github/ISSUE_TEMPLATE/Design.md"
+            || path == "crates/ac-cli/src/issues/generated.rs"
+        {
+            Some("issues")
+        } else if path == "web/src/compose.generated.ts"
+            || path == "crates/ac-cli/src/workspace/drafts/generated.rs"
+        {
+            Some("compose")
+        } else if path == "web/src/repository.generated.ts"
+            || path == "crates/ac-cli/src/workspace/repositories/generated.rs"
+        {
+            Some("repository")
+        } else if path == "web/src/board.generated.ts"
+            || path == "crates/ac-cli/src/workspace/board/generated.rs"
+        {
+            Some("board")
+        } else if path == "web/src/input-status.generated.ts"
+            || path == "crates/ac-cli/src/workspace/delivery/generated.rs"
+        {
+            Some("delivery")
+        } else if path == "crates/ac-cli/src/workspace/provider/generated.rs" {
+            Some("provider")
+        } else if path == "crates/ac-cli/src/workspace/generated.rs" {
+            Some("workspace")
+        } else if path == "crates/ac-cli/src/docs/generated.rs"
+            || path == "tools/xtask/generated.rs"
+        {
+            Some("docs")
+        } else if path == "crates/ac-cli/src/workspace/duty/generated.rs" {
+            Some("duty")
+        } else if path.ends_with("/generated.rs")
+            || path.ends_with("_generated.rs")
+            || path.ends_with("generated.ts")
+            || path.contains("/generated/")
+        {
+            return Err(
+                format!("Cannot attribute changed generated file {path} to a rule suite").into(),
+            );
+        } else {
+            None
+        };
+        if let Some(suite) = suite
+            && !suites.iter().any(|found| found == suite)
+        {
+            suites.push(suite.to_owned());
+        }
+    }
+    Ok(suites)
 }
 
 pub(super) fn has_install_option(options: &[String]) -> bool {
@@ -170,7 +216,7 @@ pub(super) fn prepare(
             &inputs.base,
             &inputs.commit,
             specs,
-            inputs.generated,
+            &inputs.generated,
             inputs.rule_sources,
         )?
         .unwrap_or_default()
@@ -364,7 +410,7 @@ fn compare(
     base: &str,
     commit: &str,
     specs: &[Spec],
-    generated: bool,
+    generated: &[String],
     rule_sources: bool,
 ) -> super::Result<Option<String>> {
     let before = worktree(repo, base.trim())?;
@@ -547,13 +593,13 @@ fn rule_rows(samples: &Value) -> super::Result<Rules> {
 
 #[cfg(test)]
 fn render_changes(before: &Value, after: &Value) -> super::Result<Option<String>> {
-    render_changes_with_generated(before, after, false, false)
+    render_changes_with_generated(before, after, &[], false)
 }
 
 fn render_changes_with_generated(
     before: &Value,
     after: &Value,
-    generated_file_changed: bool,
+    generated_files: &[String],
     rule_source_changed: bool,
 ) -> super::Result<Option<String>> {
     validate_assemblies(before)?;
@@ -572,15 +618,19 @@ fn render_changes_with_generated(
         .filter(|name| before.get(*name) != after.get(*name))
         .cloned()
         .collect::<Vec<_>>();
-    let generated_baseline = before
-        .keys()
-        .any(|name| name.starts_with("generated-output::"));
-    let generated_changed = changed_names
-        .iter()
-        .any(|name| name.starts_with("generated-output::") && before.contains_key(name));
-    if generated_file_changed && !generated_changed && (generated_baseline || !rule_source_changed)
-    {
-        return Err("Generated files changed without a changed generated-output sample".into());
+    for suite in generated_files {
+        let covered = changed_names.iter().any(|name| {
+            name.starts_with(&format!("generated-output::{suite}::")) && before.contains_key(name)
+        });
+        let baseline = before
+            .keys()
+            .any(|name| name.starts_with(&format!("generated-output::{suite}::")));
+        if !covered && (baseline || !rule_source_changed) {
+            return Err(format!(
+                "Generated files for {suite} changed without a changed generated-output sample"
+            )
+            .into());
+        }
     }
     for name in changed_names
         .iter()
@@ -589,6 +639,7 @@ fn render_changes_with_generated(
         if !before.contains_key(name) {
             continue;
         }
+        validate_output_source(&before, &after, name)?;
         let suite = name
             .strip_prefix("generated-output::")
             .and_then(|rest| rest.split("::").next())
@@ -639,7 +690,14 @@ fn render_changes_with_generated(
                         || changed.starts_with(&format!("board::{specific}::"))
                 }
                 "delivery" => specific == "status" && changed == "delivery-manual::status",
-                "workspace" => changed == "workspace-manual::command_descriptions",
+                "workspace" => match specific {
+                    "source" => changed == "workspace-manual::command_descriptions",
+                    "rules" => {
+                        changed.starts_with("workspace::")
+                            || changed.starts_with("workspace-manual::")
+                    }
+                    _ => false,
+                },
                 "docs" => changed.starts_with("docs::") || changed.starts_with("docs-manual::"),
                 "duty" => changed.starts_with("duty::"),
                 "issues" => false,
@@ -700,6 +758,66 @@ fn render_changes_with_generated(
         return Err("The changed-row table is too large for one installation decision".into());
     }
     Ok(Some(table))
+}
+
+fn validate_output_source(before: &Rules, after: &Rules, name: &str) -> super::Result<()> {
+    let Some(specific) = name.strip_prefix("generated-output::provider::") else {
+        return Ok(());
+    };
+    let (old, new) = match specific {
+        "table" => (provider_table_source(before), provider_table_source(after)),
+        "wrapper" => (
+            provider_wrapper_source(before),
+            provider_wrapper_source(after),
+        ),
+        _ => return Ok(()),
+    };
+    if old.is_some() && old != new {
+        return Err(
+            format!("Generated output {name} changed outside its sampled rule data").into(),
+        );
+    }
+    Ok(())
+}
+
+fn provider_table_source(rules: &Rules) -> Option<String> {
+    let source = generated_result(rules, "generated-output::provider::table")?;
+    let maximum = generated_result(rules, "generated-output::provider::maximum_length")?;
+    let category = generated_result(rules, "generated-output::provider::category")?;
+    let transition = generated_result(rules, "generated-output::provider::transition")?;
+    let invalid = generated_result(rules, "generated-output::provider::invalid_category")?;
+    Some(
+        source
+            .replace(
+                &format!("const MAX_LENGTH: usize = {maximum};"),
+                "const MAX_LENGTH: usize = @;",
+            )
+            .replace(category, "@CATEGORY@")
+            .replace(transition, "@TRANSITION@")
+            .replace(&format!("unwrap_or({invalid})"), "unwrap_or(@)"),
+    )
+}
+
+fn provider_wrapper_source(rules: &Rules) -> Option<String> {
+    let source = generated_result(rules, "generated-output::provider::wrapper")?;
+    let start = generated_result(rules, "generated-output::provider::start_state")?;
+    let accept = generated_result(rules, "generated-output::provider::accept_state")?;
+    let vectors = generated_result(rules, "generated-output::provider::vectors")?;
+    Some(
+        source
+            .replace(
+                &format!("fold({start}, step) == {accept}"),
+                "fold(@, step) == @",
+            )
+            .replace(vectors, "@VECTORS@"),
+    )
+}
+
+fn generated_result<'a>(rules: &'a Rules, name: &str) -> Option<&'a str> {
+    rules
+        .get(name)?
+        .values()
+        .find_map(|(_, result)| result.as_str())
 }
 
 fn validate_assemblies(samples: &Value) -> super::Result<()> {
@@ -934,7 +1052,7 @@ mod tests {
             base: "a".repeat(40),
             commit: "b".repeat(40),
             specs: Some(vec![SPECS[0]]),
-            generated: false,
+            generated: Vec::new(),
             rule_sources: false,
         };
         let different_suite = Inputs {
@@ -942,7 +1060,7 @@ mod tests {
             repo: base.repo.clone(),
             base: base.base.clone(),
             commit: base.commit.clone(),
-            generated: false,
+            generated: Vec::new(),
             rule_sources: false,
         };
         let different_base = Inputs {
@@ -950,7 +1068,7 @@ mod tests {
             base: "c".repeat(40),
             commit: "b".repeat(40),
             specs: Some(vec![SPECS[0]]),
-            generated: false,
+            generated: Vec::new(),
             rule_sources: false,
         };
         assert_ne!(cache_key(&base), cache_key(&different_suite));
@@ -1080,10 +1198,46 @@ mod tests {
             ["issues::placed", [[true, false]]]
         ]);
         assert!(
-            render_changes_with_generated(&unchanged, &unchanged, true, false)
+            render_changes_with_generated(&unchanged, &unchanged, &["issues".to_owned()], false,)
                 .unwrap_err()
                 .to_string()
                 .contains("without a changed generated-output sample")
+        );
+    }
+
+    #[test]
+    fn provider_source_edits_are_not_hidden_by_a_real_sample_change() {
+        let before = json!([
+            ["generated-output::provider::maximum_length", [["64"]]],
+            ["generated-output::provider::category", [["0, 1"]]],
+            ["generated-output::provider::transition", [["1, 2"]]],
+            ["generated-output::provider::invalid_category", [["0"]]],
+            [
+                "generated-output::provider::table",
+                [[
+                    "const MAX_LENGTH: usize = 64; CATEGORY: [0, 1]; TRANSITION: 1, 2; unwrap_or(0)"
+                ]]
+            ],
+            ["provider::maximum_length", [[64]]]
+        ]);
+        let after = json!([
+            ["generated-output::provider::maximum_length", [["63"]]],
+            ["generated-output::provider::category", [["0, 1"]]],
+            ["generated-output::provider::transition", [["1, 2"]]],
+            ["generated-output::provider::invalid_category", [["0"]]],
+            [
+                "generated-output::provider::table",
+                [[
+                    "const MAX_LENGTH: usize = 63 + 1; CATEGORY: [0, 1]; TRANSITION: 1, 2; unwrap_or(0)"
+                ]]
+            ],
+            ["provider::maximum_length", [[63]]]
+        ]);
+        assert!(
+            render_changes(&before, &after)
+                .unwrap_err()
+                .to_string()
+                .contains("outside its sampled rule data")
         );
     }
 

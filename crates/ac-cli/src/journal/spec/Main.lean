@@ -241,7 +241,10 @@ private def deliveryOutputCases : Translate.Module := {
 private def workspaceOutputCases : Translate.Module := {
   source := ""
   tests := ""
-  cases := fun () => [("source", pure [[toJson AcWorkspace.rustCommands]])]
+  cases := fun () => [
+    ("source", pure [[toJson AcWorkspace.rustCommands]]),
+    ("rules", pure [[toJson AcWorkspace.rustSource]])
+  ]
 }
 
 def main (args : List String) : IO UInt32 := do
