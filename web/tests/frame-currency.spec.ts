@@ -670,6 +670,7 @@ test('Tokens and Machines use one non-modal panel in the same place on Home, Rec
       // Boards
       if (width === 390) await page.getByRole('button', { name: 'Boards and decisions', exact: true }).click();
       await check('boards-tokens', 'Tokens');
+      await check('boards-machines', 'Machines');
       if (width === 390) await page.getByRole('button', { name: 'Boards and decisions', exact: true }).click();
       await expect(page.locator('.rail-panel')).toBeHidden();
       // Recent
@@ -677,6 +678,7 @@ test('Tokens and Machines use one non-modal panel in the same place on Home, Rec
       await page.getByRole('button', { name: 'Recent', exact: true }).click();
       await expect(page.getByRole('region', { name: 'Recent conversations', exact: true })).toBeVisible();
       await check('recent-tokens', 'Tokens');
+      await check('recent-machines', 'Machines');
       if (width === 390) await page.getByRole('button', { name: 'Recent', exact: true }).click();
       // Conversation
       await page.goto('https://overlay.test/agent-company/other/main-thread');
@@ -692,7 +694,30 @@ test('Tokens and Machines use one non-modal panel in the same place on Home, Rec
       expect(boxes['home-tokens']!.height).toBe(boxes['boards-tokens']!.height);
       expect(boxes['home-tokens']!.height).toBe(boxes['recent-tokens']!.height);
       expect(boxes['home-tokens']!.height).toBe(boxes['conversation-tokens']!.height);
+      expect(boxes['home-machines']!.height).toBe(boxes['boards-machines']!.height);
+      expect(boxes['home-machines']!.height).toBe(boxes['recent-machines']!.height);
       expect(boxes['home-machines']!.height).toBe(boxes['conversation-machines']!.height);
     } finally { await context.close(); }
   }
+});
+
+test('Escape leaves an open edit before closing the open Tokens panel', async ({ page }) => {
+  await overlay(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('https://overlay.test/agent-company/');
+  await page.getByLabel('Access key', { exact: true }).fill('test-key');
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  await page.goto('https://overlay.test/agent-company/other/main-thread');
+  await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  const editor = page.getByRole('textbox', { name: 'Edit message', exact: true });
+  await editor.fill('Changed by mistake');
+  await page.getByRole('button', { name: 'Show quota panel', exact: true }).click();
+  await expect(page.locator('.rail-panel')).toBeVisible();
+  await editor.press('Escape');
+  await expect(editor).toHaveCount(0);
+  await expect(page.locator('.rail-panel')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.rail-panel')).toBeHidden();
+  await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true })).toBeVisible();
 });

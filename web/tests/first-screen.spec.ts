@@ -658,6 +658,9 @@ async function homeFixture(f: Fixture, page: Page) {
   await f.apply('fixture-codex', { operation: 'wait', task: waiting, expected: f.thread(waiting).basis.task!.expected, sortie: waitingSortie, reason: 'Need a reading.', resume_when: 'The private resume reason never shown on Home.', uncertain: false, commit: null });
   await f.apply('fixture-codex', { operation: 'promise', thread, source: source.event, body: 'Keep the dashboard readable on a phone.', deadline: '2026-12-01T00:00:00Z', outcome_kind: null, outcome_reference: null, outcome_phase: null });
   await f.apply('fixture-codex', { operation: 'promise', thread: notes, source: notesSource.event, body: 'Refresh the meeting notes after the next merge.', deadline: '2099-01-01T00:00:00Z', outcome_kind: null, outcome_reference: null, outcome_phase: null });
+  await f.apply('fixture-codex', { operation: 'promise', thread, source: source.event, body: 'A withdrawn promise that Home must not show.', deadline: '2099-02-01T00:00:00Z', outcome_kind: null, outcome_reference: null, outcome_phase: null });
+  const withdrawn = f.show().promises!.find(p => p.body.startsWith('A withdrawn promise'))!;
+  await f.apply('fixture-codex', { operation: 'resolve_promise', thread, promise: withdrawn.id, evidence: null, reason: 'Withdrawn for this check.' });
   mkdirSync(join(f.store, 'runtime/current'), { recursive: true });
   writeFileSync(join(f.store, 'runtime/current/revision'), 'a'.repeat(40));
   await enter(page, f);
@@ -715,6 +718,7 @@ test('phone home shows decisions, promises, blocked work, recent change and goal
     await expect(main.getByText(/Accepted does not mean installed/)).toBeHidden();
     await expect(main.locator('[data-work-details]').first()).not.toHaveAttribute('open');
     const text = await main.innerText();
+    expect(text).not.toContain('A withdrawn promise that Home must not show.');
     expect(text).not.toContain('Go to goals');
     expect(text).not.toContain('Conversation with the commander');
     expect(text).not.toContain("The company's work");
@@ -728,6 +732,7 @@ test('phone home shows decisions, promises, blocked work, recent change and goal
     await main.locator('[data-build-details] summary').click();
     await expect(main.getByText(/Accepted does not mean installed/)).toBeVisible();
     expect(home.promises).toHaveLength(2);
+    expect(f.show().promises!.filter(p => p.status === 'withdrawn')).toHaveLength(1);
     expect(home.blocked).toHaveLength(2);
     expect(home.goals).toHaveLength(5);
     expect(home.recent?.title).toBe('Phone reads at a glance work 1');

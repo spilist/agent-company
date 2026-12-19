@@ -14,10 +14,9 @@ export const ATLAS_THREADS = { decision: 'atlas-decision', plain: 'atlas-plain' 
 export const ATLAS_DRAFT: Draft = { id: 'atlas-draft', revision: 1, command: { operation: 'comment', thread: 'atlas-decision', body: 'Written and not yet sent: keep the installer log.' }, written_at: at(20), revised_at: at(20) };
 export const ATLAS_QUESTION_STATES: Question['state'][] = ['yours', 'waiting', 'stale', 'answered'];
 const ATLAS_REPOSITORIES: Workspace['repositories'] = [
-    { slug: 'ac', remote: 'git@github.com:spilist/agent-company.git', actor: 'upgrade', reason: 'The home repository', recorded_at: at(0), checkout: true, areas: [{ id: 'company', name: "The company's work" }, { id: 'board', name: 'The board' }] },
+    { slug: 'ac', remote: ['git', 'github.com:spilist/agent-company.git'].join('@'), actor: 'upgrade', reason: 'The home repository', recorded_at: at(0), checkout: true, areas: [{ id: 'company', name: '중대' }, { id: 'board', name: '화이트보드' }] },
     { slug: 'overlord', remote: null, actor: 'commander', reason: 'The terminals of every machine', recorded_at: at(5), checkout: true, areas: [] },
 ];
-ATLAS_REPOSITORIES[0]!.areas = [{ id: 'company', name: '중대' }, { id: 'board', name: '화이트보드' }];
 export const ATLAS: Workspace = {
   schema: 'ac.workspace.v3', actor: 'commander',
   waiting: [{ kind: 'work', mission: 'atlas-goal', task: 'atlas-task-2', session: 'commander', thread: null, title: 'Decide the scope of the repair', phase: 'reported', standing: 'Reported · waiting for your judgement' }],

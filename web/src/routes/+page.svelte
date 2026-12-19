@@ -386,8 +386,9 @@
 <svelte:head><title>{attentionCount ? `(${attentionCount}) ` : ''}Agent Company</title><meta name="description" content="A shared whiteboard for goals, conversations and useful work." /></svelte:head>
 {#snippet statusNotice()}<div class="notice" class:recovery role="status">{#if pending}<p>{pending.committed ? 'Message saved; waiting for the workspace to update.' : 'A message has no confirmed receipt. Your original input is saved.'}</p>{#if !pending.committed}<button type="button" disabled={busy || !connected} onclick={() => void retry()}>Retry saved submission</button>{/if}{:else}<p>{shown && !connected ? 'Disconnected · showing last observation. ' : ''}{error || connectionError}</p>{/if}{#if !connected && (shown || (readingPage && token && !needsLogin))}<button type="button" onclick={() => void refresh()}>Reconnect</button>{/if}{#if error && !pending}<button aria-label="Dismiss notice" onclick={() => error = ''}>×</button>{/if}</div>{/snippet}
 <svelte:window onclickcapture={e => { const at = e.target instanceof Element ? e.target : null, card = at?.closest('[data-decision]')?.getAttribute('data-decision') ?? undefined; if (!card && (!at?.closest('a, button, input, textarea, select, summary, label, [role="button"]') || at.closest('.notice'))) return; if (queued?.from && queued.from !== card) queued = undefined; const hit = carried.find(c => c.id === card); carried = hit ? [...carried.filter(c => c !== hit), hit] : card ? carried : []; }} onkeydown={e => {
+  if (e.defaultPrevented) return;
   if (e.key === 'Escape' && inlinePanel) { e.preventDefault(); dismissPanel(); return; }
-  if (readingPage || e.defaultPrevented) return;
+  if (readingPage) return;
   if (e.key === 'Escape' && showCompany) { showCompany = false; return; }
   if (e.key === 'Escape' && terminals.current) { terminals.close(); return; }
   if (e.key === 'Escape') { close(); menu = false; }
@@ -453,9 +454,8 @@
   .frame { --rail: calc(var(--width-rail) + var(--sl)); display: grid; grid-template-columns: var(--rail) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); flex: 1; min-height: 0; contain: layout; overflow: hidden; }
   .workspace > button { min-height: var(--tap); }
   .shell :global(.rail-panel) { flex: none; }
-  @media (max-width: 650px) and (max-height: 740px) {
-    .top:has(+ .frame + .keyboard) :global(.rail-panel .display) { max-height: var(--tap); }
-  }
+  @media (max-height: 740px) { .top:has(+ .frame + .keyboard) :global(.rail-panel .display) { max-height: var(--tap); } }
+  @media (max-height: 500px) { .top:has(+ .frame + .keyboard) :global(.rail-panel) { padding-top: 0; } }
   @media (max-width: 899px) {
     .shell > .keyboard { padding: 0 0 var(--space-dock); }
     .frame:has(+ .keyboard) :global(.pane > .composer) { padding-bottom: var(--g2); }

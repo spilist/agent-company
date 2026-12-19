@@ -95,13 +95,19 @@ pub(super) async fn snapshot(
             &mut |_| {},
         )?;
         if kind == "look" {
+            let mut home = serde_json::to_value(&shown.home)?;
+            for promise in home["promises"].as_array_mut().into_iter().flatten() {
+                if let Some(row) = promise.as_object_mut() {
+                    row.remove("body");
+                }
+            }
             let mut view = json!({
                 "schema": shown.schema,
                 "actor": &shown.actor,
                 "questions": &shown.questions,
                 "decisions": &shown.decisions,
                 "waiting": &shown.waiting,
-                "home": &shown.home,
+                "home": home,
                 "goals": &shown.goals,
                 "threads": &shown.threads,
                 "journal": {"tasks": &shown.journal.tasks},
