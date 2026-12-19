@@ -3,7 +3,7 @@ use super::roster::{self, Entry};
 pub(super) use super::roster::{
     configured, discovering, enabled_for_binding, enabled_legacy, requested, roster,
 };
-use super::{launch, overlord, rotation_generated, seat, seat_settings};
+use super::{launch, overlord, pi_setup, rotation_generated, seat, seat_settings};
 use ac_agents::{
     account::{Binding, GO_METERS},
     worker::worker,
@@ -20,6 +20,17 @@ use std::{
 pub(super) const PROVIDER_KEYS: ac_agents::account::ProviderKeys =
     &crate::workspace::vault::worker_provider_key;
 
+pub(super) fn discovered_profile_binding(agent: &str, profile: Option<&str>) -> Result<Binding> {
+    let binding = Binding::discover_profile(agent, profile, PROVIDER_KEYS)?;
+    if agent == "pi" {
+        pi_setup::verify(&binding.pi_root()?, &binding.executable("pi")?)?;
+    }
+    Ok(binding)
+}
+
+pub(super) fn discovered_binding(agent: &str) -> Result<Binding> {
+    discovered_profile_binding(agent, None)
+}
 pub(super) fn observable(caps: &Value, spec: &ac_agents::worker::Worker) -> bool {
     overlord::observes(caps, spec)
         && (spec.provider != "muse" || overlord::builtin(caps, "muse-quota", "quota"))
@@ -32,7 +43,8 @@ pub(super) fn inventory() -> Result<Value> {
     let (discovery, entries) = roster(&seat::agents_path()?)?;
     Ok(Value::Array(entries.iter().filter_map(|entry| {
         let worker = worker(&entry.agent)?;
-        let profile = Binding::discover_profile(worker.name, entry.profile.as_deref(), PROVIDER_KEYS);
+        let profile =
+            discovered_profile_binding(worker.name, entry.profile.as_deref());
         let model = launch::automatic_named(worker, entry.model.as_deref());
         let delivery = caps.as_ref().and_then(|c| overlord::delivers(c, worker.name));
         let model_name = match &model {
@@ -158,9 +170,7 @@ fn select_mode(
         if !observable(&caps, spec) || skip.iter().any(|s| s == &entry.agent || s == &entry.name) {
             continue;
         }
-        let Ok(binding) =
-            Binding::discover_profile(spec.name, entry.profile.as_deref(), PROVIDER_KEYS)
-        else {
+        let Ok(binding) = discovered_profile_binding(spec.name, entry.profile.as_deref()) else {
             continue;
         };
         if config.as_ref().is_some_and(|entries| {

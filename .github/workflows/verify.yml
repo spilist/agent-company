@@ -132,7 +132,6 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/verify-setup
         with:
-          lean: 'true'
           node: 'true'
       - name: Web packages
         run: cargo xtask web-bootstrap
@@ -165,18 +164,17 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('web/package-lock.json') }}
-          restore-keys: playwright-${{ runner.os }}-
-      - name: Install the browsers
-        if: steps.playwright.outputs.cache-hit != 'true'
+          key: playwright-browsers-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('web/node_modules/playwright-core/browsers.json') }}
+          restore-keys: |
+            playwright-browsers-v1-${{ runner.os }}-${{ runner.arch }}-
+            playwright-${{ runner.os }}-
+      - name: Ensure Chromium and its system libraries
         run: cargo xtask web-browser --with-deps
-      - name: Install the browser system libraries only
-        if: steps.playwright.outputs.cache-hit == 'true'
-        run: cargo xtask web-browser-deps
       - name: Web verification
         run: cargo xtask ci-web
+      # PR cache saves are local to their merge ref; don't upload the same archive per PR.
       - name: Save the Playwright browsers (main only, on a miss)
-        if: github.event_name == 'push' && steps.playwright.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/main' && steps.playwright.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: ~/.cache/ms-playwright

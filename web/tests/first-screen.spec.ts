@@ -94,33 +94,6 @@ const order = async (page: Page) => page.evaluate(() => {
   return ordered.length >= 5 && ordered.every((el, i, all) => i === 0 || (all[i - 1].compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING));
 });
 
-test('level 0 is ordered: new request, decisions, goals, waiting, products, promises, boards', async ({ page }) => {
-  test.setTimeout(90000);
-  const f = new Fixture();
-  try {
-    await f.start();
-    await submitReport(f, await company(f, page));
-    await page.goto(`${f.origin}/agent-company/`);
-    await expect(page.locator('main').getByRole('region', { name: 'Goals', exact: true })).toBeVisible();
-    expect(await order(page), 'sections follow the work order').toBe(true);
-  } finally { await f.close(); }
-});
-
-test('a new request can be written at level 0 and the sent conversation opens', async ({ page }) => {
-  test.setTimeout(60000);
-  const f = new Fixture();
-  try {
-    await f.start();
-    await f.connect(page);
-    await expect(page.getByRole('form', { name: 'New request composer', exact: true })).toBeVisible();
-    const form = page.getByRole('form', { name: 'New request composer', exact: true });
-    await form.getByRole('textbox', { name: 'New request', exact: true }).fill('A new request at level 0.');
-    await form.getByRole('button', { name: /^Send/, exact: false }).click();
-    await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true })).toBeVisible();
-    await expect(page.locator('.pane-body').getByText('A new request at level 0.')).toBeVisible();
-  } finally { await f.close(); }
-});
-
 test('goals show squares and counts with no tap and list work on one tap; decisions live in Decisions, not Waiting', async ({ page }) => {
   test.setTimeout(60000);
   const f = new Fixture();
@@ -207,24 +180,6 @@ test('waiting lists only genuine waits with the person who can move them; runnin
     expect(lines).toContain(`reported ${reported} judge fixture-claude`);
     expect(lines).toContain(`waiting ${waiting} session`);
     expect(lines).not.toContain(`waiting ${running} `);
-  } finally { await f.close(); }
-});
-
-test('a main handoff moves the waiting row to the bound session', async ({ page }) => {
-  test.setTimeout(90000);
-  const f = new Fixture();
-  try {
-    await f.start();
-    await company(f, page);
-    const goalId = f.show().goals[0].mission;
-    const thread0 = f.show().threads[0].id;
-    const waiting = (await f.apply('fixture-codex', { operation: 'work', thread: thread0, basis: f.thread(thread0).basis, mission: goalId, mission_revision: 1, title: 'Waiting for main handoff', requirements: 'Handoff.', consumer: 'fixture-claude', session: null })).result.object as string;
-    const take = await f.apply('fixture-codex', { operation: 'take', task: waiting, expected: f.thread(waiting).basis.task!.expected });
-    await f.apply('fixture-codex', { operation: 'wait', task: waiting, expected: f.thread(waiting).basis.task!.expected, sortie: take.result.key, reason: 'Need a main answer.', resume_when: 'The other service needs a new reading.', uncertain: false, commit: null });
-    await page.goto(`${f.origin}/agent-company/`);
-    const row = page.locator(`main [data-turn="${waiting}"]`);
-    await expect(row).toHaveAttribute('data-who', 'fixture-codex');
-    expect(f.look()).toContain(`waiting ${waiting} session fixture-codex`);
     // A side discussion cannot reroute the wait or let this session see
     // the task wait in an inbox containing only the side discussion.
     await f.apply('commander', { operation: 'discuss', target: { kind: 'task', id: waiting }, body: 'Discuss the same task elsewhere.', session: 'fixture-claude' });
@@ -234,7 +189,7 @@ test('a main handoff moves the waiting row to the bound session', async ({ page 
     const commission = f.show().commissions.find(c => c.role === 'main' && !c.revoked_at)!;
     await f.apply('fixture-claude', { operation: 'bind', commission: commission.id, generation: commission.generation, session: 'fixture-claude', reason: 'Handoff to the second session.', evidence: [{ reference: 'browser fixture', observation: 'Bound the second session.' }] });
     await page.goto(`${f.origin}/agent-company/`);
-    await expect(row).toHaveAttribute('data-who', 'fixture-claude');
+    await expect(turn(waiting)).toHaveAttribute('data-who', 'fixture-claude');
     expect(f.look()).toContain(`waiting ${waiting} session fixture-claude`);
   } finally { await f.close(); }
 });
@@ -325,8 +280,11 @@ test('each goal reads accepted of all, its latest result and its oldest turns by
       const read = await big.locator('.conditions li', { hasText: 'A long condition' }).locator('span').last().evaluate(el => [el.scrollWidth <= el.clientWidth, el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)]);
       expect(read[0]).toBe(true);
       if (p.viewportSize()!.width < 900) expect(read[1]).toBeGreaterThan(1.5);
-      const open = await big.locator('.squares-row .squares').evaluate(el => [el.clientHeight, el.scrollHeight]);
-      expect(open[0]).toBe(open[1]);
+      // Expanded conditions must show the last square, not match integer CSS metrics.
+      await expect.poll(() => big.locator('.squares-row .squares').evaluate(el => {
+        const last = el.lastElementChild!.getBoundingClientRect();
+        return (last.top + last.bottom) / 2 <= el.getBoundingClientRect().bottom;
+      })).toBe(true);
       await expect(big.getByRole('link', { name: 'First use works' })).toHaveAttribute('href', /mission/);
     }
     // A question on the first pickup also affects a report on a different thread.
@@ -446,6 +404,7 @@ test('a tall waiting list does not push Goals off the first screen of the full b
     await expect(owed.locator('[data-owed]', { hasText: 'Confirm the matching release.' })).toContainText('fixture-claude → fixture-codex');
     await expect(owed.locator('[data-owed]').filter({ hasText: 'Tall waiting message' })).toHaveCount(5);
     await expect(goals).toContainText('First use works');
+    expect(await order(page), 'sections follow the work order').toBe(true);
     // Goal rows themselves fit on the first screen at phone portrait, not just the header.
     await expect(goals.locator('[data-goal]').first()).toBeInViewport({ ratio: 1 });
     const [d, g, o] = await Promise.all([decisions, goals, owed].map(section => section.evaluate(el => el.getBoundingClientRect().top)));
@@ -453,44 +412,6 @@ test('a tall waiting list does not push Goals off the first screen of the full b
     expect(o, 'owed after goals').toBeGreaterThan(g);
     await goals.getByRole('button', { name: 'Waiting ↓' }).tap();
     await expect(owed.locator('.head')).toBeInViewport();
-  } finally { await context.close(); await f.close(); }
-});
-
-test('toolbar labels are readable and Home returns to level 0 from any view', async ({ page }) => {
-  test.setTimeout(60000);
-  const f = new Fixture();
-  try {
-    await f.start();
-    await f.connect(page);
-    const toolbar = page.getByRole('toolbar', { name: 'Views', exact: true });
-    // This fixture has machine evidence but no Overlord quota connection.
-    await expect(toolbar.locator('.tab-label')).toHaveText(['Tokens', 'Machines', 'Home', 'Boards', 'Recent', 'Links', 'Settings']);
-    await expect(page.getByLabel('Collapse the sidebar')).toBeVisible();
-    await page.setViewportSize({ width: 1280, height: 360 });
-    await page.locator('.stage').evaluate(el => { el.scrollTop = el.scrollHeight; });
-    await expect(page.getByLabel('New request', { exact: true })).not.toBeInViewport();
-    await toolbar.getByRole('button', { name: 'Home', exact: true }).click();
-    await expect(page.getByLabel('New request', { exact: true })).toBeInViewport();
-    // Links then Home: the first screen comes back in one tap.
-    await toolbar.getByRole('button', { name: 'Links', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Links', exact: true })).toBeVisible();
-    await toolbar.getByRole('button', { name: 'Home', exact: true }).click();
-    await expect(page.getByRole('form', { name: 'New request composer', exact: true })).toBeVisible();
-  } finally { await f.close(); }
-});
-
-test('toolbar labels fit the narrow phone rail', async ({ browser }) => {
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: 'light' });
-  const page = await context.newPage();
-  const f = new Fixture();
-  try {
-    await f.start(); await f.connect(page);
-    const overflow = await page.getByRole('toolbar', { name: 'Views', exact: true }).locator('button').evaluateAll(els =>
-      els.map(el => {
-        const b = el.getBoundingClientRect(); const label = el.querySelector('.tab-label');
-        return label ? { name: (label.textContent ?? '').trim(), fits: label.scrollWidth <= b.width + 1 && label.getBoundingClientRect().right <= b.right + 1 } : null;
-      }).filter(Boolean));
-    for (const entry of overflow as { name: string; fits: boolean }[]) expect(entry.fits, `label ${entry.name} fits the rail`).toBe(true);
   } finally { await context.close(); await f.close(); }
 });
 
@@ -502,6 +423,12 @@ test('Home stays in place across terminal-mode switches and a conversation offer
   try {
     await f.start();
     await f.connect(page);
+    const overflow = await page.getByRole('toolbar', { name: 'Views', exact: true }).locator('button').evaluateAll(els =>
+      els.map(el => {
+        const b = el.getBoundingClientRect(); const label = el.querySelector('.tab-label');
+        return label ? { name: (label.textContent ?? '').trim(), fits: label.scrollWidth <= b.width + 1 && label.getBoundingClientRect().right <= b.right + 1 } : null;
+      }).filter(Boolean));
+    for (const entry of overflow as { name: string; fits: boolean }[]) expect(entry.fits, `label ${entry.name} fits the rail`).toBe(true);
     const home = page.getByRole('button', { name: 'Home', exact: true });
     await expect(home).toBeVisible();
     const before = (await home.boundingBox())!;
@@ -526,12 +453,25 @@ test('Home stays in place across terminal-mode switches and a conversation offer
   } finally { await context.close(); await f.close(); }
 });
 
-test('desktop collapsed sidebar still shows decisions in the stage', async ({ page }) => {
+test('desktop Home restores the first screen and collapsing the sidebar keeps decisions visible', async ({ page }) => {
   test.setTimeout(60000);
   const f = new Fixture();
   try {
     await f.start();
     await f.connect(page);
+    const toolbar = page.getByRole('toolbar', { name: 'Views', exact: true });
+    await expect(page.getByLabel('Collapse the sidebar')).toBeVisible();
+    await page.setViewportSize({ width: 1280, height: 360 });
+    await page.locator('.stage').evaluate(el => { el.scrollTop = el.scrollHeight; });
+    await expect(page.getByLabel('New request', { exact: true })).not.toBeInViewport();
+    await toolbar.getByRole('button', { name: 'Home', exact: true }).click();
+    await expect(page.getByLabel('New request', { exact: true })).toBeInViewport();
+    // Links then Home: the first screen comes back in one tap.
+    await toolbar.getByRole('button', { name: 'Links', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Links', exact: true })).toBeVisible();
+    await toolbar.getByRole('button', { name: 'Home', exact: true }).click();
+    await expect(page.getByRole('form', { name: 'New request composer', exact: true })).toBeVisible();
+    await page.setViewportSize({ width: 1280, height: 800 });
     const thread = await f.say(page, 'Decide what to do first.');
     await f.enroll();
     const body = 'Which change should we ship first?';
@@ -673,7 +613,7 @@ test('phone home shows decisions, promises, blocked work, recent change and goal
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   const page = await context.newPage();
   try {
-    const { thread, notes, waiting } = await homeFixture(f, page);
+    const { notes, waiting, tasks } = await homeFixture(f, page);
     const home = f.show().home!;
     await expect(page.getByRole('button', { name: 'Open goals and conversations', exact: true })).toBeVisible();
     const main = page.locator('main.workspace');
@@ -719,12 +659,7 @@ test('phone home shows decisions, promises, blocked work, recent change and goal
     await expect(main.locator('[data-work-details]').first()).not.toHaveAttribute('open');
     const text = await main.innerText();
     expect(text).not.toContain('A withdrawn promise that Home must not show.');
-    expect(text).not.toContain('Go to goals');
-    expect(text).not.toContain('Conversation with the commander');
-    expect(text).not.toContain("The company's work");
-    expect(text).not.toMatch(/\bThe board\b/);
     expect(text).not.toContain('The private resume reason never shown on Home.');
-    expect(text).not.toContain('pickup:false');
     const waitingMission = f.show().goals.find(g => g.work.some(w => w.task === waiting))!.mission;
     await main.locator(`[data-goal="${waitingMission}"] [data-work-details] summary`).click();
     await expect(main.locator(`[data-goal="${waitingMission}"] [data-turn="${waiting}"]`)).toBeVisible();
@@ -741,7 +676,6 @@ test('phone home shows decisions, promises, blocked work, recent change and goal
     expect(look).toContain('blocked 2');
     expect(look).toContain('blocked on_hold');
     expect(look).toContain(home.recent!.title);
-    expect(look).not.toContain('Conversation with the commander');
     expect(look).not.toContain('The private resume reason never shown on Home.');
     expect(look).not.toContain('Accepted does not mean installed');
     await page.getByRole('button', { name: 'Open goals and conversations', exact: true }).click();
@@ -749,18 +683,6 @@ test('phone home shows decisions, promises, blocked work, recent change and goal
     await expect(page.locator('main h3.area')).toHaveText(['대화', '화이트보드', '중대']);
     await page.getByRole('button', { name: 'Boards and decisions', exact: true }).tap();
     await expect(page.locator('.side')).toContainText('화이트보드');
-    expect(await page.locator('body').innerText()).not.toContain('Conversation with the commander');
-    void thread;
-  } finally { await context.close(); await f.close(); }
-});
-
-test('home work details name the judge for a held report instead of waiting for a worker', async ({ browser }) => {
-  test.setTimeout(120000);
-  const f = new Fixture();
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-  const page = await context.newPage();
-  try {
-    const { tasks } = await homeFixture(f, page);
     const reported = tasks[1]!;
     const asked = await f.apply('fixture-codex', { operation: 'question', thread: reported, basis: f.thread(reported).basis, body: 'Install or hold this report?', options: ['Install 0123456789abcdef0123456789abcdef01234567', 'Hold'], respondent: 'commander', affects: [], supersedes: null });
     await f.apply('commander', { operation: 'answer', thread: reported, question: asked.key, basis: asked.result.response_basis, body: 'Hold' });

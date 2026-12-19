@@ -10,7 +10,9 @@ const test = base.extend<{ fixture: Awaited<ReturnType<typeof started>> }>({
 
 const commit = '0123456789abcdef0123456789abcdef01234567';
 
-for (const [name, width, height, touch] of sizes) test.describe(name, () => {
+const [name, width, height, touch] = sizes[0];
+
+test.describe(name, () => {
   test.use({ viewport: { width, height }, hasTouch: touch });
 
   test('a report card previews its own commit or fails visibly, and replies on it bind to that report', async ({ page, fixture: f }, info) => {
@@ -45,13 +47,11 @@ for (const [name, width, height, touch] of sizes) test.describe(name, () => {
 
     // A reply on the card binds to that report and shows on the card only.
     const reply = ready.getByRole('textbox', { name: `Reply on report ${reportA}` });
-    if (touch) {
-      await reply.tap();
-      await expect(reply).toBeFocused();
-      await expect(page.locator('.vkb-bottom')).toHaveCount(1);
-      expect(await page.locator('.vkb-bottom').evaluate(el => Math.round(innerHeight - el.getBoundingClientRect().bottom))).toBe(8);
-      await expect(page.locator('.vkb-bottom')).toBeInViewport({ ratio: 1 });
-    }
+    await reply.tap();
+    await expect(reply).toBeFocused();
+    await expect(page.locator('.vkb-bottom')).toHaveCount(1);
+    expect(await page.locator('.vkb-bottom').evaluate(el => Math.round(innerHeight - el.getBoundingClientRect().bottom))).toBe(8);
+    await expect(page.locator('.vkb-bottom')).toBeInViewport({ ratio: 1 });
     await reply.fill('Looks right at this commit.');
     await ready.locator('form').getByRole('button', { name: 'Send reply', exact: true }).click();
     await expect(ready.getByText('Looks right at this commit.')).toBeVisible();

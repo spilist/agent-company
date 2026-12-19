@@ -1,6 +1,6 @@
 use super::Result;
 use super::roster::{Entry, Requested, configured, enabled_for_binding};
-use super::rotation::{PROVIDER_KEYS, usage_unreadable};
+use super::rotation::{discovered_profile_binding, usage_unreadable};
 use super::{rotation_generated, seat};
 use ac_agents::account::Binding;
 
@@ -9,7 +9,7 @@ pub(super) fn bare_binding(
     profile: Option<&str>,
     worker_name: &str,
 ) -> Result<Binding> {
-    let binding = Binding::discover_profile(agent, profile, PROVIDER_KEYS)?;
+    let binding = discovered_profile_binding(agent, profile)?;
     let unreadable = usage_unreadable(&binding);
     let listed = unreadable
         && configured(&seat::agents_path()?)?.is_some_and(|entries| {
@@ -38,7 +38,7 @@ pub(super) fn named_entry_binding(entry: &Entry) -> Result<Binding> {
         )
         .into());
     }
-    let binding = Binding::discover_profile(&entry.agent, entry.profile.as_deref(), PROVIDER_KEYS)?;
+    let binding = discovered_profile_binding(&entry.agent, entry.profile.as_deref())?;
     let listed = enabled_for_binding(
         std::slice::from_ref(entry),
         &entry.name,

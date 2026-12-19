@@ -276,3 +276,32 @@ fn every_picked_opencode_profile_is_checked_after_an_earlier_check_fails() {
         assert!(err.contains(&format!("{name} model check")), "{err}");
     }
 }
+
+#[test]
+fn enabled_unreadable_pi_rotates_without_quota_but_a_mismatched_account_does_not() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("config.json");
+    fs::write(
+        &config,
+        r#"[{"agent":"pi","account":"opengateway:listed","enabled":true}]"#,
+    )
+    .unwrap();
+    let pick = |bound: &str| {
+        choose_with(
+            dir.path(),
+            &config,
+            &json!({"accounts":[]}),
+            || Ok(vec![]),
+            |entry| entry.agent == "pi" && entry.account == bound,
+            |agent| UsageAdmitsInputs {
+                unreadable: agent == "pi",
+                listed: agent == "pi",
+                ..UsageAdmitsInputs::default()
+            },
+            |agent| (agent == "pi").then(|| "opengateway:listed".into()),
+        )
+    };
+
+    assert_eq!(pick("opengateway:listed").unwrap().0, "pi");
+    assert!(pick("opengateway:other").is_err());
+}

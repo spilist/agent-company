@@ -165,6 +165,7 @@ fn reading_for(
             Some(RouteProblem::Own) => Profile::Own,
             Some(RouteProblem::Key) => Profile::Keyless,
             Some(RouteProblem::Unchosen) => Profile::Unchosen,
+            Some(RouteProblem::Opengateway) => Profile::Auth,
             None => Profile::Unverified,
         },
         _ => Profile::Unverified,
@@ -235,7 +236,7 @@ pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
     };
     let mut agents = BTreeMap::new();
     for spec in WORKERS {
-        let binding = Binding::discover(spec.name, rotation::PROVIDER_KEYS);
+        let binding = rotation::discovered_binding(spec.name);
         let observer = caps.as_ref().map(|caps| rotation::observable(caps, spec));
         let verified = binding
             .as_ref()
@@ -266,11 +267,7 @@ pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
             let Some(spec) = worker(&entry.agent) else {
                 continue;
             };
-            let binding = Binding::discover_profile(
-                spec.name,
-                entry.profile.as_deref(),
-                rotation::PROVIDER_KEYS,
-            );
+            let binding = rotation::discovered_profile_binding(spec.name, entry.profile.as_deref());
             let observer = caps.as_ref().map(|caps| rotation::observable(caps, spec));
             let verified = binding
                 .as_ref()
@@ -474,5 +471,7 @@ pub(crate) fn tag(root: &Path) -> String {
     )
 }
 
+#[cfg(test)]
+mod history_tests;
 #[cfg(test)]
 mod tests;

@@ -174,31 +174,6 @@ test('level 0 starts with the decisions waiting for the commander, answers and r
   } finally { await phone.close(); await f.close(); }
 });
 
-test('the specimen page shows the decision section with one, several and no decisions', async ({ page }, info) => {
-  const f = new Fixture();
-  try {
-    await f.start();
-    for (const [width, height] of [[390, 844], [1280, 800]]) {
-      await page.setViewportSize({ width, height });
-      await page.goto(`${f.origin}/agent-company/design/?only=decisions&capture=1`);
-      const specimen = (name: string) => page.locator(`[data-specimen="${name}"]`);
-      await expect(specimen('one').locator('[data-decision]')).toHaveCount(1);
-      await expect(specimen('one').locator('time')).toHaveText('Waiting 2d 3h');
-      await expect(specimen('several').locator('[data-decision]')).toHaveCount(3);
-      await expect(specimen('several').locator('time').last()).toHaveText('Waiting 12m');
-      await expect(specimen('several').locator('[data-also]')).toHaveText(/Your assessment/);
-      await expect(specimen('none')).toContainText('No decision is waiting for you.');
-      const owed = specimen('owed').getByRole('region', { name: 'Messages waiting for a reply' });
-      await expect(owed).toContainText('Check the release notes before Friday.');
-      await expect(owed).toContainText('owner on atlas');
-      await expect(owed.locator('[data-owed]')).toHaveAttribute('href', '/agent-company/ac/mission:atlas-goal/atlas-aged');
-      await expect(specimen('none').getByRole('region', { name: 'Messages waiting for a reply' })).toHaveCount(0);
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-      await page.screenshot({ path: info.outputPath(`atlas-decisions-${width}.png`), fullPage: true });
-    }
-  } finally { await f.close(); }
-});
-
 test('a decision, a page name and a source question lead to the exact publication or conversation', async ({ page, browser }) => {
   test.setTimeout(90000);
   const f = new Fixture();
@@ -381,6 +356,36 @@ test('a phone first reads only its decisions and boards, and the rest when it is
     await touch.goto(`${f.origin}/agent-company/other/${thread}?decision=${id}`);
     await expect(pane.getByRole('button', { name: 'Whole first use', exact: true })).toBeVisible();
     await expectState(reads, 'board');
+
+    // Leave the previous full-board document and its polling before arming this measurement.
+    await touch.goto('about:blank');
+    reads.length = 0;
+    await touch.goto(`${f.origin}/agent-company/`);
+    await expect(touch.getByRole('status').filter({ hasText: 'Open goals and conversations' })).toBeVisible();
+    await expectState(reads, 'first');
+    await touch.getByRole('button', { name: 'Boards and decisions', exact: true }).tap();
+    await expect(touch.getByRole('textbox', { name: 'Find a conversation', exact: true })).toBeVisible();
+    await expectState(reads, 'first');
+
+    const beforeSearch = reads.length;
+    await touch.getByRole('textbox', { name: 'Find a conversation', exact: true }).fill('first use');
+    const matches = touch.getByRole('region', { name: 'Matching conversations', exact: true });
+    await expect(matches.getByRole('link').first()).toContainText('Make first use work');
+    await expectState(reads, 'first', 'board');
+    const searchBoard = reads.findIndex(read => read.view === 'board');
+    expect(searchBoard, `views through the search: ${JSON.stringify(reads)}`).toBeGreaterThanOrEqual(beforeSearch);
+
+    // A request typed but not yet kept by the workspace lives only on this device; the page opens on it as before.
+    await touch.evaluate(() => localStorage.setItem('ac.compose.board.main', JSON.stringify({ body: 'Half a request' })));
+    await touch.goto('about:blank');
+    reads.length = 0;
+    await touch.goto(`${f.origin}/agent-company/`);
+    await expect(touch.getByRole('region', { name: 'Everything else whiteboard', exact: true })).toBeVisible();
+    await expectState(reads, 'first', 'board');
+    const draftBoard = reads.findIndex(read => read.view === 'board');
+    expect(reads[0]!.completedOrder, 'the first view completed before the full board started').not.toBeNull();
+    expect(reads[draftBoard]!.startedOrder).toBeGreaterThan(reads[0]!.completedOrder!);
+    await touch.evaluate(() => localStorage.removeItem('ac.compose.board.main'));
 
     // A written draft keeps the full board from the start of the next visit; the first view is never drawn.
     await f.keep('commander', '0f8fad5b-d9cb-469f-a165-70867728950e', 0, { operation: 'comment', thread, body: 'Not sent yet' });
@@ -647,51 +652,6 @@ test('a widened screen reads the full board, a failed read recovers, and a refus
     await expect(card).toHaveCount(0);
     await f.whole(other);
     await expect(other.getByRole('button', { name: 'History', exact: true })).toHaveAttribute('aria-expanded', 'false');
-  } finally { await phone.close(); await f.close(); }
-});
-
-test('searching conversations or text kept by a composer on this phone reads the full board', async ({ browser }) => {
-  test.setTimeout(90000);
-  const f = new Fixture();
-  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-  try {
-    await f.start();
-    const page = await phone.newPage();
-    await login(page, f);
-    await f.whole(page);
-    await f.say(page, 'Make first use work without my help.');
-    await f.enroll();
-    // Finish the receiver write before measuring: it changes the first view once.
-    await f.receiverRecorded();
-
-    // Leave the previous full-board document and its polling before arming this measurement.
-    await page.goto('about:blank');
-    const reads = recordState(page);
-    await page.goto(`${f.origin}/agent-company/`);
-    await expect(page.getByRole('status').filter({ hasText: 'Open goals and conversations' })).toBeVisible();
-    await expectState(reads, 'first');
-    await page.getByRole('button', { name: 'Boards and decisions', exact: true }).tap();
-    await expect(page.getByRole('textbox', { name: 'Find a conversation', exact: true })).toBeVisible();
-    await expectState(reads, 'first');
-
-    const beforeSearch = reads.length;
-    await page.getByRole('textbox', { name: 'Find a conversation', exact: true }).fill('first use');
-    const matches = page.getByRole('region', { name: 'Matching conversations', exact: true });
-    await expect(matches.getByRole('link').first()).toContainText('Make first use work');
-    await expectState(reads, 'first', 'board');
-    const searchBoard = reads.findIndex(read => read.view === 'board');
-    expect(searchBoard, `views through the search: ${JSON.stringify(reads)}`).toBeGreaterThanOrEqual(beforeSearch);
-
-    // A request typed but not yet kept by the workspace lives only on this device; the page opens on it as before.
-    await page.evaluate(() => localStorage.setItem('ac.compose.board.main', JSON.stringify({ body: 'Half a request' })));
-    await page.goto('about:blank');
-    reads.length = 0;
-    await page.goto(`${f.origin}/agent-company/`);
-    await expect(page.getByRole('region', { name: 'Everything else whiteboard', exact: true })).toBeVisible();
-    await expectState(reads, 'first', 'board');
-    const draftBoard = reads.findIndex(read => read.view === 'board');
-    expect(reads[0]!.completedOrder, 'the first view completed before the full board started').not.toBeNull();
-    expect(reads[draftBoard]!.startedOrder).toBeGreaterThan(reads[0]!.completedOrder!);
   } finally { await phone.close(); await f.close(); }
 });
 

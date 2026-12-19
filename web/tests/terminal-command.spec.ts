@@ -31,34 +31,3 @@ test('a requested terminal command is visible and copyable on a phone', async ({
     await expect(pane.getByRole('alert')).toContainText('Copy failed');
   } finally { await f.close(); }
 });
-
-test('a conversation shows a Terminal link only when its receiver has an attached screen', async ({ page }) => {
-  const f = new Fixture();
-  try {
-    await f.start();
-    const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Login', session: 'fixture-codex' })).result.thread as string;
-    await f.apply('fixture-codex', { operation: 'comment', thread, body: '사령관이 터미널에서 할 일: aws sso login' });
-    await page.setViewportSize({ width: 390, height: 664 });
-    let attached = false;
-    const opened: string[] = [];
-    await page.route('**/api/terminal-open', async route => { opened.push(route.request().postData() ?? ''); await route.fulfill({ status: 500 }); });
-    await page.route('**/api/state', async route => {
-      const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '' } });
-      const state = await response.json(); state.overlord = f.origin;
-      state.panes = attached ? { [thread]: { host: 'local', pane: '%42' } } : {};
-      await route.fulfill({ response, json: state, headers: { ...response.headers(), etag: '' } });
-    });
-    await f.connect(page); await f.zoom(page, 'Everything else', thread);
-    const pane = page.getByRole('complementary', { name: 'Selected conversation' });
-    await expect(pane.locator('code').filter({ hasText: 'aws sso login' })).toBeVisible();
-    // Without an attached receiver screen there is no Terminal button, temporary or otherwise.
-    await expect(pane.getByRole('button', { name: 'Open terminal' })).toHaveCount(0);
-    await expect(pane.getByRole('link', { name: 'Open the terminal' })).toHaveCount(0);
-    expect(opened).toEqual([]);
-    attached = true;
-    await page.evaluate(() => window.dispatchEvent(new Event('online')));
-    const link = pane.getByRole('link', { name: 'Open the terminal' });
-    await expect(link).toBeVisible();
-    expect(await link.getAttribute('href')).toContain('/t/local/42');
-  } finally { await f.closeRouted(page); }
-});

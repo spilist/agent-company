@@ -225,7 +225,12 @@ fn waiting_answer_starts_a_numbered_worker_despite_an_unrelated_failure() {
             "evidence":[{"reference":"fixture","observation":"Resumed work finished"}]}),
     );
     let reported = w.show();
-    let codex = &reported["seat"]["machines"][0]["agents"][0];
+    let codex = reported["seat"]["machines"][0]["agents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|agent| agent["name"] == "codex")
+        .unwrap();
     assert_eq!(codex["last"]["task"], TASK);
     assert_eq!(codex["last"]["seat_start"], false);
     assert_ne!(codex["pickup"], "in_use");
