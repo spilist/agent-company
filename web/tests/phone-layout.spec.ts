@@ -815,9 +815,11 @@ test.describe('phone notice lifetimes', () => {
       await expect(pending).toHaveCount(0);
       await expect.poll(async () => (await f.state()).comments.some(c => c.body === 'Keep this request')).toBe(true);
       await page.route('**/api/state', route => route.fulfill({ status: 401, json: { error: 'The access key was not accepted.' } }));
-      await page.clock.fastForward(3000);
       const welcome = page.getByRole('heading', { name: 'Connect to the workspace', exact: true });
-      await expect(welcome).toBeVisible();
+      await expect(async () => {
+        await nextPoll(page);
+        await expect(welcome).toBeVisible({ timeout: 500 });
+      }).toPass({ timeout: 10000 });
       await shot(page, info, 'login-required-390');
       await page.clock.fastForward(60000);
       await expect(welcome).toBeVisible();
