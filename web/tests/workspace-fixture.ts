@@ -81,6 +81,9 @@ export const nextPoll = (page: Page) => page.clock.fastForward(3000);
 // Synthetic board changes use the same refresh as the three-second poll.
 export const wake = (page: Page) => page.evaluate(() => window.dispatchEvent(new Event('online')));
 
+const fixtureSessions = { 'fixture-codex': 'codex', 'fixture-claude': 'claude' } as const;
+export type FixtureSession = keyof typeof fixtureSessions;
+
 export class Fixture {
   directory = '';
   store = '';
@@ -91,17 +94,22 @@ export class Fixture {
   commanderLogin: string | undefined;
   /** Overlord's daemon and page for the server; without them the server never reads Overlord and frames nothing. */
   overlord: { base: string; page: string } | undefined;
-  async start() {
+  async start(sessions: readonly FixtureSession[] = ['fixture-codex', 'fixture-claude']) {
     this.directory = await mkdtemp(join(tmpdir(), 'ac-workspace-browser-'));
     this.store = join(this.directory, 'store');
-    mkdirSync(this.store, { recursive: true });
-    writeFileSync(join(this.store, 'report-commit-fixture'), '');
-    for (const [session, engine] of [['fixture-codex', 'codex'], ['fixture-claude', 'claude']]) {
-      await this.apply('commander', { operation: 'register', session, engine, provider_session: `test-${session}`, label: session });
+    try {
+      mkdirSync(this.store, { recursive: true });
+      writeFileSync(join(this.store, 'report-commit-fixture'), '');
+      await this.restart(true);
+      this.token = readFileSync(this.credential('commander'), 'utf8').trim();
+      for (const session of sessions) {
+        await this.apply('commander', { operation: 'register', session, engine: fixtureSessions[session], provider_session: `test-${session}`, label: session });
+        execFileSync(binary, ['workspace', 'key', this.store, session]);
+      }
+    } catch (error) {
+      await this.close();
+      throw error;
     }
-    this.token = execFileSync(binary, ['workspace', 'key', this.store], { encoding: 'utf8' }).trim();
-    await this.restart(true);
-    for (const session of ['fixture-codex', 'fixture-claude']) execFileSync(binary, ['workspace', 'key', this.store, session]);
   }
   async restart(moving = false) {
     await this.stop();
