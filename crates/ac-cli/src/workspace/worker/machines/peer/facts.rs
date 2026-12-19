@@ -4,7 +4,6 @@ use super::*;
 /// of the presented key only. The same rows `/state` shows, without the rest of the workspace, so
 /// the answer includes only the current take and bounded observation evidence.
 /// A revoked grant still counts, and an absent task gives false facts, as in `/state`.
-
 pub(super) fn own_facts(root: &Path, session: &str, task: &str, release: bool) -> Result<Value> {
     let mut db = crate::storage::read_database(&root.join("journal.sqlite3"))?;
     let tx = db.transaction()?;
