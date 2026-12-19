@@ -315,6 +315,9 @@ fn start(
 
 fn enter(name: &str) -> Result<()> {
     let (token, tree, files, mut record) = held(name)?;
+    // Older workers may have recorded a shared-home 429 from another login.
+    // It cannot justify a paid-first start, including a legacy --model argument.
+    record["free_exhausted"] = Value::Null;
     let write = |file: &str, value: String| window::write(&token, files.join(file), value);
     if std::env::var("TMUX_PANE").ok().map(Value::from) != Some(record["pane"].clone()) {
         return Err(format!("Refused: this is not the pane recorded for worker {name}").into());

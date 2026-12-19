@@ -81,7 +81,7 @@ fn record_free_limit_today(root: &Path) {
 }
 
 fn setup_with(exhausted_select: bool, exhaust_entry: bool, named: bool) -> Fixture {
-    setup_mode(exhausted_select, exhaust_entry, named, false)
+    setup_mode(exhausted_select, exhaust_entry, named, false, false)
 }
 
 fn setup_mode(
@@ -89,6 +89,7 @@ fn setup_mode(
     exhaust_entry: bool,
     named: bool,
     free_exhausted: bool,
+    stale_record: bool,
 ) -> Fixture {
     let mut w = Workspace::empty();
     let root = w.directory.path().to_path_buf();
@@ -96,7 +97,10 @@ fn setup_mode(
     let stand = Overlord::start(&w, vec![]);
     discovery::install(&root, &stand, "opencode");
     if free_exhausted {
+        let db = rusqlite::Connection::open(root.join(".local/share/opencode/opencode.db")).unwrap();
+        db.execute("UPDATE credential SET value=?1 WHERE integration_id='opencode-go'", [json!({"type":"key","key":"previous-account"}).to_string()]).unwrap();
         record_free_limit_today(&root);
+        db.execute("UPDATE credential SET value=?1 WHERE integration_id='opencode-go'", [json!({"type":"key","key":"account-private"}).to_string()]).unwrap();
     }
     if exhausted_select {
         stand.quotas(quota(ACCOUNT, "go", now_ms(), 0.0, None));
@@ -165,6 +169,12 @@ fn setup_mode(
         "{}",
         String::from_utf8_lossy(&started.stderr)
     );
+    if stale_record {
+        let path = files.join("worker.json");
+        let mut record: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        record["free_exhausted"] = json!(true);
+        fs::write(path, record.to_string()).unwrap();
+    }
     if exhaust_entry {
         stand.quotas(quota(ACCOUNT, "go", now_ms(), 0.0, None));
     }
@@ -395,17 +405,26 @@ mod guard;
 mod select;
 
 #[test]
-fn a_known_free_limit_today_starts_opencode_on_go() {
-    let f = setup_mode(false, false, false, true);
+fn previous_account_limit_does_not_start_new_account_on_go() {
+    let f = setup_mode(false, false, false, true, false);
     let record: Value =
         serde_json::from_slice(&fs::read(f.files.join("worker.json")).unwrap()).unwrap();
-    assert_eq!(record["free_exhausted"], true);
+    assert!(record["free_exhausted"].is_null());
     assert_eq!(record["go_fallback"], true);
     assert_eq!(record["entry_go_fallback"], true);
     let config: Value =
         serde_json::from_slice(&fs::read(f.tree.join(".worker/config")).unwrap()).unwrap();
     assert_eq!(
         config,
-        json!({"model":"opencode-go/custom","small_model":"opencode-go/custom","enabled_providers":["opencode-go"]})
+        json!({"model":"opencode/custom-free","small_model":"opencode/custom-free","enabled_providers":["opencode","opencode-go"]})
     );
+}
+
+#[test]
+fn stale_exhaustion_record_cannot_start_on_go() {
+    let f = setup_mode(false, false, false, false, true);
+    let config: Value = serde_json::from_slice(&fs::read(f.tree.join(".worker/config")).unwrap()).unwrap();
+    assert_eq!(config["model"], "opencode/custom-free");
+    let record: Value = serde_json::from_slice(&fs::read(f.files.join("worker.json")).unwrap()).unwrap();
+    assert!(record["free_exhausted"].is_null());
 }
