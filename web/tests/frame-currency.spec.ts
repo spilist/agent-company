@@ -79,8 +79,9 @@ test('the board and conversation follow the reported currency of an interpretati
   expect(commands).toEqual([]);
 });
 
-async function connectOverlord(page: Page, quotas: (route: Route) => Promise<void>) {
+async function connectOverlord(page: Page, quotas: (route: Route) => Promise<void>, commander = false) {
   const { data } = observation();
+  if (commander) data.actor = 'commander';
   data.overlord = 'https://overlord.test';
   data.seat = { enabled: false, skip: [], version: 0, reason: null, machines: [] };
   await page.addInitScript(() => localStorage.setItem('overlord:vkb:lang', 'ko'));
@@ -127,7 +128,7 @@ test('quota rows keep their own windows and accounts through refresh failure and
     if (fail) return route.fulfill({ status: 500 });
     const now = Date.now();
     const account = (id: string, provider: string, remaining: number) => ({
-      id, provider, updated_at: now, windows: [{ label: '7d', remaining, extra: true }],
+      id, provider, current: true, updated_at: now, windows: [{ label: '7d', remaining, extra: true }],
     });
     return route.fulfill({ json: {
       updated_at: now,
@@ -135,10 +136,9 @@ test('quota rows keep their own windows and accounts through refresh failure and
         { label: '7d', remaining: codex, resets_at: null },
         { label: 'Spark 5h', remaining: 0, resets_at: Math.floor(now / 1000) + 12600 },
         { label: 'Expired', remaining: 0, resets_at: Math.floor(now / 1000) - 60 },
-      ] }, account('other', 'future-local', 10)],
-      shared_accounts: [{ ...account('one', 'future-shared', 99), updated_at: now + 1 }, account('two', 'claude', claude)],
+      ] }, { ...account('two', 'claude', claude), source: 'Shared' }],
     } });
-  });
+  }, true);
   await page.getByRole('button', { name: 'Tokens' }).click();
   const row = (name: string) => page.locator('.quota').filter({ has: page.getByRole('img', { name, exact: true }) });
   const remaining = (name: string, amount: number) => row(name).getByRole('img', { name: `${amount}% remaining`, exact: true });
@@ -179,7 +179,7 @@ for (const width of [390, 1280]) {
     await tokens.click();
     await expect(usage).toBeInViewport();
     await machines.click();
-    await expect(usage).toBeHidden();
+    await expect(usage).toBeVisible();
     const inventory = panel.getByText('No CLI observations yet.');
     await expect(inventory).toBeInViewport();
     await expect(inventory).toContainText('Check the connection to Overlord.');
@@ -227,7 +227,7 @@ for (const width of [390, 1280]) {
     await machines.click();
     await expect(peer).toBeInViewport();
     await tokens.click();
-    await expect(panel).toBeHidden();
+    await expect(panel).toBeVisible();
     await expect(usage).toBeInViewport();
     await page.keyboard.press('Escape');
     await expect(usage).toBeHidden();
@@ -255,17 +255,18 @@ test('real Overlord pane tree and keyboard work with a board composer on a phone
     accounts: [
       { id: 'muse-offline', provider: 'muse', updated_at: now, windows: [], error: 'usage unavailable' },
       { id: 'first', provider: 'codex', updated_at: now - 3600000, windows: [{ label: '7d', remaining: 0, resets_at: afterHours(11.5) }] },
-      { id: 'second', provider: 'codex', updated_at: now, windows: [{ label: '7d', remaining: 86, resets_at: afterHours(121) }] },
-      { id: 'third', provider: 'claude', updated_at: now, banked: 2, banked_expiries: [afterHours(121), afterHours(145)],
+      { id: 'second', provider: 'codex', current: true, updated_at: now, windows: [{ label: '7d', remaining: 86, resets_at: afterHours(121) }] },
+      { id: 'third', provider: 'claude', current: true, updated_at: now, banked: 2, banked_expiries: [afterHours(121), afterHours(145)],
         windows: [{ label: '5h', remaining: 80, resets_at: afterHours(2) }, { label: '7d', remaining: 64, resets_at: afterHours(121) }] },
     ],
-  } }));
+  } }), true);
   const bar = page.locator('.tokens');
   const checkQuotas = async () => {
     await expect(bar).toBeInViewport();
-    const stale = bar.locator('.stale');
+    await expect(bar).toContainText('No reading');
+    const stale = bar.locator('.stale').filter({ hasText: 'Stale' });
     await expect(stale).toHaveCount(1);
-    expect(await stale.locator('.label').evaluate(el => getComputedStyle(el, '::after').content)).toBe('"stale"');
+    await expect(stale).toContainText('Stale');
     await expect(stale.locator('.reset')).toHaveCSS('font-weight', '700');
     await expect(stale.getByRole('img', { name: 'Codex 1' })).toBeVisible();
     await expect(stale.getByRole('img', { name: '0% remaining' })).toBeVisible();
@@ -371,12 +372,12 @@ test('real Overlord pane tree and keyboard work with a board composer on a phone
   await page.locator('.note-content').first().click();
   await page.setViewportSize({ width: 844, height: 390 });
   await usage.tap();
-  await bar.locator('.headings .banked').tap({ trial: true });
-  const landscape = await bar.boundingBox();
+  await bar.locator('.banked').tap({ trial: true });
+  const landscape = await page.locator('#RailPanel').boundingBox();
   const reader = page.getByLabel('Selected conversation');
   expect(landscape!.y + landscape!.height).toBeLessThanOrEqual((await reader.boundingBox())!.y);
   await page.setViewportSize({ width: 390, height: 844 });
-  const portrait = await bar.boundingBox();
+  const portrait = await page.locator('#RailPanel').boundingBox();
   expect(portrait!.y + portrait!.height).toBeLessThanOrEqual((await reader.boundingBox())!.y);
   await expect(reader).toBeInViewport({ ratio: 1 });
   const closeReader = reader.getByRole('button', { name: 'Close conversation' });
@@ -412,7 +413,7 @@ test('real Overlord pane tree and keyboard work with a board composer on a phone
   await page.route('**/api/quotas', route => route.fulfill({ status: 403 }));
   await page.reload();
   await usage.click();
-  await expect(page.locator('.tokens')).toHaveText('Tokens: not connected');
+  await expect(page.locator('.tokens')).toContainText('Commander access required');
   const from = new URL(page.url());
   await page.getByLabel('Terminals', { exact: true }).click();
   await page.route('https://overlord.test/**', route => route.fulfill({ body: 'Terminal' }));
@@ -607,6 +608,7 @@ async function openPanel(page: Page, name: 'Tokens' | 'Machines') {
   await page.getByRole('button', { name, exact: true }).click();
   const panel = page.locator('.rail-panel');
   await expect(panel).toBeVisible();
+  await expect(panel.locator('.quota')).toBeVisible();
   return await panel.evaluate(el => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el); return { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height), position: s.position, overlaying: el.matches(':popover-open'), dialogs: document.querySelectorAll('[role=dialog]').length }; });
 }
 
@@ -712,3 +714,67 @@ test('Escape leaves an open edit before closing the open Tokens panel', async ({
   await expect(page.locator('.rail-panel')).toBeHidden();
   await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true })).toBeVisible();
 });
+
+for (const width of [390, 1280]) {
+  test(`three machine surveys survive empty limits, resume and reopen at ${width}px`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.clock.install();
+    const checked_at = Date.now();
+    let reading = 0;
+    const hosts = ['desktop', 'server', 'laptop'];
+    const data = await connectOverlord(page, route => {
+      const windows = ['5h', '7d', '5h', '7d'].map((label, i) => ({ label, remaining: reading + i, resets_at: Math.floor(checked_at / 1000) + (reading === 30 ? 20 : 600) }));
+      const account = (provider: string, id: string) => ({ provider, id, current: true, updated_at: checked_at, windows });
+      return route.fulfill({ json: {
+        updated_at: checked_at,
+        surveys: hosts.map(host => ({ host, checked_at, cli: 'pi', fresh: true, quota: { updated_at: checked_at, positive: true } })),
+        accounts: reading ? [account('google', 'a'), ...['b', 'c', 'd'].map(id => account('codex', id))] : []
+      } });
+    }, true);
+    data.seat!.machines = hosts.map((host, i) => ({
+      host, local: !i, fresh: true, checked_at,
+      agents: ['pi', 'agy', 'codex', 'claude', 'opencode', 'muse'].map(name => ({
+        name, label: name, profile: 'recognized', availability: name === 'pi' ? 'Fit' : 'Quota unknown', pickup: 'off', last: null, test: null
+      }))
+    }));
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    const tokens = page.getByRole('button', { name: 'Tokens', exact: true });
+    await tokens.click();
+    const panel = page.locator('#RailPanel');
+    await expect(panel).toContainText('No account readings');
+    await expect(panel.locator('.sample').filter({ hasText: 'OK' })).toHaveCount(3);
+    await expect(panel.getByRole('button', { name: /agy, No data/ })).toHaveCount(3);
+    reading = 30;
+    await page.clock.fastForward(16000);
+    const group = panel.locator('.quota').filter({ hasText: 'antigravity' });
+    await expect(group.locator('.window')).toHaveCount(4);
+    await expect(panel.getByRole('img', { name: 'Codex 3' })).toBeVisible();
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await page.clock.fastForward(10000);
+    let release!: () => void;
+    const held = new Promise<void>(done => { release = done; });
+    await page.route('**/api/quotas', async route => { await held; await route.fallback(); }, { times: 1 });
+    reading = 50;
+    await page.evaluate(() => {
+      Reflect.deleteProperty(document, 'hidden');
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await expect(group).toContainText('Reset passed');
+    release();
+    await expect(group).toContainText('53%');
+    await tokens.click();
+    reading = 70;
+    await tokens.click();
+    await expect(group).toContainText('73%');
+    await page.getByRole('button', { name: 'Machines', exact: true }).click();
+    await expect(panel.getByRole('table')).toBeInViewport();
+    await expect(group).toContainText('73%');
+    expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await page.screenshot({ path: info.outputPath('three-machines.png') });
+    await panel.getByRole('button', { name: /desktop pi,/ }).click();
+    await expect(panel.getByRole('region', { name: 'CLI details' })).toBeVisible();
+  });
+}

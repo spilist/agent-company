@@ -15,6 +15,7 @@ use std::{
 
 mod facts;
 mod lane;
+pub(crate) mod limits;
 use lane::{Lane, availability, profiled};
 mod history;
 pub(super) mod host;

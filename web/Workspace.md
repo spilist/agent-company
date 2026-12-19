@@ -103,7 +103,10 @@ While the heading stays open [Machines](src/Machines.svelte) reads the list agai
 [Machines](src/Machines.svelte) readings run one at a time with ten seconds each, and none runs while the page is hidden.
 A later [Machines](src/Machines.svelte) reading that fails leaves the last one's sessions in place, dated, under the failure; its request and refusal lines go, because each is shown by an age that only a reading can tell.
 When a survey moves the focused [Machines](src/Machines.svelte) machine between the list and the table, focus follows it.
-When Overlord is configured, **Tokens** just above it opens the [quota bar](../vendor/overlord/web/src/QuotaBar.svelte).
+**Tokens** and **Machines** open one [inline panel](src/RailPanel.svelte) with the selected section first.
+With Overlord configured, the commander sees [account limits](src/Limits.svelte) and the machine survey together.
+A cell shows quota status and local display time only when the host, CLI and survey timestamp match.
+A ready CLI may have no measured quota, for example when a free route is available.
 The commander can also open **Tokens → AC usage & weekly change** without Overlord.
 Choose the last hour, day or seven days and use **Refresh** to read new records.
 The first read indexes local Codex and Claude logs for registered sessions and their discovered children, and reads OpenCode messages from its local database.
@@ -137,16 +140,21 @@ The ratio includes carried work and does not attribute a particular task's cost 
 
 Neither table opens when you expand the sidebar or select Terminals.
 Terminals joins the machine survey to Overlord by exact host name. A fresh survey can show ready CLIs. Only Overlord supplies pane links. A surveyed host missing from the terminal list is unavailable, while a host that answered with an empty list has no panes.
-Choose the other button to switch tables.
-The selected table opens as one non-modal panel in the top area, above the frame and below the status bar, with the same width, position and shape on Home, Recent, Boards, the file reader and a conversation at phone and desktop widths.
-It pushes the frame down instead of covering another screen; on a phone conversation the conversation header carries quota and host controls for the same panel.
-Opening and closing it leaves the stage at its current scroll position, including any scrolling while the table was open, and it stays open when the viewport changes.
-A conversation has its own column beside the bar in landscape and sits below it when rotated to portrait.
-A [new provider](<../docs/design/reviews/Quota Providers.md>) or an additional field in a valid snapshot leaves the configured rows visible.
-Each account row shows remaining allowance as a pie beside the time until reset for each period, followed by banked reset expiries.
-A live limit outside the fixed columns appears below its account when it has the least allowance remaining, including ties.
-A stale reading marks its account, and a failed refresh marks the whole bar stale until the next successful read.
-Escape dismisses either table before closing the conversation.
+The panel sits above the frame and below the status bar on Home, Recent, Boards, the file reader and conversations.
+The sidebar buttons move the corresponding section to the top.
+Opening and closing the panel preserves the stage scroll position, including scrolling while the panel was open.
+Escape dismisses the panel before closing the conversation.
+
+The [commander response](../crates/ac-cli/src/workspace/worker/machines/limits.rs#panel) groups local and shared readings by provider and exact account identifier before removing identifiers.
+An [unrecognized provider](<../docs/design/reviews/Quota Providers.md>) cannot replace a supported provider’s account with the same identifier.
+Account numbers distinguish rows within each provider in this snapshot only.
+The display keeps collection failures visible alongside the best available reading and never assigns a shared account to a host by name.
+Each row shows the source, measurement time, remaining allowance and reset delay for each live window, including ties and banked reset expiries.
+Unrecognized bucket names receive numbered labels to keep private text off the wire.
+The server uses the worker [observation rule](../crates/ac-cli/src/workspace/worker/rotation.rs#observed) for current readings.
+The panel checks the feed on opening, every 15 seconds after a response while visible and on return from the background.
+After a failed read it marks retained data stale until recovery and clears it on denied access.
+
 Goals are grouped under the area whiteboard each belongs to, in board order, with goals in no area last. The area names in `docs/Areas.yaml` are the commander's plain words: 대화, 화이트보드, 중대, 규칙 and 개발.
 While another person owes a visible answer, the goal names the respondent and links to the question’s conversation once, even when that question holds several tasks. The respondent sees the decision card.
 
