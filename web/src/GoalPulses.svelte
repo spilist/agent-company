@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import GoalPulse from './GoalPulse.svelte';
+  import Notice from './Notice.svelte';
   import { actorName, addressOf, elapsed, placeOf, type HomeGoal, type Listing, type Pulse, type Thread } from './workspace.ts';
   // The goals of a phone's first read: each goal still on the goal overview carries its pulse, the same
   // rows the goal cards of the full board draw, so progress and stalls read before anything else loads.
@@ -25,10 +26,10 @@
 {#if home}
   {#if home.stalled.main_missing || home.stalled.wip_full || home.stalled.conditions_attention || home.stalled.conditions_unknown}
     <section class="home-stalled board-section" aria-label="Company status">
-      {#if home.stalled.main_missing}<p class="stall need" data-stall="main">No company lead is connected. Your message stays on the board until an owner connects.</p>{/if}
-      {#if home.stalled.wip_full}<p class="stall need" data-stall="wip">Goal limit reached ({home.stalled.wip_open} of {home.stalled.wip_limit}). Close a goal or raise the limit in Settings.</p>{/if}
+      {#if home.stalled.main_missing}<Notice id="workspace-main-wait" class="stall need" data-stall="main">No company lead is connected. Your message stays on the board until an owner connects.</Notice>{/if}
+      {#if home.stalled.wip_full}<Notice id="workspace-wip-limit" class="stall need" data-stall="wip">Goal limit reached ({home.stalled.wip_open} of {home.stalled.wip_limit}). Close a goal or raise the limit in Settings.</Notice>{/if}
       {#if home.stalled.conditions_attention || home.stalled.conditions_unknown}
-        <p class="stall" data-stall="conditions">{#if home.stalled.conditions_board}{@const link = { href: addressOf(data, root, home.stalled.conditions_board), run: () => zoom(home.stalled.conditions_board!) }}<a href={link.href} onclick={e => inside(e, link.run)}>{home.stalled.conditions_attention ? `${home.stalled.conditions_attention} checks need attention` : ''}{home.stalled.conditions_attention && home.stalled.conditions_unknown ? ' · ' : ''}{home.stalled.conditions_unknown ? `${home.stalled.conditions_unknown} checks unknown` : ''} ↗</a>{:else}{home.stalled.conditions_attention ? `${home.stalled.conditions_attention} checks need attention` : ''}{home.stalled.conditions_attention && home.stalled.conditions_unknown ? ' · ' : ''}{home.stalled.conditions_unknown ? `${home.stalled.conditions_unknown} checks unknown` : ''}{/if}</p>
+        <Notice id="workspace-condition-checks" class="stall" data-stall="conditions">{#if home.stalled.conditions_board}{@const link = { href: addressOf(data, root, home.stalled.conditions_board), run: () => zoom(home.stalled.conditions_board!) }}<a href={link.href} onclick={e => inside(e, link.run)}>{home.stalled.conditions_attention ? `${home.stalled.conditions_attention} checks need attention` : ''}{home.stalled.conditions_attention && home.stalled.conditions_unknown ? ' · ' : ''}{home.stalled.conditions_unknown ? `${home.stalled.conditions_unknown} checks unknown` : ''} ↗</a>{:else}{home.stalled.conditions_attention ? `${home.stalled.conditions_attention} checks need attention` : ''}{home.stalled.conditions_attention && home.stalled.conditions_unknown ? ' · ' : ''}{home.stalled.conditions_unknown ? `${home.stalled.conditions_unknown} checks unknown` : ''}{/if}</Notice>
       {/if}
     </section>
   {/if}
@@ -64,7 +65,7 @@
     </section>
   {/if}
   {#if home.goals.length}
-    <section class="goals board-section" aria-label="Goals">
+    <section class="goals board-section" aria-label="Goals" data-destination="goals">
       <p class="head section-title"><strong>Goals</strong><span class="count">{home.goals.filter(g => !g.closed).length}{#if home.goals.some(g => g.closed)}{` open · ${home.goals.filter(g => g.closed).length} closed awaiting a decision`}{/if}</span></p>
       {#each home.goals as goal (goal.mission)}
         <div class="goal board-card" data-goal={goal.mission}>
@@ -81,7 +82,7 @@
     </details>
   {/if}
 {:else if cards.length}
-  <section class="goals board-section" aria-label="Goals">
+  <section class="goals board-section" aria-label="Goals" data-destination="goals">
     <p class="head section-title"><strong>Goals</strong><span class="count">{cards.filter(g => !g.closed).length}{#if cards.some(g => g.closed)}{` open · ${cards.filter(g => g.closed).length} closed awaiting a decision`}{/if}</span></p>
     {#if built}<p class="installed" data-installed>Accepted does not mean installed. ac's installed build: {built.rev.slice(0, 8)}{built.confirmed ? ' (confirmed by its measured start)' : ' (start not confirmed)'}</p>{/if}
     {#each cards as goal (goal.mission)}
@@ -95,9 +96,9 @@
 
 <style>
   .count { color: var(--dim); }
-  .stall { margin: var(--g2) 0; padding: var(--g2) var(--g3); border-left: 3px solid var(--line-strong); font-size: var(--fs-ui); overflow-wrap: anywhere; }
-  .stall.need { border-color: var(--need); color: var(--need); background: var(--need-bg); }
-  .stall a { color: inherit; }
+  :global(.stall) { margin: var(--g2) 0; padding: var(--g2) var(--g3); border-left: 3px solid var(--line-strong); font-size: var(--fs-ui); overflow-wrap: anywhere; }
+  :global(.stall.need) { border-color: var(--need); color: var(--need); background: var(--need-bg); }
+  :global(.stall a) { color: inherit; }
   .promise-row { margin: var(--g1) 0; font-size: var(--fs-ui); overflow-wrap: anywhere; }
   .promise-row.overdue, .promise-row.overdue strong { color: var(--need); }
   .recent { margin: var(--g2) 0; font-size: var(--fs-ui); overflow-wrap: anywhere; }
