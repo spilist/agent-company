@@ -309,3 +309,58 @@ fn a_legacy_stale_record_enters_with_the_free_model_argument() {
     fs::write(root.join("stop-opencode"), "").unwrap();
     let _ = entering.wait();
 }
+
+#[test]
+fn a_failed_entry_fallback_record_uses_terminal_cleanup() {
+    let mut w = Workspace::empty();
+    let root = w.directory.path().to_path_buf();
+    seat_loop::project(&root);
+    let stand = Overlord::start(&w, vec![]);
+    discovery::install(&root, &stand, "opencode");
+    wait_script(&root);
+    w.start();
+    seat_loop::ready_task(&w);
+    let tree = root.join("slots/1/tree");
+    let files = tree.join(".worker/.ac");
+    stand.set(vec![pane(
+        "%5",
+        "shell",
+        "",
+        "running",
+        json!({"session_id":null,"pid":77,"started":5,"cwd":tree}),
+    )]);
+    let name = "w5";
+    let store = w.store.to_str().unwrap().to_owned();
+    let key = w.credential(STARTER).to_str().unwrap().to_owned();
+    let started = worker(
+        &w,
+        "",
+        &["start", &store, &w.endpoint, &key, name, TASK, "%1"],
+    )
+    .env("HOME", &root)
+    .env("AC_WORKER_MODEL_OPENCODE", "opencode-go/custom")
+    .env("AC_WORKER_FREE_MODEL_OPENCODE", "opencode/custom-free")
+    .output()
+    .unwrap();
+    assert!(
+        started.status.success(),
+        "{}",
+        String::from_utf8_lossy(&started.stderr)
+    );
+    let record = files.join("worker.json");
+    let mut permission = fs::metadata(&record).unwrap().permissions();
+    permission.set_mode(0o444);
+    fs::set_permissions(&record, permission).unwrap();
+    let refused = worker(&w, "%5", &["enter", name])
+        .env("HOME", &root)
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&refused.stderr);
+    assert_eq!(refused.status.code(), Some(2), "{said}");
+    let status = fs::read_to_string(files.join("status")).unwrap();
+    assert!(status.starts_with("not started: "), "{status}");
+    assert!(!files.join("entered").exists());
+    let mut permission = fs::metadata(&record).unwrap().permissions();
+    permission.set_mode(0o644);
+    fs::set_permissions(&record, permission).unwrap();
+}

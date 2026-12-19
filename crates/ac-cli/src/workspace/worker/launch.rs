@@ -422,9 +422,12 @@ pub(super) fn entry_config(
 
 pub(super) fn record_fallback(
     record: &mut Value,
-    config: &Value,
+    config: Option<&Value>,
     write: impl FnOnce(&str, String) -> Result<()>,
 ) -> Result<()> {
+    let Some(config) = config else {
+        return Ok(());
+    };
     let fallback = config["enabled_providers"]
         .as_array()
         .is_some_and(|providers| providers.iter().any(|p| p == "opencode-go"));
