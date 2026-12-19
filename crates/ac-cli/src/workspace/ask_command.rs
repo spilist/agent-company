@@ -29,6 +29,8 @@ fn question_stale(endpoint: &str, credential: &Path, thread: &str, id: &str) -> 
 
 pub fn run(thread: &str, body: &str, tail: &[&str]) -> Result<()> {
     let mut options: Vec<String> = Vec::new();
+    let mut steps: Vec<String> = Vec::new();
+    let mut secret: Option<types::QuestionSecret> = None;
     let mut images: Vec<String> = Vec::new();
     let mut image_files: Vec<String> = Vec::new();
     let mut about = None;
@@ -38,7 +40,23 @@ pub fn run(thread: &str, body: &str, tail: &[&str]) -> Result<()> {
     let mut respondent = "commander".to_string();
     let mut i = 0;
     while i < tail.len() {
+        if tail[i] == "--secret" {
+            if i + 3 >= tail.len() {
+                return Err("--secret requires SLUG DESTINATION NAME".into());
+            }
+            if secret.is_some() {
+                return Err("Give --secret only once".into());
+            }
+            secret = Some(types::QuestionSecret {
+                slug: tail[i + 1].into(),
+                destination: tail[i + 2].into(),
+                name: tail[i + 3].into(),
+            });
+            i += 4;
+            continue;
+        }
         if tail[i] != "--option"
+            && tail[i] != "--step"
             && tail[i] != "--about"
             && tail[i] != "--grounds"
             && tail[i] != "--grounds-file"
@@ -54,6 +72,7 @@ pub fn run(thread: &str, body: &str, tail: &[&str]) -> Result<()> {
         }
         match tail[i] {
             "--option" => options.push(tail[i + 1].to_string()),
+            "--step" => steps.push(tail[i + 1].to_string()),
             "--about" => {
                 if about.is_some() {
                     return Err("Give --about only once".into());
@@ -113,6 +132,8 @@ pub fn run(thread: &str, body: &str, tail: &[&str]) -> Result<()> {
         (thread, &respondent),
         body,
         &options,
+        &steps,
+        secret.as_ref(),
         about,
         grounds_text.as_deref(),
         evidence_text.as_deref(),
@@ -120,10 +141,13 @@ pub fn run(thread: &str, body: &str, tail: &[&str]) -> Result<()> {
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn send(
     (thread, respondent): (&str, &str),
     body: &str,
     options: &[String],
+    steps: &[String],
+    secret: Option<&types::QuestionSecret>,
     about: Option<types::QuestionSubject>,
     grounds: Option<&str>,
     evidence_html: Option<&str>,
@@ -163,6 +187,12 @@ fn send(
         let mut command = serde_json::json!({"operation":"question", "thread":thread, "basis": basis, "body":body, "options":options, "respondent":respondent, "affects":[], "supersedes":supersedes});
         if let Some(subject) = &about {
             command["about"] = serde_json::to_value(subject)?;
+        }
+        if !steps.is_empty() {
+            command["steps"] = serde_json::json!(steps);
+        }
+        if let Some(secret) = secret {
+            command["secret"] = serde_json::to_value(secret)?;
         }
         if let Some(grounds) = grounds {
             command["grounds"] = serde_json::json!(grounds);

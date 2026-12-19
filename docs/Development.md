@@ -227,6 +227,18 @@ Keep the exact reviewed subject, independent context, delivered verdict, unread 
 Recheck the candidate revision immediately before merging; review of an earlier proposal is not approval of changed content.
 This is the current operational review protocol; it does not claim GitHub branch protection or a trusted automatic review-attestation service.
 
+## Decisions API adapter
+
+`ac_cli::decisions` is the shared client for OpenAI Decisions API (`POST /v1/decisions`, model `gpt-6-luna`). Its interface is:
+
+- constants `SLUG = "ac"`, `DESTINATION = "decisions"`, `KEY_NAME = "OPENAI_API_KEY"`, `MODEL = "gpt-6-luna"`, `DEFAULT_ENDPOINT`, `INPUT_LIMIT = 32768`.
+- `pub fn evaluate(input: &serde_json::Value, questions: &[serde_json::Value]) -> Result<serde_json::Value>`: sends `{"model":"gpt-6-luna","input":input,"questions":questions}` and returns the OpenAI response JSON (`answers`, `usage`). `input` serializes to at most 32 KiB; 1 to 400 questions.
+- `pub fn predicate(input: &serde_json::Value, name: &str, instructions: &str) -> Result<f64>`: one predicate question; returns its probability 0..1 and fails on refusal/missing answer.
+
+The key is read at call time from the local vault (`HOME`): slug `ac`, destination `decisions`, setting `OPENAI_API_KEY`; it is never logged or returned. The endpoint defaults to `https://api.openai.com/v1/decisions` and may be overridden only in test and debug builds, for a disposable test fixture, by `AC_DECISIONS_TEST_ENDPOINT`; release builds ignore it; requests time out after 1200 ms. Errors are constant labels, never request content or key.
+
+Official Decisions guide (2026-12-19): uncached input costs $0.10 per 1M tokens, output tokens are not charged, and prompt caching gives discounted input pricing. The 32 KiB cap bounds a typical judgment at about 8k tokens ($0.00082 uncached; the byte-wise upper bound is 32,768 tokens = $0.0033 if every byte were a token, and 32 KiB cannot exceed that); the main Stop hook calls one predicate per main turn and records the chosen threshold (0.25) and measured 20-case evaluation (10,329 input tokens, $0.001033 total) in `crates/ac-cli/src/workspace/fixtures/commander_action_cases.json`.
+
 ## Implementation language
 
 Keep Python out of tracked programs, including embedded test doubles, build steps and maintenance scripts. Use the shared Rust [process fixture](../tools/landing-fixture.rs) for tests that need a real executable.
