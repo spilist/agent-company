@@ -183,33 +183,7 @@ pub(super) fn snapshot(
         task.map(|task| task_view::thread_ids(&every, &interpretations, &journal, task));
     let threads = task_view::visible_threads(&every, session, task_threads.as_deref());
     let mut comments = read_comments(&tx, &threads)?;
-    // Older controller notices were posted into the commander's main conversation. The commander
-    // reads their own conversation as their words, replies and handling, not controller operations.
-    if viewer == Some("commander") {
-        let mut first: std::collections::HashMap<&str, &str> = std::collections::HashMap::new();
-        for comment in &comments {
-            if comment.actor != "controller"
-                && !comment.landing_review
-                && !matches!(
-                    comment.source_kind.as_str(),
-                    "report_notice" | "wait_notice" | "landing_review"
-                )
-            {
-                first
-                    .entry(comment.thread.as_str())
-                    .or_insert(comment.actor.as_str());
-            }
-        }
-        let opened: std::collections::HashSet<String> = first
-            .into_iter()
-            .filter_map(|(thread, actor)| (actor == "commander").then_some(thread.to_owned()))
-            .collect();
-        comments.retain(|c| {
-            !(c.actor == "controller"
-                && (c.id.starts_with("premortem-") || c.id.starts_with("duty-occurrence-"))
-                && opened.contains(&c.thread))
-        });
-    }
+    task_view::drop_controller_notices(viewer, &mut comments);
     measured(Phase::Conversations);
     let wiki = wiki::project(&tx, root, &threads)?;
     measured(Phase::Wiki);
