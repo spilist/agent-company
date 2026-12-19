@@ -92,7 +92,10 @@ private def outputCases : Translate.Module := {
   tests := ""
   cases := fun () => [
     ("source", pure [[toJson rustSource]]),
-    ("tla", pure [[toJson tlaSource]])
+    ("tla", pure [[toJson tlaSource]]),
+    ("tla_change", pure [[toJson tlaChange]]),
+    ("tla_outage", pure [[toJson tlaOutage]]),
+    ("tla_tell", pure [[toJson tlaTell]])
   ]
 }
 

@@ -450,19 +450,25 @@ def rustSource : String :=
 
 def tlaBool (value : Bool) := if value then "TRUE" else "FALSE"
 
-def tlaSource : String :=
-  "---- MODULE DutyRules ----\n" ++
+def tlaChange : String :=
   "Change(active, seen, lasted, settled) == CASE\n" ++
   String.intercalate "\n  [] " (bools.flatMap fun a => seens.flatMap fun s => bools.flatMap fun l => bools.map fun d =>
     "    active = " ++ tlaBool a ++ " /\\ seen = \"" ++ s.name.toLower ++ "\" /\\ lasted = " ++ tlaBool l ++
-    " /\\ settled = " ++ tlaBool d ++ " -> \"" ++ (change a s l d).tla ++ "\"") ++ "\n" ++
+    " /\\ settled = " ++ tlaBool d ++ " -> \"" ++ (change a s l d).tla ++ "\"") ++ "\n"
+
+def tlaOutage : String :=
   "Outage(active, silent, lasted, settled) == CASE\n" ++
   String.intercalate "\n  [] " (bools.flatMap fun a => bools.flatMap fun s => bools.flatMap fun l => bools.map fun d =>
     "    active = " ++ tlaBool a ++ " /\\ silent = " ++ tlaBool s ++ " /\\ lasted = " ++ tlaBool l ++
-    " /\\ settled = " ++ tlaBool d ++ " -> \"" ++ (outage a s l d).tla ++ "\"") ++ "\n" ++
+    " /\\ settled = " ++ tlaBool d ++ " -> \"" ++ (outage a s l d).tla ++ "\"") ++ "\n"
+
+def tlaTell : String :=
   "Tell(active, told, owned, fallback) == CASE\n" ++
   String.intercalate "\n  [] " (bools.flatMap fun a => bools.flatMap fun t => bools.flatMap fun o => bools.map fun f =>
     "    active = " ++ tlaBool a ++ " /\\ told = " ++ tlaBool t ++ " /\\ owned = " ++ tlaBool o ++
-    " /\\ fallback = " ++ tlaBool f ++ " -> \"" ++ (tell a t o f).name.toLower ++ "\"") ++ "\n====\n"
+    " /\\ fallback = " ++ tlaBool f ++ " -> \"" ++ (tell a t o f).name.toLower ++ "\"") ++ "\n"
+
+def tlaSource : String :=
+  "---- MODULE DutyRules ----\n" ++ tlaChange ++ tlaOutage ++ tlaTell ++ "====\n"
 
 end AcDuty

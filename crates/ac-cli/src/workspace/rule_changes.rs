@@ -657,11 +657,10 @@ fn render_changes(before: &Value, after: &Value) -> super::Result<Option<String>
                 "docs" => changed.starts_with("docs::") || changed.starts_with("docs-manual::"),
                 "duty" => match specific {
                     "source" => changed.starts_with("duty::"),
-                    "tla" => {
-                        changed == "duty::change"
-                            || changed == "duty::outage"
-                            || changed == "duty::tell"
-                    }
+                    "tla" => changed.starts_with("duty::"),
+                    "tla_change" => changed == "duty::change",
+                    "tla_outage" => changed == "duty::outage",
+                    "tla_tell" => changed == "duty::tell",
                     _ => false,
                 },
                 "issues" => match specific {
