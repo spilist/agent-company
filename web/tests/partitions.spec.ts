@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { started, open, pane } from './comment-fixture.ts';
-import { closeWithin, loadState, persistCapture, whole } from '../playwright.config.ts';
+import { closeWithin, finishFailure, loadState, persistCapture, whole } from '../playwright.config.ts';
 
 test('phone shows a message partition and returns to unknown after an edit', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -58,21 +58,55 @@ test('a disconnected browser does not become a product observation', async ({ br
   }
 });
 
+test('ambiguous product controls are observations', async ({ browser }) => {
+  const dir = await mkdtemp(join(tmpdir(), 'capture-ambiguous-'));
+  const marker = join(dir, 'observation');
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  page.setDefaultTimeout(50);
+  await page.setContent('<button>Open goals and conversations</button><button>Open goals and conversations</button>');
+  try {
+    await expect(whole(page, marker)).rejects.toThrow(/strict mode violation/);
+    expect(await readFile(marker, 'utf8')).toContain('strict mode violation');
+  } finally {
+    await context.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test('candidate state failures are observations while transport failure is not', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'capture-state-'));
-  const product = join(dir, 'product');
+  const status = join(dir, 'status');
+  const truncated = join(dir, 'truncated');
+  const malformed = join(dir, 'malformed');
   const transport = join(dir, 'transport');
-  const server = createServer((request, response) => {
-    response.statusCode = 500;
-    response.end();
+  let mode: 'status' | 'truncated' | 'malformed' = 'status';
+  const server = createServer((_request, response) => {
+    if (mode === 'status') {
+      response.statusCode = 500;
+      response.end();
+    } else if (mode === 'truncated') {
+      response.writeHead(200, { 'content-type': 'application/json', 'content-length': '1000' });
+      response.write('{"boards":');
+      setTimeout(() => response.destroy(), 20);
+    } else {
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end('{');
+    }
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
   if (!address || typeof address === 'string') throw new Error('Missing local server address');
   const origin = `http://127.0.0.1:${address.port}`;
   try {
-    await expect(loadState(origin, 'key', product)).rejects.toThrow('Cannot read state');
-    expect(await readFile(product, 'utf8')).toContain('Cannot read state');
+    await expect(loadState(origin, 'key', status)).rejects.toThrow('Cannot read state');
+    expect(await readFile(status, 'utf8')).toContain('Cannot read state');
+    mode = 'truncated';
+    await expect(loadState(origin, 'key', truncated)).rejects.toThrow();
+    await expect(readFile(truncated, 'utf8')).rejects.toThrow();
+    mode = 'malformed';
+    await expect(loadState(origin, 'key', malformed)).rejects.toThrow();
+    expect(await readFile(malformed, 'utf8')).toContain('JSON');
     await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
     await expect(loadState(origin, 'key', transport)).rejects.toThrow();
     await expect(readFile(transport, 'utf8')).rejects.toThrow();
@@ -92,5 +126,13 @@ test('capture persists completed measurements before bounded teardown', async ()
     expect(await closeWithin({ close: async () => { throw new Error('shutdown failed'); } }, 20)).toBe(false);
     expect(JSON.parse(await readFile(output, 'utf8'))).toEqual(report);
     expect(await readFile(complete, 'utf8')).toBe('complete');
+    const oldOutput = join(dir, 'old-measurements.json');
+    await persistCapture(oldOutput, undefined, report);
+    expect(JSON.parse(await readFile(oldOutput, 'utf8'))).toEqual(report);
   } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('failed capture cleanup preserves the original cause', async () => {
+  const original = new Error('browser launch failed');
+  await expect(finishFailure(original, [{ close: async () => { throw new Error('cleanup failed'); } }])).rejects.toBe(original);
 });

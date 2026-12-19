@@ -7,7 +7,7 @@
 //! widths plus the machine-checkable product rules. SQLite may update reader marks in the
 //! shared WAL index. Stored data and the running service are left alone.
 
-mod rules;
+pub(in crate::workspace) mod rules;
 use super::Result;
 use std::{
     fmt, fs,

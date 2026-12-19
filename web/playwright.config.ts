@@ -102,8 +102,8 @@ function errorText(error: unknown) {
   return error instanceof Error ? error.message : String(error);
 }
 
-function isProductTimeout(error: unknown) {
-  return error instanceof Error && error.name === 'TimeoutError';
+function isProductFailure(error: unknown) {
+  return error instanceof Error && (error.name === 'TimeoutError' || error.message.includes('strict mode violation'));
 }
 
 async function markObservation(observation: string | undefined, error: unknown) {
@@ -114,7 +114,7 @@ export async function observed<T>(observation: string | undefined, action: () =>
   try {
     return await action();
   } catch (error) {
-    if (isProductTimeout(error)) await markObservation(observation, error);
+    if (isProductFailure(error)) await markObservation(observation, error);
     throw error;
   }
 }
@@ -131,9 +131,14 @@ export async function closeWithin(closable: { close(): Promise<unknown> }, milli
   }
 }
 
-export async function persistCapture(output: string, complete: string, report: unknown) {
+export async function persistCapture(output: string, complete: string | undefined, report: unknown) {
   await writeFile(output, JSON.stringify(report));
-  await writeFile(complete, 'complete');
+  if (complete) await writeFile(complete, 'complete');
+}
+
+export async function finishFailure(error: unknown, closables: { close(): Promise<unknown> }[]) {
+  await Promise.all(closables.map(closable => closeWithin(closable)));
+  throw error;
 }
 
 export async function loadState(origin: string, token: string, observation: string | undefined, fetcher: typeof fetch = fetch) {
@@ -148,8 +153,9 @@ export async function loadState(origin: string, token: string, observation: stri
     await markObservation(observation, error);
     throw error;
   }
+  const body = await response.text();
   try {
-    return screens(await response.json() as Workspace);
+    return screens(JSON.parse(body) as Workspace);
   } catch (error) {
     await markObservation(observation, error);
     throw error;
@@ -174,7 +180,7 @@ async function openScreen(page: Page, screen: Screen, origin: string, observatio
     try {
       await locate.waitFor({ state: 'visible' });
     } catch (error) {
-      if (!isProductTimeout(error)) throw error;
+      if (!isProductFailure(error)) throw error;
       const regions = await page.locator('[aria-label]').evaluateAll(all => all.map(el => el.getAttribute('aria-label')));
       const failure = new Error(`screen ${screen.name} at ${page.url()}: expected region missing; page regions: ${regions.join(', ')}`);
       await markObservation(observation, failure);
@@ -195,7 +201,7 @@ async function openScreen(page: Page, screen: Screen, origin: string, observatio
 
 if (import.meta.main) {
   const { AC_LOOK_ORIGIN: origin, AC_LOOK_TOKEN: token, AC_LOOK_OUTDIR: outdir, AC_LOOK_MEASUREMENTS: output, AC_LOOK_OBSERVATION: observation, AC_LOOK_COMPLETE: complete } = process.env;
-  if (!origin || !token || !outdir || !output || !complete) throw new Error('Missing capture parameters');
+  if (!origin || !token || !outdir || !output) throw new Error('Missing capture parameters');
   const screensOf = await loadState(origin, token, observation);
   const sizes = [
     { name: '390x844-touch', viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true },
@@ -223,9 +229,7 @@ if (import.meta.main) {
       }
     }
   } catch (error) {
-    const closed = await Promise.all([...contexts, browser].map(closable => closeWithin(closable)));
-    if (!closed.every(Boolean)) process.exit(1);
-    throw error;
+    await finishFailure(error, [...contexts, browser]);
   }
   await persistCapture(output, complete, report);
   const closed = await Promise.all([...contexts, browser].map(closable => closeWithin(closable)));

@@ -165,7 +165,7 @@ pub(super) fn web_trial_failure(root: &Path, repo: &Path, merged: &str, ci: impl
         repo,
         &["push", "origin", &format!("+{merged}:refs/pull/7/merge")],
     );
-    fs::write(root.join("pause-driver"), "").unwrap();
+    fs::write(root.join("later-browser-failure"), "").unwrap();
     ci();
     let evidence = captures.join(merged).join("screens.json");
     wait(root, "unavailable screen record", || evidence.is_file());
@@ -174,8 +174,12 @@ pub(super) fn web_trial_failure(root: &Path, repo: &Path, merged: &str, ci: impl
     assert_eq!(saved["outcome"], "capture unavailable");
     let reason = saved["reason"].as_str().unwrap();
     assert!(reason.contains("Screen browser failed"), "{saved}");
-    assert!(reason.contains("fixture browser unavailable"), "{saved}");
-    assert!(reason.contains("cannot open shared object file"), "{saved}");
+    assert!(reason.contains("later browser unavailable"), "{saved}");
+    assert!(root.join("failed-drivers").is_file());
+    let retained = captures.join(merged).join("before");
+    assert!(retained.join("level0-390x844-touch.png").is_file());
+    assert!(retained.join("rules.json").is_file());
+    assert!(!captures.join(merged).join("after").exists());
     unsent();
     assert!(!log().contains(&format!("Screen comparison for {merged} failed")));
     assert_eq!(
@@ -188,7 +192,7 @@ pub(super) fn web_trial_failure(root: &Path, repo: &Path, merged: &str, ci: impl
             name.as_bytes()
         );
     }
-    fs::remove_file(root.join("pause-driver")).unwrap();
+    fs::remove_file(root.join("later-browser-failure")).unwrap();
 }
 
 pub(super) fn web_trial_build_failure(root: &Path, repo: &Path, merged: &str, ci: impl FnOnce()) {
@@ -253,7 +257,7 @@ pub(super) fn handoff(
     );
     assert!(
         row["standing"].as_str().unwrap().contains(if failure {
-            "fixture browser unavailable"
+            "later browser unavailable"
         } else {
             "fixture build unavailable"
         }),
@@ -261,7 +265,7 @@ pub(super) fn handoff(
     );
     assert!(
         row["standing"].as_str().unwrap().contains(if failure {
-            "cannot open shared object file"
+            "stderr: later browser unavailable"
         } else {
             "missing npm dependency"
         }),
@@ -307,7 +311,7 @@ pub(super) fn handoff(
         .unwrap();
     assert!(
         row["standing"].as_str().unwrap().contains(if failure {
-            "fixture browser unavailable"
+            "later browser unavailable"
         } else {
             "fixture build unavailable"
         }),
@@ -315,7 +319,7 @@ pub(super) fn handoff(
     );
     assert!(
         row["standing"].as_str().unwrap().contains(if failure {
-            "cannot open shared object file"
+            "stderr: later browser unavailable"
         } else {
             "missing npm dependency"
         }),
@@ -336,7 +340,7 @@ pub(super) fn assert_record(path: &Path, merged: &str, failure: Option<bool>) {
     assert_eq!(screens["merge"], merged);
     assert_eq!(screens["outcome"], "capture unavailable");
     let expected = if failure == Some(true) {
-        "cannot open shared object file"
+        "later browser unavailable"
     } else {
         "fixture build unavailable"
     };
@@ -348,7 +352,7 @@ pub(super) fn assert_installed(store: &Path, installed: Option<&str>, failure: O
         return;
     };
     let expected = if failure {
-        "fixture browser unavailable"
+        "later browser unavailable"
     } else {
         "fixture build unavailable"
     };

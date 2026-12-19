@@ -211,23 +211,54 @@ fn compare(
     seed(&store).map_err(CaptureFailure::unavailable)?;
     for side in ["before", "after"] {
         let checkout = root.join(side);
-        let scratch = tempfile::tempdir_in(&root).map_err(CaptureFailure::unavailable)?;
-        look::serve_and_capture_evidence(
-            &store,
-            &checkout.join("ac"),
-            &checkout.join("workspace"),
-            &out_path.join(side),
-            scratch.path(),
-            Some(look::Fixture {
-                repositories: &repositories,
-                checkout: repo,
-                automatic,
-            }),
-        )
-        .map_err(|error| match error {
-            look::CaptureFailure::Unavailable(error) => CaptureFailure::Unavailable(error),
-            look::CaptureFailure::Invalid(error) => CaptureFailure::invalid(error),
-        })?;
+        let captured = tempfile::tempdir_in(&root)
+            .map_err(CaptureFailure::unavailable)
+            .and_then(|scratch| {
+                look::serve_and_capture_evidence(
+                    &store,
+                    &checkout.join("ac"),
+                    &checkout.join("workspace"),
+                    &out_path.join(side),
+                    scratch.path(),
+                    Some(look::Fixture {
+                        repositories: &repositories,
+                        checkout: repo,
+                        automatic,
+                    }),
+                )
+                .map_err(|error| match error {
+                    look::CaptureFailure::Unavailable(error) => CaptureFailure::Unavailable(error),
+                    look::CaptureFailure::Invalid(error) => CaptureFailure::invalid(error),
+                })
+            });
+        if let Err(failure) = captured {
+            if side == "after"
+                && out_path.join("before").is_dir()
+                && let CaptureFailure::Unavailable(reason) = failure
+            {
+                let _ = tmp.close();
+                let after = out_path.join("after");
+                if after.try_exists().map_err(CaptureFailure::invalid)? {
+                    fs::remove_dir_all(after).map_err(CaptureFailure::invalid)?;
+                }
+                let evidence = json!({
+                    "base":pair.base,
+                    "head":pair.head,
+                    "merge":pair.merge,
+                    "tree":pair.tree,
+                    "outcome":"capture unavailable",
+                    "reason":reason,
+                });
+                fs::write(
+                    out_path.join("screens.json"),
+                    serde_json::to_vec_pretty(&evidence).map_err(CaptureFailure::invalid)?,
+                )
+                .map_err(CaptureFailure::invalid)?;
+                fs::rename(out.path(), &dir).map_err(CaptureFailure::invalid)?;
+                return Err(CaptureFailure::Unavailable(reason));
+            }
+            return Err(failure);
+        }
         super::validate_side(&out_path.join(side)).map_err(CaptureFailure::invalid)?;
     }
     let evidence = super::record(&out_path, pair).map_err(CaptureFailure::invalid)?;

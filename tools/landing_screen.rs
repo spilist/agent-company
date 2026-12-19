@@ -1,7 +1,20 @@
 use super::append;
 use std::{env, fs, io::Write, path::Path, process::exit};
 
-const READING: &str = r#"[{"screen":"level0","size":"1280x800","file":"level0-1280x800.png","overflow":0,"chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[]}]"#;
+const READING: &str = r#"[
+{"screen":"level0","size":"390x844-touch","file":"level0-390x844-touch.png","overflow":0,"chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[]},
+{"screen":"level0","size":"1280x800","file":"level0-1280x800.png","overflow":0,"chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[]},
+{"screen":"repository","size":"390x844-touch","file":"repository-390x844-touch.png","overflow":0,"chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[]},
+{"screen":"repository","size":"1280x800","file":"repository-1280x800.png","overflow":0,"chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[]},
+{"screen":"goal-board","size":"390x844-touch","file":"goal-board-390x844-touch.png","overflow":0,"chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[]},
+{"screen":"goal-board","size":"1280x800","file":"goal-board-1280x800.png","overflow":0,"chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[]},
+{"screen":"postit","size":"390x844-touch","file":"postit-390x844-touch.png","overflow":0,"chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[]},
+{"screen":"postit","size":"1280x800","file":"postit-1280x800.png","overflow":0,"chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[]},
+{"screen":"files","size":"390x844-touch","file":"files-390x844-touch.png","overflow":0,"chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[]},
+{"screen":"files","size":"1280x800","file":"files-1280x800.png","overflow":0,"chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[]},
+{"screen":"links","size":"390x844-touch","file":"links-390x844-touch.png","overflow":0,"chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[]},
+{"screen":"links","size":"1280x800","file":"links-1280x800.png","overflow":0,"chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[]}
+]"#;
 
 pub(super) fn run(root: &Path, program: &str, args: &[&str]) {
     match (program, args) {
@@ -30,6 +43,11 @@ pub(super) fn run(root: &Path, program: &str, args: &[&str]) {
             if root.join("pause-driver").exists() {
                 writeln!(append(&root.join("failed-drivers")), "driver").unwrap();
                 eprintln!("fixture browser unavailable: node: error while loading shared libraries: libnss3.so: cannot open shared object file");
+                exit(1);
+            }
+            if root.join("later-browser-failure").exists() && out.ends_with("after") {
+                writeln!(append(&root.join("failed-drivers")), "later driver").unwrap();
+                eprintln!("later browser unavailable");
                 exit(1);
             }
             fs::write(env::var_os("AC_LOOK_MEASUREMENTS").unwrap(), READING).unwrap();

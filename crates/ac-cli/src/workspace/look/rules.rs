@@ -2,7 +2,18 @@ use super::Result;
 use regex::Regex;
 use serde::Deserialize;
 use serde_json::json;
-use std::{fmt::Write, fs, path::Path};
+use std::{collections::BTreeSet, fmt::Write, fs, path::Path};
+
+pub(in crate::workspace) const SCREEN_PAGES: [&str; 6] = [
+    "level0",
+    "repository",
+    "goal-board",
+    "postit",
+    "files",
+    "links",
+];
+pub(in crate::workspace) const SCREEN_SIZES: [(&str, usize, usize); 2] =
+    [("390x844-touch", 390, 844), ("1280x800", 1280, 800)];
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -37,9 +48,35 @@ struct Control {
 /// Writes `rules.json` and `rules.md` and returns the failed rules; the caller decides whether to print them.
 pub(super) fn report(origin: &str, out: &Path, input: &Path) -> Result<Vec<String>> {
     let readings: Vec<Screen> = serde_json::from_slice(&fs::read(input)?)?;
-    // The driver always reads level 0 and the links index at both sizes.
-    if readings.is_empty() {
-        return Err("The capture script measured no screens".into());
+    let expected = SCREEN_PAGES
+        .iter()
+        .flat_map(|page| {
+            SCREEN_SIZES.iter().map(move |(size, _, _)| {
+                (
+                    (*page).to_owned(),
+                    (*size).to_owned(),
+                    format!("{page}-{size}.png"),
+                )
+            })
+        })
+        .collect::<BTreeSet<_>>();
+    let actual = readings
+        .iter()
+        .map(|screen| {
+            (
+                screen.screen.clone(),
+                screen.size.clone(),
+                screen.file.clone(),
+            )
+        })
+        .collect::<BTreeSet<_>>();
+    if readings.len() != expected.len() || actual != expected {
+        return Err(format!(
+            "The capture script measured {} unique screen/size entries; expected exactly {} with their photograph filenames",
+            actual.len(),
+            expected.len()
+        )
+        .into());
     }
     let fraction = Regex::new(r"([0-9]+)\s*/\s*([0-9]+)")?;
     let number = Regex::new("[0-9]+")?;
@@ -204,12 +241,39 @@ fn each_rule_fails_on_its_own_reading_and_a_clean_screen_passes() {
     let clean = json!({"screen":"goal-board","size":"390x844-touch","file":"f.png","overflow":0,
         "chrome":"74 reported · 18/74\nproof 3 met","squares":["■","□"],"duplicateThread":false,
         "boardCounts":[{"count":2,"drawn":2}],"smallestControls":control(44.)});
+    let clean_with_file = || {
+        let mut reading = clean.clone();
+        reading["file"] = json!("goal-board-390x844-touch.png");
+        reading
+    };
+    let desktop = json!({"screen":"goal-board","size":"1280x800","file":"goal-board-1280x800.png","overflow":0,
+        "chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[]});
+    let readings = |phone: &Value, desktop: &Value| {
+        SCREEN_PAGES
+            .iter()
+            .flat_map(|screen| {
+                SCREEN_SIZES.iter().map(move |(size, _, _)| {
+                    if *screen == "goal-board" {
+                        if *size == "390x844-touch" {
+                            phone.clone()
+                        } else {
+                            desktop.clone()
+                        }
+                    } else {
+                        json!({"screen":screen,"size":size,"file":format!("{screen}-{size}.png"),"overflow":0,
+                            "chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[]})
+                    }
+                })
+            })
+            .collect::<Vec<_>>()
+    };
     let run = |field: &str, value: Value| {
         let mut reading = clean.clone();
         if !field.is_empty() {
             reading[field] = value;
         }
-        fs::write(&input, json!([reading]).to_string()).unwrap();
+        reading["file"] = json!("goal-board-390x844-touch.png");
+        fs::write(&input, json!(readings(&reading, &desktop)).to_string()).unwrap();
         let failed = report("http://o", dir.path(), &input).unwrap();
         failed
             .iter()
@@ -226,10 +290,13 @@ fn each_rule_fails_on_its_own_reading_and_a_clean_screen_passes() {
     };
     assert!(run("", json!(null)).is_empty());
     // The touch rule binds the phone only: a small desktop control fails nothing.
-    let mut desktop = clean.clone();
-    desktop["size"] = json!("1280x800");
-    desktop["smallestControls"] = control(10.);
-    fs::write(&input, json!([desktop]).to_string()).unwrap();
+    let mut small_desktop = desktop.clone();
+    small_desktop["smallestControls"] = control(10.);
+    fs::write(
+        &input,
+        json!(readings(&clean_with_file(), &small_desktop)).to_string(),
+    )
+    .unwrap();
     assert!(report("http://o", dir.path(), &input).unwrap().is_empty());
     for (field, value, rule) in [
         ("overflow", json!(3), "no-horizontal-overflow"),
@@ -257,9 +324,21 @@ fn each_rule_fails_on_its_own_reading_and_a_clean_screen_passes() {
     }
     let written: Value =
         serde_json::from_slice(&fs::read(dir.path().join("rules.json")).unwrap()).unwrap();
-    assert_eq!(written["screens"].as_array().unwrap().len(), 1);
+    assert_eq!(written["screens"].as_array().unwrap().len(), 12);
     let md = fs::read_to_string(dir.path().join("rules.md")).unwrap();
     assert!(md.contains("- FAIL condition-lines-only"));
     fs::write(&input, "[]").unwrap();
+    assert!(report("http://o", dir.path(), &input).is_err());
+    let mut complete = readings(&clean_with_file(), &desktop);
+    complete.pop();
+    fs::write(&input, json!(complete).to_string()).unwrap();
+    assert!(report("http://o", dir.path(), &input).is_err());
+    let mut duplicate = readings(&clean_with_file(), &desktop);
+    duplicate[1] = duplicate[0].clone();
+    fs::write(&input, json!(duplicate).to_string()).unwrap();
+    assert!(report("http://o", dir.path(), &input).is_err());
+    let mut mismatched = readings(&clean_with_file(), &desktop);
+    mismatched[0]["file"] = json!("links-1280x800.png");
+    fs::write(&input, json!(mismatched).to_string()).unwrap();
     assert!(report("http://o", dir.path(), &input).is_err());
 }

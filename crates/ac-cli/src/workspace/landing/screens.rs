@@ -1,21 +1,14 @@
 use super::{Result, generated};
-use crate::storage::digest;
+use crate::{
+    storage::digest,
+    workspace::look::rules::{SCREEN_PAGES, SCREEN_SIZES},
+};
 use serde_json::{Value, json};
 use std::{fs, io::Cursor, path::Path};
 
 mod capture;
 pub use capture::capture;
 pub(super) use capture::prepare;
-
-const PAGES: [&str; 6] = [
-    "level0",
-    "repository",
-    "goal-board",
-    "postit",
-    "files",
-    "links",
-];
-const SIZES: [(&str, usize, usize); 2] = [("390x844-touch", 390, 844), ("1280x800", 1280, 800)];
 
 pub(super) struct Pair<'a> {
     pub base: &'a str,
@@ -114,9 +107,9 @@ fn sheet(columns: &[Column]) -> Result<Vec<u8>> {
 fn measure(dir: &Path, pair: &Pair, write: bool) -> Result<Value> {
     let mut photos = Vec::new();
     let mut images = Vec::new();
-    for page in PAGES {
+    for page in SCREEN_PAGES {
         let mut columns = Vec::new();
-        for (size, width, height) in SIZES {
+        for (size, width, height) in SCREEN_SIZES {
             let name = format!("{page}-{size}.png");
             let before = fs::read(dir.join("before").join(&name))?;
             let after = fs::read(dir.join("after").join(&name))?;
@@ -160,8 +153,8 @@ fn record(dir: &Path, pair: &Pair) -> Result<Value> {
 }
 
 pub(super) fn validate_side(dir: &Path) -> Result<()> {
-    for page in PAGES {
-        for (size, width, height) in SIZES {
+    for page in SCREEN_PAGES {
+        for (size, width, height) in SCREEN_SIZES {
             let name = format!("{page}-{size}.png");
             let bytes = fs::read(dir.join(&name))
                 .map_err(|error| format!("Missing captured photograph {name}: {error}"))?;
@@ -325,12 +318,12 @@ pub(super) fn fixture(dir: &Path, pair: &Pair, change: bool) -> Result<Value> {
     for side in ["before", "after"] {
         fs::create_dir_all(out.join(side))?;
     }
-    for (size, width, height) in SIZES {
+    for (size, width, height) in SCREEN_SIZES {
         let mut pixels = vec![255; width * height * 3];
         let before = encode(&pixels, width, height)?;
         pixels[0] -= 1;
         let after = encode(&pixels, width, height)?;
-        for page in PAGES {
+        for page in SCREEN_PAGES {
             let file = format!("{page}-{size}.png");
             fs::write(out.join("before").join(&file), &before)?;
             fs::write(
