@@ -57,8 +57,8 @@ fn save(ctx: &Context<'_>, state: &Saved) -> bool {
         .is_ok_and(|bytes| window::write(ctx.token, ctx.files.join(STATE), bytes).is_ok())
 }
 
-fn lock(ctx: &Context<'_>) -> Option<fs::File> {
-    let file = fs::File::create(ctx.files.join(LOCK)).ok()?;
+fn lock(files: &Path) -> Option<fs::File> {
+    let file = fs::File::create(files.join(LOCK)).ok()?;
     file.try_lock().ok()?;
     Some(file)
 }
@@ -102,24 +102,19 @@ fn clear_condition(ctx: &Context<'_>, state: &mut Saved) {
     }
 }
 
-pub(super) fn release_cleanup(ctx: &Context<'_>) -> bool {
-    let Some(_guard) = lock(ctx) else {
-        return false;
-    };
-    let mut state = load(ctx.files);
-    if !ctx.key.exists() {
-        state.condition = false;
-        state.clean = true;
-        let _ = save(ctx, &state);
-        return true;
+/// Hold the publication lock through credential removal and slot release.
+pub(super) fn release_guard(
+    files: &Path,
+    endpoint: &str,
+    key: &Path,
+    name: &str,
+    read: impl FnOnce() -> super::Result<Option<u64>>,
+) -> super::Result<fs::File> {
+    let guard = lock(files).ok_or("Free-limit cleanup is busy")?;
+    if let Some(sequence) = read()? {
+        reclaim::retract_limit(endpoint, key, name, sequence)?;
     }
-    if !clear_board(ctx) {
-        return false;
-    }
-    state.condition = false;
-    state.clean = true;
-    let _ = save(ctx, &state);
-    true
+    Ok(guard)
 }
 
 fn busy_refusal(refusal: &str) -> bool {
@@ -152,7 +147,7 @@ pub(super) fn note_says(
 }
 
 pub(super) fn cleanup(ctx: &Context<'_>) {
-    let Some(_guard) = lock(ctx) else {
+    let Some(_guard) = lock(ctx.files) else {
         return;
     };
     let mut state = load(ctx.files);
@@ -392,7 +387,7 @@ pub(super) fn observe(
         cleanup(ctx);
         return None;
     };
-    let _guard = lock(ctx)?;
+    let _guard = lock(ctx.files)?;
     let mut state = load(ctx.files);
     let note = free_limit(ctx, record, pane, &limit, sortie, &mut state);
     let _ = save(ctx, &state);

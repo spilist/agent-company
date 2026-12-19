@@ -132,7 +132,10 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
             .and_then(super::outcome::limit)
             .is_some_and(|limit| limit.kind == "free_limit");
     let no_sortie = Value::Null;
-    let limit_note = if let Some(sortie) = active.filter(|_| !displaced) {
+    let mut act = super::generated::standing_act(standing);
+    let limit_note = if act == Act::Release {
+        None
+    } else if let Some(sortie) = active.filter(|_| !displaced) {
         super::outcome::Check {
             record: &record,
             agent,
@@ -173,7 +176,6 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
         });
         None
     };
-    let mut act = super::generated::standing_act(standing);
     if pre_limit {
         act = Act::Look;
     }
@@ -405,19 +407,25 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
                     "Look: worker {name} live agent in slot: pane {pane_id} still runs {agent_name}. Ask the pane owner to finish or exit, then run ac worker pass."
                 );
             } else {
-                let cleared = displaced
-                    || super::limit_recovery::release_cleanup(&super::limit_recovery::Context {
-                        name,
-                        token: &token,
-                        files: &files,
-                        endpoint,
-                        base: &base,
-                        key: &worker_key,
-                    });
-                if !cleared {
+                let sequence = || {
+                    let mut db = crate::storage::read_database(&store.join("journal.sqlite3"))?;
+                    super::reclaim::limit_sequence(&db.transaction()?, name)
+                };
+                let guard = (!displaced)
+                    .then(|| {
+                        super::limit_recovery::release_guard(
+                            &files,
+                            endpoint,
+                            &worker_key,
+                            name,
+                            sequence,
+                        )
+                    })
+                    .transpose();
+                if let Err(error) = &guard {
                     act = Act::Look;
                     says = format!(
-                        "Look: worker {name} free-limit board reading could not be cleared; keeping the slot to retry."
+                        "Look: worker {name} free-limit board reading could not be cleared; keeping the slot to retry. {error}"
                     );
                 } else {
                     return_threads()?;

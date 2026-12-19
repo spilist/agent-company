@@ -10,14 +10,31 @@ const ANSWER: Duration = Duration::from_secs(120);
 
 /// Read only this worker's facts. A missing key before registration is normal.
 /// A failed keyed read cannot authorize cleanup.
-pub(super) fn facts(endpoint: &str, key: &Path, task: &Value) -> Result<Value> {
+pub(super) fn facts(endpoint: &str, key: &Path, task: &Value, release: bool) -> Result<Value> {
     if !key.try_exists()? {
         return Ok(Value::Null);
     }
     let task = task.as_str().ok_or("Missing worker task")?;
     crate::journal::store::validate_key(task)?;
-    let route = format!("worker-facts?task={task}&retirement=true");
+    let route = format!("worker-facts?task={task}&retirement=true&release={release}");
     crate::workspace::client::json_call(endpoint, key, &route, None)
+}
+
+/// Keep a missing sequence field (old controller) distinct from an absent reading.
+pub(super) fn recheck(mut now: Value, seen: &Value, release: bool) -> Result<Option<u64>> {
+    let sequence = if release && !now.is_null() {
+        let value = now
+            .as_object_mut()
+            .and_then(|map| map.remove("limit_sequence"))
+            .ok_or("Update the controller before releasing this worker")?;
+        serde_json::from_value(value)?
+    } else {
+        None
+    };
+    if &now != seen {
+        return Err("The worker task changed before cleanup. Keeping the slot.".into());
+    }
+    Ok(sequence)
 }
 
 /// Sends one request to the controller command and reads its one JSON answer.

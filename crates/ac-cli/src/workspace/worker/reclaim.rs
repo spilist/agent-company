@@ -195,6 +195,23 @@ pub fn clear_limit_stop(endpoint: &str, key: &Path, name: &str, view: &Value) ->
     let sequence = row["report_sequence"]
         .as_u64()
         .ok_or("The worker reading has no report sequence")?;
+    retract_limit(endpoint, key, name, sequence)
+}
+
+pub fn limit_sequence(tx: &rusqlite::Transaction<'_>, name: &str) -> Result<Option<u64>> {
+    if !tx
+        .prepare("SELECT 1 FROM workspace_readings WHERE source=?1 AND subject=?2")?
+        .exists([name, &limit_subject(name)])?
+    {
+        return Ok(None);
+    }
+    let sequence = crate::workspace::readings::report_sequence(tx, name)?
+        .ok_or("The worker reading has no report sequence")?;
+    Ok(Some(sequence))
+}
+
+pub fn retract_limit(endpoint: &str, key: &Path, name: &str, sequence: u64) -> Result<()> {
+    let subject = limit_subject(name);
     let request = json!({"key":tag("limit-clear"), "command":{
         "operation":"retract","subjects":[subject],"report_sequence":sequence
     }});

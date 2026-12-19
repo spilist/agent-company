@@ -76,7 +76,7 @@ fn finish(store: &Path, command: &[&str], name: &str, token: &str) -> Result<()>
 /// of the presented key only. The same rows `/state` shows, without the rest of the workspace, so
 /// the answer includes only the current take and bounded observation evidence.
 /// A revoked grant still counts, and an absent task gives false facts, as in `/state`.
-fn own_facts(root: &Path, session: &str, task: &str) -> Result<Value> {
+fn own_facts(root: &Path, session: &str, task: &str, release: bool) -> Result<Value> {
     let mut db = crate::storage::read_database(&root.join("journal.sqlite3"))?;
     let tx = db.transaction()?;
     let version: u32 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
@@ -139,6 +139,9 @@ fn own_facts(root: &Path, session: &str, task: &str) -> Result<Value> {
             );
         }
     }
+    if release {
+        facts["limit_sequence"] = json!(reclaim::limit_sequence(&tx, session)?);
+    }
     Ok(facts)
 }
 
@@ -146,17 +149,22 @@ fn own_facts(root: &Path, session: &str, task: &str) -> Result<Value> {
 pub(in crate::workspace) struct Observed {
     task: String,
     retirement: Option<bool>,
+    release: Option<bool>,
 }
 
 /// GET handler for `/worker-facts`: [`own_facts`] of the presented key's session, never another's.
 pub(in crate::workspace) async fn serve_facts(
     State(app): State<Arc<App>>,
     Extension(Actor(actor)): Extension<Actor>,
-    Query(Observed { task, retirement }): Query<Observed>,
+    Query(Observed {
+        task,
+        retirement,
+        release,
+    }): Query<Observed>,
 ) -> ApiResult {
     blocking(move || {
         crate::journal::store::validate_key(&task)?;
-        let facts = own_facts(&app.root, &actor, &task)?;
+        let facts = own_facts(&app.root, &actor, &task, release == Some(true))?;
         // Older peers might type exit into an idle cancelled worker, or
         // release its slot on a missed listing. They still run discovery.
         if facts["retiring"] == true && retirement != Some(true) {
@@ -181,14 +189,9 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
     let here = |p: &&overlord::Pane| ours(p) && json!(p.cwd) == record["cwd"];
     let panes = overlord::sessions(base)?;
     let key = key_path(store, name)?;
-    let read = || transport::facts(endpoint, &key, &record["task"]);
-    let seen = read()?;
-    let recheck = || -> Result<()> {
-        if read()? != seen {
-            return Err("The worker task changed before cleanup. Keeping the slot.".into());
-        }
-        Ok(())
-    };
+    let read = |release| transport::facts(endpoint, &key, &record["task"], release);
+    let seen = read(false)?;
+    let recheck = |release| transport::recheck(read(release)?, &seen, release);
     let pane = panes.iter().find(ours);
     let agent = pane.filter(|p| p.agent != "shell" && !p.state_approx);
     let certain = agent.and_then(|p| p.session_id.as_deref());
@@ -210,10 +213,14 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
     let standing = generated::peer_stand(&facts, seen["retiring"] == true);
     let (pre_take, pre_limit) =
         super::super::limit_peer::peer_pre_take(&seen, key.exists(), facts.rested, agent);
-    let limit_note = super::super::limit_peer::peer_check(
-        &record, agent, &facts, &seen, pre_take, name, &token, &files, base, endpoint, &key,
-    )?;
     let mut act = generated::standing_act(standing);
+    let limit_note = if act == generated::Act::Release {
+        None
+    } else {
+        super::super::limit_peer::peer_check(
+            &record, agent, &facts, &seen, pre_take, name, &token, &files, base, endpoint, &key,
+        )?
+    };
     if pre_limit {
         act = generated::Act::Look;
     }
@@ -274,7 +281,7 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
             }
         }
         (generated::Act::Exit, Some(pane_id), _) => {
-            recheck()?;
+            recheck(false)?;
             let worker =
                 ac_agents::worker::worker(agent_name).ok_or("AGENT is not a known agent")?;
             let session = seen["provider_session"].as_str();
@@ -304,7 +311,7 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
             if !overlord::sessions(base)?.iter().any(|p| here(&p)) {
                 return Err("The pane changed; nothing was closed".into());
             }
-            recheck()?;
+            recheck(false)?;
             overlord::close(base, pane_id)?;
         }
         (generated::Act::Release, ..) => {
@@ -313,24 +320,20 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
                 act = generated::Act::Look;
                 says = format!("Look: pane {live} still runs {program} in the slot of {name}");
             } else {
-                recheck()?;
-                let cleared = super::super::limit_recovery::release_cleanup(
-                    &super::super::limit_recovery::Context {
-                        name,
-                        token: &token,
-                        files: &files,
-                        endpoint,
-                        base,
-                        key: &key,
-                    },
-                );
-                if cleared {
-                    finish(store, command, name, &token)?;
-                } else {
-                    act = generated::Act::Look;
-                    says = format!(
-                        "Look: worker {name} free-limit board reading could not be cleared; keeping the slot to retry."
-                    );
+                match super::super::limit_recovery::release_guard(
+                    &files,
+                    endpoint,
+                    &key,
+                    name,
+                    || recheck(agent_name == "opencode"),
+                ) {
+                    Ok(_guard) => finish(store, command, name, &token)?,
+                    Err(error) => {
+                        act = generated::Act::Look;
+                        says = format!(
+                            "Look: worker {name} free-limit board reading could not be cleared; keeping the slot to retry. {error}"
+                        );
+                    }
                 }
             }
         }
