@@ -242,7 +242,7 @@ fn imports_from_module(
                     .cloned()
                     .collect::<Vec<_>>()
             {
-                return true;
+                return names.iter().any(|name| mentions_outside_use(code, name));
             }
             resolved.len() == module.len() + 1
                 && resolved[..module.len()] == *module
@@ -289,6 +289,11 @@ fn use_tokens(clause: &str) -> Vec<String> {
     tokens
 }
 
+fn mentions_outside_use(code: &str, name: &str) -> bool {
+    let uses = Regex::new(r"(?s)\buse\s+[^;]+;").expect("the Rust use pattern is valid");
+    mentions_identifier(&uses.replace_all(code, " "), name)
+}
+
 fn parse_use_tree(
     tokens: &[String],
     at: &mut usize,
@@ -309,13 +314,16 @@ fn parse_use_tree(
             return;
         }
         if token == "{" {
+            let outer = prefix.clone();
             *at += 1;
             while *at < tokens.len() && tokens[*at] != "}" {
+                prefix.truncate(outer.len());
                 parse_use_tree(tokens, at, prefix, paths);
                 if tokens.get(*at).is_some_and(|token| token == ",") {
                     *at += 1;
                 }
             }
+            prefix.truncate(outer.len());
             if tokens.get(*at).is_some_and(|token| token == "}") {
                 *at += 1;
             }

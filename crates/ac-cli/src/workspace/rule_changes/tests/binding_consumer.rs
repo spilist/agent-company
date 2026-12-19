@@ -406,3 +406,49 @@ fn a_reexported_generated_module_selects_its_nested_consumer() {
         vec!["crates/ac-cli/src/workspace/delivery/mention.rs"]
     );
 }
+
+#[test]
+fn a_glob_import_does_not_select_a_file_that_never_uses_the_generated_export() {
+    let temp = tempfile::tempdir().unwrap();
+    let repo = temp.path().join("repo");
+    fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "--quiet"]).unwrap();
+    git(&repo, &["config", "user.name", "Rule check"]).unwrap();
+    git(&repo, &["config", "user.email", "rule-check"]).unwrap();
+    let generated = repo.join("crates/ac-cli/src/workspace/source_inventory/generated.rs");
+    let reexport = repo.join("crates/ac-cli/src/workspace/mod.rs");
+    let unrelated = repo.join("crates/ac-cli/src/workspace/ask.rs");
+    fs::create_dir_all(generated.parent().unwrap()).unwrap();
+    fs::write(
+        &generated,
+        "pub fn valid_count(count: usize) -> bool { count > 0 }\n",
+    )
+    .unwrap();
+    fs::write(
+        &reexport,
+        "pub(crate) use source_inventory::generated as origin;\n",
+    )
+    .unwrap();
+    fs::write(
+        &unrelated,
+        "use super::*;\nfn ask() { eprintln!(\"Give --about only once\"); }\n",
+    )
+    .unwrap();
+    git(&repo, &["add", "."]).unwrap();
+    git(&repo, &["commit", "--quiet", "-m", "Base"]).unwrap();
+    fs::write(
+        &unrelated,
+        "use super::*;\nfn ask() { eprintln!(\"Give the option only once\"); }\n",
+    )
+    .unwrap();
+    git(
+        &repo,
+        &["commit", "--quiet", "-am", "Change an unrelated diagnostic"],
+    )
+    .unwrap();
+    let head = git(&repo, &["rev-parse", "HEAD"]).unwrap();
+    let found = inputs(&[format!("Install {}", head.trim())], &repo)
+        .unwrap()
+        .unwrap();
+    assert!(found.consumers.is_empty(), "{:?}", found.consumers);
+}

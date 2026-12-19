@@ -67,7 +67,7 @@ pub(super) fn validate_data_fragments(
     changed_names: &[String],
 ) -> Result<()> {
     for name in changed_names {
-        let scalars = if name == "generated-output::docs::document" {
+        let (scalars, rule_ids) = if name == "generated-output::docs::document" {
             changed_scalars(before, after, None)
         } else if name == "generated-output::docs::manual_relation" {
             changed_scalars(before, after, Some("docs-manual::relation_rule"))
@@ -81,7 +81,7 @@ pub(super) fn validate_data_fragments(
             .ok_or_else(|| format!("Generated output {name} is not a string"))?;
         let new = generated_result(after, name)
             .ok_or_else(|| format!("Generated output {name} is not a string"))?;
-        if !scalar_rewrite(old, new, &scalars) {
+        if !scalar_rewrite(old, new, &scalars, &rule_ids) {
             return Err(
                 format!("Generated output {name} changes outside its sampled rule values").into(),
             );
@@ -186,11 +186,19 @@ fn assembly_skeleton(rules: &Rules, suite: &str, name: &str, assembled: &str) ->
     skeleton
 }
 
+#[derive(Clone, Eq, Ord, PartialEq, PartialOrd)]
+struct ScalarChange {
+    marker: String,
+    old: String,
+    new: String,
+    rule: Option<String>,
+}
+
 fn changed_scalars(
     before: &Rules,
     after: &Rules,
     source: Option<&str>,
-) -> Vec<(String, String, String)> {
+) -> (Vec<ScalarChange>, BTreeSet<String>) {
     let mut changes = before
         .iter()
         .filter(|(name, _)| {
@@ -209,7 +217,13 @@ fn changed_scalars(
                             return None;
                         }
                         let mut changes = Vec::new();
-                        changed_values(old, new, &format!("\u{1}rule:{name}:{case}"), &mut changes);
+                        changed_values(
+                            old,
+                            new,
+                            &format!("\u{1}rule:{name}:{case}"),
+                            None,
+                            &mut changes,
+                        );
                         Some(changes)
                     })
                     .flatten(),
@@ -217,22 +231,37 @@ fn changed_scalars(
         })
         .flatten()
         .collect::<Vec<_>>();
+    changes.sort();
+    changes.dedup();
     changes.sort_by(|left, right| {
-        left.1
+        left.old
             .len()
-            .max(left.2.len())
-            .cmp(&right.1.len().max(right.2.len()))
+            .max(left.new.len())
+            .cmp(&right.old.len().max(right.new.len()))
             .reverse()
-            .then_with(|| left.0.cmp(&right.0))
+            .then_with(|| left.marker.cmp(&right.marker))
     });
-    changes
+    let mut rule_ids = BTreeSet::new();
+    for (name, rows) in before.iter().chain(after.iter()) {
+        if source.is_none_or(|source| name.as_str() == source) {
+            for (_, value) in rows.values() {
+                collect_rule_ids(value, &mut rule_ids);
+            }
+        }
+    }
+    (changes, rule_ids)
 }
 
-fn scalar_rewrite(before: &str, after: &str, scalars: &[(String, String, String)]) -> bool {
-    let mut pending = vec![(0, 0)];
+fn scalar_rewrite(
+    before: &str,
+    after: &str,
+    scalars: &[ScalarChange],
+    rule_ids: &BTreeSet<String>,
+) -> bool {
+    let mut pending = vec![(0, 0, vec![false; scalars.len()])];
     let mut seen = BTreeSet::new();
-    while let Some((old_at, new_at)) = pending.pop() {
-        if !seen.insert((old_at, new_at)) {
+    while let Some((old_at, new_at, used)) = pending.pop() {
+        if !seen.insert((old_at, new_at, used.clone())) {
             continue;
         }
         if before[old_at..] == after[new_at..] {
@@ -243,14 +272,32 @@ fn scalar_rewrite(before: &str, after: &str, scalars: &[(String, String, String)
             after[new_at..].chars().next(),
         ) && old == new
         {
-            pending.push((old_at + old.len_utf8(), new_at + new.len_utf8()));
+            pending.push((
+                old_at + old.len_utf8(),
+                new_at + new.len_utf8(),
+                used.clone(),
+            ));
         }
-        for (_, old, new) in scalars {
-            if old.is_empty() {
+        for (index, scalar) in scalars.iter().enumerate() {
+            if used[index] || scalar.old.is_empty() {
                 continue;
             }
-            if before[old_at..].starts_with(old) && after[new_at..].starts_with(new) {
-                pending.push((old_at + old.len(), new_at + new.len()));
+            if scalar
+                .rule
+                .as_ref()
+                .is_some_and(|rule| !rule_context(before, old_at, rule, rule_ids))
+                || scalar
+                    .rule
+                    .as_ref()
+                    .is_some_and(|rule| !rule_context(after, new_at, rule, rule_ids))
+            {
+                continue;
+            }
+            if before[old_at..].starts_with(&scalar.old) && after[new_at..].starts_with(&scalar.new)
+            {
+                let mut next = used.clone();
+                next[index] = true;
+                pending.push((old_at + scalar.old.len(), new_at + scalar.new.len(), next));
             }
         }
     }
@@ -261,11 +308,12 @@ fn changed_values(
     old: &Value,
     new: &Value,
     marker: &str,
-    changes: &mut Vec<(String, String, String)>,
+    rule: Option<&str>,
+    changes: &mut Vec<ScalarChange>,
 ) {
     match (old, new) {
         (Value::String(old), Value::String(new)) if old != new => {
-            add_scalar(marker, old, new, changes);
+            add_scalar(marker, old, new, rule, changes);
             let old = serde_json::to_string(old).expect("a JSON string serializes");
             let new = serde_json::to_string(new).expect("a JSON string serializes");
             add_scalar(
@@ -276,16 +324,17 @@ fn changed_values(
                 new.strip_prefix('"')
                     .and_then(|text| text.strip_suffix('"'))
                     .unwrap_or(&new),
+                rule,
                 changes,
             );
         }
         (Value::Number(old), Value::Number(new)) if old != new => {
-            add_scalar(marker, &old.to_string(), &new.to_string(), changes);
+            add_scalar(marker, &old.to_string(), &new.to_string(), rule, changes);
         }
         (Value::Array(old), Value::Array(new)) => {
             if old.len() == new.len() {
                 for (index, (old, new)) in old.iter().zip(new).enumerate() {
-                    changed_values(old, new, &format!("{marker}:{index}"), changes);
+                    changed_values(old, new, &format!("{marker}:{index}"), rule, changes);
                 }
             } else if let (Some((old_quoted, old_plain)), Some((new_quoted, new_plain))) =
                 (rendered_list(old), rendered_list(new))
@@ -294,19 +343,31 @@ fn changed_values(
                     &format!("{marker}:quoted"),
                     &old_quoted,
                     &new_quoted,
+                    rule,
                     changes,
                 );
-                add_scalar(&format!("{marker}:plain"), &old_plain, &new_plain, changes);
+                add_scalar(
+                    &format!("{marker}:plain"),
+                    &old_plain,
+                    &new_plain,
+                    rule,
+                    changes,
+                );
             } else {
                 for (index, (old, new)) in old.iter().zip(new).enumerate() {
-                    changed_values(old, new, &format!("{marker}:{index}"), changes);
+                    changed_values(old, new, &format!("{marker}:{index}"), rule, changes);
                 }
             }
         }
         (Value::Object(old), Value::Object(new)) => {
+            let rule = old
+                .get("id")
+                .and_then(Value::as_str)
+                .or_else(|| new.get("id").and_then(Value::as_str))
+                .or(rule);
             for (key, old) in old {
                 if let Some(new) = new.get(key) {
-                    changed_values(old, new, &format!("{marker}:{key}"), changes);
+                    changed_values(old, new, &format!("{marker}:{key}"), rule, changes);
                 }
             }
         }
@@ -340,8 +401,63 @@ fn rendered_list(values: &[Value]) -> Option<(String, String)> {
     Some((quoted.join(", "), plain.join(", ")))
 }
 
-fn add_scalar(marker: &str, old: &str, new: &str, changes: &mut Vec<(String, String, String)>) {
+fn add_scalar(
+    marker: &str,
+    old: &str,
+    new: &str,
+    rule: Option<&str>,
+    changes: &mut Vec<ScalarChange>,
+) {
     if !old.is_empty() || !new.is_empty() {
-        changes.push((format!("{marker}\u{1}"), old.to_owned(), new.to_owned()));
+        changes.push(ScalarChange {
+            marker: format!("{marker}\u{1}"),
+            old: old.to_owned(),
+            new: new.to_owned(),
+            rule: rule.map(str::to_owned),
+        });
     }
+}
+
+fn collect_rule_ids(value: &Value, ids: &mut BTreeSet<String>) {
+    match value {
+        Value::Object(object) => {
+            if let Some(id) = object.get("id").and_then(Value::as_str) {
+                ids.insert(id.to_owned());
+            }
+            for value in object.values() {
+                collect_rule_ids(value, ids);
+            }
+        }
+        Value::Array(values) => {
+            for value in values {
+                collect_rule_ids(value, ids);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn rule_context(text: &str, at: usize, rule: &str, rule_ids: &BTreeSet<String>) -> bool {
+    let mut nearest: Option<(usize, &str)> = None;
+    for id in rule_ids {
+        for (position, _) in id.match_indices(text) {
+            if !rule_boundary(text, position, id.len()) {
+                continue;
+            }
+            let distance = at.abs_diff(position);
+            match nearest {
+                Some((best, _)) if best < distance => {}
+                Some((best, nearest)) if best == distance && nearest != id => return false,
+                Some(_) => {}
+                None => nearest = Some((distance, id)),
+            }
+        }
+    }
+    nearest.is_none_or(|(_, nearest)| nearest == rule)
+}
+
+fn rule_boundary(text: &str, at: usize, len: usize) -> bool {
+    let identifier = |char: char| char.is_ascii_alphanumeric() || matches!(char, '_' | '-' | '.');
+    !text[..at].chars().next_back().is_some_and(identifier)
+        && !text[at + len..].chars().next().is_some_and(identifier)
 }

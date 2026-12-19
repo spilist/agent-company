@@ -5,6 +5,7 @@ mod binding_consumer;
 mod data_binding;
 mod hand_generated;
 mod output_binding;
+mod reexport_consumer;
 
 fn rows(result: bool, extra: bool) -> Value {
     json!([[

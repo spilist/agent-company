@@ -287,3 +287,62 @@ fn duty_behavior_outside_the_sampled_ranges_is_refused() {
             .contains("unsampled pattern")
     );
 }
+
+#[test]
+fn a_profile_scalar_cannot_explain_another_rules_generated_change() {
+    let source = |sources_path: &str, accepted_path: &str| {
+        json!([[
+            [
+                "adr",
+                null,
+                [
+                    {
+                        "check": {"op": "texts", "minimum": 0},
+                        "conditions": [],
+                        "id": "adr.sources",
+                        "message": "sources must be a list",
+                        "path": [sources_path]
+                    },
+                    {
+                        "check": {"op": "texts", "minimum": 1},
+                        "conditions": [{"equals": "accepted", "path": ["status"]}],
+                        "id": "adr.accepted-sources",
+                        "message": "accepted sources must be nonempty",
+                        "path": [accepted_path]
+                    }
+                ]
+            ]
+        ]])
+    };
+    let fragment = |sources: &str, accepted: &str| {
+        format!(
+            "if !texts(read(doc, &[\"{sources}\"]), 0) {{ errors.push(Violation::new(\"adr.sources\", \"...\")); }}\nif !texts(read(doc, &[\"{accepted}\"]), 1) {{ errors.push(Violation::new(\"adr.accepted-sources\", \"...\")); }}"
+        )
+    };
+    let render = |sources: &str, accepted: &str, sources_sample: &str, accepted_sample: &str| {
+        json!([
+            [
+                "generated-output::docs::manual_profile_adr",
+                [[fragment(sources, accepted)]]
+            ],
+            [
+                "docs-manual::profile_source_adr",
+                source(sources_sample, accepted_sample)
+            ]
+        ])
+    };
+    let before = render("sources", "sources", "sources", "sources");
+    let valid = render("references", "sources", "references", "sources");
+    assert!(
+        render_changes(&before, &valid)
+            .unwrap()
+            .unwrap()
+            .contains("| docs-manual::profile_source_adr |")
+    );
+    let hidden = render("references", "references", "references", "sources");
+    let error = render_changes(&before, &hidden).unwrap_err().to_string();
+    assert!(
+        error.contains("changes outside its sampled rule values"),
+        "{error}"
+    );
+}
