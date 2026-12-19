@@ -860,6 +860,11 @@ fn generated_result<'a>(rules: &'a Rules, name: &str) -> Option<&'a str> {
 
 fn validate_assemblies(samples: &Value) -> super::Result<()> {
     let rules = rule_rows(samples)?;
+    let aggregates = rules
+        .keys()
+        .filter(|name| name.ends_with("::tla"))
+        .cloned()
+        .collect::<Vec<_>>();
     for (name, rows) in &rules {
         let Some(suite) = name
             .strip_prefix("generated-output::")
@@ -867,7 +872,8 @@ fn validate_assemblies(samples: &Value) -> super::Result<()> {
         else {
             continue;
         };
-        if !name.ends_with("::assembled") {
+        let tla = aggregates.iter().any(|aggregate| aggregate == name);
+        if !name.ends_with("::assembled") && !tla {
             continue;
         }
         let assembled = rows
@@ -879,6 +885,7 @@ fn validate_assemblies(samples: &Value) -> super::Result<()> {
             if fragment_name == name
                 || !fragment_name.starts_with(&prefix)
                 || fragment_name.ends_with("::shell")
+                || (tla && !fragment_name.starts_with(&format!("{name}_")))
             {
                 continue;
             }
