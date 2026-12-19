@@ -18,6 +18,7 @@ mod lane;
 use lane::{Lane, availability, profiled};
 mod history;
 pub(super) mod host;
+pub(super) mod limits;
 mod reading;
 pub(in crate::workspace) use host::retire;
 pub(super) mod network;

@@ -582,6 +582,12 @@ test('local usage without a quota connection on a phone', async ({ page }, info)
     db.exec("INSERT INTO accounts VALUES (1,'codex','private')");
     const insert = db.prepare('INSERT INTO samples VALUES (?,?,?,?,?)');
     for (const [age, used] of [[90000, 48], [10000, 50]]) insert.run('codex', 'private', now - age, now + 3600000, used);
+    const localSurvey = { host: 'localbox', checked_at: now, agents: { codex: { profile: 'recognized', observer: true, configured: true,
+      quota: { positive: true, updated_at: now - 7200000, reset_at: now + 3600000 } } } };
+    writeFileSync(join(f.store, 'worker-local.json'), JSON.stringify([localSurvey, ['peerbox']]));
+    const peerSurvey = { host: 'peerbox', checked_at: now - 1000, agents: { claude: { profile: 'recognized', observer: true, configured: true,
+      quota: { positive: false, updated_at: now - 1000, reset_at: now + 3600000 } } } };
+    writeFileSync(join(f.store, 'worker-peers.json'), JSON.stringify({ peerbox: peerSurvey }));
     await f.restart();
     const hour = panel.getByRole('button', { name: '1h', exact: true });
     db.exec('BEGIN IMMEDIATE');
@@ -589,6 +595,10 @@ test('local usage without a quota connection on a phone', async ({ page }, info)
     await expect(panel.getByText(/Refresh blocked/)).toBeInViewport();
     await expect(panel).toContainText('111 observed tokens');
     await expect(panel).toContainText('Of worker 32');
+    await expect(panel).toContainText('localbox · this machine');
+    await expect(panel).toContainText('peerbox');
+    await expect(panel).toContainText('— tokens unobserved');
+    await expect(panel).toContainText('claude · At limit');
     db.exec('ROLLBACK');
     // Hold the provider read until the old request owns the usage writer.
     const provider = new DatabaseSync(join(codex, 'state_5.sqlite'));
@@ -619,7 +629,10 @@ test('local usage without a quota connection on a phone', async ({ page }, info)
     await expect(panel).not.toContainText('Refresh blocked');
     await expect(panel).toContainText('111 observed tokens');
     await expect(panel).toContainText('50% · +2 pp');
+    await expect(panel).toContainText('codex · Expired');
+    await expect(panel).toContainText('before this period');
     await panel.getByText(/2 accepted/).click();
+    await expect(panel).toContainText('2 consumer-named product outcomes');
     await expect(panel).toContainText('56 observed tokens per verified change');
     await expect(panel.getByRole('link', { name: 'Search the guide' })).toHaveAttribute('href', new RegExp(search.task + '$'));
     await expect(panel).not.toContainText('private');

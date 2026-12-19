@@ -92,6 +92,25 @@ theorem no_credit_for_repeat_or_uninstalled (accepted linked installed passed ev
   rcases excluded with h | h <;> simp [productChange, h]
 
 
+/-- A verified delivered change needs independent acceptance, linked landing, review and gate
+evidence, consumer confirmation with a nonblank observation, and a single delivery key. The
+consumer's product marker is not required; it only names the product outcome in `namedChange`. -/
+def verifiedChange (accepted linked reviewed passed confirmed unique : Bool) : Bool :=
+  accepted && linked && reviewed && passed && confirmed && unique
+
+theorem unmarked_delivery_counts (accepted linked reviewed passed confirmed unique : Bool) :
+    verifiedChange accepted linked reviewed passed confirmed unique = true ↔
+      accepted = true ∧ linked = true ∧ reviewed = true ∧ passed = true ∧
+      confirmed = true ∧ unique = true := by
+  simp [verifiedChange, and_assoc]
+
+def namedChange (verified named : Bool) : Bool := verified && named
+
+theorem named_change_requires_verified (verified named : Bool) :
+    namedChange verified named = true ↔ verified = true ∧ named = true := by
+  cases verified <;> cases named <;> simp [namedChange]
+
+
 
 def readingFresh (atMs nowMs : Nat) (reset : Option Nat) : Bool :=
   nowMs - atMs ≤ 1200000 && atMs - nowMs ≤ 120000 && !reset.any (· ≤ nowMs)
