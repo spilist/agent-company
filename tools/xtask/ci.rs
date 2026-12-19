@@ -132,9 +132,6 @@ fn changed(dir: &Path, base: &str, head: &str) -> Result<Vec<String>> {
     if !oid(base) || !oid(head) {
         return Err("Invalid revision".into());
     }
-    let mut git = command("git");
-    git.current_dir(dir);
-    run(git.args(["merge-base", "--is-ancestor", base, head]))?;
     let paths = output(command("git").current_dir(dir).args([
         "diff",
         "--name-only",
@@ -147,27 +144,11 @@ fn changed(dir: &Path, base: &str, head: &str) -> Result<Vec<String>> {
     Ok(paths.split_terminator('\0').map(String::from).collect())
 }
 
-fn plain(path: &str) -> bool {
-    (matches!(path, "AGENTS.md" | "README.md")
-        || (path.starts_with("docs/") && path.ends_with(".md")))
-        && !path
-            .split('/')
-            .any(|s| matches!(s, "fixtures" | "prompts" | "skills" | "specs" | "tests"))
-        && ![".spec.md", ".fixture.md", ".test.md"]
-            .iter()
-            .any(|s| path.ends_with(s))
-}
-
-fn independent(dir: &Path, head: &str, files: &[String]) -> bool {
-    !files.is_empty()
-        && files.iter().all(|p| plain(p))
-        && command("git")
-            .current_dir(dir)
-            .args(["grep", "-q", "-F"])
-            .args(files.iter().flat_map(|p| ["-e", p.as_str()]))
-            .args([head, "--", ":!*.md"])
-            .status()
-            .is_ok_and(|s| s.code() == Some(1))
+fn review_prose_only(paths: &[String]) -> bool {
+    paths.iter().all(|path| {
+        let path = Path::new(path);
+        path.starts_with("docs/design/reviews") && path.extension().is_some_and(|ext| ext == "md")
+    })
 }
 
 fn lean(path: &str) -> bool {
@@ -179,22 +160,28 @@ fn lean(path: &str) -> bool {
                 || path.ends_with("/lake-manifest.json")))
 }
 
-fn pull_snapshot(dir: &Path, base: &str, head: &str, merge: &str) -> Option<()> {
+fn require_pull_snapshot(dir: &Path, base: &str, head: &str, merge: &str) -> Result {
     if !oid(base) || !oid(head) || !oid(merge) {
-        return None;
+        return Err("Missing or invalid pull request merge identity".into());
     }
     let commit = output(
         command("git")
             .current_dir(dir)
             .args(["cat-file", "commit", merge]),
-    )
-    .ok()?;
-    commit
+    )?;
+    if commit
         .lines()
         .take_while(|line| !line.is_empty())
         .filter_map(|line| line.strip_prefix("parent "))
         .eq([base, head])
-        .then_some(())
+    {
+        Ok(())
+    } else {
+        Err(
+            "Checked-out merge parents differ from the pull request; verify a fresh merge snapshot"
+                .into(),
+        )
+    }
 }
 
 fn classify(
@@ -205,16 +192,25 @@ fn classify(
     head: &str,
     checkout: &str,
     verified: bool,
-) -> Value {
+) -> Result<Value> {
     let pull = event == "pull_request";
     let skip = ci_skip(event == "push", verified);
     let run = ci_run(pull && draft, skip);
     let paths = if ci_inspect(pull, run, skip) {
         if pull {
-            pull_snapshot(dir, base, head, checkout)
-                .and_then(|()| changed(dir, base, checkout).ok())
+            require_pull_snapshot(dir, base, head, checkout)?;
+            changed(dir, base, checkout).ok()
+        } else if oid(base) && oid(head) {
+            output(command("git").current_dir(dir).args([
+                "merge-base",
+                "--is-ancestor",
+                base,
+                head,
+            ]))
+            .ok()
+            .and_then(|_| changed(dir, base, head).ok())
         } else {
-            changed(dir, base, head).ok()
+            None
         }
     } else {
         None
@@ -225,10 +221,10 @@ fn classify(
         run,
         paths.is_some(),
         !files.is_empty(),
-        run && independent(dir, checkout, files),
+        run && review_prose_only(files),
     );
     let seed = ci_seed(skip, paths.is_none() || files.iter().any(|p| lean(p)));
-    json!({"profile":if docs {"docs-only"} else {"full"}, "run":run, "skip":skip, "seed":seed})
+    Ok(json!({"profile":if docs {"docs-only"} else {"full"}, "run":run, "skip":skip, "seed":seed}))
 }
 
 pub fn plan() -> Result {
@@ -253,7 +249,7 @@ pub fn plan() -> Result {
         &head,
         &checkout,
         verified,
-    );
+    )?;
     result["tree"] = json!(tree);
     println!("{result}");
     if let Some(path) = env::var_os("GITHUB_OUTPUT") {
@@ -314,13 +310,12 @@ pub fn record() -> Result {
         return Err("Checked-out tree differs from plan".into());
     }
     let checkout = git(&["rev-parse", "HEAD"])?;
-    pull_snapshot(
+    require_pull_snapshot(
         Path::new("."),
         &env::var("CI_BASE_SHA")?,
         &env::var("CI_HEAD_SHA")?,
         &checkout,
-    )
-    .ok_or("Checked-out merge parents differ from the pull request")?;
+    )?;
     println!("Verified tree {tree}");
     Ok(())
 }

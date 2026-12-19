@@ -50,9 +50,9 @@ fn generated_validator_matches_lean_on_documents_and_boundary_mutations() {
         doc["relations"] = relations;
         corpus.push(doc);
     }
-    for entry in fs::read_dir(root().join("docs/adr")).unwrap() {
+    for path in select(&[root().join(ADR_DIR)], false).unwrap() {
         corpus.push(
-            parse_frontmatter(&fs::read_to_string(entry.unwrap().path()).unwrap())
+            parse_frontmatter(&fs::read_to_string(path).unwrap())
                 .unwrap()
                 .unwrap(),
         );

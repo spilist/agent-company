@@ -10,6 +10,11 @@ on:
 permissions:
   contents: read
 
+env:
+  CARGO_SOURCE_CACHE_PATHS: |
+    ~/.cargo/registry/cache
+    ~/.cargo/registry/index
+
 # Prerequirement: the pull_request run already verified the exact merged
 # tree, so a main push for that same tree is skipped by the plan job. A push
 # whose merged tree differs from the verified tree runs full CI instead.
@@ -74,7 +79,7 @@ jobs:
       - id: setup
         uses: ./.github/actions/verify-setup
         with:
-          shared-tools: 'false'
+          tool-cache: 'none'
           lean: 'true'
       - name: Restore only Formal tools
         id: formal-tools
@@ -157,8 +162,10 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: ./.github/actions/verify-setup
+      - id: setup
+        uses: ./.github/actions/verify-setup
         with:
+          tool-cache: 'cargo-sources'
           node: 'true'
       - name: Web packages
         run: cargo xtask web-bootstrap
@@ -169,6 +176,13 @@ jobs:
       - name: Rust formatting, context hook and Clippy
         if: needs.plan.outputs.profile != 'docs-only'
         run: cargo xtask ci-static
+      # Docs is the sole writer; a main dispatch can seed a cold key when push verification is reused.
+      - name: Save Docs and Web Cargo downloads (main only)
+        if: ${{ success() && github.ref == 'refs/heads/main' && steps.setup.outputs.cargo_sources_hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ env.CARGO_SOURCE_CACHE_PATHS }}
+          key: ${{ steps.setup.outputs.cargo_sources_primary_key }}
 
   web:
     needs: [plan]
@@ -183,6 +197,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/verify-setup
         with:
+          tool-cache: 'cargo-sources'
           node: 'true'
       - name: Web packages
         run: cargo xtask web-bootstrap

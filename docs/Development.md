@@ -41,8 +41,14 @@ Linux and macOS archive recipes cover x86_64 and ARM64; the verified host and CI
 The [CI workflow](../.github/workflows/verify.yml) classifies changes before running formal proofs, Rust with native observers, documentation and web in parallel. The `verify` job checks their results.
 The Formal job restores only the pinned Lean and TLC tools, Cargo registry and xtask build directory, separately from the Lean build cache. It never falls back to the shared workspace archive; only a successful Formal job on main seeds its tool cache. A miss still runs proofs, generated freshness and both successful and intentionally broken TLC cases.
 Draft pull requests skip the suites; marking them ready triggers verification without a new commit.
-Documentation-only pull requests run the documentation job when the checked-out merge matches the event base and head and no code consumes the changed documents.
+The plan rejects a pull request when the checked-out merge parents do not match the event; only a verified pair can proceed to the suites.
+An unreadable diff for a matched pair runs the full suites.
+Only pull requests that change Markdown exclusively under `docs/design/reviews/` use the documentation-only profile.
+See [documentation ownership](Documentation.md#ownership) for where prose and executable inputs belong.
+All other paths run full verification. The ADR profile and its Rust–Lean comparison share the same file selection.
 The documentation job uses Rust, Node and its structural tools without checking Java or provisioning Lean and TLC.
+Docs and Web share only cached Cargo downloads and the registry index; neither restores the workspace tool archive or compiled outputs.
+A successful Docs job on main is the only writer for that cache. A cold key may compile and download more until a full main run or an explicit main dispatch seeds it.
 A push to main still runs the plan and aggregate. It skips the four suites only when the successful pull request run identifies the same merged tree and base. Missing or inconsistent evidence runs full CI.
 The [CI speed design](<design/CI Speed.md>) records the timing baseline behind this split.
 On full runs the documentation job also runs `cargo xtask ci-static` for Rust formatting, context hook preparation and Clippy alongside the Rust test job.
@@ -173,7 +179,7 @@ ac workspace look "$HOME/.local/share/agent-company" "/tmp/look-$(date +%F)"
 The command copies the store read-only to a disposable copy outside the store, serves the installed build (`STORE/runtime/current`) on a free loopback port, and captures level 0, repository zoom, goal whiteboard, a post-it, the file explorer and the company links index at 390x844 touch and 1280x800 (12 photographs) plus the machine-checkable product rules into the capture folder (`rules.json` and `rules.md`).
 A failed rule on the candidate build fails the automatic pre-install comparison and `ac worker screens`; a manual `ac workspace look` prints the failures and keeps `rules.json` and `rules.md` beside the photographs.
 Each screen defect class is a general property in `crates/ac-cli/src/workspace/look/rules.rs` with a revived-defect row in its test; a shortcut marks itself with `data-shortcut-for` and its target with `data-destination`. No shipped control carries the marker today, so the rule is exercised only by its revived-defect rows until a shortcut is added.
-A class that no measurement can decide is a line of the [review lens](<Landing Review Lens.md>), which the landing reviewer receives verbatim.
+A class that no measurement can decide is a line of the [review lens](<../crates/ac-cli/src/workspace/landing/Landing Review Lens.md>), which the landing reviewer receives verbatim.
 The service stays running and stored data is preserved.
 SQLite may update reader marks in the shared WAL index (`journal.sqlite3-shm`).
 [copy_store](../crates/ac-cli/src/workspace/look.rs#copy_store) copies the journal from one read snapshot pinned before the backup starts, so a writer that commits between backup steps cannot mix two states.

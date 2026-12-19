@@ -29,12 +29,9 @@ pub fn cases() -> Result {
         ])?;
         git(&["rev-parse", "HEAD"])
     };
-    let base = commit("src/code.rs", "docs/input.md")?;
+    let base = commit("src/code.rs", "code")?;
     let code = commit("src/new.rs", "code")?;
-    // The only referenced path sorts between two independent notes.
-    fs::create_dir(dir.join("docs"))?;
-    fs::write(dir.join("docs/a.md"), "text")?;
-    let docs = commit("docs/plain notes.md", "text")?;
+    let docs = commit("docs/design/reviews/Plain Notes.md", "text")?;
     let input = commit("docs/input.md", "contract")?;
     let spec = commit("crates/ac-cli/src/docs/spec/Rules.lean", "rules")?;
     let toolchain = commit("lean-toolchain", "toolchain")?;
@@ -63,35 +60,57 @@ pub fn cases() -> Result {
     let input_merge = merge(&advanced, &input)?;
     let spec_merge = merge(&advanced, &spec)?;
     git(&["checkout", "--detach", &code])?;
-    let consumer = commit("src/consumer.rs", "docs/plain notes.md")?;
-    let consumer_merge = merge(&consumer, &docs)?;
+    let adr = commit(
+        "docs/adr/.review-note.md",
+        "A record used by the ADR corpus",
+    )?;
+    let adr_merge = merge(&advanced, &adr)?;
+    git(&["checkout", "--detach", &code])?;
+    let lookalike = commit("docs/design/reviews-extra/Notes.md", "unknown folder")?;
+    let lookalike_merge = merge(&advanced, &lookalike)?;
+    git(&["checkout", "--detach", &docs])?;
+    let data = commit("docs/design/reviews/index.json", "{}")?;
+    let data_merge = merge(&advanced, &data)?;
+    git(&["checkout", "--detach", &docs])?;
+    let mixed = commit("src/consumer.rs", "changed code")?;
+    let mixed_merge = merge(&advanced, &mixed)?;
     let pull = |draft, a: &str, b: &str, checkout: &str| {
         classify(dir, "pull_request", draft, a, b, checkout, false)
     };
-    assert_eq!(pull(true, &base, &code, &code_merge)["run"], false);
-    assert_eq!(pull(false, &base, &code, &code_merge)["profile"], "full");
+    assert_eq!(pull(true, &base, &code, &code_merge)?["run"], false);
+    assert_eq!(pull(false, &base, &code, &code_merge)?["profile"], "full");
     assert_eq!(
-        pull(false, &advanced, &docs, &docs_merge)["profile"],
+        pull(false, &advanced, &docs, &docs_merge)?["profile"],
         "docs-only"
     );
     assert_eq!(
-        pull(false, &advanced, &input, &input_merge)["profile"],
+        pull(false, &advanced, &input, &input_merge)?["profile"],
         "full"
     );
     assert_eq!(
-        pull(false, &consumer, &docs, &consumer_merge)["profile"],
+        pull(false, &advanced, &mixed, &mixed_merge)?["profile"],
         "full"
     );
+    assert_eq!(pull(false, &advanced, &adr, &adr_merge)?["profile"], "full");
+    assert_eq!(
+        pull(false, &advanced, &lookalike, &lookalike_merge)?["profile"],
+        "full"
+    );
+    assert_eq!(
+        pull(false, &advanced, &data, &data_merge)?["profile"],
+        "full"
+    );
+    assert_ne!(git(&["merge-base", &advanced, &docs])?, advanced);
     for (a, b, checkout) in [
         (&input, &docs, &docs_merge),
         (&code, &docs, &docs_merge),
         (&advanced, &docs, &docs),
         (&advanced, &input, &docs_merge),
     ] {
-        assert_eq!(pull(false, a, b, checkout)["profile"], "full");
+        assert!(pull(false, a, b, checkout).is_err());
     }
-    assert_eq!(pull(false, "bad", &docs, &docs_merge)["profile"], "full");
-    assert_eq!(pull(false, &advanced, &spec, &spec_merge)["seed"], false);
+    assert!(pull(false, "bad", &docs, &docs_merge).is_err());
+    assert_eq!(pull(false, &advanced, &spec, &spec_merge)?["seed"], false);
     git(&["update-ref", "refs/heads/synthetic", &docs_merge])?;
     let shallow = tempfile::tempdir()?;
     let source = format!("file://{}", dir.display());
@@ -117,7 +136,7 @@ pub fn cases() -> Result {
             &docs,
             &docs_merge,
             false
-        )["profile"],
+        )?["profile"],
         "docs-only"
     );
     let receipt = tempfile::tempdir()?;
@@ -134,22 +153,34 @@ pub fn cases() -> Result {
             ])
             .arg(receipt.path()),
     )?;
-    assert!(pull_snapshot(receipt.path(), &advanced, &docs, &docs_merge).is_some());
-    assert!(pull_snapshot(receipt.path(), &code, &docs, &docs_merge).is_none());
+    require_pull_snapshot(receipt.path(), &advanced, &docs, &docs_merge)?;
+    assert!(require_pull_snapshot(receipt.path(), &code, &docs, &docs_merge).is_err());
+    assert_eq!(
+        classify(
+            receipt.path(),
+            "pull_request",
+            false,
+            &advanced,
+            &docs,
+            &docs_merge,
+            false
+        )?["profile"],
+        "full"
+    );
     let push = |a: &str, b: &str, verified| classify(dir, "push", false, a, b, b, verified);
     assert_eq!(
-        push(&base, &code, true),
+        push(&base, &code, true)?,
         json!({"profile":"full","run":false,"skip":true,"seed":false})
     );
-    assert_eq!(push(&base, &spec, true)["seed"], true);
-    assert_eq!(push(&spec, &toolchain, true)["seed"], true);
-    assert_eq!(push(&toolchain, &other, true)["seed"], false);
-    assert_eq!(push(&base, &spec, false)["seed"], false);
+    assert_eq!(push(&base, &spec, true)?["seed"], true);
+    assert_eq!(push(&spec, &toolchain, true)?["seed"], true);
+    assert_eq!(push(&toolchain, &other, true)?["seed"], false);
+    assert_eq!(push(&base, &spec, false)?["seed"], false);
     assert_eq!(
-        push(&code, &docs, false),
+        push(&code, &docs, false)?,
         json!({"profile":"full","run":true,"skip":false,"seed":false})
     );
-    assert_eq!(push("unknown", &other, true)["seed"], true);
+    assert_eq!(push("unknown", &other, true)?["seed"], true);
     let step = |name: &str| json!({"name":name,"status":"completed","conclusion":"success"});
     let marked = step("Scope self-test (seed Lean)");
     let mut response = json!({"total_count":1,"jobs":[{"name":"plan","run_id":8,

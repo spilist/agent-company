@@ -129,7 +129,7 @@ fn docs() -> Result<String> {
     for args in [
         "sources",
         "check docs .github .agents AGENTS.md README.md crates/ac-cli/src",
-        "check --profile adr docs/adr",
+        "check --profile adr",
         "check --profile design docs/design",
         "check --profile files --lengths docs",
         "graph docs .github AGENTS.md README.md crates/ac-cli/src",
