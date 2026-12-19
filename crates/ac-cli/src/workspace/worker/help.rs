@@ -40,7 +40,7 @@ finish from the same HOST. peer is one tick on that peer: it follows every worke
 each on its own, then with a free slot reserves a task through COMMAND and starts a rotated CLI
 beside TARGET; its STORE keeps only started workers' keys and its rotation cursor.
 list reads local CLI logins and daemon capabilities without starting a worker or moving the cursor.
-MODEL overrides AC_WORKER_MODEL_<CLI> (uppercase), then the CLI default. Automatic OpenCode
+AGENT may name an exact configured worker from worker-agents.json before it falls back to a CLI registry name; named entries require an explicit profile and may set a model, and the slot records CLI agent plus named worker identity. A direct explicit named start requires its matched enabled entry's account and profile before claiming a slot; a legacy bare CLI name keeps its old rule. MODEL overrides a worker entry's model, AC_WORKER_MODEL_<CLI> (uppercase), then the CLI default. Automatic OpenCode
 requires the pair AC_WORKER_FREE_MODEL_OPENCODE (opencode/NAME-free) and
 AC_WORKER_MODEL_OPENCODE (opencode-go/NAME), checks that OpenCode lists them before claiming a
 slot and enables Go only on a fresh positive balance.
