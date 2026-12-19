@@ -676,6 +676,7 @@ fn render_changes(before: &Value, after: &Value) -> super::Result<Option<String>
                     "tla" => {
                         changed == "schedule::due"
                             || changed == "schedule::should_start"
+                            || changed == "schedule::uncertain"
                             || changed == "schedule::next_due"
                     }
                     _ => false,
