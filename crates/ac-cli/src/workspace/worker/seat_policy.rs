@@ -1,4 +1,3 @@
-//! Ready-work ordering shared by the seat loop and peer offers.
 use super::generated;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -41,7 +40,6 @@ fn priority(task: &Value) -> u64 {
     generated::task_priority(visible_result(&text))
 }
 
-/// Visible screen results come first; equal priority keeps ascending task id order.
 pub(super) fn sort_tasks(out: &mut [String], tasks: &[Value]) {
     out.sort_by(|a, b| {
         let find = |id: &str| {
@@ -79,7 +77,6 @@ fn task_text(task: &Value) -> String {
     .to_lowercase()
 }
 
-/// Tasks explicitly asking for Linux-only verification or platform work stay on Linux hosts.
 pub(crate) fn requires_linux(task: &Value) -> bool {
     let text = task_text(task).replace("non-linux", " ");
     [
@@ -100,7 +97,6 @@ pub(crate) fn requires_linux(task: &Value) -> bool {
     .any(|marker| text.contains(marker))
 }
 
-/// The latest delivered report's commit that a continuing worker starts from.
 pub(crate) fn report_commit(task: &Value) -> Option<&str> {
     let latest = task["latest_report"].as_str()?;
     task["reports"]
@@ -110,7 +106,6 @@ pub(crate) fn report_commit(task: &Value) -> Option<&str> {
         .and_then(|report| report["commit"].as_str())
 }
 
-/// A host can continue a ready task only when its required platform and commit are available.
 pub(crate) fn admissible(view: &Value, task: &Value) -> bool {
     if !generated::platform_admits(requires_linux(task), std::env::consts::OS == "linux", true) {
         return false;
@@ -127,7 +122,6 @@ pub(crate) fn admissible(view: &Value, task: &Value) -> bool {
     crate::workspace::landing::share::ensure_commit(&checkout, commit).is_ok()
 }
 
-/// A peer's mapped checkout can continue an offered report commit when present or fetchable.
 pub(crate) fn peer_repository_ready(row: &Value, mapped: &BTreeMap<String, PathBuf>) -> bool {
     let Some(path) = row["repository"].as_str().and_then(|slug| mapped.get(slug)) else {
         return false;
@@ -141,7 +135,6 @@ pub(crate) fn peer_repository_ready(row: &Value, mapped: &BTreeMap<String, PathB
     }
 }
 
-/// Apply host-local platform and commit-location checks only to the local seat list.
 pub(crate) fn retain_local(view: &Value, list: &mut Vec<String>) {
     list.retain(|id| {
         view["journal"]["tasks"]

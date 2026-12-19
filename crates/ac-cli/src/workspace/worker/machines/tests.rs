@@ -294,7 +294,6 @@ fn normalized_load_is_admitted_only_when_fresh_and_within_twice_cpus() {
         cpus: Some(36),
         ..host_facts(Mobility::Fixed, at)
     };
-    // 125.50 on 36 CPUs = 3486 per mille, over the 2000 budget; 20.00 = 555 is admitted.
     assert_eq!(
         facts::load_per_mille("125.50 100.00 80.00 1/100 1", Some(36)),
         Some(3486)

@@ -1,4 +1,3 @@
-//! Passing-tree verification reuse and the defined macOS verification scope.
 use super::{Result, command, git, output};
 use crate::generated;
 use sha2::{Digest, Sha256};
@@ -28,7 +27,6 @@ fn tool_version(program: &str, args: &[&str]) -> String {
         .unwrap_or_else(|| "missing".into())
 }
 
-/// Everything besides the Git tree that can change what full verification checks or how it runs.
 fn scope() -> &'static str {
     if cfg!(target_os = "macos") {
         "macOS verification scope: Rust format, documentation, structural and web checks; Linux-only Lean/TLA+/isolated Rust/Playwright NOT run"
@@ -103,8 +101,6 @@ fn read_marker(dir: &Path, tree: &str) -> Option<(String, String, String)> {
     ))
 }
 
-/// Returns true when a passing full verification for this exact clean tree and environment is
-/// already recorded and reuse is not forced off.
 pub(super) fn skip_if_reused(tree: &Option<String>, slot: bool) -> Result<bool> {
     let Some(tree) = tree else {
         return Ok(false);
@@ -146,7 +142,6 @@ pub(super) fn record(tree: &str, slot: bool, millis: u128) -> Result<()> {
     Ok(())
 }
 
-/// On macOS run the documented local scope; Linux-only suites remain explicitly excluded.
 #[allow(dead_code)]
 pub(super) fn verify_macos() -> Result {
     super::phase("Rust format", super::format_rust)?;

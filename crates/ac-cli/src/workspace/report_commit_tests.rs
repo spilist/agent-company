@@ -32,7 +32,6 @@ fn a_reported_commit_must_match_the_existing_worker_branch_tip() {
         check(repo, "alice", &typo).is_err(),
         "prefix-only match is refused"
     );
-    // A different actor has no branch to compare, but an unresolvable commit is still refused.
     assert!(check(repo, "bob", &typo).is_err());
     assert!(check(repo, "bob", &tip).is_ok());
 }

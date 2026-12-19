@@ -323,14 +323,7 @@ pub(super) fn recover(
     match owners.as_slice() {
         [] if !pending && !installing => Ok(()),
         [_] if pending => Ok(()),
-        [owner]
-            if !installing
-                && candidates.iter().any(|(_, work)| {
-                    work.task == owner.task
-                        && work.report == owner.report
-                        && work.commit == owner.commit
-                }) =>
-        {
+        [owner] if !installing && super::block::fence_releasable(db, owner, candidates)? => {
             db.execute(
                 "DELETE FROM landing_install_fence WHERE task=?1 AND report=?2",
                 params![owner.task, owner.report],

@@ -17,23 +17,6 @@ pub(crate) mod duty;
 mod evidence;
 mod generated;
 
-pub(crate) fn return_rules(db: &rusqlite::Connection) -> Result<()> {
-    use rusqlite::functions::FunctionFlags;
-    db.create_scalar_function(
-        "recover_worker_route",
-        4,
-        FunctionFlags::SQLITE_DETERMINISTIC,
-        |c| {
-            Ok(generated::recover_worker_route(
-                c.get(0)?,
-                c.get(1)?,
-                c.get(2)?,
-                c.get(3)?,
-            ))
-        },
-    )?;
-    Ok(())
-}
 mod idle_offer;
 mod images;
 mod landing;
@@ -53,6 +36,8 @@ mod push;
 mod readings;
 mod reply_config;
 mod report_commit;
+mod repository_rules;
+pub(crate) use repository_rules::return_rules;
 mod repositories;
 mod retro;
 mod schedule;

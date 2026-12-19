@@ -1,6 +1,5 @@
-//! Keep an unresolvable queue report visible and release its publication lane.
 use super::{Result, Work, checks};
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 
 fn now_seconds() -> u64 {
@@ -9,7 +8,6 @@ fn now_seconds() -> u64 {
         .map_or(0, |d| d.as_secs())
 }
 
-/// A blocked report is parked while its retry window has not expired.
 pub(super) fn parked(check: &Value) -> bool {
     check["blocked"].as_str().is_some_and(|s| !s.is_empty())
         && check["blocked_until"]
@@ -31,6 +29,31 @@ pub(super) fn block(db: &Connection, work: &Work, reason: &str) -> Result<()> {
         ],
     )?;
     Ok(())
+}
+
+pub(super) fn fence_releasable(
+    db: &Connection,
+    owner: &Work,
+    candidates: &[(String, Work)],
+) -> Result<bool> {
+    if candidates.iter().any(|(_, work)| {
+        work.task == owner.task && work.report == owner.report && work.commit == owner.commit
+    }) {
+        return Ok(true);
+    }
+    let Some(snapshot) = db
+        .query_row(
+            "SELECT snapshot FROM landing_checks WHERE report=?1",
+            [&owner.report],
+            |r| r.get::<_, String>(0),
+        )
+        .optional()?
+    else {
+        return Ok(false);
+    };
+    Ok(serde_json::from_str::<Value>(&snapshot)
+        .ok()
+        .is_some_and(|check| check["blocked"].as_str().is_some_and(|s| !s.is_empty())))
 }
 
 #[cfg(test)]

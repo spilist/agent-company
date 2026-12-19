@@ -7,6 +7,7 @@ mod hook;
 mod main_receiver;
 mod overlord;
 mod pins;
+mod platform;
 #[path = "../prepare.rs"]
 mod prepare;
 mod reuse;
@@ -438,20 +439,7 @@ fn main() -> Result {
         ["journal-view", store, task @ ..] if task.len() <= 1 => web::journal(store, task),
         ["workspace-view"] => web::workspace(),
         ["doctor"] => pins::doctor(),
-        ["non-linux-build"] => {
-            run(command("rustup").args(["target", "add", "x86_64-apple-darwin"]))?;
-            run(command("cargo").args([
-                "check",
-                "--locked",
-                "--no-default-features",
-                "--manifest-path",
-                "tools/Cargo.toml",
-                "--target-dir",
-                "target/xtask-non-linux",
-                "--target",
-                "x86_64-apple-darwin",
-            ]))
-        }
+        ["non-linux-build"] => platform::non_linux_build(),
         ["structural"] => structural(),
         ["formal"] => formal::build(),
         ["generate"] => {

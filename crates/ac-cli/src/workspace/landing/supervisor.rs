@@ -70,7 +70,6 @@ pub(in crate::workspace) fn task_repository(db: &Connection, task: &Value) -> Re
     ))
 }
 
-/// Read the stored gate status for REPORT, since task documents omit the gate field.
 fn failed_gate(db: &Connection, report: &str) -> Result<Option<String>> {
     let has_table = db
         .prepare(
@@ -90,7 +89,6 @@ fn failed_gate(db: &Connection, report: &str) -> Result<Option<String>> {
         .flatten())
 }
 
-/// Request one bounded same-tree retry for a stored failed gate of a queued ac report.
 pub(super) fn request_gate_retry(
     db: &Connection,
     root: &Path,

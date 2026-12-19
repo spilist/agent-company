@@ -107,6 +107,28 @@ fn unreadable_fenced_owner_stops_publication() {
 }
 
 #[test]
+fn a_blocked_fence_owner_releases_the_fence_for_a_replacement_report() {
+    let (_dir, db) = open();
+    let items = queue(&["owner"]);
+    let owner = items[0].1.clone();
+    reserve(&db, &owner, &json!({"ready":true})).unwrap();
+    db.execute(
+        "INSERT INTO landing_checks VALUES('owner-report',?1)",
+        [json!({"blocked":"could not resolve commit","blocked_until":9999999999u64}).to_string()],
+    )
+    .unwrap();
+    recover(&db, &queue(&["replacement"]), false, false).unwrap();
+    let left: bool = db
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM landing_install_fence)",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(!left);
+}
+
+#[test]
 fn claims_rotate_behind_waiters_and_ahead_of_later_deliveries() {
     // Exercise both sides of claim_between_waiters_and_arrivals across real reopens.
     // Deliver C and D, then stop the journal so only persisted turns break ties.

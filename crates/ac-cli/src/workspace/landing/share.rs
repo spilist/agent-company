@@ -1,5 +1,3 @@
-//! Workers on any machine share their commit on a `worker/NAME` ref so a later worker or the
-//! queue can continue it without manual copying.
 use super::{Result, bounded_for, oid};
 use std::{path::Path, process::Command, time::Duration};
 
@@ -11,7 +9,6 @@ fn present(repo: &Path, commit: &str) -> bool {
         .is_ok_and(|status| status.success())
 }
 
-/// Make COMMIT readable in REPO, fetching shared worker refs from origin when it is missing.
 pub(crate) fn ensure_commit(repo: &Path, commit: &str) -> Result<()> {
     if commit == "HEAD" {
         return Ok(());

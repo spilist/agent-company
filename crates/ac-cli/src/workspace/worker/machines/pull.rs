@@ -212,9 +212,14 @@ pub(in crate::workspace::worker) fn pull(
             if !offer.survey.platform_fits(entry) {
                 continue;
             }
-            if seat_policy::report_commit(entry).is_some_and(|commit| {
-                commit != "HEAD" && !offer.commits.iter().any(|known| known == commit)
-            }) {
+            let slug = repository(&view, &json!(task))?;
+            if let Some(commit) = seat_policy::report_commit(entry)
+                && commit != "HEAD"
+                && !offer.commits.iter().any(|known| known == commit)
+                && !repositories::checkout(&slug).is_some_and(|checkout| {
+                    crate::workspace::landing::share::ensure_commit(&checkout, commit).is_ok()
+                })
+            {
                 continue;
             }
             let allowed = authority::find(
@@ -224,9 +229,7 @@ pub(in crate::workspace::worker) fn pull(
                 Capability::Work,
             )?
             .is_some();
-            let mapped = offer
-                .repositories
-                .contains(&repository(&view, &json!(task))?);
+            let mapped = offer.repositories.contains(&slug);
             let equipped = need.is_none_or(|need| {
                 need.capabilities
                     .iter()

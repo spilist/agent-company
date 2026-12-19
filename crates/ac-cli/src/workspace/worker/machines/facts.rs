@@ -33,20 +33,15 @@ pub(in crate::workspace::worker) struct Facts {
     pub intent: Intent,
     /// Declared, never observed: how the operator uses this machine.
     pub server: Option<bool>,
-    /// One-minute load average divided by CPU count, in thousandths; absent on older peers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub load_per_mille: Option<u64>,
-    /// Online CPU count used to normalize `load_per_mille`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cpus: Option<u32>,
-    /// Operating system family observed on this host; absent on older peers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub os: Option<String>,
 }
 
 impl Facts {
-    /// True only for a fresh reading whose normalized load exceeds twice the CPU capacity.
-    /// Absent, stale or future-skewed readings stay unknown and never block a start.
     pub(in crate::workspace::worker) fn overloaded(&self, now: u64) -> bool {
         let (Some(load), Some(_)) = (self.load_per_mille, self.cpus) else {
             return false;
@@ -58,8 +53,6 @@ impl Facts {
     }
 }
 
-/// Parses the first field of `/proc/loadavg` into hundredths and divides by CPU count into
-/// thousandths of one CPU. Malformed or zero-CPU input stays unknown.
 pub(super) fn load_per_mille(loadavg: &str, cpus: Option<u32>) -> Option<u64> {
     let field = loadavg.split_whitespace().next()?;
     let (whole, fraction) = field.split_once('.').unwrap_or((field, ""));
@@ -271,7 +264,6 @@ pub(super) fn overloaded_reading(load: Option<u64>) -> bool {
     load.is_some_and(|value| !crate::workspace::worker::generated::load_admits(value))
 }
 
-/// This host's current normalized load, allowed unless fresh load exceeds twice its CPUs.
 pub(in crate::workspace::worker) fn overloaded_now() -> bool {
     overloaded_reading(current_load().0)
 }

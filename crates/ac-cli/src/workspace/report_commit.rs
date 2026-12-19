@@ -1,4 +1,3 @@
-//! A report commit must resolve to the reporting worker's branch tip when that branch exists.
 use super::Result;
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::Value;
@@ -14,8 +13,6 @@ fn rev_parse(checkout: &Path, reference: &str) -> Option<String> {
     (output.status.success() && !value.is_empty()).then_some(value)
 }
 
-/// Resolve COMMIT in the checkout (fetching worker refs if needed) and compare it with any
-/// local or origin-owned `worker/<actor>` tip.
 pub(super) fn check(checkout: &Path, actor: &str, commit: &str) -> Result<()> {
     if rev_parse(checkout, &format!("{commit}^{{commit}}")).is_none() {
         let _ = super::landing::share::ensure_commit(checkout, commit);
@@ -44,7 +41,6 @@ pub(super) fn check(checkout: &Path, actor: &str, commit: &str) -> Result<()> {
     Ok(())
 }
 
-/// Resolve the task's repository checkout and validate its reported commit and branch tip.
 pub(super) fn validate(
     root: &Path,
     db: &Connection,
@@ -55,7 +51,6 @@ pub(super) fn validate(
     let Some(commit) = commit else {
         return Ok(());
     };
-    // Workspace command fixtures explicitly opt out because they use synthetic commits.
     if root.join("report-commit-fixture").exists() {
         return Ok(());
     }

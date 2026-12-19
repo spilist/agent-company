@@ -132,8 +132,6 @@ pub(super) fn review_comment(
     }
 }
 
-/// Request one automatic same-tree gate retry per task and commit. The comment key is
-/// replay-idempotent per report; the counter and comment share the supervisor transaction.
 pub(super) fn gate_retry(
     db: &Connection,
     root: &Path,

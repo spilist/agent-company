@@ -57,7 +57,6 @@ impl Survey {
 }
 
 impl Survey {
-    /// Whether this survey's fresh host facts show more load than twice its CPUs.
     pub(in crate::workspace::worker) fn overloaded(&self, at: u64) -> bool {
         self.machine
             .as_ref()
@@ -78,7 +77,6 @@ impl Survey {
     }
 }
 
-/// Whether this host should defer new starts because its current load is above its budget.
 pub(in crate::workspace::worker) fn overloaded_now() -> bool {
     facts::overloaded_now()
 }

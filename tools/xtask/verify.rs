@@ -426,8 +426,7 @@ mod lanes {
 
 pub fn run() -> Result {
     let tree = clean_tree();
-    let slot = git(&["rev-parse", "--absolute-git-dir"])?
-        != git(&["rev-parse", "--path-format=absolute", "--git-common-dir"])?;
+    let slot = super::slot()?;
     if super::reuse::skip_if_reused(&tree, slot)? {
         return Ok(());
     }
@@ -442,6 +441,9 @@ pub fn run() -> Result {
 
     if tree.is_some() && tree != clean_tree() {
         return Err("Working tree changed while waiting for verification".into());
+    }
+    if super::reuse::skip_if_reused(&tree, slot)? {
+        return Ok(());
     }
     let start = Instant::now();
     #[cfg(target_os = "macos")]
