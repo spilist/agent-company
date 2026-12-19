@@ -190,7 +190,6 @@ fn a_skip_naming_one_host_leaves_the_task_to_the_other() {
     assert_eq!(answer(&w, "peer-c", claim("peer-c"))["act"], "reserved");
 }
 
-
 #[test]
 fn fresh_overload_defers_a_peer_and_stale_or_low_load_stays_available() {
     let w = controller(&["fixture"], &[]);
@@ -207,7 +206,6 @@ fn fresh_overload_defers_a_peer_and_stale_or_low_load_stays_available() {
     assert_eq!(answer(&w, "fixture", cool)["act"], "offers");
     assert!(ledger(&w).is_empty());
 }
-
 
 #[test]
 fn a_linux_gate_task_is_not_offered_to_a_macos_host_but_other_work_is() {

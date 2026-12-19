@@ -24,21 +24,25 @@ pub(super) fn check(checkout: &Path, actor: &str, commit: &str) -> Result<()> {
         .into());
     };
     let branch = format!("worker/{actor}");
+    let mut mismatch = None;
     for reference in [
         format!("refs/heads/{branch}"),
         format!("refs/remotes/origin/{branch}"),
     ] {
         if let Some(tip) = rev_parse(checkout, &reference) {
-            if tip != resolved {
-                return Err(format!(
-                    "Report commit {commit} must equal the reported branch {branch} tip {tip}"
-                )
-                .into());
+            if tip == resolved {
+                return Ok(());
             }
-            return Ok(());
+            mismatch = Some(tip);
         }
     }
-    Ok(())
+    if let Some(tip) = mismatch {
+        return Err(format!(
+            "Report commit {commit} must equal the reported branch {branch} tip {tip}"
+        )
+        .into());
+    }
+    Err(format!("Report commit {commit} requires an existing {branch} branch tip").into())
 }
 
 pub(super) fn validate(

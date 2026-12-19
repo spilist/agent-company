@@ -68,21 +68,19 @@ pub(super) fn load_per_mille(loadavg: &str, cpus: Option<u32>) -> Option<u64> {
 }
 
 fn current_load() -> (Option<u64>, Option<u32>) {
+    let cpus = std::thread::available_parallelism()
+        .ok()
+        .and_then(|n| u32::try_from(n.get()).ok());
+    let override_path = std::env::var_os("AC_WORKER_LOADAVG_FILE").map(std::path::PathBuf::from);
     #[cfg(target_os = "linux")]
-    {
-        let cpus = std::thread::available_parallelism()
-            .ok()
-            .and_then(|n| u32::try_from(n.get()).ok());
-        let path = std::env::var_os("AC_WORKER_LOADAVG_FILE")
-            .map(std::path::PathBuf::from)
-            .unwrap_or_else(|| std::path::PathBuf::from("/proc/loadavg"));
-        let text = fs::read_to_string(path).ok();
-        (text.as_deref().and_then(|t| load_per_mille(t, cpus)), cpus)
-    }
+    let path = Some(override_path.unwrap_or_else(|| std::path::PathBuf::from("/proc/loadavg")));
     #[cfg(not(target_os = "linux"))]
-    {
-        (None, None)
-    }
+    let path = override_path;
+    let Some(path) = path else {
+        return (None, None);
+    };
+    let text = fs::read_to_string(path).ok();
+    (text.as_deref().and_then(|t| load_per_mille(t, cpus)), cpus)
 }
 
 /// The one file an operator writes, `machine.json` beside the worker configuration (by default in

@@ -19,6 +19,8 @@ const POLICY: &str = "worker-pull.json";
 pub(in crate::workspace::worker) struct Policy {
     sessions: BTreeMap<String, String>,
     pub(in crate::workspace::worker) tasks: BTreeMap<String, Need>,
+    #[serde(skip)]
+    active: bool,
 }
 
 #[derive(Deserialize)]
@@ -31,7 +33,12 @@ pub(in crate::workspace::worker) struct Need {
 pub(in crate::workspace::worker) fn policy(root: &Path) -> Result<Policy> {
     match root.join(POLICY).symlink_metadata() {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Policy::default()),
-        _ => load(root, POLICY).ok_or_else(|| format!("Unreadable or invalid {POLICY}").into()),
+        _ => {
+            let mut policy: Policy =
+                load(root, POLICY).ok_or_else(|| format!("Unreadable or invalid {POLICY}"))?;
+            policy.active = true;
+            Ok(policy)
+        }
     }
 }
 
@@ -69,6 +76,18 @@ pub(in crate::workspace::worker) fn offer(provider: &str, capabilities: &[&str])
     let repositories = checkouts.iter().map(|(slug, _)| slug.clone()).collect();
     let mut commits = Vec::new();
     for (_, path) in &checkouts {
+        let mut fetch = std::process::Command::new("git");
+        fetch
+            .current_dir(path)
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .args([
+                "fetch",
+                "--no-tags",
+                "origin",
+                "+refs/heads/worker/*:refs/remotes/origin/worker/*",
+            ]);
+        let _ =
+            crate::workspace::landing::bounded_for(fetch, &[], std::time::Duration::from_secs(10));
         if let Ok(output) = std::process::Command::new("git")
             .current_dir(path)
             .args(["for-each-ref", "--format=%(objectname)"])
@@ -135,10 +154,7 @@ impl Offer {
         let registered =
             named(&view["sessions"], "id", &json!(session)).ok_or("Unregistered peer session")?;
         if host.trim().is_empty()
-            || policy
-                .sessions
-                .get(session)
-                .is_some_and(|mapped| mapped != host)
+            || (policy.active && policy.sessions.get(session) != Some(host))
             || registered["engine"] != self.agent
             || registered["provider_session"] != self.provider_session
             || ac_agents::worker::worker(&self.agent).is_none()
@@ -171,6 +187,9 @@ pub(in crate::workspace::worker) fn pull(
     let view = client::json_call(endpoint, key, seat::STATE, None)?;
     offer.validate(&view, session, &policy)?;
     let host = &offer.survey.host;
+    if offer.survey.overloaded(now()) {
+        return Ok(json!({"act":"idle","session":session,"host":host,"reason":"overloaded"}));
+    }
     let occupied = view["threads"]
         .as_array()
         .ok_or("Missing routes")?
@@ -193,6 +212,9 @@ pub(in crate::workspace::worker) fn pull(
         let held = resume::held_all(root)?;
         for task in candidates {
             let need = policy.tasks.get(&task);
+            if policy.active && need.is_none() {
+                continue;
+            }
             let thread =
                 named(&view["threads"], "id", &json!(task)).ok_or("No task conversation")?;
             let expected = need
@@ -213,13 +235,9 @@ pub(in crate::workspace::worker) fn pull(
                 continue;
             }
             let slug = repository(&view, &json!(task))?;
-            if let Some(commit) = seat_policy::report_commit(entry)
-                && commit != "HEAD"
-                && !offer.commits.iter().any(|known| known == commit)
-                && !repositories::checkout(&slug).is_some_and(|checkout| {
-                    crate::workspace::landing::share::ensure_commit(&checkout, commit).is_ok()
-                })
-            {
+            if seat_policy::report_commit(entry).is_some_and(|commit| {
+                commit != "HEAD" && !offer.commits.iter().any(|known| known == commit)
+            }) {
                 continue;
             }
             let allowed = authority::find(
