@@ -52,10 +52,16 @@ pub(in crate::workspace) fn question(
             |r| r.get(0),
         )
         .optional()?;
-    let later = db.query_row(
-        "SELECT id FROM workspace_questions WHERE thread=?1 AND sequence>(SELECT sequence FROM workspace_questions WHERE id=?2) AND supersedes IS NULL AND COALESCE(json_extract(document,'$.alongside'),0)=0 ORDER BY sequence LIMIT 1",
-        params![q.thread, id], |r| r.get(0),
-    ).optional()?;
+    let later = if q.alongside {
+        None
+    } else {
+        db.query_row(
+            "SELECT id FROM workspace_questions WHERE thread=?1 AND sequence>(SELECT sequence FROM workspace_questions WHERE id=?2) AND supersedes IS NULL AND COALESCE(json_extract(document,'$.alongside'),0)=0 ORDER BY sequence LIMIT 1",
+            params![q.thread, id],
+            |r| r.get(0),
+        )
+        .optional()?
+    };
     let withdrawn = q.withdrawal.is_some();
     let superseded_by = board::successor(answer.is_some(), withdrawn, &linked, &later);
     let current = answer.is_none()
@@ -221,7 +227,10 @@ pub(in crate::workspace) fn create(db: &Connection, request: &Request, at: &str)
                 return Err("Replace only the last eligible question in this conversation".into());
             };
             let target_view = question(db, target, None)?;
-            if !matches!(target_view.state, Asking::Waiting | Asking::Yours) {
+            if !matches!(
+                target_view.state,
+                Asking::Waiting | Asking::Yours | Asking::Stale
+            ) {
                 return Err("Replace only the last eligible question in this conversation".into());
             }
             if super::super::landing::generated::displaces_commander(
@@ -233,12 +242,15 @@ pub(in crate::workspace) fn create(db: &Connection, request: &Request, at: &str)
             }
             replaces = Some(target.to_owned());
         } else {
-            let replacement = board::replacement(
+            let mut replacement = board::replacement(
                 supersedes.is_some(),
                 supersedes.as_ref() == Some(&id),
                 same,
                 existing.state,
             );
+            if replacement == Replacement::Replace && stored.alongside && supersedes.is_none() {
+                replacement = Replacement::Fresh;
+            }
             if super::super::landing::generated::displaces_commander(
                 replacement == Replacement::Replace,
                 stored.respondent == "commander",

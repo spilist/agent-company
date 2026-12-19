@@ -56,25 +56,31 @@ const STOP_KO: &[&str] = &[
 ];
 
 const ANCHOR_STOP: &[&str] = &[
-    "to", "in", "of", "on", "at", "or", "is", "be", "it", "as", "by", "do", "if", "me", "my", "no",
-    "so", "up", "we", "he", "us", "an", "am", "i",
+    "a", "i", "I", "to", "in", "of", "on", "at", "or", "is", "be", "it", "as", "by", "do", "if",
+    "me", "my", "no", "so", "up", "we", "he", "us", "an", "am",
 ];
 
-fn push_token(out: &mut BTreeSet<String>, raw: &str) {
-    if raw.is_ascii() {
-        let word = raw.to_ascii_lowercase();
-        if !STOP_EN.contains(&word.as_str()) {
-            out.insert(word);
-        }
-    } else {
-        let word = raw.to_lowercase();
-        let chars: Vec<char> = word.chars().collect();
-        if chars.len() >= 2 {
-            for pair in chars.windows(2) {
-                let gram: String = pair.iter().collect();
-                if !STOP_KO.contains(&gram.as_str()) {
-                    out.insert(gram);
-                }
+fn push_ascii(out: &mut BTreeSet<String>, raw: &str, labeled: bool) {
+    let mut chars = raw.chars();
+    let single = chars.next().is_some_and(|c| c.is_ascii_alphabetic()) && chars.next().is_none();
+    if single && (labeled || raw.chars().all(|c| c.is_ascii_uppercase())) {
+        out.insert(raw.to_ascii_uppercase());
+        return;
+    }
+    let word = raw.to_ascii_lowercase();
+    if !STOP_EN.contains(&word.as_str()) {
+        out.insert(word);
+    }
+}
+
+fn push_non_ascii(out: &mut BTreeSet<String>, raw: &str) {
+    let word = raw.to_lowercase();
+    let chars: Vec<char> = word.chars().collect();
+    if chars.len() >= 2 {
+        for pair in chars.windows(2) {
+            let gram: String = pair.iter().collect();
+            if !STOP_KO.contains(&gram.as_str()) {
+                out.insert(gram);
             }
         }
     }
@@ -82,29 +88,33 @@ fn push_token(out: &mut BTreeSet<String>, raw: &str) {
 
 pub(super) fn tokens(text: &str) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
-    let mut run = String::new();
-    let mut run_ascii: Option<bool> = None;
-    for c in text.chars() {
-        if !c.is_alphanumeric() {
-            if !run.is_empty() {
-                push_token(&mut out, &run);
-                run.clear();
-            }
-            run_ascii = None;
+    let chars: Vec<char> = text.chars().collect();
+    let mut index = 0;
+    while index < chars.len() {
+        if !chars[index].is_alphanumeric() {
+            index += 1;
             continue;
         }
-        let is_ascii = c.is_ascii();
-        if let Some(previous) = run_ascii
-            && previous != is_ascii
+        let start = index;
+        let ascii = chars[index].is_ascii();
+        while index < chars.len()
+            && chars[index].is_alphanumeric()
+            && chars[index].is_ascii() == ascii
         {
-            push_token(&mut out, &run);
-            run.clear();
+            index += 1;
         }
-        run_ascii = Some(is_ascii);
-        run.push(c);
-    }
-    if !run.is_empty() {
-        push_token(&mut out, &run);
+        let raw: String = chars[start..index].iter().collect();
+        if ascii {
+            let mut letters = raw.chars();
+            let single =
+                letters.next().is_some_and(|c| c.is_ascii_alphabetic()) && letters.next().is_none();
+            let attached_left = start > 0
+                && (matches!(chars[start - 1], '-' | '_') || !chars[start - 1].is_ascii());
+            let attached_right = index < chars.len() && !chars[index].is_ascii();
+            push_ascii(&mut out, &raw, single && (attached_left || attached_right));
+        } else {
+            push_non_ascii(&mut out, &raw);
+        }
     }
     out
 }
@@ -115,23 +125,28 @@ fn anchor(token: &str) -> bool {
             || (token.len() <= 2 && !ANCHOR_STOP.contains(&token)))
 }
 
+pub(super) fn anchors(text: &str) -> BTreeSet<String> {
+    tokens(text)
+        .into_iter()
+        .filter(|token| anchor(token))
+        .collect()
+}
+
 pub(super) fn shares_token(text: &str, candidate: &str) -> bool {
     let left = tokens(text);
     let right = tokens(candidate);
     left.iter().any(|token| right.contains(token))
 }
 
-pub(super) fn strong_matches(text: &str, candidate: &str) -> bool {
+pub(super) fn strong_overlap(text: &str, candidate: &str) -> bool {
     let left = tokens(text);
     let right = tokens(candidate);
-    if left.is_empty()
-        || !left
-            .iter()
-            .filter(|token| anchor(token))
-            .all(|token| right.contains(token))
-    {
-        return false;
-    }
     let shared = left.intersection(&right).count();
-    shared >= 1 && shared * 3 >= left.len() * 2
+    !left.is_empty() && shared >= 1 && shared * 3 >= left.len() * 2
+}
+
+#[cfg(test)]
+pub(super) fn strong_matches(text: &str, candidate: &str) -> bool {
+    let right = tokens(candidate);
+    anchors(text).iter().all(|token| right.contains(token)) && strong_overlap(text, candidate)
 }

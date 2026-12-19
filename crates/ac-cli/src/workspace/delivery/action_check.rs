@@ -200,7 +200,22 @@ pub(super) fn requests_action(text: &str) -> bool {
 
 #[path = "action_check_tokens.rs"]
 mod text;
-use text::{shares_token, strong_matches, tokens};
+use text::{anchors, shares_token, strong_overlap, tokens};
+
+fn core_text(view: &QuestionView) -> String {
+    let q = &view.question;
+    format!(
+        "{}\n{}\n{}",
+        q.body,
+        q.steps.join("\n"),
+        q.options.join("\n")
+    )
+}
+
+fn matches_view(text: &str, view: &QuestionView, candidate: &str) -> bool {
+    let core = tokens(&core_text(view));
+    anchors(text).iter().all(|token| core.contains(token)) && strong_overlap(text, candidate)
+}
 
 pub(super) fn evidence_text(view: &QuestionView) -> String {
     let q = &view.question;
@@ -220,7 +235,7 @@ pub(super) fn relevance_order(open: &[QuestionView], text: &str) -> Vec<usize> {
             let strong = found
                 .iter()
                 .filter(|(kind, segment)| {
-                    valid_match(*kind, view) && strong_matches(segment, &evidence)
+                    valid_match(*kind, view) && matches_view(segment, view, &evidence)
                 })
                 .count();
             let loose = found
@@ -236,7 +251,7 @@ pub(super) fn relevance_order(open: &[QuestionView], text: &str) -> Vec<usize> {
 
 fn strictly_covered(open: &[QuestionView], kind: Kind, segment: &str) -> bool {
     open.iter()
-        .any(|view| valid_match(kind, view) && strong_matches(segment, &evidence_text(view)))
+        .any(|view| valid_match(kind, view) && matches_view(segment, view, &evidence_text(view)))
 }
 
 pub(super) fn all_covered(open: &[QuestionView], text: &str) -> bool {
@@ -328,7 +343,7 @@ pub(super) fn structural_mismatch(open: &[QuestionView], text: &str) -> Option<V
     for (kind, segment) in &found {
         let matching: Vec<&QuestionView> = open
             .iter()
-            .filter(|view| strong_matches(segment, &question_text(view)))
+            .filter(|view| matches_view(segment, view, &question_text(view)))
             .collect();
         if !matching.is_empty() && !matching.iter().any(|view| valid_match(*kind, view)) {
             let excerpt: String = segment.chars().take(160).collect();
@@ -342,9 +357,9 @@ pub(super) fn structural_mismatch(open: &[QuestionView], text: &str) -> Option<V
 
 pub(super) fn uncovered(open: &[QuestionView], text: &str) -> Option<Value> {
     segments(text).into_iter().find_map(|(kind, segment)| {
-        let covered = open
-            .iter()
-            .any(|view| strong_matches(&segment, &question_text(view)) && valid_match(kind, view));
+        let covered = open.iter().any(|view| {
+            matches_view(&segment, view, &question_text(view)) && valid_match(kind, view)
+        });
         (!covered).then(|| {
             json!({
                 "required": true, "matched": false, "kind": format!("{kind:?}").to_lowercase(),
@@ -357,9 +372,9 @@ pub(super) fn uncovered(open: &[QuestionView], text: &str) -> Option<Value> {
 pub(super) fn detail(text: &str, open: &[QuestionView]) -> (String, String) {
     let found = segments(text);
     for (kind, segment) in &found {
-        let covered = open
-            .iter()
-            .any(|view| strong_matches(segment, &question_text(view)) && valid_match(*kind, view));
+        let covered = open.iter().any(|view| {
+            matches_view(segment, view, &question_text(view)) && valid_match(*kind, view)
+        });
         if !covered {
             return (
                 format!("{kind:?}").to_lowercase(),

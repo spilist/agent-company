@@ -127,7 +127,7 @@ pub(super) fn apply_action(root: &Path, candidate: &Candidate, action: Action) -
                 evidence_html: None,
                 steps: None,
                 secret: None,
-                alongside: None,
+                alongside: Some(true),
                 tailscale: Some(Box::new(question.effect)),
             };
             let request = Request {

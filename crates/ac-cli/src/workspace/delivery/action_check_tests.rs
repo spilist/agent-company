@@ -1,3 +1,4 @@
+use super::text::strong_matches;
 use super::*;
 
 fn cases() -> Value {

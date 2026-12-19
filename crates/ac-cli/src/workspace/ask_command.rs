@@ -208,7 +208,11 @@ fn send(
     };
     crate::journal::store::validate_key(&key)?;
     let (sent_basis, auto_supersede) = ask_view(&endpoint, Path::new(&credential), thread)?;
-    let resolve = |auto: Option<String>| explicit_supersedes.map(str::to_owned).or(auto);
+    let resolve = |auto: Option<String>| {
+        explicit_supersedes
+            .map(str::to_owned)
+            .or(if alongside { None } else { auto })
+    };
     let sent_supersede = resolve(auto_supersede);
     let send = |basis: serde_json::Value, supersedes: &Option<String>| {
         let mut command = serde_json::json!({"operation":"question", "thread":thread, "basis": basis, "body":body, "options":options, "respondent":respondent, "affects":[], "supersedes":supersedes});

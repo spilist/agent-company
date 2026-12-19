@@ -98,7 +98,8 @@ fn a_second_device_login_is_not_waived_by_a_positive_on_an_incomplete_board() {
         json!({
             "operation":"question","thread":thread,"basis":basis(&w,&thread),
             "body":"장치 A에 로그인해 주세요.","options":["했다","나중에"],
-            "steps":["장치 A에서 ac 로그인"],"grounds":"근거 ".repeat(1500),
+            "steps":["장치 A에서 ac 로그인"],
+            "grounds":"A note: a device rule about 장치 A and 장치 B is unrelated. ".repeat(250),
             "respondent":"commander","affects":[]
         }),
     );
@@ -245,6 +246,212 @@ fn cli_ask_alongside_keeps_an_existing_open_question_on_the_thread() {
         .unwrap()
         .iter()
         .filter(|q| q["state"] == "yours")
+        .count();
+    assert_eq!(open, 2, "{view}");
+}
+
+fn cli_ask(w: &Workspace, thread: &str, args: &[&str]) -> std::process::Output {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_ac"));
+    command
+        .args(["workspace", "ask", thread])
+        .args(args)
+        .env("AC_WORKSPACE_ENDPOINT", &w.endpoint)
+        .env("AC_SESSION_CREDENTIAL", w.credential("worker-a"))
+        .env_remove("AC_REPLY_KEY");
+    command.output().unwrap()
+}
+
+fn make_stale(w: &Workspace, thread: &str) {
+    w.apply(
+        "revise-stale",
+        "commander",
+        json!({
+            "operation":"revise","task":thread,
+            "expected":basis(w,thread)["task"]["expected"],
+            "title":"Changed task","requirements":"Changed criteria after the question.",
+            "consumer":"worker-a","reason":"The requirements changed."
+        }),
+    );
+}
+
+fn question_by_id<'a>(view: &'a Value, id: &str) -> &'a Value {
+    view["questions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|q| q["id"] == id)
+        .unwrap()
+}
+
+#[test]
+fn a_device_label_only_in_unrelated_grounds_does_not_cover_another_request() {
+    let (w, thread, mock) = setup("claude");
+    let transcript = claude_transcript(
+        &w,
+        "label-grounds.jsonl",
+        &[("assistant", "장치 A에 로그인해 주세요.")],
+    );
+    w.apply(
+        "device-b-with-english-grounds",
+        "worker-a",
+        json!({
+            "operation":"question","thread":thread,"basis":basis(&w,&thread),
+            "body":"장치 B에 로그인해 주세요.","options":["했다","나중에"],
+            "steps":["장치 B에서 ac 로그인"],
+            "grounds":"A note: a device rule about 장치 A is unrelated. ".repeat(250),
+            "respondent":"commander","affects":[]
+        }),
+    );
+    mock.fail_next(1);
+    let output = stop(&w, &transcript, "claude");
+    assert_eq!(output["decision"], "block", "{output}");
+    assert!(
+        output["reason"].as_str().unwrap().contains("장치 A"),
+        "{output}"
+    );
+}
+
+#[test]
+fn alongside_questions_survive_a_later_ordinary_question() {
+    let (w, thread, _mock) = setup("claude");
+    let ask = |key: &str, body: &str, alongside: bool| {
+        w.apply(
+            key,
+            "worker-a",
+            json!({
+                "operation":"question","thread":thread,"basis":basis(&w,&thread),
+                "body":body,"options":["했다","나중에"],"steps":[format!("{body} 단계")],
+                "respondent":"commander","affects":[],"alongside":alongside
+            }),
+        )["result"]
+            .clone()
+    };
+    let a = ask("keep-a", "장치 A에 로그인해 주세요.", true)["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let b = ask("keep-b", "장치 B에 로그인해 주세요.", true)["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let c = ask("plain-c", "장치 C에 로그인해 주세요.", false)["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let view = w.show();
+    for id in [&a, &b, &c] {
+        let q = question_by_id(&view, id);
+        assert_eq!(q["state"], "yours", "{q}");
+        assert_eq!(q["current"], true, "{q}");
+    }
+    w.apply(
+        "answer-b",
+        "commander",
+        json!({
+            "operation":"answer","thread":thread,"question":b,
+            "basis":question_by_id(&view, &b)["response_basis"],"body":"했다"
+        }),
+    );
+    let view = w.show();
+    assert_eq!(question_by_id(&view, &b)["state"], "answered");
+    assert_eq!(question_by_id(&view, &a)["state"], "yours");
+    assert_eq!(question_by_id(&view, &c)["state"], "yours");
+}
+
+#[test]
+fn cli_alongside_succeeds_when_the_existing_question_is_stale() {
+    let (w, thread, _mock) = setup("claude");
+    question(
+        &w,
+        "stale-open",
+        &thread,
+        "장치 A에 로그인해 주세요.",
+        json!(["했다", "나중에"]),
+        Some(vec!["장치 A에서 ac 로그인"]),
+        None,
+    );
+    make_stale(&w, &thread);
+    let before = w.show();
+    assert_eq!(question_by_id(&before, "stale-open")["state"], "stale");
+    let output = cli_ask(
+        &w,
+        &thread,
+        &[
+            "장치 B에 로그인해 주세요.",
+            "--alongside",
+            "--option",
+            "했다",
+            "--option",
+            "나중에",
+            "--step",
+            "장치 B에서 ac 로그인",
+        ],
+    );
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let view = w.show();
+    assert_eq!(question_by_id(&view, "stale-open")["state"], "stale");
+    let open = view["questions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|q| q["state"] == "yours" && q["current"] == true)
+        .count();
+    assert_eq!(open, 1, "{view}");
+}
+
+#[test]
+fn question_context_finds_every_stale_question_after_alongside_deposits() {
+    let (w, thread, _mock) = setup("claude");
+    for (key, body) in [
+        ("stale-q1", "장치 A에 로그인해 주세요."),
+        ("stale-q2", "장치 B에 로그인해 주세요."),
+    ] {
+        w.apply(
+            key,
+            "worker-a",
+            json!({
+                "operation":"question","thread":thread,"basis":basis(&w,&thread),
+                "body":body,"options":["했다","나중에"],"steps":[format!("{body} 단계")],
+                "respondent":"commander","affects":[],"alongside":true
+            }),
+        );
+    }
+    make_stale(&w, &thread);
+    let view = w.show();
+    assert_eq!(question_by_id(&view, "stale-q1")["state"], "stale");
+    assert_eq!(question_by_id(&view, "stale-q2")["state"], "stale");
+    for body in ["장치 C에 로그인해 주세요.", "장치 D에 로그인해 주세요."] {
+        let output = cli_ask(
+            &w,
+            &thread,
+            &[
+                body,
+                "--option",
+                "했다",
+                "--option",
+                "나중에",
+                "--step",
+                "콘솔에서 로그인",
+            ],
+        );
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    let view = w.show();
+    assert_eq!(question_by_id(&view, "stale-q1")["state"], "superseded");
+    assert_eq!(question_by_id(&view, "stale-q2")["state"], "superseded");
+    let open = view["questions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|q| q["state"] == "yours" && q["current"] == true)
         .count();
     assert_eq!(open, 2, "{view}");
 }

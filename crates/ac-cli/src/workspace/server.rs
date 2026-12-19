@@ -384,12 +384,27 @@ async fn question_context(
         let tx = db.transaction()?;
         store::schema(&tx)?;
         let basis = super::threads::basis(&tx, &thread)?;
-        // Any earlier unanswered, unwithdrawn question has a successor.
-        let id = latest_question(&tx, &thread)?;
-        let state = id
+        let mut id = latest_question(&tx, &thread)?;
+        let mut state = id
             .as_deref()
             .map(|k| question(&tx, k, Some(&actor.0)).map(|q| q.state))
             .transpose()?;
+        if state != Some(super::board::generated::Asking::Stale) {
+            let ids = tx
+                .prepare(
+                    "SELECT id FROM workspace_questions WHERE thread=?1 ORDER BY sequence DESC",
+                )?
+                .query_map([&thread], |row| row.get::<_, String>(0))?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            for candidate in ids {
+                let view = question(&tx, &candidate, Some(&actor.0))?;
+                if view.state == super::board::generated::Asking::Stale {
+                    id = Some(candidate);
+                    state = Some(view.state);
+                    break;
+                }
+            }
+        }
         Ok(json!({"basis":basis, "id":id, "state":state}))
     })
     .await
