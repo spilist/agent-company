@@ -103,6 +103,7 @@ pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
             link_outcome(
                 db,
                 &request.key,
+                &request.actor,
                 thread,
                 source,
                 "answered",
@@ -199,6 +200,7 @@ pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
             link_outcome(
                 db,
                 &request.key,
+                &request.actor,
                 thread,
                 source,
                 kind,
@@ -288,6 +290,7 @@ pub use outcomes::{MessageOutcome, outcomes};
 pub fn link_outcome(
     db: &Connection,
     id: &str,
+    actor: &str,
     thread: &str,
     source: &str,
     kind: &str,
@@ -300,6 +303,19 @@ pub fn link_outcome(
     {
         return Err(
             "An outcome needs a commander message in this conversation and a valid outcome kind"
+                .into(),
+        );
+    }
+    let assigned: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM workspace_threads WHERE id=?1 AND session=?2)
+            OR EXISTS(SELECT 1 FROM workspace_requests WHERE json_extract(request,'$.command.operation')='bind'
+                      AND json_extract(request,'$.command.session')=?2)",
+        params![thread, actor],
+        |r| r.get(0),
+    )?;
+    if !assigned {
+        return Err(
+            "Only the conversation's assigned session may link an outcome to a commander message"
                 .into(),
         );
     }
@@ -431,6 +447,7 @@ pub fn comment(db: &Connection, request: &Request, at: &str) -> Result<Value> {
                 link_outcome(
                     db,
                     &request.key,
+                    &request.actor,
                     thread,
                     source,
                     kind,
@@ -447,6 +464,7 @@ pub fn comment(db: &Connection, request: &Request, at: &str) -> Result<Value> {
         link_outcome(
             db,
             &request.key,
+            &request.actor,
             thread,
             source,
             outcome.as_deref().unwrap_or("answered"),

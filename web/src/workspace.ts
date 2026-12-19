@@ -27,10 +27,11 @@ export function outcomeSummary(data: Pick<Workspace, 'message_outcomes' | 'comme
   return outcomes.length ? [...new Set(outcomes.map(o => outcomeLabel(o.kind)))].join(' · ') : outcomeLabel('none');
 }
 export function replyApplies(reply: Pick<Comment, 'in_reply_to' | 'reply_digest'>, comments: Pick<Comment, 'id' | 'amended' | 'source'>[]) {
-  if (!reply.in_reply_to || !reply.reply_digest) return true;
+  if (!reply.in_reply_to) return true;
   const source = comments.find(c => c.id === reply.in_reply_to);
   if (!source) return true;
-  return reply.reply_digest === (source.amended?.digest ?? source.source.snapshot);
+  const current = source.amended?.digest ?? source.source.snapshot;
+  return reply.reply_digest ? reply.reply_digest === current : !source.amended;
 }
 export function outcomeText(data: Workspace, kind: string, reference: string) {
   return kind === 'work' ? data.journal.tasks.find(t => t.id === reference)?.revisions.at(-1)?.title ?? reference : kind === 'resolved' ? actorName(data, reference) : data.comments.find(c => c.id === reference)?.body ?? reference;

@@ -106,6 +106,16 @@ fn a_follow_up_and_a_later_amendment_of_an_older_message_both_keep_their_own_deb
     assert_eq!(outcomes(&view, "intent").last().unwrap()["digest"], d0);
     success(reply(&w, "worker-a", "m1-current-answer", &thread, "intent", &d1, "Corrected original answered."));
     assert!(owed(&w.show(), "intent").is_none());
+
+    let w2 = Workspace::new();
+    let t2 = start(&w2);
+    w2.apply("before-follow", "commander", json!({"operation":"amend","thread":t2,"comment":"intent","body":"Corrected before the follow-up."}));
+    w2.apply("follow", "commander", json!({"operation":"comment","thread":t2,"body":"Later follow-up."}));
+    let view = w2.show();
+    let owed_rows = view["owed_replies"].as_array().unwrap();
+    assert_eq!(owed_rows.len(), 1);
+    assert_eq!(owed_rows[0]["comment"], "follow");
+    assert!(owed(&view, "intent").is_none(), "an amendment requested before a follow-up does not reopen the older message");
 }
 
 #[test]
@@ -212,6 +222,11 @@ fn another_author_cannot_amend_or_impersonate_the_commander_source() {
     let d0 = owed(&view, "intent").unwrap()["digest"].as_str().unwrap().to_owned();
     w.apply("peer-echo", "worker-b", json!({"operation":"comment","thread":thread,"body":"Same words as the commander request."}));
     assert_eq!(owed(&w.show(), "intent").unwrap()["digest"], d0);
+    w.reject("peer-outcome", "worker-b", json!({"operation":"message_outcome","thread":thread,"source":"intent","kind":"declined","reference":"peer-echo","reason":"Peer cannot decline for main."}));
+    w.reject("peer-reply-outcome", "worker-b", json!({"operation":"comment","thread":thread,"body":"Peer declined.","in_reply_to":"intent","outcome":"declined","reason":"Peer cannot decline for main."}));
+    let view = w.show();
+    assert_eq!(instruction(&view, "intent")["standing"], "valid");
+    assert!(outcomes(&view, "intent").is_empty());
     let peer_reply = reply(&w, "worker-b", "peer-cannot-answer", &thread, "intent", &d0, "Peer answer.");
     assert_eq!(peer_reply.status.code(), Some(2), "only the conversation's assigned session may answer");
     assert!(owed(&w.show(), "intent").is_some());
