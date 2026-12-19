@@ -162,7 +162,14 @@ pub(super) fn schema(tx: &Connection) -> Result<()> {
 
 /// The workspace as `viewer` sees it; `session` narrows it to that session's conversations.
 pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<View> {
-    snapshot(root, session, viewer, None, false, &mut |_| {})
+    snapshot(root, session, viewer, None, SnapshotKind::Full, &mut |_| {})
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum SnapshotKind {
+    Full,
+    First,
+    Look,
 }
 
 pub(super) fn snapshot(
@@ -170,7 +177,7 @@ pub(super) fn snapshot(
     session: Option<&str>,
     viewer: Option<&str>,
     task: Option<&str>,
-    first: bool,
+    kind: SnapshotKind,
     measured: &mut dyn FnMut(Phase),
 ) -> Result<View> {
     let mut db = storage::read_database(&root.join("journal.sqlite3"))?;
@@ -256,21 +263,22 @@ pub(super) fn snapshot(
         .collect();
     let promises = super::promises::project(&tx, &threads)?;
     measured(Phase::Board);
-    // Neither thread status nor the phone menu uses reply or source history.
-    let history = if first {
-        None
-    } else {
-        let sources = task_view::history_sources(&interpretations, task);
-        let mut history = history::read(
-            &tx,
-            session,
-            &threads,
-            &sources,
-            &mut comments,
-            promises.clone(),
-        )?;
-        task_view::owed_replies(&mut history, task_threads.as_deref());
-        Some(history)
+    let history = match kind {
+        SnapshotKind::First => None,
+        SnapshotKind::Look => Some(history::look(&tx, session)?),
+        SnapshotKind::Full => {
+            let sources = task_view::history_sources(&interpretations, task);
+            let mut history = history::read(
+                &tx,
+                session,
+                &threads,
+                &sources,
+                &mut comments,
+                promises.clone(),
+            )?;
+            task_view::owed_replies(&mut history, task_threads.as_deref());
+            Some(history)
+        }
     };
     measured(Phase::History);
     let mut delivery = super::delivery::project(&tx, session, &every)?;
@@ -342,11 +350,15 @@ pub(super) fn snapshot(
         &repositories,
         &retro_threads,
     );
-    let stats = super::stats::project(
-        &journal,
-        &super::worker::seat::never_took(root),
-        &super::stats::asked(&tx, &every, all_asked)?,
-    );
+    let stats = if kind == SnapshotKind::Look {
+        None
+    } else {
+        Some(super::stats::project(
+            &journal,
+            &super::worker::seat::never_took(root),
+            &super::stats::asked(&tx, &every, all_asked)?,
+        ))
+    };
     let seat = {
         let status = super::worker::seat::status(root, &tx);
         super::types::SeatStatus {
@@ -360,7 +372,11 @@ pub(super) fn snapshot(
     };
     let idle_offer =
         super::idle_offer::project(&tx, &journal, threads.iter().map(|t| &t.thread), &goals)?;
-    let links = super::links::all(&boards, &wiki, &repositories);
+    let links = if kind == SnapshotKind::Look {
+        Vec::new()
+    } else {
+        super::links::all(&boards, &wiki, &repositories)
+    };
     let wip = super::wip::view(&tx)?;
     let home = super::board::home(
         &goals,

@@ -431,11 +431,11 @@ pub fn run() -> Result {
         return Ok(());
     }
     #[cfg(target_os = "linux")]
-    let lease = lanes::run()?;
+    let lease = phase("Verification CPU reservation", lanes::run)?;
     #[cfg(target_os = "linux")]
     super::set_verify_lease_fd(lease.lock_fd()?);
     #[cfg(not(target_os = "linux"))]
-    let (_lease, waited) = Single::acquire()?;
+    let (_lease, waited) = phase("Verification machine reservation", Single::acquire)?;
     #[cfg(not(target_os = "linux"))]
     eprintln!("Local verification reservation: machine lock; waited {waited:.2}s");
 

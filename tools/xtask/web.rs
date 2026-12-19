@@ -1,5 +1,5 @@
 use super::{Result, ac, cargo, command, env, fs, output, pins::NPM, prepare, run, suite};
-use std::{path::Path, sync::OnceLock};
+use std::{io::Seek, path::Path, sync::OnceLock};
 
 fn own() -> Result {
     if Path::new("web/node_modules").is_symlink() {
@@ -54,12 +54,12 @@ pub fn browser(args: &[&str]) -> Result {
         .args(args))
 }
 
-fn view(name: &str, action: &str, args: &[&str]) -> Result {
+fn view(binary: &str, name: &str, action: &str, args: &[&str]) -> Result {
     own()?;
     fs::create_dir_all("web/build")?;
     let path = format!("web/build/{name}.json");
     let temp = format!("{path}.new");
-    run(command(&ac()?)
+    run(command(binary)
         .arg(name)
         .args(args)
         .stdout(fs::File::create(&temp)?))?;
@@ -68,26 +68,57 @@ fn view(name: &str, action: &str, args: &[&str]) -> Result {
 }
 
 pub fn company() -> Result {
+    company_from(&ac()?)
+}
+
+fn company_from(binary: &str) -> Result {
     let source =
         env::var("COMPANY_SOURCE").unwrap_or_else(|_| "docs/Company Vocabulary.yaml".into());
-    view("company", "build", &["describe", "--json", &source])
+    view(binary, "company", "build", &["describe", "--json", &source])
 }
 
 pub fn journal(store: &str, task: &[&str]) -> Result {
-    view("journal", "journal", &[&["show", store][..], task].concat())
+    view(
+        &ac()?,
+        "journal",
+        "journal",
+        &[&["show", store][..], task].concat(),
+    )
 }
 
 pub fn workspace() -> Result {
     npm("web", &["run", "workspace"])
 }
 
+fn lint(binary: &str) -> Result {
+    run(command(binary).args(["docs", "notices"]))?;
+    let mut styles = tempfile::tempfile()?;
+    run(command("node")
+        .current_dir("web")
+        .args(["render.ts", "styles"])
+        .stdout(styles.try_clone()?))?;
+    styles.rewind()?;
+    run(command(binary).args(["docs", "styles"]).stdin(styles))?;
+    npm("web", &["run", "lint"])
+}
+
+pub fn lint_only() -> Result {
+    own()?;
+    lint(&ac()?)
+}
+
 pub fn checks() -> Result {
+    let binary = super::phase("Web ac binary", ac)?;
+    checks_with(&binary)
+}
+
+pub(super) fn checks_with(binary: &str) -> Result {
     super::phase("Web builds", || {
-        company()?;
+        company_from(binary)?;
         workspace()
     })?;
     super::phase("Web lint and check", || {
-        npm("web", &["run", "lint"])?;
+        lint(binary)?;
         // svelte-check --tsgo does not prune outputs of deleted components outside --incremental.
         match fs::remove_dir_all("web/.svelte-kit/.svelte-check") {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),

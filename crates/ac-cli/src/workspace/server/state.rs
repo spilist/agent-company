@@ -91,7 +91,11 @@ pub(super) async fn snapshot(
             session,
             Some(&actor.0),
             selection.task.as_deref(),
-            first,
+            match kind {
+                "first" => store::SnapshotKind::First,
+                "look" => store::SnapshotKind::Look,
+                _ => store::SnapshotKind::Full,
+            },
             &mut |_| {},
         )?;
         if kind == "look" {

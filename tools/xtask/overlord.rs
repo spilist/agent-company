@@ -1,5 +1,5 @@
 //! Build the dashboard before Rust embeds it. Service control stays with the operator.
-use super::{Result, command, generated::dashboard_fits, run, rust_tests, web::npm};
+use super::{Result, command, generated::dashboard_fits, run, test_command, web::npm};
 use std::{
     env, fs, io,
     os::unix::fs::PermissionsExt,
@@ -117,14 +117,12 @@ pub fn prepare(hosted: bool) -> Result {
 }
 
 pub fn observers(hosted: bool) -> Result {
-    rust_tests(
-        &[
-            "--test",
-            "workspace-command",
-            "seat_tick_test::go_profiles",
-            "--",
-            "--ignored",
-        ],
-        hosted,
-    )
+    // These tests drive the real Overlord and AC binaries, not the landing fixture.
+    run(test_command(hosted, &[])?.args([
+        "--test",
+        "workspace-command",
+        "seat_tick_test::go_profiles",
+        "--",
+        "--ignored",
+    ]))
 }

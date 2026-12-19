@@ -13,8 +13,12 @@ use meta_command::MetaCommand;
 pub(super) fn meta(args: &[&str]) -> Option<Result> {
     let [target] = args else { return None };
     Some(match MetaCommand::parse(target)? {
-        MetaCommand::Plan => plan(),
-        MetaCommand::Test => cases().and_then(|()| super::verify::cases()),
+        MetaCommand::Plan => super::phase("CI scope", plan),
+        MetaCommand::Test => super::phase("CI scope fixtures", || {
+            cases()
+                .and_then(|()| super::verify::cases())
+                .and_then(|()| super::phase::cases())
+        }),
         MetaCommand::Aggregate => aggregate(),
         MetaCommand::Record => record(),
         MetaCommand::SeedRequest => seed_request(),

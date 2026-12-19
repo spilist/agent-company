@@ -39,6 +39,9 @@ Cargo-deny has no upstream Intel macOS archive for the selected release, so that
 Rust and Lean versions come from their repository toolchain files.
 Linux and macOS archive recipes cover x86_64 and ARM64; the verified host and CI runner are Linux x86_64.
 The [CI workflow](../.github/workflows/verify.yml) classifies changes before running formal proofs, Rust with native observers, documentation and web in parallel. The `verify` job checks their results.
+Open the workflow run summary to see command-relative phase timelines with elapsed seconds and pass or fail.
+Parallel or nested rows overlap and must not be added together; GitHub job duration includes setup outside xtask.
+Local verification prints the same phase report to stderr, including CPU reservation time when applicable.
 The Formal job restores only the pinned Lean and TLC tools, Cargo registry and xtask build directory, separately from the Lean build cache. It never falls back to the shared workspace archive; only a successful Formal job on main seeds its tool cache. A miss still runs proofs, generated freshness and both successful and intentionally broken TLC cases.
 Draft pull requests skip the suites; marking them ready triggers verification without a new commit.
 The plan rejects a pull request when the checked-out merge parents do not match the event; only a verified pair can proceed to the suites.
@@ -65,6 +68,8 @@ A successful local run starting and ending on the same clean Git tree records th
 The first two hex digits select one of 256 files. Installation reads the last successful local measurement only when the full tree matches. A collision leaves the displaced tree unmeasured.
 It measures the checks inside xtask and excludes Cargo startup and building xtask itself.
 These disposable timings can be removed without affecting verification or installation.
+Use `cargo xtask web-lint` for notices, rendered style tokens and web source lint.
+The web validation entry builds or obtains `ac` once and passes it to the consumers; local full verification passes along the executable it already used for documentation.
 A worker pushes its commit on the `worker/<session>` ref before reporting so another machine can fetch and continue it; the queue and started workers fetch missing commits from those refs when needed.
 A passing run with stable inputs records a reuse marker under `ac-verify/reuse/` with the tree, elapsed milliseconds and a fingerprint of OS, architecture, slot-vs-main mode, explicit thread setting and tool versions (rustc, cargo, node, npm, lake, bwrap, strace, java, Playwright).
 On Linux the key includes names, modes and contents of the installed Chromium headless shell selected by the Playwright manifest under the isolated launcher’s browser root. Missing, unreadable or unsupported browser inputs prevent reuse. The observations before and after a run must agree to save a marker.

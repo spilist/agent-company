@@ -384,8 +384,8 @@ pub struct Wip {
     pub full: bool,
 }
 
-/// Message history reconstructed for the full and board views only.
-#[derive(Serialize)]
+/// Message history. Look reads only the owed replies.
+#[derive(Default, Serialize)]
 pub struct History {
     pub work_sources: Vec<serde_json::Value>,
     pub owed_replies: Vec<super::owed::OwedReply>,
@@ -422,7 +422,8 @@ pub struct View {
     /// The repositories of the company and what this host reads of each checkout.
     pub repositories: Vec<super::repositories::Shown>,
     /// Worker statistics from the journal records, for the company index.
-    pub stats: super::stats::Stats,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stats: Option<super::stats::Stats>,
     pub schedules: Vec<super::schedule::ScheduleView>,
     pub comments: Vec<Comment>,
     pub wiki: super::wiki::Wiki,
