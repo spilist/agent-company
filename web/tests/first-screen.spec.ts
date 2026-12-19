@@ -8,9 +8,9 @@ async function company(f: Fixture, page: Page) {
   await f.connect(page);
   const thread = await f.say(page, 'Make first use work without my help.');
   await f.enroll();
-  const source = f.show().comments[0].source;
-  const goal = (await f.apply('fixture-codex', { operation: 'interpret', thread, basis: f.thread(thread).basis, mission: null, mission_revision: null, title: 'First use works', intent: 'Own installation failures.', source, reason: 'Interpret the original request.' })).result.object;
-  const work = (title: string, requirements: string) => f.apply('fixture-codex', { operation: 'work', thread, basis: f.thread(thread).basis, mission: goal, mission_revision: 1, title, requirements, consumer: 'fixture-claude', session: null });
+  const source = (await f.state()).comments[0].source;
+  const goal = (await f.apply('fixture-codex', { operation: 'interpret', thread, basis: (await f.thread(thread)).basis, mission: null, mission_revision: null, title: 'First use works', intent: 'Own installation failures.', source, reason: 'Interpret the original request.' })).result.object;
+  const work = async (title: string, requirements: string) => f.apply('fixture-codex', { operation: 'work', thread, basis: (await f.thread(thread)).basis, mission: goal, mission_revision: 1, title, requirements, consumer: 'fixture-claude', session: null });
   await work('Observe the journey', '1. The failed caller is kept.\n2. The cause is named.');
   await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
   return work;
@@ -18,8 +18,8 @@ async function company(f: Fixture, page: Page) {
 
 async function submitReport(f: Fixture, work: Awaited<ReturnType<typeof company>>) {
   const reported = (await work('Waiting for review', 'Order.')).result.object as string;
-  const take = await f.apply('fixture-codex', { operation: 'take', task: reported, expected: f.thread(reported).basis.task!.expected });
-  await f.apply('fixture-codex', { operation: 'report', task: reported, expected: f.thread(reported).basis.task!.expected, sortie: take.result.key, summary: 'Ready.', evidence: [{ reference: 'browser fixture', observation: 'Delivered.' }] });
+  const take = await f.apply('fixture-codex', { operation: 'take', task: reported, expected: (await f.thread(reported)).basis.task!.expected });
+  await f.apply('fixture-codex', { operation: 'report', task: reported, expected: (await f.thread(reported)).basis.task!.expected, sortie: take.result.key, summary: 'Ready.', evidence: [{ reference: 'browser fixture', observation: 'Delivered.' }] });
 }
 
 async function checkStack(page: Page, atlas = false) {
@@ -108,7 +108,7 @@ test('goals show squares and counts with no tap and list work on one tap; decisi
     // The ready task is on the goal's pulse with no tap: nobody has taken it yet.
     await expect(goals.locator('[data-turn]', { hasText: 'Observe the journey' })).toContainText('Nobody yet · not taken yet');
     // A thread hold keeps the ready task out of the pool, so the pulse names the hold and asks nobody to take it.
-    const ready = f.show().goals.flatMap(g => g.pulse?.turns ?? []).find(t => t.title === 'Observe the journey')!.task;
+    const ready = (await f.state()).goals.flatMap(g => g.pulse?.turns ?? []).find(t => t.title === 'Observe the journey')!.task;
     await f.apply('fixture-codex', { operation: 'hold', thread: ready, seconds: 60, reason: 'Wait for the gate' });
     for (const width of [1280, 390]) {
       await page.setViewportSize({ width, height: 800 });
@@ -120,8 +120,8 @@ test('goals show squares and counts with no tap and list work on one tap; decisi
     await page.goto(`${f.origin}/agent-company/`);
     await expect(goals.locator(`[data-turn="${ready}"]`)).toContainText('Nobody yet · not taken yet');
     // A question makes a decision card; Waiting must not repeat it.
-    const thread = f.show().threads[0].id;
-    await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Which action first?\n\n- Review the installation log\n- Check the path\n- Keep evidence\n- Contact the owner', options: ['Observe', 'Repair'], respondent: 'commander', affects: [], supersedes: null, grounds: 'Grounds for the choice.' });
+    const thread = (await f.state()).threads[0].id;
+    await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Which action first?\n\n- Review the installation log\n- Check the path\n- Keep evidence\n- Contact the owner', options: ['Observe', 'Repair'], respondent: 'commander', affects: [], supersedes: null, grounds: 'Grounds for the choice.' });
     await page.goto(`${f.origin}/agent-company/`);
     await expect(page.locator('[data-decision]')).not.toHaveCount(0);
     await expect(page.locator('main').getByRole('region', { name: 'Decisions waiting for you', exact: true })).toContainText('Which action first?');
@@ -145,21 +145,21 @@ test('waiting lists only genuine waits with the person who can move them; runnin
   try {
     await f.start();
     await company(f, page);
-    const goalId = f.show().goals[0].mission;
+    const goalId = (await f.state()).goals[0].mission;
     // Create three kinds of work beside the ready one: running, reported, waiting.
     const make = async (title: string) => {
-      const thread = f.show().threads[0].id;
-      return (await f.apply('fixture-codex', { operation: 'work', thread, basis: f.thread(thread).basis, mission: goalId, mission_revision: 1, title, requirements: title + '.', consumer: 'fixture-claude', session: null })).result.object as string;
+      const thread = (await f.state()).threads[0].id;
+      return (await f.apply('fixture-codex', { operation: 'work', thread, basis: (await f.thread(thread)).basis, mission: goalId, mission_revision: 1, title, requirements: title + '.', consumer: 'fixture-claude', session: null })).result.object as string;
     };
     const running = await make('Running repair task');
     const reported = await make('Reported repair task');
     const waiting = await make('Waiting repair task');
-    const takeRunning = await f.apply('fixture-codex', { operation: 'take', task: running, expected: f.thread(running).basis.task!.expected });
+    const takeRunning = await f.apply('fixture-codex', { operation: 'take', task: running, expected: (await f.thread(running)).basis.task!.expected });
     void takeRunning;
-    const takeReported = await f.apply('fixture-codex', { operation: 'take', task: reported, expected: f.thread(reported).basis.task!.expected });
-    await f.apply('fixture-codex', { operation: 'report', task: reported, expected: f.thread(reported).basis.task!.expected, sortie: takeReported.result.key, summary: 'Ready for the judge.', evidence: [{ reference: 'browser fixture', observation: 'Delivered result.' }] });
-    const takeWaiting = await f.apply('fixture-codex', { operation: 'take', task: waiting, expected: f.thread(waiting).basis.task!.expected });
-    await f.apply('fixture-codex', { operation: 'wait', task: waiting, expected: f.thread(waiting).basis.task!.expected, sortie: takeWaiting.result.key, reason: 'Need a main answer.', resume_when: 'The other service needs a new reading.', uncertain: false, commit: null });
+    const takeReported = await f.apply('fixture-codex', { operation: 'take', task: reported, expected: (await f.thread(reported)).basis.task!.expected });
+    await f.apply('fixture-codex', { operation: 'report', task: reported, expected: (await f.thread(reported)).basis.task!.expected, sortie: takeReported.result.key, summary: 'Ready for the judge.', evidence: [{ reference: 'browser fixture', observation: 'Delivered result.' }] });
+    const takeWaiting = await f.apply('fixture-codex', { operation: 'take', task: waiting, expected: (await f.thread(waiting)).basis.task!.expected });
+    await f.apply('fixture-codex', { operation: 'wait', task: waiting, expected: (await f.thread(waiting)).basis.task!.expected, sortie: takeWaiting.result.key, reason: 'Need a main answer.', resume_when: 'The other service needs a new reading.', uncertain: false, commit: null });
     await page.goto(`${f.origin}/agent-company/`);
     const goals = page.locator('main').getByRole('region', { name: 'Goals', exact: true });
     const waits = page.locator('main').getByRole('region', { name: 'Waiting', exact: true });
@@ -186,7 +186,7 @@ test('waiting lists only genuine waits with the person who can move them; runnin
     expect(f.look()).toContain(`waiting ${waiting} session fixture-codex`);
     expect(f.inbox('fixture-claude').waiting?.some(w => w.kind === 'work' && w.task === waiting)).toBe(false);
     // Bind the second enrolled session as main; the row follows the bound session.
-    const commission = f.show().commissions.find(c => c.role === 'main' && !c.revoked_at)!;
+    const commission = (await f.state()).commissions.find(c => c.role === 'main' && !c.revoked_at)!;
     await f.apply('fixture-claude', { operation: 'bind', commission: commission.id, generation: commission.generation, session: 'fixture-claude', reason: 'Handoff to the second session.', evidence: [{ reference: 'browser fixture', observation: 'Bound the second session.' }] });
     await page.goto(`${f.origin}/agent-company/`);
     await expect(turn(waiting)).toHaveAttribute('data-who', 'fixture-claude');
@@ -203,27 +203,28 @@ test('each goal reads accepted of all, its latest result and its oldest turns by
     await f.start();
     const page = await phone.newPage();
     await company(f, page);
-    const large = f.show().goals[0].mission;
-    const thread = f.show().threads[0].id;
+    const { goals: goalRows, threads } = await f.state();
+    const large = goalRows[0].mission;
+    const thread = threads[0].id;
     const conditions = Array.from({ length: 12 }, (_, i) => `${i + 1}. Condition ${i + 1} holds.`).join('\n');
     const long = 'A long condition that names the exact screen, the width, the tap that opens it and the evidence that settles it, so that it cannot fit on one line of a phone.';
-    const make = async (title: string, requirements = conditions) => (await f.apply('fixture-codex', { operation: 'work', thread, basis: f.thread(thread).basis, mission: large, mission_revision: 1, title, requirements, consumer: 'commander', session: null })).result.object as string;
-    const take = async (task: string) => (await f.apply('fixture-codex', { operation: 'take', task, expected: f.thread(task).basis.task!.expected })).result.key as string;
-    const report = async (task: string) => { const sortie = await take(task); return (await f.apply('fixture-codex', { operation: 'report', task, expected: f.thread(task).basis.task!.expected, sortie, summary: 'Ready.', evidence: [{ reference: 'browser fixture', observation: 'Delivered.' }] })).result.key as string; };
+    const make = async (title: string, requirements = conditions) => (await f.apply('fixture-codex', { operation: 'work', thread, basis: (await f.thread(thread)).basis, mission: large, mission_revision: 1, title, requirements, consumer: 'commander', session: null })).result.object as string;
+    const take = async (task: string) => (await f.apply('fixture-codex', { operation: 'take', task, expected: (await f.thread(task)).basis.task!.expected })).result.key as string;
+    const report = async (task: string) => { const sortie = await take(task); return (await f.apply('fixture-codex', { operation: 'report', task, expected: (await f.thread(task)).basis.task!.expected, sortie, summary: 'Ready.', evidence: [{ reference: 'browser fixture', observation: 'Delivered.' }] })).result.key as string; };
     const accepted: string[] = [];
     for (const n of [1, 2, 3, 4]) {
       const task = await make(`Accepted part ${n}`);
       accepted.push(task);
       const reported = await report(task);
-      await f.apply('commander', { operation: 'assess', task, expected: f.thread(task).basis.task!.expected, report: reported, verdict: 'accept', summary: 'Accepted.', evidence: [{ reference: 'browser fixture', observation: 'Counterexample: nothing delivered.\nRuled out by reading the result.' }] });
+      await f.apply('commander', { operation: 'assess', task, expected: (await f.thread(task)).basis.task!.expected, report: reported, verdict: 'accept', summary: 'Accepted.', evidence: [{ reference: 'browser fixture', observation: 'Counterexample: nothing delivered.\nRuled out by reading the result.' }] });
     }
     for (const n of [1, 2, 3]) await report(await make(`Reported part ${n}`));
     const dropped = await make('Dropped part');
-    await f.apply('commander', { operation: 'cancel', task: dropped, expected: f.thread(dropped).basis.task!.expected, reason: 'No longer needed.' });
+    await f.apply('commander', { operation: 'cancel', task: dropped, expected: (await f.thread(dropped)).basis.task!.expected, reason: 'No longer needed.' });
     const late = [await make('Ready part 1'), await make('Ready part 2'), await make('Ready part 3', `${conditions}\n13. ${long}`)];
     // A small goal in a later area has one report for the viewer.
     const own = (await f.apply('commander', { operation: 'open', title: 'Readable board on a phone', body: 'Readable board on a phone', requirements: 'Inspect the board.', consumer: 'commander', session: null })).result.object as string;
-    const small = f.show().goals.find(g => g.work.some(w => w.task === own))!.mission;
+    const small = (await f.state()).goals.find(g => g.work.some(w => w.task === own))!.mission;
     await f.apply('commander', { operation: 'place_goal', mission: large, area: 'board', previous: null, reason: 'This goal concerns the board.' });
     await f.apply('commander', { operation: 'place_goal', mission: small, area: 'company', previous: null, reason: 'This goal concerns the company.' });
     const ownReport = await report(own);
@@ -289,12 +290,12 @@ test('each goal reads accepted of all, its latest result and its oldest turns by
     }
     // A question on the first pickup also affects a report on a different thread.
     // Both leave the list before the cutoff. The other judges still have work.
-    const initial = f.show().goals.find(g => g.mission === large)!.pulse!.turns.map(t => t.task);
+    const initial = (await f.state()).goals.find(g => g.mission === large)!.pulse!.turns.map(t => t.task);
     const [pickup, affected, independent] = initial;
-    const question = await f.apply('fixture-codex', { operation: 'question', thread: pickup, basis: f.thread(pickup).basis, body: 'Which part should go first?', options: [], respondent: 'commander', affects: [{ kind: 'task', id: affected }], supersedes: null });
+    const question = await f.apply('fixture-codex', { operation: 'question', thread: pickup, basis: (await f.thread(pickup)).basis, body: 'Which part should go first?', options: [], respondent: 'commander', affects: [{ kind: 'task', id: affected }], supersedes: null });
     for (const pending of [true, false]) {
       if (!pending) await f.apply('commander', { operation: 'answer', thread: pickup, question: question.key, basis: question.result.response_basis, body: 'Continue in order.' });
-      const waits = f.show().waiting!.map(w => w.kind === 'work' ? w.task : w.thread);
+      const waits = (await f.state()).waiting!.map(w => w.kind === 'work' ? w.task : w.thread);
       expect(waits).toContain(independent);
       expect(waits.includes(affected)).toBe(!pending);
       const expected = pending ? [...initial.slice(2), ...late.slice(0, 2)] : initial;
@@ -307,7 +308,7 @@ test('each goal reads accepted of all, its latest result and its oldest turns by
       }
     }
     // The only report is held by someone else's question, including on the first phone read.
-    const other = await f.apply('fixture-codex', { operation: 'question', thread: own, basis: f.thread(own).basis, body: 'Check this result?', options: [], respondent: 'fixture-codex', affects: [{ kind: 'task', id: own }], supersedes: null });
+    const other = await f.apply('fixture-codex', { operation: 'question', thread: own, basis: (await f.thread(own)).basis, body: 'Check this result?', options: [], respondent: 'fixture-codex', affects: [{ kind: 'task', id: own }], supersedes: null });
     for (const p of pages) {
       await p.goto(`${f.origin}/agent-company/`);
       const link = p.locator(`main [data-pulse="${small}"] [data-respondent="fixture-codex"] a`);
@@ -321,7 +322,7 @@ test('each goal reads accepted of all, its latest result and its oldest turns by
     }
     // A question on a late task and one on accepted work turn squares red; the question is drawn by its
     // decision card, never as a second row on the goal.
-    const ask = async (on: string, where = on) => (await f.apply('fixture-codex', { operation: 'question', thread: where, basis: f.thread(where).basis, body: 'Which boundary?', options: [], respondent: 'commander', affects: [{ kind: 'task', id: on }], supersedes: null }));
+    const ask = async (on: string, where = on) => (await f.apply('fixture-codex', { operation: 'question', thread: where, basis: (await f.thread(where)).basis, body: 'Which boundary?', options: [], respondent: 'commander', affects: [{ kind: 'task', id: on }], supersedes: null }));
     await ask(late[2]!);
     const onAccepted = await ask(accepted[0]!, thread);
     await page.goto(`${f.origin}/agent-company/`);
@@ -335,8 +336,8 @@ test('each goal reads accepted of all, its latest result and its oldest turns by
     // Accepting the small goal's last task closes it; a question asked before that keeps its card,
     // while the count of open goals drops and the closed goal names no turn.
     const last = await ask(own);
-    await f.apply('commander', { operation: 'assess', task: own, expected: f.thread(own).basis.task!.expected, report: ownReport, verdict: 'accept', summary: 'Accepted.', evidence: [{ reference: 'browser fixture', observation: 'Counterexample: nothing delivered.\nRuled out by reading the result.' }] });
-    expect(f.show().goals.find(g => g.mission === small)!.closed).toBe(true);
+    await f.apply('commander', { operation: 'assess', task: own, expected: (await f.thread(own)).basis.task!.expected, report: ownReport, verdict: 'accept', summary: 'Accepted.', evidence: [{ reference: 'browser fixture', observation: 'Counterexample: nothing delivered.\nRuled out by reading the result.' }] });
+    expect((await f.state()).goals.find(g => g.mission === small)!.closed).toBe(true);
     await page.goto(`${f.origin}/agent-company/`);
     await f.whole(page);
     await expect(goals.locator('.head .count')).toHaveText('1 open · 1 closed awaiting a decision');
@@ -369,7 +370,7 @@ test('each goal reads accepted of all, its latest result and its oldest turns by
       db.prepare("UPDATE tasks SET document = json_remove(document, '$.assessments[0]') WHERE id = ?").run(accepted[3]);
     } finally { db.close(); }
     await f.restart();
-    const mixed = f.show().goals.find(g => g.mission === large)!;
+    const mixed = (await f.state()).goals.find(g => g.mission === large)!;
     const previous = mixed.work.find(w => w.task === accepted[2])!.accepted!;
     expect(mixed.pulse).toMatchObject({ latest_known: false, last: { task: accepted[2], at: previous.at } });
     for (const p of pages) {
@@ -390,7 +391,7 @@ test('a tall waiting list does not push Goals off the first screen of the full b
   try {
     await f.start();
     const work = await company(f, page);
-    await f.apply('fixture-claude', { operation: 'comment', thread: f.show().comments[0].thread, body: 'Confirm the matching release.', request_reply: true });
+    await f.apply('fixture-claude', { operation: 'comment', thread: (await f.state()).comments[0].thread, body: 'Confirm the matching release.', request_reply: true });
     // Add five more messages to the original request.
     for (let i = 0; i < 5; i++) {
       await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: `Tall waiting message ${i + 1}.`, session: 'fixture-codex' });
@@ -475,7 +476,7 @@ test('desktop Home restores the first screen and collapsing the sidebar keeps de
     const thread = await f.say(page, 'Decide what to do first.');
     await f.enroll();
     const body = 'Which change should we ship first?';
-    await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body, options: ['Search', 'Settings'], respondent: 'commander', affects: [], supersedes: null, grounds: 'Both are ready.' });
+    await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body, options: ['Search', 'Settings'], respondent: 'commander', affects: [], supersedes: null, grounds: 'Both are ready.' });
     await page.goto(`${f.origin}/agent-company/`);
     const home = page.getByRole('toolbar').getByLabel('Home', { exact: true });
     const at = await home.boundingBox();
@@ -518,17 +519,17 @@ test('a goal pulse reads the same at 390 first read and 1280, names a former mai
     await f.connect(page);
     const thread = await f.say(page, 'Show me whether each goal moves.');
     await f.enroll();
-    const source = f.show().comments[0].source;
-    const goal = (await f.apply('fixture-codex', { operation: 'interpret', thread, basis: f.thread(thread).basis, mission: null, mission_revision: null, title: 'Goals read their progress', intent: 'Progress is visible.', source, reason: 'Interpret the request.' })).result.object as string;
-    const quiet = (await f.apply('fixture-codex', { operation: 'interpret', thread, basis: f.thread(thread).basis, mission: null, mission_revision: null, title: 'A goal with no result yet', intent: 'Nothing accepted.', source, reason: 'Interpret the request.' })).result.object as string;
-    const work = async (mission: string, title: string) => (await f.apply('fixture-codex', { operation: 'work', thread, basis: f.thread(thread).basis, mission, mission_revision: 1, title, requirements: '1. It holds.', consumer: 'fixture-codex', session: null })).result.object as string;
+    const source = (await f.state()).comments[0].source;
+    const goal = (await f.apply('fixture-codex', { operation: 'interpret', thread, basis: (await f.thread(thread)).basis, mission: null, mission_revision: null, title: 'Goals read their progress', intent: 'Progress is visible.', source, reason: 'Interpret the request.' })).result.object as string;
+    const quiet = (await f.apply('fixture-codex', { operation: 'interpret', thread, basis: (await f.thread(thread)).basis, mission: null, mission_revision: null, title: 'A goal with no result yet', intent: 'Nothing accepted.', source, reason: 'Interpret the request.' })).result.object as string;
+    const work = async (mission: string, title: string) => (await f.apply('fixture-codex', { operation: 'work', thread, basis: (await f.thread(thread)).basis, mission, mission_revision: 1, title, requirements: '1. It holds.', consumer: 'fixture-codex', session: null })).result.object as string;
     const long = 'A task title that names the screen, the width, the tap and the evidence in so many words that it must wrap on a phone without pushing anything sideways '.repeat(2).trim();
     const judged = await work(goal, long);
-    const take = await f.apply('fixture-codex', { operation: 'take', task: judged, expected: f.thread(judged).basis.task!.expected });
-    await f.apply('fixture-codex', { operation: 'report', task: judged, expected: f.thread(judged).basis.task!.expected, sortie: take.result.key, summary: 'Ready for the judge.', evidence: [{ reference: 'browser fixture', observation: 'Delivered.' }] });
+    const take = await f.apply('fixture-codex', { operation: 'take', task: judged, expected: (await f.thread(judged)).basis.task!.expected });
+    await f.apply('fixture-codex', { operation: 'report', task: judged, expected: (await f.thread(judged)).basis.task!.expected, sortie: take.result.key, summary: 'Ready for the judge.', evidence: [{ reference: 'browser fixture', observation: 'Delivered.' }] });
     const fresh = await work(quiet, 'Nobody has taken this');
     // The judge's main commission is revoked: the report now waits on a former main.
-    await f.apply('commander', { operation: 'revoke_commission', commission: f.show().commissions[0].id, reason: 'Rotate main.' });
+    await f.apply('commander', { operation: 'revoke_commission', commission: (await f.state()).commissions[0].id, reason: 'Rotate main.' });
 
     // Phone, first read: no full board is asked for, and each goal's pulse is already there.
     await page.goto('about:blank');
@@ -575,31 +576,32 @@ async function homeFixture(f: Fixture, page: Page) {
   const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Make first use work without my help.', session: 'fixture-codex' })).result.thread as string;
   const notes = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Refresh the meeting notes after the next merge.', session: null })).result.thread as string;
   await f.enroll();
-  const source = f.show().comments.find(c => c.thread === thread && c.actor === 'commander')!.source;
-  const notesSource = f.show().comments.find(c => c.thread === notes && c.actor === 'commander')!.source;
+  const { comments } = await f.state();
+  const source = comments.find(c => c.thread === thread && c.actor === 'commander')!.source;
+  const notesSource = comments.find(c => c.thread === notes && c.actor === 'commander')!.source;
   const goal = async (title: string) => {
-    const mission = (await f.apply('fixture-codex', { operation: 'interpret', thread, basis: f.thread(thread).basis, mission: null, mission_revision: null, title, intent: 'Own installation failures.', source, reason: 'Interpret the original request.' })).result.object as string;
-    for (let i = 0; i < 3; i++) await f.apply('fixture-codex', { operation: 'work', thread, basis: f.thread(thread).basis, mission, mission_revision: 1, title: `${title} work ${i + 1}`, requirements: `1. ${title} holds.`, consumer: 'commander', session: 'fixture-codex' });
+    const mission = (await f.apply('fixture-codex', { operation: 'interpret', thread, basis: (await f.thread(thread)).basis, mission: null, mission_revision: null, title, intent: 'Own installation failures.', source, reason: 'Interpret the original request.' })).result.object as string;
+    for (let i = 0; i < 3; i++) await f.apply('fixture-codex', { operation: 'work', thread, basis: (await f.thread(thread)).basis, mission, mission_revision: 1, title: `${title} work ${i + 1}`, requirements: `1. ${title} holds.`, consumer: 'commander', session: 'fixture-codex' });
     return mission;
   };
   const missions = [await goal('First use works'), await goal('Phone reads at a glance'), await goal('Recent shows replies'), await goal('Composer stays at the bottom'), await goal('Alerts have a lifetime')];
   const areas = ['board', 'board', 'conversation', 'company', 'company'];
   for (let i = 0; i < missions.length; i++) await f.apply('commander', { operation: 'place_goal', mission: missions[i]!, area: areas[i]!, previous: null, reason: 'Place.' });
-  const tasks = f.show().goals.flatMap(g => g.work.map(w => w.task));
-  const take = async (task: string) => (await f.apply('fixture-codex', { operation: 'take', task, expected: f.thread(task).basis.task!.expected })).result.key as string;
-  const report = async (task: string) => { const sortie = await take(task); return (await f.apply('fixture-codex', { operation: 'report', task, expected: f.thread(task).basis.task!.expected, sortie, summary: 'Delivered.', evidence: [{ reference: 'fixture', observation: 'Observed.' }] })).result.key as string; };
+  const tasks = (await f.state()).goals.flatMap(g => g.work.map(w => w.task));
+  const take = async (task: string) => (await f.apply('fixture-codex', { operation: 'take', task, expected: (await f.thread(task)).basis.task!.expected })).result.key as string;
+  const report = async (task: string) => { const sortie = await take(task); return (await f.apply('fixture-codex', { operation: 'report', task, expected: (await f.thread(task)).basis.task!.expected, sortie, summary: 'Delivered.', evidence: [{ reference: 'fixture', observation: 'Observed.' }] })).result.key as string; };
   const reported = await report(tasks[0]!);
-  await f.apply('commander', { operation: 'assess', task: tasks[0]!, expected: f.thread(tasks[0]!).basis.task!.expected, report: reported, verdict: 'accept', summary: 'Accepted.', evidence: [{ reference: 'fixture', observation: 'Counterexample: nothing changed.\nRuled out by reading the result.' }] });
+  await f.apply('commander', { operation: 'assess', task: tasks[0]!, expected: (await f.thread(tasks[0]!)).basis.task!.expected, report: reported, verdict: 'accept', summary: 'Accepted.', evidence: [{ reference: 'fixture', observation: 'Counterexample: nothing changed.\nRuled out by reading the result.' }] });
   await report(tasks[1]!);
-  await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Which scope should be reserved for this observation?', options: ['Installation only', 'Whole first use'], respondent: 'commander', affects: [], supersedes: null });
+  await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Which scope should be reserved for this observation?', options: ['Installation only', 'Whole first use'], respondent: 'commander', affects: [], supersedes: null });
   await f.apply('fixture-codex', { operation: 'hold', thread: tasks[2]!, seconds: 60, reason: 'Wait for the gate' });
   const waiting = tasks[3]!;
   const waitingSortie = await take(waiting);
-  await f.apply('fixture-codex', { operation: 'wait', task: waiting, expected: f.thread(waiting).basis.task!.expected, sortie: waitingSortie, reason: 'Need a reading.', resume_when: 'The private resume reason never shown on Home.', uncertain: false, commit: null });
+  await f.apply('fixture-codex', { operation: 'wait', task: waiting, expected: (await f.thread(waiting)).basis.task!.expected, sortie: waitingSortie, reason: 'Need a reading.', resume_when: 'The private resume reason never shown on Home.', uncertain: false, commit: null });
   await f.apply('fixture-codex', { operation: 'promise', thread, source: source.event, body: 'Keep the dashboard readable on a phone.', deadline: '2026-12-01T00:00:00Z', outcome_kind: null, outcome_reference: null, outcome_phase: null });
   await f.apply('fixture-codex', { operation: 'promise', thread: notes, source: notesSource.event, body: 'Refresh the meeting notes after the next merge.', deadline: '2099-01-01T00:00:00Z', outcome_kind: null, outcome_reference: null, outcome_phase: null });
   await f.apply('fixture-codex', { operation: 'promise', thread, source: source.event, body: 'A withdrawn promise that Home must not show.', deadline: '2099-02-01T00:00:00Z', outcome_kind: null, outcome_reference: null, outcome_phase: null });
-  const withdrawn = f.show().promises!.find(p => p.body.startsWith('A withdrawn promise'))!;
+  const withdrawn = (await f.state()).promises!.find(p => p.body.startsWith('A withdrawn promise'))!;
   await f.apply('fixture-codex', { operation: 'resolve_promise', thread, promise: withdrawn.id, evidence: null, reason: 'Withdrawn for this check.' });
   mkdirSync(join(f.store, 'runtime/current'), { recursive: true });
   writeFileSync(join(f.store, 'runtime/current/revision'), 'a'.repeat(40));
@@ -614,7 +616,7 @@ test('phone home shows decisions, promises, blocked work, recent change and goal
   const page = await context.newPage();
   try {
     const { notes, waiting, tasks } = await homeFixture(f, page);
-    const home = f.show().home!;
+    const home = (await f.state()).home!;
     await expect(page.getByRole('button', { name: 'Open goals and conversations', exact: true })).toBeVisible();
     const main = page.locator('main.workspace');
     await expect(main.locator('[data-decision]')).toContainText('Which scope should be reserved for this observation?');
@@ -660,14 +662,14 @@ test('phone home shows decisions, promises, blocked work, recent change and goal
     const text = await main.innerText();
     expect(text).not.toContain('A withdrawn promise that Home must not show.');
     expect(text).not.toContain('The private resume reason never shown on Home.');
-    const waitingMission = f.show().goals.find(g => g.work.some(w => w.task === waiting))!.mission;
+    const waitingMission = (await f.state()).goals.find(g => g.work.some(w => w.task === waiting))!.mission;
     await main.locator(`[data-goal="${waitingMission}"] [data-work-details] summary`).click();
     await expect(main.locator(`[data-goal="${waitingMission}"] [data-turn="${waiting}"]`)).toBeVisible();
     await expect(main.locator(`[data-goal="${waitingMission}"] [data-work-details]`)).toContainText('waiting on a condition');
     await main.locator('[data-build-details] summary').click();
     await expect(main.getByText(/Accepted does not mean installed/)).toBeVisible();
     expect(home.promises).toHaveLength(2);
-    expect(f.show().promises!.filter(p => p.status === 'withdrawn')).toHaveLength(1);
+    expect((await f.state()).promises!.filter(p => p.status === 'withdrawn')).toHaveLength(1);
     expect(home.blocked).toHaveLength(2);
     expect(home.goals).toHaveLength(5);
     expect(home.recent?.title).toBe('Phone reads at a glance work 1');
@@ -684,11 +686,11 @@ test('phone home shows decisions, promises, blocked work, recent change and goal
     await page.getByRole('button', { name: 'Boards and decisions', exact: true }).tap();
     await expect(page.locator('.side')).toContainText('화이트보드');
     const reported = tasks[1]!;
-    const asked = await f.apply('fixture-codex', { operation: 'question', thread: reported, basis: f.thread(reported).basis, body: 'Install or hold this report?', options: ['Install 0123456789abcdef0123456789abcdef01234567', 'Hold'], respondent: 'commander', affects: [], supersedes: null });
+    const asked = await f.apply('fixture-codex', { operation: 'question', thread: reported, basis: (await f.thread(reported)).basis, body: 'Install or hold this report?', options: ['Install 0123456789abcdef0123456789abcdef01234567', 'Hold'], respondent: 'commander', affects: [], supersedes: null });
     await f.apply('commander', { operation: 'answer', thread: reported, question: asked.key, basis: asked.result.response_basis, body: 'Hold' });
     await page.reload();
     await expect(page.locator('main.workspace')).toBeVisible();
-    const mission = f.show().goals.find(g => g.work.some(w => w.task === reported))!.mission;
+    const mission = (await f.state()).goals.find(g => g.work.some(w => w.task === reported))!.mission;
     const card = page.locator(`main [data-goal="${mission}"]`);
     await card.locator('[data-work-details] summary').click();
     const row = card.locator(`[data-turn="${reported}"]`);

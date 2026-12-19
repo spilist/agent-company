@@ -82,7 +82,7 @@ The [first such repairs](<design/reviews/Gate Failures Under Load.md>) record ho
 Use temporary probes to reproduce an incident while fixing it. Before handoff, remove them and keep only checks that catch a distinct failure of a lasting user outcome.
 Exercise the action and its result. A different layout or an extra control should be free to work. Keep checks for concrete harm such as lost drafts, duplicate sends or unauthorized changes.
 Run the real entry point where its behavior is the claim. Otherwise, batch independent inputs and seed through the same authenticated server instead of launching a CLI process per setup action. Keep each input’s verdict independently observable.
-In browser tests, the [workspace fixture](../web/tests/workspace-test.ts) starts the real server and registers only the sessions the test names. Keep `Fixture` for tests that control start, restart or shutdown themselves.
+In browser tests, the [workspace fixture](../web/tests/workspace-test.ts) starts the real server and registers only the sessions the test names. Keep `Fixture` for tests that control start, restart or shutdown themselves. Use its authenticated state read for setup and assertions; keep the CLI or login flow only where that interface is the behavior under test.
 Record one-off reproductions and measurements in the review evidence.
 
 Linux verification needs Bubblewrap and strace at their standard paths under `/usr/bin`, with permission to create unprivileged user and network namespaces and trace child processes.

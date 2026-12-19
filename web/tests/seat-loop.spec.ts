@@ -30,7 +30,7 @@ test('commander turns the seat loop on with a skip list, then off again', async 
     await form.getByLabel('Reason').fill('Browser fixture');
     await form.getByRole('button', { name: 'Save seat loop' }).click();
     await expect(seatHead(page)).toContainText(/On, skipping muse/);
-    const state = fixture.show();
+    const state = await fixture.state();
     expect(state.seat).toMatchObject({ enabled: true, skip: ['muse'], version: 1 });
     // Off again, against the version just written.
     await form.getByLabel('On', { exact: true }).uncheck();
@@ -38,7 +38,7 @@ test('commander turns the seat loop on with a skip list, then off again', async 
     await form.getByLabel('Reason').fill('Browser fixture off');
     await form.getByRole('button', { name: 'Save seat loop' }).click();
     await expect(seatHead(page)).toContainText(/^Off/);
-    const off = fixture.show();
+    const off = await fixture.state();
     expect(off.seat).toMatchObject({ enabled: false, version: 2 });
   } finally {
     await fixture.close();
@@ -65,7 +65,7 @@ test('an untouched seat form follows another writer but an older edit cannot rep
     await save.click();
     expect((await saved).ok()).toBe(true);
     await expect(seatHead(page)).toContainText(/On, skipping muse/);
-    expect(fixture.show().seat).toMatchObject({ enabled: true, skip: ['muse'], version: 2 });
+    expect((await fixture.state()).seat).toMatchObject({ enabled: true, skip: ['muse'], version: 2 });
 
     // This time the other writer acts after the local edit.
     await page.reload();
@@ -85,7 +85,7 @@ test('an untouched seat form follows another writer but an older edit cannot rep
     expect(response.status()).toBe(409);
     await expect(page.getByText(/Seat loop changed since this page loaded/)).toBeVisible();
     await expect(seatHead(page)).toContainText(/On, skipping claude/);
-    expect(fixture.show().seat).toMatchObject({ enabled: true, skip: ['claude'], version: 4 });
+    expect((await fixture.state()).seat).toMatchObject({ enabled: true, skip: ['claude'], version: 4 });
   } finally {
     await fixture.close();
   }
@@ -108,7 +108,7 @@ test('an idle tab loaded while On keeps Off after editing only the skip list', a
     await form.getByLabel('Reason').fill('Only wanted to skip muse');
     await form.getByRole('button', { name: 'Save seat loop' }).click();
     await expect(seatHead(page)).toContainText(/^Off, skipping muse/);
-    const state = fixture.show();
+    const state = await fixture.state();
     expect(state.seat).toMatchObject({ enabled: false, skip: ['muse'], version: 3 });
   } finally {
     await fixture.close();
@@ -143,7 +143,7 @@ for (const width of [390, 1280]) {
       await f.enroll();
       const session = 'fixture-codex';
       const task = (await f.apply(session, { operation: 'open', title: 'Check the install guide', body: 'Read it.', requirements: 'Check prerequisites.', session, consumer: 'commander' })).result.object;
-      const basis = () => f.thread(task).basis.task!.expected;
+      const basis = async () => (await f.thread(task)).basis.task!.expected;
       const take = await f.apply(session, { operation: 'take', task, expected: basis() });
       await f.apply(session, { operation: 'report', task, expected: basis(), sortie: take.result.key, summary: 'Checked.', evidence: [{ reference: 'guide', observation: 'Reviewed.' }] });
       const run = { session, host: 'laptop', agent: 'codex', task, test: true };
@@ -287,7 +287,7 @@ for (const width of [390, 1280]) {
       const refreshed = { ...laptop, agents: { codex, opencode: { ...opencode, free: true } } };
       write('worker-peers.json', { laptop: refreshed, server });
       write('worker-runs.json', [{ ...run, test: false }]);
-      const reported = f.show().journal.tasks.find(t => t.id === task)!.reports.at(-1)!.recorded_at;
+      const reported = (await f.state()).journal.tasks.find(t => t.id === task)!.reports.at(-1)!.recorded_at;
       await nextPoll(page);
       await expect(code.locator('time')).toHaveAttribute('datetime', reported);
       await expect(code.locator('time')).toBeInViewport();
@@ -507,7 +507,7 @@ test('local usage without a quota connection on a phone', async ({ page }, info)
     await f.say(page);
     await f.enroll();
     // An enrolled standby that never binds counts by its work grant, not as main.
-    await f.apply('commander', { operation: 'grant', session: 'fixture-claude', scope: { kind: 'company' }, capabilities: ['work'], source: f.show().comments[0].source, reason: 'Fixture standby work.' });
+    await f.apply('commander', { operation: 'grant', session: 'fixture-claude', scope: { kind: 'company' }, capabilities: ['work'], source: (await f.state()).comments[0].source, reason: 'Fixture standby work.' });
     const project = join(f.directory, 'claude/projects/demo');
     const sessionId = 'test-fixture-claude';
     const child = join(project, sessionId, 'subagents');
@@ -537,7 +537,7 @@ test('local usage without a quota connection on a phone', async ({ page }, info)
     const session = 'fixture-codex';
     async function accept(title: string, product: string, commit: string, observation: string) {
       const task = (await f.apply(session, { operation: 'open', title, body: 'Read it.', requirements: 'Find a page.', session, consumer: 'commander' })).result.object;
-      const basis = () => f.thread(task).basis.task!.expected;
+      const basis = async () => (await f.thread(task)).basis.task!.expected;
       const take = await f.apply(session, { operation: 'take', task, expected: basis() });
       const evidence = [{ reference: 'ac:product:' + product, observation: 'Counterexample: No result.\nRuled out by ' + observation }];
       const reported = await f.apply(session, { operation: 'report', task, expected: basis(), sortie: take.result.key, summary: 'Checked.', commit, gate: { status: 'pass', observation: 'Tested' }, evidence: [{ reference: 'guide', observation: 'Found the page.' }] });

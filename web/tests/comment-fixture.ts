@@ -60,11 +60,11 @@ export async function standalone(page: Page, f: Fixture, theme: 'light' | 'dark'
   });
   await f.start();
   for (let i = 1; i <= 8; i++) await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Review the next change on the board · ' + i, session: 'fixture-codex' });
-  const thread = f.show().comments[0].thread;
+  const thread = (await f.state()).comments[0].thread;
   await f.enroll();
   await f.frame(thread);
   await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Earlier discussion.\n'.repeat(35) });
-  await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Review the whole page?', options: ['Review now', 'Later'], respondent: 'commander', affects: [], supersedes: null });
+  await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Review the whole page?', options: ['Review now', 'Later'], respondent: 'commander', affects: [], supersedes: null });
   await page.route('**/api/quotas', route => route.fulfill({ json: {
     updated_at: Date.now(),
     accounts: ['codex', 'codex', 'claude'].map((provider, i) => ({

@@ -190,7 +190,7 @@ test('level 0 offers enrollment before the first decision and preserves existing
     for (let i = 1; i <= 3; i++) {
       const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'A matter to decide.', session: 'fixture-codex' })).result.thread;
       if (i === 1) await f.enroll();
-      await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Which action first? ' + i, options: ['Observe', 'Repair'], respondent: 'commander', affects: [], supersedes: null });
+      await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Which action first? ' + i, options: ['Observe', 'Repair'], respondent: 'commander', affects: [], supersedes: null });
       if (i === 1) {
         await expect(area.locator('[data-decision]')).toHaveCount(1);
         await expect(button).toHaveCount(0);
@@ -260,8 +260,8 @@ test('level 0 offers enrollment before the first decision and preserves existing
   } finally { await f.closeRouted(page); }
 });
 
-function pushPath(f: Fixture, thread: string) {
-  const view = f.show();
+async function pushPath(f: Fixture, thread: string) {
+  const view = await f.state();
   const board = view.boards.list.find(b => b.threads.includes(thread));
   return '/agent-company/' + [...(board?.repository ? [board.repository] : []), board?.key ?? 'other', thread].map(encodeURIComponent).join('/');
 }
@@ -277,7 +277,7 @@ test.describe('push notification open', () => {
       await f.start();
       const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Push target', session: 'fixture-codex' })).result.thread as string;
       await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Latest comment from push' });
-      const path = pushPath(f, thread);
+      const path = await pushPath(f, thread);
       await f.connect(page);
       const held = Promise.withResolvers<void>();
       await page.route('**/api/state', async route => { await held.promise; await route.continue(); });
@@ -315,7 +315,7 @@ test.describe('push notification open', () => {
       await f.start();
       const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Push target', session: 'fixture-codex' })).result.thread as string;
       await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Cold push target' });
-      const path = pushPath(f, thread);
+      const path = await pushPath(f, thread);
       await page.route('**/api/identity', route => route.fulfill({ json: { credential: f.token } }));
       const held = Promise.withResolvers<void>();
       await page.route('**/api/state', async route => { await held.promise; await route.continue(); });
@@ -344,7 +344,7 @@ test.describe('push notification open', () => {
       await f.start();
       const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Push target', session: 'fixture-codex' })).result.thread as string;
       await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Old message' });
-      const path = pushPath(f, thread);
+      const path = await pushPath(f, thread);
       const url = f.origin + path;
       await f.connect(page);
       await page.goto(url);

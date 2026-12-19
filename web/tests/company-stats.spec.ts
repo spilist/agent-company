@@ -26,14 +26,14 @@ async function buildFixture(page: Page) {
 	mkdirSync(shots, { recursive: true });
 	// A task that waited and then took a second worker: one waiting sortie, one without report, one gap.
 	const waiting = (await f.apply('fixture-codex', { operation: 'open', title: 'Company stats wait demo', body: 'Wait then resume.', requirements: 'Show the wait gap.', session: 'fixture-codex', consumer: 'commander' })).result.object as string;
-	const first = await f.apply('fixture-codex', { operation: 'take', task: waiting, expected: f.thread(waiting).basis.task!.expected });
-	await f.apply('fixture-codex', { operation: 'wait', task: waiting, expected: f.thread(waiting).basis.task!.expected, sortie: first.result.key, reason: 'Need a main answer.', resume_when: 'Main replies.', uncertain: false, commit: null });
-	await f.apply('commander', { operation: 'revise', task: waiting, expected: f.thread(waiting).basis.task!.expected, title: 'Company stats wait demo', requirements: 'Show the wait gap.', consumer: 'commander', reason: 'Resume after the answer.' });
-	await f.apply('fixture-codex', { operation: 'take', task: waiting, expected: f.thread(waiting).basis.task!.expected });
+	const first = await f.apply('fixture-codex', { operation: 'take', task: waiting, expected: (await f.thread(waiting)).basis.task!.expected });
+	await f.apply('fixture-codex', { operation: 'wait', task: waiting, expected: (await f.thread(waiting)).basis.task!.expected, sortie: first.result.key, reason: 'Need a main answer.', resume_when: 'Main replies.', uncertain: false, commit: null });
+	await f.apply('commander', { operation: 'revise', task: waiting, expected: (await f.thread(waiting)).basis.task!.expected, title: 'Company stats wait demo', requirements: 'Show the wait gap.', consumer: 'commander', reason: 'Resume after the answer.' });
+	await f.apply('fixture-codex', { operation: 'take', task: waiting, expected: (await f.thread(waiting)).basis.task!.expected });
 	// Free text alone never establishes partial completion.
 	const partial = (await f.apply('fixture-codex', { operation: 'open', title: 'Company stats partial demo', body: 'Partial report.', requirements: 'Show the partial marker.', session: 'fixture-codex', consumer: 'commander' })).result.object as string;
-	const taken = await f.apply('fixture-codex', { operation: 'take', task: partial, expected: f.thread(partial).basis.task!.expected });
-	await f.apply('fixture-codex', { operation: 'report', task: partial, expected: f.thread(partial).basis.task!.expected, sortie: taken.result.key, summary: '모든 부분을 마쳤습니다.', evidence: [{ reference: 'browser fixture', observation: 'Partial result.' }], commit: null });
+	const taken = await f.apply('fixture-codex', { operation: 'take', task: partial, expected: (await f.thread(partial)).basis.task!.expected });
+	await f.apply('fixture-codex', { operation: 'report', task: partial, expected: (await f.thread(partial)).basis.task!.expected, sortie: taken.result.key, summary: '모든 부분을 마쳤습니다.', evidence: [{ reference: 'browser fixture', observation: 'Partial result.' }], commit: null });
 	return { f, waiting, partial };
 }
 
@@ -108,7 +108,7 @@ test('company index shows journal statistics and distinguishes recent from stale
 test('Links draws the later of the board and the stats view observations', async ({ page }) => {
 	const { f } = await buildFixture(page);
 	try {
-		const board = f.show().stats!;
+		const board = (await f.state()).stats!;
 		const week = board.week!;
 		const at = (offset: number) => new Date(Date.parse(week.to) + offset).toISOString();
 		let answer = { ...board, week: { ...week, to: at(-60000), resumed: { count: 9, seconds: 9 } } };
@@ -152,7 +152,7 @@ test('Links puts the latest publication in the first viewport and remembers veri
 		await page.getByRole('button', { name: 'Home', exact: true }).click();
 		await links.click();
 		await expect(list).toContainText('No pages published yet.');
-		const thread = f.show().comments[0].thread;
+		const thread = (await f.state()).comments[0].thread;
 		const prose = 'A readable paragraph. '.repeat(180);
 		const markdown = [
 			'Follow **one command** through the system.', '## Design', prose,
@@ -160,10 +160,10 @@ test('Links puts the latest publication in the first viewport and remembers veri
 			'### Recovery', '```mermaid\nflowchart LR\nX --> Y\n```', prose,
 			'## Conclusion', prose, '## Notes', '## References', '## Appendix'
 		].join('\n\n');
-		const proposal = await f.apply('fixture-codex', { operation: 'propose', thread, basis: f.thread(thread).basis, title: 'Architecture', markdown, critique: { required: 0, reason: 'Routine fixture', exception: null } });
+		const proposal = await f.apply('fixture-codex', { operation: 'propose', thread, basis: (await f.thread(thread)).basis, title: 'Architecture', markdown, critique: { required: 0, reason: 'Routine fixture', exception: null } });
 		const id = (await f.apply('fixture-codex', { operation: 'publish', thread, proposal: proposal.key, digest: proposal.result.digest })).key;
-		await f.apply('fixture-codex', { operation: 'question', thread: waiting, basis: f.thread(waiting).basis, body: 'Next step?', options: [], respondent: 'commander', affects: [], supersedes: null });
-		const state = f.show();
+		await f.apply('fixture-codex', { operation: 'question', thread: waiting, basis: (await f.thread(waiting)).basis, body: 'Next step?', options: [], respondent: 'commander', affects: [], supersedes: null });
+		const state = await f.state();
 		const article = state.wiki.publications[0];
 		const wiki = state.links.find(link => link.group === 'Wiki')!;
 		for (let i = 1; i <= 5; i++) {
@@ -336,14 +336,14 @@ test('reader history keeps each passage through links, delayed files and browser
 		const thread = await f.say(page, 'Collect the operating notes.');
 		await f.enroll();
 		const publish = async (thread: string, title: string, markdown: string) => {
-			const proposal = await f.apply('fixture-codex', { operation: 'propose', thread, basis: f.thread(thread).basis, title, markdown, critique: { required: 0, reason: 'Routine fixture', exception: null } });
+			const proposal = await f.apply('fixture-codex', { operation: 'propose', thread, basis: (await f.thread(thread)).basis, title, markdown, critique: { required: 0, reason: 'Routine fixture', exception: null } });
 			return (await f.apply('fixture-codex', { operation: 'publish', thread, proposal: proposal.key, digest: proposal.result.digest })).key as string;
 		};
 		const other = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Record the alternate route.' })).result.thread;
 		const archived = await publish(other, 'Related notes', 'Earlier instructions.');
 		await f.apply('fixture-codex', { operation: 'comment', thread: other, body: 'Revise the earlier instructions.' });
 		const second = await publish(other, 'Related notes', 'Read the operating notes alongside the decision.');
-		const earlierPath = f.show().wiki.publications.find(p => p.id === archived)!.path;
+		const earlierPath = (await f.state()).wiki.publications.find(p => p.id === archived)!.path;
 		const prose = 'A paragraph about the project.\n\n'.repeat(30);
 		const id = await publish(thread, 'Operating notes', [
 			'## Start', '```mermaid\nflowchart TD\nA --> B\n```', prose, '## Middle', 'See Related notes here.',
@@ -422,7 +422,7 @@ test('reader history keeps each passage through links, delayed files and browser
 			await expect(page.locator('.reader')).not.toContainText('Late result');
 			expect(await page.evaluate(() => document.querySelector('main')!.scrollWidth)).toBe(width);
 		}
-		const snapshot = f.show();
+		const snapshot = await f.state();
 		const article = snapshot.wiki.publications.find(p => p.id === second)!;
 		snapshot.wiki.publications.push({ ...article, title: 'Core Operating Principles', id: 'conflict' });
 		await page.route('**/api/state', route => route.fulfill({ json: snapshot }));
@@ -440,11 +440,11 @@ test('an interrupted return keeps the last readable passage and nested section',
 		await f.connect(page);
 		const thread = await f.say(page, 'Related notes and Core Operating Principles');
 		await f.enroll();
-		const proposal = await f.apply('fixture-codex', { operation: 'propose', thread, basis: f.thread(thread).basis,
+		const proposal = await f.apply('fixture-codex', { operation: 'propose', thread, basis: (await f.thread(thread)).basis,
 			title: 'Related notes', markdown: '`web/Workspace.md` and `X/Runbook.md` and `.private/Secret.md` and `docs/Decisions.md`',
 			critique: { required: 0, reason: 'Routine fixture', exception: null } });
 		const id = (await f.apply('fixture-codex', { operation: 'publish', thread, proposal: proposal.key, digest: proposal.result.digest })).key;
-		const state = f.show();
+		const state = await f.state();
 		const article = state.wiki.publications[0];
 		state.wiki.publications.push({ ...article, head: false, id: 'archived' }, { ...article, id: 'conflict', title: 'Core Operating Principles' });
 		await page.route('**/api/state', route => route.fulfill({ json: state }));
@@ -522,11 +522,11 @@ test('whole inline code references respect collisions, checkout access and readi
 		await f.connect(page);
 		const thread = await f.say(page, 'Review the reading list.');
 		await f.enroll();
-		const proposal = await f.apply('fixture-codex', { operation: 'propose', thread, basis: f.thread(thread).basis,
+		const proposal = await f.apply('fixture-codex', { operation: 'propose', thread, basis: (await f.thread(thread)).basis,
 			title: 'Reading list', markdown: '`Decisions` and `./docs/Decisions.md:2–4` and `Decisions / Review` and `docs/Install.md`',
 			critique: { required: 0, reason: 'Routine fixture', exception: null } });
 		const id = (await f.apply('fixture-codex', { operation: 'publish', thread, proposal: proposal.key, digest: proposal.result.digest })).key;
-		const state = f.show();
+		const state = await f.state();
 		const article = state.wiki.publications[0];
 		for (const other of ['one', 'two']) state.wiki.publications.push({ ...article, id: other, title: 'Decisions / Review', html: '<p>Draft</p>' });
 		state.repositories.push({ ...state.repositories[0], slug: 'second' });
