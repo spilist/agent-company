@@ -113,7 +113,7 @@ impl Overlord {
         } else if head.starts_with("get /api/capabilities ") {
             (
                 200,
-                json!({"extensions":stand.extensions,"delivery":["claude","codex","muse","opencode"]}),
+                json!({"extensions":stand.extensions,"delivery":["claude","codex","muse","opencode"],"delivery_model":stand.extensions.iter().any(|e| e["id"] == "opencode" && e["enabled"] == true),"delivery_restore_model":stand.extensions.iter().any(|e| e["id"] == "opencode" && e["enabled"] == true)}),
             )
         } else if head.starts_with("get /api/quotas ") {
             let Some(snapshot) = stand.quota_reply() else {

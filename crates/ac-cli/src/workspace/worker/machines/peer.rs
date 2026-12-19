@@ -5,7 +5,7 @@ use super::{Result, network, overlord, retire, rotation, rules, seat, survey};
 use crate::{
     slots,
     workspace::{
-        credentials, repositories,
+        repositories,
         server::{Actor, ApiResult, App, blocking},
         worker::{StartFailure, base, generated, held, outcome, reclaim, resume, window},
     },
@@ -13,41 +13,12 @@ use crate::{
 use axum::extract::{Extension, Query, State};
 use rusqlite::OptionalExtension;
 use serde_json::{Value, json};
-use std::{
-    fs,
-    io::Write,
-    path::{Path, PathBuf},
-    sync::Arc,
-};
+use std::{fs, path::Path, sync::Arc};
 
+mod key;
 mod transport;
+use key::{keep, key_path};
 use transport::ask;
-
-fn key_path(store: &Path, name: &str) -> Result<PathBuf> {
-    credentials::path(store, Some(name))
-}
-
-/// Keeps the worker's key where its prompt says, readable only by this user.
-fn keep(store: &Path, name: &str, value: &str) -> Result<()> {
-    if !value.starts_with(&format!("{name}:")) {
-        return Err("The controller returned a key for another session".into());
-    }
-    let path = key_path(store, name)?;
-    let parent = path.parent().ok_or("Credential directory is missing")?;
-    crate::storage::create_directory(parent)?;
-    let mut file = tempfile::NamedTempFile::new_in(parent)?;
-    file.write_all(value.as_bytes())?;
-    file.as_file().sync_all()?;
-    match file.persist_noclobber(&path) {
-        Ok(_) => Ok(()),
-        Err(e) if e.error.kind() == std::io::ErrorKind::AlreadyExists => {
-            (fs::read_to_string(&path)? == value)
-                .then_some(())
-                .ok_or_else(|| "A different key is already kept for this worker".into())
-        }
-        Err(e) => Err(e.error.into()),
-    }
-}
 
 fn launch(
     store: &Path,
@@ -138,6 +109,8 @@ fn own_facts(root: &Path, session: &str, task: &str) -> Result<Value> {
         "taken": task.as_ref().is_some_and(|t| t.sorties.iter().any(|s| s.owner == session)),
         "reported": retire::reported(task.as_ref(), session),
         "assigned": route.is_some(),
+        "routed": authority == Some(false) && task.as_ref().is_some_and(|t| route.as_deref() == Some(t.id.as_str())),
+        "phase": task.as_ref().map(|t| &t.state.phase),
         "provider_session": registered.as_ref().map(|s| &s.provider_session),
     });
     if rules::peer_silent(cancelled, authority == Some(true))
@@ -154,7 +127,6 @@ fn own_facts(root: &Path, session: &str, task: &str) -> Result<Value> {
     {
         facts["sortie"] = json!(take);
         facts["engine"] = json!(reg.engine);
-        facts["routed"] = json!(authority == Some(false) && route.as_ref() == Some(&task.id));
         facts["idle"] = json!(outcome::Episode::last(&tx, &task.id, &take.id)?);
         if reg.engine == "opencode" {
             let mut notices = tx.prepare("SELECT id FROM workspace_comments WHERE thread=?1 AND actor=?2 AND id LIKE 'worker-limit-%' ORDER BY sequence DESC LIMIT 2")?;
@@ -236,22 +208,21 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
         alive: agent.is_some(),
     };
     let standing = generated::peer_stand(&facts, seen["retiring"] == true);
-    // A historical cancellation can keep cleanup in retiring during a new take.
-    outcome::Check {
-        record: &record,
-        agent,
-        facts: &facts,
-        assigned: seen["routed"].as_bool().unwrap_or(facts.assigned),
-        registered: seen["provider_session"]
-            .as_str()
-            .filter(|_| seen["engine"] == record["agent"] || seen["engine"].is_null()),
-        last: serde_json::from_value(seen["idle"].clone())?,
-        sortie: &seen["sortie"],
-        comments: &seen["comments"],
-    }
-    .sync(base, endpoint, &key)?;
+    let (pre_take, pre_limit) =
+        super::super::limit_peer::peer_pre_take(&seen, key.exists(), facts.rested, agent);
+    let limit_note = super::super::limit_peer::peer_check(
+        &record, agent, &facts, &seen, pre_take, name, &token, &files, base, endpoint, &key,
+    )?;
     let mut act = generated::standing_act(standing);
-    let mut says = generated::standing_says(standing);
+    if pre_limit {
+        act = generated::Act::Look;
+    }
+    let mut says = super::super::limit_recovery::note_says(
+        generated::standing_says(standing),
+        standing,
+        limit_note,
+        pre_limit,
+    );
     let agent_name = record["agent"].as_str().unwrap_or_default();
     let pane_id = record["pane"].as_str();
     let request = record["request"].as_str().unwrap_or_default();
@@ -343,7 +314,24 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
                 says = format!("Look: pane {live} still runs {program} in the slot of {name}");
             } else {
                 recheck()?;
-                finish(store, command, name, &token)?;
+                let cleared = super::super::limit_recovery::release_cleanup(
+                    &super::super::limit_recovery::Context {
+                        name,
+                        token: &token,
+                        files: &files,
+                        endpoint,
+                        base,
+                        key: &key,
+                    },
+                );
+                if cleared {
+                    finish(store, command, name, &token)?;
+                } else {
+                    act = generated::Act::Look;
+                    says = format!(
+                        "Look: worker {name} free-limit board reading could not be cleared; keeping the slot to retry."
+                    );
+                }
             }
         }
         _ => {}
