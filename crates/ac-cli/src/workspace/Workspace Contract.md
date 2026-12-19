@@ -123,15 +123,16 @@ The entry starts only on a loopback address, with a session credential, an exist
   The file is read at each check and counts only as a regular file without group or other access, so replacing it changes the token without a restart.
   Removing it refuses every new request and every request not yet handed on.
 - A request that carries an `Origin` header receives `403` with an empty body whatever else it carries, because no browser is a client of this entry.
-- Any other request whose `Authorization: Bearer` value differs from the token receives `401` with an empty body, before its path, method, body or other headers are considered.
+- Any other request whose `Authorization: Bearer` value differs from the token receives `401` with an empty body, before its path, method, body or other headers are considered, so a caller without the token learns nothing else.
   Both hold for every well-formed request; the HTTP layer may answer a malformed one itself.
 - A request with the token and an `MCP-Protocol-Version` header receives `400` with an empty body unless every value of that header is `2025-11-25`, and that includes `initialize`; a request without the header is admitted.
   An undecodable or repeated value of either header counts as present.
   An admitted request to another path receives `404`, another method `405`, and a body over 1 MiB or slower than ten seconds `413` or `408`.
 - The token is compared again after the body has arrived, immediately before the message is handed on, and a request that fails then receives `401`.
   A call past that check is not recalled by removing the token or stopping the entry: it makes up to two workspace requests, each limited to 30 seconds.
-- The transport is [Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) with JSON responses and no session: `initialize` is answered at any time with protocol version `2025-11-25`, a notification with `202`, and any other request stands alone.
+- The transport is [Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) with JSON responses and no session: each request carries the token, so the handshake guards nothing and `initialize` is answered at any time with protocol version `2025-11-25`, a notification with `202`, and any other request stands alone.
   The entry sends no stream and no cross-origin headers, limits neither the request rate nor concurrent requests, and does not time out an idle or slow connection.
+  [run](mcp_http.rs#run) serves without a graceful shutdown, so stopping the process ends it at once, without waiting for open connections: nothing is held between requests, and a stalled caller must not delay a stop.
 - `read` offers and runs only the tools without arguments; `write` adds `record_statement`, `propose_goal` and `suggest_answer`.
 - `status` also carries `board`, the lines of `ac workspace look` for the connected session without the local endpoint and credential path.
   The board names goals, tasks, sessions, panes, conversations, questions, standing conditions and reports across the company, with their states, counts, waiting reasons and build timing, and holds no message text.
