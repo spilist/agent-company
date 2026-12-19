@@ -41,7 +41,7 @@ pub struct Terminal {
     pub read_through: Option<String>,
     /// Inputs the prompt hook captured after `read_through` in those sessions that are not
     /// ac deliveries. Unverified: some may be pasted text rather than the commander's words.
-    pub captured_later: u64,
+    pub captured_later: Option<u64>,
     /// Main sessions whose archive could not be read.
     pub unread: Vec<String>,
 }
@@ -53,10 +53,11 @@ pub(super) fn read(
     sessions: &[Session],
     journal: &journal::Journal,
 ) -> Result<Terminal> {
-    let mut sources: Vec<(String, Treatment)> = Vec::new();
+    let mut sources: Vec<(String, String, Treatment)> = Vec::new();
     for mission in &journal.missions {
         for revision in &mission.revisions {
             sources.push((
+                revision.source.session.clone(),
                 revision.source.event.clone(),
                 Treatment {
                     kind: "work",
@@ -66,13 +67,19 @@ pub(super) fn read(
             ));
         }
     }
-    let mut stmt = tx
-        .prepare("SELECT id, json_extract(document,'$.source.event') FROM workspace_commissions")?;
+    let mut stmt = tx.prepare(
+        "SELECT id, json_extract(document,'$.source.session'), json_extract(document,'$.source.event') FROM workspace_commissions",
+    )?;
     for row in stmt.query_map([], |r| {
-        Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, Option<String>>(1)?,
+            r.get::<_, Option<String>>(2)?,
+        ))
     })? {
-        if let (id, Some(event)) = row? {
+        if let (id, Some(source), Some(event)) = row? {
             sources.push((
+                source,
                 event,
                 Treatment {
                     kind: "commissioned",
@@ -90,18 +97,19 @@ pub(super) fn read(
             Err(_) => terminal.unread.push(session.id.clone()),
             Ok(found) => {
                 for s in found.statements {
-                    let treatment =
-                        sources
-                            .iter()
-                            .position(|(event, _)| *event == s.event)
-                            .map(|i| {
-                                let (_, t) = &sources[i];
-                                Treatment {
-                                    kind: t.kind,
-                                    reference: t.reference.clone(),
-                                    title: t.title.clone(),
-                                }
-                            });
+                    let treatment = sources
+                        .iter()
+                        .position(|(source, event, _)| {
+                            *source == session.provider_session && *event == s.event
+                        })
+                        .map(|i| {
+                            let (_, _, t) = &sources[i];
+                            Treatment {
+                                kind: t.kind,
+                                reference: t.reference.clone(),
+                                title: t.title.clone(),
+                            }
+                        });
                     terminal.statements.push(TerminalStatement {
                         session: session.id.clone(),
                         event: s.event,
@@ -133,30 +141,30 @@ fn held_provider(sessions: &[Session], mains: &Mains) -> Vec<String> {
         .collect()
 }
 
-/// Inputs the prompt hook holds for `providers` after `through`, leaving out ac's own deliveries.
-fn captured_after(store: &Path, providers: &[String], through: Option<&str>) -> u64 {
-    let Some(through) = through else { return 0 };
-    let Ok(db) = Connection::open_with_flags(store, OpenFlags::SQLITE_OPEN_READ_ONLY) else {
-        return 0;
+/// Inputs the prompt hook holds for `providers` after `through`, leaving out ac's own deliveries;
+/// none when the hook store cannot be read, so a failure never passes for zero.
+fn captured_after(store: &Path, providers: &[String], through: Option<&str>) -> Option<u64> {
+    let db = Connection::open_with_flags(store, OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
+    let at = match through {
+        Some(through) => db
+            .query_row(
+                "SELECT CAST(strftime('%s', ?1) AS INTEGER)",
+                [through],
+                |r| r.get::<_, Option<i64>>(0),
+            )
+            .ok()??,
+        None => 0,
     };
-    let Ok(at) = db.query_row(
-        "SELECT CAST(strftime('%s', ?1) AS INTEGER)",
-        [through],
-        |r| r.get::<_, Option<i64>>(0),
-    ) else {
-        return 0;
-    };
-    let Some(at) = at else { return 0 };
-    providers
-        .iter()
-        .filter_map(|p| {
-            db.query_row(
+    let mut total = 0;
+    for p in providers {
+        let n: i64 = db
+            .query_row(
                 "SELECT COUNT(*) FROM input_event WHERE session=?1 AND at>?2 AND text NOT LIKE '%Agent Company delivery %'",
                 params![p, at],
-                |r| r.get::<_, i64>(0),
+                |r| r.get(0),
             )
-            .ok()
-        })
-        .map(|n| n.max(0) as u64)
-        .sum()
+            .ok()?;
+        total += n.max(0) as u64;
+    }
+    Some(total)
 }
