@@ -170,8 +170,9 @@ jobs:
         run: cargo xtask web-browser --with-deps
       - name: Web verification
         run: cargo xtask ci-web
-      - name: Save the Playwright browsers (on a miss)
-        if: steps.playwright.outputs.cache-hit != 'true' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main')
+      # PR cache saves are local to their merge ref; don't upload the same archive per PR.
+      - name: Save the Playwright browsers (main only, on a miss)
+        if: github.ref == 'refs/heads/main' && steps.playwright.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: ~/.cache/ms-playwright
