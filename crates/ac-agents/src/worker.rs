@@ -90,7 +90,7 @@ pub const WORKERS: &[Worker] = &[
         profile: ".gemini/google_accounts.json",
         identity: "/active",
         profile_arg: None,
-        args: &["--dangerously-skip-permissions", "-i"],
+        args: &["acp", "--dangerously-skip-permissions"],
         exit: "C-d",
         exit_key: true,
     },
@@ -127,7 +127,9 @@ impl Worker {
         if let (Some(flag), Some(profile)) = (self.profile_arg, profile) {
             start.argv.splice(1..1, [flag.into(), profile.into()]);
         }
-        if let Some(model) = model {
+        if self.name != "agy"
+            && let Some(model) = model
+        {
             start.argv.splice(1..1, ["--model".into(), model.into()]);
         }
         if self.name == "opencode" && model.is_none() {
@@ -142,7 +144,9 @@ impl Worker {
             "{tree}" => tree.as_os_str().into(),
             _ => arg.into(),
         }));
-        argv.push(told(prompt));
+        if self.name != "agy" {
+            argv.push(told(prompt));
+        }
         Start {
             cwd: tree.into(),
             argv,

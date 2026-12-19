@@ -3,6 +3,12 @@ use super::*;
 
 pub(super) fn command(peer: &Peer, w: &Workspace) -> Vec<String> {
     let mut command = host_command(w, "fixture");
+    if peer.root.join("replace-child").exists() {
+        command.splice(0..0, [
+            "/bin/sh".into(), "-ec".into(), r#""$@"; printf 2 > "$0""#.into(),
+            peer.slot().join("tree/.worker/.ac/agent").display().to_string(),
+        ]);
+    }
     if peer.root.join("change-path").exists() {
         command.splice(0..0, [
             "/bin/sh".into(), "-ec".into(), r#"

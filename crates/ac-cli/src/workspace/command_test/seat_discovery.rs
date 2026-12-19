@@ -1,4 +1,7 @@
 use super::*;
+#[path = "agy_fixture.rs"]
+mod acp;
+pub(crate) use acp::{report_agy, start_agy};
 use std::fs;
 #[path = "open_code_entry.rs"]
 pub(crate) mod entry;
@@ -93,7 +96,20 @@ pub(crate) fn fake(bin: &Path) {
         bin,
         format!(
             r#"#!/bin/sh
-if [ "$1 $2" = "usage --json" ]; then
+if [ "$*" = "acp --dangerously-skip-permissions" ]; then
+  read -r init
+  echo '{{"jsonrpc":"2.0","id":1,"result":{{"protocolVersion":1}}}}'
+  read -r new
+  echo '{{"jsonrpc":"2.0","id":2,"result":{{"sessionId":"acp-session"}}}}'
+  read -r turn || exit 1
+  case "$turn" in
+    *session/set_model*fixture-model*) echo '{{"jsonrpc":"2.0","id":3,"result":{{}}}}'; read -r turn || exit 1 ;;
+  esac
+  echo "$turn" > .worker/seen
+  while [ ! -f .worker/.ac/done ]; do [ -d .worker/.ac ] || exit 1; /bin/sleep 0.1; done
+  echo '{{"jsonrpc":"2.0","id":4,"result":{{"stopReason":"end_turn"}}}}'
+  if read -r extra; then exit 1; fi
+elif [ "$1 $2" = "usage --json" ]; then
   echo probe >> "$HOME/checks"
   echo '{{"allowance":{allowance}}}'
 elif [ "$1" = "models" ]; then
@@ -206,7 +222,6 @@ pub(crate) fn enter(root: &Path, home: &Path, cli: &str, name: &str) {
         assert_eq!(config, expected);
     }
     let flags = match cli {
-        "agy" => "--dangerously-skip-permissions\n-i".to_owned(),
         "opencode" if store.exists() => "--auto\n--standalone\n--prompt".to_owned(),
         "opencode" => format!("--model\n{FREE}\n--auto\n--prompt"),
         "muse" => {

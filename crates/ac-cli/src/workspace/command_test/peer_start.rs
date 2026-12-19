@@ -27,6 +27,8 @@ mod retire;
 
 #[path = "peer_exit_draft.rs"]
 mod exit_draft;
+#[path = "agy_test.rs"]
+mod agy_test;
 #[path = "peer_network.rs"]
 mod network;
 
@@ -324,6 +326,7 @@ impl Peer {
             .env("HOME", self.root.join("home"))
             .env("CODEX_HOME", self.root.join("codex-home"))
             .env_remove("AC_WORKER_AGENTS")
+            .env("AC_WORKER_MODEL_AGY","fixture-model")
             .env("AC_WORKER_MODEL_OPENCODE", "opencode-go/custom")
             .env("AC_WORKER_FREE_MODEL_OPENCODE", "opencode/custom-free")
             .env("PATH", format!("{}:{path}", self.root.join("bin").display()))

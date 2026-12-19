@@ -193,8 +193,9 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
     let seen = read(false)?;
     let recheck = |release| transport::recheck(read(release)?, &seen, release);
     let pane = panes.iter().find(ours);
-    let agent = pane.filter(|p| p.agent != "shell" && !p.state_approx);
-    let certain = agent.and_then(|p| p.session_id.as_deref());
+    let acp = record["agent"] == "agy";
+    let (agent, certain, mut launch) =
+        super::super::agy::observe(&files, &record, &panes, pane, child.as_deref());
     let dirty = !slots::uncommitted(&tree)?.is_empty();
     let facts = generated::Facts {
         gone: pane.is_none(),
@@ -246,8 +247,15 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
         )?;
         window::write(&token, files.join("trust-asked"), "")?;
     }
-    match (act, pane_id, certain) {
+    if super::super::agy::wait(&record, act, status.is_some(), &panes) {
+        act = generated::Act::Wait;
+        says = "Waiting for agy to exit and its pane to disappear".into();
+    }
+    match (act, pane_id, certain.as_deref()) {
         (generated::Act::Register, _, Some(session)) => {
+            if let Some(r) = launch.as_mut() {
+                r.confirm(&token, &files, &record, base)?;
+            }
             if let Some(mut hold) = network::hold(store) {
                 hold["name"] = json!(name);
                 return Ok(hold);
@@ -261,7 +269,16 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
                     hold["name"] = json!(name);
                     return Ok(hold);
                 }
+                if let Some(r) = launch.as_mut() {
+                    r.confirm(&token, &files, &record, base)?;
+                }
                 keep(store, name, reply["key"].as_str().unwrap_or_default())?;
+                if let Some(r) = launch {
+                    r.ready()?;
+                }
+            } else if acp {
+                act = generated::Act::Look;
+                says = "Registration refused. Waiting for ACP shutdown".into();
             } else if dirty {
                 act = generated::Act::Look;
                 says =

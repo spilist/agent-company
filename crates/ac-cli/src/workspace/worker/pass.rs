@@ -46,8 +46,9 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
         None => super::outcome::Episode::default(),
     };
     let pane = panes.iter().find(ours);
-    let agent = pane.filter(|p| p.agent != "shell" && !p.state_approx);
-    let certain = agent.and_then(|p| p.session_id.as_deref());
+    let acp = record["agent"] == "agy";
+    let (agent, certain, mut launch) =
+        super::agy::observe(&files, &record, &panes, pane, child.as_deref());
     let alive = agent.is_some();
     let dirty = !slots::uncommitted(&tree)?.is_empty();
     let facts = Facts {
@@ -255,7 +256,8 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
     } else {
         None
     };
-    if act == Act::Register
+    if !acp
+        && act == Act::Register
         && !facts.registered
         && !facts.taken
         && !facts.assigned
@@ -274,8 +276,15 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
         }
     }
     let (id, mut typed) = (record["request"].as_str().unwrap_or_default(), Value::Null);
-    match (act, record["pane"].as_str(), certain) {
+    if super::agy::wait(&record, act, status.is_some(), &panes) {
+        act = Act::Wait;
+        says = "Waiting for agy to exit and its pane to disappear".into();
+    }
+    match (act, record["pane"].as_str(), certain.as_deref()) {
         (Act::Register, _, Some(session)) => {
+            if let Some(r) = launch.as_mut() {
+                r.confirm(&token, &files, &record, &base)?;
+            }
             let thread = conversation(&view, &record["task"], name)?;
             apply(
                 "register",
@@ -308,7 +317,13 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
             if let Err(error) = super::machines::registered(store, &base, name, &record) {
                 eprintln!("Could not record the worker machine for {name}: {error}");
             }
+            if let Some(r) = launch.as_mut() {
+                r.confirm(&token, &files, &record, &base)?;
+            }
             credentials::key(store, Some(name))?;
+            if let Some(r) = launch {
+                r.ready()?;
+            }
         }
         (Act::Exit, Some(pane), _) => {
             if displaced {
@@ -450,7 +465,8 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
                         recheck()?;
                     } else {
                         super::reclaim::return_to_ready(endpoint, starter, name, &record["task"])?;
-                        if let Some(pane_id) = record["pane"].as_str()
+                        if !acp
+                            && let Some(pane_id) = record["pane"].as_str()
                             && overlord::sessions(&base)?.iter().any(|p| here(&p))
                         {
                             overlord::close(&base, pane_id)?;

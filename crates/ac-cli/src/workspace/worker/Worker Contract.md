@@ -83,7 +83,7 @@ Set `AC_WORKER_MODEL_CLAUDE=sonnet` in the workspace service environment for una
 The same convention applies to other uppercase CLI names.
 An explicit model overrides the environment.
 Each start records the chosen value before creating a window.
-Entry passes one `--model` argument except for automatic OpenCode database logins, which use the interactive configuration below.
+Entry passes one `--model` argument except for agy, which uses ACP model selection, and automatic OpenCode database logins, which use the interactive configuration below.
 A new start resolves the setting again.
 Without an override, launches follow the CLI default, except automatic OpenCode, which needs its [model pair](#automatic-opencode-model-pair).
 An invalid setting excludes the affected automatic candidate before the cursor advances.
@@ -337,10 +337,18 @@ Claude Code shows a confirmation for its no-ask mode unless the user's settings 
 ## Decided
 
 A worker's CLI is always started in its no-ask mode, and what cannot be undone is raised as the commander's decision; in a product only the commander uses, such as ac developed with ac, anything else goes (workspace comment `fb12748a-e941-4059-9ee3-2649983791fd`).
-The launchers use `claude --dangerously-skip-permissions`, `codex --dangerously-bypass-approvals-and-sandbox`, `muse --yolo --workspace TREE`, `opencode --auto --standalone --prompt` or [`agy --dangerously-skip-permissions -i`](https://antigravity.google/docs/learn/permissions-and-unattended-runs/).
+The launchers use `claude --dangerously-skip-permissions`, `codex --dangerously-bypass-approvals-and-sandbox`, `muse --yolo --workspace TREE`, `opencode --auto --standalone --prompt` or [`agy acp --dangerously-skip-permissions`](https://antigravity.google/docs/learn/permissions-and-unattended-runs/).
 These workers have the access of the local user.
-To exit, ac sends `/exit` for Muse, Codex and Claude, `exit` for OpenCode and [Ctrl+D](https://antigravity.google/docs/cheatsheet/) for agy, with a matching idle session required.
+To exit, ac sends `/exit` for Muse, Codex and Claude, `exit` for OpenCode and Ctrl+D for Pi, with a matching idle session required.
 Overlord refuses that text for OpenCode, whose input it cannot vouch for, so a local `pass` closes its pane instead and a person quits a peer or restarting OpenCode worker.
+For agy, [enter](agy.rs#run) creates one [ACP session](https://agentclientprotocol.com/protocol/session-setup) over private pipes.
+The local and peer followers [check](agy.rs#Registration::confirm) the live child and session through a slot socket before registration and again before handing over the credential.
+The pane, checkout, child PID and start time must agree across observations and any displayed session must agree with ACP.
+The peer cannot observe a continuous process lifetime during the controller request.
+An approximate activity reading never establishes identity or permits terminal input.
+The launcher sends one prompt after credential delivery, ends the stream and waits for its own child.
+Neither follower sends keys or closes an agy pane.
+Release requires the exit record and disappearance of the pane.
 The automated launcher tests use stand-ins for agy and OpenCode.
 What remains is the allowlisted environment above, the grant of `work` on the one task, and the member skill's rule to stop and raise an act that cannot be undone, which is an instruction to the worker and not an enforced bound.
 
@@ -389,7 +397,7 @@ A screen reader cannot replace that check. OpenCode 2.5.1 keeps an unsent draft 
 On a Mac, main saw a draft scrolled above blank visible rows reappear with Up, so blank rows on screen do not prove an empty prompt.
 Overlord's input lock also excludes only its own requests, not a person typing into the pane between its check and the Enter that follows a paste by 150 ms, and main saw a simulated keypress joined as `exitHUMAN567`.
 A reader of the visible box was therefore withdrawn (main's review of PR #567).
-What is guaranteed: no exit, delivery or nudge is typed into OpenCode; its pane is closed after its own exit, a refused registration, or, for a local worker, once its report is recorded and Overlord refuses the guarded exit because it cannot read the composer (as for agy and Pi).
+What is guaranteed: no exit, delivery or nudge is typed into OpenCode; its pane is closed after its own exit, a refused registration, or, for a local worker, once its report is recorded and Overlord refuses the guarded exit because it cannot read the composer (as for Pi).
 That close discards any unsent composer text and is not done for an exact restart or for a peer worker, whose OpenCode pane keeps its slot until a person copies out any unsent text and quits the agent in its pane. `enter` then writes the exit status and the pane ends, and the next `pass` or peer tick releases the slot (`stand` in [Worker.lean](../../journal/spec/Worker.lean)), unless the slot holds uncommitted work.
 After a take or report with no exit mark, a missing pane without that status releases nothing regardless of who holds the conversation, because a tmux error gives Overlord an empty listing while the agent still runs. So closing the window, which kills `enter` first, leaves the slot held as `vanished`.
 Confirm a real provider turn, the session ID and exit behavior on the target host before enabling unattended use.

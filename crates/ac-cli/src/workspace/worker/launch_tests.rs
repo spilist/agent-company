@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn model_is_one_argument_even_when_the_cli_has_a_default() {
     for worker in ac_agents::worker::WORKERS {
-        if worker.name == "pi" {
+        if matches!(worker.name, "pi" | "agy") {
             continue;
         }
         for value in ["first", "second model"] {
