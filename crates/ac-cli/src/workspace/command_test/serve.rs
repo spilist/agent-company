@@ -65,6 +65,9 @@ impl Workspace {
             std::fs::write(&hosted, json!({"ac": home}).to_string()).unwrap();
         }
         server.env("AC_REPOSITORIES", &hosted);
+        if let Ok(state) = std::fs::read_to_string(self.directory.path().join("state-home")) {
+            server.env("XDG_STATE_HOME", state.trim());
+        }
         server.env(
             "AC_WORKER_LOADAVG_FILE",
             self.directory.path().join("loadavg"),

@@ -1,8 +1,10 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { join, resolve } from 'node:path';
 import { test, expect } from '@playwright/test';
 import { DatabaseSync } from 'node:sqlite';
 import { Fixture } from './workspace-fixture.ts';
+const binary = resolve('../target/debug/ac');
 
 async function finishedTask(f: Fixture, page: import('@playwright/test').Page, body: string) {
   const original = await f.say(page, body);
@@ -127,6 +129,37 @@ test('Recent groups conversations I started apart from context replies, shows ea
   } finally { await f.close(); }
 });
 
+test('Recent shows what I said to main in the terminal beside web posts, without deliveries', async ({ browser }) => {
+  const f = new Fixture();
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  try {
+    await f.start();
+    await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Said on the web', session: 'fixture-codex' });
+    await f.enroll();
+    const row = (uuid: string, second: number, text: string, automated = false) => JSON.stringify({
+      parentUuid: '00000000-0000-4000-8000-0000000000aa', isSidechain: false, promptId: '00000000-0000-4000-8000-0000000000bb', type: 'user',
+      message: { role: 'user', content: text }, origin: automated ? { kind: 'task-notification', producer: 'session-task', runId: '0aaaaaaaa-00000000' } : { kind: 'human' },
+      turnOrigin: automated ? 'task-notification' : 'human', uuid, timestamp: `2026-12-08T00:00:${String(second).padStart(2, '0')}.000Z`,
+      userType: 'external', entrypoint: 'cli', cwd: '/work/project', sessionId: 'test-fixture-codex', version: '2.1.337', gitBranch: 'main',
+    });
+    const log = join(f.directory, 'main.jsonl');
+    writeFileSync(log, [row('t1', 1, 'Say this in the terminal'), row('n1', 2, 'A delivery arrived', true)].join('\n') + '\n');
+    execFileSync(binary, ['conversations', 'import', 'claude', f.store, log]);
+    await f.connect(page);
+    await page.getByRole('button', { name: 'Recent', exact: true }).click();
+    const terminal = page.locator('[data-recent-terminal]');
+    await expect(terminal).toHaveCount(1);
+    await expect(terminal.locator('b')).toHaveText('Terminal Say this in the terminal');
+    await expect(terminal.locator('span')).toContainText('No goal linked');
+    await expect(terminal.locator('i')).toHaveText('Terminal');
+    const box = await terminal.locator('span').boundingBox();
+    expect(box!.x + box!.width).toBeLessThanOrEqual(390);
+    await expect(page.locator('[data-recent]')).toHaveCount(1);
+    await expect(page.locator('[data-recent]')).toContainText('Said on the web');
+    await expect(page.locator('[data-terminal-fresh]')).toContainText('Terminal words shown up to');
+    await expect(page.getByText('A delivery arrived')).toHaveCount(0);
+  } finally { await page.close(); await f.close(); }
+});
 
 test('a newer agent post while a finished thread stays open refolds it after being read', async ({ page }) => {
   const f = new Fixture();
