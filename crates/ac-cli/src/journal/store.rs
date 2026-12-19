@@ -25,7 +25,7 @@ pub fn apply(root: &Path, request: &Request) -> Result<Receipt> {
 
 pub(crate) fn begin(connection: &mut Connection) -> Result<rusqlite::Transaction<'_>> {
     crate::workspace::return_rules(connection)?;
-    storage::transaction(
+    let transaction = storage::transaction(
         connection,
         "journal",
         &[
@@ -58,7 +58,9 @@ pub(crate) fn begin(connection: &mut Connection) -> Result<rusqlite::Transaction
             include_str!("../workspace/report_gate.sql"),
             "CREATE TABLE IF NOT EXISTS workspace_tailscale_plans (question TEXT PRIMARY KEY REFERENCES workspace_questions(id), document TEXT NOT NULL CHECK(json_valid(document))) STRICT; PRAGMA user_version = 27;",
         ],
-    )
+    )?;
+    transaction.execute_batch("CREATE TABLE IF NOT EXISTS workspace_verification_receipts (report TEXT PRIMARY KEY, tree TEXT, fingerprint TEXT, millis INTEGER, reason TEXT, recorded_at TEXT NOT NULL) STRICT;")?;
+    Ok(transaction)
 }
 
 pub(crate) fn apply_in(db: &Connection, root: &Path, request: &Request) -> Result<Receipt> {
@@ -407,4 +409,24 @@ pub(crate) fn current_in(
         tasks,
         entries: Vec::new(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn existing_schema_27_gets_the_verification_receipt_table_on_begin() {
+        let mut db = Connection::open_in_memory().unwrap();
+        db.execute_batch("PRAGMA user_version = 27;").unwrap();
+        let tx = begin(&mut db).unwrap();
+        let exists: bool = tx
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='workspace_verification_receipts')",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(exists);
+    }
 }

@@ -11,6 +11,19 @@ fn directory() -> Result<PathBuf> {
     Ok(common.join("ac-verify").join("reuse"))
 }
 
+fn receipt_directory() -> Result<PathBuf> {
+    let common = PathBuf::from(git(&["rev-parse", "--git-common-dir"])?);
+    Ok(common.join("ac-verify").join("receipts"))
+}
+
+fn write_marker(dir: &Path, name: &str, text: &str) -> Result<()> {
+    fs::create_dir_all(dir)?;
+    let file = tempfile::NamedTempFile::new_in(dir)?;
+    fs::write(file.path(), text)?;
+    file.persist(dir.join(name))?;
+    Ok(())
+}
+
 fn tool_version(program: &str, args: &[&str]) -> String {
     let mut cmd = command(program);
     cmd.args(args);
@@ -98,7 +111,27 @@ fn installed(hash: &mut Sha256, path: &Path) -> Result {
     Ok(())
 }
 
-pub(super) fn fingerprint(slot: bool) -> Option<String> {
+fn playwright_parts(
+    cli: &str,
+    linux: bool,
+    shell: impl FnOnce() -> Result<PathBuf>,
+) -> (String, Option<String>, bool) {
+    let (version, package_ok) = match output(command(cli).arg("--version")) {
+        Ok(version) if !version.trim().is_empty() => (version, true),
+        _ => ("missing".into(), false),
+    };
+    let (browser, shell_ok) = if linux {
+        match shell().ok().and_then(|path| browser_key(&path).ok()) {
+            Some(key) => (Some(key), true),
+            None => (None, false),
+        }
+    } else {
+        (None, true)
+    };
+    (version, browser, package_ok && shell_ok)
+}
+
+fn observation(slot: bool) -> (String, bool) {
     let mut hash = Sha256::new();
     let mut add = |name: &str, value: String| {
         hash.update(name.as_bytes());
@@ -141,17 +174,25 @@ pub(super) fn fingerprint(slot: bool) -> Option<String> {
     ] {
         add(name, tool_version(program, args));
     }
-    if !cfg!(target_os = "macos") {
-        add(
-            "playwright",
-            output(command("web/node_modules/.bin/playwright").arg("--version")).ok()?,
-        );
-        add(
-            "chromium-headless-shell",
-            browser_key(&browser_install().ok()?).ok()?,
-        );
+    let (version, browser, complete) = playwright_parts(
+        "web/node_modules/.bin/playwright",
+        cfg!(target_os = "linux"),
+        browser_install,
+    );
+    add("playwright", version);
+    if let Some(key) = browser {
+        add("chromium-headless-shell", key);
     }
-    Some(format!("{:x}", hash.finalize()))
+    (format!("{:x}", hash.finalize()), complete)
+}
+
+pub(super) fn fingerprint(slot: bool) -> Option<String> {
+    let (key, complete) = observation(slot);
+    complete.then_some(key)
+}
+
+pub(super) fn marker_fingerprint(slot: bool) -> String {
+    observation(slot).0
 }
 
 fn reuse_ok(
@@ -213,14 +254,13 @@ pub(super) fn skip_if_reused(tree: &Option<String>, slot: bool) -> Result<bool> 
 
 pub(super) fn record(tree: &str, slot: bool, millis: u128, before: Option<String>) -> Result<()> {
     let Some(key) = before else { return Ok(()) };
-    if fingerprint(slot).as_ref() != Some(&key) {
+    if marker_fingerprint(slot) != key {
         return Ok(());
     }
     let dir = directory()?;
-    fs::create_dir_all(&dir)?;
-    let file = tempfile::NamedTempFile::new_in(&dir)?;
-    fs::write(file.path(), format!("{tree}\n{key}\n{millis}\n"))?;
-    file.persist(dir.join(&tree[..2]))?;
+    let text = format!("{tree}\n{key}\n{millis}\n");
+    write_marker(&dir, &tree[..2], &text)?;
+    write_marker(&receipt_directory()?, tree, &text)?;
     Ok(())
 }
 
@@ -267,9 +307,28 @@ pub(super) fn cases() -> Result {
     let original = observe()?;
     fs::write(&executable, "new")?;
     assert!(!reuse_ok(&saved, &tree, &original, &observe()?, true, true));
-    fs::remove_file(executable)?;
+    let cli = dir.path().join("playwright");
+    let path = cli.to_str().ok_or("invalid fixture path")?;
+    let parts = |linux| playwright_parts(path, linux, || Ok(shell.clone()));
+    let install = || std::os::unix::fs::symlink("/bin/echo", &cli);
+    install()?;
+    let version = output(command("/bin/echo").arg("--version"))?;
+    assert_eq!(parts(true), (version.clone(), Some(observe()?), true));
+    assert_eq!(parts(false), (version.clone(), None, true));
+    fs::remove_file(&cli)?;
+    let package_absent = parts(true);
+    assert_eq!(package_absent.0, "missing");
+    assert!(package_absent.1.is_some() && !package_absent.2);
+    assert_eq!(parts(false), ("missing".into(), None, false));
+    fs::write(&cli, "unusable package")?;
+    assert!(!parts(false).2);
+    fs::remove_file(&cli)?;
+    install()?;
+    fs::remove_file(&executable)?;
     assert!(!reuse_ok(&saved, &tree, &original, &observe()?, true, true));
     fs::remove_dir(&shell)?;
-    assert!(observe().is_err());
+    let browser_absent = parts(true);
+    assert_eq!(browser_absent, (version.clone(), None, false));
+    assert_eq!(parts(false), (version, None, true));
     Ok(())
 }
