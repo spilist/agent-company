@@ -128,6 +128,7 @@ pub(crate) fn restore_cursor(store: &Path, choice: &Choice) -> Result<()> {
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn choose_snapshot(
     store: &Path,
     read: &dyn Fn() -> Result<Option<Vec<Entry>>>,

@@ -65,6 +65,7 @@ pub(crate) fn select_cli_with(
     select_mode(store, base, skips, false)
 }
 
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub(crate) fn select_prepared(
     store: &Path,
     caps: &dyn Fn() -> Result<Value>,

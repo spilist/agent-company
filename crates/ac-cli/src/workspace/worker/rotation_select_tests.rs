@@ -78,6 +78,7 @@ fn fleet_quotas(account: &str, positive: bool) -> Value {
     json!({"accounts":[{"id":account,"provider":"codex","updated_at":now,"windows":[{"remaining": if positive { 10 } else { 0 }},]}]})
 }
 
+#[allow(clippy::type_complexity)]
 fn run_prepared(
     dir: &std::path::Path,
     reads: impl Fn(usize) -> Option<Vec<Entry>>,
@@ -274,7 +275,11 @@ fn selection_bounds_repeated_roster_mutation_and_retries_after_changed_probe_con
         |_| {
             let n = calls.get();
             calls.set(n + 1);
-            Some(vec![if n % 2 == 0 { a.clone() } else { b.clone() }])
+            Some(vec![if n.is_multiple_of(2) {
+                a.clone()
+            } else {
+                b.clone()
+            }])
         },
         |_| fleet_quotas(&account, true),
         &bind,
