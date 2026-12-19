@@ -166,6 +166,8 @@ fn open(
         mend_reason: None,
         withdrawal: None,
         recognition: None,
+        tailscale: None,
+        tailscale_approval_digest: None,
     };
     db.execute(
         "INSERT INTO workspace_questions(id,thread,supersedes,document) VALUES (?1,?2,NULL,?3)",
