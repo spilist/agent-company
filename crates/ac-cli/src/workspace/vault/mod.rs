@@ -1,4 +1,5 @@
 //! Local operator CLI and the worker start's key reader. No workspace route ever receives a value or a key.
+mod hidden;
 mod sealed;
 use super::Result;
 use serde_json::json;
@@ -59,6 +60,7 @@ pub fn optional_setting(
         .ok_or_else(|| format!("Vault setting {name} must be a single-line value").into())
 }
 const HELP: &str = "usage: ac vault import|verify|list|rotate|delete SLUG DESTINATION
+       ac vault set SLUG DESTINATION NAME [NAME ...]
        ac vault project SLUG DESTINATION REQUEST_KEY HOST EXECUTOR
        ac vault project SLUG DESTINATION REQUEST_KEY --from-show < SHOW.json
        ac vault deliver SLUG DESTINATION -- PROGRAM [ARG ...]
@@ -67,6 +69,13 @@ import reads a complete UTF-8 .env from redirected stdin (1 MiB, 128 unique
 NAME=value assignments, optional export and quoted values). No expansion.
 Each of up to 256 scopes gets a fresh key on replacement. Use a completed
 source file or a transport that detects truncation before forwarding input.
+set asks for each NAME on the terminal with echo and interrupt keys off, so it
+works the same under any shell and leaves the value out of arguments, the
+screen and shell history. Names already in the scope keep their values; the
+new values replace only the named ones. The sealed scope changes only after
+every value was read, and each name is then read back as a worker would
+read it. Without a terminal it takes one line per NAME from stdin. An empty
+line, EOF or Ctrl-C changes nothing. Only names and readiness are printed.
 verify reads stdin and returns 0 for identical bytes or 1 for a mismatch.
 list, import and rotate report only names and whether values are nonempty.
 project prints a release_target request for workspace apply. Save it for
@@ -100,6 +109,7 @@ pub fn run(args: &[String]) -> Result<bool> {
     };
     validate_target(slug, destination)?;
     let bytes = match (op.as_str(), rest) {
+        ("set", names @ [_, ..]) => return set(slug, destination, names),
         ("import", []) => {
             let input = input()?;
             names(&input)?;
@@ -150,6 +160,66 @@ pub fn run(args: &[String]) -> Result<bool> {
         }
         _ => return Err(HELP.into()),
     };
+    writeln!(
+        io::stdout().lock(),
+        "{}",
+        json!({"slug":slug,"destination":destination,"settings":names(&bytes)?})
+    )?;
+    Ok(true)
+}
+
+fn set(slug: &str, destination: &str, wanted: &[String]) -> Result<bool> {
+    let mut fresh = BTreeMap::new();
+    for name in wanted {
+        if !valid_name(name) || fresh.insert(name.as_str(), String::new()).is_some() {
+            return Err("Names must be distinct valid .env names".into());
+        }
+    }
+    if slug == WORKER_KEY_SLUG && destination.starts_with(WORKER_KEY_DESTINATION_PREFIX) {
+        return Err(
+            "Destinations of ac that begin with worker- hold one plain provider key; use import"
+                .into(),
+        );
+    }
+    let vault = sealed::Vault::open(slug, destination, true)?;
+    let old = if vault.exists() {
+        vault.read()?
+    } else {
+        Vec::new()
+    };
+    let mut merged = BTreeMap::new();
+    if !old.is_empty() {
+        for name in settings(&old)?.keys() {
+            let value = decode(&old, name)?.ok_or("Vault setting is not a readable value")?;
+            merged.insert((*name).to_owned(), value);
+        }
+    }
+    let mut prompt = hidden::Prompt::start()?;
+    for name in wanted {
+        let value = prompt.read(name)?;
+        if value.is_empty() {
+            return Err(format!("{name} was empty; nothing changed").into());
+        }
+        fresh.insert(name.as_str(), value);
+    }
+    drop(prompt);
+    for (name, value) in &fresh {
+        merged.insert((*name).to_owned(), value.clone());
+    }
+    if merged.len() > 128 {
+        return Err("Expected at most 128 unique .env names".into());
+    }
+    let document: String = merged
+        .iter()
+        .map(|(name, value)| format!("{name}={}\n", hidden::encode(value)))
+        .collect();
+    let bytes = vault.replace(Some(document.as_bytes()))?;
+    drop(vault); // release the exclusive lock before reading as a worker would
+    for (name, value) in &fresh {
+        if secret_value(slug, destination, name)? != *value {
+            return Err(format!("{name} did not read back as entered").into());
+        }
+    }
     writeln!(
         io::stdout().lock(),
         "{}",
