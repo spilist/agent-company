@@ -775,7 +775,11 @@ fn issues_template_source(rules: &Rules, name: &str) -> Option<String> {
         "at least @ other alternatives",
     );
     for index in 1..=minimum {
-        normalized = normalized.replace(&format!("| Alternative {index} | | |\n"), "");
+        let row = format!("| Alternative {index} | | |\n");
+        if !normalized.contains(&row) {
+            return None;
+        }
+        normalized = normalized.replace(&row, "");
     }
     Some(normalized)
 }
