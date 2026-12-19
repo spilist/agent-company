@@ -69,6 +69,7 @@ fn mentions_identifier(code: &str, name: &str) -> bool {
     })
 }
 
+#[cfg(test)]
 pub(super) fn uses_generated(source: &str) -> bool {
     sampling::references_generated(source)
 }
