@@ -137,7 +137,7 @@ fn install_at(root: &Path) -> Result<BTreeMap<&'static str, &'static str>> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Owned::default(),
         Err(error) => return Err(error.into()),
     };
-    let mut changed = BTreeMap::new();
+    let mut pending: Vec<(&'static str, PathBuf, &'static str, &'static str)> = Vec::new();
     for &(relative, text) in FILES {
         let path = root.join(relative);
         let wanted = digest(text.as_bytes());
@@ -156,15 +156,18 @@ fn install_at(root: &Path) -> Result<BTreeMap<&'static str, &'static str>> {
                     )
                     .into());
                 }
-                write_atomic(&path, text.as_bytes())?;
-                changed.insert(relative, "replaced");
+                pending.push((relative, path, text, "replaced"));
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                write_atomic(&path, text.as_bytes())?;
-                changed.insert(relative, "installed");
+                pending.push((relative, path, text, "installed"));
             }
             Err(error) => return Err(error.into()),
         }
+    }
+    let mut changed = BTreeMap::new();
+    for (relative, path, text, action) in pending {
+        write_atomic(&path, text.as_bytes())?;
+        changed.insert(relative, action);
     }
     let manifest = Owned(
         FILES
@@ -180,13 +183,7 @@ fn install_at(root: &Path) -> Result<BTreeMap<&'static str, &'static str>> {
 }
 
 pub(super) fn install() -> Result<serde_json::Value> {
-    let version = Command::new("pi")
-        .arg("--version")
-        .output()
-        .map_err(|_| "Pi is not installed; install @earendil-works/pi-coding-agent 1.10.0 first")?;
-    if !version.status.success() || String::from_utf8_lossy(&version.stdout).trim() != "1.10.0" {
-        return Err("Pi 1.10.0 is required for the reviewed worker assets".into());
-    }
+    require_version(Path::new("pi"))?;
     let root = root()?;
     let changed = install_at(&root)?;
     Ok(serde_json::json!({
@@ -195,6 +192,52 @@ pub(super) fn install() -> Result<serde_json::Value> {
         "changed": changed,
         "files": FILES.len(),
     }))
+}
+
+fn require_version(executable: &Path) -> Result<()> {
+    let version = Command::new(executable)
+        .arg("--version")
+        .output()
+        .map_err(|_| "Pi is not installed; install @earendil-works/pi-coding-agent 1.10.0 first")?;
+    if !version.status.success() || String::from_utf8_lossy(&version.stdout).trim() != "1.10.0" {
+        return Err("Pi 1.10.0 is required for the reviewed worker assets".into());
+    }
+    Ok(())
+}
+
+pub(super) fn verify(root: &Path, executable: &Path) -> Result<()> {
+    require_version(executable)?;
+    for &(relative, text) in FILES {
+        let path = root.join(relative);
+        let current = fs::read(&path).map_err(|_| {
+            format!(
+                "Managed Pi file {} is missing; run `ac worker install-pi`",
+                path.display()
+            )
+        })?;
+        if digest(&current) != digest(text.as_bytes()) {
+            return Err(format!(
+                "Managed Pi file {} does not match the reviewed version; run `ac worker install-pi`",
+                path.display()
+            )
+            .into());
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn add_extensions(argv: &mut Vec<std::ffi::OsString>, root: &Path) {
+    let prompt = argv.len().saturating_sub(1);
+    for extension in [
+        "extensions/subagent/index.ts",
+        "extensions/ac-policy.ts",
+        "extensions/overlord-request-preview.ts",
+    ] {
+        argv.splice(
+            prompt..prompt,
+            ["--extension".into(), root.join(extension).into()],
+        );
+    }
 }
 
 #[cfg(test)]
@@ -230,6 +273,37 @@ mod tests {
         assert_eq!(
             fs::read_to_string(root.path().join("agents/worker.md")).unwrap(),
             "mine"
+        );
+        assert!(!root.path().join("models.json").exists());
+        assert!(!root.path().join(MANIFEST).exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn verification_uses_the_bound_executable() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let root = tempfile::tempdir().unwrap();
+        install_at(root.path()).unwrap();
+        let executable = root.path().join("bound-pi");
+        fs::write(&executable, "#!/bin/sh\nprintf '1.10.0\\n'\n").unwrap();
+        let mut permissions = fs::metadata(&executable).unwrap().permissions();
+        permissions.set_mode(0o755);
+        fs::set_permissions(&executable, permissions).unwrap();
+
+        verify(root.path(), &executable).unwrap();
+        fs::write(&executable, "#!/bin/sh\nprintf '1.11.0\\n'\n").unwrap();
+        assert!(
+            verify(root.path(), &executable)
+                .unwrap_err()
+                .to_string()
+                .contains("1.10.0")
+        );
+        assert!(
+            verify(root.path(), Path::new("/missing/pi"))
+                .unwrap_err()
+                .to_string()
+                .contains("Pi is not installed")
         );
     }
 }

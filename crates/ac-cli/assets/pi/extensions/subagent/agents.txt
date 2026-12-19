@@ -18,6 +18,8 @@ export interface AgentConfig {
 	filePath: string;
 }
 
+const WORKER_AGENTS = new Set(["scout", "planner", "reviewer", "worker"]);
+
 export interface AgentDiscoveryResult {
 	agents: AgentConfig[];
 	projectAgentsDir: string | null;
@@ -131,7 +133,17 @@ export function discoverAgents(cwd: string, scope: AgentScope): AgentDiscoveryRe
 	// introduce or override an agent, its tools or its model.
 	const projectAgentsDir = null;
 
-	const userAgents = scope === "project" ? [] : loadAgentsFromDir(userDir, "user");
+	const loaded = scope === "project" ? [] : loadAgentsFromDir(userDir, "user");
+	const userAgents =
+		process.env.AC_WORKER_PI === "1"
+			? loaded
+					.filter(
+						(agent) =>
+							WORKER_AGENTS.has(agent.name) &&
+							path.resolve(agent.filePath) === path.resolve(userDir, `${agent.name}.md`),
+					)
+					.map((agent) => ({ ...agent, model: undefined }))
+			: loaded;
 	const projectAgents: AgentConfig[] = [];
 
 	const agentMap = new Map<string, AgentConfig>();

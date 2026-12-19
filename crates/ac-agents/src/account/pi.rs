@@ -1,4 +1,4 @@
-use super::{Identity, ProviderKeys, Result};
+use super::{Identity, ProviderKeys, Result, Route};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::path::Path;
@@ -61,6 +61,17 @@ pub(super) fn identity(
     if models.len() != 1 || models[0].get("id").and_then(Value::as_str) != Some(MODEL) {
         return Err(format!("Pi opengateway must contain only {MODEL}").into());
     }
+    if models[0]
+        .get("api")
+        .and_then(Value::as_str)
+        .is_some_and(|api| api != "openai-completions")
+        || models[0]
+            .get("baseUrl")
+            .and_then(Value::as_str)
+            .is_some_and(|url| url != BASE_URL)
+    {
+        return Err("Pi model overrides must not change the reviewed API or endpoint".into());
+    }
     if let Some(auth) = bounded_json(&dir.join("auth.json"))? {
         if !auth.is_object() {
             return Err("Pi auth.json must be a JSON object".into());
@@ -74,7 +85,7 @@ pub(super) fn identity(
     Ok(Identity {
         account: super::identity(PROVIDER, &Sha256::digest(b"worker-codex"))?,
         opencode_db: false,
-        route: None,
+        route: Some(Route::unreadable("pi", PROVIDER, KEY)),
         secret: Some((KEY.into(), value)),
     })
 }
@@ -105,6 +116,7 @@ mod tests {
         };
         let read = identity(dir.path(), Some(&config), None, &canary).unwrap();
         assert_eq!(read.account, "opengateway:4933c00c410a3275da81");
+        assert!(!read.route.as_ref().unwrap().readable);
         assert_eq!(
             read.secret,
             Some(("OPENGATEWAY_API_KEY".into(), "private-canary".into()))

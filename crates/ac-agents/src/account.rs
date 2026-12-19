@@ -320,11 +320,28 @@ impl Binding {
         self.opencode_db
     }
 
-    pub fn command(&self, agent: &str) -> Result<Command> {
+    pub fn pi_root(&self) -> Result<PathBuf> {
+        if self.agent != "pi" {
+            return Err("Only a Pi binding has a Pi directory".into());
+        }
+        Ok(self
+            .config
+            .clone()
+            .unwrap_or_else(|| self.home.join(".pi/agent")))
+    }
+
+    pub fn executable(&self, agent: &str) -> Result<PathBuf> {
         if self.agent != agent {
             return Err("Worker CLI changed after selection".into());
         }
-        let mut cmd = Command::new(self.executable.as_deref().unwrap_or(Path::new(agent)));
+        Ok(self
+            .executable
+            .clone()
+            .unwrap_or_else(|| PathBuf::from(agent)))
+    }
+
+    pub fn command(&self, agent: &str) -> Result<Command> {
+        let mut cmd = Command::new(&self.executable(agent)?);
         cmd.env_clear().current_dir(&self.home);
         self.apply(&mut cmd);
         Ok(cmd)
@@ -336,7 +353,9 @@ impl Binding {
     }
 
     pub fn verified_provider_key(&self, keys: ProviderKeys) -> Result<Option<(String, String)>> {
-        let profile = self.route.as_ref().map(|r| r.profile.as_str());
+        let profile = (self.agent != "pi")
+            .then(|| self.route.as_ref().map(|r| r.profile.as_str()))
+            .flatten();
         let config = self.config.as_deref();
         if profile.is_none() {
             default_sign_in_allowed(&self.agent, &self.home, config, self.own_sign_in_chosen)?;

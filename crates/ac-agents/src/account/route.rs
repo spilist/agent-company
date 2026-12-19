@@ -17,6 +17,17 @@ pub struct Route {
     key: Option<String>,
 }
 
+impl Route {
+    pub(super) fn unreadable(profile: &str, provider: &str, key: &str) -> Self {
+        Self {
+            profile: profile.into(),
+            provider: provider.into(),
+            readable: false,
+            key: Some(key.into()),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RouteProblem {
     Profile,
@@ -302,11 +313,13 @@ pub(super) fn evaluate(
     let address = text(field("base_url"))
         .map_err(|_| provider_error)?
         .unwrap_or_default();
-    let normalized = address.trim().trim_end_matches('/').to_ascii_lowercase();
-    if matches!(
-        normalized.as_str(),
-        "https://apis.opengateway.ai/v1" | "https://apis.opengateway.ai"
-    ) {
+    let normalized = address.trim().to_ascii_lowercase();
+    let host = normalized
+        .split_once("://")
+        .map(|(_, rest)| rest)
+        .and_then(|rest| rest.split(['/', '?', '#']).next())
+        .and_then(|authority| authority.split(':').next());
+    if host == Some("apis.opengateway.ai") {
         return Err(RouteProblem::Opengateway.into());
     }
     let mut billed = format!("profile\0{provider}\0{address}\0").into_bytes();

@@ -16,6 +16,34 @@ pub(super) const KEPT: [&str; 11] = [
     "TMUX_PANE",
 ];
 
+pub(super) fn pi_concurrency() -> Result<Option<String>> {
+    std::env::var_os("AC_WORKER_CONCURRENCY_PI")
+        .map(|value| {
+            let value = value
+                .into_string()
+                .map_err(|_| "AC_WORKER_CONCURRENCY_PI must be UTF-8")?;
+            validate_pi_concurrency(&value)
+        })
+        .transpose()
+}
+
+fn validate_pi_concurrency(value: &str) -> Result<String> {
+    let limit: u16 = value
+        .parse()
+        .map_err(|_| "AC_WORKER_CONCURRENCY_PI must be a whole number from 1 to 1024")?;
+    if !(1..=1024).contains(&limit) {
+        return Err("AC_WORKER_CONCURRENCY_PI must be a whole number from 1 to 1024".into());
+    }
+    Ok(value.into())
+}
+
+pub(super) fn configure_pi_environment(command: &mut std::process::Command, limit: Option<&str>) {
+    command.env("AC_WORKER_PI", "1");
+    if let Some(limit) = limit {
+        command.env("AC_WORKER_CONCURRENCY_PI", limit);
+    }
+}
+
 /// The paid Go model of the installation's OpenCode pair.
 const GO_MODEL: &str = "AC_WORKER_MODEL_OPENCODE";
 /// The free model of the same pair, tried first.
@@ -165,27 +193,7 @@ pub(super) fn begin(
             (record["account_binding"]["opencode_db"] != true).then_some(pair.free.as_str());
         return Ok((worker.start(tree, &prompt, argument, None), Some(pair)));
     }
-    let mut start = worker.start(tree, &prompt, model, profile);
-    if worker.name == "pi" {
-        let home = std::env::var_os("HOME")
-            .map(std::path::PathBuf::from)
-            .ok_or("HOME is required to start Pi")?;
-        let root = std::env::var_os("PI_CODING_AGENT_DIR")
-            .map(std::path::PathBuf::from)
-            .unwrap_or_else(|| home.join(".pi/agent"));
-        let prompt_at = start.argv.len().saturating_sub(1);
-        for extension in [
-            "extensions/subagent/index.ts",
-            "extensions/ac-policy.ts",
-            "extensions/overlord-request-preview.ts",
-        ] {
-            start.argv.splice(
-                prompt_at..prompt_at,
-                ["--extension".into(), root.join(extension).into()],
-            );
-        }
-    }
-    Ok((start, None))
+    Ok((worker.start(tree, &prompt, model, profile), None))
 }
 
 #[test]
@@ -270,4 +278,30 @@ fn only_the_same_model_pair_opens_and_keeps_the_complete_free_name() {
     let (start, parsed) = begin(&record, Path::new("/tree"), Path::new("/files")).unwrap();
     assert_eq!(&start.argv[1..3], ["--model", free]);
     assert_eq!(parsed.unwrap(), pair);
+}
+
+#[test]
+fn pi_concurrency_accepts_only_the_bounded_integer() {
+    assert_eq!(validate_pi_concurrency("1").unwrap(), "1");
+    assert_eq!(validate_pi_concurrency("1024").unwrap(), "1024");
+    for invalid in ["", "0", "1025", "-1", "2.0", "two"] {
+        assert!(validate_pi_concurrency(invalid).is_err(), "{invalid}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn pi_worker_marker_and_concurrency_reach_the_spawned_environment() {
+    let mut command = std::process::Command::new("/usr/bin/env");
+    command.env_clear();
+    configure_pi_environment(&mut command, Some("2"));
+    let output = command.output().unwrap();
+    assert!(output.status.success());
+    let environment = String::from_utf8(output.stdout).unwrap();
+    assert!(environment.lines().any(|line| line == "AC_WORKER_PI=1"));
+    assert!(
+        environment
+            .lines()
+            .any(|line| line == "AC_WORKER_CONCURRENCY_PI=2")
+    );
 }

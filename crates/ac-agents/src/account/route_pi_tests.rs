@@ -8,7 +8,7 @@ fn opengateway_codex_profiles_are_retired_before_key_lookup() {
     std::fs::create_dir(&codex).unwrap();
     std::fs::write(
         codex.join("og.config.toml"),
-        "model_provider = \"gate\"\n[model_providers.gate]\nbase_url = \"https://apis.opengateway.ai/v1\"\nenv_key = \"OPENGATEWAY_API_KEY\"\n",
+        "model_provider = \"gate\"\n[model_providers.gate]\nbase_url = \"HTTPS://APIS.OPENGATEWAY.AI:443/other?x=1\"\nenv_key = \"OPENGATEWAY_API_KEY\"\n",
     )
     .unwrap();
     let looked_up = Cell::new(false);

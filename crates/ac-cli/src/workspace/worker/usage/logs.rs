@@ -297,8 +297,8 @@ impl Reader<'_> {
                     subtotal(counts),
                 )
             }
-            Record::Messages(messages) => {
-                for (key, model, provider, counts) in messages {
+            Record::Messages { rows, gap } => {
+                for (key, model, provider, counts) in rows {
                     self.cursor.provider = provider;
                     self.cursor.model = model;
                     self.save(
@@ -307,6 +307,9 @@ impl Reader<'_> {
                         counts,
                         subtotal(counts),
                     )?;
+                }
+                if gap {
+                    self.cursor.gaps = true;
                 }
                 Ok(())
             }

@@ -1,5 +1,5 @@
 use super::Result;
-use super::{launch, overlord, rotation_generated, seat, seat_settings};
+use super::{launch, overlord, pi_setup, rotation_generated, seat, seat_settings};
 use ac_agents::{
     account::{Binding, GO_METERS},
     worker::{WORKERS, worker},
@@ -98,7 +98,13 @@ pub(super) fn inventory() -> Value {
         WORKERS
             .iter()
             .map(|worker| {
-                let profile = Binding::discover(worker.name, PROVIDER_KEYS);
+                let profile =
+                    Binding::discover(worker.name, PROVIDER_KEYS).and_then(|binding| {
+                        if worker.name == "pi" {
+                            pi_setup::verify(&binding.pi_root()?, &binding.executable("pi")?)?;
+                        }
+                        Ok(binding)
+                    });
                 let model = launch::automatic(worker);
                 let delivery = caps.as_ref().and_then(|c| overlord::delivers(c, worker.name));
                 let model_name = match &model {

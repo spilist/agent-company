@@ -33,14 +33,25 @@ pub(crate) fn input_clear(agent: Agent, screen: &Screen) -> Option<bool> {
             return Some(false);
         }
         let current = row_cells(&screen.text, screen.cursor.y);
-        if !current.iter().all(|(c, dim)| *dim || c.is_whitespace()) {
+        if !current.iter().all(|(c, _)| c.is_whitespace()) {
             return Some(false);
         }
-        let edge = |y: u32| {
+        let edge = |y: u32| -> Option<usize> {
             let row = row_cells(&screen.text, y);
-            row.len() >= 8 && row.iter().all(|(c, _)| *c == '─')
+            (row.len() >= 8 && row.iter().all(|(c, _)| *c == '─')).then_some(row.len())
         };
-        return Some(edge(screen.cursor.y - 1) && edge(screen.cursor.y + 1));
+        let matches = edge(screen.cursor.y - 1)
+            .zip(edge(screen.cursor.y + 1))
+            .is_some_and(|(above, below)| above == below);
+        let footer: String = row_cells(&screen.text, screen.cursor.y + 2)
+            .into_iter()
+            .map(|(c, _)| c)
+            .collect();
+        return Some(
+            matches
+                && footer.contains("deepseek/deepseek-v4.1-flash-eco")
+                && footer.contains("/1.0M"),
+        );
     }
     let prompt = prompt(agent)?;
     let cells = row_cells(&screen.text, screen.cursor.y);
@@ -130,11 +141,16 @@ mod tests {
 
     #[test]
     fn pi_requires_an_empty_composer_between_equal_rules() {
-        let rows = [RULE, "", RULE, "0.0%/1M model"];
+        let footer = "0.0%/1.0M (auto) deepseek/deepseek-v4.1-flash-eco";
+        let rows = [RULE, "", RULE, footer];
         assert_eq!(input_clear(Agent::Pi, &screen(&rows, 0, 1)), Some(true));
         assert_eq!(input_clear(Agent::Pi, &screen(&rows, 1, 1)), Some(false));
         assert_eq!(input_clear(Agent::Pi, &screen(&[RULE, "draft", RULE], 0, 1)), Some(false));
-        assert_eq!(input_clear(Agent::Pi, &screen(&["menu", "", RULE], 0, 1)), Some(false));
-        assert_eq!(input_clear(Agent::Pi, &screen(&[RULE, "draft", RULE], 5, 1)), Some(false));
+        assert_eq!(input_clear(Agent::Pi, &screen(&["menu", "", RULE, footer], 0, 1)), Some(false));
+        assert_eq!(input_clear(Agent::Pi, &screen(&[RULE, "draft", RULE, footer], 5, 1)), Some(false));
+        assert_eq!(input_clear(Agent::Pi, &screen(&["───", "", "────", footer], 0, 1)), Some(false));
+        assert_eq!(input_clear(Agent::Pi, &screen(&[RULE, "", RULE, "dialog controls"], 0, 1)), Some(false));
+        let dim = [RULE, "draft", RULE, footer];
+        assert_eq!(input_clear(Agent::Pi, &screen(&dim, 0, 1)), Some(false));
     }
 }

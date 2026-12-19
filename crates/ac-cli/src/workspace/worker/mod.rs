@@ -318,7 +318,7 @@ fn enter(name: &str) -> Result<()> {
     if std::env::var("TMUX_PANE").ok().map(Value::from) != Some(record["pane"].clone()) {
         return Err(format!("Refused: this is not the pane recorded for worker {name}").into());
     }
-    let (start, pair) = match begin(&record, &tree, &files) {
+    let (mut start, pair) = match begin(&record, &tree, &files) {
         Ok(begun) => begun,
         Err(error) => {
             write("status", format!("not started: {error}"))?;
@@ -342,6 +342,31 @@ fn enter(name: &str) -> Result<()> {
         }
         Some(binding)
     };
+    let mut pi_limit = None;
+    if record["agent"] == "pi" {
+        let checked = binding
+            .as_ref()
+            .ok_or_else(|| "Pi starts require a verified account binding".into())
+            .and_then(|binding| {
+                let root = binding.pi_root()?;
+                pi_setup::verify(&root, &binding.executable("pi")?)?;
+                Ok(root)
+            });
+        match checked {
+            Ok(root) => pi_setup::add_extensions(&mut start.argv, &root),
+            Err(error) => {
+                write("status", format!("not started: {error}"))?;
+                return Err(error);
+            }
+        }
+        match launch::pi_concurrency() {
+            Ok(limit) => pi_limit = limit,
+            Err(error) => {
+                write("status", format!("not started: {error}"))?;
+                return Err(error);
+            }
+        }
+    }
     let mut mark = slots::with_claim(&token, |_| fs::File::create_new(files.join("entered")))?
         .map_err(|error| format!("Refused: worker {name} was entered before ({error})"))?;
     write!(mark, "{}", std::process::id())?;
@@ -355,7 +380,7 @@ fn enter(name: &str) -> Result<()> {
     command.args(&start.argv[1..]).env_clear();
     command.envs(std::env::vars_os().filter(|(name, _)| name.to_str().is_some_and(kept)));
     if record["agent"] == "pi" {
-        command.env("AC_WORKER_PI", "1");
+        launch::configure_pi_environment(&mut command, pi_limit.as_deref());
     }
     if let Some((variable, value)) = provider_key {
         command.env(variable, value);

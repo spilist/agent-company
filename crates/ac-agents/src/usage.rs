@@ -261,7 +261,10 @@ pub enum Record {
         provider: String,
         counts: Counts,
     },
-    Messages(Vec<(String, String, String, Counts)>),
+    Messages {
+        rows: Vec<(String, String, String, Counts)>,
+        gap: bool,
+    },
     Gap,
     Skip,
 }
@@ -300,19 +303,26 @@ pub fn record(cli: &str, id: &str, v: &Value) -> Result<Record> {
                 .or_else(|| v["id"].as_str())
                 .unwrap_or_default();
             let mut messages = Vec::new();
+            let mut gap = results.is_empty();
             for (index, result) in results.iter().enumerate() {
                 let Some(model) = result["model"].as_str() else {
-                    return Ok(Record::Gap);
+                    gap = true;
+                    continue;
                 };
                 let Some(provider) = result["provider"].as_str() else {
-                    return Ok(Record::Gap);
+                    gap = true;
+                    continue;
                 };
                 let model = model.strip_prefix(&format!("{provider}/")).unwrap_or(model);
                 let usage = &result["usage"];
                 let counts =
                     ["input", "cacheRead", "cacheWrite", "output"].map(|key| usage[key].as_u64());
                 if counts.iter().all(Option::is_none) || call.is_empty() {
-                    return Ok(Record::Gap);
+                    gap = true;
+                    continue;
+                }
+                if result["status"].as_str() != Some("completed") {
+                    gap = true;
                 }
                 let step = result["step"].as_u64().unwrap_or(index as u64);
                 messages.push((
@@ -322,7 +332,14 @@ pub fn record(cli: &str, id: &str, v: &Value) -> Result<Record> {
                     counts,
                 ));
             }
-            Record::Messages(messages)
+            if messages.is_empty() {
+                Record::Gap
+            } else {
+                Record::Messages {
+                    rows: messages,
+                    gap,
+                }
+            }
         }
         ("codex", Some("session_meta")) => {
             if p["id"] != id {
@@ -479,7 +496,7 @@ mod tests {
             }
         });
         match record("pi", "session", &child).unwrap() {
-            Record::Messages(rows) => {
+            Record::Messages { rows, .. } => {
                 assert_eq!(rows.len(), 1);
                 assert_eq!(rows[0].0, "call-review:0:0");
                 assert_eq!(rows[0].1, "deepseek/deepseek-v4.1-flash-eco");
@@ -496,5 +513,29 @@ mod tests {
             record("pi", "session", &child).unwrap(),
             Record::Gap
         ));
+    }
+
+    #[test]
+    fn pi_interrupted_child_keeps_valid_siblings_and_marks_a_gap() {
+        let child = json!({
+            "type":"message",
+            "id":"e",
+            "message":{
+                "role":"toolResult",
+                "toolName":"subagent",
+                "toolCallId":"call-review",
+                "details":{"results":[
+                    {"status":"completed","provider":"opengateway","model":"deepseek/deepseek-v4.1-flash-eco","usage":{"input":7}},
+                    {"status":"aborted","provider":"opengateway","model":"deepseek/deepseek-v4.1-flash-eco","usage":{"input":3}}
+                ]}
+            }
+        });
+        match record("pi", "session", &child).unwrap() {
+            Record::Messages { rows, gap } => {
+                assert_eq!(rows.len(), 2);
+                assert!(gap);
+            }
+            _ => panic!("interrupted child did not preserve its usage"),
+        }
     }
 }
