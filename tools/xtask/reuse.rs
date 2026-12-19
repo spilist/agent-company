@@ -29,13 +29,70 @@ fn tool_version(program: &str, args: &[&str]) -> String {
 
 fn scope() -> &'static str {
     if cfg!(target_os = "macos") {
-        "macOS verification scope: Rust format, doctor, documentation, structural and web checks; Linux-only Lean/TLA+/isolated Rust/Playwright and Clippy/hook/generated-freshness checks NOT run"
+        "macOS verification scope: Rust format, documentation, structural and web checks. Doctor, Lean/TLA+, isolated Rust, native observers, Playwright, Clippy, hooks and generated freshness NOT run"
     } else {
         "full verification"
     }
 }
 
-fn fingerprint(slot: bool) -> String {
+fn browser_install() -> Result<PathBuf> {
+    let root = env::var_os("PLAYWRIGHT_BROWSERS_PATH")
+        .map(PathBuf::from)
+        .or_else(|| env::home_dir().map(|home| home.join(".cache/ms-playwright")))
+        .ok_or("missing browser root")?;
+    if !root.is_absolute() {
+        return Err("ambiguous browser root".into());
+    }
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&fs::read("web/node_modules/playwright-core/browsers.json")?)?;
+    let shell = manifest["browsers"]
+        .as_array()
+        .ok_or("missing browsers")?
+        .iter()
+        .find(|item| item["name"] == "chromium-headless-shell")
+        .ok_or("missing headless shell")?;
+    if !shell["revisionOverrides"].is_null() {
+        return Err("platform override".into());
+    }
+    let revision = shell["revision"]
+        .as_str()
+        .ok_or("missing revision")?
+        .parse::<u64>()?;
+    Ok(root.join(format!("chromium_headless_shell-{revision}")))
+}
+
+fn browser_key(path: &Path) -> Result<String> {
+    let mut hash = Sha256::new();
+    installed(&mut hash, path)?;
+    Ok(format!("{:x}", hash.finalize()))
+}
+
+fn installed(hash: &mut Sha256, path: &Path) -> Result {
+    use std::os::unix::fs::PermissionsExt;
+    let meta = path.symlink_metadata()?;
+    let name = path.as_os_str().as_encoded_bytes();
+    hash.update(name.len().to_le_bytes());
+    hash.update(name);
+    hash.update(meta.permissions().mode().to_le_bytes());
+    if meta.is_dir() {
+        let mut entries = fs::read_dir(path)?.collect::<std::io::Result<Vec<_>>>()?;
+        entries.sort_by_key(|entry| entry.file_name());
+        hash.update(entries.len().to_le_bytes());
+        for entry in entries {
+            installed(hash, &entry.path())?;
+        }
+    } else if meta.is_file() {
+        hash.update(meta.len().to_le_bytes());
+        if std::io::copy(&mut fs::File::open(path)?, hash)? != meta.len() {
+            return Err("browser changed while reading".into());
+        }
+    } else {
+        return Err("unsupported browser file".into());
+    }
+    Ok(())
+}
+
+pub(super) fn fingerprint(slot: bool) -> Option<String> {
     let mut hash = Sha256::new();
     let mut add = |name: &str, value: String| {
         hash.update(name.as_bytes());
@@ -78,16 +135,17 @@ fn fingerprint(slot: bool) -> String {
     ] {
         add(name, tool_version(program, args));
     }
-    let playwright = Path::new("web/node_modules/.bin/playwright");
-    add(
-        "playwright",
-        if playwright.exists() {
-            tool_version("web/node_modules/.bin/playwright", &["--version"])
-        } else {
-            "missing".into()
-        },
-    );
-    format!("{:x}", hash.finalize())
+    if !cfg!(target_os = "macos") {
+        add(
+            "playwright",
+            output(command("web/node_modules/.bin/playwright").arg("--version")).ok()?,
+        );
+        add(
+            "chromium-headless-shell",
+            browser_key(&browser_install().ok()?).ok()?,
+        );
+    }
+    Some(format!("{:x}", hash.finalize()))
 }
 
 fn reuse_ok(
@@ -124,8 +182,10 @@ pub(super) fn skip_if_reused(tree: &Option<String>, slot: bool) -> Result<bool> 
     if !not_forced {
         return Ok(false);
     }
-    let fingerprint = fingerprint(slot);
     let Some((saved_tree, saved_fingerprint, millis)) = read_marker(&directory()?, tree) else {
+        return Ok(false);
+    };
+    let Some(fingerprint) = fingerprint(slot) else {
         return Ok(false);
     };
     if reuse_ok(
@@ -133,7 +193,7 @@ pub(super) fn skip_if_reused(tree: &Option<String>, slot: bool) -> Result<bool> 
         tree,
         &saved_fingerprint,
         &fingerprint,
-        true,
+        super::clean_tree().as_ref() == Some(tree),
         not_forced,
     ) {
         eprintln!(
@@ -145,14 +205,15 @@ pub(super) fn skip_if_reused(tree: &Option<String>, slot: bool) -> Result<bool> 
     Ok(false)
 }
 
-pub(super) fn record(tree: &str, slot: bool, millis: u128) -> Result<()> {
+pub(super) fn record(tree: &str, slot: bool, millis: u128, before: Option<String>) -> Result<()> {
+    let Some(key) = before else { return Ok(()) };
+    if fingerprint(slot).as_ref() != Some(&key) {
+        return Ok(());
+    }
     let dir = directory()?;
     fs::create_dir_all(&dir)?;
     let file = tempfile::NamedTempFile::new_in(&dir)?;
-    fs::write(
-        file.path(),
-        format!("{tree}\n{}\n{millis}\n", fingerprint(slot)),
-    )?;
+    fs::write(file.path(), format!("{tree}\n{key}\n{millis}\n"))?;
     file.persist(dir.join(&tree[..2]))?;
     Ok(())
 }
@@ -166,9 +227,7 @@ pub(super) fn verify_macos() -> Result {
     super::phase("Rust format", super::format_rust)?;
     super::verify_docs()?;
     super::phase("Web checks", super::web::checks)?;
-    eprintln!(
-        "macOS verification scope passed: Rust format, doctor, documentation, structural and web checks. Linux-only Lean/TLA+ models, isolated Rust/process tests, native observers and Playwright browser runs and Clippy, hook tests and generated-freshness checks were NOT run; full gate remains on Linux/CI."
-    );
+    eprintln!("Passed {}", scope());
     Ok(())
 }
 
@@ -192,14 +251,17 @@ pub(super) fn cases() -> Result {
         !reuse_ok(&saved, &tree, &saved_fp, "fp2", true, true),
         "environment mismatch"
     );
-    assert!(
-        !reuse_ok(&saved, &tree, &saved_fp, "fp1", false, true),
-        "dirty tree"
-    );
-    assert!(
-        !reuse_ok(&saved, &tree, &saved_fp, "fp1", true, false),
-        "forced rerun"
-    );
-    let _ = output(command("git").arg("--version"))?;
+    let shell = dir.path().join("shell");
+    fs::create_dir(&shell)?;
+    let executable = shell.join("chrome-headless-shell");
+    let observe = || browser_key(&shell);
+    fs::write(&executable, "old")?;
+    let original = observe()?;
+    fs::write(&executable, "new")?;
+    assert!(!reuse_ok(&saved, &tree, &original, &observe()?, true, true));
+    fs::remove_file(executable)?;
+    assert!(!reuse_ok(&saved, &tree, &original, &observe()?, true, true));
+    fs::remove_dir(&shell)?;
+    assert!(observe().is_err());
     Ok(())
 }

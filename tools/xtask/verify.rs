@@ -435,7 +435,7 @@ pub fn run() -> Result {
     #[cfg(target_os = "linux")]
     super::set_verify_lease_fd(lease.lock_fd()?);
     #[cfg(not(target_os = "linux"))]
-    let (lease, waited) = Single::acquire()?;
+    let (_lease, waited) = Single::acquire()?;
     #[cfg(not(target_os = "linux"))]
     eprintln!("Local verification reservation: machine lock; waited {waited:.2}s");
 
@@ -446,6 +446,7 @@ pub fn run() -> Result {
         return Ok(());
     }
     let start = Instant::now();
+    let before = tree.as_ref().and_then(|_| super::reuse::fingerprint(slot));
     #[cfg(target_os = "macos")]
     super::reuse::verify_macos()?;
     #[cfg(not(target_os = "macos"))]
@@ -458,11 +459,10 @@ pub fn run() -> Result {
         if let Err(error) = record_duration(&common.join("ac-verify"), &tree, elapsed) {
             eprintln!("Local verification timing unavailable: {error}");
         }
-        if let Err(error) = super::reuse::record(&tree, slot, elapsed) {
+        if let Err(error) = super::reuse::record(&tree, slot, elapsed, before) {
             eprintln!("Local verification reuse marker unavailable: {error}");
         }
     }
-    drop(lease);
     Ok(())
 }
 
