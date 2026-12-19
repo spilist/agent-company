@@ -99,7 +99,12 @@ pub fn capture(merge: &str) -> Result<Value> {
         merge,
         tree,
     };
-    compare(&repo, &pair, false)
+    let git = repo.join(".git");
+    let _lock = super::lock(&git, &pair)?;
+    match compare(&repo, &pair, false) {
+        Ok(evidence) => Ok(evidence),
+        Err(error) => super::unavailable_locked(&git, &pair, &error.to_string()),
+    }
 }
 
 pub(in crate::workspace::landing) fn prepare(git: &Path, number: u64, pair: &Pair) -> Result<()> {
@@ -109,7 +114,10 @@ pub(in crate::workspace::landing) fn prepare(git: &Path, number: u64, pair: &Pai
     if ids != [pair.merge, pair.base, pair.head, pair.tree].join(" ") {
         return Err("Fetched merge, parents or tree differ from Verify".into());
     }
-    compare(repo, pair, true)?;
+    let _lock = super::lock(git, pair)?;
+    if let Err(error) = compare(repo, pair, true) {
+        super::unavailable_locked(git, pair, &error.to_string())?;
+    }
     Ok(())
 }
 
@@ -219,4 +227,51 @@ fn two_callers_share_one_remaining_place() {
     assert_eq!(fs::read_dir(parent).unwrap().count(), 5);
     last.close().unwrap();
     admit(parent, "resumed").unwrap();
+}
+
+#[test]
+fn unavailable_publication_waits_for_the_merge_capture_owner() {
+    let root = tempfile::tempdir().unwrap();
+    let base = "1".repeat(40);
+    let head = "2".repeat(40);
+    let merge = "3".repeat(40);
+    let tree = "4".repeat(40);
+    let pair = super::Pair {
+        base: &base,
+        head: &head,
+        merge: &merge,
+        tree: &tree,
+    };
+    let expected = super::fixture(root.path(), &pair, false).unwrap();
+    let held = super::lock(root.path(), &pair).unwrap();
+    let path = root.path().to_owned();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let caller = std::thread::spawn(move || {
+        let base = "1".repeat(40);
+        let head = "2".repeat(40);
+        let merge = "3".repeat(40);
+        let tree = "4".repeat(40);
+        let pair = super::Pair {
+            base: &base,
+            head: &head,
+            merge: &merge,
+            tree: &tree,
+        };
+        tx.send(
+            super::unavailable_for(&path, &pair, "browser unavailable")
+                .map_err(|error| error.to_string()),
+        )
+        .unwrap();
+    });
+    assert!(
+        rx.recv_timeout(std::time::Duration::from_millis(50))
+            .is_err()
+    );
+    drop(held);
+    let preserved = rx
+        .recv_timeout(std::time::Duration::from_secs(2))
+        .unwrap()
+        .unwrap();
+    caller.join().unwrap();
+    assert_eq!(preserved, expected);
 }

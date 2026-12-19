@@ -77,6 +77,20 @@ pub(super) fn handoff_while_waiting(
         .unwrap();
     assert!(!fenced, "{}", fs::read_to_string(&log).unwrap_or_default());
     let view = w.show();
+    let screen_row = view["goals"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|goal| goal["work"].as_array().unwrap())
+        .find(|work| work["task"] == task)
+        .unwrap();
+    assert!(
+        screen_row["standing"]
+            .as_str()
+            .unwrap()
+            .contains("screen unavailable: Screen browser failed"),
+        "{screen_row}"
+    );
     let comments: Vec<_> = view["comments"]
         .as_array()
         .unwrap()
@@ -115,7 +129,7 @@ pub(super) fn twice(root: &Path, marker: &str) {
     });
 }
 
-pub(super) fn web_trial(root: &Path, repo: &Path, merged: &str, head: &str, ci: impl FnOnce()) {
+pub(super) fn web_trial(root: &Path, repo: &Path, merged: &str, _head: &str, ci: impl FnOnce()) {
     let log = || fs::read_to_string(root.join("server.stderr")).unwrap();
     let captures = repo.join(".git/ac-screens");
     let held = [1, 2, 3, 4].map(|i| i.to_string().repeat(40));
@@ -135,9 +149,6 @@ pub(super) fn web_trial(root: &Path, repo: &Path, merged: &str, head: &str, ci: 
         repo,
         &["push", "origin", &format!("+{merged}:refs/pull/7/merge")],
     );
-    ci();
-    twice(root, "failed-builds");
-    unsent();
     let photos = root.join("photos");
     fs::create_dir(&photos).unwrap();
     for (size, w, h) in [("390x844-touch", 390, 844), ("1280x800", 1280, 800)] {
@@ -160,38 +171,31 @@ pub(super) fn web_trial(root: &Path, repo: &Path, merged: &str, head: &str, ci: 
             fs::write(photos.join(format!("{page}-{size}.png")), &data).unwrap();
         }
     }
-    fs::copy(root.join("ci"), root.join("green")).unwrap();
-    fs::write(root.join("paused"), r#"{"workflow_runs":[]}"#).unwrap();
     fs::write(root.join("pause-driver"), "").unwrap();
     std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_ac"), root.join("screen-ac")).unwrap();
-    twice(root, "failed-drivers");
-    unsent();
-    let absent = format!("No Verify pull_request run found for {head}");
-    let changed = || log().matches(&absent).count();
-    let before = changed();
-    fs::remove_file(root.join("pause-driver")).unwrap();
-    wait(root, "Verify changed during capture", || changed() > before);
-    unsent();
-    assert_eq!(
-        log().matches("Screen build failed at cargo build").count(),
-        1
+    ci();
+    let evidence = captures.join(merged).join("screens.json");
+    wait(root, "unavailable screen record", || evidence.is_file());
+    let saved: Value = serde_json::from_slice(&fs::read(&evidence).unwrap()).unwrap();
+    assert_eq!(saved["merge"], merged);
+    assert_eq!(saved["outcome"], "capture unavailable");
+    assert!(
+        saved["reason"]
+            .as_str()
+            .unwrap()
+            .contains("Screen browser failed"),
+        "{saved}"
     );
-    assert_eq!(
-        log().matches("fixture browser unavailable").count(),
-        0,
-        "{}",
-        log()
-    );
-    assert_eq!(log().matches("Screen browser failed").count(), 1);
+    unsent();
+    assert!(!log().contains(&format!("Screen comparison for {merged} failed")));
     assert_eq!(fs::read_dir(&captures).unwrap().count(), 5);
-    assert!(captures.join(merged).join("screens.json").is_file());
     for name in &held {
         assert_eq!(
             fs::read(captures.join(name).join("screens.json")).unwrap(),
             name.as_bytes()
         );
     }
-    fs::rename(root.join("green"), root.join("ci")).unwrap();
+    fs::remove_file(root.join("pause-driver")).unwrap();
 }
 
 pub(super) fn parked(

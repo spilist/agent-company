@@ -7,7 +7,9 @@ use std::fs;
 mod helpers;
 #[path = "serial_queue/retired.rs"]
 mod retired;
-use helpers::{handoff_while_waiting, pause, twice, wait, web_trial};
+#[path = "serial_queue/screen.rs"]
+mod screen;
+use helpers::{pause, twice, wait, web_trial};
 
 #[test]
 fn automatic_queue_reviews_only_the_integration_and_waits_through_install() {
@@ -137,6 +139,7 @@ fn exercise_queue(close_first: bool) {
     // Main has moved past decision-a's base, so it is integrated again and parks on the new base
     // before the second needs a new publication there.
     let mut failed_screen_head = None;
+    let mut failed_screen_install = None;
     for (turn, position) in [0usize, 1, 2, 3, 4, 0, 3].into_iter().enumerate() {
         let report = &reports[position];
         let index = position.saturating_sub(2);
@@ -354,7 +357,7 @@ fn exercise_queue(close_first: bool) {
             continue;
         }
         if turn == 6 {
-            handoff_while_waiting(
+            screen::handoff_and_approve(
                 &mut w,
                 &root,
                 task,
@@ -366,11 +369,7 @@ fn exercise_queue(close_first: bool) {
         wait(&root, "merge", || root.join("sent").exists());
         git(&["push", "origin", &format!("{merged}:refs/heads/main")]);
         if index == 1 {
-            let saved: Value = serde_json::from_slice(&fs::read(&hold).unwrap()).unwrap();
-            let screens = &saved["screens"];
-            assert_eq!(screens["merge"], merged);
-            assert_eq!(screens["outcome"], "no visible change");
-            assert_eq!(screens["photos"].as_array().unwrap().len(), 12);
+            screen::assert_record(&hold, &merged);
         }
         if turn == 6 {
             reply(&mut comments);
@@ -468,6 +467,9 @@ fn exercise_queue(close_first: bool) {
             !hold.exists() && fs::read_to_string(&revision).ok() == Some(merged.clone())
         });
         assert_eq!(git(&["rev-parse", "main"]), merged);
+        if index == 1 {
+            failed_screen_install = Some(merged.clone());
+        }
         let requests = fs::read(root.join("sent")).unwrap();
         assert_eq!(serde_json::from_slice::<Value>(&requests).unwrap(), sent);
         let launches = fs::read_to_string(root.join("launches")).unwrap();
@@ -484,6 +486,8 @@ fn exercise_queue(close_first: bool) {
     );
     assert!(!repo.join("manual").exists());
     retired::check(&root);
+    let installed = failed_screen_install.as_deref().unwrap();
+    screen::assert_installed(&w.store, installed);
     let view = w.show();
     helpers::check_wait(&view, "ws-first-task", "Awaiting judgement", false);
     helpers::check_repair(&w);

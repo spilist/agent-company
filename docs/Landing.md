@@ -158,7 +158,7 @@ journalctl --user -u agent-company-workspace.service -f
 ```
 
 The supervisor publishes and checks one integration at a time against the current base.
-After a changed check, a completed screen capture, a changed installation fence or a clean finish, it can make [one immediate follow-up](<design/reviews/Serial Landing.md#resuming-after-progress>).
+After a changed check, a recorded screen outcome, a changed installation fence or a clean finish, it can make [one immediate follow-up](<design/reviews/Serial Landing.md#resuming-after-progress>).
 The follow-up selects work again under a new lock. Pending CI and uncertain results keep the usual polling interval.
 During Verify, main can judge a complete external review while the integration keeps its turn.
 After a pass on a decision report, check both old and new paths for [screen inputs](#decision-and-merge).
@@ -192,7 +192,7 @@ The queue sends main a report notice for the integration.
 Check the Verify tree stamp against the integration tree.
 For [screen inputs](#decision-and-merge) the queue fetches the PR merge after green Verify and either a complete Ready review or the [queue silence interval](#queue-silence-interval).
 It checks the merge ID, parents and tree before using the same comparison as `worker screens`.
-The next pass checks Verify and review again and validates the saved evidence.
+Screen comparison is evidence, not a landing gate. If both builds can be captured, the queue keeps the before/after photographs and difference sheets. If the capture environment fails, it records `capture unavailable` with the concrete reason and continues to the ordinary installation decision; absence is not treated as identical pixels. The installation decision and board retain that outcome. The next pass checks Verify and review again and validates the recorded evidence.
 With identical stills and a clear routine report, the queue continues through installation on its own.
 For changed pixels, inspect the directory named in the hold and use the difference sheets and question from **Decision and merge**.
 Start with `trial` set to the directory's merge ID and `head` set to the integrated PR head.
@@ -220,9 +220,9 @@ The queue closes a superseded integration PR itself once its report's commit is 
 
 The service logs the current set of holds when it changes.
 Polling continues and a restart logs the current hold again.
-A failed build leaves the comparison pending.
+A capture build or browser failure records `capture unavailable` and lets the report continue. A stale merge or damaged record still stops that attempt.
 Each automatic Cargo or npm step has fifteen minutes and each browser run has five minutes.
-Inspect failed or interrupted comparisons as under **Decision and merge**, including the four-running-comparison limit and any abandoned staging directory.
+An unavailable capture is recorded and does not hold the report. Inspect failed or interrupted comparisons as under **Decision and merge**, including the four-running-comparison limit and any abandoned staging directory.
 Pause the queue before manual recovery with `ac worker screens` on the exact trusted trial.
 The queue never replaces an existing comparison.
 
@@ -482,6 +482,7 @@ done < <(jq -r '.images[].file' "$dir/screens.json")
 ```
 
 The [comparison](<design/reviews/Manual Landing.md#screen-comparison>) uses a single sample workspace, a sample repository and still images with motion disabled.
+When the browser or build environment prevents capture, `worker screens` records `capture unavailable` and the error reason instead. A missing, damaged or differently bound record still stops because it establishes neither captured evidence nor why capture was unavailable.
 Inspect the photographs and both rule reports.
 For `no visible change` across all twelve pairs, skip the question unless a separate judgment is needed.
 A difference at either width requires a decision.
@@ -560,8 +561,8 @@ Resolve further commander instructions before proceeding.
 Land reads the private comparison for the exact Verify event merge automatically.
 It recomputes the pixels, SHA-256 digests and difference sheets and checks the base, head and verified tree.
 It requires all difference image IDs on the latest applicable approval.
-Missing required captures, a damaged set or a different integration stop the merge even with approval.
-On a failed build repair the cause and run the comparison again.
+Captured pixels remain evidence for the visible-change decision. An exact `capture unavailable` record uses that existing installation decision without requiring photographs and keeps its reason in the installation record. A missing record, damaged set or different integration stops the merge even with approval.
+If capture later works and evidence is wanted, inspect an existing record and move it aside before running the comparison again.
 For the same merge, inspect an existing set before reuse and move it aside before recapturing.
 For a different Verify stamp fetch that exact merge and check its parents first.
 Record the `screens` result in the assessment and keep the private folder through installation.

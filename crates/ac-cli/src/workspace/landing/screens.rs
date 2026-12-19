@@ -160,27 +160,66 @@ fn record(dir: &Path, pair: &Pair) -> Result<Value> {
 }
 
 pub(super) fn missing(git: &Path, pair: &Pair, web: bool) -> Result<bool> {
-    Ok(!generated::screens_ready(web, None)
+    Ok(!generated::screens_ready(web, false)
         && !git.join("ac-screens").join(pair.merge).try_exists()?)
 }
 
-pub(super) fn read(git: &Path, pair: &Pair, web: bool) -> Result<Value> {
+fn bound(evidence: &Value, pair: &Pair) -> bool {
+    evidence["base"] == pair.base
+        && evidence["head"] == pair.head
+        && evidence["merge"] == pair.merge
+        && evidence["tree"] == pair.tree
+}
+
+fn unavailable(evidence: &Value) -> bool {
+    evidence["outcome"] == "capture unavailable"
+        && evidence["reason"]
+            .as_str()
+            .is_some_and(|reason| !reason.trim().is_empty())
+}
+
+fn merge_lock(git: &Path, merge: &str) -> Result<fs::File> {
+    let parent = git.join("ac-screen-locks");
+    fs::create_dir_all(&parent)?;
+    let lock = fs::OpenOptions::new()
+        .create(true)
+        .read(true)
+        .write(true)
+        .open(parent.join(merge))?;
+    lock.lock()?;
+    Ok(lock)
+}
+
+fn read_record(git: &Path, pair: &Pair, web: bool) -> Result<Value> {
     let dir = git.join("ac-screens").join(pair.merge);
     let evidence = if dir.try_exists()? {
         let saved: Value = serde_json::from_slice(&fs::read(dir.join("screens.json"))?)?;
-        let actual = measure(&dir, pair, false)?;
-        if actual != saved {
-            return Err(
-                "Screen evidence no longer matches the tested integration and photographs".into(),
-            );
+        if saved["outcome"] == "capture unavailable" {
+            if !bound(&saved, pair) {
+                return Err(
+                    "Unavailable screen record no longer matches the tested integration".into(),
+                );
+            }
+            if !unavailable(&saved) {
+                return Err("Unavailable screen record has no failure reason".into());
+            }
+            saved
+        } else {
+            let actual = measure(&dir, pair, false)?;
+            if actual != saved {
+                return Err(
+                    "Screen evidence no longer matches the tested integration and photographs"
+                        .into(),
+                );
+            }
+            actual
         }
-        actual
     } else {
         Value::Null
     };
-    if !generated::screens_ready(web, changed(&evidence)) {
+    if !generated::screens_ready(web, !evidence.is_null()) {
         return Err(format!(
-            "Before asking for approval, run ac worker screens {} on the trusted Verify merge",
+            "Before continuing, run ac worker screens {} on the trusted Verify merge; capture may record its failure reason",
             pair.merge
         )
         .into());
@@ -188,10 +227,65 @@ pub(super) fn read(git: &Path, pair: &Pair, web: bool) -> Result<Value> {
     Ok(evidence)
 }
 
+pub(super) fn read(git: &Path, pair: &Pair, web: bool) -> Result<Value> {
+    read_record(git, pair, web)
+}
+
+fn write_unavailable_locked(git: &Path, pair: &Pair, reason: &str) -> Result<Value> {
+    let reason = reason.trim();
+    if reason.is_empty() {
+        return Err("Capture failure has no reason".into());
+    }
+    let parent = git.join("ac-screens");
+    fs::create_dir_all(&parent)?;
+    let dir = parent.join(pair.merge);
+    if dir.try_exists()? {
+        return read_record(git, pair, true);
+    }
+    let evidence = json!({
+        "base":pair.base,
+        "head":pair.head,
+        "merge":pair.merge,
+        "tree":pair.tree,
+        "outcome":"capture unavailable",
+        "reason":reason,
+    });
+    let out = tempfile::Builder::new()
+        .prefix(&format!("{}.", pair.merge))
+        .tempdir_in(&parent)?;
+    fs::write(
+        out.path().join("screens.json"),
+        serde_json::to_vec_pretty(&evidence)?,
+    )?;
+    match fs::rename(out.path(), &dir) {
+        Ok(()) => Ok(evidence),
+        Err(_) if dir.try_exists()? => read_record(git, pair, true),
+        Err(error) => Err(error.into()),
+    }
+}
+
+pub(super) fn lock(git: &Path, pair: &Pair) -> Result<fs::File> {
+    merge_lock(git, pair.merge)
+}
+
+pub(super) fn unavailable_locked(git: &Path, pair: &Pair, reason: &str) -> Result<Value> {
+    write_unavailable_locked(git, pair, reason)
+}
+
+#[cfg(test)]
+pub(super) fn unavailable_for(git: &Path, pair: &Pair, reason: &str) -> Result<Value> {
+    let _lock = merge_lock(git, pair.merge)?;
+    write_unavailable_locked(git, pair, reason)
+}
+
 pub(super) fn changed(evidence: &Value) -> Option<bool> {
     evidence["images"]
         .as_array()
         .map(|images| !images.is_empty())
+}
+
+pub(super) fn requires_decision(evidence: &Value) -> bool {
+    changed(evidence).unwrap_or(evidence["outcome"] == "capture unavailable")
 }
 
 pub(super) fn illustrated(evidence: &Value, question: &Value) -> bool {
