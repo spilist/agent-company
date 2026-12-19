@@ -631,6 +631,7 @@ fn render_changes(before: &Value, after: &Value) -> super::Result<Option<String>
                     _ => false,
                 },
                 "compose" => match specific {
+                    "tla" => false,
                     "amending" => changed == "compose::amending",
                     "header" => false,
                     _ => changed == &format!("compose-source::{specific}"),
@@ -671,6 +672,7 @@ fn render_changes(before: &Value, after: &Value) -> super::Result<Option<String>
                     "tla" => false,
                     _ => false,
                 },
+                "conversations" | "slots" | "publication" | "journal" => false,
                 _ => false,
             })
         };

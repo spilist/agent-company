@@ -30,12 +30,18 @@ def artifacts : List (String × String) := [
   ("crates/ac-cli/src/conversations/generated.rs", "// Generated from conversations/spec/Contract.lean and Containers.lean.\n" ++ rules.rust),
   ("crates/ac-cli/src/conversations/spec/generated/ContainersRules.tla", containerTla)]
 
+private def outputCases : Translate.Module := {
+  source := ""
+  tests := ""
+  cases := fun () => [("tla", pure [[toJson containerTla]])]
+}
+
 def main (args : List String) : IO UInt32 := do
   match args with
   | ["generate"] => Translate.generate artifacts
   | ["check-generated"] => Translate.checkGenerated artifacts
   | ["cases"] =>
-    (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJson [("conversations", rules)])).compress
+    (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJson [("conversations", rules), ("generated-output::conversations", outputCases)])).compress
     return 0
   | _ =>
     (← IO.getStderr).putStrLn "usage: conversationspec generate | check-generated | cases"
