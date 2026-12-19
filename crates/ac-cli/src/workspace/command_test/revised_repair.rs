@@ -14,6 +14,16 @@ fn a_repair_still_owed_or_claimed_after_the_reject_keeps_its_slot() {
 }
 
 #[test]
+fn a_relieved_main_continues_a_launch_the_previous_main_began() {
+    rejected_repair(Repair::Relieved);
+}
+
+#[test]
+fn a_relieved_main_reclaims_the_slot_of_a_launch_the_previous_main_began_once_main_rejected_it() {
+    rejected_repair(Repair::RelievedAfterReject);
+}
+
+#[test]
 fn a_committed_repair_assignment_keeps_its_slot() {
     rejected_repair(Repair::Returned);
     rejected_repair(Repair::AssignedThenRevised);
@@ -31,6 +41,8 @@ enum Repair {
     Rejected,
     Revised,
     Reported,
+    Relieved,
+    RelievedAfterReject,
     Claimed,
     Returned,
     AssignedThenRevised,
@@ -125,12 +137,30 @@ fn rejected_repair(case: Repair) {
         )
     };
     stand.set(vec![agent("native")]);
-    let run = || super::worker_ended_test::pass_raw(&w, name);
+    let main = std::cell::Cell::new(STARTER);
+    let run = || super::worker_ended_test::pass_as(&w, main.get(), name);
     let grant = format!("{name}-grant");
     let closed = || stand.posts(200).iter().any(|p| p["text"] == "x");
     let reject = |w: &Workspace| {
         w.apply("reject", "commander", json!({"operation":"assess","task":TASK,"expected":w.basis(),"report":"ws-old-report","verdict":"reject","summary":"Repair differently","evidence":[{"reference":"fixture","observation":"CI failed"}]}));
     };
+    let relieve = || main.set(super::worker_ended_test::relieve_main(&w));
+    if matches!(case, Repair::Relieved) {
+        let source = w.show()["comments"][0]["source"].clone();
+        let reason = "Started as a worker for this task";
+        let proof = [STARTER, STARTER];
+        assert!(administer(&w,&format!("{name}-register"),proof,json!({"operation":"register","session":name,"engine":"codex","provider_session":"native","label":name})).status.success());
+        assert!(administer(&w,&grant,proof,json!({"operation":"grant","session":name,"scope":{"kind":"target","key":format!("task:{TASK}")},"capabilities":["work"],"source":source,"reason":reason})).status.success());
+        relieve();
+        let first = run();
+        assert!(first.status.success(), "{}", String::from_utf8_lossy(&first.stderr));
+        assert!(w.credential(name).exists());
+        assert_eq!(w.show()["threads"][0]["session"], name);
+        assert!(grant_live(&w, &grant));
+        assert!(!closed());
+        assert!(run().status.success(), "a repeated pass replays");
+        return;
+    }
     if matches!(case, Repair::Reported) {
         // No judgment overtook the repair: it is assigned and receives its credential.
         assert!(run().status.success());
@@ -233,6 +263,9 @@ fn rejected_repair(case: Repair) {
     );
     assert!(!w.credential(name).exists());
     assert!(grant_live(&w, &grant));
+    if matches!(case, Repair::RelievedAfterReject) {
+        relieve();
+    }
     let mut intent = "Finished";
     if matches!(case, Repair::Revised) {
         w.apply("changed", STARTER, json!({"operation":"revise","task":TASK,"expected":w.basis(),"title":"Changed","requirements":"New intent","consumer":"commander","reason":"Updated"}));
@@ -275,7 +308,7 @@ fn rejected_repair(case: Repair) {
     assert!(run().status.success());
     assert_eq!(stand.posts(200).last().unwrap()["text"], "x");
     stand.set(vec![]);
-    super::revised_wait::released(&mut w, &stand, &root, shell, &agent, name, &revised, intent);
+    super::revised_wait::released(&mut w, &stand, &root, shell, &agent, name, &revised, intent, main.get());
 }
 
 #[test]
@@ -286,4 +319,23 @@ fn finished_repair_accepted() {
 #[test]
 fn finished_repair_cancelled() {
     rejected_repair(Repair::Cancelled);
+}
+
+#[test]
+fn an_answer_the_previous_main_wrote_starts_the_worker_after_a_relief() {
+    let (mut w, stand, root) = fixture();
+    let project = project(&root, "First");
+    let checkpoint = String::from_utf8(Command::new("git").arg("-C").arg(&project).args(["rev-parse", "HEAD"]).output().unwrap().stdout).unwrap().trim().to_owned();
+    git(&project, &["commit", "--quiet", "--allow-empty", "--message", "Advanced main"]);
+    let picked = prepare(&w, &root, &project, "Resume");
+    w.apply("old-wait", "old-worker", json!({"operation":"wait","task":TASK,"expected":w.basis(),"sortie":picked["result"]["key"],"reason":"Need answer","resume_when":"Main replies","uncertain":false,"commit":checkpoint}));
+    w.apply("resume-answer", "z-main", json!({"operation":"comment","thread":TASK,"body":"Please continue"}));
+    super::worker_ended_test::relieve_main(&w);
+    w.stop();
+    std::fs::write(root.join("resume-enabled"), "").unwrap();
+    stand.set(vec![pane("%5", "shell", "", "running", json!({"session_id":null,"pid":77,"started":5,"cwd":root.join("slots/1")}))]);
+    w.start();
+    let (_, record) = super::super::super::worker_helpers::worker_record(&stand, TASK);
+    assert_eq!(record["resume_report"], "ws-old-wait");
+    assert_eq!(record["resume_trigger"], "resume-answer");
 }

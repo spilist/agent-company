@@ -87,35 +87,58 @@ impl Restart<'_> {
         )?.exists([task, report, trigger, number])?;
         let db = storage::read_database(&store.join("journal.sqlite3"))?;
         let tx = db.unchecked_transaction()?;
-        let receipt = |suffix: &str| -> Result<Option<Value>> {
+        super::super::delivery::main_history::ensure(&tx)?;
+        let sent = |suffix: &str| -> Result<Option<(Value, i64)>> {
             use rusqlite::OptionalExtension;
-            let raw: Option<String> = tx
+            let row: Option<(String, i64)> = tx
                 .query_row(
-                    "SELECT receipt FROM workspace_requests WHERE key=?1",
+                    "SELECT receipt,sequence FROM workspace_requests WHERE key=?1",
                     [format!("{name}-{suffix}")],
-                    |row| row.get(0),
+                    |row| Ok((row.get(0)?, row.get(1)?)),
                 )
                 .optional()?;
-            Ok(raw.map(|s| serde_json::from_str(&s)).transpose()?)
+            Ok(row
+                .map(|(raw, sequence)| {
+                    Ok::<_, serde_json::Error>((serde_json::from_str(&raw)?, sequence))
+                })
+                .transpose()?)
+        };
+        let receipt = |suffix: &str| -> Result<Option<Value>> { Ok(sent(suffix)?.map(|(r, _)| r)) };
+        let by_main = |acting: &Value, sequence: i64| -> Result<bool> {
+            Ok(*acting == starter
+                || tx.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM main_binds b WHERE b.session=?1 AND b.sequence<?2 AND ?2<b.until)",
+                    rusqlite::params![acting.as_str(), sequence],
+                    |r| r.get(0),
+                )?)
+        };
+        let begun = match sent("register")? {
+            Some((r, sequence)) => r["result"] == *session && by_main(&r["acting"], sequence)?,
+            None => false,
+        };
+        let granted = match sent("grant")? {
+            Some((_, sequence)) => by_main(&grant["acting"], sequence)?,
+            None => false,
+        };
+        let revoked = match sent("revoke")? {
+            Some((r, sequence)) => {
+                by_main(&r["acting"], sequence)?
+                    && r["result"]["grant"] == grant_id
+                    && r["result"]["revoked_at"] == grant["revoked_at"]
+            }
+            None => false,
         };
         let exact = reserved
             && resume::valid_trigger(&tx, task, report, trigger)?
             && receipt("assign")?.is_none()
-            && receipt("register")?
-                .is_some_and(|r| r["acting"] == starter && r["result"] == *session)
+            && begun
             && session["engine"] == record["agent"]
             && grant["issuer"] == "administration"
-            && grant["acting"] == starter
+            && granted
             && grant["session"] == name
             && grant["scope"] == json!({"kind":"target","key":format!("task:{task}")})
             && grant["capabilities"] == json!(["work"])
-            && (grant["revoked_at"].is_null()
-                || (facts.gone
-                    && receipt("revoke")?.is_some_and(|r| {
-                        r["acting"] == starter
-                            && r["result"]["grant"] == grant_id
-                            && r["result"]["revoked_at"] == grant["revoked_at"]
-                    })));
+            && (grant["revoked_at"].is_null() || (facts.gone && revoked));
         let repair = trigger == resume::repair_key(task, report);
         // Acceptance retains the original report. Cancellation and revision clear ownership.
         let retained = entry["latest_report"] == report && entry["state"]["phase"] == "accepted";

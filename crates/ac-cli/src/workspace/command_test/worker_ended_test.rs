@@ -73,8 +73,22 @@ fn seed_rows(w: &Workspace, root: &std::path::Path) {
     ]);
 }
 
+pub(super) fn relieve_main(w: &Workspace) -> &'static str {
+    let source = w.show()["comments"][0]["source"].clone();
+    w.apply("main-ends", "commander", json!({"operation":"revoke_commission","commission":"main-commission","reason":"Relieved"}));
+    w.apply("next-main", "commander", json!({"operation":"register","session":"next-main","engine":"codex","provider_session":"next-main","label":"next-main"}));
+    assert!(std::process::Command::new(env!("CARGO_BIN_EXE_ac")).args(["workspace", "key"]).arg(&w.store).arg("next-main").output().unwrap().status.success());
+    w.apply("next-commission", "commander", json!({"operation":"commission","role":"main","sessions":["next-main"],"scope":{"kind":"company"},"capabilities":["manage","work"],"source":source,"reason":"Relieve main"}));
+    w.apply("next-bind", "next-main", json!({"operation":"bind","commission":"next-commission","generation":0,"session":"next-main","reason":"Relieved","evidence":[{"reference":"fixture","observation":"Registered"}]}));
+    "next-main"
+}
+
 pub(super) fn pass_raw(w: &Workspace, name: &str) -> std::process::Output {
-    let (store, key) = (w.store.to_str().unwrap(), w.credential(STARTER));
+    pass_as(w, STARTER, name)
+}
+
+pub(super) fn pass_as(w: &Workspace, main: &str, name: &str) -> std::process::Output {
+    let (store, key) = (w.store.to_str().unwrap(), w.credential(main));
     let args = ["pass", store, &w.endpoint, key.to_str().unwrap(), name];
     worker(w, "", &args).output().unwrap()
 }
