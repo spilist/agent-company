@@ -4,17 +4,20 @@ name: OG review
 # OpenGateway DeepSeek Eco model through Pi (docs/design/Review Before Return.md).
 # The commander allowed the OpenGateway key as an Actions secret on the
 # condition that only a ready pull request the commander opened can reach it:
-#   - the trigger is pull_request, never pull_request_target, so GitHub itself
-#     withholds secrets from a fork's run;
+#   - the trigger is pull_request_target, so GitHub reads this workflow file from
+#     the default branch and a branch of this repository cannot edit the gate or
+#     the step that holds the key before it runs; a fork's run reaches the job
+#     but the job condition and the Rust gate end it before the key is read;
 #   - the job `if` and the Rust gate in tools/xtask/og_review.rs both require a
 #     non-draft, open pull request whose head repository is this repository
 #     and whose author is spilist;
 #   - the checkout is the base commit, so no code from the pull request runs;
-#     the diff is read through the API and Pi runs without tools.
+#     the pull request is data read through the API, pinned to one base and head
+#     pair, and Pi runs without tools.
 # `cargo xtask-meta ci-test` runs the gate against event payloads and checks
 # this structure.
 on:
-  pull_request:
+  pull_request_target:
     types: [opened, synchronize, reopened, ready_for_review]
 
 permissions: {}
