@@ -81,14 +81,18 @@ fn task_text(task: &Value) -> String {
 
 /// Tasks explicitly asking for Linux-only verification or platform work stay on Linux hosts.
 pub(crate) fn requires_linux(task: &Value) -> bool {
-    let text = task_text(task);
+    let text = task_text(task).replace("non-linux", " ");
     [
-        "linux",
+        "linux gate",
+        "linux-only",
+        "linux only",
         "리눅스",
         "bubblewrap",
         "strace",
         "tla+",
         "native observer",
+        "rust process test",
+        "isolated rust test",
         "full local verification",
         "cargo xtask rust-test",
     ]
@@ -135,4 +139,14 @@ pub(crate) fn peer_repository_ready(row: &Value, mapped: &BTreeMap<String, PathB
         None | Some("") | Some("HEAD") => true,
         Some(commit) => crate::workspace::landing::share::ensure_commit(path, commit).is_ok(),
     }
+}
+
+/// Apply host-local platform and commit-location checks only to the local seat list.
+pub(crate) fn retain_local(view: &Value, list: &mut Vec<String>) {
+    list.retain(|id| {
+        view["journal"]["tasks"]
+            .as_array()
+            .and_then(|tasks| tasks.iter().find(|task| task["id"].as_str() == Some(id)))
+            .is_some_and(|task| admissible(view, task))
+    });
 }

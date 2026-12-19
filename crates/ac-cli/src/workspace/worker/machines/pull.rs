@@ -5,7 +5,7 @@ use crate::{
     workspace::{
         authority, client, credentials, delivery, lifecycle, repositories,
         types::Capability,
-        worker::{base, generated, named, repository, resume, seat_settings},
+        worker::{base, generated, named, repository, resume, seat_policy, seat_settings},
     },
 };
 use serde::{Deserialize, Serialize};
@@ -43,6 +43,8 @@ struct Offer {
     agent: String,
     capabilities: Vec<String>,
     repositories: Vec<String>,
+    #[serde(default)]
+    commits: Vec<String>,
     free_slots: usize,
 }
 
@@ -60,15 +62,44 @@ pub(in crate::workspace::worker) fn offer(provider: &str, capabilities: &[&str])
         return Err("Offer requires one confirmed idle session without pending questions".into());
     }
     let pane = matching[0];
+    let checkouts: Vec<_> = repositories::checkouts()
+        .into_iter()
+        .filter(|(_, path)| path.is_dir())
+        .collect();
+    let repositories = checkouts.iter().map(|(slug, _)| slug.clone()).collect();
+    let mut commits = Vec::new();
+    for (_, path) in &checkouts {
+        if let Ok(output) = std::process::Command::new("git")
+            .current_dir(path)
+            .args(["for-each-ref", "--format=%(objectname)"])
+            .output()
+            && output.status.success()
+        {
+            commits.extend(
+                String::from_utf8_lossy(&output.stdout)
+                    .lines()
+                    .filter(|line| !line.is_empty())
+                    .map(str::to_owned),
+            );
+        }
+        if let Ok(head) = std::process::Command::new("git")
+            .current_dir(path)
+            .args(["rev-parse", "HEAD"])
+            .output()
+            && head.status.success()
+        {
+            commits.push(String::from_utf8_lossy(&head.stdout).trim().to_owned());
+        }
+    }
+    commits.sort();
+    commits.dedup();
     Ok(serde_json::to_value(Offer {
         survey,
         provider_session: provider.into(),
         agent: pane.agent.clone(),
         capabilities: capabilities.iter().map(|s| (*s).to_owned()).collect(),
-        repositories: repositories::checkouts()
-            .into_iter()
-            .filter_map(|(slug, path)| path.is_dir().then_some(slug))
-            .collect(),
+        repositories,
+        commits,
         free_slots: seat::free_slots()?,
     })?)
 }
@@ -172,6 +203,15 @@ pub(in crate::workspace::worker) fn pull(
                 || lifecycle::main_session(&db)?.as_ref() != Some(&main)
             {
                 return Err("Seat settings or main changed during pickup".into());
+            }
+            let entry = named(&view["journal"]["tasks"], "id", &json!(task)).ok_or("No task")?;
+            if !offer.survey.platform_fits(entry) {
+                continue;
+            }
+            if seat_policy::report_commit(entry).is_some_and(|commit| {
+                commit != "HEAD" && !offer.commits.iter().any(|known| known == commit)
+            }) {
+                continue;
             }
             let allowed = authority::find(
                 &db,

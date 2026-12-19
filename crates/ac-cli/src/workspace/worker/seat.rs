@@ -209,10 +209,7 @@ pub(crate) fn candidates(view: &Value, main: &str) -> Vec<String> {
         let id = task["id"].as_str().unwrap_or("");
         let ready = task["state"]["phase"] == "ready";
         let taken = !task["current_sortie"].is_null();
-        if id.is_empty()
-            || !generated::seat_possible(ready, taken, false)
-            || !super::seat_policy::admissible(view, task)
-        {
+        if id.is_empty() || !generated::seat_possible(ready, taken, false) {
             continue;
         }
         let target = serde_json::json!({"kind":"task","id":id});
@@ -381,6 +378,7 @@ fn tick(
         .map_err(|error| fail(store, "read state", error))?;
     *checked = Some(seat_settings.version);
     let (mut list, landing) = available(&view, &main, &db)?;
+    super::seat_policy::retain_local(&view, &mut list);
     list.retain(|id| !policy.tasks.contains_key(id));
     let act = generated::seat_act(true, landing, free, !list.is_empty());
     if act != generated::SeatAct::Start {

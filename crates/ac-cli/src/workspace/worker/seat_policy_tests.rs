@@ -29,8 +29,22 @@ fn visible_screen_work_precedes_backend_work_and_boundary_words_do_not_match_ui(
     assert_eq!(out, ["b-screen", "d-web", "a-build", "c-backend"]);
     assert!(!visible_result("build require guide suite quick"));
     assert!(visible_result("사령관 화면에서 보이게 한다"));
-    assert!(requires_linux(&task("x", "Linux gate", "Run Linux tests")));
+    assert!(requires_linux(&task(
+        "x",
+        "Linux gate",
+        "Run the Linux gate and Rust process tests"
+    )));
     assert!(requires_linux(&task("x", "TLA model", "check TLA+")));
+    assert!(requires_linux(&task(
+        "x",
+        "Isolated",
+        "Run isolated Rust tests"
+    )));
+    assert!(!requires_linux(&task(
+        "x",
+        "Non-Linux build",
+        "Fix the non-Linux xtask build"
+    )));
     assert!(!requires_linux(&task(
         "x",
         "Docs",

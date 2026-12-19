@@ -79,7 +79,7 @@ fn task_view(task: &journal::types::Task) -> Value {
     let reports: Vec<_> = task
         .reports
         .iter()
-        .map(|r| json!({"actor":r.actor}))
+        .map(|r| json!({"id":r.id, "actor":r.actor, "commit":r.commit}))
         .collect();
     let revision = task.requirements();
     let mut row = json!({
@@ -96,4 +96,26 @@ fn task_view(task: &journal::types::Task) -> Value {
         row["revisions"] = json!(task.revisions);
     }
     row
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_seat_view_keeps_report_id_and_commit_for_commit_location_placement() {
+        let task: journal::types::Task = serde_json::from_value(json!({
+            "id":"ws-task","mission":"m1","state":{"phase":"ready","revision":1,"generation":1},
+            "current_sortie":null,"latest_report":"r1",
+            "revisions":[{"revision":1,"mission_revision":1,"title":"T","requirements":"R","consumer":"c",
+                "authority":"a","reason":"why","actor":"commander","recorded_at":"0"}],
+            "sorties":[],"assessments":[],
+            "reports":[{"id":"r1","actor":"worker","sortie":"s1","basis":{"mission_revision":1,"revision":1,"generation":1},
+                "outcome":"delivered","summary":"done","evidence":[],"commit":"1111111111111111111111111111111111111111","recorded_at":"0"}]
+        })).unwrap();
+        let row = task_view(&task);
+        assert_eq!(row["reports"][0]["id"], "r1");
+        assert_eq!(row["reports"][0]["commit"], "1".repeat(40));
+        assert_eq!("1111111111111111111111111111111111111111".len(), 40);
+    }
 }
