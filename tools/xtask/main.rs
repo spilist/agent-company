@@ -450,7 +450,7 @@ fn main() -> Result {
         ["ci-test"] => ci::cases().and_then(|()| verify::cases()),
         ["verify-lanes-test"] => verify::cases(),
         ["verify-reservation-probe", millis] => verify::reservation_probe(millis),
-        ["verify-lock-probe", dir, name] => verify::fixture(&["lock", dir, name]),
+        ["verify-lock-probe", args @ ..] => verify::fixture(&[&["lock"][..], args].concat()),
         ["verify-affinity-probe", cpu] => verify::fixture(&["affinity", cpu]),
         ["verify-affinity-mask"] => verify::fixture(&["mask"]),
         ["ci-lean"] => pins::lean(),

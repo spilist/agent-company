@@ -1,4 +1,6 @@
 //! Admission and timing for full local verification.
+#[cfg(target_os = "linux")]
+mod cancel;
 use super::{Result, clean_tree, git, phase, verify_local};
 use std::{
     fs,
@@ -176,6 +178,15 @@ mod lanes {
         }
     }
 
+    pub(super) fn acquire_file(dir: &Path, name: &str) -> Result<Option<fs::File>> {
+        let file = open_lock(dir, name)?;
+        if !try_file(&file)? {
+            return Ok(None);
+        }
+        rustix::io::fcntl_setfd(&file, rustix::io::FdFlags::empty())?;
+        Ok(Some(file))
+    }
+
     fn candidates(plan: &Plan, allowed: &[usize]) -> Vec<(usize, Vec<usize>)> {
         let mut choices = plan
             .lanes
@@ -212,8 +223,7 @@ mod lanes {
         let started = Instant::now();
         loop {
             for (index, chosen) in &choices {
-                let file = open_lock(&dir, &format!("lane-{index}.lock"))?;
-                if try_file(&file)? {
+                if let Some(file) = acquire_file(&dir, &format!("lane-{index}.lock"))? {
                     let file = vec![file];
                     sched_setaffinity(None, &mask(chosen)?)?;
                     return Ok(Lease {
@@ -226,17 +236,16 @@ mod lanes {
             }
             if choices.is_empty() {
                 let overlap = reserved_overlap(&plan, &allowed);
-                if !overlap.is_empty() {
-                    let file = open_lock(&dir, "reserve.lock")?;
-                    if try_file(&file)? {
-                        sched_setaffinity(None, &mask(&overlap)?)?;
-                        return Ok(Lease {
-                            _files: vec![file],
-                            lane: None,
-                            cpus: overlap,
-                            waited: started.elapsed().as_secs_f64(),
-                        });
-                    }
+                if !overlap.is_empty()
+                    && let Some(file) = acquire_file(&dir, "reserve.lock")?
+                {
+                    sched_setaffinity(None, &mask(&overlap)?)?;
+                    return Ok(Lease {
+                        _files: vec![file],
+                        lane: None,
+                        cpus: overlap,
+                        waited: started.elapsed().as_secs_f64(),
+                    });
                 }
             }
             std::thread::sleep(std::time::Duration::from_millis(200));
@@ -364,6 +373,7 @@ mod lanes {
             .output()?;
         assert!(output.status.success(), "{output:?}");
         assert_eq!(String::from_utf8(output.stdout)?.trim(), chosen.to_string());
+        super::cancel::cases()?;
         Ok(())
     }
 
@@ -436,6 +446,9 @@ pub fn reservation_probe(millis: &str) -> Result {
 pub fn fixture(args: &[&str]) -> Result {
     match args {
         ["lock", dir, name] => lanes::lock_probe(dir, name),
+        ["lock", dir, name, "cancel", mode] => cancel::cancel_probe(dir, name, mode),
+        ["lock", _dir, _name, "hold"] => cancel::hold_probe(),
+        ["lock", dir, name, "link"] => cancel::link_probe(dir, name),
         ["affinity", cpu] => lanes::affinity_probe(cpu),
         ["mask"] => lanes::affinity_mask(),
         _ => Err("Unknown verification lane fixture".into()),
