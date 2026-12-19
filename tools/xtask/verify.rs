@@ -25,7 +25,7 @@ struct Single {
 #[cfg(not(target_os = "linux"))]
 impl Single {
     fn acquire() -> Result<(Self, f64)> {
-        let dir = fs::temp_dir().join("agent-company-verify");
+        let dir = std::env::temp_dir().join("agent-company-verify");
         fs::create_dir_all(&dir)?;
         let file = fs::File::options()
             .create(true)
