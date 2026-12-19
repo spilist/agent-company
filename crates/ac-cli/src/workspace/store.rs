@@ -400,9 +400,18 @@ pub fn tag(root: &Path, view: &str, revision: Option<i64>) -> Result<String> {
     let perf = serde_json::to_string(&super::perf::projection(root))?;
     let machines = super::worker::machines::tag(root);
     // An import into the archive changes the commander's terminal list without a journal revision.
-    let archive = fs::metadata(root.join("conversations.sqlite3"))
-        .map(|m| (m.len(), m.modified().ok()))
-        .ok();
+    let stamp = |path: std::path::PathBuf| {
+        fs::metadata(path)
+            .map(|m| (m.len(), m.modified().ok()))
+            .ok()
+    };
+    let hook = crate::conversations::input_db_path();
+    let archive = (
+        stamp(root.join("conversations.sqlite3")),
+        stamp(root.join("conversations.sqlite3-wal")),
+        stamp(hook.clone()),
+        stamp(hook.with_extension("sqlite3-wal")),
+    );
     let devices = super::push::devices::counts_readonly(root);
     let checkouts = super::repositories::checkouts();
     let catalogs: Vec<_> = super::repositories::all(&tx)?
