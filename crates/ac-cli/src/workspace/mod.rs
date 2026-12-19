@@ -62,6 +62,7 @@ mod settings_write;
 mod source_inventory;
 mod stats;
 mod store;
+pub mod tailscale;
 mod task_origin;
 mod task_sources;
 mod task_time;

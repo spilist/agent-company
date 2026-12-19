@@ -17,13 +17,27 @@ impl std::error::Error for Refused {}
 /// Every response is read whole, so each has a finite bound after decoding.
 /// Only the full snapshot may exceed the general one; image, vault and request-body limits are separate.
 const RESPONSE_LIMIT: u64 = 16 << 20;
-const STATE_LIMIT: u64 = 64 << 20;
+const STATE_LIMIT: u64 = 256 << 20;
+
+fn gzip_snapshot(
+    source: impl std::io::Read,
+    limit: u64,
+) -> std::result::Result<Vec<u8>, ureq::Error> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    flate2::read::MultiGzDecoder::new(source)
+        .take(limit + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > limit {
+        return Err(ureq::Error::BodyExceedsLimit(limit));
+    }
+    Ok(bytes)
+}
 
 // Keep gzip local to snapshot reads. Enabling it across ureq also changes raw wire readers.
 fn snapshot(
     response: &mut ureq::http::Response<ureq::Body>,
 ) -> std::result::Result<Vec<u8>, ureq::Error> {
-    use std::io::Read;
     if response
         .headers()
         .get("content-encoding")
@@ -35,14 +49,7 @@ fn snapshot(
             .limit(STATE_LIMIT)
             .read_to_vec();
     }
-    let mut bytes = Vec::new();
-    flate2::read::MultiGzDecoder::new(response.body_mut().as_reader())
-        .take(STATE_LIMIT + 1)
-        .read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > STATE_LIMIT {
-        return Err(ureq::Error::BodyExceedsLimit(STATE_LIMIT));
-    }
-    Ok(bytes)
+    gzip_snapshot(response.body_mut().as_reader(), STATE_LIMIT)
 }
 
 pub fn call(
@@ -428,6 +435,7 @@ pub(super) fn hook(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::{Cursor, Write};
 
     #[test]
     fn a_response_over_the_limit_is_not_retried() {
@@ -436,6 +444,29 @@ mod tests {
         ));
         assert!(!permanent(
             "Workspace snapshot timed out while reading the response body"
+        ));
+    }
+
+    #[test]
+    fn a_full_snapshot_has_a_finite_256_mib_bound() {
+        assert_eq!(STATE_LIMIT, 256 << 20);
+    }
+
+    #[test]
+    fn the_gzip_snapshot_decoder_rejects_decoded_bytes_over_its_limit() {
+        let payload = b"decoded workspace snapshot";
+        let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        encoder.write_all(payload).unwrap();
+        let compressed = encoder.finish().unwrap();
+        let limit = payload.len() as u64;
+
+        assert_eq!(
+            gzip_snapshot(Cursor::new(&compressed), limit).unwrap(),
+            payload
+        );
+        assert!(matches!(
+            gzip_snapshot(Cursor::new(&compressed), limit - 1),
+            Err(ureq::Error::BodyExceedsLimit(bound)) if bound == limit - 1
         ));
     }
 }

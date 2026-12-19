@@ -125,6 +125,50 @@ theorem length_accepts_iff (lines : Nat) (record : Option Nat) :
       (record = none ∧ lines ≤ 500) ∨ (∃ n, record = some n ∧ (lines ≤ 500 ∨ lines ≤ n)) := by
   cases record <;> simp [lengthAccepts]
 
+def occurrences (line : String) (lines : List String) : Nat :=
+  (lines.filter (· == line)).length
+
+theorem occurrences_eq_count (line : String) (lines : List String) :
+    occurrences line lines = lines.count line := by
+  simp [occurrences, List.count_eq_length_filter]
+
+def commentsAccept (lines record : List String) : Bool :=
+  lines.all fun line => occurrences line lines ≤ occurrences line record
+
+theorem comments_accept_iff (lines record : List String) :
+    commentsAccept lines record = true ↔ ∀ line, lines.count line ≤ record.count line := by
+  simp only [commentsAccept, occurrences_eq_count, List.all_eq_true, decide_eq_true_eq]
+  constructor
+  · intro held line
+    by_cases present : line ∈ lines
+    · exact held line present
+    · simp [List.count_eq_zero_of_not_mem present]
+  · intro held line _
+    exact held line
+
+theorem comments_accept_removal (lines fewer record : List String)
+    (accepted : commentsAccept lines record = true) (removed : fewer.Sublist lines) :
+    commentsAccept fewer record = true := by
+  rw [comments_accept_iff] at *
+  intro line
+  exact Nat.le_trans (removed.count_le line) (accepted line)
+
+theorem comments_accept_no_record (lines : List String) :
+    commentsAccept lines [] = true ↔ lines = [] := by
+  rw [comments_accept_iff]
+  constructor
+  · intro held
+    cases lines with
+    | nil => rfl
+    | cons line rest => simpa using held line
+  · intro empty line
+    simp [empty]
+
+def commentDirectives : List String :=
+  ["@ts-expect-error", "@ts-ignore", "@ts-nocheck", "@ts-check", "oxlint-disable",
+    "oxlint-enable", "eslint-disable", "eslint-enable", "svelte-ignore", "@vite-ignore",
+    "<reference"]
+
 abbrev Path := List String
 
 inductive Shape where

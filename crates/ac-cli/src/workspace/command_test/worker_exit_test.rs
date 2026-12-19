@@ -272,6 +272,22 @@ fn exit_warnings_restart_after_success_or_a_reason_change_and_clear_on_work() {
 }
 
 #[test]
+fn a_pane_whose_composer_cannot_be_read_is_closed_after_the_report_not_typed_into() {
+    let mut worker = Worker::reported();
+    worker.stand.draft("u");
+    assert_eq!(worker.step("exit")["standing"], "finished");
+    assert!(worker.files.join("exit").exists());
+    assert!(!worker.files.join("exit-refusals").exists());
+    assert!(worker.warning(BLOCKED).is_none());
+    let posts = worker.stand.posts(200);
+    assert!(posts.iter().all(|post| post["text"] != "/exit"), "no exit text: {posts:?}");
+    let tail: Vec<_> = posts[posts.len() - 2..].iter().map(|post| (post["key"].as_str(), post["text"].as_str())).collect();
+    assert_eq!(tail, [(Some("C-b"), None), (None, Some("x"))], "the pane is closed: {posts:?}");
+    worker.close();
+    worker.release();
+}
+
+#[test]
 fn a_never_taken_rested_worker_closes_without_a_report() {
     let mut worker = Worker::registered();
     worker.agent_state("idle");

@@ -17,13 +17,24 @@ use std::{
     env, fs,
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    sync::atomic::{AtomicI32, Ordering},
     time::Instant,
 };
 
 type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
+static VERIFY_LEASE_FD: AtomicI32 = AtomicI32::new(-1);
+
+pub(crate) fn set_verify_lease_fd(fd: i32) {
+    VERIFY_LEASE_FD.store(fd, Ordering::Relaxed);
+}
+
 fn command(program: &str) -> Command {
     let mut cmd = Command::new(program);
+    let lease_fd = VERIFY_LEASE_FD.load(Ordering::Relaxed);
+    if lease_fd >= 0 {
+        cmd.env("AC_VERIFY_LEASE_FD", lease_fd.to_string());
+    }
     for key in env::vars_os().map(|(key, _)| key) {
         if key == "CARGO_MANIFEST_DIR"
             || key == "CARGO_MANIFEST_PATH"
@@ -105,7 +116,14 @@ fn ac() -> Result<String> {
     binary.ok_or_else(|| "Cargo did not report the ac executable".into())
 }
 
+fn slot() -> Result<bool> {
+    Ok(git(&["rev-parse", "--absolute-git-dir"])?
+        != git(&["rev-parse", "--path-format=absolute", "--git-common-dir"])?)
+}
 fn docs() -> Result {
+    if slot()? {
+        phase("Web dependencies", prepare::share)?;
+    }
     let binary = ac()?;
     for args in [
         "sources",
@@ -347,8 +365,7 @@ fn clean_tree() -> Option<String> {
 #[cfg_attr(target_os = "macos", allow(dead_code))]
 fn verify_local() -> Result {
     phase("Isolation", || isolation(false))?;
-    let slot = git(&["rev-parse", "--absolute-git-dir"])?
-        != git(&["rev-parse", "--path-format=absolute", "--git-common-dir"])?;
+    let slot = slot()?;
     if slot {
         prepare::own_tools()?;
         prepare::tools_share()?;
@@ -356,9 +373,6 @@ fn verify_local() -> Result {
     phase("Rust format", format_rust)?;
     phase("Doctor", pins::doctor)?;
     verify_docs()?;
-    if slot {
-        phase("Web dependencies", prepare::share)?;
-    }
     phase("Lean", formal::build)?;
     phase("Generated freshness", || formal::each("check-generated"))?;
     verify_suites(false)
@@ -466,7 +480,7 @@ fn main() -> Result {
         ["ci-test"] => ci::cases().and_then(|()| verify::cases()),
         ["verify-lanes-test"] => verify::cases(),
         ["verify-reservation-probe", millis] => verify::reservation_probe(millis),
-        ["verify-lock-probe", dir, name] => verify::fixture(&["lock", dir, name]),
+        ["verify-lock-probe", args @ ..] => verify::fixture(&[&["lock"][..], args].concat()),
         ["verify-affinity-probe", cpu] => verify::fixture(&["affinity", cpu]),
         ["verify-affinity-mask"] => verify::fixture(&["mask"]),
         ["ci-lean"] => pins::lean(),

@@ -17,13 +17,7 @@ pub(super) fn check(w: &Workspace, thread: &str) {
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("service unavailable"));
     const MIB: usize = 1 << 20;
-    let sizes = [
-        64 * MIB,
-        64 * MIB + 1,
-        16 * MIB + 1,
-        16 * MIB + 1,
-        16 * MIB + 1,
-    ];
+    let sizes = [64 * MIB + 1, 16 * MIB + 1, 16 * MIB + 1, 16 * MIB + 1];
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let endpoint = format!("http://{}/agent-company", listener.local_addr().unwrap());
     let server = std::thread::spawn(move || {
@@ -49,7 +43,7 @@ pub(super) fn check(w: &Workspace, thread: &str) {
             let mut stream = reader.into_inner();
             let pad = (size - 10) as u64;
             let gzip = head.to_ascii_lowercase().contains("accept-encoding: gzip");
-            assert_eq!(gzip, index < 3, "snapshot negotiation at request {index}");
+            assert_eq!(gzip, index < 2, "snapshot negotiation at request {index}");
             let body = |out: &mut dyn Write| -> std::io::Result<()> {
                 out.write_all(b"{\"pad\":\"")?;
                 std::io::copy(&mut std::io::repeat(b'a').take(pad), out)?;
@@ -93,10 +87,8 @@ pub(super) fn check(w: &Workspace, thread: &str) {
     };
     assert_eq!(
         success(run(&["show"]))["pad"].as_str().unwrap().len(),
-        64 * MIB - 10
+        64 * MIB - 9
     );
-    let error = refused(run(&["show"]), "exceeds the 64 MiB limit for this read");
-    assert!(!error.contains("outcome unknown"), "{error}");
     let inbox = success(run(&["inbox", "worker-a", "0"]));
     assert_eq!(inbox["pad"].as_str().unwrap().len(), 16 * MIB - 9);
     refused(
@@ -113,7 +105,6 @@ pub(super) fn check(w: &Workspace, thread: &str) {
     assert_eq!(
         server.join().unwrap(),
         [
-            "GET /agent-company/api/state HTTP/1.1",
             "GET /agent-company/api/state HTTP/1.1",
             "GET /agent-company/api/state?session=worker-a HTTP/1.1",
             "GET /agent-company/api/source-observations/oversized HTTP/1.1",

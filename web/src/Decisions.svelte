@@ -39,19 +39,11 @@
       open(question.thread, question.id);
     });
   }
-  function toGoals(button: HTMLButtonElement) {
-    const goals = button.closest('main')?.querySelector<HTMLElement>('.goals');
-    if (!goals) return;
-    goals.tabIndex = -1;
-    goals.scrollIntoView({ block: 'start' });
-    goals.focus({ preventScroll: true });
-  }
 </script>
 
 <section class="decisions board-section" aria-label="Decisions waiting for you">
   <p class="head section-title"><strong>Decisions</strong>{#if cards.length}<span>{cards.length} waiting</span>{:else if also.length}<span>{also.length} {also.length === 1 ? 'conversation needs' : 'conversations need'} you</span>{:else}<span class="none">No decision is waiting for you.</span>{/if}
     {#if archive || loadHistory}<button class="past" aria-expanded={expanded} onclick={loadHistory ?? (() => expanded = !expanded)}>History</button>{/if}
-    {#if archive || loadHistory}<button class="past to-goals" onclick={e => toGoals(e.currentTarget)}>Go to goals<span aria-hidden="true"> ↓</span></button>{/if}
   </p>
   {#if push}<DecisionPush {...push} {root} {data} pending={cards.some(card => card.question.state !== 'mending')} />{/if}
   {#if expanded && archive}
@@ -88,9 +80,6 @@
 </section>
 
 <style>
-  .past.to-goals { margin-left: 0; display: none; }
-  :global(.stage:has(.goals)) .to-goals { display: block; }
-  :global(main.workspace .goals:focus-visible) { outline-offset: -2px; }
   .head { gap: 0 var(--g3); align-items: center; }
   .past { margin: calc(-1 * var(--g3)) 0 calc(-1 * var(--g3)) auto; min-height: var(--tap); padding: 0; border: 0; background: transparent; text-decoration: underline; }
   .none { color: var(--dim); }

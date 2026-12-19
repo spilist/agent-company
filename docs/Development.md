@@ -60,15 +60,17 @@ A worker pushes its commit on the `worker/<session>` ref before reporting so ano
 A passing run also records a reuse marker under `ac-verify/reuse/` with the tree, elapsed milliseconds and a fingerprint of OS, architecture, slot-vs-main mode, explicit thread setting and tool versions (rustc, cargo, node, npm, lake, bwrap, strace, java, Playwright).
 A later `cargo xtask verify` on the same clean unchanged tree and matching fingerprint returns immediately with a reuse line; a different tree, dirty tree, changed tool/environment or `AC_VERIFY_NO_REUSE=1` runs the full checks. The marker is written only after a complete pass, and CI still verifies the integrated merge tree.
 
-On Linux, full local runs coordinate across checkouts and clones on the same machine.
+On Linux, full local runs under the same OS account coordinate across checkouts and clones on the same machine.
+Separate OS accounts on the same host use separate lock directories and do not coordinate, so this boundary covers same-account deployments.
 They reserve one of the machine-wide CPU lanes before starting: up to four CPUs left after keeping every ten-CPU lane, or one quarter on smaller machines, stay outside verification lanes for interactive work and installation.
 The remaining online CPUs form lanes at least ten CPUs wide where that many fit; the lane count and sizes follow the machine rather than a host name.
 For example, a 36-CPU machine has lanes of 11, 11 and 10 CPUs with four CPUs outside the lanes.
-A run holds one lane's file lock and sets its own and all later child processes' Linux CPU affinity to that lane, so Cargo builds, model checkers, tests and browsers cannot overlap another run's CPUs.
+A run holds one lane's file lock with its descriptor inheritable by child processes, and sets its own and all later child processes' Linux CPU affinity to that lane, so Cargo builds, model checkers, tests and browsers cannot overlap another run's CPUs even if only the verifier is stopped.
+An interrupted run keeps its lane until the last descendant holding the inherited descriptor exits.
 Runs without a free lane wait, report that wait separately from verification time, and remain subject to the same complete checks.
 A run that starts clean and changes while waiting stops instead of certifying a tree different from the one it queued for.
 The effective affinity tells the existing Rust and browser budget its available CPUs; an explicit `RUST_TEST_THREADS` still keeps the two suites serial.
-The shared lock files live under the user's runtime directory, then their cache directory, with a temporary-directory fallback, and need no cleanup after a process exits.
+The shared lock files live under the user's runtime directory, then their cache directory, with a temporary-directory fallback, and need no cleanup after the last process holding a lock descriptor exits.
 An older checkout without this rule can still run beside a new one until its current verification finishes; the rule takes effect for every run that contains it.
 Every test must pass alone and inside the full run, on an idle or a loaded machine.
 A test the change does not touch that fails only in the full run shows a defect in that test, its fixture or the product, such as a shared port, a process, a clock or a background record.
@@ -95,7 +97,7 @@ Raw `cargo test`, `npm test` and arbitrary worker commands bypass the runner.
 The hosted workflow compiles the launcher tests but runs the suites directly because its disposable runners have no operator store, services or panes and need no change to their namespace policy.
 Compilation, proof and model tools, repository checks such as `ac docs check` and `ac company describe`, package tools and advisory downloads remain trusted host operations with their normal caches.
 
-The launcher gives each suite private processes, loopback, temporary files and HOME, with no inherited service settings, terminal input, runtime sockets or operator home mount.
+The launcher gives each suite private processes, loopback, temporary files and HOME, with no inherited service settings, terminal input, runtime sockets or operator home mount; it also closes the inherited verification lease descriptor above standard I/O before entering the sandbox so the lease stays outside the test boundary.
 The launcher rejects configured operator state that overlaps a test mount before it starts the test. Keep the store and settings outside the checkout and shared dependency directories.
 It mounts the checkout and Git metadata read-only, hides worker files, and supplies browser packages and the browser cache read-only for web tests.
 Only the Playwright results directory is writable on the host during those tests.
@@ -155,7 +157,7 @@ See the [WebKit observations](<design/reviews/Phone Find Focus.md>) for the limi
 
 ## Looking at the installed build
 
-When the [installation check](Landing.md#install-the-held-merge) calls for broad visual coverage, main can photograph the installed build with this command.
+When the [installation check](Landing.md#install-the-held-merge) calls for broad visual coverage, main can photograph the installed build with this command so main sees the screens before the commander does.
 
 ```sh
 ac workspace look "$HOME/.local/share/agent-company" "/tmp/look-$(date +%F)"
@@ -164,8 +166,12 @@ ac workspace look "$HOME/.local/share/agent-company" "/tmp/look-$(date +%F)"
 The command copies the store read-only to a disposable copy outside the store, serves the installed build (`STORE/runtime/current`) on a free loopback port, and captures level 0, repository zoom, goal whiteboard, a post-it, the file explorer and the company links index at 390x844 touch and 1280x800 (12 photographs) plus the machine-checkable product rules into the capture folder (`rules.json` and `rules.md`).
 The service stays running and stored data is preserved.
 SQLite may update reader marks in the shared WAL index (`journal.sqlite3-shm`).
+[copy_store](../crates/ac-cli/src/workspace/look.rs#copy_store) copies the journal from one read snapshot pinned before the backup starts, so a writer that commits between backup steps cannot mix two states.
+[look](../crates/ac-cli/src/workspace/look.rs#look) resolves `runtime/current` once and both serves and reads the key from that release, so an installation that switches the link during a capture does not mix two.
+The [look](../crates/ac-cli/src/workspace/look.rs#look) capture refuses a folder inside the store; its nearest existing ancestor is resolved before anything is created, so an alias such as `/var` for `/private/var` or a linked parent cannot hide one.
 Run it from the ac checkout after `cargo xtask web-bootstrap` (or set `AC_LOOK_WEB_DIR` to its `web` directory), since the capture script is `web/playwright.config.ts`.
 The disposable server uses a private home and runtime directory to keep the caller's [reply routes and pending markers](<design/reviews/Capture Reply Routes.md>) intact.
+An automatic queue comparison in [serve_and_capture](../crates/ac-cli/src/workspace/look.rs#serve_and_capture) keeps the service's standard error and its own rule and capture output quiet, as the browser driver's output is, so only the comparison report reaches its reader.
 
 The [journal view](../web/Journal.md) renders persisted missions, tasks, reports and assessments; use `cargo xtask journal-view /path/to/store` after recording work.
 
@@ -182,6 +188,7 @@ Use `cargo xtask docs-verify` for ordinary prose iteration; it checks document p
 Consumed metadata and executable examples also require their affected checks.
 The files profile limits each handwritten source file to 500 physical lines and refuses growth against the merge-base record read from git, with no committed baseline file to reconcile. Vendored code under `vendor/` is counted in totals but not length-enforced.
 Verification prints physical line totals by category without gating those totals.
+The same step refuses a change that adds or rewords an explanatory comment line; the [document contract](<../crates/ac-cli/src/docs/Document Contract.md>) says what it reads, and `ac docs check --profile files --lengths --base REV docs` names every file holding one that is new since REV.
 Reuse passing evidence while its subject and assumptions remain unchanged, and run full verification once the integrated candidate is ready; further repairs require the affected checks again.
 `cargo xtask test slots` runs one domain, a folder of `crates/ac-cli/src`: its Lean build, generated freshness, TLA+ models, and its Rust unit and process tests.
 A nested domain is named by its path, as in `cargo xtask test workspace/duty`. Focused runs check TLA+ models directly in the selected folder’s `spec/`. Use `cargo xtask verify` for all nested models and shared helpers in `testing/`.
