@@ -445,7 +445,7 @@ fn product(w: &Workspace, root: &Path, engine: &str) -> (PathBuf, PathBuf, PathB
 }
 
 fn product_prompt(prompt: &str) {
-    for word in [TASK, "AGENTS.md", "keep your work inside", "workspace show", "describe take comment report wait acknowledge", "comments", "amended.digest", "source.snapshot", "immediately before reporting"] {
+    for word in [TASK, "AGENTS.md", "keep your work inside", "workspace show", "describe take comment report wait acknowledge", "comments", "amended.digest", "source.snapshot", "immediately before reporting", "use subagents for independent parts", "does not replace the main's or commander's review", "you decide when to split", "cannot start or fails", "say so on the conversation"] {
         assert!(prompt.contains(word), "Missing {word} in {prompt}");
     }
     for local in [".agents/skills", "xtask", "Landing.md", "spilist/"] {
