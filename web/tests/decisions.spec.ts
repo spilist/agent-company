@@ -677,7 +677,7 @@ test('a decision card reads its wait, a long repository and its goal on one row 
     await setup.close();
     await f.enroll(); await f.frame(first);
     const source = (await f.state()).comments[0].source;
-    const ask = async (thread: string, body: string) => (await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body, options: ['Installation only', 'Whole first use'], respondent: 'commander', affects: [], supersedes: null })).key as string;
+    const ask = async (thread: string, body: string, supersedes: string | null = null) => (await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body, options: ['Installation only', 'Whole first use'], respondent: 'commander', affects: [], supersedes })).key as string;
     const goalTask = async (title: string, repository = slug) => {
       const goal = (await f.apply('fixture-codex', { operation: 'interpret', thread: first, basis: (await f.thread(first)).basis, mission: null, mission_revision: null, repository, title, intent: 'Own installation failures.', source, reason: 'Interpret the original request' })).result.object as string;
       const task = (await f.apply('fixture-codex', { operation: 'work', thread: first, basis: (await f.thread(first)).basis, mission: goal, mission_revision: 1, repository, title: `Observe ${title}`, requirements: 'Retain the failed caller.', consumer: 'fixture-claude', session: 'fixture-codex' })).result.object as string;
@@ -689,8 +689,8 @@ test('a decision card reads its wait, a long repository and its goal on one row 
     const pairs = [[plain, slug, await peer(twin), twin], [await peer(red), red, await peer(web), web]] as const;
     const longGoal = await goalTask(long);
     const longAsked = await ask(longGoal.task, 'Keep the old installer log until the repair lands?');
-    await ask(first, 'Read the pages in the order of the legacy board?');
-    const replacing = await ask(first, 'Read the pages top to bottom, decisions first?');
+    const replaced = await ask(first, 'Read the pages in the order of the legacy board?');
+    const replacing = await ask(first, 'Read the pages top to bottom, decisions first?', replaced);
     for (const [width, height, touch] of [[390, 844, true], [844, 390, true], [1280, 800, false], [320, 640, true]] as const) {
       const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch });
       const page = await context.newPage();

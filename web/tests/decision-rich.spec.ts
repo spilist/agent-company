@@ -132,7 +132,7 @@ test('an evidence page shows inside the decision, sealed, and its address opens 
     expect(firstLineTop).toBeLessThan(400);
     await page.screenshot({ path: info.outputPath('decision-evidence-390x844.png') });
 
-    const both = await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Should I also move the backup?', options: ['Yes', 'No'], respondent: 'commander', affects: [], supersedes: null, grounds: 'Markdown note.', images: [], evidence_html });
+    const both = await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Should I also move the backup?', options: ['Yes', 'No'], respondent: 'commander', affects: [], supersedes: question, grounds: 'Markdown note.', images: [], evidence_html });
     const bothId = (both as { key: string }).key;
     await page.goto(`${f.origin}/agent-company/`);
     await f.whole(page);

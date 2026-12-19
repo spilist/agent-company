@@ -11,12 +11,12 @@ test.describe('decision replacement', () => {
       const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Plan today', session: 'fixture-codex' })).result.thread;
       await f.enroll();
       await f.connect(page);
-      const ask = async (body: string, grounds?: string) => (await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body, grounds, options: ['Keep it'], respondent: 'commander', affects: [], supersedes: null })).key;
+      const ask = async (body: string, grounds?: string, supersedes: string | null = null) => (await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body, grounds, options: ['Keep it'], respondent: 'commander', affects: [], supersedes })).key;
       const cards = page.locator('[data-decision]');
       const original = await ask('Which goals should we keep?', 'Retain the original calendar.');
       await expect(cards).toHaveCount(1);
       const href = await cards.locator('a.grounds').getAttribute('href');
-      const next = await ask('Keep the daily schedule?');
+      const next = await ask('Keep the daily schedule?', undefined, original);
       await expect(cards).toContainText('replaces an earlier decision');
       await expect(cards).toHaveCount(1);
       await page.screenshot({ path: info.outputPath('replacement.png') });
@@ -88,8 +88,8 @@ for (const width of [390, 1280]) {
       const unknown = await f.apply('fixture-codex', { operation: 'question', thread: other, basis: (await f.thread(other)).basis, body: 'Legacy decision?', respondent: 'fixture-codex', options: ['Keep'], affects: [], supersedes: null });
       await f.apply('fixture-codex', { operation: 'answer', thread: other, question: unknown.key, basis: unknown.result.response_basis, body: 'No role recorded' });
       const recognized = await f.apply('fixture-codex', { operation: 'recognize_answer', thread, question: human.key, basis: (await f.thread(thread)).basis, comment: comment.id, digest: comment.source.snapshot, choice: 'Keep', rationale: 'The date was confirmed.' });
-      await ask('Original schedule?', 'commander', human.key);
-      const replacement = await ask('New schedule?');
+      const schedule = await ask('Original schedule?', 'commander', human.key);
+      const replacement = await ask('New schedule?', 'commander', schedule.key);
       await f.apply('fixture-codex', { operation: 'withdraw_question', thread, question: replacement.key, reason: 'Scheduled already.' });
       if (width !== 390) await ask('Still pending?');
 
