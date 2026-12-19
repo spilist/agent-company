@@ -274,6 +274,43 @@ fn a_refused_pi_entry_records_status_and_releases_its_window_and_slot() {
         std::fs::read_to_string(Path::new(&files).join("status")).unwrap(),
         "0"
     );
+
+    let slot2 = format!("{}/slots/2", root.display());
+    let tree2 = format!("{slot2}/tree");
+    let files2 = format!("{tree2}/.worker/.ac");
+    stand.set(vec![pane(
+        "%5",
+        "shell",
+        "thread-9",
+        "running",
+        json!({"session_id":null,"pid":80,"started":8,"cwd":tree2}),
+    )]);
+    let next = begin(&w, "w9", "pi", "%1").output().unwrap();
+    assert!(
+        next.status.success(),
+        "{}",
+        String::from_utf8_lossy(&next.stderr)
+    );
+    std::fs::create_dir_all(Path::new(&files2).join("agent")).unwrap();
+    let agent_refused = worker(&w, "%5", &["enter", "w9"]).output().unwrap();
+    let said = String::from_utf8_lossy(&agent_refused.stderr);
+    assert_eq!(agent_refused.status.code(), Some(2), "{said}");
+    assert!(said.contains("Is a directory"), "{said}");
+    let status = std::fs::read_to_string(Path::new(&files2).join("status")).unwrap();
+    assert!(status.starts_with("not started: "), "{status}");
+    assert!(!Path::new(&files2).join("entered").exists());
+    let before_close = stand.posts(200).len();
+    assert_eq!(pass_named(&w, "w9"), "ended");
+    assert_eq!(
+        &stand.posts(200)[before_close..],
+        &[
+            json!({"pane":"%5","key":"C-b"}),
+            json!({"pane":"%5","text":"x"}),
+        ]
+    );
+    stand.set(vec![]);
+    assert_eq!(pass_named(&w, "w9"), "released");
+    assert!(!Path::new(&files2).exists());
 }
 
 fn pass_named(w: &Workspace, name: &str) -> Value {

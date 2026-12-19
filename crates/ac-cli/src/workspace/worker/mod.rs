@@ -270,7 +270,7 @@ fn start(
     let until = std::time::Instant::now() + std::time::Duration::from_secs(8);
     while std::time::Instant::now() < until {
         if let Ok(child) = fs::read_to_string(files.join("agent")) {
-            if exit_status(&files).is_some() {
+            if window::exit_status(&files).is_some() {
                 break;
             }
             if let Ok(panes) = overlord::sessions(&base)
@@ -325,13 +325,16 @@ fn enter(name: &str) -> Result<()> {
             match fs::remove_file(files.join(file)) {
                 Ok(()) => (),
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
-                Err(error) => return Err(error),
+                Err(error) => {
+                    let _ = fs::remove_file(files.join("entered"));
+                    return Err(error);
+                }
             }
         }
         Ok::<_, std::io::Error>(mark)
     })?;
     let mut mark =
-        opened.map_err(|error| format!("Refused: worker {name} was entered before ({error})"))?;
+        opened.map_err(|error| format!("Refused: worker {name} could not enter ({error})"))?;
     let record_not_started = |error: String| -> Result<()> {
         write("status", format!("not started: {error}"))?;
         write("exit", String::new())?;
@@ -464,8 +467,7 @@ fn enter(name: &str) -> Result<()> {
         }
     };
     if let Some(hold) = hold {
-        write("status", format!("not started: network hold {hold}"))?;
-        write("exit", hold.to_string())?;
+        record_not_started(format!("network hold {hold}"))?;
         return Err(format!("Worker not started: {hold}").into());
     }
     let spawned = command.spawn();
@@ -475,6 +477,7 @@ fn enter(name: &str) -> Result<()> {
                 // A child without its PID record cannot be followed by the starter.
                 let _ = child.kill();
                 let _ = child.wait();
+                record_not_started(error.to_string())?;
                 return Err(error);
             }
             let code = child.wait()?.code();
@@ -487,14 +490,4 @@ fn enter(name: &str) -> Result<()> {
     };
     drop(pi_credential);
     write("status", status)
-}
-
-// Older workers wrote exit records next to their own evidence. Only accept the
-// three forms written by enter, so an unrelated file cannot hide a live child.
-fn exit_status(files: &Path) -> Option<String> {
-    fs::read_to_string(files.join("status")).ok().filter(|s| {
-        s.parse::<i32>().is_ok_and(|code| code.to_string() == *s)
-            || s == "signal"
-            || s.starts_with("not started: ")
-    })
 }

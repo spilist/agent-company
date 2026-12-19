@@ -16,13 +16,23 @@ pub(super) fn write(token: &str, path: PathBuf, value: impl AsRef<[u8]>) -> Resu
 }
 
 pub(super) fn markers(token: &str, files: &Path) -> Result<(Option<String>, bool, Option<String>)> {
-    let status = super::exit_status(files);
+    let status = exit_status(files);
     let marked = fs::read_to_string(files.join("exit")).is_ok();
     let child = fs::read_to_string(files.join("agent"))
         .ok()
         .filter(|_| status.is_none());
     // Validate after the reads, including held's worker record, without locking over I/O.
     slots::with_claim(token, |_| (status, marked, child))
+}
+
+// Older workers wrote exit records next to their own evidence. Only accept the
+// three forms written by enter, so an unrelated file cannot hide a live child.
+pub(super) fn exit_status(files: &Path) -> Option<String> {
+    fs::read_to_string(files.join("status")).ok().filter(|s| {
+        s.parse::<i32>().is_ok_and(|code| code.to_string() == *s)
+            || s == "signal"
+            || s.starts_with("not started: ")
+    })
 }
 
 /// Launch adapters use the canonical checkout or its parent. Both belong to the slot.
