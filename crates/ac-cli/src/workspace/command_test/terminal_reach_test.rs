@@ -1,6 +1,6 @@
 //! Recent's terminal words reach each main's own log without a hand import, and a main whose
 //! input is not yet archived is never reported as read because another main's import is newer.
-use super::{
+use super::super::{
     Workspace,
     conversation::{binding, start},
 };

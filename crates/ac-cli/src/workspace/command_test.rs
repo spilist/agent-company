@@ -931,8 +931,6 @@ mod releases;
 mod reply_command;
 #[path = "command_test/terminal.rs"]
 mod terminal;
-#[path = "command_test/terminal_reach_test.rs"]
-mod terminal_reach_test;
 #[path = "command_test/upgrade_test.rs"]
 mod upgrade_test;
 #[path = "command_test/wiki_completion.rs"]
