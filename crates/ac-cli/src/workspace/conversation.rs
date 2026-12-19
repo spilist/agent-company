@@ -253,9 +253,8 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                     return Err("This question's work was cancelled".into());
                 }
             }
-            // Defense in depth: the authority check can race a premise change since.
-            let view = self::question(db, question, Some(&request.actor))?;
-            if !view.current {
+            let current_question = self::question(db, question, Some(&request.actor))?;
+            if !current_question.current {
                 return Err("This question changed; open the conversation".into());
             }
             operations::append_with_images(

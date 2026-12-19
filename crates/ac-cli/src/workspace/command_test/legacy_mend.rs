@@ -20,8 +20,6 @@ fn legacy_request_mend_store_stays_readable_in_show_board_and_conversation() {
     let mut w = Workspace::new();
     let main = start(&w);
     let (_, task) = create_work(&w, &main);
-    // Two question documents from before the removal: one still open and being
-    // redone, and one already withdrawn after a redo request.
     w.apply("legacy-open", "worker-a", question(&w, &task, "commander"));
     w.apply(
         "legacy-withdrawn",
@@ -33,8 +31,6 @@ fn legacy_request_mend_store_stays_readable_in_show_board_and_conversation() {
         "commander",
         json!({"operation":"withdraw_question","thread":main,"question":"legacy-withdrawn","reason":"No longer needed."}),
     );
-    // The old request_mend appended these comments under its own request key
-    // and recorded the request operation below.
     w.apply(
         "legacy-request-mend-open",
         "commander",
@@ -116,8 +112,6 @@ fn legacy_request_mend_store_stays_readable_in_show_board_and_conversation() {
     drop(db);
     w.start();
 
-    // show classifies the legacy records by their ordinary flags, ignores the
-    // removed mending fields, and still reads the old comments.
     let show = w.show();
     let questions = show["questions"].as_array().unwrap();
     let open = questions.iter().find(|q| q["id"] == "legacy-open").unwrap();
@@ -155,7 +149,6 @@ fn legacy_request_mend_store_stays_readable_in_show_board_and_conversation() {
         .unwrap();
     assert_eq!(waiting["state"], "waiting");
 
-    // The board view (AC-View: board) reads the same store without an error.
     let key = fs::read_to_string(w.credential("commander")).unwrap();
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .http_status_as_error(false)
@@ -178,7 +171,6 @@ fn legacy_request_mend_store_stays_readable_in_show_board_and_conversation() {
     assert_eq!(board_open["state"], "yours");
     assert_eq!(board_open["current"], true);
 
-    // The conversation context read used before asking also reads it cleanly.
     let (status, context) = question_context(&w.endpoint, &key, &task);
     assert_eq!(status, 200);
     assert_eq!(context["id"], "legacy-open");
