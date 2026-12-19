@@ -1,4 +1,6 @@
 pub use super::generated::{Capability, Command};
+
+mod question;
 use crate::journal::{Journal, Source};
 use serde::{Deserialize, Serialize};
 
@@ -188,6 +190,8 @@ pub struct Question {
     pub tailscale: Option<super::tailscale::Effect>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tailscale_approval_digest: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observed_at: Option<u64>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]

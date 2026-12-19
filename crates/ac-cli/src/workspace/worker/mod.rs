@@ -454,6 +454,9 @@ fn enter(name: &str) -> Result<()> {
                 command.env("OPENCODE_CONFIG_CONTENT", config.to_string());
             }
         }
+        if record["agent"] == "agy" {
+            command.env("AGY_CLI_FORCE_FILE_TOKEN_STORAGE", "1");
+        }
         Ok((command, pi_credential))
     })();
     let (mut command, pi_credential) = match configured {
