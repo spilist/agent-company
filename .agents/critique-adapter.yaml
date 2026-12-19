@@ -13,7 +13,7 @@ reviewer_runner:
   eligible_providers:
     - codex
     - claude
-    - open-gateway-pi
+    - muse
     - opencode
     - agy
   model: inherit

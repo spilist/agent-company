@@ -23,11 +23,11 @@ Check the outcomes that can change the verdict:
 - a check covers a different case, or another check already covers it;
 - cost, secrets, external effects or decision authority cross an unstated boundary.
 
-At design, compare the smaller reuse or simpler design. At shipment, name the observed result that rules out the wrong outcome and the unread or unrun scope. For an observed failure, the reviewer stays read-only and reports the smallest check the parent should run; reading alone is not a pass. Reuse [adversarial-evidence-review](references/adversarial-evidence-review.md) when reproduced and unproven evidence decide the verdict.
+At design, compare the smaller reuse or simpler design. At shipment, name the observed result that rules out the wrong outcome and the unread or unrun scope. For an observed failure, the reviewer stays read-only and reports the smallest check the parent should run; reading alone is not a pass. The parent runs stimuli in a claimed slot with a temporary `HOME`, never the reviewer. Reuse [adversarial-evidence-review](references/adversarial-evidence-review.md) when reproduced and unproven evidence decide the verdict.
 
 ## Use a fresh provider
 
-Use a context that did not author the work. Prefer another configured provider in non-interactive mode: Codex, Claude, OpenGateway Pi, OpenCode or agy. Record the provider, route and whether it started. Failure or unavailability is evidence, never a pass or silent fallback to the author's provider. Use two lenses only when two different risks matter; do not show one reviewer the other's result.
+Use a context that did not author the work. Prefer another configured provider in non-interactive mode, one of the worker names Codex, Claude, Muse, OpenCode or agy; OpenGateway Pi is not a worker name and needs an explicit command. Record the provider, route and whether it started. Record `Fresh-Eye Satisfaction: parent-delegated` only after the independent result reached the parent and was read. Failure or unavailability is evidence, never a pass or silent fallback to the author's provider. Use two lenses with different risks, as the review record requires; do not show one reviewer the other's result. One reviewer is an exception only when a second cannot supply independent evidence, and the record says why.
 
 Return the exact subject, original source, provider/context, lens, verdict (`pass`, `block` or `defer`), completeness, unread scope, and findings with a concrete path or missing observation. A block names an outcome failure or new defect; a defer names the one needed observation.
 
