@@ -6,6 +6,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[path = "duty_notice_filter.rs"]
+mod notice_filter;
 /// A probe condition whose level is the exit status kept in a file, and the real reporter on it.
 struct Probe {
     level: PathBuf,
@@ -124,6 +126,11 @@ pub(super) fn main(w: &Workspace) -> String {
     let thread = w.apply("main-intent","commander",json!({"operation":"discuss","target":{"kind":"main"},"body":"Main owns what nobody else does.","session":null}))["result"]["thread"].as_str().unwrap().to_owned();
     w.apply("commission","commander",json!({"operation":"commission","role":"main","sessions":["worker-a"],"scope":{"kind":"company"},"capabilities":["manage"],"source":w.show()["comments"][0]["source"],"reason":"Fixture main"}));
     w.apply("bind-main","worker-a",json!({"operation":"bind","commission":"commission","generation":0,"session":"worker-a","reason":"Fixture main binding","evidence":[{"reference":"fixture","observation":"The session is registered."}]}));
+    w.read_message(
+        "worker-a",
+        "main-intent",
+        "Main owns what nobody else does.",
+    );
     thread
 }
 
@@ -216,7 +223,7 @@ fn an_ownerless_occurrence_waits_without_telling_main() {
     let view = w.show();
     let shown = &view["conditions"][0];
     assert_eq!(view["comments"], before);
-    assert_eq!(view["main_conversation"], thread.as_str());
+    assert_ne!(view["main_conversation"], thread.as_str());
     assert_eq!(shown["occurrence"]["placement"], "waiting");
     assert_eq!(shown["occurrence"]["state"], "nobody notified · waiting");
     assert_eq!(shown["occurrence"]["cause"], "attention");
@@ -235,11 +242,12 @@ fn an_opted_in_check_reaches_main_once_across_restarts_and_only_while_failing() 
     checks["checks"][0]["notify_main_if_unowned"] = json!(true);
     std::fs::write(&probe.checks, checks.to_string()).unwrap();
     probe.report(&w, 1);
-    let thread = main(&w);
+    main(&w);
     probe.report(&w, 0);
     assert!(posts(&w).is_empty(), "no fallback while fine");
     probe.report(&w, 1);
-    only_post_to(&w, "probe", &thread);
+    let operations = w.show()["main_conversation"].as_str().unwrap().to_owned();
+    only_post_to(&w, "probe", &operations);
     let stand = restart_with_main(&mut w);
     probe.report(&w, 1);
     delivered_once(&stand, "probe unit");
@@ -309,10 +317,11 @@ fn a_reporter_that_stops_is_one_outage_that_the_controller_raises_to_main_once()
     assert_eq!(view["occurrences"]["outages"], 1);
     assert_eq!(view["occurrences"]["outages_told"], 1);
     assert_eq!(view["occurrences"]["began"], 0);
-    only_post_to(&w, "controller", &thread);
+    let operations = w.show()["main_conversation"].as_str().unwrap().to_owned();
+    assert_ne!(operations, thread);
+    only_post_to(&w, "controller", &operations);
     assert!(posts(&w).is_empty());
 }
-
 fn sustain(since: Instant, minimum: u64, report: impl Fn(&str) -> Value, done: impl Fn() -> bool) {
     let mut round = 0;
     while !done() {
@@ -325,7 +334,6 @@ fn sustain(since: Instant, minimum: u64, report: impl Fn(&str) -> Value, done: i
     let minimum = Duration::from_secs(minimum);
     assert!(elapsed >= minimum, "early transition at {elapsed:?}");
 }
-
 pub(super) fn stored(w: &Workspace, query: &str) -> i64 {
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
     db.busy_timeout(Duration::from_secs(10)).unwrap();
@@ -341,7 +349,7 @@ fn silence_past_the_limit_is_told_once_per_outage_and_brief_silence_never() {
     // Another session writing in the older conversation does not move where these posts go.
     let remark = json!({"operation":"comment","thread":stale,"body":"An unrelated remark"});
     w.apply("redirect", "worker-b", remark.clone());
-    assert_eq!(w.show()["main_conversation"], recent.as_str());
+    assert_ne!(w.show()["main_conversation"], recent.as_str());
     // Nobody else can take the key of the controller's post or of another reporter's.
     for key in [
         "duty-occurrence-1-controller",
@@ -365,7 +373,9 @@ fn silence_past_the_limit_is_told_once_per_outage_and_brief_silence_never() {
     assert_eq!(w.show()["occurrences"]["outages"], 0);
     let notices = || posts_by(&w, "controller");
     until("a controller post", 20, || !notices().is_empty());
-    let post = only_post_to(&w, "controller", &recent);
+    let operations = w.show()["main_conversation"].as_str().unwrap().to_owned();
+    assert_ne!(operations, recent.as_str());
+    let post = only_post_to(&w, "controller", &operations);
     assert_eq!(post["id"], "duty-occurrence-1-controller");
     let body = post["body"].as_str().unwrap();
     assert!(body.contains("Reporter worker-b has gone quiet"), "{body}");
