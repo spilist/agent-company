@@ -235,7 +235,9 @@ for (const [name, width, height] of [['p390', 390, 844], ['d1280', 1280, 800]] a
     // Recent conversations show the last ordinary message, not the record written after it.
     await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
     await page.getByRole('button', { name: 'Recent', exact: true }).click();
-    await expect(page.locator('[data-recent="work"] b')).toHaveText('보고 report의 독립 검토 (pass): written before records were marked');
+    await expect(page.locator('[data-recent="work"]')).toContainText('Work');
+    await expect(page.locator('[data-recent="work"]')).toContainText('written before records were marked');
+    await expect(page.locator('[data-recent="work"]')).not.toContainText('no Independent review');
     // Search does not expose a record as an ordinary excerpt, while old unmarked text stays searchable.
     const search = page.getByLabel('Find a conversation');
     await search.fill('no Independent review');

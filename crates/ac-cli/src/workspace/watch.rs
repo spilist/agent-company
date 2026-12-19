@@ -40,7 +40,7 @@ Set \"notify_main_if_unowned\": true on a critical check to tell main once inste
 reading is at attention or unknown. The report itself names no owner. If this
 process stays silent longer than unknown_seconds past the validity, the controller tells main
 once for the outage, whatever the number of checks, until it has been back for settle_seconds.
-main_conversation is the conversation on main that the commander wrote to most recently. `occurrences` in `ac workspace show`
+main_conversation is the operational conversation on main that the commander did not open. `occurrences` in `ac workspace show`
 counts the last seven days.
 --once runs the checks once, reports, posts what is owed and exits.
 Keep credential contents private. ENDPOINT is the existing /agent-company HTTP endpoint.";
