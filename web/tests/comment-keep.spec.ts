@@ -245,7 +245,7 @@ test('image upload progress is readable on a phone while the file is being prese
   } finally { await f.closeRouted(page); }
 });
 
-test('a 390px conversation uses the full width and flattens nested boxes instead of cutting prose width', async ({ page }) => {
+test('a phone conversation uses the full width and flattens nested boxes instead of cutting prose width', async ({ page }) => {
   const f = new Fixture();
   try {
     await f.start();
@@ -253,7 +253,14 @@ test('a 390px conversation uses the full width and flattens nested boxes instead
     const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body, session: 'fixture-codex' })).result.thread as string;
     await f.apply('fixture-codex', { operation: 'comment', thread, body: 'A detailed agent reply explains the current board status and the next steps. '.repeat(6) });
     await f.enroll();
-    await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Which path should we take now?', options: ['A', 'B'], respondent: 'commander', affects: [], supersedes: null, grounds: '1. First evidence line with a long address https://example.test/a/very/long/path/that/keeps/wrapping\n2. Second evidence line.\n3. Third evidence line.' });
+    const grounds = `1. First evidence line with a long address https://example.test/a/very/long/path/that/keeps/wrapping
+
+> 9. Quoted evidence
+> 10. Second item
+>     - /example/${'folder/'.repeat(10)}log.txt
+>
+> > 1. Hash ${'a'.repeat(64)}`;
+    await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Which path should we take now?', options: ['A', 'B'], respondent: 'commander', affects: [], supersedes: null, grounds });
     await page.route('**/api/state', async route => {
       const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '' } });
       const state = await response.json();
@@ -292,6 +299,18 @@ test('a 390px conversation uses the full width and flattens nested boxes instead
     expect(measured.grounds!.paddingLeft).toBe('0px');
     expect(measured.grounds!.background).toBe('rgba(0, 0, 0, 0)');
     expect(measured.item!.pct, 'numbered evidence lines are not indented by stacked boxes').toBeGreaterThanOrEqual(75);
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      const html = pane.locator('.grounds-html');
+      const ordinary = await html.locator(':scope > ol > li').evaluate(el => el.clientWidth);
+      const quoted = await html.locator('blockquote li').evaluateAll(items =>
+        items.map(el => ({ width: el.clientWidth, overflow: el.scrollWidth - el.clientWidth })));
+      expect(quoted).toHaveLength(4);
+      for (const item of quoted) {
+        expect(item.width, 'quotes and nested lists keep most of the ordinary line').toBeGreaterThanOrEqual(ordinary * 0.8);
+        expect(item.overflow).toBe(0);
+      }
+    }
   } finally { await f.closeRouted(page); }
 });
 
