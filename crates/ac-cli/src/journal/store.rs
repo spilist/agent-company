@@ -4,7 +4,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::de::DeserializeOwned;
 use std::{fs, path::Path};
 
-pub(crate) const SCHEMA_VERSION: u32 = 29;
+pub(crate) const SCHEMA_VERSION: u32 = 27;
 
 pub fn apply(root: &Path, request: &Request) -> Result<Receipt> {
     let _writer = storage::writer_lock(root)?;
@@ -56,19 +56,7 @@ pub(crate) fn begin(connection: &mut Connection) -> Result<rusqlite::Transaction
             include_str!("../workspace/wiki_dismiss.sql"),
             include_str!("../workspace/promise_outcome.sql"),
             include_str!("../workspace/report_gate.sql"),
-            "CREATE TABLE IF NOT EXISTS workspace_tailscale_plans (question TEXT PRIMARY KEY REFERENCES workspace_questions(id), document TEXT NOT NULL CHECK(json_valid(document))) STRICT; PRAGMA user_version = 28;",
-            "CREATE TABLE workspace_login_checks (
-                 prefix TEXT PRIMARY KEY,
-                 checked_at INTEGER NOT NULL
-             ) STRICT;
-
-             INSERT INTO workspace_login_checks(prefix, checked_at)
-             SELECT rtrim(id, '0123456789'), max(json_extract(document, '$.observed_at'))
-             FROM workspace_questions
-             WHERE id GLOB 'login-agy-*-*' AND json_type(document, '$.observed_at') = 'integer'
-             GROUP BY rtrim(id, '0123456789');
-
-             PRAGMA user_version = 29;",
+            "CREATE TABLE IF NOT EXISTS workspace_tailscale_plans (question TEXT PRIMARY KEY REFERENCES workspace_questions(id), document TEXT NOT NULL CHECK(json_valid(document))) STRICT; PRAGMA user_version = 27;",
         ],
     )
 }
