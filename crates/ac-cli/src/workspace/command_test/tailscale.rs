@@ -398,8 +398,7 @@ fn missing_oauth_decision_shows_exact_steps_and_continues_after_done() {
         "policy_file",
         "devices:posture_attributes",
         "devices:core:read",
-        "read -rsp",
-        "ac vault import ac tailscale",
+        "ac vault set ac tailscale",
     ] {
         assert!(grounds.contains(needed), "missing {needed} in {grounds}");
     }
@@ -478,8 +477,7 @@ fn missing_vault_after_done_repeats_the_recipe_without_looping() {
         .find(|c| c["actor"] == "controller")
         .unwrap();
     let body = comment["body"].as_str().unwrap();
-    assert!(body.contains("read -rsp"));
-    assert!(body.contains("ac vault import ac tailscale"));
+    assert!(body.contains("ac vault set ac tailscale"));
     assert!(
         shown["questions"]
             .as_array()

@@ -17,10 +17,8 @@ pub const CLIENT_ID: &str = "TAILSCALE_OAUTH_CLIENT_ID";
 pub const CLIENT_SECRET: &str = "TAILSCALE_OAUTH_CLIENT_SECRET";
 pub const API_BASE_ENV: &str = "AC_TAILSCALE_API";
 pub const DEFAULT_API_BASE: &str = "https://api.tailscale.com";
-pub(super) const VAULT_RECIPE: &str = "read -rsp 'Tailscale OAuth Client ID: ' ID; echo\n\
-read -rsp 'Tailscale OAuth Client secret: ' SECRET; echo\n\
-printf 'TAILSCALE_OAUTH_CLIENT_ID=%s\\nTAILSCALE_OAUTH_CLIENT_SECRET=%s\\n' \"$ID\" \"$SECRET\" | ac vault import ac tailscale\n\
-unset ID SECRET";
+pub(super) const VAULT_RECIPE: &str =
+    "ac vault set ac tailscale TAILSCALE_OAUTH_CLIENT_ID TAILSCALE_OAUTH_CLIENT_SECRET";
 
 pub(super) fn repair_hint() -> String {
     format!(
