@@ -13,3 +13,9 @@ The [reuse theorem](../../../crates/ac-cli/src/docs/spec/Contract.lean) covers t
 The member procedure bounds result reviews while retaining exact commit evidence. Four rounds at 25 minutes each would become two, saving about 50 minutes. Ten rounds over six hours would save about 4 hours 48 minutes at equal cost per round. These estimates exclude any additional blocker repair or independent review. Deferring minor changes keeps the reviewed commit intact. A final blocker repair can leave the new head without internal coverage, which must remain visible.
 
 A temporary Git fixture called the marker writer and both the clean-tree and reuse adapters with fixed tool versions, a synthetic browser manifest and a disposable shell file. Clean and restored inputs reused the marker. A dirty file, deleted shell and forced execution each prevented reuse. The permanent case selects a headless revision distinct from the regular Chromium revision.
+
+## Package observation on macOS
+
+The platform guard excluded the package version along with the installed browser. The existing deletion case called the browser hasher directly, so it missed the guard. Both reuse lookups and the marker writer share the fingerprint. Each needs a working package CLI even when the browser is outside the local scope.
+
+A temporary fixture on Linux selected the macOS branch of the marker writer and reader with a fixed clean tree. Before the repair, reuse succeeded both before and after removing the executable. After the repair only the first lookup succeeded. This exercise did not run native macOS checks. The permanent verification lane cases remove the CLI and shell independently and exercise a failing CLI. The version probe cannot detect arbitrary changes to package contents under an unchanged version.
