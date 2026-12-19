@@ -109,6 +109,7 @@ pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
         Amending::Accepted => (),
         refused => return Err(generated::amending_refusal(refused).into()),
     }
+    crate::workspace::vault::question_secret::reject_known_leaks(db, body)?;
     let content = vec![json!({"type":"text","text":body})];
     let (source, digest) = operations::event(request, thread, body, content, at, Some(comment))?;
     db.execute(
