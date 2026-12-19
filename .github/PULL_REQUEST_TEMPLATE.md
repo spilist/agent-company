@@ -1,3 +1,8 @@
+## Intent
+
+Quote the commander's original words, the numbered requirements and the smallest result that meets them yet defeats those words.
+Independent reviewers read this section first; keep secrets, private comments and machine names out.
+
 Describe the concrete problem and resulting behavior; include a before/after example when useful.
 
 ## Basis

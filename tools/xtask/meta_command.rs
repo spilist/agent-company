@@ -4,6 +4,7 @@ pub(crate) enum MetaCommand {
     Aggregate,
     Record,
     SeedRequest,
+    OgReview,
 }
 
 impl MetaCommand {
@@ -14,6 +15,7 @@ impl MetaCommand {
             "ci-aggregate" => Self::Aggregate,
             "ci-record" => Self::Record,
             "ci-seed-request" => Self::SeedRequest,
+            "ci-og-review" => Self::OgReview,
             _ => return None,
         })
     }
