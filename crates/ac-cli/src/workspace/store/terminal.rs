@@ -3,19 +3,22 @@ use crate::{
     journal,
     workspace::{Result, lifecycle::Mains, types::Session},
 };
-use rusqlite::Connection;
+use rusqlite::{Connection, OpenFlags};
 use serde::Serialize;
-use std::path::Path;
+use std::{collections::HashMap, path::Path};
 
 #[path = "terminal_reach.rs"]
 mod reach;
 pub use reach::Reach;
 
-#[derive(Serialize, Debug, PartialEq)]
-pub struct Treatment {
+#[derive(Serialize, Debug, PartialEq, Clone)]
+pub struct Outcome {
     pub kind: &'static str,
     pub reference: String,
+    pub revision: Option<u64>,
     pub title: Option<String>,
+    pub snapshot: String,
+    pub verified: bool,
 }
 
 #[derive(Serialize, Debug)]
@@ -24,7 +27,7 @@ pub struct TerminalStatement {
     pub event: String,
     pub recorded_at: String,
     pub text: String,
-    pub treatment: Option<Treatment>,
+    pub outcomes: Vec<Outcome>,
 }
 
 #[derive(Serialize, Debug, Default)]
@@ -47,40 +50,59 @@ pub(in crate::workspace) fn read(
     if !commander {
         return Ok(None);
     }
-    let mut sources: Vec<(String, String, Treatment)> = Vec::new();
+    let archive = Connection::open_with_flags(
+        root.join("conversations.sqlite3"),
+        OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .ok();
+    let cited = |session: &str, event: &str, snapshot: &str| {
+        archive.as_ref().is_some_and(|db| {
+            db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM events e JOIN occurrences o ON o.event_sequence = e.sequence WHERE e.session_id = ?1 AND e.event_id = ?2 AND o.snapshot = ?3)",
+                [session, event, snapshot],
+                |r| r.get(0),
+            )
+            .unwrap_or(false)
+        })
+    };
+    let mut sources: HashMap<(String, String), Vec<Outcome>> = HashMap::new();
     for mission in &journal.missions {
         for revision in &mission.revisions {
-            sources.push((
-                revision.source.session.clone(),
-                revision.source.event.clone(),
-                Treatment {
+            let source = &revision.source;
+            sources
+                .entry((source.session.clone(), source.event.clone()))
+                .or_default()
+                .push(Outcome {
                     kind: "work",
                     reference: mission.id.clone(),
+                    revision: Some(revision.revision),
                     title: Some(revision.title.clone()),
-                },
-            ));
+                    snapshot: source.snapshot.clone(),
+                    verified: cited(&source.session, &source.event, &source.snapshot),
+                });
         }
     }
     let mut stmt = tx.prepare(
-        "SELECT id, json_extract(document,'$.source.session'), json_extract(document,'$.source.event') FROM workspace_commissions",
+        "SELECT id, json_extract(document,'$.source.session'), json_extract(document,'$.source.event'), json_extract(document,'$.source.snapshot') FROM workspace_commissions ORDER BY rowid",
     )?;
     for row in stmt.query_map([], |r| {
         Ok((
             r.get::<_, String>(0)?,
             r.get::<_, Option<String>>(1)?,
             r.get::<_, Option<String>>(2)?,
+            r.get::<_, Option<String>>(3)?,
         ))
     })? {
-        if let (id, Some(source), Some(event)) = row? {
-            sources.push((
-                source,
-                event,
-                Treatment {
-                    kind: "commissioned",
-                    reference: id,
-                    title: None,
-                },
-            ));
+        if let (id, Some(session), Some(event), Some(snapshot)) = row? {
+            let verified = cited(&session, &event, &snapshot);
+            sources.entry((session, event)).or_default().push(Outcome {
+                kind: "commissioned",
+                reference: id,
+                revision: None,
+                title: None,
+                snapshot,
+                verified,
+            });
         }
     }
     let mut held: Vec<&Session> = sessions.iter().filter(|s| mains.held(&s.id)).collect();
@@ -95,20 +117,16 @@ pub(in crate::workspace) fn read(
             continue;
         };
         for s in found.statements {
-            let treatment = sources
-                .iter()
-                .find(|(source, event, _)| *source == session.provider_session && *event == s.event)
-                .map(|(_, _, t)| Treatment {
-                    kind: t.kind,
-                    reference: t.reference.clone(),
-                    title: t.title.clone(),
-                });
+            let outcomes = sources
+                .get(&(session.provider_session.clone(), s.event.clone()))
+                .map(|found| found.to_vec())
+                .unwrap_or_default();
             terminal.statements.push(TerminalStatement {
                 session: session.id.clone(),
                 event: s.event,
                 recorded_at: s.time,
                 text: s.text,
-                treatment,
+                outcomes,
             });
         }
     }

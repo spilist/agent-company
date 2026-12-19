@@ -1,6 +1,6 @@
 <script lang="ts">
   import Notice from './Notice.svelte';
-  import { actorName, addressOf, isControllerNotice, isLandingRecord, messageOutcomes, outcomeSummary, placeOf, threadTitle, type Comment, type TerminalStatement, type Thread, type Workspace } from './workspace.ts';
+  import { actorName, addressOf, isControllerNotice, isLandingRecord, messageOutcomes, outcomeSummary, placeOf, threadTitle, type Comment, type TerminalOutcome, type TerminalStatement, type Thread, type Workspace } from './workspace.ts';
   let { data, root, open }: { data: Workspace; root: string; open: (thread: string) => void } = $props();
   const when = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   const inside = (e: MouseEvent, go: () => void) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(); };
@@ -10,7 +10,10 @@
     return question ? `Decision · ${firstLine(question.body, 90)}` : `Reply · ${threadTitle(data, thread)}`;
   };
   const terminalRows = $derived((data.terminal?.statements ?? []).toSorted((a, b) => Date.parse(b.recorded_at) - Date.parse(a.recorded_at)));
-  const treated = (t: TerminalStatement) => t.treatment ? (t.treatment.kind === 'work' ? `Goal opened: ${t.treatment.title ?? t.treatment.reference}` : 'Main commissioned') : 'No goal linked';
+  const basis = (o: TerminalOutcome) => `${o.kind === 'work' ? `goal ${o.reference} r${o.revision}` : `commission ${o.reference}`} @${o.snapshot.slice(0, 8)}`;
+  const outcome = (o: TerminalOutcome) => !o.verified ? `Cited snapshot ${o.snapshot.slice(0, 8)} is no longer in the archive (${o.kind === 'work' ? 'goal' : 'commission'} ${o.reference})` : `${o.kind === 'work' ? `${o.revision === 1 ? 'Goal opened' : 'Goal revised'}: ${o.title ?? o.reference}` : 'Main commissioned'} (${basis(o)})`;
+  const treated = (t: TerminalStatement) => t.outcomes.length ? t.outcomes.map(outcome).join(' · ') : 'No outcome record found';
+  const logs = $derived((data.terminal?.sessions ?? []).filter(r => r.log === 'changed' || r.log === 'unverified'));
   const groups = $derived.by(() => {
     const threads = new Map(data.threads.map(t => [t.id, t]));
     const byThread = new Map<string, Comment[]>();
@@ -78,10 +81,10 @@
   <h2>Recent</h2>
   {#if !groups.opened.length && !groups.replies.length && !groups.finished.length && !terminalRows.length}<p class="muted">No messages from you yet.</p>{/if}
   {#if terminalRows.length}
-    <section aria-label="Said in the terminal"><h3>Said in the terminal</h3>{#each terminalRows as t (`${t.session}:${t.event}`)}<div class="last terminal recent" data-recent-terminal={t.event}><b><i>Terminal</i> {firstLine(t.text)}</b><span>{when.format(new Date(t.recorded_at))} · {treated(t)}</span></div>{/each}</section>
+    <section aria-label="Said in the terminal"><h3>Said in the terminal</h3>{#each terminalRows as t (`${t.session}:${t.event}`)}<div class="last terminal recent" data-recent-terminal={t.event} data-outcomes={t.outcomes.length}><b><i>Terminal</i> {firstLine(t.text)}</b><span>{when.format(new Date(t.recorded_at))} · {treated(t)}</span></div>{/each}</section>
   {/if}
   {#if data.terminal}
-    <Notice id="recent-terminal-freshness" class="muted" data-terminal-fresh>{data.terminal.read_through ? `Terminal words shown up to ${when.format(new Date(data.terminal.read_through))}.` : 'No terminal words loaded.'}{data.terminal.captured_later === null ? ' Newer ones could not be counted.' : data.terminal.captured_later ? ` ${data.terminal.captured_later} newer input${data.terminal.captured_later === 1 ? '' : 's'} not shown yet.` : ''}{data.terminal.unread.length ? ` Could not read ${data.terminal.unread.length} earlier main session${data.terminal.unread.length === 1 ? '' : 's'}.` : ''}</Notice>
+    <Notice id="recent-terminal-freshness" class="muted" data-terminal-fresh>{data.terminal.read_through ? `Terminal words shown up to ${when.format(new Date(data.terminal.read_through))}.` : 'No terminal words loaded.'}{data.terminal.captured_later === null ? ' Newer ones could not be counted.' : data.terminal.captured_later ? ` ${data.terminal.captured_later} newer input${data.terminal.captured_later === 1 ? '' : 's'} not shown yet.` : ''}{data.terminal.unread.length ? ` Could not read ${data.terminal.unread.length} earlier main session${data.terminal.unread.length === 1 ? '' : 's'}.` : ''}{logs.some(r => r.log === 'changed') ? ' A terminal log changed after it was archived, so the archived words are shown until it is read again.' : ''}{logs.some(r => r.log === 'unverified') ? ' A terminal log could not be checked against the archive yet.' : ''}{terminalRows.length ? ' Outcomes come only from recorded goals and commissions that cite the exact words; answers, refusals and not-yet are not recorded for terminal words.' : ''}</Notice>
   {/if}
   {#if groups.opened.length}
     <section aria-label="Conversations started by you"><h3>Started by you</h3>{#each groups.opened as item (item.id)}{@render card(item, 'opened')}{/each}</section>

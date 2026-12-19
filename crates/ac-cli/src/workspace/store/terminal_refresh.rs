@@ -1,6 +1,8 @@
-use crate::conversations;
+use crate::{conversations, storage::digest};
+use serde::Serialize;
 use std::{
     collections::HashMap,
+    io::Read,
     path::{Path, PathBuf},
     sync::{LazyLock, Mutex, mpsc},
     time::{Duration, Instant, SystemTime},
@@ -27,6 +29,21 @@ fn stamp(path: &Path) -> Option<Stamp> {
         .ok()
         .filter(|m| m.is_file())
         .map(|m| (m.len(), m.modified().ok()))
+}
+
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Log {
+    Matches,
+    Changed,
+    Unverified,
+    Unlocated,
+}
+
+pub(super) struct Head {
+    pub digest: String,
+    pub source_bytes: u64,
+    pub consumed: u64,
 }
 
 pub(super) fn changed(root: &Path) -> Vec<String> {
@@ -62,6 +79,8 @@ pub(super) struct Watch {
     path: PathBuf,
     observed: Option<Stamp>,
     inline: bool,
+    trusted: bool,
+    replaced: bool,
 }
 
 impl Watch {
@@ -71,12 +90,45 @@ impl Watch {
             budget.remaining = budget.remaining.checked_sub(len)?;
             Some(len)
         });
+        let key = (root.to_owned(), session.to_owned());
+        let trusted = observed.is_some()
+            && TRIED
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get(&key)
+                .is_some_and(|a| a.path == path && a.imported == observed);
         Self {
-            key: (root.to_owned(), session.to_owned()),
+            key,
             path: path.to_owned(),
             observed,
             inline: inline.is_some(),
+            trusted,
+            replaced: false,
         }
+    }
+
+    pub fn log(&mut self, head: Option<&Head>) -> Log {
+        let Some(length) = self.length() else {
+            return Log::Unlocated;
+        };
+        let Some(head) = head else {
+            return Log::Matches;
+        };
+        let state = if length < head.source_bytes {
+            Log::Changed
+        } else if self.inline {
+            match prefix_digest(&self.path, head.source_bytes) {
+                Some(found) if found == head.digest => Log::Matches,
+                Some(_) => Log::Changed,
+                None => Log::Unverified,
+            }
+        } else if self.trusted {
+            Log::Matches
+        } else {
+            Log::Unverified
+        };
+        self.replaced = state == Log::Changed;
+        state
     }
 
     pub fn length(&self) -> Option<u64> {
@@ -99,7 +151,7 @@ impl Watch {
             return false;
         }
         a.observed = self.observed;
-        a.retry = needed && self.observed != a.imported;
+        a.retry = needed && (self.replaced || self.observed != a.imported);
         if !a.retry || self.observed.is_none() || a.at.is_some_and(|at| at.elapsed() < RETRY) {
             return false;
         }
@@ -155,3 +207,13 @@ static QUEUE: LazyLock<mpsc::SyncSender<Job>> = LazyLock::new(|| {
     });
     send
 });
+
+fn prefix_digest(path: &Path, bytes: u64) -> Option<String> {
+    let mut found = Vec::with_capacity(usize::try_from(bytes).ok()?);
+    std::fs::File::open(path)
+        .ok()?
+        .take(bytes)
+        .read_to_end(&mut found)
+        .ok()?;
+    (found.len() as u64 == bytes).then(|| digest(&found))
+}

@@ -17,11 +17,13 @@ pub struct Reach {
     pub session: String,
     pub read_through: Option<String>,
     pub captured_later: Option<u64>,
+    pub log: Log,
 }
 
 #[path = "terminal_refresh.rs"]
 mod refresh;
 pub(super) use refresh::Budget;
+use refresh::{Head, Log};
 
 pub(super) fn load(
     root: &Path,
@@ -38,7 +40,8 @@ pub(super) fn load(
     let boundary = |found: &Option<Found>| found.as_ref().and_then(|f| f.archived_through.clone());
     let hooks =
         |found: &Option<Found>| captured_after(&hook, provider_session, boundary(found).as_deref());
-    let (imported, mut pending) = refresh_log(root, provider_session, &hook, budget, hooks(&found));
+    let (imported, mut pending, log) =
+        refresh_log(root, provider_session, &hook, budget, hooks(&found));
     if imported {
         found = read();
         pending = hooks(&found);
@@ -47,6 +50,7 @@ pub(super) fn load(
         session: provider_session.to_owned(),
         read_through: boundary(&found),
         captured_later: found.as_ref().and(pending),
+        log,
     };
     (found, reach)
 }
@@ -55,7 +59,7 @@ pub(super) fn catch_up(root: &Path) {
     let mut budget = Budget::default();
     let hook = input_db_path();
     for session in refresh::changed(root) {
-        refresh_log(root, &session, &hook, &mut budget, Some(0));
+        let _ = refresh_log(root, &session, &hook, &mut budget, Some(0));
     }
 }
 
@@ -65,20 +69,24 @@ fn refresh_log(
     hook: &Path,
     budget: &mut Budget,
     fallback: Option<u64>,
-) -> (bool, Option<u64>) {
+) -> (bool, Option<u64>, Log) {
     let Some((agent, path)) = log_of(hook, session) else {
-        return (false, fallback);
+        return (false, fallback, Log::Unlocated);
     };
-    let watch = refresh::Watch::new(root, session, &path, budget);
-    let archived = archived_bytes(root, session, &path).unwrap_or(0);
+    let mut watch = refresh::Watch::new(root, session, &path, budget);
+    let head = archived_head(root, session, &path);
+    let log = watch.log(head.as_ref());
+    let archived = head.as_ref().map_or(0, |head| head.consumed);
     let pending = match watch.length() {
+        _ if matches!(log, Log::Changed | Log::Unverified) => None,
         Some(bytes) if bytes > archived && watch.inline() => {
             new_person_events(&agent, root, session, &path, archived, bytes)
         }
         Some(bytes) if bytes > archived => None,
         _ => fallback,
     };
-    (watch.refresh(&agent, pending != Some(0), budget), pending)
+    let imported = watch.refresh(&agent, pending != Some(0), budget);
+    (imported, pending, if imported { Log::Matches } else { log })
 }
 
 fn log_of(store: &Path, session: &str) -> Option<(String, PathBuf)> {
@@ -92,7 +100,7 @@ fn log_of(store: &Path, session: &str) -> Option<(String, PathBuf)> {
     .map(|(provider, path)| (provider, path.into()))
 }
 
-fn archived_bytes(root: &Path, session: &str, log: &Path) -> Option<u64> {
+fn archived_head(root: &Path, session: &str, log: &Path) -> Option<Head> {
     let path = std::fs::canonicalize(log).ok()?;
     let path = path.to_str()?;
     let db = Connection::open_with_flags(
@@ -100,14 +108,18 @@ fn archived_bytes(root: &Path, session: &str, log: &Path) -> Option<u64> {
         OpenFlags::SQLITE_OPEN_READ_ONLY,
     )
     .ok()?;
-    let bytes: i64 = db
-        .query_row(
-            "SELECT s.consumed_bytes FROM source_heads h JOIN snapshots s ON s.digest = h.snapshot WHERE h.path=?1 AND s.session_id=?2",
-            params![path, session],
-            |r| r.get(0),
-        )
-        .ok()?;
-    u64::try_from(bytes).ok()
+    db.query_row(
+        "SELECT s.digest, s.source_bytes, s.consumed_bytes FROM source_heads h JOIN snapshots s ON s.digest = h.snapshot WHERE h.path=?1 AND s.session_id=?2",
+        params![path, session],
+        |r| {
+            Ok(Head {
+                digest: r.get(0)?,
+                source_bytes: r.get::<_, i64>(1)?.max(0) as u64,
+                consumed: r.get::<_, i64>(2)?.max(0) as u64,
+            })
+        },
+    )
+    .ok()
 }
 
 fn new_person_events(

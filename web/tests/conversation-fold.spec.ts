@@ -154,7 +154,7 @@ test('Recent shows what I said to main in the terminal beside web posts, without
     const terminal = page.locator('[data-recent-terminal]');
     await expect(terminal).toHaveCount(1);
     await expect(terminal.locator('b')).toHaveText('Terminal Say this in the terminal');
-    await expect(terminal.locator('span')).toContainText('No goal linked');
+    await expect(terminal.locator('span')).toContainText('No outcome record found');
     await expect(terminal.locator('i')).toHaveText('Terminal');
     const box = await terminal.locator('span').boundingBox();
     expect(box!.x + box!.width).toBeLessThanOrEqual(390);
@@ -162,6 +162,14 @@ test('Recent shows what I said to main in the terminal beside web posts, without
     await expect(page.locator('[data-recent]')).toContainText('Said on the web');
     await expect(page.locator('[data-terminal-fresh]')).toContainText('Terminal words shown up to');
     await expect(page.getByText('A delivery arrived')).toHaveCount(0);
+    await expect(page.locator('[data-terminal-fresh]')).not.toContainText('changed after it was archived');
+    writeFileSync(log, [row('t1', 1, 'Say that in the terminal'), row('n1', 2, 'A delivery arrived', true)].join('\n') + '\n');
+    await page.reload();
+    await page.getByRole('button', { name: 'Recent', exact: true }).click();
+    await expect(page.locator('[data-terminal-fresh]')).toContainText('A terminal log changed after it was archived');
+    await expect(terminal.locator('b')).toHaveText('Terminal Say this in the terminal');
+    const note = await page.locator('[data-terminal-fresh]').boundingBox();
+    expect(note!.x + note!.width).toBeLessThanOrEqual(390);
   } finally { await page.close(); await f.close(); }
 });
 

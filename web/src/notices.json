@@ -176,7 +176,7 @@
   "recent-terminal-freshness": {
     "role": "none",
     "lifetime": { "kind": "cause" },
-    "where": "Recent.svelte: terminal archive freshness, pending inputs and unread sessions",
+    "where": "Recent.svelte: terminal archive freshness, changed or unchecked logs, pending inputs, unread sessions and what outcomes cover",
     "disappears": "Cause: Recent closes or the terminal projection is absent. A new reading updates the counts."
   },
   "terminal-command-copied": {

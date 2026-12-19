@@ -489,7 +489,7 @@ fn only_the_commander_sees_the_persons_terminal_words_to_every_main_that_held() 
     assert_eq!(shown["statements"][0]["event"], "typed-1");
     assert_eq!(shown["read_through"], "2026-12-08T00:00:03.000Z");
     assert_eq!(shown["unread"], json!([]));
-    assert!(shown["statements"][0]["treatment"].is_null());
+    assert_eq!(shown["statements"][0]["outcomes"], json!([]));
     assert!(w.show_as("worker-a").get("terminal").is_none());
     assert!(w.show_as("worker-b").get("terminal").is_none());
 }

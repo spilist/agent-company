@@ -1,3 +1,5 @@
+#[path = "terminal_outcome_test.rs"]
+mod outcome;
 #[path = "terminal_poll_test.rs"]
 mod poll;
 
