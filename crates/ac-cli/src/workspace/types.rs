@@ -190,8 +190,6 @@ pub struct Question {
     pub tailscale: Option<super::tailscale::Effect>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tailscale_approval_digest: Option<String>,
-    /// Newest observation time, on the observing machine's own clock, that a controller
-    /// watch has handled for this question (the agy login decision).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub observed_at: Option<u64>,
 }

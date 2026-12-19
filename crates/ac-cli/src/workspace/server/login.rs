@@ -79,10 +79,6 @@ fn apply(
         }
         LoginState::Required => {
             if let Some((id, question)) = &latest {
-                // One decision per observed login-required episode. Observation times are
-                // the observing machine's own clock, so they are only compared with each
-                // other: while the decision is open, remember the newest sample handled;
-                // once it is answered or withdrawn, only a newer sample may open the next.
                 let answered: bool = db.query_row(
                     "SELECT EXISTS(SELECT 1 FROM workspace_answers WHERE question=?1)",
                     [id],
