@@ -15,7 +15,11 @@ fn automatic_capture_rejects_a_failed_fixed_rule_and_keeps_the_rule_evidence() {
             readings.push(reading(
                 screen,
                 size,
-                if screen == "level0" { 3 } else { 0 },
+                if screen == "level0" && size == "390x844-touch" {
+                    3
+                } else {
+                    0
+                },
             ));
         }
     }
