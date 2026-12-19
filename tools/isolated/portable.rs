@@ -75,15 +75,47 @@ fn false_bin() -> &'static str {
     }
 }
 
-fn checkout_status(root: &Path) -> Option<Vec<u8>> {
+fn git(root: &Path, args: &[&str]) -> io::Result<Vec<u8>> {
     let out = Command::new("git")
-        .arg("--no-optional-locks")
         .arg("-C")
         .arg(root)
-        .args(["status", "--porcelain", "--untracked-files=normal"])
-        .output()
-        .ok()?;
-    out.status.success().then_some(out.stdout)
+        .args(args)
+        .output()?;
+    if !out.status.success() {
+        return Err(io::Error::other(format!("git {} failed", args.join(" "))));
+    }
+    Ok(out.stdout)
+}
+
+fn checkout_state(root: &Path) -> io::Result<Vec<u8>> {
+    let mut state = Vec::new();
+    for args in [
+        &[
+            "--no-optional-locks",
+            "status",
+            "--porcelain",
+            "--untracked-files=all",
+        ][..],
+        &["diff", "--binary", "--no-ext-diff"][..],
+        &["diff", "--cached", "--binary", "--no-ext-diff"][..],
+    ] {
+        state.extend(git(root, args)?);
+        state.push(0);
+    }
+    let others = git(root, &["ls-files", "--others", "--exclude-standard", "-z"])?;
+    for name in others
+        .split(|byte| *byte == 0)
+        .filter(|name| !name.is_empty())
+    {
+        use std::os::unix::ffi::OsStrExt;
+        state.extend(name);
+        state.push(0);
+        state.extend(fs::read(
+            root.join(Path::new(std::ffi::OsStr::from_bytes(name))),
+        )?);
+        state.push(0);
+    }
+    Ok(state)
 }
 
 pub fn new(mut args: impl Iterator<Item = OsString>) -> io::Result<Portable> {
@@ -158,11 +190,11 @@ fn rustix_close(fd: i32) {
 }
 
 pub fn run(root: &Path, args: Vec<OsString>) -> io::Result<()> {
-    let before = checkout_status(root);
+    let before = checkout_state(root)?;
     let mut portable = new(args.into_iter())?;
     let status = portable.command().spawn()?.wait()?;
-    let after = checkout_status(root);
-    if before.is_some() && before != after {
+    let after = checkout_state(root)?;
+    if before != after {
         return Err(io::Error::other("portable command changed the checkout"));
     }
     if !status.success() {

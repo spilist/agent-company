@@ -243,6 +243,71 @@ fn portable_refuses_checkout_changes() {
     );
 }
 
+fn copy_isolated(repo: &Path) -> PathBuf {
+    let target = repo.join("target");
+    fs::create_dir_all(&target).unwrap();
+    let source = env::current_exe().unwrap().with_file_name("isolated");
+    let binary = target.join("isolated");
+    fs::copy(source, &binary).unwrap();
+    fs::set_permissions(&binary, fs::Permissions::from_mode(0o755)).unwrap();
+    binary
+}
+
+#[test]
+fn portable_refuses_dirty_tracked_rewrite_without_status_change() {
+    let base = Temp::new("rewrite");
+    let repo = base.path().join("repo");
+    fs::create_dir_all(&repo).unwrap();
+    let git = |args: &[&str]| {
+        let status = Command::new("git")
+            .args(args)
+            .current_dir(&repo)
+            .status()
+            .unwrap();
+        assert!(status.success(), "{args:?}");
+    };
+    git(&["init", "-q"]);
+    git(&["config", "user.name", "Fixture"]);
+    git(&["config", "user.email", "fixture"]);
+    fs::write(repo.join("tracked"), "original\n").unwrap();
+    git(&["add", "tracked"]);
+    git(&["commit", "-qm", "base"]);
+    fs::write(repo.join("tracked"), "dirty\n").unwrap();
+    let binary = copy_isolated(&repo);
+    let output = Command::new(&binary)
+        .arg("--portable")
+        .arg("/bin/sh")
+        .arg("-c")
+        .arg("echo overwritten > tracked")
+        .current_dir(&repo)
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("changed the checkout"), "{stderr}");
+    assert_eq!(
+        fs::read_to_string(repo.join("tracked")).unwrap(),
+        "overwritten\n"
+    );
+}
+
+#[test]
+fn portable_requires_a_checkout_baseline() {
+    let base = Temp::new("nobaseline");
+    let repo = base.path().join("repo");
+    fs::create_dir_all(&repo).unwrap();
+    let binary = copy_isolated(&repo);
+    let output = Command::new(&binary)
+        .arg("--portable")
+        .arg("/bin/true")
+        .current_dir(&repo)
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("Test isolation failed"), "{stderr}");
+}
+
 #[test]
 fn portable_failure_is_named_and_private_root_is_removed() {
     let output = isolated()

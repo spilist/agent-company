@@ -211,11 +211,8 @@ fn isolation(hosted: bool) -> Result {
     Ok(())
 }
 fn suite(program: &str, hosted: bool) -> Result<Command> {
-    if hosted {
-        if env::var("GITHUB_ACTIONS").as_deref() != Ok("true") {
-            return Err("Direct test execution requires GitHub Actions".into());
-        }
-        return Ok(command(program));
+    if hosted && env::var("GITHUB_ACTIONS").as_deref() != Ok("true") {
+        return Err("Direct test execution requires GitHub Actions".into());
     }
     helper("isolated")?;
     let mut cmd = command(
@@ -237,28 +234,27 @@ fn rust_suite(hosted: bool) -> Result<Command> {
     test_command(hosted, &[])
 }
 fn test_command(hosted: bool, wrapper: &[&str]) -> Result<Command> {
-    let mut cmd = command("cargo");
-    cmd.args(["test", "--locked"]);
-    if !hosted {
-        helper("isolated")?;
-        let version = output(command("rustc").arg("-vV"))?;
-        let host = version
-            .lines()
-            .find_map(|line| line.strip_prefix("host: "))
-            .ok_or("No Rust host")?;
-        let path = env::current_dir()?.join("target/isolated");
-        let mut runner = vec![path.to_str().ok_or("Invalid checkout path")?];
-        runner.extend_from_slice(wrapper);
-        let runner = serde_json::to_string(&runner)?;
-        cmd.args([
-            "--target",
-            host,
-            "--config",
-            &format!("target.{host}.runner={runner}"),
-        ]);
-    } else if env::var("GITHUB_ACTIONS").as_deref() != Ok("true") {
+    if hosted && env::var("GITHUB_ACTIONS").as_deref() != Ok("true") {
         return Err("Direct test execution requires GitHub Actions".into());
     }
+    helper("isolated")?;
+    let mut cmd = command("cargo");
+    cmd.args(["test", "--locked"]);
+    let version = output(command("rustc").arg("-vV"))?;
+    let host = version
+        .lines()
+        .find_map(|line| line.strip_prefix("host: "))
+        .ok_or("No Rust host")?;
+    let path = env::current_dir()?.join("target/isolated");
+    let mut runner = vec![path.to_str().ok_or("Invalid checkout path")?];
+    runner.extend_from_slice(wrapper);
+    let runner = serde_json::to_string(&runner)?;
+    cmd.args([
+        "--target",
+        host,
+        "--config",
+        &format!("target.{host}.runner={runner}"),
+    ]);
     let threads = env::var("RUST_TEST_THREADS").unwrap_or_else(|_| "6".into());
     cmd.env("RUST_TEST_THREADS", threads);
     Ok(cmd)
