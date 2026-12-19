@@ -455,3 +455,61 @@ fn one_resume_claim_owns_recovery_and_renews_the_deadline() {
     assert_eq!(after.record.status, "succeeded");
     assert_eq!(after.posted, 2);
 }
+
+#[test]
+fn comment_only_reviewer_merge_shows_failure_and_recovers_only_with_intact_parts() {
+    let data = "firstsecond";
+    let mut record = sample();
+    record.id = "reviewer-x".into();
+    record.comment = Some("reviewer-x".into());
+    record.result_parts = Some(2);
+    record.result_sha256 = Some(digest(data.as_bytes()));
+    record.result_bytes = Some(data.len() as u64);
+    let success_body = format!("{}\nheader\n\nfirst", marker(&record));
+    let mut failed = record.clone();
+    failed.status = "failed".into();
+    failed.reason = Some("second failed".into());
+    let failure_body = super::record::failure_body(&failed, "");
+    let entries = [
+        ("reviewer-x", "ws-task", "worker-a", success_body.as_str()),
+        (
+            "reviewer-x-fail-1-1",
+            "ws-task",
+            "worker-a",
+            failure_body.as_str(),
+        ),
+    ];
+    let merged = merge_entries(vec![], &entries, 50);
+    assert_eq!(merged.len(), 1);
+    assert_eq!(merged[0].status, "failed");
+    assert!(!merged[0].verified);
+    let part2 = "<!-- ac-reviewer-part reviewer-x 2/2 -->\nsecond";
+    let complete = [
+        ("reviewer-x", "ws-task", "worker-a", success_body.as_str()),
+        (
+            "reviewer-x-fail-1-1",
+            "ws-task",
+            "worker-a",
+            failure_body.as_str(),
+        ),
+        ("reviewer-x-p2", "ws-task", "worker-a", part2),
+    ];
+    let merged = merge_entries(vec![], &complete, 50);
+    assert_eq!(merged.len(), 1);
+    assert_eq!(merged[0].status, "succeeded");
+    assert!(!merged[0].verified);
+    assert_eq!(merged[0].comment.as_deref(), Some("reviewer-x"));
+    let tampered = "<!-- ac-reviewer-part reviewer-x 2/2 -->\nwrong";
+    let wrong = [
+        ("reviewer-x", "ws-task", "worker-a", success_body.as_str()),
+        (
+            "reviewer-x-fail-1-1",
+            "ws-task",
+            "worker-a",
+            failure_body.as_str(),
+        ),
+        ("reviewer-x-p2", "ws-task", "worker-a", tampered),
+    ];
+    let merged = merge_entries(vec![], &wrong, 50);
+    assert_eq!(merged[0].status, "failed");
+}

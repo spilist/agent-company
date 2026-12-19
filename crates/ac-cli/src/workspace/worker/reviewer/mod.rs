@@ -126,9 +126,6 @@ fn resume_publish(
     let (mut ready, bodies) = record::render_success(&base, result)
         .map_err(|e| -> Box<dyn std::error::Error> { e.into() })?;
     let parts = bodies.len() as u64;
-    if !ledger::claim_resume(&args.store, &stored, deadline)? {
-        return Err("같은 --id의 다른 재시도가 이미 이 실행을 재개 중임".into());
-    }
     let reader = Reader::open(args);
     for (index, body) in bodies.iter().enumerate() {
         let part = index as u64 + 1;
@@ -137,20 +134,32 @@ fn resume_publish(
         } else {
             format!("{}-p{part}", saved.id)
         };
-        if let Seen::Body(existing) = reader.seen(&key)
-            && existing != *body
-        {
-            return publish_failed(
-                args,
-                ready.clone(),
-                result,
-                parts,
-                stored.posted,
-                deadline,
-                proposal_info,
-                record::INTEGRITY_REASON.into(),
-            );
+        match reader.seen(&key) {
+            Seen::Body(existing) if existing == *body => {}
+            Seen::Body(_) => {
+                return publish_failed(
+                    args,
+                    ready.clone(),
+                    result,
+                    parts,
+                    stored.posted,
+                    deadline,
+                    proposal_info,
+                    record::INTEGRITY_REASON.into(),
+                );
+            }
+            Seen::Unreadable => {
+                return Err(format!(
+                    "댓글 조각 {part}/{parts}를 {}에서 읽지 못해 확인하지 못함; 기록은 바꾸지 않았으니 다시 시도",
+                    args.endpoint
+                )
+                .into());
+            }
+            Seen::Absent => {}
         }
+    }
+    if !ledger::claim_resume(&args.store, &stored, deadline)? {
+        return Err("같은 --id의 다른 재시도가 이미 이 실행을 재개 중임".into());
     }
     let (mut posted, mut first) = (
         stored.posted.min(parts),

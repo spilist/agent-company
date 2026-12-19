@@ -332,6 +332,24 @@ fn a_stale_posting_row_resumes_missing_parts_without_spawning_or_keeping_old_rea
 }
 
 #[test]
+fn an_initial_run_with_a_cached_comment_receipt_but_no_comment_fails_without_a_receipt() {
+    let f = fixture();
+    let commit = format!("commit:{}", f.head);
+    f.w.apply("reviewer-initial-cached", "worker-a", json!({"operation":"comment","thread":"ws-request-task","body":"stale cached body"}));
+    let db = rusqlite::Connection::open(f.w.store.join("journal.sqlite3")).unwrap();
+    db.execute("DELETE FROM workspace_comments WHERE id='reviewer-initial-cached'", []).unwrap();
+    let out = reviewer(&f, &["codex", "--subject", &commit, "--tree", f.repo.to_str().unwrap(), "--id", "reviewer-initial-cached"]);
+    assert!(!out.status.success(), "a cached receipt without its comment must not succeed");
+    let run = success_json(&out);
+    assert_eq!(run["status"], "failed");
+    assert_eq!(run["receipt"], Value::Null);
+    assert_eq!(std::fs::read_to_string(f.root.join("run-count")).unwrap().lines().count(), 1);
+    let view = f.w.show();
+    let row = view["reviewers"].as_array().unwrap().iter().find(|r| r["id"] == "reviewer-initial-cached").unwrap();
+    assert_eq!(row["status"], "failed");
+}
+
+#[test]
 fn succeeded_id_replay_refuses_when_the_receipt_comment_is_gone() {
     let f = fixture();
     let commit = format!("commit:{}", f.head);

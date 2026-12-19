@@ -166,3 +166,62 @@ fn automatic_reviewer_selection_works_on_a_peer_without_the_workspace_journal() 
     assert!(!skipped.status.success());
     assert_eq!(std::fs::read_to_string(f.root.join("run-count")).unwrap().lines().count(), 1);
 }
+
+#[test]
+fn an_unreadable_endpoint_during_resume_leaves_the_row_unchanged_for_immediate_retry() {
+    let f = fixture();
+    let commit = format!("commit:{}", f.head);
+    let peer = f.root.join("peer-store");
+    std::fs::create_dir_all(&peer).unwrap();
+    let args = ["codex", "--subject", commit.as_str(), "--tree", f.repo.to_str().unwrap(), "--id", "reviewer-remote-resume-unreadable"];
+    assert!(reviewer_at(&f, &peer, &f.w.endpoint, &args).status.success());
+    let ledger = rusqlite::Connection::open(peer.join("worker-reviewers.sqlite")).unwrap();
+    ledger.execute("UPDATE runs SET status='failed', posted=1, deadline=0, reason='old failure' WHERE id='reviewer-remote-resume-unreadable'", []).unwrap();
+    let blind = reviewer_at(&f, &peer, "http://127.0.0.1:1", &args);
+    assert!(!blind.status.success());
+    assert!(String::from_utf8_lossy(&blind.stderr).contains("확인하지 못함"));
+    let (status, deadline, posted): (String, i64, i64) = ledger.query_row(
+        "SELECT status, deadline, posted FROM runs WHERE id='reviewer-remote-resume-unreadable'",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    ).unwrap();
+    assert_eq!((status.as_str(), deadline, posted), ("failed", 0, 1), "an unreadable resume must not claim or renew the row");
+    let healed = reviewer_at(&f, &peer, &f.w.endpoint, &args);
+    assert!(healed.status.success(), "{}", String::from_utf8_lossy(&healed.stderr));
+    assert_eq!(success_json(&healed)["verified"], true);
+    assert_eq!(std::fs::read_to_string(f.root.join("run-count")).unwrap().lines().count(), 1);
+}
+
+#[test]
+fn a_remote_multipart_failure_is_visible_and_completion_clears_it() {
+    let f = fixture();
+    let mut big = String::new();
+    for i in 0..30000 { big.push_str(if i % 3 == 0 { "가나다" } else { "abc " }); }
+    std::fs::write(f.root.join("fake-result"), &big).unwrap();
+    let commit = format!("commit:{}", f.head);
+    let peer = f.root.join("peer-store");
+    std::fs::create_dir_all(&peer).unwrap();
+    f.w.apply("reviewer-remote-partial-p2", "worker-a", json!({"operation":"comment","thread":"ws-request-task","body":"occupied part"}));
+    let args = ["codex", "--subject", commit.as_str(), "--tree", f.repo.to_str().unwrap(), "--id", "reviewer-remote-partial"];
+    let failed = reviewer_at(&f, &peer, &f.w.endpoint, &args);
+    assert!(!failed.status.success());
+    let out = success_json(&failed);
+    assert_eq!(out["status"], "failed");
+    assert_eq!(out["receipt"], Value::Null);
+    assert!(out["result_parts"].as_u64().unwrap() >= 2);
+    let view = f.w.show();
+    let row = view["reviewers"].as_array().unwrap().iter().find(|r| r["id"] == "reviewer-remote-partial").unwrap();
+    assert_eq!(row["status"], "failed");
+    assert_eq!(row["verified"], false);
+    let db = rusqlite::Connection::open(f.w.store.join("journal.sqlite3")).unwrap();
+    db.execute("DELETE FROM workspace_comments WHERE id='reviewer-remote-partial-p2'", []).unwrap();
+    db.execute("DELETE FROM workspace_requests WHERE key='reviewer-remote-partial-p2'", []).unwrap();
+    let resumed = reviewer_at(&f, &peer, &f.w.endpoint, &args);
+    assert!(resumed.status.success(), "{}", String::from_utf8_lossy(&resumed.stderr));
+    assert_eq!(success_json(&resumed)["receipt"], "reviewer-remote-partial");
+    assert_eq!(std::fs::read_to_string(f.root.join("run-count")).unwrap().lines().count(), 1);
+    let view = f.w.show();
+    let row = view["reviewers"].as_array().unwrap().iter().find(|r| r["id"] == "reviewer-remote-partial").unwrap();
+    assert_eq!(row["status"], "succeeded");
+    assert_eq!(row["verified"], false);
+}

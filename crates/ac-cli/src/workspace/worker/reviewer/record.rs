@@ -260,23 +260,91 @@ pub(crate) fn merge_entries(
         record.verified = record.reason.as_deref() != Some(INTEGRITY_REASON);
         by_id.insert(record.id.clone(), record);
     }
+    let from_ledger: HashSet<String> = by_id.keys().cloned().collect();
+    let bodies: HashMap<&str, &str> = entries
+        .iter()
+        .map(|(id, _, _, body)| (*id, *body))
+        .collect();
     let present: HashSet<String> = entries.iter().map(|(id, ..)| (*id).to_owned()).collect();
+    let mut success_markers: HashMap<String, RunRecord> = HashMap::new();
     for (id, thread, actor, body) in entries {
         if let Some(mut parsed) = parse_marker(body) {
             parsed.comment = Some((*id).to_owned());
             parsed.thread = (*thread).to_owned();
             parsed.posted_by = Some((*actor).to_owned());
             parsed.verified = false;
-            if let Some(saved) = by_id.get(&parsed.id) {
-                let mut merged = saved.clone();
-                merged.posted_by = parsed.posted_by;
-                if merged.comment.is_none() {
-                    merged.comment = parsed.comment;
+            if from_ledger.contains(&parsed.id) {
+                if let Some(saved) = by_id.get(&parsed.id) {
+                    let mut merged = saved.clone();
+                    merged.posted_by = parsed.posted_by;
+                    if merged.comment.is_none() {
+                        merged.comment = parsed.comment;
+                    }
+                    by_id.insert(parsed.id.clone(), merged);
                 }
-                by_id.insert(parsed.id.clone(), merged);
+            } else if parsed.status == "succeeded" {
+                success_markers.insert(parsed.id.clone(), parsed.clone());
+                by_id.insert(parsed.id.clone(), parsed);
             } else {
                 by_id.insert(parsed.id.clone(), parsed);
             }
+        }
+    }
+    for (id, success) in success_markers {
+        if from_ledger.contains(&id) {
+            continue;
+        }
+        let parts = success.result_parts.unwrap_or(1);
+        let main = success.comment.clone().unwrap_or_else(|| id.clone());
+        let mut rebuilt = String::new();
+        let mut complete = true;
+        if let Some(body) = bodies.get(main.as_str()) {
+            if let Some((_, chunk)) = body.split_once("\n\n") {
+                rebuilt.push_str(chunk);
+            } else {
+                complete = false;
+            }
+        } else {
+            complete = false;
+        }
+        for part in 2..=parts {
+            let key = format!("{main}-p{part}");
+            if let Some(body) = bodies.get(key.as_str()) {
+                if let Some((_, chunk)) = body.split_once('\n') {
+                    rebuilt.push_str(chunk);
+                } else {
+                    complete = false;
+                }
+            } else {
+                complete = false;
+            }
+        }
+        let intact = complete
+            && success
+                .result_sha256
+                .as_deref()
+                .is_some_and(|sha| crate::storage::digest(rebuilt.as_bytes()) == sha);
+        let current = by_id.get(&id).cloned();
+        if intact {
+            if current
+                .as_ref()
+                .is_some_and(|record| record.status != "succeeded")
+            {
+                let mut recovered = success;
+                if let Some(current) = current {
+                    recovered.posted_by = current.posted_by;
+                }
+                by_id.insert(id, recovered);
+            }
+        } else if current
+            .as_ref()
+            .is_some_and(|record| record.status == "succeeded")
+        {
+            let mut failed = success;
+            failed.status = "failed".into();
+            failed.reason = Some("결과 조각 누락 또는 내용 다름".into());
+            failed.verified = false;
+            by_id.insert(id, failed);
         }
     }
     let mut records: Vec<RunRecord> = by_id.into_values().collect();

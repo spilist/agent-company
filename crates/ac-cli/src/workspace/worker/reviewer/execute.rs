@@ -5,6 +5,7 @@ use super::check::{
 };
 use super::prepare::{add_argv, check_unchanged, prepare_temp, select};
 use super::record::{RunRecord, record_json};
+use super::seen::{Reader, Seen};
 use super::{
     Result, context, emit, existing_id, fail, ledger, output, post_comment, publish_failed, record,
 };
@@ -380,6 +381,36 @@ pub(crate) fn run(raw: &[String]) -> Result<()> {
                 proposal_info.as_ref(),
                 format!("댓글 조각 {part}/{parts} 게시 실패: {error} (posted {posted})"),
             );
+        }
+        match Reader::open(&args).seen(&key) {
+            Seen::Body(seen) if seen == *body => {}
+            Seen::Body(_) | Seen::Absent => {
+                return publish_failed(
+                    &args,
+                    ready.clone(),
+                    &result,
+                    parts,
+                    posted,
+                    deadline,
+                    proposal_info.as_ref(),
+                    format!("댓글 조각 {part}/{parts} 게시 후 기록을 찾을 수 없음"),
+                );
+            }
+            Seen::Unreadable => {
+                return publish_failed(
+                    &args,
+                    ready.clone(),
+                    &result,
+                    parts,
+                    posted,
+                    deadline,
+                    proposal_info.as_ref(),
+                    format!(
+                        "댓글 조각 {part}/{parts} 게시 후 {}에서 읽지 못해 확인하지 못함",
+                        args.endpoint
+                    ),
+                );
+            }
         }
         posted = part;
         if first.is_none() {
