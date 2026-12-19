@@ -1,6 +1,7 @@
 use super::*;
 
 pub fn cases() -> Result {
+    reuse_cases()?;
     let temp = tempfile::tempdir()?;
     let dir = temp.path();
     let assets = dir.join("assets");
@@ -329,5 +330,109 @@ pub fn cases() -> Result {
             .collect::<Vec<_>>(),
         [2, 4, 7]
     );
+    Ok(())
+}
+
+fn reuse_cases() -> Result {
+    let workflow = fs::read_to_string(".github/workflows/verify.yml")?;
+    let types = workflow
+        .lines()
+        .skip_while(|l| *l != "  pull_request:")
+        .skip(1)
+        .find(|l| l.trim_start().starts_with("types:"))
+        .ok_or("pull_request lacks types")?;
+    for kind in ["opened", "synchronize", "reopened", "ready_for_review"] {
+        assert!(types.contains(kind), "pull_request types lack {kind}");
+    }
+    let temp = tempfile::tempdir()?;
+    let dir = temp.path();
+    let git = |args: &[&str]| output(command("git").current_dir(dir).args(args));
+    git(&["init", "-q"])?;
+    let save = |files: &[(&str, &str)], gone: &[&str]| -> Result<String> {
+        for (path, text) in files {
+            let file = dir.join(path);
+            fs::create_dir_all(file.parent().unwrap())?;
+            fs::write(file, text)?;
+        }
+        for path in gone {
+            fs::remove_file(dir.join(path))?;
+        }
+        git(&["add", "-A"])?;
+        git(&[
+            "-c", "user.name=Fixture", "-c", "user.email=ci@localhost",
+            "-c", "commit.gpgsign=false", "commit", "-qm", "change",
+        ])?;
+        git(&["rev-parse", "HEAD"])
+    };
+    let start = save(
+        &[
+            ("src/a.rs", "code"),
+            ("docs/design/reviews/A.md", "a"),
+            ("docs/design/reviews/B.md", "b"),
+            ("docs/design/reviews/Own.md", "1\n2\n3\n4\n5\n6\n7\n8\n9\n"),
+            ("docs/input.md", "input"),
+        ],
+        &[],
+    )?;
+    let from_start = |name: &str| git(&["checkout", "-q", "-B", name, &start]);
+    from_start("pr")?;
+    let head = save(&[("src/p.rs", "code"), ("docs/design/reviews/Own.md", "pr\n2\n3\n4\n5\n6\n7\n8\n9\n")], &[])?;
+    let moved = |name: &str, files: &[(&str, &str)], gone: &[&str]| -> Result<(String, String)> {
+        from_start(name)?;
+        let base = save(files, gone)?;
+        git(&[
+            "-c", "user.name=Fixture", "-c", "user.email=ci@localhost",
+            "-c", "commit.gpgsign=false", "merge", "-q", "--no-ff", "--no-edit", &head,
+        ])?;
+        Ok((base, git(&["rev-parse", "HEAD"])?))
+    };
+    let prose = moved("prose", &[("docs/design/reviews/A.md", "a2")], &[])?;
+    let code = moved("code", &[("src/other.rs", "x")], &[])?;
+    let input = moved("input", &[("docs/input.md", "i2")], &[])?;
+    let overlap = moved("overlap", &[("docs/design/reviews/Own.md", "1\n2\n3\n4\n5\n6\n7\n8\nmain\n")], &[])?;
+    let deleted = moved("deleted", &[], &["docs/design/reviews/B.md"])?;
+    let reusable = |old: &str, (new, merge): &(String, String)| {
+        base_move_reusable(dir, old, new, merge)
+    };
+    assert!(reusable(&start, &prose));
+    for case in [&code, &input, &overlap, &deleted] {
+        assert!(!reusable(&start, case));
+    }
+    assert!(base_move_reusable(dir, &start, &start, &head));
+    assert!(!reusable(&prose.0, &code), "old base must be an ancestor");
+    assert!(!reusable("bad", &prose));
+    let step = |name: &str| json!({"name":name,"status":"completed","conclusion":"success"});
+    let run = |id: u64, status: &str, conclusion: Value| {
+        json!({"name":"Verify","event":"pull_request","head_sha":head,"id":id,"run_attempt":1,
+            "status":status,"conclusion":conclusion,"pull_requests":[{"number":7}]})
+    };
+    let stamp = format!("Record tree for PR #7 base {start} merge {head}");
+    let tree = format!("Verified tree {head}");
+    let plan = |runs: Vec<Value>, steps: Vec<Value>, case: &(String, String), current: u64| {
+        reuse(dir, (&head, &case.0, &case.1), (7, current), &|path: &str| {
+            if path.starts_with("actions/workflows/verify.yml/runs?") {
+                Ok(json!({"total_count":runs.len(),"workflow_runs":runs}))
+            } else {
+                Ok(json!({"total_count":1,"jobs":[{"name":"verify","run_id":5,"run_attempt":1,
+                    "head_sha":head,"status":"completed","conclusion":"success","steps":steps}]}))
+            }
+        })
+    };
+    let good = vec![step(&tree), step(&stamp)];
+    let green = run(5, "completed", json!("success"));
+    let now = run(9, "in_progress", Value::Null);
+    let said = plan(vec![green.clone(), now.clone()], good.clone(), &prose, 9);
+    assert!(said.is_some_and(|m| m.contains("passing run 5")));
+    assert!(plan(vec![green.clone(), now], good.clone(), &prose, 0).is_none());
+    assert!(plan(vec![green.clone()], good.clone(), &code, 9).is_none());
+    assert!(plan(vec![green.clone()], good.clone(), &overlap, 9).is_none());
+    let draft = vec![step("Verified tree none")];
+    assert!(plan(vec![green.clone()], draft, &prose, 9).is_none());
+    assert!(plan(vec![green.clone()], vec![step(&tree)], &prose, 9).is_none());
+    let other = vec![step(&tree), step(&stamp.replace("#7", "#8"))];
+    assert!(plan(vec![green.clone()], other, &prose, 9).is_none());
+    let failed = run(5, "completed", json!("failure"));
+    assert!(plan(vec![failed], good.clone(), &prose, 9).is_none());
+    assert!(plan(vec![], good, &prose, 9).is_none());
     Ok(())
 }
