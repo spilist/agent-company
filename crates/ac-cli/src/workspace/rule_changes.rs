@@ -586,6 +586,7 @@ fn render_changes(before: &Value, after: &Value) -> super::Result<Option<String>
         .filter(|name| before.get(*name) != after.get(*name))
         .cloned()
         .collect::<Vec<_>>();
+    validate_issue_templates(&after)?;
     for name in changed_names
         .iter()
         .filter(|name| name.starts_with("generated-output::"))
@@ -756,6 +757,22 @@ fn validate_output_source(before: &Rules, after: &Rules, name: &str) -> super::R
         return Err(
             format!("Generated output {name} changed outside its sampled rule data").into(),
         );
+    }
+    Ok(())
+}
+
+fn validate_issue_templates(after: &Rules) -> super::Result<()> {
+    for name in [
+        "generated-output::issues::source",
+        "generated-output::issues::design",
+        "generated-output::issues::note",
+    ] {
+        if after.contains_key(name) && issues_template_source(after, name).is_none() {
+            return Err(format!(
+                "Generated output {name} omits an alternative promised by its sampled rule"
+            )
+            .into());
+        }
     }
     Ok(())
 }
