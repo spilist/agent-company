@@ -147,7 +147,7 @@
   {#if question.secret && data.actor === 'commander' && question.state === 'yours'}
     <div class="secret">
       {#if secretValue !== null}
-        <p class="muted">Secret {question.secret.name} — shown once, not saved.</p>
+        <Notice id="question-secret-shown" class="muted">Secret {question.secret.name} — shown once, not saved.</Notice>
         <div class="secret-value"><code>{secretValue}</code><button type="button" onclick={copySecret}>Copy</button></div>
       {:else if question.secret_revealed}
         <p class="muted">Secret {question.secret.name} was already revealed once.</p>
@@ -155,7 +155,7 @@
         <p class="muted">Needs vault secret {question.secret.name}. Reveal it once here; it is never saved in this conversation.</p>
         <button type="button" disabled={revealing} onclick={() => void revealSecret()}>{revealing ? 'Revealing…' : 'Reveal secret once'}</button>
       {/if}
-      {#if revealError}<p class="stale" role="alert">{revealError}</p>{/if}
+      {#if revealError}<Notice id="question-secret-error" class="stale">{revealError}</Notice>{/if}
     </div>
   {/if}
   {#if question.state === 'yours'}
