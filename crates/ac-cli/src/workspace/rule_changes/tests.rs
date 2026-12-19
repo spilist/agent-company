@@ -2,6 +2,7 @@ use super::{render::render_changes, *};
 use serde_json::json;
 
 mod binding_consumer;
+mod data_binding;
 mod hand_generated;
 mod output_binding;
 
