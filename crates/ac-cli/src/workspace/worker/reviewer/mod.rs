@@ -79,25 +79,53 @@ fn fail(
     Err(note.unwrap_or(reason).into())
 }
 
-fn local_comment_body(args: &Args, id: &str) -> Option<String> {
+/// What one read of a thread comment showed. Only `Body` and `Absent` are evidence; a read that
+/// failed says nothing about the comment, so it is never treated as a change.
+enum Seen {
+    Body(String),
+    Absent,
+    Unreadable,
+}
+
+fn seen_comment(args: &Args, id: &str) -> Seen {
     let journal = args.store.join("journal.sqlite3");
     if journal.exists() {
-        let db = storage::read_database(&journal).ok()?;
-        return db
-            .query_row(
-                "SELECT body FROM workspace_comments WHERE id=?1 AND thread=?2",
-                rusqlite::params![id, args.thread],
-                |row| row.get::<_, String>(0),
-            )
-            .ok();
+        let Ok(db) = storage::read_database(&journal) else {
+            return Seen::Unreadable;
+        };
+        return match db.query_row(
+            "SELECT body FROM workspace_comments WHERE id=?1 AND thread=?2",
+            rusqlite::params![id, args.thread],
+            |row| row.get::<_, String>(0),
+        ) {
+            Ok(body) => Seen::Body(body),
+            Err(rusqlite::Error::QueryReturnedNoRows) => Seen::Absent,
+            Err(_) => Seen::Unreadable,
+        };
     }
-    let view = client::call(&args.endpoint, &args.key, "state", None).ok()?;
-    view["comments"]
-        .as_array()?
+    // A peer holds no workspace journal: ask the endpoint that took the post.
+    let Ok(view) = client::call(&args.endpoint, &args.key, "state", None) else {
+        return Seen::Unreadable;
+    };
+    let Some(comments) = view["comments"].as_array() else {
+        return Seen::Unreadable;
+    };
+    match comments
         .iter()
         .find(|comment| comment["id"] == id && comment["thread"] == args.thread.as_str())
-        .and_then(|comment| comment["body"].as_str())
-        .map(str::to_owned)
+    {
+        Some(comment) => comment["body"]
+            .as_str()
+            .map_or(Seen::Unreadable, |body| Seen::Body(body.to_owned())),
+        None => Seen::Absent,
+    }
+}
+
+fn local_comment_body(args: &Args, id: &str) -> Option<String> {
+    match seen_comment(args, id) {
+        Seen::Body(body) => Some(body),
+        Seen::Absent | Seen::Unreadable => None,
+    }
 }
 
 fn local_journal(args: &Args) -> bool {
@@ -317,16 +345,39 @@ fn existing_id(
             .as_deref()
             .and_then(|result| record::render_success(saved, result).ok())
             .map(|(_, bodies)| bodies);
-        let intact = bodies.as_ref().is_some_and(|bodies| {
-            bodies.iter().enumerate().all(|(index, body)| {
+        // None: the stored result no longer renders; Some(None): a comment could not be read.
+        let verdict = bodies.as_ref().map(|bodies| {
+            let mut unread = false;
+            for (index, body) in bodies.iter().enumerate() {
                 let key = if index == 0 {
                     saved.id.clone()
                 } else {
                     format!("{}-p{}", saved.id, index + 1)
                 };
-                local_comment_body(args, &key).as_deref() == Some(body.as_str())
-            })
+                match seen_comment(args, &key) {
+                    Seen::Body(seen) if seen == *body => {}
+                    Seen::Body(_) | Seen::Absent => return Some(false),
+                    Seen::Unreadable => unread = true,
+                }
+            }
+            if unread { None } else { Some(true) }
         });
+        if verdict == Some(None) {
+            // Reading failed, so nothing shows the post changed: leave the row and ledger alone.
+            let mut unverified = saved.clone();
+            unverified.verified = false;
+            unverified.comment = None;
+            emit(
+                record_json(&unverified, stored.result.as_deref(), context(&unverified)),
+                proposal_info,
+            )?;
+            return Err(format!(
+                "게시된 검토 댓글을 {}에서 읽지 못해 확인하지 못함; 기록은 바꾸지 않았으니 다시 시도",
+                args.endpoint
+            )
+            .into());
+        }
+        let intact = verdict == Some(Some(true));
         if !intact {
             let mut failed = saved.clone();
             failed.status = "failed".into();
