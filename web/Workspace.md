@@ -103,7 +103,7 @@ While the heading stays open [Machines](src/Machines.svelte) reads the list agai
 [Machines](src/Machines.svelte) readings run one at a time with ten seconds each, and none runs while the page is hidden.
 A later [Machines](src/Machines.svelte) reading that fails leaves the last one's sessions in place, dated, under the failure; its request and refusal lines go, because each is shown by an age that only a reading can tell.
 When a survey moves the focused [Machines](src/Machines.svelte) machine between the list and the table, focus follows it.
-**Tokens** and **Machines** open one [inline panel](src/RailPanel.svelte) with the selected section first.
+**Tokens** and **Machines** open one [inline panel](src/RailPanel.svelte) with the machine grid first when there are agent observations.
 With Overlord configured, the commander sees [account limits](src/Limits.svelte) and the machine survey together.
 A cell shows quota status and local display time only when the host, CLI and survey timestamp match.
 A ready CLI may have no measured quota, for example when a free route is available.
@@ -141,13 +141,15 @@ The ratio includes carried work and does not attribute a particular task's cost 
 Neither table opens when you expand the sidebar or select Terminals.
 Terminals joins the machine survey to Overlord by exact host name. A fresh survey can show ready CLIs. Only Overlord supplies pane links. A surveyed host missing from the terminal list is unavailable, while a host that answered with an empty list has no panes.
 The panel sits above the frame and below the status bar on Home, Recent, Boards, the file reader and conversations.
-The sidebar buttons move the corresponding section to the top.
+The agent column shows the latest provider reading and its lowest remaining window.
+Select it to see the account rows below.
 Opening and closing the panel preserves the stage scroll position, including scrolling while the panel was open.
 Escape dismisses the panel before closing the conversation.
 
 The [commander response](../crates/ac-cli/src/workspace/worker/machines/limits.rs#panel) groups local and shared readings by provider and exact account identifier before removing identifiers.
 An [unrecognized provider](<../docs/design/reviews/Quota Providers.md>) cannot replace a supported provider’s account with the same identifier.
-Account numbers distinguish rows within each provider in this snapshot only.
+An account shows its weekly usage number when the local ledger has a matching record.
+An account without that record stays unnumbered.
 The display keeps collection failures visible alongside the best available reading and never assigns a shared account to a host by name.
 Each row shows the source, measurement time, remaining allowance and reset delay for each live window, including ties and banked reset expiries.
 Unrecognized bucket names receive numbered labels to keep private text off the wire.

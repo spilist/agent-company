@@ -84,6 +84,16 @@ fn account_samples_survive_reopening_and_never_span_a_reset() -> Result<()> {
     collect(now - 3000, 1, reset + 1)?;
     let rows = weekly(&database(root)?, now - 5000, now)?;
     assert_eq!(rows.len(), 2);
+    let second = rows.iter().find(|r| r["used"] == 10.0).unwrap();
+    let panel = machines::limits::panel(
+        root,
+        &json!({"accounts":[
+            {"provider":"claude","id":"other"},
+            {"provider":"codex","id":"private-two"}
+        ]}),
+    );
+    assert_eq!(panel["accounts"][1]["number"], second["number"]);
+    assert!(panel["accounts"][0]["number"].is_null());
     assert!(!json!(rows).to_string().contains("private"));
     assert!(rows.iter().any(|r| r["used"] == 50.0 && r["delta"] == 2.0));
     assert!(

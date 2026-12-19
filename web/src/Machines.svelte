@@ -3,7 +3,7 @@
   import AgentLabel from '../../vendor/overlord/web/src/AgentLabel.svelte';
   import type { Listing, Machine, MachineWork } from './workspace.ts';
   import Notice from './Notice.svelte';
-  let { data, open, evidence, reach = '', token = '' }: { data: Listing; evidence?: Snippet<[Machine, string]>; open: (id: string) => void; reach?: string; token?: string } = $props();
+  let { data, open, summary, evidence, reach = '', token = '' }: { data: Listing; summary?: Snippet<[string]>; evidence?: Snippet<[Machine, string]>; open: (id: string) => void; reach?: string; token?: string } = $props();
   type Agent = Machine['agents'][number];
   const pickup = { off: 'Auto off', unobserved: 'Auto unconfirmed', test_only: 'Auto tested', in_use: 'Auto in use' };
   const reason: Record<string, [string, string]> = {
@@ -31,6 +31,8 @@
   const rows = $derived([...new Map(columns.flatMap(m => m.agents
     .filter(a => a.last || a.test || serviceMissing(a) || (a.profile && a.profile !== 'missing'))
     .map(a => [a.name, a.label] as const)))]);
+  const priority = (cli: string) => cli === 'pi' ? 0 : cli === 'agy' ? 1 : cli === 'codex' ? 2 : 3;
+  const ordered = $derived(summary ? rows.toSorted(([a], [b]) => priority(a) - priority(b)) : rows);
   let selected = $state<{ host: string; cli?: string } | 'help'>();
   const selection = $derived(selected === 'help' ? undefined : selected);
   const host = $derived(machines.find(m => m.host === selection?.host));
@@ -162,19 +164,19 @@
           {/each}
         </tr></thead>
         <tbody>
-          {#each rows as [cli, label] (cli)}
-            <tr><th scope="row" aria-label={label}><AgentLabel agent={cli} title={label} /></th>
-              {#each columns as m (m.host)}
+          {#each ordered as [cli, label] (cli)}
+            <tr><th scope="row" aria-label={label}><AgentLabel agent={cli} title={label} />{@render summary?.(cli)}</th>
+              {#each columns as m, col (m.host)}
                 {@const a = cell(m, cli)}
                 <td>
                   {#if a}
                     {@const [state, explanation] = status(a)}
                     {@const description = [m.host + ' ' + label, state, a.last ? ['Last report ' + stamp(a.last.reported_at), origin(a.last)].filter(Boolean).join(' · ') : a.test ? 'Test only' : '', pickup[a.pickup]].filter(Boolean).join(', ')}
-                    <button aria-pressed={host === m && agent === a} aria-label={description} title={explanation}
+                    <button aria-pressed={host === m && agent === a} aria-label={description} aria-describedby={evidence ? `limit-${col}-${cli}` : undefined} title={explanation}
                       class:warn={serviceMissing(a) || a.availability === 'Quota exhausted'} class:ready={a.availability === 'Fit'}
                       onclick={() => selected = host === m && agent === a ? undefined : { host: m.host, cli }}>
                       {state}
-                      {@render evidence?.(m, cli)}
+                      {#if evidence}<span id={`limit-${col}-${cli}`}>{@render evidence(m, cli)}</span>{/if}
                       {#if a.last}<time datetime={a.last.reported_at}>{#if a.last.seat_start}<span class="auto" aria-hidden="true">↻</span>{/if}{day(a.last.reported_at)}</time>{/if}
                     </button>
                   {/if}

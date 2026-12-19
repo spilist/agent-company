@@ -128,7 +128,7 @@ test('quota rows keep their own windows and accounts through refresh failure and
     if (fail) return route.fulfill({ status: 500 });
     const now = Date.now();
     const account = (id: string, provider: string, remaining: number) => ({
-      id, provider, current: true, updated_at: now, windows: [{ label: '7d', remaining, extra: true }],
+      id, provider, number: 1, current: true, updated_at: now, windows: [{ label: '7d', remaining, extra: true }],
     });
     return route.fulfill({ json: {
       updated_at: now,
@@ -254,8 +254,8 @@ test('real Overlord pane tree and keyboard work with a board composer on a phone
     updated_at: now,
     accounts: [
       { id: 'muse-offline', provider: 'muse', updated_at: now, windows: [], error: 'usage unavailable' },
-      { id: 'first', provider: 'codex', updated_at: now - 3600000, windows: [{ label: '7d', remaining: 0, resets_at: afterHours(11.5) }] },
-      { id: 'second', provider: 'codex', current: true, updated_at: now, windows: [{ label: '7d', remaining: 86, resets_at: afterHours(121) }] },
+      { id: 'first', provider: 'codex', number: 1, updated_at: now - 3600000, windows: [{ label: '7d', remaining: 0, resets_at: afterHours(11.5) }] },
+      { id: 'second', provider: 'codex', number: 2, current: true, updated_at: now, windows: [{ label: '7d', remaining: 86, resets_at: afterHours(121) }] },
       { id: 'third', provider: 'claude', current: true, updated_at: now, banked: 2, banked_expiries: [afterHours(121), afterHours(145)],
         windows: [{ label: '5h', remaining: 80, resets_at: afterHours(2) }, { label: '7d', remaining: 64, resets_at: afterHours(121) }] },
     ],
@@ -724,7 +724,7 @@ for (const width of [390, 1280]) {
     const hosts = ['desktop', 'server', 'laptop'];
     const data = await connectOverlord(page, route => {
       const windows = ['5h', '7d', '5h', '7d'].map((label, i) => ({ label, remaining: reading + i, resets_at: Math.floor(checked_at / 1000) + (reading === 30 ? 20 : 600) }));
-      const account = (provider: string, id: string) => ({ provider, id, current: true, updated_at: checked_at, windows });
+      const account = (provider: string, id: string) => ({ provider, id, cli: provider === 'google' ? 'agy' : provider, number: id.charCodeAt(0) - 97, current: true, updated_at: checked_at, windows });
       return route.fulfill({ json: {
         updated_at: checked_at,
         surveys: hosts.map(host => ({ host, checked_at, cli: 'pi', fresh: true, quota: { updated_at: checked_at, positive: true } })),
@@ -769,11 +769,21 @@ for (const width of [390, 1280]) {
     reading = 70;
     await tokens.click();
     await expect(group).toContainText('73%');
+    const matrix = panel.getByRole('table');
+    for (const name of ['pi', 'agy', 'codex']) {
+      const row = matrix.getByRole('row').filter({ has: page.getByRole('rowheader', { name, exact: true }) });
+      await expect(row).toBeInViewport({ ratio: 1 });
+      if (name !== 'pi') await expect(row).toContainText('70%');
+    }
+    await expect(matrix.getByRole('button', { name: /desktop pi,/ })).toHaveAccessibleDescription(/OK/);
     await page.getByRole('button', { name: 'Machines', exact: true }).click();
     await expect(panel.getByRole('table')).toBeInViewport();
     await expect(group).toContainText('73%');
     expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     await page.screenshot({ path: info.outputPath('three-machines.png') });
+    await matrix.getByRole('rowheader', { name: 'codex', exact: true }).getByRole('button').click();
+    await expect(panel.locator('.quota[data-agent=codex]').first()).toBeFocused();
+    await expect(panel.locator('.quota[data-agent=codex]').first()).toBeInViewport();
     await panel.getByRole('button', { name: /desktop pi,/ }).click();
     await expect(panel.getByRole('region', { name: 'CLI details' })).toBeVisible();
   });

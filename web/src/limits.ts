@@ -5,13 +5,12 @@ export function limits(value: unknown) {
   const snapshot = record(value);
   const rows = snapshot.accounts;
   if (!Array.isArray(rows)) throw Error('Missing accounts');
-  const counts = new Map<string, number>();
-  const accounts = rows.map(raw => {
+  const accounts = rows.map((raw, index) => {
     const row = record(raw);
     const account = parseQuotas({ updated_at: snapshot.updated_at, accounts: [row] }).accounts[0]!;
-    const ordinal = (counts.get(account.provider) ?? 0) + 1;
-    counts.set(account.provider, ordinal);
-    return { ...account, ordinal, shared: row.source === 'Shared', current: row.current === true };
+    const ordinal = row.number == null ? undefined : number(row.number);
+    const cli = typeof row.cli === 'string' ? row.cli : account.provider;
+    return { ...account, index, cli, ordinal, shared: row.source === 'Shared', current: row.current === true };
   });
   const samples = Array.isArray(snapshot.surveys) ? snapshot.surveys : [];
   const surveys = samples.map(raw => {
@@ -30,4 +29,13 @@ export function limits(value: unknown) {
 // sample can expire while the next read is pending or the tab is suspended.
 export function elapsed(at: number, now: number) {
   return now - at > 1_200_000 || at - now > 120_000;
+}
+
+type Account = ReturnType<typeof limits>['accounts'][number];
+
+export function condition(a: Account, now: number, failed: boolean) {
+  if (a.windows.some(w => w.resetsAt && w.resetsAt * 1000 <= now)) return 'Reset passed';
+  if (!a.windows.length) return 'No reading';
+  if (elapsed(a.updatedAt, now) || failed) return 'Stale';
+  return a.current ? '' : 'Unverified';
 }

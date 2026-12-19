@@ -2,7 +2,8 @@
   import Machines from './Machines.svelte';
   import Notice from './Notice.svelte';
   import Limits from './Limits.svelte';
-  import { elapsed, limits } from './limits.ts';
+  import { resetIn } from '../../vendor/overlord/web/src/quotas';
+  import { condition, elapsed, limits } from './limits.ts';
   import { isFirst, type First, type Machine, type Workspace } from './workspace.ts';
   export type RailPanelName = 'Tokens' | 'Machines';
   let { data, root, token, open, active, whole }: {
@@ -60,7 +61,31 @@
     void poll();
     return () => { stop(); document.removeEventListener('visibilitychange', poll); };
   });
+  function showLimits(index: number) {
+    const row = panel.querySelectorAll<HTMLElement>('.quota')[index];
+    row?.focus({ preventScroll: true });
+    row?.scrollIntoView({ block: 'start' });
+  }
 </script>
+
+{#snippet summary(cli: string)}
+  {@const readings = quotas?.accounts.filter(a => a.cli === cli).sort((a, b) => Number(!!condition(a, now, false)) - Number(!!condition(b, now, false)) || b.updatedAt - a.updatedAt) ?? []}
+  {@const latest = readings[0]}
+  {#if latest}
+    {@const issue = condition(latest, now, !!quotaError)}
+    {@const low = latest.windows.toSorted((a, b) => a.remaining - b.remaining)[0]}
+    {@const more = readings.slice(1)}
+    <Notice id="account-reading" tag="span"><button class="brief" class:expired={!!issue || readings.some(a => a.error || condition(a, now, false))}
+      onclick={() => showLimits(latest.index)} title="Latest account · lowest remaining window · see all limits">
+      {#if issue}{issue}{:else if low}{low.remaining}% ↻ {resetIn(low.resetsAt, now)}{/if}
+      <span>{latest.shared ? 'Shared' : 'Local'} {latest.updatedAt && latest.updatedAt <= now ? Math.floor((now - latest.updatedAt) / 60000) + 'm ago' : '· check time'}</span>
+      {#if latest.error}<span>{latest.error.includes('login required') ? 'Login required' : 'Check failed'}</span>{/if}
+      {#if more.length}<span>+{more.length} {more.some(a => a.error || condition(a, now, false)) ? '· check' : 'accounts'}</span>{/if}
+    </button></Notice>
+  {:else if quotas}
+    <span class="sample">{cli === 'pi' ? 'OpenGateway · ' : ''}No reading</span>
+  {/if}
+{/snippet}
 
 {#snippet evidence(m: Machine, cli: string)}
   {@const sample = quotas?.surveys.find(s => s.host === m.host && s.cli === cli && s.checked === m.checked_at)}
@@ -95,13 +120,13 @@
   {/if}
 {/snippet}
 
-<div bind:this={panel} id="RailPanel" class="rail-row rail-panel" class:inventory={active === 'Machines'} hidden={!active}>
+<div bind:this={panel} id="RailPanel" class="rail-row rail-panel" class:inventory={active === 'Machines' || data.seat?.machines?.some(m => m.agents.some(a => a.last || a.test || (m.fresh && a.profile && a.profile !== 'missing')))} hidden={!active}>
   {#if data.overlord || data.actor === 'commander'}
     <div class="display tokens"><Notice id="sidebar-tokens" tag="div">{@render tokens()}</Notice></div>
   {/if}
   {#if data.seat?.machines}
-    <div class="display">{#if quotas && data.seat.machines.length}<p class="legend">Machine survey · quota status and time</p>{/if}
-      <Machines evidence={source ? evidence : undefined} {data} {open} reach={`${root.replace(/\/$/, '')}/api/reach`} {token} /></div>
+    <div class="display">{#if quotas && data.seat.machines.length}<p class="legend">Latest account · machine survey by host</p>{/if}
+      <Machines summary={source ? summary : undefined} evidence={source ? evidence : undefined} {data} {open} reach={`${root.replace(/\/$/, '')}/api/reach`} {token} /></div>
   {/if}
 </div>
 
@@ -114,8 +139,9 @@
   .tokens p { margin: 0; padding: var(--g2) var(--g4); font: var(--fs-meta)/1.5 var(--mono); color: var(--dim); }
   .tokens :global(.tokens-line) { margin: 0; padding: var(--g2) var(--g4); font: var(--fs-meta)/1.5 var(--mono); color: var(--dim); }
   .inventory .tokens { order: 1; }
-  .tokens :global(.refresh), .expired { color: var(--err); }
-  .sample { font-size: var(--fs-tag); }
+  .tokens :global(.refresh), .expired, .brief.expired { color: var(--err); }
+  .brief { display: grid; min-height: var(--tap); align-content: center; background: transparent; color: var(--fg); padding: 0; text-align: left; cursor: pointer; }
+  .brief, .sample { font-size: var(--fs-tag); }
   .legend { margin: 0; padding: var(--g1) var(--g4); font: var(--fs-meta)/1.5 var(--mono); color: var(--dim); }
   .rail-panel :global(.quotas), .rail-panel :global(.machines) { padding-inline: var(--g4); }
   @media (max-width: 650px) {

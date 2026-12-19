@@ -16,8 +16,14 @@ pub(crate) fn panel(root: &Path, snapshot: &Value) -> Value {
             }
         }
     }
+    let ledger = crate::storage::read_database(&root.join("usage.sqlite3"))
+        .and_then(|db| {
+            db.busy_timeout(std::time::Duration::ZERO)?;
+            Ok(db)
+        })
+        .ok();
     json!({"updated_at":snapshot["updated_at"].as_u64().unwrap_or_default(),
-           "accounts":accounts(snapshot, at), "surveys":surveys})
+           "accounts":accounts(snapshot, at, ledger.as_ref()), "surveys":surveys})
 }
 
 // Provider labels may come from arbitrary remote text. Keep known periods and
@@ -52,14 +58,14 @@ fn period(label: &str, index: usize) -> String {
     }
 }
 
-fn accounts(snapshot: &Value, at: u64) -> Vec<Value> {
+fn accounts(snapshot: &Value, at: u64, ledger: Option<&rusqlite::Connection>) -> Vec<Value> {
     let mut groups = BTreeMap::new();
     for source in ["accounts", "shared_accounts"] {
         for a in snapshot[source].as_array().into_iter().flatten() {
-            let Some(provider) = a["provider"].as_str().filter(|p| {
+            let Some(worker) = a["provider"].as_str().and_then(|p| {
                 super::WORKERS
                     .iter()
-                    .any(|w| w.provider == *p || w.name == *p)
+                    .find(|w| w.provider == p || w.name == p)
             }) else {
                 continue;
             };
@@ -72,7 +78,7 @@ fn accounts(snapshot: &Value, at: u64) -> Vec<Value> {
                 "Shared"
             };
             groups
-                .entry((provider, id))
+                .entry((worker.provider, id, worker.name))
                 .or_insert_with(Vec::new)
                 .push((origin, a));
         }
@@ -80,7 +86,7 @@ fn accounts(snapshot: &Value, at: u64) -> Vec<Value> {
     groups
         .into_iter()
         .enumerate()
-        .map(|(index, ((provider, _), rows))| {
+        .map(|(index, ((provider, id, cli), rows))| {
             let mut failures = Vec::new();
             let mut best = None;
             for (source, a) in rows {
@@ -126,7 +132,12 @@ fn accounts(snapshot: &Value, at: u64) -> Vec<Value> {
                 .flatten()
                 .map(Value::as_u64)
                 .collect();
-            json!({"provider":provider,"id":index.to_string(),"updated_at":updated,"source":source,
+            let number = ledger.and_then(|db| db.query_row(
+                "SELECT number FROM accounts WHERE provider=? AND account=?",
+                rusqlite::params![provider, crate::storage::digest(id.as_bytes())],
+                |row| row.get::<_, i64>(0),
+            ).ok());
+            json!({"provider":provider,"cli":cli,"number":number,"id":index.to_string(),"updated_at":updated,"source":source,
             "current":current,"error":failures.join(" · "),"windows":windows,
             "banked":a["banked"].as_u64(),"banked_expires_at":a["banked_expires_at"].as_u64(),
             "banked_expiries":expiries})
@@ -144,7 +155,7 @@ fn display_keeps_unique_subscriptions_and_failure_without_private_fields() {
     for worker in super::WORKERS {
         let mut account = row("private", at);
         account["provider"] = json!(worker.provider);
-        let rows = accounts(&json!({"accounts":[account]}), at);
+        let rows = accounts(&json!({"accounts":[account]}), at, None);
         assert_eq!(rows[0]["provider"], worker.provider);
     }
     let mut unknown = row("private-c", at + 1);
@@ -157,6 +168,7 @@ fn display_keeps_unique_subscriptions_and_failure_without_private_fields() {
         &json!({"accounts":[failed,row("private-c",at),row("private-d",at+120001),expired],
         "shared_accounts":[unknown,row("private-a",at-86400000),row("private-b",at-1260000),row("private-c",at-1)]}),
         at,
+        None,
     );
     assert_eq!(got.len(), 5);
     assert!(!json!(got).to_string().contains("private"));
