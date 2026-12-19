@@ -329,6 +329,7 @@ A peer omits idle observations when its controller lacks the feature. Older cont
 Without either field the ordinary journal wait still applies.
 
 A `report` may carry `gate` with `status` `pass`, `fail` or `not_run` and a nonblank `observation`, stored in `workspace_report_gates` and enriched into `show`, `look` and the web report cards; an omitted gate is stored as `not_run`, a blank observation or any other malformed shape is refused with the shape, `wait` rows carry no gate row, and a gate `fail` does not block `assess`.
+A report `commit`, when supplied, must be a full lowercase Git object ID resolving in the task repository checkout to the existing `worker/<actor>` branch tip (local branch or origin worker ref); otherwise the report is refused.
 `revise` names the new consumer as well as requirements and rationale.
 `assign` checks route generation; task routing additionally requires its journal basis and reopens the task to fence the previous sortie.
 Other conversation routes change without inventing a task revision.
