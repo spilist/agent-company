@@ -3,10 +3,15 @@
 use std::collections::HashSet;
 use std::env;
 use std::io::{self, BufRead, BufReader, Write};
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::sync::mpsc;
 use std::time::Duration;
+
+unsafe extern "C" {
+    fn close(fd: i32) -> i32;
+}
 
 #[cfg(test)]
 #[path = "isolated/tests.rs"]
@@ -73,24 +78,25 @@ fn sandbox(targets: &Targets) -> io::Result<Command> {
     require("/usr/bin/bwrap")?;
     require("/usr/bin/strace")?;
     let cwd = env::current_dir()?;
-    // The launcher keeps inherited lease descriptors until the test exits.
-    let close = match env::var("AC_VERIFY_LEASE_FD")
+    let mut cmd = Command::new("/usr/bin/bwrap");
+    if let Some(fd) = env::var("AC_VERIFY_LEASE_FD")
         .ok()
-        .and_then(|value| value.parse::<u32>().ok())
+        .and_then(|value| value.parse::<i32>().ok())
+        .filter(|fd| *fd > 2)
     {
-        Some(fd) if fd > 2 => format!("exec {fd}<&-; exec \"$@\""),
-        _ => "exec \"$@\"".to_owned(),
-    };
-    let mut cmd = Command::new("/bin/sh");
+        // SAFETY: close is async-signal-safe and runs in the child before exec.
+        unsafe {
+            cmd.pre_exec(move || {
+                close(fd);
+                Ok(())
+            });
+        }
+    }
     cmd.env_clear()
         .env("HOME", PRIVATE)
         .env("PATH", "/guard:/usr/bin:/bin")
         .env("LANG", "C.UTF-8")
-        .arg("-c")
-        .arg(close)
         .args([
-            "sh",
-            "/usr/bin/bwrap",
             "--unshare-all",
             "--die-with-parent",
             "--new-session",

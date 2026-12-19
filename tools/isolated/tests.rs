@@ -194,21 +194,32 @@ fn leftover_cannot_hold_the_output_pipe_open() {
 
 #[test]
 fn inherited_descriptors_do_not_cross_into_the_sandbox() {
+    use std::io;
+    use std::os::fd::AsRawFd;
+    use std::os::unix::process::CommandExt;
+    unsafe extern "C" {
+        fn fcntl(fd: i32, cmd: i32, ...) -> i32;
+    }
+    const F_SETFD: i32 = 2;
     let marker = env::temp_dir().join(format!("isolated-fd-{}", std::process::id()));
     fs::write(&marker, "fixture").unwrap();
-    let status = Command::new("/bin/sh")
-        .args([
-            "-c",
-            "exec 9<\"$1\"; shift; AC_VERIFY_LEASE_FD=9 exec \"$@\"",
-            "sh",
-            marker.to_str().unwrap(),
-            isolated().get_program().to_str().unwrap(),
-            "/bin/sh",
-            "-c",
-            "if [ -e /proc/self/fd/9 ]; then exit 1; fi",
-        ])
-        .status()
-        .unwrap();
+    let file = fs::File::open(&marker).unwrap();
+    let fd = file.as_raw_fd();
+    let mut command = isolated();
+    command
+        .args(["/usr/bin/test", "!", "-e", &format!("/proc/self/fd/{fd}")])
+        .env("AC_VERIFY_LEASE_FD", fd.to_string());
+    // SAFETY: clearing FD_CLOEXEC on this open descriptor is valid before exec.
+    unsafe {
+        command.pre_exec(move || {
+            if fcntl(fd, F_SETFD, 0) != 0 {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    let status = command.status().unwrap();
+    drop(file);
     fs::remove_file(&marker).unwrap();
     assert!(status.success());
 }
