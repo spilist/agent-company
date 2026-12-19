@@ -99,6 +99,7 @@ pub fn keep(root: &Path, actor: &str, id: &str, expected: u64, command: Command)
     if images.is_empty() || !body.is_empty() {
         operations::nonblank(body, "Message")?;
     }
+    super::vault::question_secret::reject_known_leaks(&tx, body)?;
     super::images::message_content(&tx, &command, images)?;
     let held = stored(&tx, id)?;
     let own = held
