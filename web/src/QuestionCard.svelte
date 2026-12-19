@@ -110,6 +110,7 @@
   {:else if question.state === 'waiting'}<p class="muted">Waiting for {actorName(data, question.respondent)}.</p>
   {/if}
   <DecisionSubject {root} {data} {question} />
+  {#if question.rule_changes_html}<section class="rule-changes" aria-label="Changed rule rows"><h3>규칙에서 바뀐 행</h3><div class="rule-changes-html">{@html question.rule_changes_html}</div></section>{/if}
   {#if hasGrounds(question)}
     <button type="button" class="grounds-toggle" aria-expanded={showGrounds} onclick={() => showGrounds = !showGrounds}>{showGrounds ? 'Hide grounds' : 'Read grounds large'}</button>
     {#if showGrounds}
@@ -172,6 +173,10 @@
   .grounds-html :global(table) { border-collapse: collapse; display: block; overflow-x: auto; }
   .grounds-html :global(td), .grounds-html :global(th) { border: 1px solid var(--line-strong); padding: var(--g1) var(--g3); }
   .grounds-html :global(pre) { overflow-x: auto; white-space: pre-wrap; }
+  .rule-changes { margin-top: var(--g5); overflow-wrap: anywhere; }
+  .rule-changes h3 { margin: 0 0 var(--g3); font-size: var(--fs-body); }
+  .rule-changes-html :global(table) { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: var(--fs-ui); line-height: 1.35; }
+  .rule-changes-html :global(th), .rule-changes-html :global(td) { border: 1px solid var(--line-strong); padding: var(--g1) var(--g2); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
   .evidence-frame { display: block; width: 100%; height: 70vh; border: 1px solid var(--line-strong); background: var(--surface); margin-bottom: var(--g4); }
   .grounds-pic { display: block; width: 100%; margin-top: var(--g4); }
   .mend { margin-top: var(--g4); }

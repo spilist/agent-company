@@ -109,15 +109,28 @@ pub fn run(thread: &str, body: &str, tail: &[&str]) -> Result<()> {
     {
         return Err("Question evidence page must contain at most 262144 bytes; split it into Markdown grounds and images instead".into());
     }
+    let rule_changes = super::rule_changes::for_options(&options)?;
     send(
         (thread, &respondent),
         body,
         &options,
         about,
-        grounds_text.as_deref(),
-        evidence_text.as_deref(),
-        (&images, &image_files),
+        Evidence {
+            grounds: grounds_text.as_deref(),
+            rule_changes: rule_changes.as_deref(),
+            evidence_html: evidence_text.as_deref(),
+            images: &images,
+            image_files: &image_files,
+        },
     )
+}
+
+struct Evidence<'a> {
+    grounds: Option<&'a str>,
+    rule_changes: Option<&'a str>,
+    evidence_html: Option<&'a str>,
+    images: &'a [String],
+    image_files: &'a [String],
 }
 
 fn send(
@@ -125,9 +138,13 @@ fn send(
     body: &str,
     options: &[String],
     about: Option<types::QuestionSubject>,
-    grounds: Option<&str>,
-    evidence_html: Option<&str>,
-    (images, image_files): (&[String], &[String]),
+    Evidence {
+        grounds,
+        rule_changes,
+        evidence_html,
+        images,
+        image_files,
+    }: Evidence<'_>,
 ) -> Result<()> {
     crate::journal::store::validate_key(thread)?;
     let (endpoint, credential) = reply_config::read(thread)?;
@@ -166,6 +183,9 @@ fn send(
         }
         if let Some(grounds) = grounds {
             command["grounds"] = serde_json::json!(grounds);
+        }
+        if let Some(rule_changes) = rule_changes {
+            command["rule_changes"] = serde_json::json!(rule_changes);
         }
         if let Some(evidence_html) = evidence_html {
             command["evidence_html"] = serde_json::json!(evidence_html);
