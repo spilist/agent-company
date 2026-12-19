@@ -39,7 +39,7 @@ test('a tap targets Message, with the conversation and the growing field above t
     expect(await gap()).toBeLessThanOrEqual(44);
 
     await select(field, 1, 1);
-    await f.apply('fixture-codex', { operation: 'comment', thread: f.show().comments[0].thread, body: 'A reply while typing.' });
+    await f.apply('fixture-codex', { operation: 'comment', thread: (await f.state()).comments[0].thread, body: 'A reply while typing.' });
     await expect(pane(page)).toContainText('A reply while typing.', { timeout: 15000 });
     await key('a').tap();
     await expect(field).toHaveValue('hai');
@@ -136,7 +136,7 @@ test('pending contacts are reversible and only released text enters the stored d
     await field.tap();
     const keyboard = page.getByRole('group', { name: 'Virtual keyboard' });
     const key = (name: string) => keyboard.getByRole('button', { name, exact: true });
-    const storage = 'ac.compose.thread.' + f.show().comments[0].thread;
+    const storage = 'ac.compose.thread.' + (await f.state()).comments[0].thread;
     const draft = () => page.evaluate(k => JSON.parse(localStorage.getItem(k) ?? '{}').body, storage);
     await field.fill('A selection B');
     await select(field, 1, 12);
@@ -161,7 +161,7 @@ test('pending contacts are reversible and only released text enters the stored d
     await contact(key('ㅏ'), 'pointerup');
     await expect(kept(page)).toContainText('A각B');
     await expect(field).toHaveValue('');
-    expect(f.show().drafts!.map(d => d.command.body)).toEqual(['A각B']);
+    expect((await f.state()).drafts!.map(d => d.command.body)).toEqual(['A각B']);
   } finally { await f.close(); }
 });
 
@@ -191,14 +191,14 @@ test('a refused Write precedes Korean input typed meanwhile, including after a r
     await expect(field).toHaveValue('First\n한');
     await page.reload();
     await expect(field).toHaveValue('First\n한');
-    expect(f.show().drafts).toEqual([]);
+    expect((await f.state()).drafts).toEqual([]);
   } finally { await f.close(); }
 });
 
 test('an unreadable held draft stays intact when reopened without editing', async ({ page }) => {
   const f = await started(page);
   try {
-    const storage = 'ac.compose.thread.' + f.show().comments[0].thread;
+    const storage = 'ac.compose.thread.' + (await f.state()).comments[0].thread;
     for (const [heldImages, images] of [[{}, []], [[], 'bad']]) {
       const raw = JSON.stringify({ keeping: { id: 'orphan', body: 'held', images: heldImages }, body: 'draft', images });
       await page.evaluate(({ storage, raw }) => localStorage.setItem(storage, raw), { storage, raw });
@@ -231,7 +231,7 @@ test('a typing burst shares one draft save and leaving the conversation flushes 
         set.call(this, name, value);
       };
       return saved;
-    }, 'ac.compose.thread.' + f.show().comments[0].thread);
+    }, 'ac.compose.thread.' + (await f.state()).comments[0].thread);
     await key('a').evaluate(async el => {
       for (let i = 0; i < 6; i++) {
         for (const type of ['pointerdown', 'pointerup']) el.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 4, pointerType: 'touch' }));
@@ -241,7 +241,7 @@ test('a typing burst shares one draft save and leaving the conversation flushes 
     await expect(field).toHaveValue('aaaaaa');
     await expect.poll(() => writes.jsonValue()).toEqual(['aaaaaa']);
     // Refresh the conversation between edits. Even a page hide must not replay the first save.
-    await f.apply('fixture-codex', { operation: 'comment', thread: f.show().comments[0].thread, body: 'A reply during the pause.' });
+    await f.apply('fixture-codex', { operation: 'comment', thread: (await f.state()).comments[0].thread, body: 'A reply during the pause.' });
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
     await expect(pane(page).getByText('A reply during the pause.', { exact: true })).toBeVisible();
     await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
@@ -251,7 +251,7 @@ test('a typing burst shares one draft save and leaving the conversation flushes 
     await pane(page).getByRole('button', { name: 'Close conversation' }).tap();
     expect(await writes.jsonValue()).toEqual(['aaaaaa', 'aaaaaaㅎ']);
     // A second tab saves a newer draft between this mount's read and its first effect.
-    const storage = 'ac.compose.thread.' + f.show().comments[0].thread;
+    const storage = 'ac.compose.thread.' + (await f.state()).comments[0].thread;
     for (const interrupted of [false, true]) {
       if (interrupted) await pane(page).getByRole('button', { name: 'Close conversation' }).tap();
       await page.evaluate(({ storage, interrupted }) => {
@@ -298,7 +298,7 @@ test('a typing burst shares one draft save and leaving the conversation flushes 
       await open(page, 'Alpha plan');
       await expect(field).toHaveValue(replaced ? 'Newer tab' : accepted ? '' : text);
     }
-    expect(f.show().drafts!.map(d => d.command.body)).toEqual(['Another tab', 'Second write']);
+    expect((await f.state()).drafts!.map(d => d.command.body)).toEqual(['Another tab', 'Second write']);
     expect(errors).toEqual([]);
   } finally { await f.close(); }
 });
@@ -310,7 +310,7 @@ test('Backspace with another finger cannot commit or duplicate a pending letter'
     const field = message(page);
     await field.tap();
     const key = (name: string) => page.getByRole('group', { name: 'Virtual keyboard' }).getByRole('button', { name, exact: true });
-    const storage = 'ac.compose.thread.' + f.show().comments[0].thread;
+    const storage = 'ac.compose.thread.' + (await f.state()).comments[0].thread;
     for (const action of ['pointercancel', 'pointerup'] as const) {
       await field.fill('ab');
       await contact(key('z'), 'pointerdown');
@@ -405,10 +405,10 @@ test('phone home sends through a stale poll and replays only the request whose r
     await retry.tap();
     await input.fill('After recovery');
     await send.tap();
-    await expect.poll(() => f.show().comments.map(c => c.body)).toEqual(['One request', 'Next request', 'After recovery']);
+    await expect.poll(async () => (await f.state()).comments.map(c => c.body)).toEqual(['One request', 'Next request', 'After recovery']);
     expect(posts).toHaveLength(4);
     expect(posts[2]).toBe(posts[1]);
-    expect(f.show().comments[1]!.images).toHaveLength(1);
+    expect((await f.state()).comments[1]!.images).toHaveLength(1);
     await page.setViewportSize({ width: 1280, height: 800 });
     await expect(form).toBeInViewport();
     await page.screenshot({ path: info.outputPath('desktop.png') });

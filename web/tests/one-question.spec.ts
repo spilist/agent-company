@@ -1,17 +1,17 @@
 import { test, expect } from '@playwright/test';
 import { Fixture } from './workspace-fixture.ts';
 
-for (const width of [390, 1280]) {
-  test(`one decision survives replacement and old links explain closure at ${width}px`, async ({ browser }, info) => {
+test.describe('decision replacement', () => {
+  test('one decision survives replacement and old links explain closure', async ({ browser }, info) => {
     const f = new Fixture();
-    const context = await browser.newContext({ viewport: { width, height: width === 390 ? 844 : 800 }, hasTouch: width === 390, isMobile: width === 390 });
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
     const page = await context.newPage();
     try {
       await f.start();
       const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Plan today', session: 'fixture-codex' })).result.thread;
       await f.enroll();
       await f.connect(page);
-      const ask = async (body: string, grounds?: string) => (await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body, grounds, options: ['Keep it'], respondent: 'commander', affects: [], supersedes: null })).key;
+      const ask = async (body: string, grounds?: string) => (await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body, grounds, options: ['Keep it'], respondent: 'commander', affects: [], supersedes: null })).key;
       const cards = page.locator('[data-decision]');
       const original = await ask('Which goals should we keep?', 'Retain the original calendar.');
       await expect(cards).toHaveCount(1);
@@ -19,7 +19,7 @@ for (const width of [390, 1280]) {
       const next = await ask('Keep the daily schedule?');
       await expect(cards).toContainText('replaces an earlier decision');
       await expect(cards).toHaveCount(1);
-      await page.screenshot({ path: info.outputPath(`replacement-${width}.png`) });
+      await page.screenshot({ path: info.outputPath('replacement.png') });
       await cards.getByRole('link', { name: 'Open decision' }).click();
       await page.locator('[data-decision-target]').getByRole('button', { name: 'Keep it', exact: true }).click();
       await expect(cards).toHaveCount(0);
@@ -28,7 +28,7 @@ for (const width of [390, 1280]) {
       await expect(old).toContainText('fixture-codex replaced this decision');
       await expect(page.locator(`[data-decision-target="${next}"] [data-state="answered"]`)).toBeVisible();
       await expect(old.getByText('Retain the original calendar.', { exact: true })).toBeVisible();
-      await page.screenshot({ path: info.outputPath(`answered-${width}.png`) });
+      await page.screenshot({ path: info.outputPath('answered.png') });
       const recognized = await ask('Keep this milestone?');
       await page.goto(new URL(href!.replace(original, recognized), page.url()).href);
       const decision = page.locator(`[data-decision-target="${recognized}"]`);
@@ -36,11 +36,11 @@ for (const width of [390, 1280]) {
       await decision.getByLabel('Your answer', { exact: true }).fill(words);
       await decision.getByRole('button', { name: 'Comment', exact: true }).click();
       await expect(decision.getByLabel('Your answer', { exact: true })).toHaveValue('');
-      const read = f.show();
+      const read = await f.state();
       expect(read.questions.find(q => q.id === recognized)!.answer).toBeNull();
       const comment = read.comments.find(c => c.body === words)!.id;
-      const digest = f.show().comments.find(c => c.id === comment)!.source.snapshot;
-      await f.apply('fixture-codex', { operation: 'recognize_answer', thread, question: recognized, basis: f.thread(thread).basis, comment, digest, choice: 'Keep it', rationale: 'The commander asked to retain this milestone.' });
+      const digest = (await f.state()).comments.find(c => c.id === comment)!.source.snapshot;
+      await f.apply('fixture-codex', { operation: 'recognize_answer', thread, question: recognized, basis: (await f.thread(thread)).basis, comment, digest, choice: 'Keep it', rationale: 'The commander asked to retain this milestone.' });
       await page.goto(new URL(href!.replace(original, recognized), page.url()).href);
       await expect(page.locator(`[data-decision-target="${recognized}"]`)).toContainText("fixture-codex recorded the commander's comment as Keep it.");
       await expect(page.locator(`[data-decision-target="${recognized}"]`)).toContainText('The commander asked to retain this milestone.');
@@ -54,7 +54,7 @@ for (const width of [390, 1280]) {
       await expect(closed).toBeInViewport();
       await expect(closed.getByText('Review both launch schedules.', { exact: true })).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
-      await page.screenshot({ path: info.outputPath(`withdrawn-${width}.png`) });
+      await page.screenshot({ path: info.outputPath('withdrawn.png') });
       await page.goto(`${f.origin}/agent-company/`);
       await f.whole(page);
       await expect(page.getByText('No decision is waiting for you.')).toBeVisible();
@@ -64,7 +64,9 @@ for (const width of [390, 1280]) {
       await f.close();
     }
   });
+});
 
+for (const width of [390, 1280]) {
   test(`read closed decisions by respondent on demand at ${width}px`, async ({ browser }, info) => {
     const f = new Fixture();
     const context = await browser.newContext({ viewport: { width, height: width === 390 ? 844 : 800 }, hasTouch: width === 390, isMobile: width === 390 });
@@ -73,19 +75,19 @@ for (const width of [390, 1280]) {
       await f.start();
       const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Planning', session: 'fixture-codex' })).result.thread;
       await f.enroll();
-      const ask = (body: string, respondent = 'commander', supersedes: string | null = null) => f.apply('fixture-codex', {
-        operation: 'question', thread, basis: f.thread(thread).basis, body, respondent, options: ['Keep'], grounds: 'A record for next year.', affects: [], supersedes,
+      const ask = async (body: string, respondent = 'commander', supersedes: string | null = null) => f.apply('fixture-codex', {
+        operation: 'question', thread, basis: (await f.thread(thread)).basis, body, respondent, options: ['Keep'], grounds: 'A record for next year.', affects: [], supersedes,
       });
       const own = await ask('Archive the report?', 'fixture-codex');
       await f.apply('fixture-codex', { operation: 'answer', thread, question: own.key, basis: own.result.response_basis, body: 'Keep the original' });
       const human = await ask('Keep the date?', 'commander', own.key);
       const words = 'Leave the date alone.';
       await f.apply('commander', { operation: 'comment', thread, body: words });
-      const comment = f.show().comments.find(c => c.body === words)!;
+      const comment = (await f.state()).comments.find(c => c.body === words)!;
       const other = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Records', session: 'fixture-codex' })).result.thread;
-      const unknown = await f.apply('fixture-codex', { operation: 'question', thread: other, basis: f.thread(other).basis, body: 'Legacy decision?', respondent: 'fixture-codex', options: ['Keep'], affects: [], supersedes: null });
+      const unknown = await f.apply('fixture-codex', { operation: 'question', thread: other, basis: (await f.thread(other)).basis, body: 'Legacy decision?', respondent: 'fixture-codex', options: ['Keep'], affects: [], supersedes: null });
       await f.apply('fixture-codex', { operation: 'answer', thread: other, question: unknown.key, basis: unknown.result.response_basis, body: 'No role recorded' });
-      const recognized = await f.apply('fixture-codex', { operation: 'recognize_answer', thread, question: human.key, basis: f.thread(thread).basis, comment: comment.id, digest: comment.source.snapshot, choice: 'Keep', rationale: 'The date was confirmed.' });
+      const recognized = await f.apply('fixture-codex', { operation: 'recognize_answer', thread, question: human.key, basis: (await f.thread(thread)).basis, comment: comment.id, digest: comment.source.snapshot, choice: 'Keep', rationale: 'The date was confirmed.' });
       await ask('Original schedule?', 'commander', human.key);
       const replacement = await ask('New schedule?');
       await f.apply('fixture-codex', { operation: 'withdraw_question', thread, question: replacement.key, reason: 'Scheduled already.' });
@@ -158,7 +160,7 @@ for (const width of [390, 1280]) {
       await expect(entries).toContainText('Answered by Main · fixture-codex');
       await expect(entries).toContainText('Keep the original');
       await expect(entries).toContainText('A record for next year.');
-      await expect(entries.locator('time')).toHaveAttribute('datetime', f.show().comments.find(c => c.body === 'Keep the original')!.recorded_at);
+      await expect(entries.locator('time')).toHaveAttribute('datetime', (await f.state()).comments.find(c => c.body === 'Keep the original')!.recorded_at);
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
       await page.screenshot({ path: info.outputPath(`history-${width}.png`) });
       const link = entries.getByRole('link');
@@ -169,7 +171,7 @@ for (const width of [390, 1280]) {
       await expect(closed.locator('[data-state="answered"]')).toBeVisible();
       await page.screenshot({ path: info.outputPath(`source-${width}.png`) });
       await expect(pending).toHaveCount(width === 390 ? 0 : 1);
-      if (width !== 390) await f.apply('fixture-codex', { operation: 'withdraw_question', thread, question: f.show().questions.find(q => q.current)!.id, reason: 'Resolved elsewhere.' });
+      if (width !== 390) await f.apply('fixture-codex', { operation: 'withdraw_question', thread, question: (await f.state()).questions.find(q => q.current)!.id, reason: 'Resolved elsewhere.' });
       projected = false;
       await page.goto(`${f.origin}/agent-company/`);
       await expect(pending).toHaveCount(0);

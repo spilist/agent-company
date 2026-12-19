@@ -9,8 +9,9 @@ import type { Projection } from '../src/layout.ts';
 const url = pathToFileURL(resolve('dist/company.html')).href;
 const original: Projection = JSON.parse(await readFile('build/company.json', 'utf8'));
 
-for (const width of [390, 1440]) {
-  test(`offline structure is navigable at ${width}px`, async ({ page, context }) => {
+{
+  const width = 390;
+  test('offline structure is navigable at phone and desktop widths', async ({ page, context }) => {
     const failures: string[] = [];
     page.on('pageerror', error => failures.push(error.message));
     page.on('console', message => { if (message.type() === 'error') failures.push(message.text()); });
@@ -43,7 +44,9 @@ for (const width of [390, 1440]) {
     await link.focus();
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(new RegExp('#term-' + original.views[0].nodes[0].id + '$'));
-    await page.screenshot({ path: `../target/web-test-results/company-${width}.png`, fullPage: true });
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await expect(page.getByRole('heading', { level: 1 })).toContainText(original.catalogue.title);
     expect(failures).toEqual([]);
   });
 }

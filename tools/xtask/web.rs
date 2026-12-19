@@ -1,5 +1,5 @@
-use super::{Result, ac, cargo, command, env, fs, pins::NPM, prepare, run, suite};
-use std::path::Path;
+use super::{Result, ac, cargo, command, env, fs, output, pins::NPM, prepare, run, suite};
+use std::{path::Path, sync::OnceLock};
 
 fn own() -> Result {
     if Path::new("web/node_modules").is_symlink() {
@@ -8,37 +8,49 @@ fn own() -> Result {
     Ok(())
 }
 
+fn resolve_npm() -> Result<String> {
+    let version = |npm: &str| output(command(npm).arg("--version"));
+    if version("npm").is_ok_and(|version| version == NPM) {
+        return Ok("npm".into());
+    }
+    let paths = output(command("npm").args([
+        "exec",
+        "--yes",
+        &format!("--package=npm@{NPM}"),
+        "--",
+        "printenv",
+        "PATH",
+    ]))?;
+    let binary = env::split_paths(&paths)
+        .map(|directory| directory.join("npm"))
+        .find(|path| path.is_file())
+        .ok_or("Pinned npm did not supply an executable")?;
+    let binary = binary.to_str().ok_or("Invalid npm path")?;
+    if version(binary)? != NPM {
+        return Err(format!("npm must report {NPM} after resolving the pin").into());
+    }
+    Ok(binary.into())
+}
+
 pub fn npm(dir: &str, args: &[&str]) -> Result {
     if dir == "web" {
         own()?;
     }
-    run(command("npm")
-        .args([
-            "exec",
-            "--yes",
-            &format!("--package=npm@{NPM}"),
-            "--",
-            "npm",
-            "--prefix",
-            dir,
-        ])
-        .args(args))
+    static PINNED: OnceLock<std::result::Result<String, String>> = OnceLock::new();
+    let npm = PINNED
+        .get_or_init(|| resolve_npm().map_err(|error| error.to_string()))
+        .as_ref()
+        .map_err(|error| error.clone())?;
+    run(command(npm).args(["--prefix", dir]).args(args))
 }
 
 pub fn browser(args: &[&str]) -> Result {
     own()?;
-    run(command("npm")
+    if !Path::new("web/node_modules/.bin/playwright").is_file() {
+        return Err("Run cargo xtask web-bootstrap or web-share before installing browsers".into());
+    }
+    run(command("node_modules/.bin/playwright")
         .current_dir("web")
-        .args([
-            "exec",
-            "--yes",
-            &format!("--package=npm@{NPM}"),
-            "--",
-            "npm",
-            "exec",
-            "--",
-            "playwright",
-        ])
         .args(args))
 }
 
@@ -104,18 +116,11 @@ pub fn webkit() -> Result {
     prepare::web()?;
     cargo(&["build", "--locked"])?;
     workspace()?;
-    for args in [
-        &["install", "webkit"][..],
-        &[
-            "test",
-            "--browser=webkit",
-            "--workers=2",
-            r"phone-.*\.spec\.ts",
-        ],
-    ] {
-        run(command("node_modules/.bin/playwright")
-            .current_dir("web")
-            .args(args))?;
-    }
-    Ok(())
+    browser(&["install", "webkit"])?;
+    browser(&[
+        "test",
+        "--browser=webkit",
+        "--workers=2",
+        r"phone-.*\.spec\.ts",
+    ])
 }
