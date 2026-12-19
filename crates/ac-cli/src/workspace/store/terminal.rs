@@ -46,13 +46,18 @@ pub struct Terminal {
     pub unread: Vec<String>,
 }
 
-pub(super) fn read(
+pub(in crate::workspace) fn read(
     tx: &Connection,
     root: &Path,
+    commander: bool,
     mains: &Mains,
     sessions: &[Session],
     journal: &journal::Journal,
-) -> Result<Terminal> {
+) -> Result<Option<Terminal>> {
+    // Terminal speech is private: only the commander's own whole view carries it.
+    if !commander {
+        return Ok(None);
+    }
     let mut sources: Vec<(String, String, Treatment)> = Vec::new();
     for mission in &journal.missions {
         for revision in &mission.revisions {
@@ -130,7 +135,7 @@ pub(super) fn read(
         &held_provider(sessions, mains),
         terminal.read_through.as_deref(),
     );
-    Ok(terminal)
+    Ok(Some(terminal))
 }
 
 fn held_provider(sessions: &[Session], mains: &Mains) -> Vec<String> {
@@ -167,4 +172,24 @@ fn captured_after(store: &Path, providers: &[String], through: Option<&str>) -> 
         total += n.max(0) as u64;
     }
     Some(total)
+}
+
+/// Sizes and times of the stores behind the list, so an import or a new hook capture changes the tag.
+pub(in crate::workspace) fn stamps(
+    root: &Path,
+) -> Vec<Option<(u64, Option<std::time::SystemTime>)>> {
+    let hook = input_db_path();
+    [
+        root.join("conversations.sqlite3"),
+        root.join("conversations.sqlite3-wal"),
+        hook.with_extension("sqlite3-wal"),
+        hook,
+    ]
+    .into_iter()
+    .map(|path| {
+        std::fs::metadata(path)
+            .ok()
+            .map(|m| (m.len(), m.modified().ok()))
+    })
+    .collect()
 }
