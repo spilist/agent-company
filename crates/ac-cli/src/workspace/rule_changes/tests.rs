@@ -1,6 +1,7 @@
 use super::{render::render_changes, *};
 use serde_json::json;
 
+mod binding_consumer;
 mod hand_generated;
 mod output_binding;
 
@@ -115,41 +116,6 @@ fn a_rule_file_moved_out_of_its_suite_is_still_compared() {
         .specs
         .unwrap();
     assert_eq!(found[0].executable, "journalspec");
-}
-
-#[test]
-fn every_changed_direct_generated_consumer_selects_comparison_evidence() {
-    let temp = tempfile::tempdir().unwrap();
-    let repo = temp.path().join("repo");
-    fs::create_dir(&repo).unwrap();
-    git(&repo, &["init", "--quiet"]).unwrap();
-    git(&repo, &["config", "user.name", "Rule check"]).unwrap();
-    git(&repo, &["config", "user.email", "rule-check"]).unwrap();
-    let consumer = repo.join("crates/ac-cli/src/slots/mod.rs");
-    fs::create_dir_all(consumer.parent().unwrap()).unwrap();
-    fs::write(
-        &consumer,
-        "fn count() -> bool { generated::valid_count(1) }\n",
-    )
-    .unwrap();
-    git(&repo, &["add", "."]).unwrap();
-    git(&repo, &["commit", "--quiet", "-m", "Base"]).unwrap();
-    fs::write(
-        &consumer,
-        "fn count() -> bool { generated::valid_count(1) && true }\n",
-    )
-    .unwrap();
-    git(
-        &repo,
-        &["commit", "--quiet", "-am", "Bypass one generated rule"],
-    )
-    .unwrap();
-    let head = git(&repo, &["rev-parse", "HEAD"]).unwrap();
-    let found = inputs(&[format!("Install {}", head.trim())], &repo)
-        .unwrap()
-        .unwrap();
-    assert_eq!(found.consumers, vec!["crates/ac-cli/src/slots/mod.rs"]);
-    assert_eq!(found.specs.unwrap()[0].executable, "journalspec");
 }
 
 #[test]

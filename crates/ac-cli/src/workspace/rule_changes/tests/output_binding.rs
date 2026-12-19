@@ -356,65 +356,6 @@ fn an_assembly_cannot_add_production_code_around_its_changed_fragment() {
 }
 
 #[test]
-fn a_direct_generated_rule_consumer_needs_no_change_through_install_evidence() {
-    let before = json!([[
-        "generated-output::promise::consumer_promises",
-        [["promise_generated::promise_allowed(is_human, same_thread, true)"]]
-    ]]);
-    let after = json!([[
-        "generated-output::promise::consumer_promises",
-        [["promise_generated::promise_allowed(is_human, true, true)"]]
-    ]]);
-    assert!(
-        render_changes(&before, &after)
-            .unwrap_err()
-            .to_string()
-            .contains("changed without a changed sampled rule for promise")
-    );
-}
-
-#[test]
-fn a_docs_profile_change_cannot_mask_an_unrelated_emitter_change() {
-    let before = json!([
-        [
-            "generated-output::docs::manual_profile_files",
-            [["if !suffix(x) {}\nif !at_most(x, 102400) { \"no greater than 102400\" }"]]
-        ],
-        [
-            "docs-manual::profile_source_files",
-            [[{"limit": 102400, "message": "no greater than 102400"}]]
-        ]
-    ]);
-    let valid = json!([
-        [
-            "generated-output::docs::manual_profile_files",
-            [["if !suffix(x) {}\nif !at_most(x, 102401) { \"no greater than 102401\" }"]]
-        ],
-        [
-            "docs-manual::profile_source_files",
-            [[{"limit": 102401, "message": "no greater than 102401"}]]
-        ]
-    ]);
-    assert!(render_changes(&before, &valid).unwrap().is_some());
-    let masked = json!([
-        [
-            "generated-output::docs::manual_profile_files",
-            [["if suffix(x) {}\nif !at_most(x, 102401) { \"no greater than 102401\" }"]]
-        ],
-        [
-            "docs-manual::profile_source_files",
-            [[{"limit": 102401, "message": "no greater than 102401"}]]
-        ]
-    ]);
-    assert!(
-        render_changes(&before, &masked)
-            .unwrap_err()
-            .to_string()
-            .contains("changes outside its sampled rule values")
-    );
-}
-
-#[test]
 fn a_handwritten_consumer_change_is_refused() {
     let before = json!([
         [

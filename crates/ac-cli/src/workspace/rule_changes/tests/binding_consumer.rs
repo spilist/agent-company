@@ -1,0 +1,98 @@
+use serde_json::json;
+use std::fs;
+
+use super::super::{git, inputs, render::render_changes};
+
+#[test]
+fn a_direct_generated_rule_consumer_needs_no_change_through_install_evidence() {
+    let before = json!([[
+        "generated-output::promise::consumer_promises",
+        [["promise_generated::promise_allowed(is_human, same_thread, true)"]]
+    ]]);
+    let after = json!([[
+        "generated-output::promise::consumer_promises",
+        [["promise_generated::promise_allowed(is_human, true, true)"]]
+    ]]);
+    assert!(
+        render_changes(&before, &after)
+            .unwrap_err()
+            .to_string()
+            .contains("changed without a changed sampled rule for promise")
+    );
+}
+
+#[test]
+fn a_docs_profile_change_cannot_mask_an_unrelated_emitter_change() {
+    let before = json!([
+        [
+            "generated-output::docs::manual_profile_files",
+            [["if !suffix(x) {}\nif !at_most(x, 102400) { \"no greater than 102400\" }"]]
+        ],
+        [
+            "docs-manual::profile_source_files",
+            [[{"limit": 102400, "message": "no greater than 102400"}]]
+        ]
+    ]);
+    let valid = json!([
+        [
+            "generated-output::docs::manual_profile_files",
+            [["if !suffix(x) {}\nif !at_most(x, 102401) { \"no greater than 102401\" }"]]
+        ],
+        [
+            "docs-manual::profile_source_files",
+            [[{"limit": 102401, "message": "no greater than 102401"}]]
+        ]
+    ]);
+    assert!(render_changes(&before, &valid).unwrap().is_some());
+    let masked = json!([
+        [
+            "generated-output::docs::manual_profile_files",
+            [["if suffix(x) {}\nif !at_most(x, 102401) { \"no greater than 102401\" }"]]
+        ],
+        [
+            "docs-manual::profile_source_files",
+            [[{"limit": 102401, "message": "no greater than 102401"}]]
+        ]
+    ]);
+    assert!(
+        render_changes(&before, &masked)
+            .unwrap_err()
+            .to_string()
+            .contains("changes outside its sampled rule values")
+    );
+}
+
+#[test]
+fn every_changed_direct_generated_consumer_selects_comparison_evidence() {
+    let temp = tempfile::tempdir().unwrap();
+    let repo = temp.path().join("repo");
+    fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "--quiet"]).unwrap();
+    git(&repo, &["config", "user.name", "Rule check"]).unwrap();
+    git(&repo, &["config", "user.email", "rule-check"]).unwrap();
+    let consumer = repo.join("crates/ac-cli/src/slots/mod.rs");
+    fs::create_dir_all(consumer.parent().unwrap()).unwrap();
+    fs::write(
+        &consumer,
+        "fn count() -> bool { generated::valid_count(1) }\n",
+    )
+    .unwrap();
+    git(&repo, &["add", "."]).unwrap();
+    git(&repo, &["commit", "--quiet", "-m", "Base"]).unwrap();
+    fs::write(
+        &consumer,
+        "fn count() -> bool { generated::valid_count(1) && true }\n",
+    )
+    .unwrap();
+    git(
+        &repo,
+        &["commit", "--quiet", "-am", "Bypass one generated rule"],
+    )
+    .unwrap();
+    let head = git(&repo, &["rev-parse", "HEAD"]).unwrap();
+    let found = inputs(&[format!("Install {}", head.trim())], &repo)
+        .unwrap()
+        .unwrap();
+    assert_eq!(found.consumers, vec!["crates/ac-cli/src/slots/mod.rs"]);
+    assert_eq!(found.specs.unwrap()[0].executable, "journalspec");
+}
