@@ -83,6 +83,7 @@ export const wake = (page: Page) => page.evaluate(() => window.dispatchEvent(new
 
 const fixtureSessions = { 'fixture-codex': 'codex', 'fixture-claude': 'claude' } as const;
 export type FixtureSession = keyof typeof fixtureSessions;
+type Resolved<T> = T extends PromiseLike<unknown> ? never : T extends object ? { [K in keyof T]: Resolved<T[K]> } : T;
 
 export class Fixture {
   directory = '';
@@ -167,7 +168,7 @@ export class Fixture {
     return join(this.store, actor === 'commander' ? 'commander.key' : `credentials/${actor}.key`);
   }
 
-  async apply(actor: string, command: Record<string, unknown>) {
+  async apply<T extends Record<string, unknown>>(actor: string, command: T & Resolved<T>) {
     const key = `fixture-${++this.serial}`;
     if (this.stopServer) {
       // The CLI forwards the same authorized request. Fixture setup does not

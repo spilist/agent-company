@@ -144,8 +144,8 @@ for (const width of [390, 1280]) {
       const session = 'fixture-codex';
       const task = (await f.apply(session, { operation: 'open', title: 'Check the install guide', body: 'Read it.', requirements: 'Check prerequisites.', session, consumer: 'commander' })).result.object;
       const basis = async () => (await f.thread(task)).basis.task!.expected;
-      const take = await f.apply(session, { operation: 'take', task, expected: basis() });
-      await f.apply(session, { operation: 'report', task, expected: basis(), sortie: take.result.key, summary: 'Checked.', evidence: [{ reference: 'guide', observation: 'Reviewed.' }] });
+      const take = await f.apply(session, { operation: 'take', task, expected: await basis() });
+      await f.apply(session, { operation: 'report', task, expected: await basis(), sortie: take.result.key, summary: 'Checked.', evidence: [{ reference: 'guide', observation: 'Reviewed.' }] });
       const run = { session, host: 'laptop', agent: 'codex', task, test: true };
       write('worker-runs.json', [run]);
       await page.goto(`${f.origin}/agent-company/`);
@@ -538,11 +538,11 @@ test('local usage without a quota connection on a phone', async ({ page }, info)
     async function accept(title: string, product: string, commit: string, observation: string) {
       const task = (await f.apply(session, { operation: 'open', title, body: 'Read it.', requirements: 'Find a page.', session, consumer: 'commander' })).result.object;
       const basis = async () => (await f.thread(task)).basis.task!.expected;
-      const take = await f.apply(session, { operation: 'take', task, expected: basis() });
+      const take = await f.apply(session, { operation: 'take', task, expected: await basis() });
       const evidence = [{ reference: 'ac:product:' + product, observation: 'Counterexample: No result.\nRuled out by ' + observation }];
-      const reported = await f.apply(session, { operation: 'report', task, expected: basis(), sortie: take.result.key, summary: 'Checked.', commit, gate: { status: 'pass', observation: 'Tested' }, evidence: [{ reference: 'guide', observation: 'Found the page.' }] });
+      const reported = await f.apply(session, { operation: 'report', task, expected: await basis(), sortie: take.result.key, summary: 'Checked.', commit, gate: { status: 'pass', observation: 'Tested' }, evidence: [{ reference: 'guide', observation: 'Found the page.' }] });
       const report = reported.result.key;
-      await f.apply('commander', { operation: 'assess', task, expected: basis(), report, verdict: 'accept', summary: 'Result inspected.', evidence });
+      await f.apply('commander', { operation: 'assess', task, expected: await basis(), report, verdict: 'accept', summary: 'Result inspected.', evidence });
       return { task, report, commit, receipt: JSON.stringify(evidence[0]) };
     }
     const search = await accept('Search the guide', 'guide-search', 'a'.repeat(40), 'opening the page.');
