@@ -654,7 +654,11 @@ fn render_changes(before: &Value, after: &Value) -> super::Result<Option<String>
                     _ => false,
                 },
                 "docs" => changed.starts_with("docs::") || changed.starts_with("docs-manual::"),
-                "duty" => changed.starts_with("duty::"),
+                "duty" => match specific {
+                    "source" => changed.starts_with("duty::"),
+                    "tla" => false,
+                    _ => false,
+                },
                 "issues" => match specific {
                     "minimum" => changed == "issues::minimum_alternatives",
                     "note_encoded" | "source" | "design" | "note" => {

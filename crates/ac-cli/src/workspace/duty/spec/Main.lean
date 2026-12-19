@@ -90,7 +90,10 @@ private def bridgeRules : Translate.Module := {
 private def outputCases : Translate.Module := {
   source := ""
   tests := ""
-  cases := fun () => [("source", pure [[toJson rustSource]])]
+  cases := fun () => [
+    ("source", pure [[toJson rustSource]]),
+    ("tla", pure [[toJson tlaSource]])
+  ]
 }
 
 def artifacts : List (String × String) := [
