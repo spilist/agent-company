@@ -40,11 +40,17 @@ fn browser_install() -> Result<PathBuf> {
         .map(PathBuf::from)
         .or_else(|| env::home_dir().map(|home| home.join(".cache/ms-playwright")))
         .ok_or("missing browser root")?;
+    shell_path(
+        root,
+        &fs::read("web/node_modules/playwright-core/browsers.json")?,
+    )
+}
+
+fn shell_path(root: PathBuf, bytes: &[u8]) -> Result<PathBuf> {
     if !root.is_absolute() {
         return Err("ambiguous browser root".into());
     }
-    let manifest: serde_json::Value =
-        serde_json::from_slice(&fs::read("web/node_modules/playwright-core/browsers.json")?)?;
+    let manifest: serde_json::Value = serde_json::from_slice(bytes)?;
     let shell = manifest["browsers"]
         .as_array()
         .ok_or("missing browsers")?
@@ -251,7 +257,9 @@ pub(super) fn cases() -> Result {
         !reuse_ok(&saved, &tree, &saved_fp, "fp2", true, true),
         "environment mismatch"
     );
-    let shell = dir.path().join("shell");
+    let manifest = br#"{"browsers":[{"name":"chromium","revision":"4"},{"name":"chromium-headless-shell","revision":"5"}]}"#;
+    let shell = shell_path(dir.path().to_owned(), manifest)?;
+    assert_eq!(shell, dir.path().join("chromium_headless_shell-5"));
     fs::create_dir(&shell)?;
     let executable = shell.join("chrome-headless-shell");
     let observe = || browser_key(&shell);
