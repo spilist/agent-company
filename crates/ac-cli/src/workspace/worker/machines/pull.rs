@@ -197,7 +197,24 @@ pub(in crate::workspace::worker) fn pull(
         .ok_or("Missing routes")?
         .iter()
         .any(|thread| {
-            thread["target"]["kind"] == "task"
+            if thread["target"]["kind"] != "task" {
+                return false;
+            }
+            let active = thread["target"]["id"]
+                .as_str()
+                .and_then(|id| {
+                    view["journal"]["tasks"]
+                        .as_array()?
+                        .iter()
+                        .find(|task| task["id"].as_str() == Some(id))
+                })
+                .is_some_and(|task| {
+                    !matches!(
+                        task["state"]["phase"].as_str(),
+                        Some("accepted" | "cancelled")
+                    )
+                });
+            active
                 && thread["session"].as_str().is_some_and(|owner| {
                     owner == session
                         || (policy.active && policy.sessions.get(owner) == Some(host))

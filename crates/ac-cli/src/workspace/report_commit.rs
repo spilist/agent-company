@@ -34,19 +34,19 @@ fn verify(checkout: &Path, actor: &str, commit: &str, require_branch: bool) -> R
         .into());
     };
     let branch = format!("worker/{actor}");
-    let mut mismatch = None;
-    for reference in [
-        format!("refs/heads/{branch}"),
-        format!("refs/remotes/origin/{branch}"),
-    ] {
-        if let Some(tip) = rev_parse(checkout, &reference) {
-            if tip == resolved {
-                return Ok(());
-            }
-            mismatch = Some(tip);
+    if let Some(tip) = rev_parse(checkout, &format!("refs/remotes/origin/{branch}")) {
+        if tip == resolved {
+            return Ok(());
         }
+        return Err(format!(
+            "Report commit {commit} must equal the reported branch {branch} tip {tip}"
+        )
+        .into());
     }
-    if let Some(tip) = mismatch {
+    if let Some(tip) = rev_parse(checkout, &format!("refs/heads/{branch}")) {
+        if tip == resolved {
+            return Ok(());
+        }
         return Err(format!(
             "Report commit {commit} must equal the reported branch {branch} tip {tip}"
         )
