@@ -2,6 +2,7 @@ mod amendments;
 mod ask_command;
 mod authority;
 mod board;
+pub(crate) use board::generated::work_finished;
 mod board_text;
 #[cfg(test)]
 mod board_text_tests;

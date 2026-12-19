@@ -206,8 +206,8 @@ theorem a_condition_is_met_only_when_its_task_is_accepted_and_nothing_is_undecid
     conditionSquare phase undecided = .met ↔ phase = .accepted ∧ undecided = false := by
   cases phase <;> cases undecided <;> simp [conditionSquare]
 
-theorem a_goal_closes_exactly_when_met_and_dropped_account_for_all_its_work (work : List Phase) :
-    goalClosed work = true ↔ work ≠ [] ∧ met work + dropped work = work.length := by
+theorem a_goal_closes_exactly_when_an_outcome_is_recorded_and_met_and_dropped_account_for_all_its_work (outcome : Option GoalOutcome) (work : List Phase) :
+    goalClosed outcome work = true ↔ outcome.isSome = true ∧ met work + dropped work = work.length := by
   have bound : ∀ rest : List Phase, met rest + dropped rest ≤ rest.length := by
     intro rest
     induction rest with
@@ -220,7 +220,7 @@ theorem a_goal_closes_exactly_when_met_and_dropped_account_for_all_its_work (wor
       have limit := bound tail
       rw [List.all_cons, Bool.and_eq_true, step]
       cases head <;> simp +decide [met, dropped] at limit ⊢ <;> omega
-  cases work <;> simp_all [goalClosed]
+  cases outcome <;> simp [goalClosed, workFinished, all]
 
 /-- A goal nobody has begun or questioned, which the board keeps to one line. -/
 def untouched (asked : Bool) (work : List Phase) : Bool := !asked && work.all (· == .ready)
@@ -410,11 +410,13 @@ theorem a_named_report_binds_exactly_with_an_existing_same_work_report
 rust_module rules where
   emit_foreign Raised as Attention
   emit_foreign Level as Level
+  emit_foreign GoalOutcome as GoalOutcome
   emit_fn finished
   emit_fn phases
   emit_fn finishedPhases
   emit_fn decisionEnabled
   emit_fn decisionPush
+  emit_fn workFinished
   emit_fn goalClosed
   emit_fn wipRoom
   emit_fn retroDue
@@ -493,6 +495,6 @@ rust_module rules where
 
 def rustSource : String :=
   "// Generated from journal/spec/Board.lean.\n" ++
-  "use crate::journal::generated::Phase;\nuse crate::workspace::types::{Attention, Level};\n\n" ++ rules.rust
+  "use crate::journal::generated::Phase;\nuse crate::journal::types::GoalOutcome;\nuse crate::workspace::types::{Attention, Level};\n\n" ++ rules.rust
 
 end AcBoard

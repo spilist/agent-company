@@ -391,6 +391,32 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             nonblank(reason, "Reconciliation rationale")?;
             wiki::reconcile(db, root, publication)
         }
+        Command::ConcludeGoal {
+            mission,
+            mission_revision,
+            outcome,
+            reason,
+            evidence,
+        } => {
+            require_destination(db, &request.actor, mission, Capability::Manage)?;
+            nonblank(reason, "Goal outcome reason")?;
+            let receipt = run(JournalCommand::ConcludeGoal {
+                mission: mission.clone(),
+                mission_revision: *mission_revision,
+                outcome: *outcome,
+                reason: reason.clone(),
+                evidence: evidence.clone(),
+            })?;
+            Ok(json!({
+                "mission": mission,
+                "mission_revision": receipt.mission_revision,
+                "outcome": outcome,
+                "reason": reason,
+                "evidence": evidence,
+                "actor": request.actor,
+                "recorded_at": at
+            }))
+        }
         _ => Err("A conversation interpretation operation is required".into()),
     }
 }

@@ -1,0 +1,139 @@
+use super::Result;
+use super::types::{GoalOutcome, MissionOutcome, Task};
+use rusqlite::{Connection, params};
+use std::collections::{HashMap, HashSet};
+
+pub fn work_key<'a>(tasks: impl Iterator<Item = &'a Task>) -> String {
+    let mut parts: Vec<String> = tasks
+        .map(|t| format!("{}:{}:{:?}", t.id, t.state.revision, t.state.phase))
+        .collect();
+    parts.sort();
+    parts.join("|")
+}
+
+pub fn applied<'a>(
+    outcomes: &'a [MissionOutcome],
+    mission: &str,
+    tasks: &[&Task],
+) -> Option<&'a MissionOutcome> {
+    let key = work_key(tasks.iter().copied());
+    outcomes
+        .iter()
+        .rev()
+        .find(|o| o.mission == mission && o.superseded_at.is_none() && o.work_key == key)
+}
+
+pub fn grouped<'a>(
+    outcomes: &'a [MissionOutcome],
+    tasks: &'a [Task],
+) -> HashMap<&'a str, Option<&'a MissionOutcome>> {
+    let mut by_mission: HashMap<&str, Vec<&Task>> = HashMap::new();
+    for task in tasks {
+        by_mission
+            .entry(task.mission.as_str())
+            .or_default()
+            .push(task);
+    }
+    let mut missions: HashSet<&'a str> = tasks.iter().map(|task| task.mission.as_str()).collect();
+    for row in outcomes {
+        missions.insert(row.mission.as_str());
+    }
+    let mut out = HashMap::new();
+    for mission in missions {
+        let rows = by_mission.get(mission).cloned().unwrap_or_default();
+        out.insert(mission, applied(outcomes, mission, &rows));
+    }
+    out
+}
+
+pub fn query(db: &Connection, mission: Option<&str>) -> Result<Vec<MissionOutcome>> {
+    let mut items = Vec::new();
+    let (sql, args): (&str, Vec<&str>) = match mission {
+        Some(id) => (
+            "SELECT key,mission,outcome,reason,evidence,actor,recorded_at,work_key,superseded_at FROM mission_outcomes WHERE mission=?1 ORDER BY recorded_at,key",
+            vec![id],
+        ),
+        None => (
+            "SELECT key,mission,outcome,reason,evidence,actor,recorded_at,work_key,superseded_at FROM mission_outcomes ORDER BY recorded_at,key",
+            vec![],
+        ),
+    };
+    let mut statement = db.prepare(sql)?;
+    let rows = statement.query_map(rusqlite::params_from_iter(args), |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, String>(2)?,
+            row.get::<_, String>(3)?,
+            row.get::<_, String>(4)?,
+            row.get::<_, String>(5)?,
+            row.get::<_, String>(6)?,
+            row.get::<_, String>(7)?,
+            row.get::<_, Option<String>>(8)?,
+        ))
+    })?;
+    for row in rows {
+        let (key, mission, outcome, reason, evidence, actor, recorded_at, work_key, superseded_at) =
+            row?;
+        items.push(MissionOutcome {
+            key,
+            mission,
+            outcome: GoalOutcome::parse(&outcome).ok_or("Unknown stored goal outcome")?,
+            reason,
+            evidence: serde_json::from_str(&evidence)?,
+            actor,
+            recorded_at,
+            work_key,
+            superseded_at,
+        });
+    }
+    Ok(items)
+}
+
+pub fn insert(
+    db: &Connection,
+    key: &str,
+    mission: &str,
+    outcome: GoalOutcome,
+    reason: &str,
+    evidence: &str,
+    actor: &str,
+    recorded_at: &str,
+    work_key: &str,
+) -> Result<()> {
+    db.execute(
+        "INSERT INTO mission_outcomes(key,mission,outcome,reason,evidence,actor,recorded_at,work_key,superseded_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,NULL)",
+        params![key, mission, outcome.name(), reason, evidence, actor, recorded_at, work_key],
+    )?;
+    Ok(())
+}
+
+pub fn migrate_legacy(db: &Connection) -> Result<()> {
+    let missions: Vec<super::types::Mission> =
+        super::store::query(db, "SELECT document FROM missions ORDER BY id", [])?;
+    let tasks: Vec<Task> = super::store::query(db, "SELECT document FROM tasks ORDER BY id", [])?;
+    for mission in missions {
+        let rows: Vec<&Task> = tasks.iter().filter(|t| t.mission == mission.id).collect();
+        let phases: Vec<_> = rows.iter().map(|t| t.state.phase).collect();
+        if rows.is_empty() || !crate::workspace::work_finished(&phases) {
+            continue;
+        }
+        let key = format!("legacy-{}", mission.id);
+        let recorded_at: String =
+            db.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')", [], |row| {
+                row.get(0)
+            })?;
+        insert(
+            db,
+            &key,
+            &mission.id,
+            GoalOutcome::Legacy,
+            "Closed by the pre-outcome all-work-finished rule; no achieved or stopped judgment was recorded.",
+            "[]",
+            "migration",
+            &recorded_at,
+            &work_key(rows.iter().copied()),
+        )?;
+    }
+    Ok(())
+}

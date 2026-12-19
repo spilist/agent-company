@@ -3,7 +3,7 @@
   import Squares from './Squares.svelte';
   import Conditions from './Conditions.svelte';
   import WhiteboardView from './Whiteboard.svelte';
-  import { actorName, areaGoals, isSettled, boardOf, addressOf, repositoryAddress, type Draft, type Goal, type ImageRef, type Outbox, type SavedSubmission, type Whiteboard, type Workspace } from './workspace.ts';
+  import { actorName, areaGoals, goalOutcomeLabel, isSettled, boardOf, addressOf, repositoryAddress, type Draft, type Goal, type ImageRef, type Outbox, type SavedSubmission, type Whiteboard, type Workspace } from './workspace.ts';
   let { data, root, board, up, selected, open, outbox, upload, loadImage, connected, pending, busy }: { data: Workspace; root: string; board: Whiteboard; up: () => void; selected: string; open: (id: string) => void; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; connected: boolean; pending: SavedSubmission | null; busy: boolean } = $props();
   const goal = $derived(data.goals.find(g => `mission:${g.mission}` === board.key));
   const drawn = $derived(boardOf(data, board.key));
@@ -21,7 +21,7 @@
 </script>
 
 <section class="zoom" data-zoom={board.key} aria-label={`${board.title} zoomed in`}>
-  <div class="crumb-head"><nav class="crumbs" aria-label="Breadcrumb"><a href={board.repository ? repositoryAddress(root, board.repository) : root} onclick={e => inside(e, up)}>{board.repository ?? 'Company'}</a><span aria-hidden="true" class="sep">›</span></nav><h1>{board.title}</h1></div>
+  <div class="crumb-head"><nav class="crumbs" aria-label="Breadcrumb"><a href={board.repository ? repositoryAddress(root, board.repository) : root} onclick={e => inside(e, up)}>{board.repository ?? 'Company'}</a><span aria-hidden="true" class="sep">›</span></nav><h1>{board.title}{#if goal?.closed} <span class="outcome" data-goal-outcome>{goalOutcomeLabel(goal.outcome)}</span>{/if}</h1></div>
   {#snippet details()}
   {#if goal}
     {#each goal.work as work, index (work.task)}
@@ -42,7 +42,7 @@
   {#if board.kind === 'area'}
     {@const members = areaGoals(data, board)}
     {#snippet links(goals: Goal[])}
-      <ul class="products">{#each goals as item (item.mission)}<li><a class="goal-link" href={addressOf(data, root, `mission:${item.mission}`)}>{item.title}</a></li>{/each}</ul>
+      <ul class="products">{#each goals as item (item.mission)}<li><a class="goal-link" href={addressOf(data, root, `mission:${item.mission}`)}>{item.title}</a>{#if item.closed}<span class="outcome">{goalOutcomeLabel(item.outcome)}</span>{/if}</li>{/each}</ul>
     {/snippet}
     {#if !board.goals.length}<p class="muted">No goal names this area yet.</p>{/if}
     {#if members.open.length}<h2 class="secondary">Open goals</h2>{@render links(members.open)}{/if}
@@ -78,6 +78,7 @@
   .products li { overflow-wrap: anywhere; min-width: 0; }
   .products span { display: block; color: var(--dim); font-size: var(--fs-ui); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
   .goal-link { display: flex; align-items: center; min-height: var(--tap); }
+  .outcome { margin-left: var(--g2); color: var(--dim); font-size: var(--fs-ui); font-weight: 400; }
   summary { cursor: pointer; line-height: var(--tap); }
   .canvas { padding: var(--g2) 0; }
 </style>

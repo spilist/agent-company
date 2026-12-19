@@ -500,6 +500,8 @@ async function skewed(f: Fixture) {
   await accept(contrast); await accept(upstream); for (const task of kit) await accept(task);
   // A goal closed with its question still open stays in the overview.
   await ask(board, 'Keep the old board address?'); await accept(board);
+  const boardMission = (await f.state()).journal.tasks.find(t => t.id === board)!.mission;
+  await f.apply('commander', { operation: 'conclude_goal', mission: boardMission, mission_revision: 1, outcome: 'achieved', reason: 'The board is readable.', evidence: [{ reference: 'browser fixture', observation: 'Checked the board.' }] });
   for (const title of ['Fold the retro', 'Name the areas', 'Keep links']) await accept(await work(title, 'ac'));
   await report(lag);
   // This conversation needs the viewer's attention while a different session judges it.

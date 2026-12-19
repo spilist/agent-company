@@ -433,6 +433,7 @@ pub fn goals<C>(
     mains: &crate::workspace::lifecycle::Mains,
 ) -> Vec<Goal> {
     let asks = asks(threads, questions);
+    let applied = crate::journal::outcomes::grouped(&journal.outcomes, &journal.tasks);
     journal
         .missions
         .iter()
@@ -453,13 +454,20 @@ pub fn goals<C>(
                 })
                 .collect();
             let phases: Vec<_> = work.iter().map(|w| w.phase).collect();
+            let outcome = applied
+                .get(mission.id.as_str())
+                .copied()
+                .flatten()
+                .map(|row| row.outcome);
+            let closed = generated::goal_closed(outcome, &phases);
             let area = placements.remove(&mission.id);
             Goal {
                 title: placement::title(area.as_ref(), mission),
                 area,
                 repository: repository::repository_of(&None, &mission.repository),
                 mission: mission.id.clone(),
-                closed: generated::goal_closed(&phases),
+                closed,
+                outcome: if closed { outcome } else { None },
                 met: generated::met(&phases),
                 dropped: generated::dropped(&phases),
                 untouched: generated::untouched(work.iter().any(|w| w.undecided), &phases),

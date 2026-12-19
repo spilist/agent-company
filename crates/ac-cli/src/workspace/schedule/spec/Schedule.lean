@@ -168,8 +168,14 @@ def risk (age : Nat) (paused told routed : Bool) : String :=
   else if routed then "notify"
   else "awaiting route"
 
-def includeGoal (closed previouslyOpen : Bool) : Bool :=
-  !closed || previouslyOpen
+def includeGoal (closed previouslyOpen newlyOutcome : Bool) : Bool :=
+  !closed || previouslyOpen || newlyOutcome
+
+theorem a_goal_is_included_exactly_when_open_previously_open_or_newly_concluded
+    (closed previouslyOpen newlyOutcome : Bool) :
+    includeGoal closed previouslyOpen newlyOutcome = true ↔
+      closed = false ∨ previouslyOpen = true ∨ newlyOutcome = true := by
+  cases closed <;> cases previouslyOpen <;> cases newlyOutcome <;> decide
 
 def departure (assessed : Bool) : String :=
   if assessed then "assessed" else "no longer current"

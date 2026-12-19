@@ -58,6 +58,8 @@ pub struct Goal {
     pub repository: String,
     pub title: String,
     pub closed: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<crate::journal::GoalOutcome>,
     pub met: u64,
     pub dropped: u64,
     pub untouched: bool,

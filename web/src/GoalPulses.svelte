@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import GoalPulse from './GoalPulse.svelte';
   import Notice from './Notice.svelte';
-  import { actorName, addressOf, elapsed, placeOf, type HomeGoal, type Listing, type Pulse, type Thread } from './workspace.ts';
+  import { actorName, addressOf, elapsed, goalOutcomeLabel, placeOf, type HomeGoal, type Listing, type Pulse, type Thread } from './workspace.ts';
   // The goals of a phone's first read: each goal still on the goal overview carries its pulse, the same
   // rows the goal cards of the full board draw, so progress and stalls read before anything else loads.
   let { data, root, open, zoom }: { data: Listing; root: string; open: (thread: string) => void; zoom: (key: string) => void } = $props();
@@ -69,7 +69,7 @@
       <p class="head section-title"><strong>Goals</strong><span class="count">{home.goals.filter(g => !g.closed).length}{#if home.goals.some(g => g.closed)}{` open · ${home.goals.filter(g => g.closed).length} closed awaiting a decision`}{/if}</span></p>
       {#each home.goals as goal (goal.mission)}
         <div class="goal board-card" data-goal={goal.mission}>
-          <p class="goal-head"><a href={addressOf(data, root, `mission:${goal.mission}`)} onclick={e => inside(e, () => zoom(`mission:${goal.mission}`))}>{goal.title}</a>{#if goal.closed}<span class="repo">Closed · awaiting a decision</span>{/if}</p>
+          <p class="goal-head"><a href={addressOf(data, root, `mission:${goal.mission}`)} onclick={e => inside(e, () => zoom(`mission:${goal.mission}`))}>{goal.title}</a>{#if goal.closed}<span class="repo">{goalOutcomeLabel(goal.outcome)} · awaiting a decision</span>{/if}</p>
           <GoalPulse pulse={pulseOf(goal)} summary={goal} mission={goal.mission} repository={goal.repository} {data} {root} {open} {zoom} />
         </div>
       {/each}
@@ -87,7 +87,7 @@
     {#if built}<p class="installed" data-installed>Accepted does not mean installed. ac's installed build: {built.rev.slice(0, 8)}{built.confirmed ? ' (confirmed by its measured start)' : ' (start not confirmed)'}</p>{/if}
     {#each cards as goal (goal.mission)}
       <div class="goal board-card" data-goal={goal.mission}>
-        <p class="goal-head"><a href={addressOf(data, root, `mission:${goal.mission}`)} onclick={e => inside(e, () => zoom(`mission:${goal.mission}`))}>{goal.title}</a>{#if goal.closed}<span class="repo">Closed · awaiting a decision</span>{/if}{#if goal.repository}<span class="repo">{goal.repository}</span>{/if}</p>
+        <p class="goal-head"><a href={addressOf(data, root, `mission:${goal.mission}`)} onclick={e => inside(e, () => zoom(`mission:${goal.mission}`))}>{goal.title}</a>{#if goal.closed}<span class="repo">{goalOutcomeLabel(goal.outcome)} · awaiting a decision</span>{/if}{#if goal.repository}<span class="repo">{goal.repository}</span>{/if}</p>
         <GoalPulse pulse={goal.pulse!} mission={goal.mission} repository={goal.repository} {data} {root} {open} {zoom} />
       </div>
     {/each}

@@ -122,11 +122,22 @@ pub(super) fn sample(db: &Connection, root: &Path, now: u64) -> Result<(String, 
     let main = duty::ensure_main_conversation(db)?;
     let prior = latest(db)?.unwrap_or_default();
     let mut sample = json!({"at":journal.observed_at,"previous_at":prior["at"],"goals":{},"reports":{},"checks":{},"departures":{}});
+    let applied = crate::journal::outcomes::grouped(&journal.outcomes, &journal.tasks);
     let mut risks = 0;
     for mut goal in goals {
         let id = &goal.mission;
         let before = &prior["goals"][id]["accepted"];
-        if !generated::include_goal(goal.closed, prior["goals"][id]["closed"] == false) {
+        let outcome = applied.get(id.as_str()).copied().flatten();
+        let prior_at = prior["at"].as_str();
+        let new_outcome = outcome.is_some_and(|row| {
+            !matches!(row.outcome, crate::journal::GoalOutcome::Legacy)
+                && prior_at.is_none_or(|at| row.recorded_at.as_str() > at)
+        });
+        if !generated::include_goal(
+            goal.closed,
+            prior["goals"][id]["closed"] == false,
+            new_outcome,
+        ) {
             continue;
         }
         let tasks = journal.tasks.iter().filter(|t| t.mission == *id);
@@ -317,6 +328,7 @@ pub(super) fn sample(db: &Connection, root: &Path, now: u64) -> Result<(String, 
         }
         sample["goals"][id] = json!({
             "source":mission.source,"revision":mission.revision,"closed":goal.closed,
+            "outcome":goal.outcome,"outcome_at":outcome.map(|row| &row.recorded_at),
             "previous":before,"accepted":goal.met,"latest_acceptance":accepted,
             "previous_acceptance":previous["latest_acceptance"],
             "previous_open":previous["open"],"open":open,

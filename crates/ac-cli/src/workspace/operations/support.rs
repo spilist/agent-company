@@ -16,6 +16,7 @@ pub(crate) fn validate_consumer(db: &Connection, consumer: &str) -> Result<()> {
 pub(super) fn target_key(db: &Connection, request: &Request) -> Result<Option<String>> {
     match &request.command {
         Command::Discuss { target, .. } => Ok(Some(target.key())),
+        Command::ConcludeGoal { mission, .. } => Ok(Some(format!("mission:{mission}"))),
         _ => request
             .command
             .thread()

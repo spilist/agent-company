@@ -53,7 +53,7 @@ Removed: the hand-written current and undecided lines in `requirements`, the sna
 | Rule | Lives in | Why a model cannot hold it | Remaining test |
 |---|---|---|---|
 | A question leaves a task undecided exactly when it is neither answered nor superseded and was asked about the task or names it in `affects` | Lean | | |
-| A goal's met and dropped counts, and that it is closed exactly when they account for all of its work | Lean | | |
+| A goal's met and dropped counts; a goal leaves the overview only with an explicit recorded outcome, as [Goal Outcome](<Goal Outcome.md>) supersedes the original automatic closure | Lean | | |
 | A goal is untouched when nothing about it is undecided and all its work is ready | Lean | | |
 | The words a task is listed with: the viewer's decision first, then undecided before the phase's words | Lean | | |
 | Where a task stands in the goal overview (accepted, awaiting its judge, remaining or cancelled), that accepted and cancelled match the met and dropped counts, and that the four counts cover each task once | Lean | | The table is emitted to `web/src/board.generated.ts` and kept current by the generated freshness check; the page looks up the `phase` it already receives, so nothing new is sent, and the goal overview test in `web/tests/first-screen.spec.ts` checks the four counts. |
@@ -66,7 +66,7 @@ Removed: the hand-written current and undecided lines in `requirements`, the sna
 | Every list of a goal starts folded while its undecided tasks, accepted ones included, stay listed in their own place, and its squares are cut to two rows with undecided ones first until its conditions are open | Handwritten | Screen density, not a decision about the work. | The goal overview test in `web/tests/first-screen.spec.ts`. |
 | Reading tasks, questions and conversations from the store into those facts, and laying the list out | Handwritten | SQLite rows and the browser are outside the model. | The board process tests in `workspace/command_test/conversation.rs` and one line in `web/tests/frame-currency.spec.ts`. |
 
-The existing `goalClosed` and assessment guards are unchanged, and no rule goes to TLA+: each reading is a function of one snapshot read in one transaction, and the journal model already checks acceptance against the current revision and report.
+The assessment guards are unchanged. [Goal Outcome](<Goal Outcome.md>) later changed `goalClosed` to require an explicit recorded outcome, and no rule goes to TLA+: each reading is a function of one snapshot read in one transaction, and the journal model already checks acceptance against the current revision and report.
 
 ## Recommendation
 
@@ -84,7 +84,7 @@ The request is the task `ws-open-kept-goal-flow-20261209-task`; [Board.lean](../
 ## Acceptance
 
 On the installed workspace each open goal lists its unfinished tasks with their words and judge, and no state is typed in `requirements`.
-Accepting one task of a goal with three shows one of three met, and the goal closes only at the last; cancelling one shows it dropped.
+Accepting one task of a goal with three shows one of three met; cancelling one shows it dropped. A later change in [Goal Outcome](<Goal Outcome.md>) requires an explicit achieved or stopped outcome before a goal closes.
 Rejecting a report and revising a met task each return it to ready, and the revised goal reads open again.
 A question asked on a task, or naming it in `affects`, shows it undecided until it is answered or superseded, also when the task is met and its goal closed.
 A session's inbox and the whole snapshot give the same goals.

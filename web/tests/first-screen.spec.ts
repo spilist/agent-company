@@ -337,12 +337,14 @@ test('each goal reads accepted of all, its latest result and its oldest turns by
     // while the count of open goals drops and the closed goal names no turn.
     const last = await ask(own);
     await f.apply('commander', { operation: 'assess', task: own, expected: (await f.thread(own)).basis.task!.expected, report: ownReport, verdict: 'accept', summary: 'Accepted.', evidence: [{ reference: 'browser fixture', observation: 'Counterexample: nothing delivered.\nRuled out by reading the result.' }] });
+    expect((await f.state()).goals.find(g => g.mission === small)!.closed).toBe(false);
+    await f.apply('commander', { operation: 'conclude_goal', mission: small, mission_revision: 1, outcome: 'achieved', reason: 'The board is readable again.', evidence: [{ reference: 'browser fixture', observation: 'Checked the accepted result.' }] });
     expect((await f.state()).goals.find(g => g.mission === small)!.closed).toBe(true);
     await page.goto(`${f.origin}/agent-company/`);
     await f.whole(page);
     await expect(goals.locator('.head .count')).toHaveText('1 open · 1 closed awaiting a decision');
     const done = goals.locator(`[data-goal="${small}"]`);
-    await expect(done.locator('[data-closed]')).toHaveText('Closed · awaiting a decision');
+    await expect(done.locator('[data-closed]')).toHaveText('Achieved · awaiting a decision');
     await expect(big.locator('[data-closed]')).toHaveCount(0);
     await expect(done.locator('[data-last]')).toContainText(/^1 of 1 accepted · last accepted \d+m ago by You — Readable board on a phone ↗$/);
     await expect(done.locator('[data-turn]')).toHaveCount(0);

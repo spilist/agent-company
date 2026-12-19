@@ -2,7 +2,7 @@
   import Squares from './Squares.svelte';
   import ConditionList from './ConditionList.svelte';
   import GoalPulse from './GoalPulse.svelte';
-  import { addressOf, isSettled, repositoryAddress, type Square, type Workspace } from './workspace.ts';
+  import { addressOf, goalOutcomeLabel, isSettled, repositoryAddress, type Square, type Workspace } from './workspace.ts';
   let { data, root, zoom, enter, open, repo = '' }: { data: Workspace; root: string; zoom: (key: string) => void; enter: (slug: string) => void; open: (thread: string) => void; repo?: string } = $props();
   const inside = (e: MouseEvent, go: () => void) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(); };
   const mine = $derived(data.goals.filter(g => !repo || g.repository === repo));
@@ -41,7 +41,7 @@
         <div class="goal board-card" data-goal={goal.mission}>
           <p class="goal-head">
             <a href={addressOf(data, root, `mission:${goal.mission}`)} onclick={e => inside(e, () => zoom(`mission:${goal.mission}`))}>{goal.title}</a>
-            {#if goal.closed}<span class="repo closed" data-closed>Closed · awaiting a decision</span>{/if}
+            {#if goal.closed}<span class="repo closed" data-closed>{goalOutcomeLabel(goal.outcome)} · awaiting a decision</span>{/if}
             {#if goal.repository}<span class="repo"><a href={repositoryAddress(root, goal.repository)} onclick={e => inside(e, () => enter(goal.repository!))}>{goal.repository}</a></span>{/if}
           </p>
           <div class="squares-row" class:whole={shown(detail, false)}><Squares squares={drawn(squares, shown(detail, false))} /><button class="fold" data-conditions aria-label={`Conditions of ${goal.title}`} aria-expanded={shown(detail, false)} onclick={() => flip(detail, false)}>Conditions<span class="mark" aria-hidden="true">{shown(detail, false) ? '▾' : '▸'}</span></button></div>
