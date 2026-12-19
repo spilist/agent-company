@@ -657,7 +657,11 @@ fn render_changes(before: &Value, after: &Value) -> super::Result<Option<String>
                 "docs" => changed.starts_with("docs::") || changed.starts_with("docs-manual::"),
                 "duty" => match specific {
                     "source" => changed.starts_with("duty::"),
-                    "tla" => false,
+                    "tla" => {
+                        changed == "duty::change"
+                            || changed == "duty::outage"
+                            || changed == "duty::tell"
+                    }
                     _ => false,
                 },
                 "issues" => match specific {
@@ -669,10 +673,18 @@ fn render_changes(before: &Value, after: &Value) -> super::Result<Option<String>
                 },
                 "schedule" => match specific {
                     "source" => changed.starts_with("schedule::"),
-                    "tla" => false,
+                    "tla" => {
+                        changed == "schedule::due"
+                            || changed == "schedule::should_start"
+                            || changed == "schedule::next_due"
+                    }
                     _ => false,
                 },
-                "conversations" | "slots" | "receipt" | "publication" | "journal" => false,
+                "receipt" => {
+                    changed == "compose-source::limits" || changed == "compose-source::echo"
+                }
+                "publication" => changed == "wiki::decide",
+                "conversations" | "slots" | "journal" => false,
                 _ => false,
             })
         };
