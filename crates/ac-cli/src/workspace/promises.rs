@@ -7,21 +7,21 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 use serde_json::{Value, json};
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct Promise {
-    id: String,
-    thread: String,
-    actor: String,
-    body: String,
+    pub(crate) id: String,
+    pub(crate) thread: String,
+    pub(crate) actor: String,
+    pub(crate) body: String,
     source: String,
     source_digest: String,
-    deadline: String,
+    pub(crate) deadline: String,
     recorded_at: String,
-    status: &'static str,
+    pub(crate) status: &'static str,
     evidence: Option<String>,
     reason: Option<String>,
     resolution: Option<String>,
-    overdue: bool,
+    pub(crate) overdue: bool,
     outcome_kind: Option<String>,
     outcome_reference: Option<String>,
     outcome_phase: Option<String>,

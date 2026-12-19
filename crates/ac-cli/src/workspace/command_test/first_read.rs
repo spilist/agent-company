@@ -59,6 +59,7 @@ fn a_first_read_carries_the_decisions_and_boards_as_the_board_has_them_and_only_
     assert_eq!(first["decisions"], board["decisions"]);
     assert_eq!(first["boards"], board["boards"]);
     assert_eq!(first["repositories"], board["repositories"]);
+    assert_eq!(first["home"], board["home"]);
     // The viewer's read pages belong to the board the reader draws from, never to the first read.
     assert_eq!(board["read_publications"], json!([]));
     for absent in [
@@ -116,7 +117,8 @@ fn a_first_read_carries_the_decisions_and_boards_as_the_board_has_them_and_only_
         threads.contains(&task) && threads.contains(&main) && !threads.contains(&other),
         "{threads:?}"
     );
-    assert_eq!(row("threads", &json!(main))["done"], true);
+    assert_eq!(row("threads", &json!(main))["done"], false);
+    assert_eq!(row("threads", &json!(main))["fold_revision"], 1);
     // The board row carries the work made from the conversation; the first view leaves it out.
     assert!(
         !row("threads", &json!(main))["derived"]

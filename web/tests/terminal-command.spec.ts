@@ -32,39 +32,33 @@ test('a requested terminal command is visible and copyable on a phone', async ({
   } finally { await f.close(); }
 });
 
-test('opening on a phone warns on a lost response, points to Terminals, and opens the terminal inside the page after a new request', async ({ page }) => {
+test('a conversation shows a Terminal link only when its receiver has an attached screen', async ({ page }) => {
   const f = new Fixture();
   try {
     await f.start();
     const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Login', session: 'fixture-codex' })).result.thread as string;
     await f.apply('fixture-codex', { operation: 'comment', thread, body: '사령관이 터미널에서 할 일: aws sso login' });
     await page.setViewportSize({ width: 390, height: 664 });
+    let attached = false;
+    const opened: string[] = [];
+    await page.route('**/api/terminal-open', async route => { opened.push(route.request().postData() ?? ''); await route.fulfill({ status: 500 }); });
     await page.route('**/api/state', async route => {
       const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '' } });
       const state = await response.json(); state.overlord = f.origin;
+      state.panes = attached ? { [thread]: { host: 'local', pane: '%42' } } : {};
       await route.fulfill({ response, json: state, headers: { ...response.headers(), etag: '' } });
-    });
-    let calls = 0;
-    const keys: string[] = [];
-    await page.route('**/api/terminal-open', async route => {
-      const request = route.request().postDataJSON() as { key: string; thread: string };
-      expect(request.thread).toBe(thread); keys.push(request.key); calls++;
-      if (calls === 1) await route.abort();
-      else await route.fulfill({ json: { key: request.key, status: 'opened', host: 'local', pane: '%42' } });
     });
     await f.connect(page); await f.zoom(page, 'Everything else', thread);
     const pane = page.getByRole('complementary', { name: 'Selected conversation' });
     await expect(pane.locator('code').filter({ hasText: 'aws sso login' })).toBeVisible();
-    await pane.getByRole('button', { name: 'Open terminal' }).click();
-    await expect(pane.getByRole('alert')).toContainText('A window may have opened');
-    await pane.getByRole('button', { name: 'Check Terminals', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Terminals', exact: true })).toBeVisible();
-    await page.reload();
-    await expect(page.getByRole('alert')).toContainText('A window may have opened');
-    await page.getByRole('button', { name: 'Open terminal' }).click();
-    await expect(page.locator('.terminal-panel iframe')).toHaveAttribute('src', `${f.origin}/embed/t/local/42`);
-    await expect(page.getByRole('region', { name: 'Terminal', exact: true }).getByRole('heading')).toContainText('Temporary terminal');
-    expect(keys).toHaveLength(2); expect(keys[0]).not.toBe(keys[1]);
-    expect(page.url()).toContain(thread);
+    // Without an attached receiver screen there is no Terminal button, temporary or otherwise.
+    await expect(pane.getByRole('button', { name: 'Open terminal' })).toHaveCount(0);
+    await expect(pane.getByRole('link', { name: 'Open the terminal' })).toHaveCount(0);
+    expect(opened).toEqual([]);
+    attached = true;
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    const link = pane.getByRole('link', { name: 'Open the terminal' });
+    await expect(link).toBeVisible();
+    expect(await link.getAttribute('href')).toContain('/t/local/42');
   } finally { await f.closeRouted(page); }
 });

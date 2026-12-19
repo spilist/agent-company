@@ -137,12 +137,19 @@ pub(super) async fn snapshot(
             &mut |_| {},
         )?;
         if kind == "look" {
+            let mut home = serde_json::to_value(&shown.home)?;
+            for promise in home["promises"].as_array_mut().into_iter().flatten() {
+                if let Some(row) = promise.as_object_mut() {
+                    row.remove("body");
+                }
+            }
             let mut view = json!({
                 "schema": shown.schema,
                 "actor": &shown.actor,
                 "questions": &shown.questions,
                 "decisions": &shown.decisions,
                 "waiting": &shown.waiting,
+                "home": home,
                 "goals": &shown.goals,
                 "threads": &shown.threads,
                 "journal": {"tasks": &shown.journal.tasks},
@@ -215,7 +222,6 @@ pub(super) async fn snapshot(
                 }
             }
         }
-        fold::annotate(&app.root, &actor.0, &mut view)?;
         if let Some((tasks, comments)) = rows {
             return Ok(Prepared::Json {
                 tag,

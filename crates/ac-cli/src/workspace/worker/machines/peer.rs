@@ -190,7 +190,7 @@ pub(in crate::workspace) async fn serve_facts(
         if facts["retiring"] == true && retirement != Some(true) {
             let problem = "Update the peer before cleaning up this cancelled worker";
             if let Some(host) = super::host::starter(&app.root, &actor) {
-                super::host::note(&app.root, &host, "refusal", Some(problem));
+                super::host::note(&app.root, &host, "refusal", Some(problem), None);
             }
             return Err(problem.into());
         }
@@ -425,10 +425,8 @@ fn start(
         let offers = reply["offers"].as_array().ok_or("Missing peer offers")?;
         let mut reason = rules::PeerPick::Unmapped;
         let choice = offers.iter().find(|row| {
-            let available = row["repository"]
-                .as_str()
-                .and_then(|slug| mapped.get(slug))
-                .is_some_and(|path| path.is_dir());
+            let available =
+                crate::workspace::worker::seat_policy::peer_repository_ready(row, &mapped);
             let held = row["task"]
                 .as_str()
                 .is_none_or(|id| resume::already_held(&local, id, true));

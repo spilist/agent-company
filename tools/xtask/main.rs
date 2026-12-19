@@ -7,8 +7,10 @@ mod hook;
 mod main_receiver;
 mod overlord;
 mod pins;
+mod platform;
 #[path = "../prepare.rs"]
 mod prepare;
+mod reuse;
 mod verify;
 mod web;
 
@@ -115,7 +117,14 @@ fn ac() -> Result<String> {
     binary.ok_or_else(|| "Cargo did not report the ac executable".into())
 }
 
+fn slot() -> Result<bool> {
+    Ok(git(&["rev-parse", "--absolute-git-dir"])?
+        != git(&["rev-parse", "--path-format=absolute", "--git-common-dir"])?)
+}
 fn docs() -> Result {
+    if slot()? {
+        phase("Web dependencies", prepare::share)?;
+    }
     let binary = ac()?;
     for args in [
         "sources",
@@ -354,10 +363,10 @@ fn clean_tree() -> Option<String> {
     }
 }
 
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 fn verify_local() -> Result {
     phase("Isolation", || isolation(false))?;
-    let slot = git(&["rev-parse", "--absolute-git-dir"])?
-        != git(&["rev-parse", "--path-format=absolute", "--git-common-dir"])?;
+    let slot = slot()?;
     if slot {
         prepare::own_tools()?;
         prepare::tools_share()?;
@@ -365,9 +374,6 @@ fn verify_local() -> Result {
     phase("Rust format", format_rust)?;
     phase("Doctor", pins::doctor)?;
     verify_docs()?;
-    if slot {
-        phase("Web dependencies", prepare::share)?;
-    }
     phase("Lean", formal::build)?;
     phase("Generated freshness", || formal::each("check-generated"))?;
     verify_suites(false)
@@ -433,6 +439,7 @@ fn main() -> Result {
         ["journal-view", store, task @ ..] if task.len() <= 1 => web::journal(store, task),
         ["workspace-view"] => web::workspace(),
         ["doctor"] => pins::doctor(),
+        ["non-linux-build"] => platform::non_linux_build(),
         ["structural"] => structural(),
         ["formal"] => formal::build(),
         ["generate"] => {

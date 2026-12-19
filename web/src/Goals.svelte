@@ -19,6 +19,7 @@
   });
   // The installed build is stated once, apart from acceptance, only beside goals of the home repository it builds.
   const built = $derived(cards.some(g => g.repository === 'ac') ? data.installed : null);
+  const summary = (mission: string) => data.home?.goals.find(g => g.mission === mission);
   let chosen = $state<Record<string, boolean>>({});
   // Folded squares keep two rows; red ones come first there so a question is never cut off.
   const drawn = (squares: Square[], whole: boolean) => whole ? squares : [...squares.filter(q => q === 'undecided'), ...squares.filter(q => q !== 'undecided')];
@@ -27,11 +28,11 @@
 </script>
 
 {#if cards.length}
-  <section class="goals board-section" aria-label="Goals">
+  <section class="goals board-section" aria-label="Goals" data-destination="goals">
     <p class="head section-title"><strong>Goals</strong><span class="count">{live.length}{#if cards.length > live.length}{` open · ${cards.length - live.length} closed awaiting a decision`}{/if}</span>
       <button class="jump" onclick={e => e.currentTarget.closest('main')?.querySelector('.waiting')?.scrollIntoView()}>Waiting ↓</button>
     </p>
-    {#if built}<p class="installed" data-installed>Accepted does not mean installed. ac's installed build: {built.rev.slice(0, 8)}{built.confirmed ? ' (confirmed by its measured start)' : ' (start not confirmed)'}</p>{/if}
+    {#if built}<details class="build-details" data-build-details><summary>Installed build</summary><p class="installed" data-installed>Accepted does not mean installed. ac's installed build: {built.rev.slice(0, 8)}{built.confirmed ? ' (confirmed by its measured start)' : ' (start not confirmed)'}</p></details>{/if}
     {#each groups as group (group.key)}
       <h3 class="area" data-area-key={group.key}>{#if group.board}<a href={addressOf(data, root, group.board.key)} onclick={e => inside(e, () => zoom(group.board!.key))}>{group.board.title}</a>{:else}No area{/if}</h3>
       {#each group.goals as goal (goal.mission)}
@@ -45,7 +46,7 @@
           </p>
           <div class="squares-row" class:whole={shown(detail, false)}><Squares squares={drawn(squares, shown(detail, false))} /><button class="fold" data-conditions aria-label={`Conditions of ${goal.title}`} aria-expanded={shown(detail, false)} onclick={() => flip(detail, false)}>Conditions<span class="mark" aria-hidden="true">{shown(detail, false) ? '▾' : '▸'}</span></button></div>
           {#if shown(detail, false)}<ConditionList wrap conditions={goal.work.flatMap(w => w.conditions)} />{/if}
-          {#if goal.pulse}<GoalPulse pulse={goal.pulse} mission={goal.mission} repository={goal.repository} {data} {root} {open} {zoom} />{/if}
+          {#if goal.pulse}<GoalPulse pulse={goal.pulse} summary={summary(goal.mission)} mission={goal.mission} repository={goal.repository} {data} {root} {open} {zoom} />{/if}
         </div>
       {/each}
     {/each}
@@ -72,4 +73,6 @@
   .squares-row:not(.whole) :global(.squares) { max-height: calc(2em + var(--g0)); overflow: hidden; }
   .squares-row + :global(.conditions) { margin-top: var(--g4); }
   .installed { margin: var(--g1) 0 0; font-size: var(--fs-ui); color: var(--dim); overflow-wrap: anywhere; }
+  .build-details { margin: var(--g2) 0; color: var(--dim); font-size: var(--fs-ui); }
+  .build-details summary { cursor: pointer; min-height: var(--tap); display: flex; align-items: center; }
 </style>

@@ -54,9 +54,11 @@ pub(super) fn prompt_tail(
         prompt.push_str("Carry it out with the member skill, .agents/skills/member/SKILL.md in this checkout, which owns the order of the work above here.\n");
     }
     if slug == "ac" && super::super::landing::serial::enabled() {
-        prompt.push_str("Use the automatic queue handoff in docs/Landing.md. Keep a clean local worker branch. Skip worker push, PR and external review. For public repository work only, after verification and publication checks include the ac:queue evidence row. The queue owns publication, review and installation. Omit this row when publication is forbidden.\n");
+        prompt.push_str("Use the automatic queue handoff in docs/Landing.md. Keep a clean local worker branch. Before reporting, share your commit with other machines by pushing only your handoff ref: `git push origin HEAD:refs/heads/worker/<your session name>`. Skip pull requests, merge and external review; the queue owns publication, review and installation. For public repository work only, after verification and publication checks include the ac:queue evidence row. Omit this row when publication is forbidden.\n");
     } else if slug == "ac" {
         prompt.push_str("Unless the task forbids publication, you are authorized and expected to push your own worker branch to spilist/agent-company, open its PR, and answer its review there. Follow docs/Landing.md and report the PR, Reviewed head, Blocker count and answers. Only main merges and installs.\n");
+    } else {
+        prompt.push_str("Commit on a branch named `worker/<your session name>`, push that branch to origin so another machine can fetch and continue it, and report its full commit.\n");
     }
     if let Some((report, commit)) = checkpoint {
         prompt.push_str(&format!("This checkout starts at checkpoint {commit} from {report}; read the task conversation and retain that work.\n"));
@@ -151,6 +153,7 @@ Follow the checkout's own AGENTS.md (or README) for how to work, verify and publ
 `AC workspace task ENDPOINT KEY TASK` is the consistent workspace snapshot narrowed to TASK, its source conversations and the main's instructions for this reader. It holds TASK in journal.tasks, the numbered requirements of its last revision being the conditions, and its conversation in threads under target {{\"kind\":\"task\",\"id\":TASK}}. `AC workspace show ENDPOINT KEY` still returns the whole workspace. `AC workspace describe take comment report wait acknowledge` gives each request, sent as a file with `AC workspace apply ENDPOINT KEY FILE`.
 After taking TASK and again immediately before reporting, refresh task. For every TASK thread with session {name}, read the full body of each incoming comment (match comments.thread to threads.id), inspect attachments and apply corrections. With your own KEY, acknowledge each incoming message you read using thread, comment (its id) and digest (amended.digest if present, otherwise source.snapshot) from that reading. A task read retries a timed-out or unreadable response once and records both attempts in its read field when only the retry succeeds. Use a fresh request key per version. On a missing read or further edit, repeat this check and update your evidence before retrying.
 Take TASK, comment your plan on its conversation, do the work, then report one evidence entry per condition, the commit if you made one and the check you ran as gate. If only someone else can unblock you, send wait naming who and what to wait for, and raise an act that cannot be undone on the conversation instead of doing it. Then end your turn.
+You may use subagents for independent parts and for read-only review that does not replace the main's or commander's review; you decide when to split. If one cannot start or fails, say so on the conversation rather than hiding it.
 "
     );
     prompt.push_str(tail);

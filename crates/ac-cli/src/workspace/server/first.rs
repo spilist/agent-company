@@ -80,6 +80,23 @@ pub(super) fn project(view: &Value, work: &[Task], messages: &[Comment]) -> Resu
         }
         targets.extend(q["affects"].as_array().into_iter().flatten().cloned());
     }
+    // Home rows (promises, blocked/waiting work, recent change and each goal's last accepted
+    // result) link to their own conversations, so those rows must survive the first read even when
+    // the conversation does not otherwise need the viewer or carry a decision.
+    let home = &view["home"];
+    for key in ["promises", "blocked"] {
+        for row in home[key].as_array().into_iter().flatten() {
+            threads.extend(text(&row["thread"]));
+        }
+    }
+    if let Some(recent) = home["recent"].as_object() {
+        threads.extend(text(&recent["thread"]));
+    }
+    for goal in home["goals"].as_array().into_iter().flatten() {
+        if let Some(last) = goal["last"].as_object() {
+            threads.extend(text(&last["thread"]));
+        }
+    }
     // A machine's last work opens its conversation.
     let worked: BTreeSet<String> = view["seat"]["machines"]
         .as_array()
@@ -108,6 +125,15 @@ pub(super) fn project(view: &Value, work: &[Task], messages: &[Comment]) -> Resu
     let mut tasks: BTreeSet<String> = worked;
     let mut missions: BTreeSet<String> = ids(&decisions, "goal").filter_map(text).collect();
     let mut sessions = BTreeSet::new();
+    for row in home["promises"].as_array().into_iter().flatten() {
+        sessions.extend(text(&row["actor"]));
+    }
+    if let Some(recent) = home["recent"].as_object() {
+        sessions.extend(text(&recent["by"]));
+    }
+    for row in home["blocked"].as_array().into_iter().flatten() {
+        sessions.extend(text(&row["who"]));
+    }
     for target in &targets {
         let id = text(&target["id"]).unwrap_or_default();
         let _ = match target["kind"].as_str() {
@@ -242,6 +268,7 @@ pub(super) fn project(view: &Value, work: &[Task], messages: &[Comment]) -> Resu
         "goals": goals,
         "boards": view["boards"],
         "repositories": view["repositories"],
+        "home": view["home"],
         "sessions": sessions,
         "frames": frames,
         "comments": comments,

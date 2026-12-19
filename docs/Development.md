@@ -56,6 +56,9 @@ A successful local run starting and ending on the same clean Git tree records th
 The first two hex digits select one of 256 files. Installation reads the last successful local measurement only when the full tree matches. A collision leaves the displaced tree unmeasured.
 It measures the checks inside xtask and excludes Cargo startup and building xtask itself.
 These disposable timings can be removed without affecting verification or installation.
+A worker pushes its commit on the `worker/<session>` ref before reporting so another machine can fetch and continue it; the queue and started workers fetch missing commits from those refs when needed.
+A passing run also records a reuse marker under `ac-verify/reuse/` with the tree, elapsed milliseconds and a fingerprint of OS, architecture, slot-vs-main mode, explicit thread setting and tool versions (rustc, cargo, node, npm, lake, bwrap, strace, java, Playwright).
+A later `cargo xtask verify` on the same clean unchanged tree and matching fingerprint returns immediately with a reuse line; a different tree, dirty tree, changed tool/environment or `AC_VERIFY_NO_REUSE=1` runs the full checks. The marker is written only after a complete pass, and CI still verifies the integrated merge tree.
 
 On Linux, full local runs under the same OS account coordinate across checkouts and clones on the same machine.
 Separate OS accounts on the same host use separate lock directories and do not coordinate, so this boundary covers same-account deployments.
@@ -82,7 +85,8 @@ Record one-off reproductions and measurements in the review evidence.
 
 Linux verification needs Bubblewrap and strace at their standard paths under `/usr/bin`, with permission to create unprivileged user and network namespaces and trace child processes.
 Run `cargo xtask isolation-test` to check these prerequisites and the refusal of deliberate access to disposable operator files, clients and sockets.
-A missing prerequisite stops verification. On macOS, `cargo xtask verify` stops at the platform check before running tests. Run the full gate on a Linux host.
+A missing prerequisite stops verification. On macOS, `cargo xtask verify` runs the defined local scope: Rust formatting, doctor/structural checks through documentation verification, and web checks. It prints that Linux-only Lean/TLA+ models, isolated Rust/process tests, native observers and Playwright browser runs, and Clippy, hook tests and generated-freshness checks were not run; report that scope in the gate observation. The full gate runs on a Linux host or CI.
+CI also runs `cargo xtask non-linux-build`, which adds the `x86_64-apple-darwin` target and checks `tools/xtask` for it so platform-specific branches compile before a macOS worker runs them.
 
 `cargo xtask verify` runs the hook tests, Cargo test binaries, native observer tests and Playwright through [the test launcher](../tools/isolated.rs).
 Inside the namespace [a Rust helper](../tools/test-output.rs) sends both test streams to standard error and leaves standard output for the trace.
@@ -153,17 +157,24 @@ See the [WebKit observations](<design/reviews/Phone Find Focus.md>) for the limi
 
 ## Looking at the installed build
 
-When the [installation check](Landing.md#install-the-held-merge) calls for broad visual coverage, main can photograph the installed build with this command.
+When the [installation check](Landing.md#install-the-held-merge) calls for broad visual coverage, main can photograph the installed build with this command so main sees the screens before the commander does.
 
 ```sh
 ac workspace look "$HOME/.local/share/agent-company" "/tmp/look-$(date +%F)"
 ```
 
 The command copies the store read-only to a disposable copy outside the store, serves the installed build (`STORE/runtime/current`) on a free loopback port, and captures level 0, repository zoom, goal whiteboard, a post-it, the file explorer and the company links index at 390x844 touch and 1280x800 (12 photographs) plus the machine-checkable product rules into the capture folder (`rules.json` and `rules.md`).
+A failed rule on the candidate build fails the automatic pre-install comparison and `ac worker screens`; a manual `ac workspace look` prints the failures and keeps `rules.json` and `rules.md` beside the photographs.
+Each screen defect class is a general property in `crates/ac-cli/src/workspace/look/rules.rs` with a revived-defect row in its test; a shortcut marks itself with `data-shortcut-for` and its target with `data-destination`. No shipped control carries the marker today, so the rule is exercised only by its revived-defect rows until a shortcut is added.
+A class that no measurement can decide is a line of the [review lens](<Landing Review Lens.md>), which the landing reviewer receives verbatim.
 The service stays running and stored data is preserved.
 SQLite may update reader marks in the shared WAL index (`journal.sqlite3-shm`).
+[copy_store](../crates/ac-cli/src/workspace/look.rs#copy_store) copies the journal from one read snapshot pinned before the backup starts, so a writer that commits between backup steps cannot mix two states.
+[look](../crates/ac-cli/src/workspace/look.rs#look) resolves `runtime/current` once and both serves and reads the key from that release, so an installation that switches the link during a capture does not mix two.
+The [look](../crates/ac-cli/src/workspace/look.rs#look) capture refuses a folder inside the store; its nearest existing ancestor is resolved before anything is created, so an alias such as `/var` for `/private/var` or a linked parent cannot hide one.
 Run it from the ac checkout after `cargo xtask web-bootstrap` (or set `AC_LOOK_WEB_DIR` to its `web` directory), since the capture script is `web/playwright.config.ts`.
 The disposable server uses a private home and runtime directory to keep the caller's [reply routes and pending markers](<design/reviews/Capture Reply Routes.md>) intact.
+An automatic queue comparison in [serve_and_capture](../crates/ac-cli/src/workspace/look.rs#serve_and_capture) keeps the service's standard error and its own rule and capture output quiet, as the browser driver's output is, so only the comparison report reaches its reader.
 
 The [journal view](../web/Journal.md) renders persisted missions, tasks, reports and assessments; use `cargo xtask journal-view /path/to/store` after recording work.
 
@@ -180,6 +191,7 @@ Use `cargo xtask docs-verify` for ordinary prose iteration; it checks document p
 Consumed metadata and executable examples also require their affected checks.
 The files profile limits each handwritten source file to 500 physical lines and refuses growth against the merge-base record read from git, with no committed baseline file to reconcile. Vendored code under `vendor/` is counted in totals but not length-enforced.
 Verification prints physical line totals by category without gating those totals.
+The same step refuses a change that adds or rewords an explanatory comment line; the [document contract](<../crates/ac-cli/src/docs/Document Contract.md>) says what it reads, and `ac docs check --profile files --lengths --base REV docs` names every file holding one that is new since REV.
 Reuse passing evidence while its subject and assumptions remain unchanged, and run full verification once the integrated candidate is ready; further repairs require the affected checks again.
 `cargo xtask test slots` runs one domain, a folder of `crates/ac-cli/src`: its Lean build, generated freshness, TLA+ models, and its Rust unit and process tests.
 A nested domain is named by its path, as in `cargo xtask test workspace/duty`. Focused runs check TLA+ models directly in the selected folder’s `spec/`. Use `cargo xtask verify` for all nested models and shared helpers in `testing/`.

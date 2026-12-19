@@ -1,0 +1,452 @@
+{
+  "workspace-pending": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "routes/+page.svelte: statusNotice saved/unconfirmed submission",
+    "disappears": "Cause: the receipt is confirmed, the saved submission is retried successfully, or a refresh settles it"
+  },
+  "workspace-disconnected": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "routes/+page.svelte: statusNotice Disconnected banner and Reconnect",
+    "disappears": "Cause: a later workspace observation succeeds and connected becomes true"
+  },
+  "workspace-stale": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "routes/+page.svelte: Last updated Ns ago while a brief disconnection is still inside the grace period",
+    "disappears": "Cause: a later workspace observation succeeds, or the disconnection outlasts the grace period and the Disconnected banner replaces it"
+  },
+  "workspace-error": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "routes/+page.svelte: statusNotice workspace error with dismiss",
+    "disappears": "Cause: dismissed with ×, the next connect succeeds, or a later request clears the error"
+  },
+  "workspace-restoring": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "routes/+page.svelte: loading the full board to recover drafts or check delivery",
+    "disappears": "Cause: the full board read completes or the first view is replaced"
+  },
+  "workspace-new-version": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "routes/+page.svelte: New version ready",
+    "disappears": "Cause: the page reloads onto the released version"
+  },
+  "workspace-first-read": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "routes/+page.svelte: first read loading, full-board read error, Request received",
+    "disappears": "Cause: the full board loads or the read failure resolves"
+  },
+  "workspace-target-loading": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "routes/+page.svelte: push deep link or notification focus before the target conversation is on screen",
+    "disappears": "Cause: the full board with the target conversation is drawn, or the read fails and the disconnected state replaces it"
+  },
+  "workspace-not-found": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "routes/+page.svelte: address names no conversation or board",
+    "disappears": "Cause: Go to the boards is pressed or the address changes to a valid board"
+  },
+  "workspace-wip-limit": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "routes/+page.svelte and GoalPulses.svelte: WIP limit reached",
+    "disappears": "Cause: a goal closes or the WIP limit rises above the open goals"
+  },
+  "workspace-main-wait": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "routes/+page.svelte and GoalPulses.svelte: the company lead has no active receiver",
+    "disappears": "Cause: the company lead session connects and main becomes active"
+  },
+  "workspace-repo-not-found": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "routes/+page.svelte: repository slug not found",
+    "disappears": "Cause: Go to the company is pressed or the address changes to an existing repository"
+  },
+  "composer-clipboard": {
+    "role": "alert",
+    "lifetime": { "kind": "first-of", "triggers": [ { "kind": "time", "ms": 7000 }, { "kind": "next-input" } ] },
+    "where": "Composer.svelte: empty clipboard or unavailable clipboard access",
+    "disappears": "First of 7 seconds or the next input; presentation expiry never clears pending submission or outbox state"
+  },
+  "composer-upload": {
+    "role": "alert",
+    "lifetime": { "kind": "cause" },
+    "where": "Composer.svelte: image upload failure",
+    "disappears": "Cause: a later attach attempt succeeds"
+  },
+  "composer-uploading": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "Composer.svelte and QuestionCard.svelte: image upload progress",
+    "disappears": "Cause: the upload finishes or fails"
+  },
+  "composer-draft-unreadable": {
+    "role": "alert",
+    "lifetime": { "kind": "next-input" },
+    "where": "Composer.svelte: saved draft unreadable, original storage retained",
+    "disappears": "Next input in the composer"
+  },
+  "composer-outbox-failure": {
+    "role": "alert",
+    "lifetime": { "kind": "cause" },
+    "where": "Composer.svelte: written message failure",
+    "disappears": "Cause: the message is edited, deleted, restored or sent successfully"
+  },
+  "composer-unkept": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "Composer.svelte: written, edited, deleted or restored message was not kept",
+    "disappears": "Cause: a later Write, Save, Delete, Undo or Send keeps its change"
+  },
+  "composer-removed": {
+    "role": "status",
+    "lifetime": { "kind": "time", "ms": 10000 },
+    "where": "Composer.svelte: written message deleted with Undo delete",
+    "disappears": "10 seconds after deletion, or when restored or replaced"
+  },
+  "answer-clipboard": {
+    "role": "alert",
+    "lifetime": { "kind": "first-of", "triggers": [ { "kind": "time", "ms": 7000 }, { "kind": "next-input" } ] },
+    "where": "AnswerInput.svelte: clipboard copy/paste failure",
+    "disappears": "First of 7 seconds or the next input"
+  },
+  "question-problem": {
+    "role": "alert",
+    "lifetime": { "kind": "cause" },
+    "where": "QuestionCard.svelte: answer, upload or comment problem",
+    "disappears": "Cause: a later answer, note or refresh succeeds or the card state changes"
+  },
+  "question-evidence-unavailable": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "QuestionCard.svelte: decision evidence unavailable with Retry",
+    "disappears": "Cause: Retry succeeds or the evidence loads"
+  },
+  "question-withdrawn": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "QuestionCard.svelte: question withdrawn",
+    "disappears": "Cause: the card state changes or the card leaves"
+  },
+  "question-stale": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "QuestionCard.svelte: question premise changed",
+    "disappears": "Cause: a new question replaces it or the card state changes"
+  },
+  "question-saved-answer": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "QuestionCard.svelte: saved answer waiting in the conversation",
+    "disappears": "Cause: the answer is sent or the card state changes"
+  },
+  "image-unavailable": {
+    "role": "alert",
+    "lifetime": { "kind": "cause" },
+    "where": "MessageImage, Composer, Conversation, QuestionCard: attached image unavailable",
+    "disappears": "Cause: the image loads or the image reference leaves the view"
+  },
+  "image-unavailable-inline": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "Composer.svelte, Conversation.svelte, QuestionCard.svelte: inline image unavailable label",
+    "disappears": "Cause: the image loads or the image reference leaves the view"
+  },
+  "copy-markdown-copied": {
+    "role": "status",
+    "lifetime": { "kind": "time", "ms": 2500 },
+    "where": "CopyMarkdown.svelte: Copied",
+    "disappears": "2.5 seconds after copying"
+  },
+  "copy-markdown-failed": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "CopyMarkdown.svelte: copy failed, manual Markdown shown",
+    "disappears": "Cause: a later copy succeeds or the document changes or closes"
+  },
+  "terminal-command-copied": {
+    "role": "status",
+    "lifetime": { "kind": "time", "ms": 2500 },
+    "where": "TerminalAction.svelte: Copied command label",
+    "disappears": "2.5 seconds after copying or when the command changes"
+  },
+  "terminal-command-copy-failed": {
+    "role": "alert",
+    "lifetime": { "kind": "cause" },
+    "where": "TerminalAction.svelte: command copy failure",
+    "disappears": "Cause: a later copy succeeds or the command changes"
+  },
+  "terminal-opening": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "TerminalPanel.svelte: Opening host pane",
+    "disappears": "Cause: the terminal reports ready, missing, unreachable or silent"
+  },
+  "terminal-missing": {
+    "role": "alert",
+    "lifetime": { "kind": "cause" },
+    "where": "TerminalPanel.svelte: terminal window not open",
+    "disappears": "Cause: choose the window again from Terminals or close the panel"
+  },
+  "terminal-unreachable": {
+    "role": "alert",
+    "lifetime": { "kind": "cause" },
+    "where": "TerminalPanel.svelte: terminal host not answering",
+    "disappears": "Cause: the host answers or the panel closes"
+  },
+  "terminal-silent": {
+    "role": "alert",
+    "lifetime": { "kind": "cause" },
+    "where": "TerminalPanel.svelte: terminal did not open",
+    "disappears": "Cause: Retry opens it, Open in Overlord is used, or the panel closes"
+  },
+  "push-transport-error": {
+    "role": "alert",
+    "lifetime": { "kind": "cause" },
+    "where": "PushSettings.svelte: notification storage could not be read",
+    "disappears": "Cause: a later settings read succeeds"
+  },
+  "push-subscription-missing": {
+    "role": "alert",
+    "lifetime": { "kind": "cause" },
+    "where": "PushSettings.svelte: Agent Company subscription missing",
+    "disappears": "Cause: Re-enroll this device succeeds or the subscription is restored"
+  },
+  "push-save-error": {
+    "role": "alert",
+    "lifetime": { "kind": "cause" },
+    "where": "PushSettings.svelte: settings read/save/forget error",
+    "disappears": "Cause: a later read, save or forget succeeds"
+  },
+  "push-notice": {
+    "role": "status",
+    "lifetime": { "kind": "time", "ms": 4000 },
+    "where": "PushSettings.svelte: settings saved or this device forgotten",
+    "disappears": "4 seconds after saving or forgetting, or when a later save/forget replaces it"
+  },
+  "push-delivery-summary": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "PushSettings.svelte: workspace notification delivery counts",
+    "disappears": "Cause: the next settings read reports no failed delivery counts or Settings closes"
+  },
+  "decision-push-status": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "DecisionPush.svelte: this device is set up for future decisions",
+    "disappears": "Cause: a later device check or enrollment changes the state"
+  },
+  "decision-push-error": {
+    "role": "alert",
+    "lifetime": { "kind": "cause" },
+    "where": "DecisionPush.svelte: alert check or enrollment failure",
+    "disappears": "Cause: the next device check or enrollment succeeds"
+  },
+  "decision-push-problems": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "DecisionPush.svelte: retrying or unconfirmed workspace alerts",
+    "disappears": "Cause: delivery counts resolve to zero or the state changes"
+  },
+  "decision-push-history": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "DecisionPush.svelte: workspace alert history while pending",
+    "disappears": "Cause: pending clears or the delivery state changes"
+  },
+  "decision-push-warning": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "DecisionPush.svelte: block, missing subscription or transport warning",
+    "disappears": "Cause: the device is enrolled or the next check succeeds"
+  },
+  "wiki-loading": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "WikiArticle.svelte: loading file or published page",
+    "disappears": "Cause: the file or page loads or fails"
+  },
+  "wiki-file-error": {
+    "role": "alert",
+    "lifetime": { "kind": "cause" },
+    "where": "WikiArticle.svelte: document read error",
+    "disappears": "Cause: a later read succeeds or the open document changes"
+  },
+  "wiki-page-problem": {
+    "role": "alert",
+    "lifetime": { "kind": "cause" },
+    "where": "WikiArticle.svelte: published page problem",
+    "disappears": "Cause: a later page read succeeds or the page changes"
+  },
+  "wiki-not-found": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "WikiArticle.svelte: published page not found",
+    "disappears": "Cause: navigation or the page becomes available"
+  },
+  "wiki-publication-warning": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "WikiArticle.svelte: earlier publication status/warning",
+    "disappears": "Cause: the publication becomes current or the page changes"
+  },
+  "wiki-panel-warning": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "WikiPanel.svelte: publication awaiting reconciliation",
+    "disappears": "Cause: its owner reconciles it or the publication state changes"
+  },
+  "wiki-panel-problem": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "WikiPanel.svelte: earlier publication problem",
+    "disappears": "Cause: the publication re-reads or the details close"
+  },
+  "wiki-diagram-error": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "WikiArticle.svelte: Mermaid diagram could not be drawn, source shown",
+    "disappears": "Cause: the diagram content changes, renders, or leaves the page"
+  },
+  "files-error": {
+    "role": "alert",
+    "lifetime": { "kind": "cause" },
+    "where": "RepositoryFiles.svelte: project file/directory read error",
+    "disappears": "Cause: a later read succeeds or the drawer closes"
+  },
+  "reader-not-found": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "ReaderRecord.svelte: record not found",
+    "disappears": "Cause: navigation to an existing record"
+  },
+  "overlord-sessions-error": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "OverlordSidebar.svelte: terminal session list unavailable",
+    "disappears": "Cause: the next session poll succeeds"
+  },
+  "message-state": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "Conversation.svelte: outgoing message state label",
+    "disappears": "Cause: the message posts or is replaced by its recorded comment"
+  },
+  "thread-preview-failed": {
+    "role": "alert",
+    "lifetime": { "kind": "cause" },
+    "where": "ThreadPane.svelte: commit preview failed",
+    "disappears": "Cause: files become available or the commit changes"
+  },
+  "thread-jump": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "ThreadPane.svelte: jump to new messages",
+    "disappears": "Cause: the reader reaches the new messages or they clear"
+  },
+  "machines-stale": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "Machines.svelte: stale or failed machine reading",
+    "disappears": "Cause: a later machine reading succeeds and facts are fresh"
+  },
+  "machines-pane-problem": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "Machines.svelte: pane missing or problem details",
+    "disappears": "Cause: the next reading shows the pane registered"
+  },
+  "usage-unavailable": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "Usage.svelte and Sidebar.svelte: usage module failed to load or usage request failed",
+    "disappears": "Cause: Usage loads on a later open, Refresh succeeds or the hours filter reloads"
+  },
+  "usage-unavailable-detail": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "Usage.svelte: tokens-per-change or thread link unavailable",
+    "disappears": "Cause: the missing data arrives or the usage window changes"
+  },
+  "usage-refresh-blocked": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "Usage.svelte: refresh blocked, saved readings only",
+    "disappears": "Cause: the server stops blocking refresh or usage reloads"
+  },
+  "input-status": {
+    "role": "none",
+    "lifetime": { "kind": "cause" },
+    "where": "InputStatus.svelte: message receipt unknown, sending or waiting for workspace update",
+    "disappears": "Cause: the receipt is confirmed or a newer observation arrives"
+  },
+  "message-delivery": {
+    "role": "none",
+    "lifetime": { "kind": "cause" },
+    "where": "ThreadPane.svelte and Conversation.svelte receipt line: Message delivery or Latest input delivery",
+    "disappears": "Cause: a newer delivery observation arrives or the message record is replaced"
+  },
+  "waiting-unavailable": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "Waiting.svelte: waiting list unavailable on this server",
+    "disappears": "Cause: the server starts returning the waiting list"
+  },
+  "decision-subject-unavailable": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "DecisionSubject.svelte: decision subject unavailable",
+    "disappears": "Cause: the subject becomes available or the decision leaves"
+  },
+  "decision-history-unavailable": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "DecisionHistory.svelte: time, answer or conversation unavailable",
+    "disappears": "Cause: the history item gains its missing record or the history closes"
+  },
+  "links-storage-unavailable": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "Links.svelte: storage unavailable, page only; observation time unreadable",
+    "disappears": "Cause: storage becomes available or the observation time loads"
+  },
+  "publication-date-unavailable": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "Publications.svelte: publication date unavailable",
+    "disappears": "Cause: the publication record carries its resume time or the row leaves"
+  },
+  "sidebar-quota-error": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "RailPanel.svelte: tokens stale/refresh failed and usage unavailable",
+    "disappears": "Cause: the next quota poll succeeds and tokens are fresh"
+  },
+  "sidebar-tokens": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "RailPanel.svelte: Tokens panel live region",
+    "disappears": "Cause: the Tokens panel closes or is replaced by another rail panel"
+  },
+  "workspace-condition-checks": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "GoalPulses.svelte: condition checks need attention or are unknown",
+    "disappears": "Cause: the condition checks are all ok or the full board replaces the first-read summary"
+  },
+  "sidebar-sessions-error": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "Sidebar.svelte: terminal list unavailable",
+    "disappears": "Cause: the next session poll succeeds"
+  }
+}

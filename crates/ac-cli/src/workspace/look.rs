@@ -1,12 +1,3 @@
-//! `ac workspace look`: photograph the installed build so main sees the screens
-//! before the commander does.
-//!
-//! The production store is copied read-only to a disposable directory outside the
-//! store, the installed build (`STORE/runtime/current`) serves the copy on a free
-//! loopback port, and `web/playwright.config.ts` captures six screens at phone and desktop
-//! widths plus the machine-checkable product rules. SQLite may update reader marks in the
-//! shared WAL index. Stored data and the running service are left alone.
-
 mod rules;
 use super::Result;
 use std::{
@@ -25,7 +16,9 @@ Serve a read-only copy of STORE with the installed build (STORE/runtime/current)
 on a free loopback port, capture level 0, repository zoom, goal whiteboard, a
 post-it, the file explorer and the company links index at 390x844 touch and
 1280x800 (12 photographs), and evaluate the machine-checkable product rules
-(no duplicate information, squares only, numbers carry sources) per screen.
+(no duplicate information, squares only, numbers carry sources, no horizontal
+scroll, no shortcut to what is already on screen) per screen. A failed rule fails the automatic
+installation comparison and prints on a manual look.
 Photographs and the rule list go to OUTDIR (default ./look-<date>).
 
 The copy lives in a temporary directory outside STORE and is removed when the
@@ -49,7 +42,6 @@ const UNCOPIED: [&str; 9] = [
 
 pub fn copy_store(from: &Path, to: &Path) -> Result<()> {
     fs::create_dir_all(to)?;
-    // Pin one snapshot even when a writer commits between backup steps.
     let journal = crate::storage::read_database(&from.join("journal.sqlite3"))?;
     let snapshot = journal.unchecked_transaction()?;
     snapshot.query_row("SELECT count(*) FROM sqlite_schema", [], |_| Ok(()))?;
@@ -166,6 +158,10 @@ fn key_text(ac: &Path, copy: &Path) -> Result<String> {
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
 }
 
+pub(crate) fn node_command() -> Command {
+    Command::new("node")
+}
+
 pub fn run(args: &[&str]) -> Result<()> {
     match args {
         [store, out @ ..] if out.len() <= 1 => look(store, out.first().copied()),
@@ -179,7 +175,6 @@ fn look(store: &str, out: Option<&str>) -> Result<()> {
         return Err(format!("{} is not a workspace store directory", store.display()).into());
     }
     let current = store.join("runtime/current");
-    // Keep serving and reading the key with the same release across a switch.
     let missing = || {
         format!(
             "No installed build at {}; install the build first (./install.sh)",
@@ -201,8 +196,6 @@ fn look(store: &str, out: Option<&str>) -> Result<()> {
         None => PathBuf::from(format!("look-{stamp}")),
     };
     let store = store.canonicalize()?;
-    // Resolve the nearest existing ancestor before creating anything. This covers aliases such as
-    // /var -> /private/var and symlinked parents even when the capture folder does not exist.
     let absolute = if out.is_absolute() {
         out.clone()
     } else {
@@ -229,10 +222,12 @@ fn look(store: &str, out: Option<&str>) -> Result<()> {
     result
 }
 
+#[derive(Clone, Copy)]
 pub(super) struct Fixture<'a> {
     pub repositories: &'a Path,
     pub checkout: &'a Path,
     pub automatic: bool,
+    pub enforce: bool,
 }
 
 pub(super) fn serve_and_capture(
@@ -250,8 +245,6 @@ pub(super) fn serve_and_capture(
     let origin = format!("http://127.0.0.1:{port}");
     let this = std::env::current_exe()?;
     let direct = ac.canonicalize()? == this;
-    // An upgrade can replace the caller's PATH entry while we copy the store.
-    // Reopen the running image even after its old name has been unlinked.
     let mut command = Command::new(if cfg!(target_os = "linux") {
         Path::new("/proc/self/exe")
     } else {
@@ -261,7 +254,6 @@ pub(super) fn serve_and_capture(
     if direct {
         command.arg("serve");
     } else {
-        // A comparison can run a release predating the stdin option.
         command
             .arg("look-serve")
             .arg(std::process::id().to_string())
@@ -281,6 +273,7 @@ pub(super) fn serve_and_capture(
         command.arg("--exit-on-stdin-close");
     }
     let automatic = fixture.as_ref().is_some_and(|f| f.automatic);
+    let enforce = fixture.as_ref().is_some_and(|f| f.enforce);
     if automatic {
         command.stderr(Stdio::null());
     }
@@ -289,7 +282,6 @@ pub(super) fn serve_and_capture(
     } else if let Some(file) = super::repositories::host_file() {
         command.env("AC_REPOSITORIES", file);
     }
-    // The parent death signal follows this thread, so it must outlive the child.
     let mut child = command.spawn()?;
     let stdout = child.stdout.take().expect("stdout is piped above");
     let outcome = (|| -> Result<()> {
@@ -298,7 +290,7 @@ pub(super) fn serve_and_capture(
         let web = web_dir(fixture.map(|f| f.checkout))?;
         fs::create_dir_all(out)?;
         let measurements = scratch.join("measurements.json");
-        let mut driver = Command::new("node");
+        let mut driver = node_command();
         driver
             .arg(web.join("playwright.config.ts"))
             .current_dir(&web)
@@ -325,8 +317,7 @@ pub(super) fn serve_and_capture(
             )
             .into());
         }
-        let failed = rules::report(&origin, out, &measurements)?;
-        // The queue's comparison keeps the service output quiet, as the driver's own output is.
+        let failed = finish_capture(&origin, out, &measurements, enforce)?;
         if !automatic {
             for line in failed {
                 println!("{line}");
@@ -335,8 +326,6 @@ pub(super) fn serve_and_capture(
         }
         Ok(())
     })();
-    // On Linux the other build replaces the launcher and has the same PID.
-    // Elsewhere wait closes the sole writer so the launcher can reap its child.
     if cfg!(target_os = "linux") || direct {
         let _ = child.kill();
     }
@@ -344,7 +333,33 @@ pub(super) fn serve_and_capture(
     outcome
 }
 
-/// Protect an older build without an intermediate process that could itself die.
+fn finish_capture(
+    origin: &str,
+    out: &Path,
+    measurements: &Path,
+    enforce: bool,
+) -> Result<Vec<String>> {
+    let failed = rules::report(origin, out, measurements)?;
+    if enforce && !failed.is_empty() {
+        return Err(format!("Screen rules failed: {}", failed.join("; ")).into());
+    }
+    Ok(failed)
+}
+
+#[test]
+fn automatic_capture_rejects_a_failed_fixed_rule_and_keeps_the_rule_evidence() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("measurements.json");
+    std::fs::write(&input, r#"[{"screen":"level0","size":"390x844-touch","file":"level0-390x844-touch.png","overflow":3,"chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[],"shortcuts":[]}]"#).unwrap();
+    let error = finish_capture("http://127.0.0.1:1", dir.path(), &input, true)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("no-horizontal-overflow"), "{error}");
+    assert!(dir.path().join("rules.json").is_file());
+    let failed = finish_capture("http://127.0.0.1:1", dir.path(), &input, false).unwrap();
+    assert_eq!(failed.len(), 1);
+    assert!(failed[0].contains("no-horizontal-overflow"));
+}
 #[cfg(target_os = "linux")]
 pub(super) fn serve(parent: &str, ac: &str, args: [&str; 4]) -> Result<()> {
     use rustix::process::{
@@ -353,7 +368,6 @@ pub(super) fn serve(parent: &str, ac: &str, args: [&str; 4]) -> Result<()> {
     use std::os::unix::process::CommandExt;
     let expected = parent.parse::<i32>()?;
     set_parent_process_death_signal(Some(Signal::KILL))?;
-    // The owner may already have exited before the signal was armed.
     if parent_process_death_signal()? != Some(Signal::KILL)
         || getppid().map(Pid::as_raw_pid) != Some(expected)
     {
@@ -366,8 +380,6 @@ pub(super) fn serve(parent: &str, ac: &str, args: [&str; 4]) -> Result<()> {
         .into())
 }
 
-/// A foreign build may predate the stdin option. Only this process holds its
-/// child handle. Owner loss before readiness closes the same pipe.
 #[cfg(not(target_os = "linux"))]
 pub(super) fn serve(_parent: &str, ac: &str, args: [&str; 4]) -> Result<()> {
     let mut server = Command::new(ac)
