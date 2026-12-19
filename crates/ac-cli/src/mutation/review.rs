@@ -58,10 +58,65 @@ pub(super) struct Listing {
     head: String,
     date: String,
     files: Vec<Value>,
+    /// Entries of `test_review.carried` that still count as unreviewed at `head`.
+    open: usize,
+    carried: Vec<Value>,
+}
+
+/// Candidates a past review listed but did not settle stay in `test_review.carried`, so the next
+/// review still sees them after `reviewed` moved past the change that introduced them. Each entry
+/// names a `path` and the `needle` line it pins (`count` times, default once) and the `owner` and
+/// `source` of the open question. At `head` an entry is `open` while its line is present, `kept`
+/// while a reason records that the line is a real boundary, `settled` only when the line is gone
+/// and a recorded `settled` reason says why, and `changed` when the line or file is gone without
+/// that record. Everything but `kept` and `settled` counts as unreviewed; `carried_unlocated`
+/// counts candidates a review could not point at a line. A malformed entry is an error, so the
+/// reading is unknown instead of zero.
+fn carried(dir: &Path, review: &Value, head: &str) -> Result<(usize, Vec<Value>), String> {
+    let mut open = review["carried_unlocated"].as_u64().map_or(
+        if review.get("carried_unlocated").is_none_or(Value::is_null) {
+            Ok(0)
+        } else {
+            Err("test_review.carried_unlocated is not a count".to_owned())
+        },
+        |n| Ok(n as usize),
+    )?;
+    let entries = match &review["carried"] {
+        Value::Null => return Ok((open, vec![])),
+        Value::Array(entries) => entries,
+        _ => return Err("test_review.carried is not a list".into()),
+    };
+    let mut rows = vec![];
+    for entry in entries {
+        let text = |key: &str| entry[key].as_str().filter(|t| !t.trim().is_empty());
+        let (Some(path), Some(needle)) = (text("path"), text("needle")) else {
+            return Err("a test_review.carried entry lacks path or needle".into());
+        };
+        let want = entry["count"].as_u64().unwrap_or(1) as usize;
+        let found = match git(dir, &["cat-file", "-e", &format!("{head}:{path}")]) {
+            Err(_) => None,
+            Ok(_) => Some(
+                git(dir, &["cat-file", "-p", &format!("{head}:{path}")])?
+                    .matches(needle)
+                    .count(),
+            ),
+        };
+        let status = match (found, text("kept"), text("settled")) {
+            (Some(n), Some(_), _) if n == want => "kept",
+            (Some(n), None, _) if n == want => "open",
+            (Some(0), _, Some(_)) => "settled",
+            _ => "changed",
+        };
+        if matches!(status, "open" | "changed") {
+            open += 1;
+        }
+        rows.push(json!({"path":path,"needle":needle,"status":status,"owner":entry["owner"],"source":entry["source"]}));
+    }
+    Ok((open, rows))
 }
 
 /// The range from the reviewed commit to `to`, which must lie on the checked-out history.
-fn changed(dir: &Path, reviewed: &str, to: &str) -> Result<Listing, String> {
+fn changed(dir: &Path, review: &Value, reviewed: &str, to: &str) -> Result<Listing, String> {
     git(dir, &["cat-file", "-e", &format!("{reviewed}^{{commit}}")])?;
     let head = git(dir, &["rev-parse", "--verify", &format!("{to}^{{commit}}")])?
         .trim()
@@ -123,7 +178,14 @@ fn changed(dir: &Path, reviewed: &str, to: &str) -> Result<Listing, String> {
         };
         files.push(json!({"file":path,"status":status,"tests_added":count('+'),"tests_removed":count('-')}));
     }
-    Ok(Listing { head, date, files })
+    let (open, carried) = carried(dir, review, &head)?;
+    Ok(Listing {
+        head,
+        date,
+        files,
+        open,
+        carried,
+    })
 }
 
 /// One line the workspace accepts as a reading summary, whatever a cause contains.
@@ -231,7 +293,7 @@ fn observe(dir: &Path, review: &Value, to: &str) -> Result<Listing, String> {
         .as_str()
         .filter(|r| !r.trim().is_empty())
         .ok_or("no test_review.reviewed in tools/mutation/registry.json")?;
-    changed(dir, reviewed, to)
+    changed(dir, review, reviewed, to)
 }
 
 /// The reading for the range up to `to` (HEAD for the daily run), the report section, and the
@@ -240,7 +302,7 @@ pub(super) fn review(dir: &Path, registry: &Value, to: &str) -> (Value, Value, O
     let review = &registry["test_review"];
     let reviewed = review["reviewed"].as_str();
     let result = observe(dir, review, to);
-    let unreviewed = result.as_ref().map_or(0, |l| l.files.len());
+    let unreviewed = result.as_ref().map_or(0, |l| l.files.len() + l.open);
     let clear = test_review_clear(result.is_ok(), unreviewed as u64);
     let listing = match result {
         Err(cause) => {
@@ -276,6 +338,13 @@ pub(super) fn review(dir: &Path, registry: &Value, to: &str) -> (Value, Value, O
             .map(|f| f[key].as_u64().unwrap_or(0))
             .sum::<u64>()
     };
+    let carried = |status: &str| {
+        listing
+            .carried
+            .iter()
+            .filter(|c| c["status"] == status)
+            .count()
+    };
     let (level, state, summary) = if clear {
         (
             "ok",
@@ -287,16 +356,20 @@ pub(super) fn review(dir: &Path, registry: &Value, to: &str) -> (Value, Value, O
             "attention",
             "to_review",
             format!(
-                "{unreviewed} unreviewed test candidates in {span} (+{} -{} markers); {last}; ac mutation review.",
+                "{unreviewed} unreviewed test candidates in {span}: {} changed files (+{} -{} markers), carried {} open {} changed {} unlocated; {last}; ac mutation review.",
+                listing.files.len(),
                 sum("tests_added"),
-                sum("tests_removed")
+                sum("tests_removed"),
+                carried("open"),
+                carried("changed"),
+                listing.open - carried("open") - carried("changed")
             ),
         )
     };
     let (note, history) = repeated(dir, &listing.head)
         .unwrap_or_else(|cause| ("Source edits unknown".to_owned(), json!({"cause":cause})));
     let summary = format!("{summary} {note}");
-    let detail = json!({"state":state,"reviewed":reviewed,"head":listing.head,"files":listing.files,"source_edits":history});
+    let detail = json!({"state":state,"reviewed":reviewed,"head":listing.head,"files":listing.files,"carried":listing.carried,"source_edits":history});
     (
         json!({"subject":"mutation test review","level":level,"summary":line(summary)}),
         detail,

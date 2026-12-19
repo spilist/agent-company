@@ -2,6 +2,380 @@
   "survivors": [],
   "test_review": {
     "basis": "Last registry audit (2026-12-12); test files changed since then were never reviewed.",
+    "carried": [
+      {
+        "needle": "assert!(!output.contains(\"systemMessage\"), \"{output}\");",
+        "owner": "main",
+        "path": "crates/ac-cli/src/conversations/command_test.rs",
+        "source": "ws-main-1218-testreview comments testreview-ar7-cand-1..10"
+      },
+      {
+        "needle": "assert!(!result.contains(\"last verified\"), \"{agent}: {result}\");",
+        "owner": "main",
+        "path": "crates/ac-cli/src/conversations/command_test.rs",
+        "source": "ws-main-1218-testreview comments testreview-ar7-cand-1..10"
+      },
+      {
+        "needle": "assert!(!root.join(\"target\").exists());",
+        "owner": "main",
+        "path": "crates/ac-cli/src/conversations/command_test.rs",
+        "source": "ws-main-1218-testreview comments testreview-ar7-cand-1..10"
+      },
+      {
+        "needle": "assert!(!db.column_exists(None, \"input_event\", \"goal\").unwrap());",
+        "owner": "main",
+        "path": "crates/ac-cli/src/conversations/command_test/recent.rs",
+        "source": "ws-main-1218-testreview comments testreview-ar7-cand-1..10"
+      },
+      {
+        "needle": "assert!(!hint.contains(\"Propose changes only\"));",
+        "owner": "main",
+        "path": "crates/ac-cli/src/conversations/command_test/recent.rs",
+        "source": "ws-main-1218-testreview comments testreview-ar7-cand-1..10"
+      },
+      {
+        "needle": "assert!(result[\"entries\"][0][\"repeats\"].is_null());",
+        "owner": "main",
+        "path": "crates/ac-cli/src/conversations/command_test/recent.rs",
+        "source": "ws-main-1218-testreview comments testreview-ar7-cand-1..10"
+      },
+      {
+        "needle": "assert!(result[\"recent_gaps\"].is_null());",
+        "owner": "main",
+        "path": "crates/ac-cli/src/conversations/command_test/recent.rs",
+        "source": "ws-main-1218-testreview comments testreview-ar7-cand-1..10"
+      },
+      {
+        "needle": "assert!(detail[\"source_edits\"].get(\"repeat\").is_none());",
+        "owner": "main",
+        "path": "crates/ac-cli/src/mutation/tests.rs",
+        "source": "ws-main-1218-testreview comments testreview-ar7-cand-1..10"
+      },
+      {
+        "needle": "assert!(!all.contains(\"unclosed task1 session s1 t1\"));",
+        "owner": "main",
+        "path": "crates/ac-cli/src/workspace/board_text_tests.rs",
+        "source": "ws-main-1218-testreview comments testreview-ar7-cand-1..10"
+      },
+      {
+        "needle": "assert!(!trace.contains(\"update-branch\"));",
+        "owner": "main",
+        "path": "crates/ac-cli/src/workspace/command_test/builtin_github_test.rs",
+        "source": "ws-main-1218-testreview comments testreview-ar7-cand-1..10"
+      },
+      {
+        "needle": "assert!(!first[\"text\"].as_str().unwrap().contains(\"progress-record\"));",
+        "owner": "main",
+        "path": "crates/ac-cli/src/workspace/command_test/delivery_noise.rs",
+        "source": "ws-main-1218-testreview comments testreview-ar7-cand-1..10"
+      },
+      {
+        "needle": "assert!(!text.contains(\"Installation\"), \"{text}\");",
+        "owner": "main",
+        "path": "crates/ac-cli/src/workspace/command_test/delivery_noise.rs",
+        "source": "ws-main-1218-testreview comments testreview-ar7-cand-1..10"
+      },
+      {
+        "needle": "assert_eq!(assess_notices(&w), 0);",
+        "owner": "main",
+        "path": "crates/ac-cli/src/workspace/command_test/delivery_notices.rs",
+        "source": "ws-main-1218-testreview comments testreview-ar7-cand-1..10"
+      },
+      {
+        "needle": "assert!(!text.contains(\"previous-response\"), \"{text}\");",
+        "owner": "main",
+        "path": "crates/ac-cli/src/workspace/command_test/delivery_relief.rs",
+        "source": "ws-main-1218-testreview comments testreview-ar7-cand-1..10"
+      },
+      {
+        "needle": "assert_eq!(messages.len(), expected.as_array().unwrap().len())",
+        "owner": "main",
+        "path": "crates/ac-cli/src/workspace/command_test/delivery_relief.rs",
+        "source": "ws-main-1218-testreview comments testreview-ar7-cand-1..10"
+      },
+      {
+        "needle": "!text.contains(\"Waiting task:\") && !text.contains(\"> Ended\") && !text.contains(\"ws-retry-verdict\")",
+        "owner": "main",
+        "path": "crates/ac-cli/src/workspace/command_test/delivery_retired.rs",
+        "source": "ws-main-1218-testreview comments testreview-ar7-cand-1..10"
+      },
+      {
+        "needle": "assert_eq!(acknowledged, 0, \"retirement records no read\")",
+        "owner": "main",
+        "path": "crates/ac-cli/src/workspace/command_test/delivery_retired.rs",
+        "source": "ws-main-1218-testreview comments testreview-ar7-cand-1..10"
+      },
+      {
+        "needle": "assert!(before.iter().all(|r| r[\"task\"] != sibling));",
+        "owner": "main",
+        "path": "crates/ac-cli/src/workspace/command_test/derived_work_test.rs",
+        "source": "ws-main-1218-testreview comments testreview-ar7-cand-1..10"
+      },
+      {
+        "count": 2,
+        "needle": "assert!(posts(&w).is_empty());",
+        "owner": "main",
+        "path": "crates/ac-cli/src/workspace/command_test/duty.rs",
+        "source": "ws-main-1218-testreview comments testreview-ar7-cand-1..10"
+      },
+      {
+        "needle": "assert!(!body.contains(absent), \"{absent}\");",
+        "owner": "main",
+        "path": "crates/ac-cli/src/workspace/command_test/first_read.rs",
+        "source": "ws-main-1218-testreview comments testreview-ar7-cand-1..10"
+      },
+      {
+        "needle": "assert!(first.get(absent).is_none(), \"{absent}\");",
+        "owner": "main",
+        "path": "crates/ac-cli/src/workspace/command_test/first_read.rs",
+        "source": "ws-main-1218-testreview comments testreview-ar7-cand-1..10"
+      },
+      {
+        "needle": "assert!(row.get(\"work\").is_none());",
+        "owner": "main",
+        "path": "crates/ac-cli/src/workspace/command_test/first_read.rs",
+        "source": "ws-main-1218-testreview comments testreview-ar7-cand-1..10"
+      },
+      {
+        "needle": "assert_eq!(*t, board_row);",
+        "owner": "main",
+        "path": "crates/ac-cli/src/workspace/command_test/first_read.rs",
+        "source": "ws-main-1218-testreview comments testreview-ar7-cand-1..10"
+      },
+      {
+        "needle": "assert_eq!(pulse[\"more\"], 1)",
+        "owner": "main",
+        "path": "crates/ac-cli/src/workspace/command_test/first_read.rs",
+        "source": "ws-main-1218-testreview comments testreview-ar7-cand-1..10"
+      },
+      {
+        "needle": "assert_eq!(turns.len(), 4)",
+        "owner": "main",
+        "path": "crates/ac-cli/src/workspace/command_test/first_read.rs",
+        "source": "ws-main-1218-testreview comments testreview-ar7-cand-1..10"
+      },
+      {
+        "needle": "assert!(!view.to_string().contains(\"push.example.test\"));",
+        "owner": "main",
+        "path": "crates/ac-cli/src/workspace/command_test/idle.rs",
+        "source": "ws-main-1218-testreview comments testreview-ar7-cand-1..10"
+      },
+      {
+        "needle": "assert!(held(&view, &free).is_none());",
+        "owner": "main",
+        "path": "crates/ac-cli/src/workspace/command_test/idle_offer_test.rs",
+        "source": "ws-main-1218-testreview comments testreview-ar7-cand-1..10"
+      },
+      {
+        "needle": "assert!(held(&view, task).is_none());",
+        "owner": "main",
+        "path": "crates/ac-cli/src/workspace/command_test/idle_offer_test.rs",
+        "source": "ws-main-1218-testreview comments testreview-ar7-cand-1..10"
+      },
+      {
+        "needle": "assert!(work(&view, &free).get(\"start\").is_none());",
+        "owner": "main",
+        "path": "crates/ac-cli/src/workspace/command_test/idle_offer_test.rs",
+        "source": "ws-main-1218-testreview comments testreview-ar7-cand-1..10"
+      },
+      {
+        "needle": "assert!(original[\"answer\"].is_null());",
+        "owner": "main",
+        "path": "crates/ac-cli/src/workspace/command_test/install_question.rs",
+        "source": "ws-main-1218-testreview comments testreview-ar7-cand-1..10"
+      },
+      {
+        "needle": "assert!(pause[\"answer\"].is_null() && pause[\"superseded_by\"].is_null());",
+        "owner": "main",
+        "path": "crates/ac-cli/src/workspace/command_test/install_question.rs",
+        "source": "ws-main-1218-testreview comments testreview-ar7-cand-1..10"
+      },
+      {
+        "needle": "assert!(!stored.contains(&root.display().to_string()));",
+        "owner": "main",
+        "path": "crates/ac-cli/src/workspace/command_test/machine_facts.rs",
+        "source": "ws-main-1218-testreview comments testreview-ar7-cand-1..10"
+      },
+      {
+        "needle": "assert!(machines(&w).iter().all(|m| m[\"host\"] != \"old-host\"));",
+        "owner": "main",
+        "path": "crates/ac-cli/src/workspace/command_test/machine_facts.rs",
+        "source": "ws-main-1218-testreview comments testreview-ar7-cand-1..10"
+      },
+      {
+        "needle": "assert!(q[\"recognition\"].get(\"rationale\").is_none());",
+        "owner": "main",
+        "path": "crates/ac-cli/src/workspace/command_test/one_question.rs",
+        "source": "ws-main-1218-testreview comments testreview-ar7-cand-1..10"
+      },
+      {
+        "needle": "assert!(!value.to_string().contains(env!(\"CARGO_MANIFEST_DIR\")));",
+        "owner": "main",
+        "path": "crates/ac-cli/src/workspace/command_test/peer_pull.rs",
+        "source": "ws-main-1218-testreview comments testreview-ar7-cand-1..10"
+      },
+      {
+        "count": 2,
+        "needle": "assert!(peer().is_none());",
+        "owner": "main",
+        "path": "crates/ac-cli/src/workspace/command_test/peer_request.rs",
+        "source": "ws-main-1218-testreview comments testreview-ar7-cand-1..10"
+      },
+      {
+        "needle": "assert!(!prompt.contains(&w.store.display().to_string()), \"no controller path reaches the peer\");",
+        "owner": "main",
+        "path": "crates/ac-cli/src/workspace/command_test/peer_start.rs",
+        "source": "ws-main-1218-testreview comments testreview-ar7-cand-1..10"
+      },
+      {
+        "needle": "assert!(registered[\"last\"].is_null());",
+        "owner": "main",
+        "path": "crates/ac-cli/src/workspace/command_test/peer_start.rs",
+        "source": "ws-main-1218-testreview comments testreview-ar7-cand-1..10"
+      },
+      {
+        "needle": "assert!(latest_public.get(\"build\").is_none());",
+        "owner": "main",
+        "path": "crates/ac-cli/src/workspace/command_test/performance.rs",
+        "source": "ws-main-1218-testreview comments testreview-ar7-cand-1..10"
+      },
+      {
+        "needle": "assert!(turn(&opened, &origin)[\"who\"].is_null());",
+        "owner": "main",
+        "path": "crates/ac-cli/src/workspace/command_test/performance.rs",
+        "source": "ws-main-1218-testreview comments testreview-ar7-cand-1..10"
+      },
+      {
+        "needle": "assert_eq!(typed(&stand, PREMORTEM).len(), 0);",
+        "owner": "main",
+        "path": "crates/ac-cli/src/workspace/command_test/premortem_install.rs",
+        "source": "ws-main-1218-testreview comments testreview-ar7-cand-1..10"
+      },
+      {
+        "needle": "assert!(changed[\"checks\"][key].is_null());",
+        "owner": "main",
+        "path": "crates/ac-cli/src/workspace/command_test/premortem_pickup.rs",
+        "source": "ws-main-1218-testreview comments testreview-ar7-cand-1..10"
+      },
+      {
+        "needle": "assert!(check[\"notice\"].is_null());",
+        "owner": "main",
+        "path": "crates/ac-cli/src/workspace/command_test/premortem_pickup.rs",
+        "source": "ws-main-1218-testreview comments testreview-ar7-cand-1..10"
+      },
+      {
+        "needle": "assert_eq!(w.show()[\"wiki\"][\"proposals\"][0][\"raised\"], json!([]));",
+        "owner": "main",
+        "path": "crates/ac-cli/src/workspace/command_test/progress.rs",
+        "source": "ws-main-1218-testreview comments testreview-ar7-cand-1..10"
+      },
+      {
+        "needle": "assert!(posts_by(&w, \"controller\").is_empty());",
+        "owner": "main",
+        "path": "crates/ac-cli/src/workspace/command_test/reporter_end.rs",
+        "source": "ws-main-1218-testreview comments testreview-ar7-cand-1..10"
+      },
+      {
+        "needle": "assert!(!root.join(\"checks\").exists());",
+        "owner": "main",
+        "path": "crates/ac-cli/src/workspace/command_test/seat_discovery.rs",
+        "source": "ws-main-1218-testreview comments testreview-ar7-cand-1..10"
+      },
+      {
+        "needle": "assert!(w.show()[\"seat\"][\"reason\"].is_null());",
+        "owner": "main",
+        "path": "crates/ac-cli/src/workspace/command_test/seat_holds.rs",
+        "source": "ws-main-1218-testreview comments testreview-ar7-cand-1..10"
+      },
+      {
+        "needle": "assert!(!reason.contains(\"failed its last preparation\"), \"{reason}\");",
+        "owner": "main",
+        "path": "crates/ac-cli/src/workspace/command_test/seat_tick_test.rs",
+        "source": "ws-main-1218-testreview comments testreview-ar7-cand-1..10"
+      },
+      {
+        "needle": "!out.contains(\"Installed \")",
+        "owner": "main",
+        "path": "crates/ac-cli/src/workspace/command_test/upgrade_test.rs",
+        "source": "ws-main-1218-testreview comments testreview-ar7-cand-1..10"
+      },
+      {
+        "needle": "assert_ne!(codex[\"pickup\"], \"in_use\");",
+        "owner": "main",
+        "path": "crates/ac-cli/src/workspace/command_test/worker_resume_test.rs",
+        "source": "ws-main-1218-testreview comments testreview-ar7-cand-1..10"
+      },
+      {
+        "needle": "assert!(stale.contains(BASE) && !stale.contains(\"success\"));",
+        "owner": "main",
+        "path": "crates/ac-cli/src/workspace/landing/manual_push_tests.rs",
+        "source": "ws-main-1218-testreview comments testreview-ar7-cand-1..10"
+      },
+      {
+        "needle": "assert!(result[\"screens\"].is_null());",
+        "owner": "main",
+        "path": "crates/ac-cli/src/workspace/landing/manual_screen_tests.rs",
+        "source": "ws-main-1218-testreview comments testreview-ar7-cand-1..10"
+      },
+      {
+        "count": 3,
+        "needle": "!out.status.success()",
+        "owner": "main",
+        "path": "crates/ac-cli/src/workspace/reply_command.rs",
+        "source": "ws-main-1218-testreview comments testreview-ar7-cand-1..10"
+      },
+      {
+        "needle": "!policy.contains(\"script-src 'self' 'unsafe-inline'\")",
+        "owner": "main",
+        "path": "crates/ac-cli/src/workspace/server/headers.rs",
+        "source": "ws-main-1218-testreview comments testreview-ar7-cand-1..10"
+      },
+      {
+        "needle": "!policy.contains(\"sha256-bad\")",
+        "owner": "main",
+        "path": "crates/ac-cli/src/workspace/server/headers.rs",
+        "source": "ws-main-1218-testreview comments testreview-ar7-cand-1..10"
+      },
+      {
+        "needle": "!some.contains('*')",
+        "owner": "main",
+        "path": "crates/ac-cli/src/workspace/server/headers.rs",
+        "source": "ws-main-1218-testreview comments testreview-ar7-cand-1..10"
+      },
+      {
+        "needle": "assert_eq!(o[\"later\"][\"source_conversation\"][\"state\"], \"unknown\")",
+        "owner": "main",
+        "path": "crates/ac-cli/src/workspace/task_origin.rs",
+        "source": "ws-main-1218-testreview comments testreview-ar7-cand-1..10"
+      },
+      {
+        "needle": "expect(lines).not.toContain(",
+        "owner": "main",
+        "path": "web/tests/first-screen.spec.ts",
+        "source": "ws-main-1218-testreview comments testreview-ar7-cand-1..10"
+      },
+      {
+        "needle": "expect(state.active).not.toBe('Find a conversation');",
+        "owner": "main",
+        "path": "web/tests/phone-find.spec.ts",
+        "source": "ws-main-1218-testreview comments testreview-ar7-cand-1..10"
+      },
+      {
+        "needle": "expect(state.searchValue).toBeNull();",
+        "owner": "main",
+        "path": "web/tests/phone-layout.spec.ts",
+        "source": "ws-main-1218-testreview comments testreview-ar7-cand-1..10"
+      },
+      {
+        "needle": "Rotate across all supported clients, including the newly added one.",
+        "owner": "main",
+        "path": "crates/ac-cli/src/journal/command_test.rs",
+        "settled": "Rows 2-4 of acceptance_must_answer_the_current_counterexample repeated row 1: faults A (Ruled out by prefix) and E (unrelated counterexample accepted) fail with one row exactly as with four; the one row left runs 434 ms instead of 1527 ms. Branches B, C, F stay uncovered either way. Task ws-main-1220-work-test-carry.",
+        "source": "testreview-ar7-cand-1 item 10"
+      }
+    ],
+    "carried_basis": "Candidates the 1218 test review listed but did not settle. carried lists those still found as a line in the tree; carried_unlocated counts quoted candidate lines that no longer match verbatim and are not known to be deleted or a covering positive line. Each moves out of the count only by a kept or settled reason written in a reviewed change.",
+    "carried_unlocated": 17,
     "history": [
       {
         "date": "2026-12-18T09:35:07+00:00",
