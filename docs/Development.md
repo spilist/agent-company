@@ -260,7 +260,7 @@ The same comparison covers vendored Overlord files.
 
 Before asking the commander, make the observation yourself: read the log, run the command, build, or start the session; ask only for a decision reserved to them.
 Read the commander's original statements, not a summary of them, before acting on what they asked.
-`ac conversations statements STORE SESSION` prints them from the conversation archive; nothing imports a session automatically yet, so run `ac conversations import AGENT` on that session's log first, per session.
+`ac conversations statements STORE SESSION` prints them from the conversation archive and first catches up every source log the local prompt hook recorded for that session, so explicit `ac conversations import AGENT` is no longer required for captured sessions. `--status` reports freshness (`read_through`, `captured_later`, sources, unread reasons), and any missing, partial or unmatched coverage is reported unknown rather than as no speech; manual import remains available for sessions the hook did not capture.
 Pieces of work that share no files run at the same time, each delegated into its own work slot; sequence only what touches the same files, and say which.
 The session that delegates reads the result, has it reviewed at a consequential boundary, and owns its merge.
 A piece of work ends with what it left behind removed: its slot released, its branch deleted locally and on the remote after merge, its temporary files purged, and anything deliberately kept named in the report.

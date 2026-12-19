@@ -6,6 +6,10 @@ use crate::workspace::{
 use serde::Serialize;
 use std::path::Path;
 
+mod fresh;
+
+pub use fresh::{read_fresh, status, warnings};
+
 #[derive(Debug, Serialize, PartialEq, Eq)]
 pub struct Statement {
     pub time: String,
@@ -13,7 +17,13 @@ pub struct Statement {
     pub text: String,
 }
 
-fn text(event: &Event) -> String {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArchivedUser {
+    pub time: String,
+    pub text: String,
+}
+
+pub(super) fn text(event: &Event) -> String {
     let parts: Vec<&str> = event
         .content
         .iter()
@@ -27,6 +37,8 @@ fn text(event: &Event) -> String {
 pub struct Found {
     pub statements: Vec<Statement>,
     pub deliveries_read: bool,
+    pub archived_through: Option<String>,
+    pub archived_users: Vec<ArchivedUser>,
 }
 
 /// The archived user messages of `session` attributed to `sender`, in archive order, rewound
@@ -37,6 +49,15 @@ pub fn statements(root: &Path, deliveries: &Path, session: &str, sender: Sender)
     let entries: Vec<_> = conversation.entries.iter().filter(user).collect();
     let events: Vec<&Event> = entries.iter().map(|entry| &entry.event).collect();
     let texts: Vec<String> = events.iter().map(|event| text(event)).collect();
+    let archived_through = events.iter().map(|event| event.timestamp.clone()).max();
+    let archived_users = events
+        .iter()
+        .zip(&texts)
+        .map(|(event, text)| ArchivedUser {
+            time: event.timestamp.clone(),
+            text: text.clone(),
+        })
+        .collect();
     let (deliveries_read, mentions) = delivery_mentions(deliveries, session, &texts)?;
     let rows: Vec<origin::Row> = entries
         .iter()
@@ -78,6 +99,8 @@ pub fn statements(root: &Path, deliveries: &Path, session: &str, sender: Sender)
     Ok(Found {
         statements,
         deliveries_read,
+        archived_through,
+        archived_users,
     })
 }
 

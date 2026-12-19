@@ -111,7 +111,7 @@ Equal digests prove, as far as SHA-256 does, that the source still starts with t
 They do not prove that the container file still holds those bytes: damage inside the recorded length is found when a snapshot is read, and by `ac conversations migrate-sources STORE --check`, which reads every snapshot back.
 An import does refuse to use a container file that is shorter than its record.
 An extension of a container damaged inside its recorded length succeeds and records a snapshot that will never verify.
-Conversation reads, `show`, `history` and `statements`, are served from the database and never touch a container, so container damage surfaces only through `--check` or a source verification.
+Conversation reads, `show` and `history`, are served from the database and never touch a container, so container damage surfaces only through `--check` or a source verification. `statements` first catches up from every source log the local prompt hook recorded for the session, using the same import path and receipts; that optional import may write containers, then the read is served from the database.
 A failed read names the container file and the remedy.
 No cheaper check is used, because a file's size, inode and modification time cannot show that earlier bytes are unchanged.
 The adapter still reads and decodes the whole source and replays every event on each import; only storage is proportional to the new bytes.
@@ -176,7 +176,8 @@ Selection is a snapshot of that source, not a claim that it remains Codex's live
 ## Statements
 
 `ac conversations statements STORE SESSION` prints the messages of a session that a person sent, in archive order, each with its time, event identity and full original text.
-The origin rule extends [SourceOrigin.lean](<../journal/spec/SourceOrigin.lean>) and its generated functions make every decision; [statements.rs](statements.rs) only asks the registry for each row's marks and calls them.
+Before reading, it catches up the archive from every distinct non-empty `(provider, source)` log recorded for SESSION in the local prompt-hook store, calling the existing import path even when a log is rewritten to the same length or shorter; import failures are reported as unknown coverage while already-archived statements remain readable. It then makes a fresh hook observation after the archive read and verifies each source is unchanged and its snapshot is complete (`consumed_bytes == source_bytes == length`) and is the current source head. `--status` prints a JSON envelope with `session`, the `statements` array and `freshness` (`read_through`, `captured_later`, `sources` with agent/log/import/error, `deliveries_read`, `unread`); default `--json` still prints only the statement array and plain output is unchanged. `captured_later` is 0 only when the hook store is current and readable, at least one row exists for SESSION with no null source, no `input_gap` row exists, the delivery table was read, every source is imported completely and unchanged, and every hook row including repeats is matched one-to-one to an archived user event by compatible text and capture time; any missing, partial, changed, failed or unmatched evidence yields `null` with a nonblank `unread` reason and a stderr coverage warning. No original text is put in warnings or status reasons. Older hook stores without the current source/gap schema, missing hook stores and sessions with no captured row therefore report unknown rather than no speech.
+The origin rule extends [SourceOrigin.lean](<../journal/spec/SourceOrigin.lean>) and its generated functions make every decision; [statements.rs](statements.rs) only asks the registry for each row's marks and calls them, while [fresh.rs](statements/fresh.rs) only catches up sources and reports freshness without deciding origin.
 A message is a person's when its provider row records a person, carries no provider mark and names no delivery.
 The provider marks are automated origin, meta, compaction summary, sidechain and headless; a marked row is automated, or unknown when it also records a person.
 A row with no person record and no mark is unknown.
@@ -192,7 +193,7 @@ The delivery table is read through one [workspace function](../workspace/deliver
 The field reads, the notification match, the SQL and the composition order remain outside the proof; a boundary test holds one real row of each shape.
 Codex events are attributed from the provenance kept at import, and rows the adapters do not receive, such as compaction summaries and command rows without a person's origin, are not read.
 A skill invoked by a slash command in Claude Code is received as a person's statement, with its text as the CLI wrote it (`<command-name>`, `<command-args>`), when the row carries its own human origin; versions that write no origin on that row leave it unread, as they do every built-in command row seen.
-The read covers what was imported; nothing imports a session automatically yet.
+The read covers the archive after the prompt-hook-recorded sources are caught up; coverage that cannot be verified is reported unknown, not as no speech.
 When no delivery table was read the command says so in one line on stderr.
 The provider's record of a person is not proof of one: text that another program types into a terminal is recorded as a person's and returned as a person's.
 In Codex sessions from before deliveries existed this includes agent briefs; five such rows were seen in one Codex log, repeated across sibling sessions.

@@ -80,7 +80,7 @@ pub struct SelectionReceipt {
     pub imports: Vec<Receipt>,
 }
 
-pub const USAGE: &str = "usage: ac conversations import AGENT STORE LOG...\n       ac conversations select AGENT STORE EXPECTED_HEAD_OR_none HEAD_LOG ANCESTOR_LOG...\n       ac conversations show STORE SESSION [EVENT_ID]\n       ac conversations history STORE SESSION [EVENT_ID]\n       ac conversations export STORE SESSION [--history]\n       ac conversations migrate-sources STORE [--check|--apply|--drop-originals]\n       ac conversations statements STORE SESSION [--deliveries WORKSPACE_STORE] [--sender person|sent-by-ac|automated|unknown] [--json]\n       ac conversations build-hook\n       ac conversations launch|pending AGENT\n       ac conversations context-hook AGENT\n       ac conversations recent [BEFORE_ID]\n       ac conversations goal GOAL [BEFORE_ID]\n       ac conversations inputs SESSION [AFTER_ID]\n       ac conversations input SESSION ID [OFFSET]";
+pub const USAGE: &str = "usage: ac conversations import AGENT STORE LOG...\n       ac conversations select AGENT STORE EXPECTED_HEAD_OR_none HEAD_LOG ANCESTOR_LOG...\n       ac conversations show STORE SESSION [EVENT_ID]\n       ac conversations history STORE SESSION [EVENT_ID]\n       ac conversations export STORE SESSION [--history]\n       ac conversations migrate-sources STORE [--check|--apply|--drop-originals]\n       ac conversations statements STORE SESSION [--deliveries WORKSPACE_STORE] [--sender person|sent-by-ac|automated|unknown] [--json] [--status]\n       ac conversations build-hook\n       ac conversations launch|pending AGENT\n       ac conversations context-hook AGENT\n       ac conversations recent [BEFORE_ID]\n       ac conversations goal GOAL [BEFORE_ID]\n       ac conversations inputs SESSION [AFTER_ID]\n       ac conversations input SESSION ID [OFFSET]";
 
 const HELP: &str = "Preserve agent sessions' messages and read their selected or historical context.
 
@@ -94,7 +94,8 @@ const HELP: &str = "Preserve agent sessions' messages and read their selected or
   migrate-sources  Report, build or finish the move of stored snapshots into one container per
                 source log; see below.
   statements    Print a person's messages of a session from the archive, in order, each with its
-                time, event identity and full original text, and nothing else.
+                time, event identity and full original text, and nothing else. First catch up
+                the archive from every source log recorded for SESSION by the local prompt hook.
   build-hook    Build and select the verified context generation in the checkout root.
   launch        Run the verified generation for a prompt or session event.
   pending       Forward stdin only if this session has a pending marker.
@@ -125,7 +126,12 @@ text in a fence longer than any backtick run in it; --json prints an array of ti
 Without a delivery table one line on stderr says so. The provider's record of a person is not
 proof of one: text another program types into a terminal is recorded as a person's and returned
 as a person's, which in sessions from before deliveries existed includes agent briefs.
-The read covers what was imported; import the transcript again to include later messages.
+--status prints a JSON object with session, the same statements array, and freshness
+(read_through, captured_later, sources, deliveries_read, unread); without --status --json keeps
+printing the statement array. Plain and --json output keep their existing shape; a coverage
+warning goes to stderr when freshness cannot be verified as current. The read covers the archive
+after catching up from the hook-recorded source logs; missing or unreadable hook, source,
+delivery or archive coverage is reported as unknown, never as no speech.
 
 Each source log is stored once, as a container that imports only append to; a snapshot is a
 length into it with its SHA-256. A receipt's `stored` says what the import did: known (already
@@ -226,11 +232,13 @@ pub fn run(args: &[String]) -> Result<bool> {
             print!("{}", markdown(&history(Path::new(root), session, None)?));
         }
         ["statements", root, session, options @ ..] => {
-            let (mut deliveries, mut sender, mut json) = (*root, "person", false);
+            let (mut deliveries, mut sender, mut json, mut status) =
+                (*root, "person", false, false);
             let mut options = options.iter();
             while let Some(option) = options.next() {
                 match *option {
                     "--json" => json = true,
+                    "--status" => status = true,
                     "--deliveries" => deliveries = options.next().ok_or(USAGE)?,
                     "--sender" => sender = options.next().ok_or(USAGE)?,
                     _ => return Err(USAGE.into()),
@@ -238,14 +246,27 @@ pub fn run(args: &[String]) -> Result<bool> {
             }
             let sender = serde_json::from_value(Value::String(sender.replace('-', "_")))
                 .map_err(|_| USAGE)?;
-            let found = statements(Path::new(root), Path::new(deliveries), session, sender)?;
-            if !found.deliveries_read {
+            let outcome =
+                statements::read_fresh(Path::new(root), Path::new(deliveries), session, sender)?;
+            if !outcome.found.deliveries_read {
                 eprintln!(
                     "No delivery table was read from {deliveries}; a message naming a delivery is unknown, not sent by ac."
                 );
             }
-            let found = found.statements;
-            if json {
+            for warning in statements::warnings(&outcome.freshness) {
+                eprintln!("{warning}");
+            }
+            let found = outcome.found.statements;
+            if status {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&statements::status(
+                        session,
+                        found,
+                        outcome.freshness
+                    ))?
+                );
+            } else if json {
                 println!("{}", serde_json::to_string_pretty(&found)?);
             } else {
                 print!("{}", statements::plain(&found));
