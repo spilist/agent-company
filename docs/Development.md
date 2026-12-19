@@ -51,7 +51,7 @@ Docs and Web share only cached Cargo downloads and the registry index; neither r
 A successful Docs job on main is the only writer for that cache. A cold key may compile and download more until a full main run or an explicit main dispatch seeds it.
 A push to main still runs the plan and aggregate. It skips the four suites only when the successful pull request run identifies the same merged tree and base. Missing or inconsistent evidence runs full CI.
 The [CI speed design](<design/CI Speed.md>) records the timing baseline behind this split.
-On full runs the documentation job also runs `cargo xtask ci-static` for Rust formatting, context hook preparation and Clippy alongside the Rust test job.
+On full runs the documentation job also cross-checks the macOS xtask build and runs `cargo xtask ci-static` for Rust formatting, context hook preparation and Clippy alongside the Rust test job.
 The hook build reuses the local executable built for documentation. Rust process tests prepare their own hook fixtures.
 Run `cargo xtask-meta ci-test` for the same scope, aggregate and cache cases as the plan job.
 The [verification efficiency design](<design/Verification Efficiency.md>) records its timing, cache and model scheduling choices.

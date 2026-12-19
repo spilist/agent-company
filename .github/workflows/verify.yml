@@ -172,6 +172,7 @@ jobs:
       - name: Documentation and structural checks
         run: cargo xtask ci-docs
       - name: Non-Linux xtask build
+        if: needs.plan.outputs.profile != 'docs-only'
         run: cargo xtask non-linux-build
       - name: Rust formatting, context hook and Clippy
         if: needs.plan.outputs.profile != 'docs-only'
