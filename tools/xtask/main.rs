@@ -129,7 +129,7 @@ fn docs() -> Result<String> {
     for args in [
         "sources",
         "check docs .github .agents AGENTS.md README.md crates/ac-cli/src",
-        "check --profile adr docs/adr",
+        "check --profile adr",
         "check --profile design docs/design",
         "check --profile files --lengths docs",
         "graph docs .github AGENTS.md README.md crates/ac-cli/src",
@@ -479,10 +479,7 @@ fn main() -> Result {
         ["ci-static"] => phase("Rust format", format_rust)
             .and_then(|()| phase("Context hook", context))
             .and_then(|()| phase("Clippy", clippy)),
-        ["ci-docs"] => {
-            pins::bootstrap()?;
-            verify_docs()
-        }
+        ["ci-docs"] => pins::ci_docs().and_then(|()| verify_docs()),
         ["ci-web"] => web::verify(true),
         ["--help" | "-h"] => {
             println!(
