@@ -311,10 +311,7 @@ pub(crate) fn merge_entries(
                 failed.insert(parsed.id.clone());
                 marker_raw.insert(parsed.id.clone(), raw);
                 by_id.insert(parsed.id.clone(), parsed);
-            } else if parsed.status == "succeeded" && recovered && failed.contains(&parsed.id) {
-                marker_raw.insert(parsed.id.clone(), raw);
-                by_id.insert(parsed.id.clone(), parsed);
-            } else if parsed.status == "succeeded" && !failed.contains(&parsed.id) {
+            } else if parsed.status == "succeeded" && (recovered || !failed.contains(&parsed.id)) {
                 marker_raw.insert(parsed.id.clone(), raw);
                 by_id.insert(parsed.id.clone(), parsed);
             }
