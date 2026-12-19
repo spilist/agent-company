@@ -288,11 +288,12 @@ pub(super) fn step(
             )?;
         }
         Some("wait")
-            if super::generated::release_fence(
-                result["queue"] == true,
-                result["merged"] == true,
-                super::generated::Action::Wait,
-            ) =>
+            if !hold_present(root)
+                && super::generated::release_fence(
+                    result["queue"] == true,
+                    result["merged"] == true,
+                    super::generated::Action::Wait,
+                ) =>
         {
             tx.execute(
                 "DELETE FROM landing_install_fence WHERE task=?1 AND report=?2",

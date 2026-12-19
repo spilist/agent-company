@@ -35,6 +35,7 @@ fn visible_screen_work_precedes_backend_work_and_boundary_words_do_not_match_ui(
         "Run the Linux gate and Rust process tests"
     )));
     assert!(requires_linux(&task("x", "TLA model", "check TLA+")));
+    assert!(requires_linux(&task("x", "Linux", "Verify on Linux")));
     assert!(requires_linux(&task(
         "x",
         "Isolated",

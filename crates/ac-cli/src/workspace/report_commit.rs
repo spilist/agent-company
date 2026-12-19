@@ -92,6 +92,9 @@ pub(super) fn validate(
         .map(str::to_owned)
         .or(mission_repo)
         .unwrap_or_else(|| "ac".to_owned());
+    if slug != "ac" {
+        return Ok(());
+    }
     let checkout = super::repositories::checkout(&slug).ok_or_else(|| {
         format!("Report repository {slug} has no checkout to validate its commit")
     })?;

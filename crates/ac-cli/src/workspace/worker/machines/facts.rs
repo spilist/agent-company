@@ -77,7 +77,7 @@ fn current_load() -> (Option<u64>, Option<u32>) {
     #[cfg(not(target_os = "linux"))]
     let path = override_path;
     let Some(path) = path else {
-        return (None, None);
+        return (None, cpus);
     };
     let text = fs::read_to_string(path).ok();
     (text.as_deref().and_then(|t| load_per_mille(t, cpus)), cpus)

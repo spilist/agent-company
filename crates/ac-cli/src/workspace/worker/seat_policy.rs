@@ -80,6 +80,7 @@ fn task_text(task: &Value) -> String {
 pub(crate) fn requires_linux(task: &Value) -> bool {
     let text = task_text(task).replace("non-linux", " ");
     [
+        "linux",
         "linux gate",
         "linux-only",
         "linux only",

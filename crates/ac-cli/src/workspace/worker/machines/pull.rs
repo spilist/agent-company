@@ -51,7 +51,7 @@ struct Offer {
     capabilities: Vec<String>,
     repositories: Vec<String>,
     #[serde(default)]
-    commits: Vec<String>,
+    commits: BTreeMap<String, Vec<String>>,
     free_slots: usize,
 }
 
@@ -74,8 +74,9 @@ pub(in crate::workspace::worker) fn offer(provider: &str, capabilities: &[&str])
         .filter(|(_, path)| path.is_dir())
         .collect();
     let repositories = checkouts.iter().map(|(slug, _)| slug.clone()).collect();
-    let mut commits = Vec::new();
-    for (_, path) in &checkouts {
+    let mut commits = BTreeMap::new();
+    for (slug, path) in &checkouts {
+        let mut found = Vec::new();
         let mut fetch = std::process::Command::new("git");
         fetch
             .current_dir(path)
@@ -94,7 +95,7 @@ pub(in crate::workspace::worker) fn offer(provider: &str, capabilities: &[&str])
             .output()
             && output.status.success()
         {
-            commits.extend(
+            found.extend(
                 String::from_utf8_lossy(&output.stdout)
                     .lines()
                     .filter(|line| !line.is_empty())
@@ -107,11 +108,12 @@ pub(in crate::workspace::worker) fn offer(provider: &str, capabilities: &[&str])
             .output()
             && head.status.success()
         {
-            commits.push(String::from_utf8_lossy(&head.stdout).trim().to_owned());
+            found.push(String::from_utf8_lossy(&head.stdout).trim().to_owned());
         }
+        found.sort();
+        found.dedup();
+        commits.insert(slug.clone(), found);
     }
-    commits.sort();
-    commits.dedup();
     Ok(serde_json::to_value(Offer {
         survey,
         provider_session: provider.into(),
@@ -236,7 +238,11 @@ pub(in crate::workspace::worker) fn pull(
             }
             let slug = repository(&view, &json!(task))?;
             if seat_policy::report_commit(entry).is_some_and(|commit| {
-                commit != "HEAD" && !offer.commits.iter().any(|known| known == commit)
+                commit != "HEAD"
+                    && !offer
+                        .commits
+                        .get(&slug)
+                        .is_some_and(|commits| commits.iter().any(|known| known == commit))
             }) {
                 continue;
             }
