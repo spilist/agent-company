@@ -449,6 +449,7 @@ fn a_named_start_of_an_unreadable_profile_needs_this_hosts_enabled_entry() {
     assert_eq!(unmapped, said, "the refusal precedes the checkout lookup");
 
     allowlist(json!([{"agent":"codex","account":account,"enabled":false}]));
+    assert_eq!(row(&root, |_| {})["off"], true);
     let (started, said) = named(&|_| {});
     assert!(!started && said.contains(refusal), "disabled: {said}");
     nothing_started("the entry is disabled, as Skip leaves it");

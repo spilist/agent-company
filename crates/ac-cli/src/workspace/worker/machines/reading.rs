@@ -19,7 +19,9 @@ impl Reading {
     pub(super) fn fit(&self, agent: &str, skipped: bool, current: bool, time: u64) -> bool {
         rules::eligible(
             rules::enabled_for_rotation(
-                self.configured == Some(true) && rules::route_ready(routed(agent), self.free),
+                self.configured == Some(true)
+                    && self.off != Some(true)
+                    && rules::route_ready(routed(agent), self.free),
                 skipped,
             ),
             rules::usage_admits(

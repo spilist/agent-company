@@ -65,9 +65,7 @@ pub(super) fn configured(path: &Path) -> Result<Option<Vec<Entry>>> {
 }
 
 pub(super) fn enabled_entry_names(entries: &[Entry], agent: &str, account: &str) -> bool {
-    entries
-        .iter()
-        .any(|e| e.agent == agent && e.enabled && e.account == account)
+    super::allowlist::flags(entries, agent, Some(account)).0
 }
 
 pub(super) const PROVIDER_KEYS: ac_agents::account::ProviderKeys =
@@ -105,6 +103,7 @@ pub(super) fn inventory() -> Value {
     let caps = super::base()
         .ok()
         .and_then(|base| overlord::capabilities(&base).ok());
+    let config = seat::agents_path().and_then(|path| configured(&path)).ok();
     Value::Array(
         WORKERS
             .iter()
@@ -122,9 +121,12 @@ pub(super) fn inventory() -> Value {
                     model_name,
                 );
                 let delivery = delivery.map(|advertised| advertised && supported);
+                let (listed, off) = super::allowlist::state(&config, worker.name, profile.as_ref().ok().map(|b| b.account()));
                 serde_json::json!({
                     "agent": worker.name,
                     "account": profile.as_ref().ok().map(|b| b.account()),
+                    "listed": listed,
+                    "off": off,
                     "route": profile.as_ref().ok().and_then(|b| b.route()),
                     "working_shortcuts": ac_agents::worker::bindings::shortcuts(worker.name),
                     "delivery": delivery,
@@ -143,7 +145,6 @@ pub(super) fn inventory() -> Value {
 pub(super) fn usage_unreadable(binding: &Binding) -> bool {
     binding.route().is_some_and(|route| !route.readable)
 }
-
 #[derive(Default, Clone, Copy)]
 struct UsageAdmitsInputs {
     free: bool,
@@ -151,7 +152,6 @@ struct UsageAdmitsInputs {
     listed: bool,
 }
 
-/// One automatic choice: the CLI, its bound login and what it may run.
 pub(super) struct Selected {
     pub agent: String,
     pub binding: Binding,

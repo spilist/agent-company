@@ -69,11 +69,16 @@ fn missing(pane: &overlord::Pane, host: &str, seat: Option<&Value>) -> Vec<Strin
     };
     lines.push(match seat {
         Some(cli) => format!(
-            "Automatic starts of {} on {host}, which messages do not depend on: profile {}, {}, {}",
+            "Automatic starts of {} on {host}, which messages do not depend on: profile {}, {}",
             pane.agent,
             cli["profile"].as_str().unwrap_or("unread"),
-            word(&cli["configured"], "enabled in that machine's configuration", "disabled in that machine's configuration"),
-            word(&cli["skipped"], "skipped by the seat switch", "not skipped by the seat switch"),
+            if cli["skipped"] == json!(true) {
+                "skipped by the seat switch".to_owned()
+            } else if cli["off"] == json!(true) {
+                "intentionally omitted in that machine's worker configuration".to_owned()
+            } else {
+                format!("{}, {}", word(&cli["configured"], "enabled in that machine's configuration", "disabled in that machine's configuration"), word(&cli["skipped"], "skipped by the seat switch", "not skipped by the seat switch"))
+            },
         ),
         None => format!("No current seat reading for {} on {host}, so why automatic starts report it unavailable is not observed", pane.agent),
     });

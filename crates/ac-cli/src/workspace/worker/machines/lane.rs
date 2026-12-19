@@ -39,17 +39,23 @@ pub(super) fn availability(
     fit: bool,
 ) -> &'static str {
     let Some(r) = read else { return "No reading" };
-    if r.service_missing(current, at) {
-        return "CLI not found by the service";
-    }
     if fit {
         return "Fit";
+    }
+    if skipped {
+        return "Skipped";
     }
     if !current {
         return "Stale or clock mismatch";
     }
-    if skipped {
-        return "Skipped";
+    if r.off == Some(true) {
+        return "Off";
+    }
+    if r.configured.is_none() {
+        return "Unreadable configuration";
+    }
+    if r.service_missing(current, at) {
+        return "CLI not found by the service";
     }
     match r.profile {
         Profile::Recognized => (),
