@@ -56,6 +56,12 @@ private def providerCases : Translate.Module := {
   ]
 }
 
+private def providerOutputCases : Translate.Module := {
+  source := ""
+  tests := ""
+  cases := fun () => [("source", pure [[toJson AcProvider.rustSource]])]
+}
+
 private def deliveryStatusRows : List (List Json) :=
   [false, true].flatMap fun posted =>
     [false, true].flatMap fun assigned =>
@@ -82,16 +88,34 @@ private def workspaceManualCases : Translate.Module := {
   ]
 }
 
-private def typescriptManualCases : Translate.Module := {
+private def composeOutputCases : Translate.Module := {
   source := ""
   tests := ""
-  cases := fun () => [
-    ("compose", pure [[toJson AcCompose.tsSource]]),
-    ("repository", pure [[toJson AcRepository.tsSource]]),
-    ("board", pure [[toJson AcBoard.tsSource]]),
-    ("delivery", pure [[toJson AcDelivery.tsSource]]),
-    ("workspace", pure [[toJson AcWorkspace.rustCommands]])
-  ]
+  cases := fun () => [("source", pure [[toJson AcCompose.tsSource]])]
+}
+
+private def repositoryOutputCases : Translate.Module := {
+  source := ""
+  tests := ""
+  cases := fun () => [("source", pure [[toJson AcRepository.tsSource]])]
+}
+
+private def boardOutputCases : Translate.Module := {
+  source := ""
+  tests := ""
+  cases := fun () => [("source", pure [[toJson AcBoard.tsSource]])]
+}
+
+private def deliveryOutputCases : Translate.Module := {
+  source := ""
+  tests := ""
+  cases := fun () => [("source", pure [[toJson AcDelivery.tsSource]])]
+}
+
+private def workspaceOutputCases : Translate.Module := {
+  source := ""
+  tests := ""
+  cases := fun () => [("source", pure [[toJson AcWorkspace.rustCommands]])]
 }
 
 def main (args : List String) : IO UInt32 := do
@@ -101,7 +125,7 @@ def main (args : List String) : IO UInt32 := do
   | ["rules"] => (← IO.getStdout).putStr readable; return 0
   | "cases" :: wanted =>
     (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJsonFor wanted [("journal", translated), ("origin", AcSourceOrigin.rules), ("board", AcBoard.rules), ("workspace", AcWorkspace.rules), ("promise", AcPromise.rules),
-      ("delivery", AcDelivery.rules), ("wiki", AcPublication.rules), ("worker", AcWorker.rules), ("landing", AcLanding.rules), ("rotation", AcRotation.rules), ("compose", AcCompose.rules), ("repository", AcRepository.rules), ("provider", providerCases), ("delivery-manual", deliveryManualCases), ("workspace-manual", workspaceManualCases), ("typescript-manual", typescriptManualCases)])).compress
+      ("delivery", AcDelivery.rules), ("wiki", AcPublication.rules), ("worker", AcWorker.rules), ("landing", AcLanding.rules), ("rotation", AcRotation.rules), ("compose", AcCompose.rules), ("repository", AcRepository.rules), ("provider", providerCases), ("delivery-manual", deliveryManualCases), ("workspace-manual", workspaceManualCases), ("generated-output::provider", providerOutputCases), ("generated-output::compose", composeOutputCases), ("generated-output::repository", repositoryOutputCases), ("generated-output::board", boardOutputCases), ("generated-output::delivery", deliveryOutputCases), ("generated-output::workspace", workspaceOutputCases)])).compress
     return 0
   | ["receipt-cases"] =>
     (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJson [("receipt", AcDelivery.receiptModule)])).compress

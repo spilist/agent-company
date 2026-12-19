@@ -500,6 +500,42 @@ fn render_changes(before: &Value, after: &Value) -> super::Result<Option<String>
         .collect::<Vec<_>>();
     names.sort();
     names.dedup();
+    let changed_names = names
+        .iter()
+        .filter(|name| before.get(*name) != after.get(*name))
+        .cloned()
+        .collect::<Vec<_>>();
+    for name in changed_names
+        .iter()
+        .filter(|name| name.starts_with("generated-output::"))
+    {
+        let suite = name
+            .strip_prefix("generated-output::")
+            .and_then(|rest| rest.split("::").next())
+            .unwrap_or_default();
+        let covered = changed_names.iter().any(|changed| match suite {
+            "provider" => changed.starts_with("provider::"),
+            "compose" => changed.starts_with("compose::"),
+            "repository" => changed.starts_with("repository::"),
+            "board" => changed.starts_with("board::"),
+            "delivery" => {
+                changed.starts_with("delivery::") || changed.starts_with("delivery-manual::")
+            }
+            "workspace" => {
+                changed.starts_with("workspace::") || changed.starts_with("workspace-manual::")
+            }
+            "docs" => changed.starts_with("docs::") || changed.starts_with("docs-manual::"),
+            "issues" => changed.starts_with("issues::"),
+            _ => false,
+        });
+        if !covered {
+            return Err(format!(
+                "Generated output {name} changed without a changed sampled rule for {suite}"
+            )
+            .into());
+        }
+    }
+    names.retain(|name| !name.starts_with("generated-output::"));
     let mut table = String::from("| 규칙 | 경우 | 전 | 후 |\n|---|---|---|---|\n");
     let mut changed = 0;
     for name in names {
@@ -784,6 +820,31 @@ mod tests {
     }
 
     #[test]
+    fn a_changed_generator_without_its_rule_rows_is_refused() {
+        let before = json!([
+            ["generated-output::provider::source", [["old source"]]],
+            ["provider::category", [[97, 0]]]
+        ]);
+        let generated_only = json!([
+            ["generated-output::provider::source", [["wrong source"]]],
+            ["provider::category", [[97, 0]]]
+        ]);
+        assert!(
+            render_changes(&before, &generated_only)
+                .unwrap_err()
+                .to_string()
+                .contains("changed without a changed sampled rule")
+        );
+        let both = json!([
+            ["generated-output::provider::source", [["new source"]]],
+            ["provider::category", [[97, 1]]]
+        ]);
+        let table = render_changes(&before, &both).unwrap().unwrap();
+        assert!(table.contains("| provider::category |"), "{table}");
+        assert!(!table.contains("generated-output"), "{table}");
+    }
+
+    #[test]
     fn an_install_with_no_rule_change_is_checked_not_absent() {
         let temp = tempfile::tempdir().unwrap();
         let repo = temp.path().join("repo");
@@ -1012,14 +1073,12 @@ mod tests {
                 .success()
         );
         let head = git(&repo, &["rev-parse", "HEAD"]).unwrap();
-        let table = for_options_in(&[format!("Install {}", head.trim()), "Hold".into()], &repo)
-            .unwrap()
-            .unwrap()
-            .unwrap();
+        let error = for_options_in(&[format!("Install {}", head.trim()), "Hold".into()], &repo)
+            .unwrap_err()
+            .to_string();
         assert!(
-            table.contains("| issues-manual::design_template |"),
-            "{table}"
+            error.contains("changed without a changed sampled rule"),
+            "{error}"
         );
-        assert!(table.contains("Choice"), "{table}");
     }
 }

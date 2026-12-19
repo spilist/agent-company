@@ -59,7 +59,6 @@ private def manualCases : Translate.Module := {
   source := ""
   tests := ""
   cases := fun () => [
-    ("format_document", pure [[toJson formatDocument]]),
     ("profile_required", pure (checkedProfiles.zipIdx.map fun (profile, index) =>
       [toJson index, toJson profile.name,
         match profile.required with | none => toJson "optional" | some rule => Rule.json rule])),
@@ -71,6 +70,15 @@ private def manualCases : Translate.Module := {
     ("vocabulary", pure (Relations.vocabulary.zipIdx.map fun (kind, index) =>
       [toJson index, toJson kind.name, toJson kind.inverse, toJson kind.transitive,
         toJson kind.acyclic, toJson kind.meaning]))
+  ]
+}
+
+private def outputCases : Translate.Module := {
+  source := ""
+  tests := ""
+  cases := fun () => [
+    ("source", pure [[toJson rustSource]]),
+    ("document", pure [[toJson formatDocument]])
   ]
 }
 
@@ -91,7 +99,7 @@ def main (args : List String) : IO UInt32 := do
     (← IO.getStdout).putStr ir
     return 0
   | ["cases"] =>
-    (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJson [("docs", translated), ("build", buildRules), ("docs-manual", manualCases)])).compress
+    (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJson [("docs", translated), ("build", buildRules), ("docs-manual", manualCases), ("generated-output::docs", outputCases)])).compress
     return 0
   | ["eval"] =>
     let input ← (← IO.getStdin).readToEnd
