@@ -23,6 +23,16 @@ def artifacts : List (String × String) := [
     "pub const RULES: &str = " ++ (Lean.Json.str readable).compress ++ ";\n\n" ++ rustSource ++ rules.rust),
   ("crates/ac-cli/src/workspace/schedule/spec/generated/ScheduleRules.tla", tlaSource)]
 
+private def outputSource : String :=
+  "// Generated from workspace/schedule/spec/Schedule.lean.\n" ++
+  "pub const RULES: &str = " ++ (Lean.Json.str readable).compress ++ ";\n\n" ++ rustSource ++ rules.rust
+
+private def outputCases : Translate.Module := {
+  source := ""
+  tests := ""
+  cases := fun () => [("source", pure [[Lean.toJson outputSource]])]
+}
+
 def main (args : List String) : IO UInt32 := do
   match args with
   | ["generate"] => Translate.generate artifacts
@@ -42,7 +52,7 @@ def main (args : List String) : IO UInt32 := do
     (← IO.getStdout).putStrLn (Json.arr results).compress
     return 0
   | ["cases"] =>
-    (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJson [("schedule", rules)])).compress
+    (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJson [("schedule", rules), ("generated-output::schedule", outputCases)])).compress
     return 0
   | _ =>
     (← IO.getStderr).putStrLn "usage: schedulespec generate | check-generated | rules | cases | schedule-eval"

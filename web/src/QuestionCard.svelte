@@ -175,10 +175,13 @@
   .grounds-html :global(pre) { overflow-x: auto; white-space: pre-wrap; }
   .rule-changes { margin-top: var(--g5); overflow-wrap: anywhere; }
   .rule-changes h3 { margin: 0 0 var(--g3); font-size: var(--fs-body); }
-  .rule-changes-html :global(table) { width: 100%; border-collapse: collapse; table-layout: auto; font-size: var(--fs-ui); line-height: 1.35; }
-  .rule-changes-html :global(th), .rule-changes-html :global(td) { border: 1px solid var(--line-strong); padding: var(--g1) var(--g2); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
-  .rule-changes-html :global(th):first-child, .rule-changes-html :global(td):first-child,
-  .rule-changes-html :global(th):nth-child(n+3), .rule-changes-html :global(td):nth-child(n+3) { width: 1%; white-space: nowrap; }
+  .rule-changes-html { max-width: 100%; min-width: 0; }
+  .rule-changes-html :global(table) { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: var(--fs-ui); line-height: 1.35; }
+  .rule-changes-html :global(th), .rule-changes-html :global(td) { border: 1px solid var(--line-strong); padding: var(--g1) var(--g2); text-align: left; vertical-align: top; white-space: normal; overflow-wrap: anywhere; word-break: break-word; }
+  .rule-changes-html :global(th):first-child, .rule-changes-html :global(td):first-child { width: 22%; }
+  .rule-changes-html :global(th):nth-child(2), .rule-changes-html :global(td):nth-child(2) { width: 34%; }
+  .rule-changes-html :global(th):nth-child(3), .rule-changes-html :global(td):nth-child(3),
+  .rule-changes-html :global(th):nth-child(4), .rule-changes-html :global(td):nth-child(4) { width: 22%; }
   .evidence-frame { display: block; width: 100%; height: 70vh; border: 1px solid var(--line-strong); background: var(--surface); margin-bottom: var(--g4); }
   .grounds-pic { display: block; width: 100%; margin-top: var(--g4); }
   .mend { margin-top: var(--g4); }

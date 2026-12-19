@@ -33,6 +33,7 @@ private def outputCases : Translate.Module := {
   source := ""
   tests := ""
   cases := fun () => [
+    ("minimum", pure [[Lean.toJson minimumAlternatives]]),
     ("source", pure [[Lean.toJson rustSource]]),
     ("design", pure [[Lean.toJson designTemplate]]),
     ("note", pure [[Lean.toJson noteTemplate]])

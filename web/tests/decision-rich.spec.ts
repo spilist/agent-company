@@ -328,6 +328,14 @@ test('an installation decision shows only the changed judge-seat rows on one pho
     await expect(changed).toContainText('평가자가 보고자');
     await page.screenshot({ path: info.outputPath('rule-changes-390x844.png') });
     expect(await changedRowsProblems(card)).toEqual([]);
+    await changed.locator('tbody td').nth(3).evaluate(cell => {
+      cell.textContent = JSON.stringify({ fields: Object.fromEntries(Array.from({ length: 24 }, (_, index) => [`field_${index}`, 'long value without spaces'])), operation: 'question' });
+    });
+    expect(await changed.evaluate(table => {
+      const element = table.querySelector('table')!;
+      const bounds = element.getBoundingClientRect();
+      return bounds.left >= 0 && bounds.right <= innerWidth;
+    })).toBe(true);
     await changed.locator('tbody').evaluate(tbody => {
       const row = tbody.querySelector('tr')!;
       for (let index = 0; index < 18; index += 1) tbody.append(row.cloneNode(true));

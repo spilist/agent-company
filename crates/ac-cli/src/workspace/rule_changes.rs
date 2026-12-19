@@ -123,7 +123,7 @@ fn inputs(options: &[String], cwd: &Path) -> super::Result<Option<Inputs>> {
     let generated = generated_requirements(&changed)?;
     let selected = specs(&changed)?;
     let rule_sources = selected.is_some();
-    let specs = if !generated.is_empty() && selected.is_none() {
+    let specs = if !generated.is_empty() {
         Some(SPECS.to_vec())
     } else {
         selected
@@ -171,6 +171,8 @@ fn generated_requirements(changed: &[String]) -> super::Result<Vec<String>> {
             Some("docs")
         } else if path == "crates/ac-cli/src/workspace/duty/generated.rs" {
             Some("duty")
+        } else if path == "crates/ac-cli/src/workspace/schedule/generated.rs" {
+            Some("schedule")
         } else if path.ends_with("/generated.rs")
             || path.ends_with("_generated.rs")
             || path.ends_with("generated.ts")
@@ -700,7 +702,12 @@ fn render_changes_with_generated(
                 },
                 "docs" => changed.starts_with("docs::") || changed.starts_with("docs-manual::"),
                 "duty" => changed.starts_with("duty::"),
-                "issues" => false,
+                "issues" => match specific {
+                    "minimum" => changed == "issues::minimum_alternatives",
+                    "design" | "note" => changed == "issues::minimum_alternatives",
+                    _ => false,
+                },
+                "schedule" => changed.starts_with("schedule::"),
                 _ => false,
             })
         };
@@ -761,6 +768,16 @@ fn render_changes_with_generated(
 }
 
 fn validate_output_source(before: &Rules, after: &Rules, name: &str) -> super::Result<()> {
+    if name == "generated-output::issues::design" || name == "generated-output::issues::note" {
+        let old = issues_template_source(before, name);
+        let new = issues_template_source(after, name);
+        if old.is_some() && old != new {
+            return Err(
+                format!("Generated output {name} changed outside its sampled rule data").into(),
+            );
+        }
+        return Ok(());
+    }
     let Some(specific) = name.strip_prefix("generated-output::provider::") else {
         return Ok(());
     };
@@ -778,6 +795,22 @@ fn validate_output_source(before: &Rules, after: &Rules, name: &str) -> super::R
         );
     }
     Ok(())
+}
+
+fn issues_template_source(rules: &Rules, name: &str) -> Option<String> {
+    let source = generated_result(rules, name)?;
+    let minimum = rules
+        .get("generated-output::issues::minimum")?
+        .values()
+        .find_map(|(_, result)| result.as_u64())?;
+    let mut normalized = source.replace(
+        &format!("at least {minimum} other alternatives"),
+        "at least @ other alternatives",
+    );
+    for index in 1..=minimum {
+        normalized = normalized.replace(&format!("| Alternative {index} | | |\n"), "");
+    }
+    Some(normalized)
 }
 
 fn provider_table_source(rules: &Rules) -> Option<String> {
@@ -1238,6 +1271,51 @@ mod tests {
                 .unwrap_err()
                 .to_string()
                 .contains("outside its sampled rule data")
+        );
+    }
+
+    #[test]
+    fn a_changed_issue_alternative_count_keeps_its_templates() {
+        let before = json!([
+            ["generated-output::issues::minimum", [[2]]],
+            [
+                "generated-output::issues::design",
+                [
+                    [
+                        "at least 2 other alternatives\n| Alternative 1 | | |\n| Alternative 2 | | |\n"
+                    ]
+                ]
+            ],
+            [
+                "generated-output::issues::note",
+                [
+                    [
+                        "at least 2 other alternatives\n| Alternative 1 | | |\n| Alternative 2 | | |\n"
+                    ]
+                ]
+            ],
+            ["issues::minimum_alternatives", [[2]]]
+        ]);
+        let after = json!([
+            ["generated-output::issues::minimum", [[3]]],
+            [
+                "generated-output::issues::design",
+                [[
+                    "at least 3 other alternatives\n| Alternative 1 | | |\n| Alternative 2 | | |\n| Alternative 3 | | |\n"
+                ]]
+            ],
+            [
+                "generated-output::issues::note",
+                [[
+                    "at least 3 other alternatives\n| Alternative 1 | | |\n| Alternative 2 | | |\n| Alternative 3 | | |\n"
+                ]]
+            ],
+            ["issues::minimum_alternatives", [[3]]]
+        ]);
+        let table = render_changes(&before, &after).unwrap().unwrap();
+        assert!(
+            table.contains("| issues::minimum_alternatives |"),
+            "{table}"
         );
     }
 
