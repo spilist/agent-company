@@ -32,7 +32,11 @@ private def outputCases : Translate.Module := {
   tests := ""
   cases := fun () => [
     ("source", pure [[Lean.toJson outputSource]]),
-    ("tla", pure [[Lean.toJson tlaSource]])
+    ("tla", pure [[Lean.toJson tlaSource]]),
+    ("tla_due", pure [[Lean.toJson tlaDue]]),
+    ("tla_should_start", pure [[Lean.toJson tlaShouldStart]]),
+    ("tla_uncertain", pure [[Lean.toJson tlaUncertain]]),
+    ("tla_next_due", pure [[Lean.toJson tlaNextDue]])
   ]
 }
 

@@ -673,12 +673,11 @@ fn render_changes(before: &Value, after: &Value) -> super::Result<Option<String>
                 },
                 "schedule" => match specific {
                     "source" => changed.starts_with("schedule::"),
-                    "tla" => {
-                        changed == "schedule::due"
-                            || changed == "schedule::should_start"
-                            || changed == "schedule::uncertain"
-                            || changed == "schedule::next_due"
-                    }
+                    "tla" => changed.starts_with("schedule::"),
+                    "tla_due" => changed == "schedule::due",
+                    "tla_should_start" => changed == "schedule::should_start",
+                    "tla_uncertain" => changed == "schedule::uncertain",
+                    "tla_next_due" => changed == "schedule::next_due",
                     _ => false,
                 },
                 "receipt" => {
