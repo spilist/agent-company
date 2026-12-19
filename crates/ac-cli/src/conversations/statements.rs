@@ -27,8 +27,6 @@ fn text(event: &Event) -> String {
 pub struct Found {
     pub statements: Vec<Statement>,
     pub deliveries_read: bool,
-    /// Time of the newest archived user message of any sender: what the archive holds of this
-    /// session, so inputs captured after it have not been imported.
     pub archived_through: Option<String>,
 }
 

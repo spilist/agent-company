@@ -1,10 +1,3 @@
-//! How far each main's archive reaches toward what the prompt hook captured, and the import that
-//! closes the gap without anyone running `ac conversations import` by hand.
-//!
-//! The hook records, per input, the provider, the session and the provider's own log path. A main
-//! with inputs captured after its archive's newest message gets that log imported (append-only,
-//! so cheap) before it is read. Each session is counted against its own boundary: another main's
-//! later import never hides it.
 use crate::conversations::{self, Found, input_db_path, statements};
 use crate::workspace::origin::Sender;
 use rusqlite::{Connection, OpenFlags, params};
@@ -16,8 +9,6 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 
-/// How far one main's archive reaches. `captured_later` is `None` when it cannot be counted:
-/// the session has no readable archive or the hook store cannot be read. Never a silent zero.
 #[derive(Serialize, Debug, PartialEq)]
 pub struct Reach {
     pub session: String,
@@ -26,20 +17,15 @@ pub struct Reach {
 }
 
 type Stamp = (u64, Option<SystemTime>);
-/// A session's log is not re-read more often than this, however fast it grows.
 const RETRY: Duration = Duration::from_secs(10);
 struct Attempt {
     imported: Option<Stamp>,
     at: Instant,
 }
-/// Each session's last successful import stamp and last attempt time, so an unchanged log is
-/// retried after a failed attempt but never re-read after a successful one.
 static TRIED: Mutex<Option<HashMap<String, Attempt>>> = Mutex::new(None);
 
-/// The archive of `provider_session`, brought up to its log first when the hook holds later input.
 pub(super) fn load(root: &Path, provider_session: &str) -> (Option<Found>, Reach) {
     let hook = input_db_path();
-    // Without the delivery table a delivery could pass for the commander's words: unread.
     let read = || {
         statements(root, root, provider_session, Sender::Person)
             .ok()
@@ -53,7 +39,6 @@ pub(super) fn load(root: &Path, provider_session: &str) -> (Option<Found>, Reach
         && let Some((agent, path)) = log_of(&hook, provider_session)
         && let Some(stamp) = due(provider_session, &path)
     {
-        // A failed import is not an error here: the count below keeps saying what is pending.
         if conversations::import(&agent, root, std::slice::from_ref(&path)).is_ok() {
             remember(provider_session, stamp);
             found = read();
@@ -109,9 +94,6 @@ fn log_of(store: &Path, session: &str) -> Option<(String, std::path::PathBuf)> {
     .map(|(provider, path)| (provider, path.into()))
 }
 
-/// Inputs the prompt hook holds for `session` after `through`, leaving out ac's own deliveries;
-/// `None` when the hook store cannot be read, so a failure never passes for zero. With no
-/// boundary every input counts.
 fn captured_after(store: &Path, session: &str, through: Option<&str>) -> Option<u64> {
     let db = Connection::open_with_flags(store, OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
     let at = match through {

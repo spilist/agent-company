@@ -1,5 +1,3 @@
-//! Recent's terminal words reach each main's own log without a hand import, and a main whose
-//! input is not yet archived is never reported as read because another main's import is newer.
 use super::super::{
     Workspace,
     conversation::{binding, start},
@@ -40,8 +38,6 @@ fn import(w: &Workspace, path: &Path) {
     );
 }
 
-/// The hook's own store, with the columns the server reads: what each input was, where its
-/// provider log lives and when (epoch seconds) it was typed.
 fn hook(state: &Path, rows: &[(&str, &Path, i64)]) {
     let dir = state.join("agent-company");
     std::fs::create_dir_all(&dir).unwrap();
@@ -57,7 +53,6 @@ fn hook(state: &Path, rows: &[(&str, &Path, i64)]) {
 }
 
 fn at(second: u8) -> i64 {
-    // 2026-12-08T00:00:00Z
     1796688000 + i64::from(second)
 }
 
@@ -79,7 +74,6 @@ fn new_words_reach_recent_without_a_hand_import_and_each_main_keeps_its_own_boun
         w.directory.path().join("b.jsonl"),
     );
 
-    // Main A: one word archived by hand, a second typed later and only in its log.
     log(&a, &[typed("fixture-worker-a", "a-1", 1, "First to A.")]);
     import(&w, &a);
     log(
@@ -89,7 +83,6 @@ fn new_words_reach_recent_without_a_hand_import_and_each_main_keeps_its_own_boun
             typed("fixture-worker-a", "a-2", 5, "Second to A, never imported."),
         ],
     );
-    // Main B: archived through second 30, so a global "newest statement" would sit at 30.
     log(&b, &[typed("fixture-worker-b", "b-1", 30, "Late to B.")]);
     import(&w, &b);
     hook(
@@ -125,7 +118,6 @@ fn new_words_reach_recent_without_a_hand_import_and_each_main_keeps_its_own_boun
     assert_eq!(reach("fixture-worker-b")["captured_later"], 0);
     assert_eq!(shown["captured_later"], 0);
 
-    // A log that cannot be read leaves A's newest input pending, not hidden by B's later import.
     std::fs::remove_file(&a).unwrap();
     hook(&state, &[("fixture-worker-a", &a, at(40))]);
     let shown = w.show()["terminal"].clone();
@@ -144,7 +136,6 @@ fn new_words_reach_recent_without_a_hand_import_and_each_main_keeps_its_own_boun
         "B's import at 30 does not hide A's input at 40"
     );
 
-    // A main with no archive and no log is unknown, never zero, and so is the total.
     hook(
         &state,
         &[("fixture-worker-b", Path::new("/nonexistent"), at(50))],
@@ -190,7 +181,6 @@ fn a_failed_import_retries_an_unchanged_log_after_the_interval() {
             .collect()
     };
 
-    // A transient import failure leaves the unchanged log pending, not marked as imported.
     let archive = w.store.join("conversations.sqlite3");
     let mode = std::fs::metadata(&archive).unwrap().permissions().mode();
     std::fs::set_permissions(&archive, std::fs::Permissions::from_mode(mode & !0o222)).unwrap();
@@ -198,7 +188,6 @@ fn a_failed_import_retries_an_unchanged_log_after_the_interval() {
     assert_eq!(events(&failed), ["a-1"], "{failed}");
     assert_eq!(failed["captured_later"], 1, "{failed}");
 
-    // Restoring the archive without touching the log does not retry before the interval.
     std::fs::set_permissions(&archive, std::fs::Permissions::from_mode(mode)).unwrap();
     let immediate = w.show()["terminal"].clone();
     assert_eq!(events(&immediate), ["a-1"], "{immediate}");
@@ -207,7 +196,6 @@ fn a_failed_import_retries_an_unchanged_log_after_the_interval() {
     assert_eq!(unchanged.len(), stamp.len());
     assert_eq!(unchanged.modified().unwrap(), stamp.modified().unwrap());
 
-    // After the interval the same unchanged log is imported and the word stops pending.
     std::thread::sleep(Duration::from_secs(11));
     let retried = w.show()["terminal"].clone();
     assert_eq!(events(&retried), ["a-1", "a-2"], "{retried}");

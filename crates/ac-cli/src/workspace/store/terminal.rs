@@ -1,10 +1,3 @@
-//! What the commander said to main in a terminal, for Recent.
-//!
-//! Person attribution is `conversations::statements` (Lean-generated `attribute_all`), so
-//! deliveries, pasted notices and system rows stay out. The list is read from the conversation
-//! archive. A main whose prompt hook holds later input has its log imported first (`reach`), and
-//! `sessions` says, per main and against its own boundary, how far the archive reaches, so one
-//! main's import never makes another look fully read.
 use crate::{
     conversations::input_db_path,
     journal,
@@ -18,12 +11,8 @@ use std::path::Path;
 mod reach;
 pub use reach::Reach;
 
-/// The one record that cites a terminal statement as its source. Only a mission revision or a
-/// main commission can be proved from the journal; an answer or refusal given in the terminal
-/// has no record until CLI statements can be the source of a promise.
 #[derive(Serialize, Debug, PartialEq)]
 pub struct Treatment {
-    /// `work` (a goal was opened from it) or `commissioned` (it made a main).
     pub kind: &'static str,
     pub reference: String,
     pub title: Option<String>,
@@ -31,7 +20,6 @@ pub struct Treatment {
 
 #[derive(Serialize, Debug)]
 pub struct TerminalStatement {
-    /// The workspace session of the main that heard it.
     pub session: String,
     pub event: String,
     pub recorded_at: String,
@@ -42,15 +30,9 @@ pub struct TerminalStatement {
 #[derive(Serialize, Debug, Default)]
 pub struct Terminal {
     pub statements: Vec<TerminalStatement>,
-    /// The newest statement time shown.
     pub read_through: Option<String>,
-    /// Per main, in registration order, how far its archive reaches (provider session ids).
     pub sessions: Vec<Reach>,
-    /// Inputs the prompt hook captured after each main's own boundary that are not ac
-    /// deliveries, summed. Unverified: some may be pasted text. `None` when any main's count is
-    /// unknown.
     pub captured_later: Option<u64>,
-    /// Main sessions whose archive could not be read.
     pub unread: Vec<String>,
 }
 
@@ -62,7 +44,6 @@ pub(in crate::workspace) fn read(
     sessions: &[Session],
     journal: &journal::Journal,
 ) -> Result<Option<Terminal>> {
-    // Terminal speech is private: only the commander's own whole view carries it.
     if !commander {
         return Ok(None);
     }
@@ -141,7 +122,6 @@ pub(in crate::workspace) fn read(
     Ok(Some(terminal))
 }
 
-/// Sizes and times of the stores behind the list, so an import or a new hook capture changes the tag.
 pub(in crate::workspace) fn stamps(
     root: &Path,
 ) -> Vec<Option<(u64, Option<std::time::SystemTime>)>> {

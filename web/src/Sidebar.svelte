@@ -29,7 +29,6 @@
       return [{ thread, message }];
     });
   });
-  // Terminal speech has no thread: each statement stands alone beside the web posts, newest first.
   const terminalRows = $derived(full?.terminal?.statements ?? []);
   type Row = { at: string; web?: (typeof recent)[number]; terminal?: TerminalStatement };
   const merged = $derived(([
