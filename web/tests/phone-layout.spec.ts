@@ -247,7 +247,7 @@ async function move(page: Page, reader: Locator, direction: number, chromium: bo
 
 test.describe('phone workspace', () => {
   test.use(phone);
-  test('a decision and its redo share one keyboard below the scrolling conversation', async ({ page, browserName }, info) => {
+  test('a decision answer shares one keyboard below the scrolling conversation', async ({ page, browserName }, info) => {
     const f = await started(page);
     try {
       const thread = f.show().comments[0].thread;
@@ -290,17 +290,6 @@ test.describe('phone workspace', () => {
       await expect(controls).toHaveCount(0);
       await expect(message(page)).toBeVisible();
       await expect(answer).toHaveValue('q');
-      await answer.tap();
-      await pane(page).getByRole('button', { name: 'Redo this decision instead' }).tap();
-      const redo = pane(page).getByLabel('Why should this be redone?', { exact: true });
-      await redo.tap();
-      await expect(keys).toHaveCount(1);
-      await page.locator('.vkb-letters button').first().tap();
-      await expect(redo).toHaveValue('q');
-      await expect(answer).toHaveValue('q');
-      await pane(page).getByRole('button', { name: 'Cancel', exact: true }).tap();
-      await expect(keys).toHaveCount(0);
-      await expect(message(page)).toBeVisible();
 
       // A lost receipt must still be recoverable when the ordinary composer is hidden.
       await page.route('**/api/commands', route => route.abort('failed'), { times: 1 });

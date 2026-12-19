@@ -27,7 +27,7 @@ A tab opened before these checks shipped needs one manual reload.
 An idle page reloads at its current address, restoring the board, conversation and article reading positions.
 When an article reflows during reload, the reader keeps the visible block in place until you interact with the page.
 While typing, **New version ready** appears until you send or leave the field.
-Finish or cancel an open message edit or redo form first, and save or close any Settings form you are editing.
+Finish or cancel an open message edit first, and save or close any Settings form you are editing.
 The page waits for uploads and writes and checks the version again before reloading.
 If the server still delivers the old page, the notice stays visible and the tab stops automatic reloads for that pair of revisions.
 Refresh manually after the server finishes switching builds.
@@ -183,7 +183,7 @@ Expand a question to see its outcome and grounds. **Open in conversation** goes 
 Answers without that evidence remain under **All** with their respondent. History never adds to the waiting count or grants approval.
 **Decisions** lists questions waiting for the connected identity, longest wait first.
 Each card shows up to three lines of the question, a direct link to its subject when known, a link to the full decision, then the waiting time, repository at company level when known, and goal or board.
-On a phone or touch screen those facts share one row and long names end in an ellipsis, sharing the space that is left evenly; the redo and replacement notes take their own row.
+On a phone or touch screen those facts share one row and long names end in an ellipsis, sharing the space that is left evenly; the replacement note takes its own row.
 At 650px and narrower the words Repository, Goal and Board are left to screen readers; a shortened name stays whole in its link text and title, and a repository's also in its address.
 Use `ac workspace ask THREAD "TEXT" --about wiki:PUBLICATION_ID` or `--about thread:THREAD_ID` to name the subject.
 Use the `id` of a published entry in `wiki.publications` or a conversation in `threads` from `ac workspace show`.
@@ -195,8 +195,6 @@ Before a phone loads the full board, either one opens the question in place; if 
 A choice sends the optional opinion with the answer. **Comment** sends text for main to review. **Note only** leaves the question open and excludes the note from answer recognition.
 A choice or **Answer ↗** closes the question and removes it from the list.
 If the question changes before submission, the conversation shows its current state.
-The respondent can ask for a redo in the full view.
-A card being redone stays on the list, and the full view of the new question includes the redo reason.
 When a question replaces another, its card counts the wait from the original question.
 A question whose subject changed (a changed requirement, mission revision or adopted conclusion), that a later question replaced, or whose work was cancelled is not listed as a decision; the person responsible for asking again sees **Question must be asked again** beside the decisions.
 A new question replaces the open one in that conversation.
@@ -251,7 +249,7 @@ At rest the rail pads its controls above the bottom inset and the stage ends abo
 When the on-page keyboard opens, the panel takes that inset and the stage and rail give it back.
 The [keyboard dock](src/keyboard.svelte.ts) has one active field with `inputmode="none"`.
 Changing fields or crossing the 900 px breakpoint commits pending composition before handing off the keys.
-Below 900 px every editor supplies its keys to the same shell row, including New request, New post-it, Message, opinions, redo requests, report replies and edits.
+Below 900 px every editor supplies its keys to the same shell row, including New request, New post-it, Message, opinions, report replies and edits.
 The key rows use Overlord’s side insets and the shell takes the bottom safe inset once.
 The stage and rail reserve only the height of the fixed board composer above the keys so the last post-it and rail controls stay reachable.
 At desktop widths the ordinary composers keep their own keys and a field in scrolling content uses the bottom of its pane or shell.
@@ -620,7 +618,7 @@ Overlord in the frame keeps its own browser storage, which a browser may keep ap
 Opening another page cancels a request in flight at once on Safari while the old page is still shown, so a single network failure of the workspace observation waits for the next observation, three seconds later, before the page reads as disconnected.
 
 Tap the text field on a phone to open Overlord's HTML keyboard.
-Only the active editor shows the Hide keyboard button. Messages, decisions, redo requests and edits share that control.
+Only the active editor shows the Hide keyboard button. Messages, decisions and edits share that control.
 In a conversation, pressing a letter shows it at the selection immediately, including the next Korean syllable.
 The keyboard resolves swipes, cancellations and overlapping presses before the letter becomes part of the draft.
 A cancelled press restores the prior text and selection.

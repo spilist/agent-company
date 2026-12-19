@@ -4,7 +4,7 @@
   import DecisionSubject from './DecisionSubject.svelte';
   import { productOfThread } from './products.ts';
   import { onMount, type Snippet } from 'svelte';
-  import { actorName, addressOf, hasGrounds, keyOfTarget, parentTitle, placeOf, repositoryAddress, threadTitle, type Listing, type Question, type Target, type Workspace } from './workspace.ts';
+  import { addressOf, hasGrounds, keyOfTarget, parentTitle, placeOf, repositoryAddress, threadTitle, type Listing, type Question, type Target, type Workspace } from './workspace.ts';
   // With `grounds`, a card opens in place: its whole question and what `grounds` draws for it, without the conversation; `follow` hears each open and close.
   let { archive, loadHistory, data, root, open, visit, at, repository = '', enter, push, grounds, follow }: { follow?: (question: Question, open: boolean) => void; archive?: Workspace; loadHistory?: () => void; data: Listing; push?: { endpoint: string; token: string }; repository?: string; enter?: (slug: string) => void; root: string; open: (thread: string, decision?: string) => void; visit: (target: Target) => void; at?: number; grounds?: Snippet<[Question]> } = $props();
   let expanded = $state(false);
@@ -45,7 +45,7 @@
   <p class="head section-title"><strong>Decisions</strong>{#if cards.length}<span>{cards.length} waiting</span>{:else if also.length}<span>{also.length} {also.length === 1 ? 'conversation needs' : 'conversations need'} you</span>{:else}<span class="none">No decision is waiting for you.</span>{/if}
     {#if archive || loadHistory}<button class="past" aria-expanded={expanded} onclick={loadHistory ?? (() => expanded = !expanded)}>History</button>{/if}
   </p>
-  {#if push}<DecisionPush {...push} {root} {data} pending={cards.some(card => card.question.state !== 'mending')} />{/if}
+  {#if push}<DecisionPush {...push} {root} {data} pending={cards.length > 0} />{/if}
   {#if expanded && archive}
     <DecisionHistory data={archive} {root} {repository} {navigate} />
   {/if}
@@ -55,7 +55,7 @@
     {@const since = rootSince(question)}
     {@const excerpt = question.body.split('\n', 1)[0].slice(0, 100)}
     {@const whole = !!grounds && opened.includes(question.id)}
-    <article class="decision board-card" class:mending-card={question.state === 'mending'} data-decision={question.id}>
+    <article class="decision board-card" data-decision={question.id}>
       <p class="ask" class:whole><span id={`preview-${question.id}`}>{excerpt}</span>{question.body.slice(excerpt.length)}</p>
       <DecisionSubject {root} {data} {question} />
       <a class="grounds" {href} aria-describedby={`preview-${question.id}`} aria-expanded={grounds ? whole : undefined} onclick={e => grounds
@@ -63,7 +63,6 @@
         : navigate(e, href, question)}>{whole ? 'Close' : hasGrounds(question) ? 'Read grounds' : 'Open decision'} <span aria-hidden="true">{grounds ? (whole ? '▴' : '▾') : '↗'}</span></a>
       {#if whole}{@render grounds!(question)}{/if}
       <p class="facts">
-        {#if question.state === 'mending'}<b role="status">Redoing with {actorName(data, question.actor)}{thread.status.state === 'question_stale' ? ' · Premise changed' : ''}</b>{/if}
         {#if question.supersedes}<span class="replaces">This question replaces an earlier decision.</span>{/if}
         <time datetime={since} title={new Date(since).toLocaleString()}>Waiting {waited(since)}</time>
         {#if home && !repository}
@@ -90,16 +89,15 @@
   .grounds { display: inline-flex; align-items: center; justify-self: start; gap: var(--g2); padding: var(--g2) var(--g5); min-height: var(--tap); border-radius: var(--r); border: 1px solid var(--fg); color: var(--fg); font-weight: 600; text-decoration: none; }
   @media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) { .grounds:hover { background: var(--fg); color: var(--bg); } }
   .grounds:focus-visible { background: var(--fg); color: var(--bg); }
-  .mending-card { border-left-color: var(--line-strong); }
   .facts { display: flex; align-items: center; flex-wrap: wrap; gap: 0 var(--g4); margin: 0; font-size: var(--fs-ui); color: var(--dim); min-width: 0; }
-  .facts a, .facts b { overflow-wrap: anywhere; }
+  .facts a { overflow-wrap: anywhere; }
   time { color: var(--need); font-weight: 600; white-space: nowrap; display: inline-block; min-width: var(--width-clock); }
   .also { display: flex; flex-wrap: wrap; gap: 0 var(--g4); margin-top: var(--g2); padding: var(--g1) 0 var(--g1) var(--g5); border-left: 3px solid var(--need); text-decoration: none; overflow-wrap: anywhere; }
   .also b { color: var(--need); font-weight: 600; }
   @media (max-width: 650px), (pointer: coarse) {
     .facts { display: grid; grid-template-columns: max-content minmax(0, max-content) minmax(0, 1fr); }
     .facts:has(.name + .name) { grid-template-columns: max-content minmax(0, max-content) minmax(0, max-content) minmax(0, 1fr); }
-    .facts b, .facts .replaces { grid-column: 1 / -1; }
+    .facts .replaces { grid-column: 1 / -1; }
     .facts .name { position: relative; min-width: 0; display: flex; align-items: center; gap: var(--g2); }
     .facts .label { flex: none; white-space: nowrap; }
     .facts a { display: block; min-width: 0; line-height: var(--tap); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

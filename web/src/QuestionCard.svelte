@@ -10,7 +10,6 @@
   let composing = $state('');
   let draft = $state('');
   let answerInput = $state<AnswerInput>();
-  let mendInput = $state<AnswerInput>();
   let images = $state<ImageRef[]>([]);
   let uploading = $state(false);
   let uploadTotal = $state(0), uploadIndex = $state(0);
@@ -20,8 +19,6 @@
   let card: HTMLElement;
   const id = $derived(question.id);
   let showGrounds = $state(false);
-  let mendReason = $state('');
-  let mendOpen = $state(false);
   let evidence = $state('');
   let evidenceLoading = $state(false);
   let evidenceFailed = $state(false);
@@ -54,8 +51,7 @@
     if (await send({ operation: 'answer', thread: question.thread, question: question.id, basis: question.response_basis, body, ...attachments(images) })) { if (answer === body) { answer = ''; draft = ''; localStorage.setItem(`ac.answer.${question.id}`, ''); } images = []; }
     else {
       const fresh = data.questions.find(q => q.id === question.id);
-      problem = fresh?.state === 'mending' ? 'This question is being redone; open the conversation to see the new question.'
-        : fresh?.state === 'stale' ? 'This question\'s premise changed; open the conversation and wait for the new question.'
+      problem = fresh?.state === 'stale' ? 'This question\'s premise changed; open the conversation and wait for the new question.'
         : 'The workspace refused it; read the current conversation before trying again.';
     }
   }
@@ -80,13 +76,7 @@
       images = images.filter(image => !attached.includes(image));
     }
   }
-  async function requestMend() {
-    mendInput?.flush();
-    if (!mendReason.trim()) return;
-    if (await send({ operation: 'request_mend', thread: question.thread, question: question.id, reason: mendReason.trim() })) { mendReason = ''; mendOpen = false; }
-  }
   const replacement = $derived(data.questions.find(q => q.id === question.superseded_by));
-  const redoReason = $derived(data.questions.find(q => q.id === question.supersedes)?.mend_reason);
   async function attach(files: File[]) {
     uploading = true; problem = ''; uploadTotal = files.length; uploadIndex = 0;
     try { for (const file of files) { uploadIndex += 1; if (images.length >= 8) throw new Error('An answer can include up to eight images.'); const image = await upload(file); images = [...images, image]; } }
@@ -106,7 +96,6 @@
     <p class="prose reason">{question.withdrawal.reason}</p>
   {:else if question.state === 'superseded'}
     <p class="muted">{replacement ? actorName(data, replacement.actor) : 'The asker'} replaced this decision{replacement?.thread === question.thread ? ' with a later question in this conversation' : ' in a later conversation'}.</p>
-  {:else if question.state === 'mending'}<p class="stale" role="status">{actorName(data, question.actor)} is redoing this decision.</p>{#if problem}<p class="stale" role="alert">{problem}</p>{/if}
   {:else if question.state === 'stale'}<p class="stale" role="status">This question's premise changed, so it must be asked again. Continue the conversation while main asks the new question.</p>{#if problem}<p class="stale" role="alert">{problem}</p>{/if}
   {:else if question.state === 'waiting'}<p class="muted">Waiting for {actorName(data, question.respondent)}.</p>
   {/if}
@@ -130,9 +119,8 @@
   {/if}
   {#if question.state === 'yours'}
     <p class="eyebrow">YOUR DECISION</p>
-    {#if redoReason}<p class="redone">Redo requested: {redoReason}</p>{/if}
     {#if elsewhere}
-    {#if answer || images.length}<p class="redone" role="status">Your saved answer is waiting in the conversation.</p>{/if}
+    {#if answer || images.length}<p class="saved-answer" role="status">Your saved answer is waiting in the conversation.</p>{/if}
     <ul class="choices" aria-label="Choices">{#each question.options as option}<li>{option}</li>{/each}</ul>
     <button type="button" class="elsewhere" onclick={elsewhere}>Answer in the conversation ↗</button>
     {:else}
@@ -149,14 +137,6 @@
         </div>{#if problem}<p class="stale" role="alert">{problem}</p>{/if}
       </AnswerInput>
     </form>
-    {#if question.respondent === data.actor && !mendOpen}
-      <div class="mend"><button type="button" disabled={disabled} onclick={() => mendOpen = true}>Redo this decision instead</button></div>
-    {:else if mendOpen}
-      <form class="mend-form" onsubmit={e => { e.preventDefault(); void requestMend(); }}>
-        <AnswerInput bind:this={mendInput!} bind:value={mendReason} label="Why should this be redone?" placeholder="What needs to change?" rows={2} />
-        <div class="actions"><button type="submit" disabled={disabled || !mendReason.trim()}>Ask to redo</button><button type="button" onclick={() => mendOpen = false}>Cancel</button></div>
-      </form>
-    {/if}
     {/if}
   {/if}
   {#if question.affects.length}<p class="muted">One shared choice affects {question.affects.length} related {question.affects.length === 1 ? 'responsibility' : 'responsibilities'}.</p><TargetLinks {data} targets={question.affects} {visit} label="Affected responsibilities" />{/if}
@@ -166,7 +146,7 @@
   input[type=file] { display: none; }.thumbs { display: flex; flex-wrap: wrap; gap: var(--g2); }.thumb { display: flex; align-items: end; gap: var(--g0); }.thumb img { width: var(--width-thumb); height: 56px; object-fit: cover; border: 1px solid var(--line-strong); }.question { border-left: 5px solid var(--dim); }.question[data-state="yours"] { border-left-color: var(--need); }.options { display: flex; flex-wrap: wrap; gap: var(--g3); margin: var(--g4) 0; }.options button { text-align: left; font-size: var(--fs-body); padding: var(--g2) var(--g5); color: var(--fg); text-decoration: underline; box-shadow: inset 0 0 0 1px var(--fg); max-width: 100%; overflow-wrap: anywhere; }form { display: grid; gap: var(--g4); margin-top: var(--g6); }form button { justify-self: end; font-size: var(--fs-body); }form button[type=submit]:enabled { font-weight: 700; box-shadow: inset 0 0 0 2px var(--fg); }.eyebrow { margin: 0; font-size: var(--fs-ui); font-weight: 600; letter-spacing: .05em; color: var(--need); }.stale { font-size: var(--fs-ui); line-height: 1.6; color: var(--need); margin: 0; }
   .choices { margin: var(--g3) 0; padding-left: var(--g7); font-size: var(--fs-read); line-height: 1.6; overflow-wrap: anywhere; }
   .elsewhere { min-height: var(--tap); padding: var(--g2) var(--g5); font-weight: 600; box-shadow: inset 0 0 0 1px var(--fg); }
-  .redone { margin: var(--g1) 0 0; font-size: var(--fs-ui); color: var(--fg); }
+  .saved-answer { margin: var(--g1) 0 0; font-size: var(--fs-ui); color: var(--fg); }
   .grounds-toggle { margin-top: var(--g4); font-size: var(--fs-body); padding: var(--g2) var(--g5); color: var(--fg); text-decoration: underline; box-shadow: inset 0 0 0 1px var(--fg); }
   .grounds { margin-top: var(--g4); padding: var(--g5) var(--g7); background: var(--surface); border-left: 3px solid var(--line-strong); overflow-wrap: anywhere; font-size: var(--fs-read); line-height: 1.7; }
   .grounds-html :global(p) { margin: var(--g3) 0; }
@@ -175,8 +155,6 @@
   .grounds-html :global(pre) { max-width: 100%; overflow-x: auto; white-space: pre-wrap; }
   .evidence-frame { display: block; width: 100%; height: 70vh; border: 1px solid var(--line-strong); background: var(--surface); margin-bottom: var(--g4); }
   .grounds-pic { display: block; width: 100%; margin-top: var(--g4); }
-  .mend { margin-top: var(--g4); }
-  .mend button { font-size: var(--fs-ui); padding: var(--g2) var(--g5); color: var(--fg); text-decoration: underline; box-shadow: inset 0 0 0 1px var(--fg); }
   .attach { margin-right: auto; }
   .uploading { margin-right: auto; font-size: var(--fs-ui); color: var(--fg-muted); }
   .actions { display: flex; justify-content: flex-end; gap: var(--g4); flex-wrap: wrap; }
@@ -187,9 +165,8 @@
     .attach { min-width: var(--tap); font-size: var(--fs-title); }
     .attach span { display: none; }
     .question:has(:global(.keyboard-open)) form { gap: var(--g1); }
-    .question:has(:global(.keyboard-open)) .mend { margin-top: var(--g1); }
     .actions { gap: var(--g1); }
     .actions button { padding-inline: var(--g1); }
-    .options button, form button, .grounds-toggle, .mend button { min-height: var(--tap); }
+    .options button, form button, .grounds-toggle { min-height: var(--tap); }
   }
 </style>
