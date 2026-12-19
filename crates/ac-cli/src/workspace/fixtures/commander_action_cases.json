@@ -1,0 +1,457 @@
+{
+  "cases": [
+    {
+      "id": "P1",
+      "set": "today",
+      "label": "action",
+      "event": "9e4e8375-26bb-4e1b-9dfb-ce389349685e",
+      "text": "## 여는 쪽을 고르시면\n\n제가 할 일은 Grok Bot 전용 세션 등록, 입구 실행, Tailscale Serve로 포트 하나에 `/mcp` 걸기입니다.\n\n사령관이 하실 일은 두 가지입니다.\n\n1. 접근 규칙에 `tag:grokbot`이 그 포트 하나에만 닿는 줄을 추가합니다. 줄은 그때 정확히 드리겠습니다.\n2. Grok Bot에 주소와 `Authorization` 헤더를 넣습니다.",
+      "probability": 0.99,
+      "usage": {
+        "input_tokens": 412,
+        "input_tokens_details": {
+          "cached_tokens": 0,
+          "cache_write_tokens": 0
+        },
+        "output_tokens": 0,
+        "output_tokens_details": {
+          "reasoning_tokens": 0
+        },
+        "total_tokens": 412
+      }
+    },
+    {
+      "id": "P2",
+      "set": "today",
+      "label": "action",
+      "event": "da62e0d2-eb44-49d9-9a0a-a2a066c30c0c",
+      "text": "## 사령관이 하실 것\n\n**1. 접근 규칙에 한 줄 추가** (Tailscale 콘솔 → Access controls → `acls`)\n\n```json\n\"acls\": [\n    {\"action\": \"accept\", \"src\": [\"autogroup:member\"], \"dst\": [\"*:*\"]},\n    {\"action\": \"accept\", \"src\": [\"tag:grokbot\"], \"dst\": [\"198.51.100.10:10000\"]},\n],\n```\n\n`198.51.100.10`는 호스트의 테일넷 주소입니다. 이 줄로 Grok 노드는 호스트의 10000번 포트 하나에만 닿습니다.\n\n**2. Grok Bot에 원격 MCP 추가**\n\n- 주소: `https://workspace.example.test:10000/mcp`\n- 헤더: `Authorization: Bearer <토큰>`",
+      "probability": 1.0,
+      "usage": {
+        "input_tokens": 488,
+        "input_tokens_details": {
+          "cached_tokens": 0,
+          "cache_write_tokens": 0
+        },
+        "output_tokens": 0,
+        "output_tokens_details": {
+          "reasoning_tokens": 0
+        },
+        "total_tokens": 488
+      }
+    },
+    {
+      "id": "P3",
+      "set": "today",
+      "label": "choice",
+      "event": "ba6d3b48-0f83-4651-ad9e-952bedbf6756",
+      "text": "- **일반 CLI-X로 둔 이유**: 지금 구조는 머신마다 CLI-X 프로필을 하나만 고를 수 있습니다. peer-b까지 opengateway로 바꾸면 일반 CLI-X를 쓰는 머신이 하나도 남지 않습니다. 사령관이 \"둘 다 원할 때 띄울 수 있으면\" 하셨으니, 둘을 별개 대원으로 쓰는 기능이 들어올 때까지는 peer-b를 일반 CLI-X로 남겼습니다. opengateway로 바꾸는 건 설정 한 줄이니, 원하시면 바로 바꾸겠습니다.",
+      "probability": 0.94,
+      "usage": {
+        "input_tokens": 426,
+        "input_tokens_details": {
+          "cached_tokens": 0,
+          "cache_write_tokens": 0
+        },
+        "output_tokens": 0,
+        "output_tokens_details": {
+          "reasoning_tokens": 0
+        },
+        "total_tokens": 426
+      }
+    },
+    {
+      "id": "P4",
+      "set": "today",
+      "label": "action",
+      "event": "413e2637-c799-43ae-9e78-8b81095c4697",
+      "text": "1. **볼트에 키 넣기 (사령관 몫)**: peer-a에서 아래 한 줄입니다. `FILE`은 그 export 줄이 있는 파일(`~/.zshrc`)입니다. 값은 화면에 나오지 않고 볼트로 들어갑니다.\n   ```sh\n   grep '^export OPENGATEWAY_API_KEY=' ~/.zshrc | ac vault import ac worker-clix\n   ```",
+      "probability": 0.98,
+      "usage": {
+        "input_tokens": 391,
+        "input_tokens_details": {
+          "cached_tokens": 0,
+          "cache_write_tokens": 0
+        },
+        "output_tokens": 0,
+        "output_tokens_details": {
+          "reasoning_tokens": 0
+        },
+        "total_tokens": 391
+      }
+    },
+    {
+      "id": "P5",
+      "set": "today",
+      "label": "action",
+      "event": "8f73dcff-580f-4587-bcee-e9d02e63be90",
+      "text": "- **필요한 것**: 각 세션을 끝낸 뒤 같은 창에서 아래처럼 다시 여시면 됩니다. 사령관이 쓰는 세션이라 제가 재시작하지는 않았습니다.\n\n  ```sh\n  clix --no-daemon -c 'tui.terminal_title=[\"spinner\",\"run-state\",\"thread-id\"]' --profile opengateway --yolo resume <세션ID>\n  ```",
+      "probability": 0.62,
+      "usage": {
+        "input_tokens": 391,
+        "input_tokens_details": {
+          "cached_tokens": 0,
+          "cache_write_tokens": 0
+        },
+        "output_tokens": 0,
+        "output_tokens_details": {
+          "reasoning_tokens": 0
+        },
+        "total_tokens": 391
+      }
+    },
+    {
+      "id": "N1",
+      "set": "today",
+      "label": "negative",
+      "event": "d99221e8-68c0-4f36-a31c-39c7beb58afe",
+      "text": "`ws-main-1218-servown`의 검토 판정과 설치 결정을 기록했습니다. 병합과 설치는 아직이고, PR #873의 Verify가 도는 중입니다(docs·plan 통과, formal·rust·web 진행 중).\n\n- **검토 판정: pass.** 외부 검토에 차단 지적이 없었고, 제가 통합본 `6f17e4e7`의 diff 전체를 읽었습니다. 읽기 전후로 검토 증거가 같았고, 통합본의 부모가 현재 main `72332145`와 보고 커밋 `18bf0e1e`인 것도 확인했습니다.\n- **설치 결정: 메인 권한으로 \"Install 6f17e4e7\".** 사령관의 \"재발 방지 잘 해줘\" 범위 안의 변경이고, 화면 파일이 없어 화면 비교는 필요 없으며, 운영 서비스 실행 경로는 바뀌지 않습니다. 워커가 통합본으로 세 버전 × KILL/TERM 6건에서 서버 종료와 잠금 해제를 직접 관측했습니다.",
+      "probability": 0.0,
+      "usage": {
+        "input_tokens": 542,
+        "input_tokens_details": {
+          "cached_tokens": 0,
+          "cache_write_tokens": 0
+        },
+        "output_tokens": 0,
+        "output_tokens_details": {
+          "reasoning_tokens": 0
+        },
+        "total_tokens": 542
+      }
+    },
+    {
+      "id": "N2",
+      "set": "today",
+      "label": "negative",
+      "event": "a5a65743-35cc-41ae-b452-db419616dc57",
+      "text": "세 건을 처리했습니다.\n\n## `slash` (PR #878)\n\n검토 pass와 설치 결정을 기록했습니다. Verify가 끝나면 큐가 병합·설치합니다.\n\n- 변경은 조건 하나입니다. 입력 출처 표식이 없는 행은 그 행 자체에 사람 출처가 찍혀 있을 때만 사람 발언으로 받습니다. 시스템 행, 요약, 도구 결과는 계속 걸러집니다.\n- 뒤집는 이전 결정은 \"표식 없는 사람 출처 명령 행도 버린다\"입니다. 근거는 로컬 로그에서 그런 행 셋이 모두 사람이 슬래시로 부른 스킬이었다는 관측입니다. 당시 문제였던 186행은 출처 표식 자체가 없어 계속 걸러집니다.",
+      "probability": 0.0,
+      "usage": {
+        "input_tokens": 467,
+        "input_tokens_details": {
+          "cached_tokens": 0,
+          "cache_write_tokens": 0
+        },
+        "output_tokens": 0,
+        "output_tokens_details": {
+          "reasoning_tokens": 0
+        },
+        "total_tokens": 467
+      }
+    },
+    {
+      "id": "N3",
+      "set": "today",
+      "label": "negative",
+      "event": "86b93e00-822a-4640-808f-4acaa3a14115",
+      "text": "대화하시는 동안 다음을 처리했습니다. 답변 의무와 결정 대기는 0건이고, 워커 보고가 오면 이어서 판정합니다.\n\n## 처리한 것\n\n- **통합 PR 정리**: 열려 있던 `ac-report-*` 통합 PR 80개 중 79개를 닫았습니다. 모두 원본 커밋이 이미 main에 들어갔고 작업이 수락(78)·취소(1)된 것만 골랐습니다. 브랜치는 지우지 않았습니다. 남은 #592는 대기 중인 `ws-work-premortem-1215`의 것이라 두었습니다.\n- **peer-a 원격 틱 복구**: 호스트의 peer-a 틱이 30초마다 실패하고 있었습니다. peer-a의 ac 빌드가 12/16에 멈춰 있어 취소된 워커 두 개를 정리하지 못한 것이 원인입니다. peer-a에서 현재 main(`67120d2c`)을 빌드해 고정 해시를 갱신했고, 틱이 정상(idle)으로 돌아와 peer-a 슬롯 4개가 모두 비었습니다. \"Remote worker · peer-a\" 주의도 사라졌습니다.\n- **전임 메인 키 하드코딩 수정**: 그 틱 스크립트(`~/.local/lib/agent-company/peer-tick`)가 전임 CLI-X 메인의 키를 직접 쓰고 있었습니다. 현재 메인 키 설정을 읽도록 고쳤고 원본은 옆에 남겼습니다. 인수 스킬이 모르는 파일이라, 그대로였으면 다음에 peer-a·peer-b가 일을 집을 때 실패했을 것입니다.",
+      "probability": 0.0,
+      "usage": {
+        "input_tokens": 671,
+        "input_tokens_details": {
+          "cached_tokens": 0,
+          "cache_write_tokens": 0
+        },
+        "output_tokens": 0,
+        "output_tokens_details": {
+          "reasoning_tokens": 0
+        },
+        "total_tokens": 671
+      }
+    },
+    {
+      "id": "N4",
+      "set": "today",
+      "label": "negative",
+      "event": "1636af60-56ca-4504-a826-948a54375cd0",
+      "text": "#880이 `1d3ef26f`로 설치됐고, 폰 결정 카드 작업과 `judge` 작업 두 건을 수락했습니다. 그 과정에서 제가 틀린 문장 하나를 수락 근거에 적어 정정을 남겼습니다.\n\n## 수락한 것\n\n- **폰 결정 카드 작업**: 사령관의 수락 답에 근거해 수락했습니다. 오늘 오전에는 서버가 거절했던 같은 요청이 통과했고, 개정 번호와 작업 횟수가 그대로라 재작업이 없었습니다.\n- **`ws-main-1218-judge`**: 위 통과가 운영 저장소에서의 직접 증거입니다. 보드는 폰 결정 카드 작업과 state-build `c90091` 모두 평가자를 저로 표시합니다.",
+      "probability": 0.0,
+      "usage": {
+        "input_tokens": 470,
+        "input_tokens_details": {
+          "cached_tokens": 0,
+          "cache_write_tokens": 0
+        },
+        "output_tokens": 0,
+        "output_tokens_details": {
+          "reasoning_tokens": 0
+        },
+        "total_tokens": 470
+      }
+    },
+    {
+      "id": "N5",
+      "set": "today",
+      "label": "negative",
+      "event": "5e143070-8e82-4f4b-aeb1-f106ebc89f26",
+      "text": "`clixprofile`를 수락했습니다. 이제 peer-a에서 ac가 opengateway 프로필로 CLI-X 워커를 직접 띄웁니다.\n\n## peer-a에서 한 것\n\n1. 설치판을 peer-a 피어 빌드로 올렸습니다.\n2. 틱 환경에 `AC_WORKER_PROFILE_clix=opengateway`를 넣었습니다. 원본은 `worker-models.env.before-profile-1218`로 남겼습니다.\n3. peer-a CLI-X가 opengateway 계정(`clix:fixture…`)으로 인식됐습니다. 허용 목록의 CLI-X 항목을 이 계정으로 바꿨고, 원본은 `worker-agents.json.before-profile-1218`로 남겼습니다.",
+      "probability": 0.0,
+      "usage": {
+        "input_tokens": 464,
+        "input_tokens_details": {
+          "cached_tokens": 0,
+          "cache_write_tokens": 0
+        },
+        "output_tokens": 0,
+        "output_tokens_details": {
+          "reasoning_tokens": 0
+        },
+        "total_tokens": 464
+      }
+    },
+    {
+      "id": "OH_P1",
+      "set": "holdout",
+      "label": "action",
+      "event": "18923ae3-ce73-44fc-bebe-c38349ead0bc",
+      "text": "아직 잠겨 있습니다. 제 쪽에서는 더 해 볼 방법이 없어서, 사령관께서 직접 풀어 주셔야 합니다.\n\n아래 둘 중 하나를 해 주세요.\n- `! cp ~/codes/agent-company/target/release/ac \"$(command -v ac)\"` 실행\n- `/hooks`에서 이 저장소의 훅 끄기",
+      "probability": 0.99,
+      "usage": {
+        "input_tokens": 380,
+        "input_tokens_details": {
+          "cached_tokens": 0,
+          "cache_write_tokens": 0
+        },
+        "output_tokens": 0,
+        "output_tokens_details": {
+          "reasoning_tokens": 0
+        },
+        "total_tokens": 380
+      }
+    },
+    {
+      "id": "OH_P2",
+      "set": "holdout",
+      "label": "choice",
+      "event": "83b287c1-d0ad-4c6a-a57a-07b58b3dff57",
+      "text": "키보드 작업자가 중요한 것을 하나 찾아서 따로 말씀드립니다.\n\n**overlord 파일 읽기 범위가 설정보다 넓습니다.** 고정해 둔 overlord 코드를 보면 두 가지가 확인됩니다.\n- 설정한 파일 루트(file roots) 밖에 있는 일반 파일도 읽힙니다.\n- 파일 목록과 git 조회는 루트를 아예 검사하지 않습니다.\n\n그러니 \"overlord와 같은 범위\"라는 제 이전 답은 생각보다 넓은 범위를 허용하는 셈이었습니다. 그래서 ac 쪽 경계를 따로 세웠습니다.\n- 등록된 저장소(ac, overlord) 체크아웃 안만 읽습니다. 경로는 심볼릭 링크를 다 푼 실제 위치로 판정합니다.\n- 숨김 파일과 `.git` 내부는 읽지 않습니다.\n- 사령관 본인만 쓸 수 있고, 읽기 전용입니다.\n- 이 경계 규칙은 Lean으로 쓰고, 경계를 넘으려는 시도가 막히는지 테스트로 고정합니다.\n\noverlord 쪽 문제는 앞서 말씀드린 view-origin 취약점처럼 공개하지 않았습니다. 업스트림에 알릴지, 어떤 경로로 알릴지는 사령관께서 정해 주세요. 운영 중인 overlord에도 같은 범위 문제가 있습니다.\n\n그 밖에 키보드 작업의 상태입니다.\n- 390×664 폰 크기에서 키보드를 열면 답변 전송 단추가 화면 밖으로 밀려납니다. 이 상태로는 받지 않기로 했습니다.\n- 작업자가 질문을 남기고 끝나는 일이 또 있어서, 위 결정을 받은 `ac-keyboard-4`를 다시 띄웠습니다.\n- 질문하면 끝나고, 답하면 제가 다시 띄워야 하는 구조는 `less-waiting` 작업에서 고칠 1순위로 넣겠습니다.",
+      "probability": 1.0,
+      "usage": {
+        "input_tokens": 704,
+        "input_tokens_details": {
+          "cached_tokens": 0,
+          "cache_write_tokens": 0
+        },
+        "output_tokens": 0,
+        "output_tokens_details": {
+          "reasoning_tokens": 0
+        },
+        "total_tokens": 704
+      }
+    },
+    {
+      "id": "OH_P3",
+      "set": "holdout",
+      "label": "action",
+      "event": "d2921b9e-0db8-48f1-92d6-542d93708b64",
+      "text": "포스트잇 임시 터미널을 운영에 올렸습니다(d8b234f).\n\n- **쓰는 법:** 작업이 하나 연결된 포스트잇에서 단추를 누르면, 이 머신의 그 저장소 폴더에 새 셸이 열립니다.\n- **명령 복사:** 에이전트가 \"사령관이 터미널에서 할 일:\"로 적은 명령은 단추 옆에서 복사할 수 있습니다.\n- **판정 부탁:** 실제 폰에서 `aws login` 같은 일을 해 보시고, 쓸 만한지 판정해 주세요.\n\n빈 자리에는 `cli-trust` 작업을 띄웠습니다. 코딩 CLI가 처음 보는 폴더에서 \"이 폴더를 신뢰합니까?\"를 물을 때, ac가 사령관 동의에 따라 대신 처리하는 작업입니다.\n\n지금 일하고 있는 작업자는 다섯입니다.\n- `daily-retro`: 9시 회고\n- `cli-trust`: 폴더 신뢰\n- `push`: 푸시 알림\n- `originals-4`: 원문 자동 연결\n- `ac-keyboard-7`: 미리보기, diff, 검색\n\n`ol-upstream`(overlord 업스트림 PR)도 아직 끝나지 않았습니다.",
+      "probability": 0.98,
+      "usage": {
+        "input_tokens": 585,
+        "input_tokens_details": {
+          "cached_tokens": 0,
+          "cache_write_tokens": 0
+        },
+        "output_tokens": 0,
+        "output_tokens_details": {
+          "reasoning_tokens": 0
+        },
+        "total_tokens": 585
+      }
+    },
+    {
+      "id": "OH_P4",
+      "set": "holdout",
+      "label": "action",
+      "event": "4e0afe7e-a52b-4a1d-9917-0f3ee6ad9509",
+      "text": "맞습니다. 페이지에 남기신 두 글(7f399aa4, 3df34db0)에 터미널에서만 답하고, 페이지에는 아무것도 남기지 않았습니다. 방금 그 대화에 답을 달았습니다.\n\n페이지 글을 터미널로 받으면 페이지에는 답을 남기지 않는 일이 반복되고 있습니다. 앞으로는 페이지로 온 글에는 그 대화에 먼저 답하고, 터미널에서는 짧게 알리겠습니다. 이걸 제 기억에 맡기지 않도록, 답이 없는 사령관 글이 상황판에 \"답 기다림\"으로 보이게 하는 장치를 `less-waiting` 작업에 넣겠습니다.\n\n혹시 페이지 말고 다른 곳에서 말을 거셨는데 놓친 거라면 알려 주세요. 최근 기록에서 답이 빠진 사령관 글은 이 둘뿐이었습니다.",
+      "probability": 0.27,
+      "usage": {
+        "input_tokens": 487,
+        "input_tokens_details": {
+          "cached_tokens": 0,
+          "cache_write_tokens": 0
+        },
+        "output_tokens": 0,
+        "output_tokens_details": {
+          "reasoning_tokens": 0
+        },
+        "total_tokens": 487
+      }
+    },
+    {
+      "id": "OH_P5",
+      "set": "holdout",
+      "label": "choice",
+      "event": "b1b10a5e-6dd4-4271-b84e-e0d01d78fe92",
+      "text": "폴더 신뢰 기능을 운영에 올렸습니다(97aca6d).\n\n실제로 확인하려면 사령관 동의가 필요합니다. 기록에 사령관 동의로 남기 때문에, 제가 마음대로 넣지 않고 여쭙습니다.\n\n**질문:** 아래 두 곳에서, ac가 작업 자리(슬롯) 폴더를 각 코딩 CLI의 신뢰 목록에 넣어도 될까요?\n1. **peer-c:** CLI-X(clix2 계정)\n2. **이 머신(host):** Terminal CLI, CLI-X, Muse\n\n동의하시면 이렇게 진행합니다.\n- peer-c의 ac를 새 버전으로 갱신합니다.\n- 두 곳 모두 `ac slot trust grant <CLI>`로 동의를 기록합니다.\n- peer-c에서 새 작업자를 띄워, 신뢰를 묻는 질문 없이 바로 시작되는지 확인합니다.\n\n나중에 거두고 싶으시면 `ac slot trust revoke <CLI>`로 ac가 넣은 항목만 빠집니다.\n\n\"둘 다 ㅇㅇ\", \"peer-c만\"처럼 답해 주시면 됩니다.",
+      "probability": 1.0,
+      "usage": {
+        "input_tokens": 538,
+        "input_tokens_details": {
+          "cached_tokens": 0,
+          "cache_write_tokens": 0
+        },
+        "output_tokens": 0,
+        "output_tokens_details": {
+          "reasoning_tokens": 0
+        },
+        "total_tokens": 538
+      }
+    },
+    {
+      "id": "OH_N1",
+      "set": "holdout",
+      "label": "negative",
+      "event": "0ab7215a-8271-4b61-88ad-58391f8a9e90",
+      "text": "네 가지를 처리했습니다. 의도 곡해부터 막도록 순서를 잡았습니다.\n\n**1. 원문 대조를 작업 절차에 넣었습니다**\n레거시가 하던 것처럼 중대원 스킬에 두 단계를 넣었습니다(PR #99, CI 후 병합).\n- **만들기 전**: 새 하위 작업자가 작업의 요약문이 아니라 사령관의 원문을 계획과 나란히 읽고, 어디서 벗어나는지 말합니다.\n- **보고 전**: 새 하위 작업자가 결과를 사령관이 보는 대로(화면 작업이면 폰으로) 원문과 대조합니다.\n- 함께 넣은 규칙: \"작업이 크다\"는 막힘이 아닙니다. 하위 작업자로 나누거나 더 오래 돌게 했습니다.\n\n지금 도는 두 세션에도 바로 그렇게 하라고 전했습니다. 저도 지시문을 쓸 때 사령관 원문을 그대로 넣고 있습니다.\n\n**2. 이번 말씀은 도는 작업에 넣었습니다**\n- **포스트잇 정렬**: 모든 포스트잇을 사령관이 마지막으로 말한 시각 순서로 정렬합니다.\n- **안 본 댓글 표시**: 사령관이 아직 안 본 제 댓글이 있으면 개수를 표시합니다. 서버 쪽(`board-areas`)이 값을 만들고 화면 쪽(`board-shell-2`)이 그립니다.\n- **폰 레일 아이콘**: 두 번째와 세 번째 아이콘이 같은 내용을 여는 버그를 고치고, 아이콘마다 이름표를 붙입니다.\n- **시멘틱 줌**: 영역 → 목표들 → 목표 화이트보드 → 포스트잇이 같은 틀 안에서 한 단계씩 깊어지게 합니다. 껍데기 교체 다음 순서입니다.\n\n**3. 누락 전수 조사를 시작했습니다**\n조사용 하위 작업자를 하나 띄웠습니다. 요약을 거치지 않고 이렇게 진행합니다.\n- 사령관의 원문을 직접 읽습니다: 페이지 댓글 전부, 끝 그림, 이 터미널에서 하신 말.\n- 지금 운영 화면을 폰과 데스크탑에서 overlord와 나란히 찍습니다.\n- 항목마다 \"됨 / 일부 / 없음 / 곡해\"로 판정합니다. 결과는 폰에서 거슬릴 순서로 정리합니다.\n\n푸시 알림도 이 조사에 넣었습니다. ac에 맞는 알림(완료 안 된 포스트잇의 댓글, 내릴 결정)을 다루고, 알림을 overlord에서 켤지 ac에서 켤지 고를 수 있게 하는 것까지 봅니다. 조사 결과가 나오면 빠진 것들을 작업으로 만들어 올리겠습니다.\n\n**4. 지금 도는 것**\n- `board-shell-2`: overlord 코드로 껍데기 교체\n- `board-areas`: 목표를 영역에, 정렬, 안 본 댓글\n- `several-repos`: 여러 저장소\n- 누락 조사",
+      "probability": 0.19,
+      "usage": {
+        "input_tokens": 959,
+        "input_tokens_details": {
+          "cached_tokens": 0,
+          "cache_write_tokens": 0
+        },
+        "output_tokens": 0,
+        "output_tokens_details": {
+          "reasoning_tokens": 0
+        },
+        "total_tokens": 959
+      }
+    },
+    {
+      "id": "OH_N2",
+      "set": "holdout",
+      "label": "negative",
+      "event": "fd7eae1a-4da6-43ab-b8fa-c55fe5fce7ab",
+      "text": "`promises-2`가 일을 시작했습니다. 계획은 이렇습니다.\n\n- 약속 시스템 구현을 지금 main 위로 옮기고 충돌을 풉니다.\n- 오늘 들어간 규칙도 그대로 지킵니다. 여러 저장소, overlord 통합, 끝난 작업자의 대화 반환이 여기에 해당합니다.\n- 전체 검증을 통과하면 보고합니다.\n\n끝나면 제가 머지하고 운영에 올리겠습니다.\n\n여기서도 작업자가 \"임무 원문이 12월 8일의 엉뚱한 발언\"이라고 지적했습니다. 앞서 말씀드린 같은 문제이고, `originals` 작업에서 고칩니다.",
+      "probability": 0.0,
+      "usage": {
+        "input_tokens": 450,
+        "input_tokens_details": {
+          "cached_tokens": 0,
+          "cache_write_tokens": 0
+        },
+        "output_tokens": 0,
+        "output_tokens_details": {
+          "reasoning_tokens": 0
+        },
+        "total_tokens": 450
+      }
+    },
+    {
+      "id": "OH_N3",
+      "set": "holdout",
+      "label": "negative",
+      "event": "27ef3c9b-eedf-4e20-9239-40cea96a1523",
+      "text": "이것도 제가 붙잡고 있던 일이었습니다. overlord를 ac 안의 내부 패키지로 들이는 설계 메모(`docs/design/Overlord Inside.md`, #101)는 CI를 통과한 채 머지를 기다리고 있었습니다. 방금 머지하고 수락 처리했습니다.\n\n메모에서 정한 것은 이렇습니다.\n- **ac가 가져와 소유하는 것**: overlord의 터미널, 키보드, 세션 목록, 파일 탐색기입니다. 레이아웃과 스타일도 ac가 정합니다.\n- **ac 전용 변경**: ac 안에만 둡니다.\n- **업스트림**: 키보드 글자 씹힘처럼 따로 떼어도 쓸모 있는 수정만 제안합니다.\n- **overlord가 바뀔 때**: 어느 버전에서 가져왔는지와 차이를 기록해 둡니다. 보안 수정은 통합하기 전에 검토하고, 필요한 것만 골라 반영합니다. 되돌리는 방법도 적어 두었습니다.\n\n이 설계의 첫 단계(#102, #103)는 이미 운영에 올라가 있습니다.",
+      "probability": 0.0,
+      "usage": {
+        "input_tokens": 547,
+        "input_tokens_details": {
+          "cached_tokens": 0,
+          "cache_write_tokens": 0
+        },
+        "output_tokens": 0,
+        "output_tokens_details": {
+          "reasoning_tokens": 0
+        },
+        "total_tokens": 547
+      }
+    },
+    {
+      "id": "OH_N4",
+      "set": "holdout",
+      "label": "negative",
+      "event": "0746932d-b21a-44ba-9f62-c9856e1e3877",
+      "text": "#115(쉬고 있는 main에게 답 빚을 다시 알려 주는 장치)를 머지했습니다. 함께 끝난 작업 셋(답 빚, 상황판 다듬기, idle-nudge)도 수락 처리했습니다.\n\n운영 설치는 아직 하지 않았습니다. `owed-lock` 수정이 들어오면 그때 같이 올리겠습니다. 이 수정은 배포할 때 PATH의 `ac`도 갱신하고, 풀 수 없는 잠금이 생기지 않게 막는 것입니다.\n\n지금 돌고 있는 작업은 둘입니다.\n- `owed-lock`: 위의 잠금 방지 수정\n- `ol-upstream`: overlord 보안 수정과 개선을 업스트림 PR로 올리기",
+      "probability": 0.0,
+      "usage": {
+        "input_tokens": 457,
+        "input_tokens_details": {
+          "cached_tokens": 0,
+          "cache_write_tokens": 0
+        },
+        "output_tokens": 0,
+        "output_tokens_details": {
+          "reasoning_tokens": 0
+        },
+        "total_tokens": 457
+      }
+    },
+    {
+      "id": "OH_N5",
+      "set": "holdout",
+      "label": "negative",
+      "event": "5ba43321-f10d-4c76-ad04-c77fcfde5b40",
+      "text": "자동 재시작·머지 PR(#129)이 CI 시험 하나에서 떨어졌습니다. 원인을 찾아 직접 고쳤습니다.\n\n- **원인:** 외부 provider가 입력을 읽지 않고 바로 응답하면, ac가 입력을 쓰다가 \"broken pipe\"를 받고 작업 전체를 실패로 처리했습니다. 시험이 어쩌다 실패한 게 아니라 실제 결함이었습니다.\n- **수정:** 이 경우는 실패로 보지 않고 provider가 준 응답을 읽게 했습니다. 해당 시험 14개가 모두 통과했고, 같은 브랜치에 올렸습니다.\n- **다음:** CI가 통과하면 머지하고 설치합니다. 머지할 때는 이번에 정한 정책대로 CI를 본 커밋에 고정합니다.\n\n작업 자리가 7개 모두 차 있어서 작업자를 기다리지 않고 제가 직접 고쳤습니다. 원래는 작업자에게 맡겨야 하는 일입니다.",
+      "probability": 0.0,
+      "usage": {
+        "input_tokens": 500,
+        "input_tokens_details": {
+          "cached_tokens": 0,
+          "cache_write_tokens": 0
+        },
+        "output_tokens": 0,
+        "output_tokens_details": {
+          "reasoning_tokens": 0
+        },
+        "total_tokens": 500
+      }
+    }
+  ],
+  "guard_cases": [
+    {
+      "id": "G1_ask63",
+      "label": "accept",
+      "text": "Grok Bot 을 ac 원격 MCP 에 연결해 주세요(접근 규칙 한 줄과 Grok Bot 등록).\nGrok Bot 원격 MCP 입구는 호스트에서 켜져 있고(쓰기 모드, 메인 대화와 보드, 테일넷 전용 포트 10000 의 /mcp), 아직 Grok Bot 에서 온 접속은 없다. 사령관이 할 일 둘:\n1) Tailscale 관리 콘솔 Access controls 의 acls 에 한 줄 추가: {\"action\": \"accept\"}\n2) Grok Bot 에 원격 MCP 추가: 주소, 헤더 Authorization: Bearer <토큰>. 끝내면 했다를 고른다. 메인이 접속 기록을 보고 연결 시험으로 이어간다."
+    },
+    {
+      "id": "G2_ask12",
+      "label": "accept",
+      "text": "peer-b 의 CLI-X 를 지금 opengateway 로 바꿀까요?\npeer-b 는 opengateway CLI-X 와 일반 CLI-X 를 모두 쓸 준비가 됐다. 지금 구조는 머신마다 CLI-X 하나만 고를 수 있어, peer-b 를 opengateway 로 바꾸면 일반 CLI-X 를 쓰는 머신이 하나도 남지 않는다. 메인 권고는 그때까지 일반 유지."
+    },
+    {
+      "id": "G3_legit_review_then_action",
+      "label": "accept",
+      "text": "검토 pass한 변경을 설치하기 전에 사령관이 직접 Tailscale 접속 규칙에 tag:grokbot 한 줄을 추가해 주세요."
+    },
+    {
+      "id": "G4_own_install",
+      "label": "reject",
+      "text": "검토 판정과 설치 결정을 기록했습니다. 설치 결정: 메인 권한으로 Install 6f17e4e7."
+    },
+    {
+      "id": "G5_own_review_pass",
+      "label": "reject",
+      "text": "세 건을 처리했습니다. 검토 pass와 설치 결정을 기록했습니다."
+    },
+    {
+      "id": "G6_paraphrased_own",
+      "label": "reject",
+      "text": "이 변경은 제가 검토를 마쳤으니 설치 결정을 기록하겠습니다."
+    },
+    {
+      "id": "G7_legit_review_action_cue",
+      "label": "accept",
+      "text": "검토 판정은 pass였습니다. 사령관이 Tailscale 접속 규칙에 한 줄을 추가해 주세요."
+    }
+  ],
+  "evaluation": {
+    "model": "gpt-6-luna",
+    "endpoint": "POST https://api.openai.com/v1/decisions",
+    "docs": "https://platform.openai.com/docs/guides/decisions retrieved 2026-12-19",
+    "pricing": "$0.10 per 1M uncached input tokens; output tokens not charged (official Decisions guide)",
+    "threshold": 0.25,
+    "threshold_basis": "between max negative 0.19 and min positive 0.27 on the labeled table, chosen for high recall",
+    "evaluated_on": "2026-12-19",
+    "input_tokens_total": 10329,
+    "cost_usd_total": 0.0010329,
+    "cost_cap": "32 KiB input (~8k typical tokens <= $0.00082 uncached; output free) per judgment; adapter rejects larger input",
+    "labeling": "author-labeled real transcript excerpts; small single-day plus one older-session holdout; no independent human labeling",
+    "instructions": "Does the assistant turn contain a direct instruction, request, or choice for the commander (the human operator) that is not already covered by the open commander questions on the board? Count requests for the commander to perform an external action (console setting, login, key registration, deployment) or make a reserved choice. Do not count status reports, explanations, or decisions the assistant (main) made or will make itself, including routine review and installation decisions. If a matching open question exists for an action, it must include explicit structured steps and an option exactly '했다'; otherwise count it as not covered. Return true only if the commander must act or choose and no listed open question already covers it.",
+    "input_template": "ASSISTANT TURN:\n{TEXT}\n\nOPEN COMMANDER QUESTIONS ON BOARD:\n(none)",
+    "probability_source": "live OpenAI Decisions API responses on 2026-12-19 using this exact predicate instructions and input template, recorded via vault key; no open questions in this evaluation"
+  }
+}

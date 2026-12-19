@@ -89,6 +89,8 @@ export class Fixture {
   private stopServer: (() => Promise<void>) | null = null;
   serial = 0;
   commanderLogin: string | undefined;
+  /** Extra environment for the next server start (for example a temporary HOME holding a vault). */
+  env: Record<string, string> = {};
   /** Overlord's daemon and page for the server; without them the server never reads Overlord and frames nothing. */
   overlord: { base: string; page: string } | undefined;
   async start() {
@@ -125,7 +127,7 @@ export class Fixture {
   }
   private async serve() {
     // The worker owns the only writer from spawn, including when teardown never runs.
-    const child = spawn(binary, ['workspace', 'serve', this.store, assets, this.origin.replace('http://', ''), this.origin, '--exit-on-stdin-close'], { env: { ...process.env, CLAUDE_CONFIG_DIR: join(this.directory, 'claude'), CODEX_HOME: join(this.directory, 'codex'), AC_OVERLORD: this.overlord?.base ?? '', AC_OVERLORD_PAGE: this.overlord?.page ?? '', AC_REPOSITORIES: this.repositories(), XDG_RUNTIME_DIR: this.directory, AC_COMMANDER_LOGIN: this.commanderLogin, AC_IDENTITY_PROXY_UID: String(process.getuid?.() ?? 0) } });
+    const child = spawn(binary, ['workspace', 'serve', this.store, assets, this.origin.replace('http://', ''), this.origin, '--exit-on-stdin-close'], { env: { ...process.env, CLAUDE_CONFIG_DIR: join(this.directory, 'claude'), CODEX_HOME: join(this.directory, 'codex'), AC_OVERLORD: this.overlord?.base ?? '', AC_OVERLORD_PAGE: this.overlord?.page ?? '', AC_REPOSITORIES: this.repositories(), XDG_RUNTIME_DIR: this.directory, AC_COMMANDER_LOGIN: this.commanderLogin, AC_IDENTITY_PROXY_UID: String(process.getuid?.() ?? 0), ...this.env } });
     const closed = new Promise<void>(done => child.once('close', () => done()));
     // Closing the pipe also exercises the disconnect path on every ordinary stop.
     this.stopServer = () => { child.stdin?.end(); return closed; };

@@ -1,5 +1,10 @@
 import { test, expect } from '@playwright/test';
 import { Fixture } from './workspace-fixture.ts';
+import { execFileSync } from 'node:child_process';
+import { resolve } from 'node:path';
+import { readFileSync } from 'node:fs';
+
+const binary = resolve('../target/debug/ac');
 
 // The open tailnet decision (question-tailnet-move-20261211) at phone width:
 // grounds with formatting and a table, a choice sent with an opinion, and an
@@ -244,4 +249,79 @@ test('opening grounds in the current conversation keeps the question visible as 
     await expect(field).toHaveValue('Unfinished reply');
     await expect(question.locator('.grounds')).toHaveCount(0);
   } finally { release(); await f.close(); }
+});
+
+
+test('commander sees steps and a one-time vault reveal on the phone, and the first screen counts all pending decisions', async ({ browser }, info) => {
+  test.setTimeout(120000);
+  const f = new Fixture();
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const page = await phone.newPage();
+  const secret = 'fictional-phone-secret-value';
+  try {
+    await f.start();
+    f.env.HOME = f.directory;
+    await f.restart();
+    await f.connect(page);
+    const first = await f.say(page, 'Open the Grok console?');
+    await f.enroll(); await f.frame(first);
+    execFileSync(binary, ['vault', 'import', 'ac', 'preview'], { input: `GROK_TOKEN='${secret}'\n`, env: { ...process.env, HOME: f.directory } });
+    const second = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Choose the Codex profile.', session: null })).result.thread as string;
+    const asked = await f.apply('fixture-codex', {
+      operation: 'question', thread: first, basis: f.thread(first).basis,
+      body: 'Open the Grok console and register the bot.', options: ['했다', '나중에'], respondent: 'commander', affects: [], supersedes: null,
+      grounds: 'Use the vault token.', steps: ['Open Tailscale Access controls', 'Add the Grok Bot token'],
+      secret: { slug: 'ac', destination: 'preview', name: 'GROK_TOKEN' },
+    });
+    const question = (asked as { key: string }).key;
+    await f.apply('fixture-codex', { operation: 'question', thread: second, basis: f.thread(second).basis, body: 'Switch peer-b to opengateway?', options: ['Keep', 'Switch'], respondent: 'commander', affects: [], supersedes: null });
+
+    await page.goto(`${f.origin}/agent-company/`);
+    const decisions = page.getByRole('region', { name: 'Decisions waiting for you', exact: true });
+    await expect(decisions.locator('.head')).toContainText('2 waiting');
+    const card = decisions.locator(`[data-decision="${question}"]`);
+    await expect(card).toContainText('Open the Grok console and register the bot.');
+    await expect(card.locator('.preview-steps')).toContainText('Open Tailscale Access controls');
+    await expect(card.locator('.preview-steps')).toContainText('Add the Grok Bot token');
+    await card.getByRole('link', { name: /Read grounds/ }).click();
+    const full = decisions.locator(`[data-decision="${question}"]`);
+    await expect(full.locator('.steps')).toContainText('Open Tailscale Access controls');
+    await expect(full.locator('.steps')).toContainText('Add the Grok Bot token');
+    await expect(full.getByText('Needs vault secret GROK_TOKEN.')).toBeVisible();
+    await full.getByRole('button', { name: 'Reveal secret once', exact: true }).tap();
+    await expect(full.getByText(secret, { exact: true })).toBeVisible();
+    expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain(secret);
+    expect(JSON.stringify(f.show())).not.toContain(secret);
+    await page.screenshot({ path: info.outputPath('commander-secret-revealed-390x844.png') });
+
+    await page.reload();
+    await expect(decisions.locator('.head')).toContainText('2 waiting');
+    const again = decisions.locator(`[data-decision="${question}"]`);
+    if (await again.getByRole('link', { name: /Read grounds/ }).isVisible()) await again.getByRole('link', { name: /Read grounds/ }).click();
+    await expect(decisions.getByText('Secret GROK_TOKEN was already revealed once.')).toBeVisible();
+    await expect(decisions.getByText(secret, { exact: true })).toHaveCount(0);
+    expect(JSON.stringify(f.show())).not.toContain(secret);
+    const reopened = decisions.locator(`[data-decision="${question}"]`);
+    await expect(reopened.getByRole('button', { name: 'Copy', exact: true })).toHaveCount(0);
+    const answerInConversation = reopened.getByRole('button', { name: 'Answer in the conversation ↗', exact: true });
+    if (await answerInConversation.isVisible()) await answerInConversation.click();
+    const pane = page.getByRole('complementary', { name: 'Selected conversation', exact: true });
+    await pane.locator(`[data-decision-target="${question}"]`).getByRole('button', { name: '했다', exact: true }).tap();
+    await expect(pane.locator(`[data-decision-target="${question}"]`)).toContainText('Response recorded');
+    await pane.getByRole('button', { name: 'Close conversation', exact: true }).click();
+    await expect(decisions.locator('.head')).toContainText('1 waiting');
+    expect(f.show().questions.find(q => q.id === question)!.state).toBe('answered');
+
+    const workerKey = readFileSync(resolve(f.store, 'credentials/fixture-codex.key'), 'utf8').trim();
+    const workerContext = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const workerPage = await workerContext.newPage();
+    try {
+      await workerPage.goto(`${f.origin}/agent-company/`);
+      await workerPage.getByLabel('Access key', { exact: true }).fill(workerKey);
+      await workerPage.getByRole('button', { name: 'Connect', exact: true }).click();
+      await workerPage.goto(`${f.origin}/agent-company/`);
+      const workerDecisions = workerPage.getByRole('region', { name: 'Decisions waiting for you', exact: true });
+      await expect(workerDecisions.locator('.head')).toContainText('Commander 1 waiting');
+    } finally { await workerContext.close(); }
+  } finally { await phone.close(); await f.close(); }
 });
