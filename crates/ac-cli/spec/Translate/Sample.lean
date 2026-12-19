@@ -63,6 +63,7 @@ structure Module where
   source : String
   tests : String
   cases : Unit → List (String × Except String (List (List Json)))
+  parts : List (String × Bool × String) := []
 
 def Module.rust (module : Module) : String := module.source ++ module.tests
 

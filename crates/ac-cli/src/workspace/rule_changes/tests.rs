@@ -260,6 +260,21 @@ fn an_assembled_output_must_retain_every_fragment() {
             .to_string()
             .contains("omits its changed fragment generated-output::compose::two")
     );
+    let separate_model = json!([
+        [
+            "generated-output::publication::assembled",
+            [["generated Rust"]]
+        ],
+        [
+            "generated-output::publication::tla",
+            [["separate TLA model"]]
+        ]
+    ]);
+    assert!(
+        render_changes(&separate_model, &separate_model)
+            .unwrap()
+            .is_none()
+    );
 }
 
 #[test]

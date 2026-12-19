@@ -1,6 +1,8 @@
 use serde_json::Value;
 use std::collections::BTreeMap;
 
+use super::rust_outputs;
+
 type Result<T> = super::super::Result<T>;
 
 pub(super) type Rules = BTreeMap<String, BTreeMap<String, (Vec<Value>, Value)>>;
@@ -91,121 +93,101 @@ pub(super) fn render_changes(before: &Value, after: &Value) -> Result<Option<Str
         let specific = name
             .strip_prefix(&format!("generated-output::{suite}::"))
             .unwrap_or_default();
-        let covered = match (suite, specific) {
-            ("compose-rust", "assembled") => changed_names.iter().any(|changed| {
-                changed.starts_with("compose::")
-                    || changed.starts_with("compose-source::")
-                    || changed.starts_with("receipt::")
-            }),
-            ("repository-rust", "assembled") => changed_names.iter().any(|changed| {
-                changed.starts_with("repository::") || changed.starts_with("repository-source::")
-            }),
-            ("board-rust", "assembled") => changed_names.iter().any(|changed| {
-                changed.starts_with("board::") || changed.starts_with("board-source::")
-            }),
-            ("delivery-rust", "assembled") => changed_names.iter().any(|changed| {
-                changed.starts_with("delivery::") || changed.starts_with("delivery-manual::")
-            }),
-            (_, "assembled") => changed_names.iter().any(|changed| {
-                changed.starts_with(&format!("generated-output::{suite}::")) && changed != name
-            }),
-            _ => changed_names.iter().any(|changed| match suite {
-                "provider" => match specific {
-                    "table" => {
-                        changed == "provider::maximum_length"
-                            || changed == "provider::category"
-                            || changed == "provider::advance"
-                            || changed == "provider::invalid_category"
+        let covered = if let Some(covered) = rust_outputs::covered(&changed_names, suite, specific)
+        {
+            covered
+        } else {
+            match (suite, specific) {
+                (_, "assembled") => changed_names.iter().any(|changed| {
+                    changed.starts_with(&format!("generated-output::{suite}::")) && changed != name
+                }),
+                _ => changed_names.iter().any(|changed| match suite {
+                    "provider" => match specific {
+                        "table" => {
+                            changed == "provider::maximum_length"
+                                || changed == "provider::category"
+                                || changed == "provider::advance"
+                                || changed == "provider::invalid_category"
+                        }
+                        "wrapper" => {
+                            changed == "provider::category"
+                                || changed == "provider::advance"
+                                || changed == "provider::start_state"
+                                || changed == "provider::accept_state"
+                        }
+                        "maximum_length" => changed == "provider::maximum_length",
+                        "category" => changed == "provider::category",
+                        "transition" => changed == "provider::advance",
+                        "invalid_category" => changed == "provider::invalid_category",
+                        "start_state" => changed == "provider::start_state",
+                        "accept_state" => changed == "provider::accept_state",
+                        "vectors" => {
+                            changed == "provider::category" || changed == "provider::advance"
+                        }
+                        _ => false,
+                    },
+                    "compose" => match specific {
+                        "tla" => false,
+                        "amending" => changed == "compose::amending",
+                        "header" => false,
+                        _ => changed == &format!("compose-source::{specific}"),
+                    },
+                    "repository" => match specific {
+                        "home" => changed == "repository::home",
+                        "header" => false,
+                        _ => changed == &format!("repository-source::{specific}"),
+                    },
+                    "board" => {
+                        changed == &format!("board-source::{specific}")
+                            || changed.starts_with(&format!("board::{specific}::"))
                     }
-                    "wrapper" => {
-                        changed == "provider::category"
-                            || changed == "provider::advance"
-                            || changed == "provider::start_state"
-                            || changed == "provider::accept_state"
+                    "delivery" => specific == "status" && changed == "delivery-manual::status",
+                    "workspace" => match specific {
+                        "source" => changed == "workspace-manual::command_descriptions",
+                        _ => false,
+                    },
+                    "docs" => changed.starts_with("docs::") || changed.starts_with("docs-manual::"),
+                    "duty" => match specific {
+                        "source" => changed.starts_with("duty::"),
+                        "tla" => matches!(
+                            changed.as_str(),
+                            "duty::change" | "duty::outage" | "duty::tell"
+                        ),
+                        "tla_change" => changed == "duty::change",
+                        "tla_outage" => changed == "duty::outage",
+                        "tla_tell" => changed == "duty::tell",
+                        _ => false,
+                    },
+                    "issues" => match specific {
+                        "minimum" => changed == "issues::minimum_alternatives",
+                        "note_encoded" | "source" | "design" | "note" => {
+                            changed == "issues::minimum_alternatives"
+                        }
+                        _ => false,
+                    },
+                    "schedule" => match specific {
+                        "source" => changed.starts_with("schedule::"),
+                        "tla" => matches!(
+                            changed.as_str(),
+                            "schedule::due"
+                                | "schedule::should_start"
+                                | "schedule::uncertain"
+                                | "schedule::next_due"
+                        ),
+                        "tla_due" => changed == "schedule::due",
+                        "tla_should_start" => changed == "schedule::should_start",
+                        "tla_uncertain" => changed == "schedule::uncertain",
+                        "tla_next_due" => changed == "schedule::next_due",
+                        _ => false,
+                    },
+                    "receipt" => {
+                        changed == "compose-source::limits" || changed == "compose-source::echo"
                     }
-                    "maximum_length" => changed == "provider::maximum_length",
-                    "category" => changed == "provider::category",
-                    "transition" => changed == "provider::advance",
-                    "invalid_category" => changed == "provider::invalid_category",
-                    "start_state" => changed == "provider::start_state",
-                    "accept_state" => changed == "provider::accept_state",
-                    "vectors" => changed == "provider::category" || changed == "provider::advance",
+                    "publication" => specific == "tla" && changed == "wiki::decide",
+                    "conversations" | "slots" | "journal" => false,
                     _ => false,
-                },
-                "compose" => match specific {
-                    "tla" => false,
-                    "amending" => changed == "compose::amending",
-                    "header" => false,
-                    _ => changed == &format!("compose-source::{specific}"),
-                },
-                "repository" => match specific {
-                    "home" => changed == "repository::home",
-                    "header" => false,
-                    _ => changed == &format!("repository-source::{specific}"),
-                },
-                "board" => {
-                    changed == &format!("board-source::{specific}")
-                        || changed.starts_with(&format!("board::{specific}::"))
-                }
-                "delivery" => specific == "status" && changed == "delivery-manual::status",
-                "workspace" => match specific {
-                    "source" => changed == "workspace-manual::command_descriptions",
-                    "rules" => {
-                        changed.starts_with("workspace::")
-                            || changed.starts_with("workspace-manual::")
-                    }
-                    _ => false,
-                },
-                "docs" => changed.starts_with("docs::") || changed.starts_with("docs-manual::"),
-                "duty" => match specific {
-                    "source" => changed.starts_with("duty::"),
-                    "tla" => matches!(
-                        changed.as_str(),
-                        "duty::change" | "duty::outage" | "duty::tell"
-                    ),
-                    "tla_change" => changed == "duty::change",
-                    "tla_outage" => changed == "duty::outage",
-                    "tla_tell" => changed == "duty::tell",
-                    _ => false,
-                },
-                "issues" => match specific {
-                    "minimum" => changed == "issues::minimum_alternatives",
-                    "note_encoded" | "source" | "design" | "note" => {
-                        changed == "issues::minimum_alternatives"
-                    }
-                    _ => false,
-                },
-                "schedule" => match specific {
-                    "source" => changed.starts_with("schedule::"),
-                    "tla" => matches!(
-                        changed.as_str(),
-                        "schedule::due"
-                            | "schedule::should_start"
-                            | "schedule::uncertain"
-                            | "schedule::next_due"
-                    ),
-                    "tla_due" => changed == "schedule::due",
-                    "tla_should_start" => changed == "schedule::should_start",
-                    "tla_uncertain" => changed == "schedule::uncertain",
-                    "tla_next_due" => changed == "schedule::next_due",
-                    _ => false,
-                },
-                "receipt" => {
-                    changed == "compose-source::limits" || changed == "compose-source::echo"
-                }
-                "publication" => match specific {
-                    "source" => changed.starts_with("wiki::"),
-                    "tla" => changed == "wiki::decide",
-                    _ => false,
-                },
-                "origin" => specific == "source" && changed.starts_with("origin::"),
-                "promise" => specific == "source" && changed.starts_with("promise::"),
-                "worker" => specific == "source" && changed.starts_with("worker::"),
-                "landing" => specific == "source" && changed.starts_with("landing::"),
-                "rotation" => specific == "source" && changed.starts_with("rotation::"),
-                "conversations" | "slots" | "journal" => false,
-                _ => false,
-            }),
+                }),
+            }
         };
         if !covered {
             return Err(format!(
@@ -405,6 +387,7 @@ fn validate_assemblies(samples: &Value) -> Result<()> {
             if fragment_name == name
                 || !fragment_name.starts_with(&prefix)
                 || fragment_name.ends_with("::shell")
+                || (name.ends_with("::assembled") && fragment_name.ends_with("::tla"))
                 || (tla && !fragment_name.starts_with(&format!("{name}_")))
             {
                 continue;

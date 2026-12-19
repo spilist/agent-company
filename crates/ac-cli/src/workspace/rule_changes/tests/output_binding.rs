@@ -6,15 +6,23 @@ use super::render::render_changes;
 fn a_generated_rust_output_needs_a_changed_promise_rule() {
     let before = json!([
         [
-            "generated-output::promise::source",
-            [["old generated Rust"]]
+            "generated-output::promise::assembled",
+            [["old generated Rust\nold overdue rule"]]
+        ],
+        [
+            "generated-output::promise::rule_promise_overdue",
+            [["old overdue rule"]]
         ],
         ["promise::promise_overdue", [[true, 1, 2, false]]]
     ]);
     let hidden = json!([
         [
-            "generated-output::promise::source",
-            [["unsampled generated Rust change"]]
+            "generated-output::promise::assembled",
+            [["unsampled generated Rust change\nnew overdue rule"]]
+        ],
+        [
+            "generated-output::promise::rule_promise_overdue",
+            [["new overdue rule"]]
         ],
         ["promise::promise_overdue", [[true, 1, 2, false]]]
     ]);
@@ -26,8 +34,12 @@ fn a_generated_rust_output_needs_a_changed_promise_rule() {
     );
     let explained = json!([
         [
-            "generated-output::promise::source",
-            [["new generated Rust"]]
+            "generated-output::promise::assembled",
+            [["new generated Rust\nnew overdue rule"]]
+        ],
+        [
+            "generated-output::promise::rule_promise_overdue",
+            [["new overdue rule"]]
         ],
         ["promise::promise_overdue", [[true, 2, 4, true]]]
     ]);
@@ -89,4 +101,64 @@ fn a_duty_source_change_uses_the_sampled_duty_module() {
     ]);
     let table = render_changes(&before, &after).unwrap().unwrap();
     assert!(table.contains("| duty::hidden_ranges |"), "{table}");
+}
+
+#[test]
+fn a_repository_rust_rule_cannot_hide_behind_an_unrelated_sample() {
+    let before = json!([
+        [
+            "generated-output::repository-rust::assembled",
+            [["header\nfn listed old\nfn infer same"]]
+        ],
+        [
+            "generated-output::repository-rust::rule_listed_area",
+            [["fn listed old"]]
+        ],
+        [
+            "generated-output::repository-rust::rule_infer_page",
+            [["fn infer same"]]
+        ],
+        ["repository::listed_area", [[0, 1, true]]],
+        ["repository::infer_page", [[false, true, true]]]
+    ]);
+    let hidden = json!([
+        [
+            "generated-output::repository-rust::assembled",
+            [["header\nfn listed new\nfn infer same"]]
+        ],
+        [
+            "generated-output::repository-rust::rule_listed_area",
+            [["fn listed new"]]
+        ],
+        [
+            "generated-output::repository-rust::rule_infer_page",
+            [["fn infer same"]]
+        ],
+        ["repository::listed_area", [[0, 1, true]]],
+        ["repository::infer_page", [[false, true, false]]]
+    ]);
+    assert!(
+        render_changes(&before, &hidden)
+            .unwrap_err()
+            .to_string()
+            .contains("changed without a changed sampled rule for repository-rust")
+    );
+    let explained = json!([
+        [
+            "generated-output::repository-rust::assembled",
+            [["header\nfn listed new\nfn infer same"]]
+        ],
+        [
+            "generated-output::repository-rust::rule_listed_area",
+            [["fn listed new"]]
+        ],
+        [
+            "generated-output::repository-rust::rule_infer_page",
+            [["fn infer same"]]
+        ],
+        ["repository::listed_area", [[0, 1, false]]],
+        ["repository::infer_page", [[false, true, false]]]
+    ]);
+    let table = render_changes(&before, &explained).unwrap().unwrap();
+    assert!(table.contains("| repository::listed_area |"), "{table}");
 }

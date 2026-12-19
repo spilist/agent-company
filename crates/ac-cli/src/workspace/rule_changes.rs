@@ -9,6 +9,7 @@ use std::{
 
 mod audit;
 mod render;
+mod rust_outputs;
 mod sampling;
 #[cfg(test)]
 mod tests;

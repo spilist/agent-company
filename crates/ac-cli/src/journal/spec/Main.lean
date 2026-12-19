@@ -198,67 +198,79 @@ private def composeOutputCases : Translate.Module := {
   ]
 }
 
+private def generatedRustParts (module : Translate.Module) :
+    List (String × Except String (List (List Lean.Json))) :=
+  module.parts.map fun (name, sampled, source) =>
+    ((if sampled then "rule_" else "part_") ++ name, pure [[toJson source]])
+
 private def publicationModelCases : Translate.Module := {
   source := ""
   tests := ""
-  cases := fun () => [
-    ("source", pure [[toJson AcPublication.rustSource]]),
-    ("tla", pure [[toJson AcPublication.tlaSource]])
-  ]
+  cases := fun () => ("assembled", pure [[toJson AcPublication.rustSource]]) ::
+    ("tla", pure [[toJson AcPublication.tlaSource]]) :: generatedRustParts AcPublication.rules
 }
 
 private def originOutputCases : Translate.Module := {
   source := ""
   tests := ""
-  cases := fun () => [("source", pure [[toJson AcSourceOrigin.rustSource]])]
+  cases := fun () => ("assembled", pure [[toJson AcSourceOrigin.rustSource]]) ::
+    generatedRustParts AcSourceOrigin.rules
 }
 
 private def composeRustOutputCases : Translate.Module := {
   source := ""
   tests := ""
-  cases := fun () => [("assembled", pure [[toJson AcCompose.rustSource]])]
+  cases := fun () => ("assembled", pure [[toJson AcCompose.rustSource]]) ::
+    generatedRustParts AcCompose.rules
 }
 
 private def repositoryRustOutputCases : Translate.Module := {
   source := ""
   tests := ""
-  cases := fun () => [("assembled", pure [[toJson AcRepository.rustSource]])]
+  cases := fun () => ("assembled", pure [[toJson AcRepository.rustSource]]) ::
+    generatedRustParts AcRepository.rules
 }
 
 private def boardRustOutputCases : Translate.Module := {
   source := ""
   tests := ""
-  cases := fun () => [("assembled", pure [[toJson AcBoard.rustSource]])]
+  cases := fun () => ("assembled", pure [[toJson AcBoard.rustSource]]) ::
+    generatedRustParts AcBoard.rules
 }
 
 private def deliveryRustOutputCases : Translate.Module := {
   source := ""
   tests := ""
-  cases := fun () => [("assembled", pure [[toJson AcDelivery.rustSource]])]
+  cases := fun () => ("assembled", pure [[toJson AcDelivery.rustSource]]) ::
+    generatedRustParts AcDelivery.rules
 }
 
 private def promiseOutputCases : Translate.Module := {
   source := ""
   tests := ""
-  cases := fun () => [("source", pure [[toJson AcPromise.rustSource]])]
+  cases := fun () => ("assembled", pure [[toJson AcPromise.rustSource]]) ::
+    generatedRustParts AcPromise.rules
 }
 
 private def workerOutputCases : Translate.Module := {
   source := ""
   tests := ""
-  cases := fun () => [("source", pure [[toJson AcWorker.rustSource]])]
+  cases := fun () => ("assembled", pure [[toJson AcWorker.rustSource]]) ::
+    generatedRustParts AcWorker.rules
 }
 
 private def landingOutputCases : Translate.Module := {
   source := ""
   tests := ""
-  cases := fun () => [("source", pure [[toJson AcLanding.rustSource]])]
+  cases := fun () => ("assembled", pure [[toJson AcLanding.rustSource]]) ::
+    generatedRustParts AcLanding.rules
 }
 
 private def rotationOutputCases : Translate.Module := {
   source := ""
   tests := ""
-  cases := fun () => [("source", pure [[toJson AcRotation.rustSource]])]
+  cases := fun () => ("assembled", pure [[toJson AcRotation.rustSource]]) ::
+    generatedRustParts AcRotation.rules
 }
 
 private def receiptModelCases : Translate.Module := {
@@ -316,10 +328,8 @@ private def deliveryOutputCases : Translate.Module := {
 private def workspaceOutputCases : Translate.Module := {
   source := ""
   tests := ""
-  cases := fun () => [
-    ("source", pure [[toJson AcWorkspace.rustCommands]]),
-    ("rules", pure [[toJson AcWorkspace.rustSource]])
-  ]
+  cases := fun () => ("source", pure [[toJson AcWorkspace.rustCommands]]) ::
+    ("assembled", pure [[toJson AcWorkspace.rustSource]]) :: generatedRustParts AcWorkspace.rules
 }
 
 def main (args : List String) : IO UInt32 := do
