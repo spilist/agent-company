@@ -1,0 +1,46 @@
+name: OG review
+
+# Independent short review of the commander's own pull requests, run by the
+# OpenGateway DeepSeek Eco model through Pi (docs/design/Review Before Return.md).
+# The commander allowed the OpenGateway key as an Actions secret on the
+# condition that only a ready pull request the commander opened can reach it:
+#   - the trigger is pull_request, never pull_request_target, so GitHub itself
+#     withholds secrets from a fork's run;
+#   - the job `if` and the Rust gate in tools/xtask/og_review.rs both require a
+#     non-draft, open pull request whose head repository is this repository
+#     and whose author is spilist;
+#   - the checkout is the base commit, so no code from the pull request runs;
+#     the diff is read through the API and Pi runs without tools.
+# `cargo xtask-meta ci-test` runs the gate against event payloads and checks
+# this structure.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions: {}
+
+concurrency:
+  group: og-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    if: >-
+      github.event.pull_request.draft == false
+      && github.event.pull_request.user.login == 'spilist'
+      && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - name: Review with OpenGateway DeepSeek Eco
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OPENGATEWAY_API_KEY: ${{ secrets.OPENGATEWAY_API_KEY }}
+        run: cargo xtask-meta ci-og-review
