@@ -202,6 +202,12 @@ fn main_stop_hook_uses_decisions_api_and_blocks_until_steps_and_done_option_are_
         stop(&w, &transcript, "claude").get("decision").is_none(),
         "matching steps and 했다 pass"
     );
+    mock.push(0.9);
+    assert_eq!(
+        stop(&w, &transcript, "claude")["decision"],
+        "block",
+        "a positive judge on a complete board still blocks"
+    );
     let seen = mock.requests();
     assert!(
         seen.last().unwrap().body["input"]
@@ -329,6 +335,9 @@ fn an_empty_board_and_a_failing_decisions_service_still_block_an_uncovered_actio
     assert_eq!(blocked["decision"], "block", "{blocked}");
     assert!(blocked["reason"].as_str().unwrap().contains(&thread));
 }
+
+#[path = "commander_action_repair.rs"]
+mod repair;
 
 #[test]
 fn a_vault_value_cut_in_half_by_truncation_is_never_sent() {

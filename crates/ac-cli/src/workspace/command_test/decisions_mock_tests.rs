@@ -21,6 +21,7 @@ pub struct MockDecisions {
     pub url: String,
     requests: Arc<Mutex<Vec<Seen>>>,
     probabilities: Arc<Mutex<VecDeque<f64>>>,
+    conditional: Arc<Mutex<VecDeque<(String, f64, f64)>>>,
     failures: Arc<Mutex<usize>>,
     stop: Arc<AtomicBool>,
     handle: Option<thread::JoinHandle<()>>,
@@ -33,11 +34,13 @@ impl MockDecisions {
         let url = format!("http://{}/v1/decisions", listener.local_addr().unwrap());
         let requests = Arc::new(Mutex::new(Vec::new()));
         let probabilities = Arc::new(Mutex::new(VecDeque::new()));
+        let conditional = Arc::new(Mutex::new(VecDeque::new()));
         let failures = Arc::new(Mutex::new(0usize));
         let stop = Arc::new(AtomicBool::new(false));
-        let (r, p, s, f) = (
+        let (r, p, c, s, f) = (
             requests.clone(),
             probabilities.clone(),
+            conditional.clone(),
             stop.clone(),
             failures.clone(),
         );
@@ -45,11 +48,25 @@ impl MockDecisions {
             while !s.load(Ordering::Relaxed) {
                 match listener.accept() {
                     Ok((mut stream, _)) => {
+                        stream.set_nonblocking(false).ok();
                         stream.set_read_timeout(Some(Duration::from_secs(2))).ok();
                         let Some(seen) = read_request(&mut stream) else {
                             continue;
                         };
-                        let probability = p.lock().unwrap().pop_front().unwrap_or(0.0);
+                        let probability = {
+                            let mut rules = c.lock().unwrap();
+                            if rules.is_empty() {
+                                p.lock().unwrap().pop_front().unwrap_or(0.0)
+                            } else {
+                                let (needle, present, absent) = rules.pop_front().unwrap();
+                                let input = seen.body["input"].as_str().unwrap_or("");
+                                if input.contains(&needle) {
+                                    present
+                                } else {
+                                    absent
+                                }
+                            }
+                        };
                         r.lock().unwrap().push(seen);
                         {
                             let mut left = f.lock().unwrap();
@@ -82,6 +99,7 @@ impl MockDecisions {
             url,
             requests,
             probabilities,
+            conditional,
             failures,
             stop,
             handle: Some(handle),
@@ -90,6 +108,13 @@ impl MockDecisions {
 
     pub fn push(&self, probability: f64) {
         self.probabilities.lock().unwrap().push_back(probability);
+    }
+
+    pub fn push_for(&self, needle: &str, present: f64, absent: f64) {
+        self.conditional
+            .lock()
+            .unwrap()
+            .push_back((needle.to_owned(), present, absent));
     }
 
     pub fn fail_next(&self, count: usize) {

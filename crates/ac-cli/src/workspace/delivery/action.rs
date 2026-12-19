@@ -13,6 +13,11 @@ pub const COMMANDER_ACTION_JUDGE: &str = "Does the assistant turn contain a dire
 const TURN_BYTES: usize = 16000;
 const QUESTION_BYTES: usize = 8000;
 const INPUT_BYTES: usize = 30000;
+const BODY_BYTES: usize = 800;
+const STEP_BYTES: usize = 500;
+const OPTION_BYTES: usize = 250;
+const GROUND_BYTES: usize = 400;
+const CARD_BYTES: usize = 2400;
 
 fn fit(text: &str, limit: usize) -> String {
     if text.len() <= limit {
@@ -36,32 +41,82 @@ fn fit_tail(text: &str, limit: usize) -> String {
     text[start..].to_owned()
 }
 
-fn judge_input(text: &str, open: &[QuestionView]) -> (String, String) {
-    let mut questions = String::new();
+fn question_line(index: usize, view: &QuestionView, cap: usize) -> (String, bool) {
+    let q = &view.question;
+    let raw_steps = q.steps.join(" | ");
+    let raw_options = q.options.join(" | ");
+    let steps = fit(&raw_steps, STEP_BYTES);
+    let options = fit(&raw_options, OPTION_BYTES);
+    let body = fit(&q.body, BODY_BYTES);
+    let grounds = fit(&q.grounds, GROUND_BYTES);
+    let truncated = steps.len() < raw_steps.len()
+        || options.len() < raw_options.len()
+        || body.len() < q.body.len()
+        || grounds.len() < q.grounds.len();
+    let line = format!(
+        "{index}. id={}\nsteps={steps}\noptions={options}\nbody={body}\ngrounds={grounds}\n",
+        q.id
+    );
+    if line.len() <= cap {
+        (line, truncated)
+    } else {
+        (fit(&line, cap), true)
+    }
+}
+
+fn judge_input(text: &str, open: &[QuestionView]) -> (String, String, bool) {
     let mut every_question = String::new();
     for (index, view) in open.iter().enumerate() {
-        let q = &view.question;
         let line = format!(
             "{index}. id={} body={}\nsteps={}\noptions={}\ngrounds={}\n",
-            q.id,
-            q.body,
-            q.steps.join(" | "),
-            q.options.join(" | "),
-            q.grounds
+            view.question.id,
+            view.question.body,
+            view.question.steps.join(" | "),
+            view.question.options.join(" | "),
+            view.question.grounds
         );
         every_question.push_str(&line);
-        if questions.len() < QUESTION_BYTES {
-            questions.push_str(&line);
-        }
     }
-    let input = format!(
-        "ASSISTANT TURN:\n{}\n\nOPEN COMMANDER QUESTIONS ON BOARD:\n{}",
-        fit_tail(text, TURN_BYTES),
-        fit(&questions, QUESTION_BYTES)
-    );
+    let turn = fit_tail(text, TURN_BYTES);
+    let order = action_check::relevance_order(open, &turn);
+    let total = open.len();
+    let mut questions = String::new();
+    let mut shown = 0usize;
+    let mut truncated = false;
+    for index in order {
+        let remaining = QUESTION_BYTES.saturating_sub(questions.len());
+        if remaining < 128 {
+            break;
+        }
+        let (line, cut) = question_line(index, &open[index], remaining.min(CARD_BYTES));
+        if line.is_empty() {
+            break;
+        }
+        questions.push_str(&line);
+        shown += 1;
+        truncated |= cut;
+    }
+    let omitted = total - shown;
+    let complete = omitted == 0 && !truncated;
+    let (header, note) = if complete {
+        (
+            format!("OPEN COMMANDER QUESTIONS ON BOARD (all {total} shown):\n"),
+            String::new(),
+        )
+    } else {
+        (
+            format!(
+                "OPEN COMMANDER QUESTIONS ON BOARD (showing {shown} of {total}; omitted or truncated coverage is unknown, not absent):\n"
+            ),
+            "\nNOTE: some open commander questions were omitted or truncated from this list; their coverage is unknown, not absent.\n".to_owned(),
+        )
+    };
+    let combined = format!("ASSISTANT TURN:\n{turn}\n\n{header}{questions}{note}");
+    let complete = complete && combined.len() <= INPUT_BYTES;
     (
-        fit(&input, INPUT_BYTES),
+        fit(&combined, INPUT_BYTES),
         format!("{text}\n{every_question}"),
+        complete,
     )
 }
 
@@ -73,7 +128,7 @@ pub fn commander_action(root: &Path, actor: &str, text: &str) -> Result<Value> {
         return Ok(json!({"required": false}));
     }
     let open = action_check::open_questions(&tx)?;
-    let (input, full) = judge_input(text, &open);
+    let (input, full, complete) = judge_input(text, &open);
     let probability = crate::decisions::screen(&Value::String(full))
         .and_then(|()| {
             crate::decisions::predicate(
@@ -83,13 +138,24 @@ pub fn commander_action(root: &Path, actor: &str, text: &str) -> Result<Value> {
             )
         })
         .ok();
-    let structural = action_check::structural_mismatch(&open, text).or_else(|| {
-        probability
-            .is_none()
-            .then(|| action_check::uncovered(&open, text))
-            .flatten()
-    });
-    if probability.is_none_or(|value| value < COMMANDER_ACTION_THRESHOLD) && structural.is_none() {
+    let structural = action_check::structural_mismatch(&open, text);
+    let uncovered = action_check::uncovered(&open, text);
+    let covered = action_check::all_covered(&open, text);
+    let high = probability.is_some_and(|value| value >= COMMANDER_ACTION_THRESHOLD);
+    let required = if high {
+        if structural.is_some() {
+            true
+        } else if !complete && covered {
+            false
+        } else {
+            true
+        }
+    } else if probability.is_none() {
+        structural.is_some() || uncovered.is_some()
+    } else {
+        structural.is_some()
+    };
+    if !required {
         return Ok(json!({"required": false, "probability": probability}));
     }
     let (kind, segment) = match &structural {
@@ -111,7 +177,8 @@ pub fn commander_action(root: &Path, actor: &str, text: &str) -> Result<Value> {
     };
     Ok(json!({
         "required": true, "matched": false, "kind": kind, "segment": segment,
-        "probability": probability, "thread": thread, "local": probability.is_none()
+        "probability": probability, "thread": thread, "local": probability.is_none(),
+        "partial": !complete
     }))
 }
 

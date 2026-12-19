@@ -18,8 +18,9 @@ sending text while an unknown vault value cannot be checked.
 The commander permits the main turn and board text to be sent only behind this boundary. When
 `withheld` is true, a caller that has a local rule uses that rule instead of escalating the
 guard error. The reviewed commander-action Stop check uses its existing structural decision;
-an uncovered action still blocks for a board question. Smells and promises must use this same
-adapter when they add Decisions calls and must not recreate or weaken the boundary.
+an uncovered direct request or actual question still blocks for a board question. Smells and
+promises must use this same adapter when they add Decisions calls and must not recreate or weaken
+the boundary.
 
 A caller that shortens its input must call `screen` on the whole text first. A cut can leave only
 a prefix or suffix of a vault value, which the check after encoding no longer recognises. The
@@ -32,6 +33,14 @@ the detector does not know passes, which is why the outside judge is the primary
 the hook sends is cut to its last 32000 characters and the judge input to the last 16000 bytes, so
 a fragment left by the first cut is dropped by the second unless a vault value is itself longer
 than 16000 bytes; keep the second limit below the first.
+
+The judge input ranks the open commander questions by relevance to the turn before applying its
+8 KB question budget and caps each card so a matching card's steps, options and body survive;
+omitted or truncated questions are marked as unknown coverage, not absent. The local structural
+check reads every open question: on a complete board a positive probability blocks as before;
+when the judge input is incomplete, a positive probability does not block only when every
+nonempty line of the turn is a directed segment closely covered by a valid open card, and
+otherwise blocks, including prose that local cue detection does not recognize.
 
 Known limits, stated so nobody assumes more: the guard matches a vault value as it is written,
 inside decoded strings and the encoded body. It does not match a value that the turn re-encoded

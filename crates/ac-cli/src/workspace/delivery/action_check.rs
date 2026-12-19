@@ -69,8 +69,7 @@ const ACTION_CUES: &[&str] = &[
     "you should",
     "kindly ",
 ];
-const CHOICE_CUES: &[&str] = &[
-    "할까요",
+const IMPERATIVE_CHOICE_CUES: &[&str] = &[
     "정하실",
     "정해 주세요",
     "정해 주실",
@@ -78,18 +77,20 @@ const CHOICE_CUES: &[&str] = &[
     "선택해 주세요",
     "골라 주세요",
     "답해 주시면",
+    "원하시면",
+];
+const INTERROGATIVE_CHOICE_CUES: &[&str] = &[
+    "할까요",
     "어떻게 할",
     "어느 쪽",
     "둘 중",
     "여쭙",
-    "원하시면",
     "괜찮으신지",
     "될까요",
     "일까요",
     "까요?",
     "까요 ",
     "which ",
-    "choose ",
 ];
 const RESERVED_CUES: &[&str] = &[
     "사령관 몫",
@@ -194,9 +195,25 @@ pub(super) fn segments(text: &str) -> Vec<(Kind, String)> {
             lower.contains(cue)
                 && !(matches!(*cue, "해 주세요" | "주세요") && lower.contains("정해 주세요"))
         });
+        let bare = trimmed.trim_end_matches(['*', '_', '"', '\'', ')', '`', ' ', '\t']);
+        let question = bare.ends_with('?')
+            || bare.ends_with('？')
+            || lower.ends_with("까요")
+            || lower.ends_with("까요.");
+        let choose_text = trimmed
+            .trim_start_matches(|c: char| c.is_ascii_digit() || c == '.' || c == ')')
+            .trim_start()
+            .to_lowercase();
+        let choose = choose_text.starts_with("choose ");
+        let choice = IMPERATIVE_CHOICE_CUES.iter().any(|cue| lower.contains(cue))
+            || choose
+            || (question
+                && INTERROGATIVE_CHOICE_CUES
+                    .iter()
+                    .any(|cue| lower.contains(cue)));
         let direct = if action {
             Some(Kind::Action)
-        } else if CHOICE_CUES.iter().any(|cue| lower.contains(cue)) {
+        } else if choice {
             Some(Kind::Choice)
         } else {
             None
@@ -267,6 +284,86 @@ pub(super) fn matches(text: &str, candidate: &str) -> bool {
     let left = tokens(text);
     let right = tokens(candidate);
     left.iter().any(|token| right.contains(token))
+}
+
+fn strong_matches(text: &str, candidate: &str) -> bool {
+    let left = tokens(text);
+    let right = tokens(candidate);
+    if left.is_empty() {
+        return false;
+    }
+    let shared = left.intersection(&right).count();
+    shared >= 1 && shared * 3 >= left.len() * 2
+}
+
+pub(super) fn evidence_text(view: &QuestionView) -> String {
+    let q = &view.question;
+    format!("{}\n{}\n{}", q.body, q.steps.join("\n"), q.grounds)
+}
+
+pub(super) fn relevance_order(open: &[QuestionView], text: &str) -> Vec<usize> {
+    let found = segments(text);
+    let text_tokens = tokens(text);
+    let mut ranked: Vec<(usize, usize)> = open
+        .iter()
+        .enumerate()
+        .map(|(index, view)| {
+            let q_text = question_text(view);
+            let evidence = evidence_text(view);
+            let shared = text_tokens.intersection(&tokens(&q_text)).count();
+            let strong = found
+                .iter()
+                .filter(|(kind, segment)| {
+                    valid_match(*kind, view) && strong_matches(segment, &evidence)
+                })
+                .count();
+            let loose = found
+                .iter()
+                .filter(|(_, segment)| matches(segment, &q_text))
+                .count();
+            (strong * 1000 + loose * 100 + shared, index)
+        })
+        .collect();
+    ranked.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+    ranked.into_iter().map(|(_, index)| index).collect()
+}
+
+fn strictly_covered(open: &[QuestionView], kind: Kind, segment: &str) -> bool {
+    open.iter()
+        .any(|view| valid_match(kind, view) && strong_matches(segment, &evidence_text(view)))
+}
+
+pub(super) fn all_covered(open: &[QuestionView], text: &str) -> bool {
+    let found = segments(text);
+    if found.is_empty()
+        || !found
+            .iter()
+            .all(|(kind, segment)| strictly_covered(open, *kind, segment))
+    {
+        return false;
+    }
+    let mut fence = false;
+    for line in text.lines() {
+        let raw = line.trim_start();
+        if raw.starts_with("```") {
+            fence = !fence;
+            continue;
+        }
+        if fence {
+            continue;
+        }
+        let trimmed = raw.trim_start_matches(['-', '*', '#', '>']).trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let lower = trimmed.to_lowercase();
+        if lower.contains("사령관이 하실") || found.iter().any(|(_, segment)| segment == trimmed)
+        {
+            continue;
+        }
+        return false;
+    }
+    true
 }
 
 pub(in crate::workspace) fn reserved_for_main(text: &str) -> bool {
@@ -375,116 +472,5 @@ pub(super) fn detail(text: &str, open: &[QuestionView]) -> (String, String) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn cases() -> Value {
-        serde_json::from_str(include_str!("../fixtures/commander_action_cases.json")).unwrap()
-    }
-
-    #[test]
-    fn threshold_on_real_decisions_api_probabilities_has_measured_precision_recall_and_cost() {
-        let data = cases();
-        assert_eq!(
-            data["evaluation"]["instructions"].as_str().unwrap(),
-            super::super::COMMANDER_ACTION_JUDGE
-        );
-        assert_eq!(
-            data["evaluation"]["threshold"].as_f64().unwrap(),
-            super::super::COMMANDER_ACTION_THRESHOLD
-        );
-        let threshold = data["evaluation"]["threshold"].as_f64().unwrap();
-        assert!(threshold > 0.19 && threshold < 0.27);
-        let mut total_tokens = 0u64;
-        for set in ["today", "holdout"] {
-            let (mut tp, mut fp, mut tn, mut fn_) = (0, 0, 0, 0);
-            for case in data["cases"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .filter(|c| c["set"] == set)
-            {
-                let expected = case["label"].as_str().unwrap();
-                let probability = case["probability"].as_f64().unwrap();
-                total_tokens += case["usage"]["input_tokens"].as_u64().unwrap();
-                let required = probability >= threshold;
-                if expected == "negative" {
-                    if required {
-                        fp += 1;
-                    } else {
-                        tn += 1;
-                    }
-                } else if required {
-                    tp += 1;
-                } else {
-                    fn_ += 1;
-                }
-            }
-            let precision = tp as f64 / (tp + fp).max(1) as f64;
-            let recall = tp as f64 / (tp + fn_).max(1) as f64;
-            eprintln!(
-                "{set}: threshold={threshold} TP={tp} FP={fp} TN={tn} FN={fn_} precision={precision:.3} recall={recall:.3}"
-            );
-            assert_eq!((fp, fn_), (0, 0), "{set} confusion");
-            assert_eq!(precision, 1.0);
-            assert_eq!(recall, 1.0);
-        }
-        let cost = total_tokens as f64 * 0.10 / 1_000_000.0;
-        eprintln!(
-            "evaluation input_tokens={total_tokens} cost_usd={cost:.6} model={} prompt_limit_bytes={}",
-            data["evaluation"]["model"].as_str().unwrap(),
-            crate::decisions::INPUT_LIMIT
-        );
-        assert_eq!(total_tokens, 10329);
-    }
-
-    #[test]
-    fn guard_and_local_segment_helpers_are_measured() {
-        let data = cases();
-        let (mut accepts, mut rejects) = (0, 0);
-        for case in data["guard_cases"].as_array().unwrap() {
-            let text = case["text"].as_str().unwrap();
-            let expected = case["label"].as_str().unwrap() == "reject";
-            let got = reserved_for_main(text);
-            if got == expected {
-                if expected {
-                    rejects += 1;
-                } else {
-                    accepts += 1;
-                }
-            } else {
-                eprintln!(
-                    "GUARD MISS {} expected reject={expected} got={got}",
-                    case["id"]
-                );
-            }
-        }
-        eprintln!(
-            "guard: accepts={accepts} rejects={rejects} total={}",
-            data["guard_cases"].as_array().unwrap().len()
-        );
-        assert_eq!((accepts, rejects), (4, 3));
-        let text = "Tailscale 접근 규칙에 한 줄을 추가해 주세요.\nGrok Bot 등록도 해 주세요.";
-        assert_eq!(segments(text).len(), 2);
-        let p2 = data["cases"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|c| c["id"] == "P2")
-            .unwrap()["text"]
-            .as_str()
-            .unwrap();
-        assert!(
-            segments(p2).len() >= 2,
-            "both numbered commander actions are extracted"
-        );
-        assert!(requests_action(
-            "Tailscale 접근 규칙에 한 줄을 추가해 주세요."
-        ));
-        assert!(!requests_action("검토 pass와 설치 결정을 기록했습니다."));
-        assert!(matches(
-            "Tailscale 접근 규칙에 한 줄을 추가해 주세요.",
-            "Tailscale 접근 규칙 추가 단계"
-        ));
-    }
-}
+#[path = "action_check_tests.rs"]
+mod tests;
