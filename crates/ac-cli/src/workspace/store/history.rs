@@ -9,6 +9,9 @@ use rusqlite::Connection;
 use serde_json::Value;
 use std::collections::HashMap;
 
+#[path = "terminal.rs"]
+pub(in crate::workspace) mod terminal;
+
 pub(super) fn read(
     tx: &Connection,
     session: Option<&str>,
@@ -28,6 +31,7 @@ pub(super) fn read(
         promises,
         message_outcomes,
         message_partitions,
+        terminal: None,
     })
 }
 
