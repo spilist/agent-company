@@ -4,6 +4,7 @@
   import QuestionCard from './QuestionCard.svelte';
   import MessageImage from './MessageImage.svelte';
   import LandingRecord from './LandingRecord.svelte';
+  import Notice from './Notice.svelte';
   import type { Snippet } from 'svelte';
   import { amending } from './compose.generated.ts';
   import { actorName, isControllerNotice, isLandingRecord, messageOutcomes, outcomeText, outcomeSummary, pressed, type Comment, type ImageRef, type Outgoing, type Workspace, type Thread, type Submit, type Target } from './workspace.ts';
@@ -94,10 +95,10 @@
         <p class="prose">{opening.status === 'opened' ? 'Opened a terminal on this machine.' : 'A terminal may have opened on this machine; check Overlord.'}</p>
     {:else}
       {@const item = entry.value}
-      <div class="meta"><strong>{actorName(data, data.actor)}</strong><span role="status">{item.label}</span></div>
+      <div class="meta"><strong>{actorName(data, data.actor)}</strong><Notice id="message-state" tag="span">{item.label}</Notice></div>
       <p class="prose">{item.command.body}</p>
       {#each item.command.images ?? [] as id}
-        {#await loadImage(id)}<span class="muted">Loading…</span>{:then url}<a href={url} target="_blank" rel="noreferrer"><img class="preview" src={url} alt="Attached to this message" /></a>{:catch}<span class="muted">Image unavailable</span>{/await}
+        {#await loadImage(id)}<span class="muted">Loading…</span>{:then url}<a href={url} target="_blank" rel="noreferrer"><img class="preview" src={url} alt="Attached to this message" /></a>{:catch}<Notice id="image-unavailable-inline" tag="span" class="muted">Image unavailable</Notice>{/await}
       {/each}
     {/if}
     </article>
