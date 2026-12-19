@@ -32,6 +32,8 @@ fn a_reported_commit_must_match_the_existing_worker_branch_tip() {
         check(repo, "alice", &typo).is_err(),
         "prefix-only match is refused"
     );
+    assert!(check(repo, "alice", "HEAD").is_err());
+    assert!(check(repo, "alice", &tip[..8]).is_err());
     assert!(check(repo, "bob", &typo).is_err());
     assert!(check(repo, "bob", &tip).is_err());
 }

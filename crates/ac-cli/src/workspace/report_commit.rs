@@ -14,6 +14,11 @@ fn rev_parse(checkout: &Path, reference: &str) -> Option<String> {
 }
 
 pub(super) fn check(checkout: &Path, actor: &str, commit: &str) -> Result<()> {
+    if !super::landing::oid(commit) {
+        return Err(
+            format!("Report commit {commit} must be a full lowercase Git object ID").into(),
+        );
+    }
     if rev_parse(checkout, &format!("{commit}^{{commit}}")).is_none() {
         let _ = super::landing::share::ensure_commit(checkout, commit);
     }
@@ -58,14 +63,17 @@ pub(super) fn validate(
     if root.join("report-commit-fixture").exists() {
         return Ok(());
     }
+    if !super::landing::oid(commit) {
+        return Err(
+            format!("Report commit {commit} must be a full lowercase Git object ID").into(),
+        );
+    }
     let task_doc: Option<String> = db
         .query_row("SELECT document FROM tasks WHERE id=?1", [task], |r| {
             r.get(0)
         })
         .optional()?;
-    let Some(task_doc) = task_doc else {
-        return Ok(());
-    };
+    let task_doc = task_doc.ok_or_else(|| format!("Report task {task} cannot be validated"))?;
     let task: Value = serde_json::from_str(&task_doc)?;
     let mission_id = task["mission"].as_str().unwrap_or_default();
     let mission_doc: Option<String> = db
@@ -84,9 +92,10 @@ pub(super) fn validate(
         .map(str::to_owned)
         .or(mission_repo)
         .unwrap_or_else(|| "ac".to_owned());
-    if let Some(checkout) = super::repositories::checkout(&slug) {
-        check(&checkout, actor, commit)?;
-    }
+    let checkout = super::repositories::checkout(&slug).ok_or_else(|| {
+        format!("Report repository {slug} has no checkout to validate its commit")
+    })?;
+    check(&checkout, actor, commit)?;
     Ok(())
 }
 

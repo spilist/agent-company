@@ -22,6 +22,7 @@ fn hold_present(root: &Path) -> bool {
         Err(_) => true,
     };
     pending
+        || super::publication_pending(root)
         || root
             .join("landing-install.json")
             .try_exists()

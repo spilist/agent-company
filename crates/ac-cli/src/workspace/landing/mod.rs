@@ -98,6 +98,18 @@ pub(crate) fn oid(s: &str) -> bool {
             .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
 }
 
+pub(super) fn publication_pending(store: &Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(store) else {
+        return true;
+    };
+    entries.flatten().any(|entry| {
+        entry
+            .file_name()
+            .to_string_lossy()
+            .starts_with("landing-github-pr-create-")
+    })
+}
+
 fn invoke(store: &Path, provider: &Path, request: &Value) -> Result<Value> {
     let seconds = std::env::var("AC_LANDING_PROVIDER_SECONDS")
         .ok()

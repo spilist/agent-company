@@ -267,7 +267,8 @@ fn tick(
     if serial {
         checks::prepare(&tx)?;
         let checkout = serial::checkout()?;
-        let held = checkout.join(super::manual::PENDING).try_exists()?;
+        let held =
+            checkout.join(super::manual::PENDING).try_exists()? || super::publication_pending(root);
         let installing = root.join("landing-install.json").try_exists()?;
         checks::recover(&tx, &candidates, held, installing)?;
         // An unreadable saved check is held by selection; for the bound it counts as awaiting.
