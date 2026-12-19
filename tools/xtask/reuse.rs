@@ -280,7 +280,8 @@ pub(super) fn cases() -> Result {
     let original = observe()?;
     fs::write(&executable, "new")?;
     assert!(!reuse_ok(&saved, &tree, &original, &observe()?, true, true));
-    let cli = dir.path().join("playwright");
+    // Multicall utilities can reject a symlink whose name differs from the utility.
+    let cli = dir.path().join("echo");
     let path = cli.to_str().ok_or("invalid fixture path")?;
     let inputs = |linux| playwright_inputs(path, linux, || Ok(shell.clone()));
     let install = || std::os::unix::fs::symlink("/bin/echo", &cli);
