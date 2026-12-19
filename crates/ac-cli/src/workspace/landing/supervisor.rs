@@ -326,6 +326,19 @@ fn tick(
             )?;
         pass.reasons.extend(holds);
         for (work, block) in blockers.into_values() {
+            match super::arrival::block_matches_remote_main(&checkout, &block) {
+                Ok(true) => (),
+                held => {
+                    let why = held
+                        .err()
+                        .map_or("main moved".to_owned(), |e| e.to_string());
+                    pass.reasons.push(format!(
+                        "Queue report {} waits. Arrival block is not current. {why}",
+                        work.report
+                    ));
+                    continue;
+                }
+            }
             repair::review_comment(&tx, root, &actor, &work, &block)?;
             super::step::retry(&tx, root, &actor, &work, &block)?;
         }

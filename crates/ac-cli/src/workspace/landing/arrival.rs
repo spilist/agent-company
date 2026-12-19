@@ -89,9 +89,12 @@ pub(super) fn stage(
                     .as_str()
                     .filter(|h| super::oid(h))
                     .ok_or("Unreadable arrival result")?;
-                let result = guard(root, work, base, head)?;
+                let mut result = guard(root, work, base, head)?;
                 if result.as_ref().is_some_and(|r| r["review"] != "blocker") {
                     return Err("Invalid arrival receipt".into());
+                }
+                if let Some(block) = result.as_mut() {
+                    block["base"] = json!(base);
                 }
                 return Ok(result);
             }
@@ -136,6 +139,10 @@ pub(super) fn stage(
             }
         })?;
     Err("Preparing arrival review".into())
+}
+
+pub(super) fn block_matches_remote_main(repo: &Path, block: &Value) -> Result<bool> {
+    Ok(serial::fetch(repo)? == block["base"].as_str().ok_or("Block lacks its base")?)
 }
 
 fn checkout_lock(root: &Path) -> Result<super::LandingLock> {
@@ -280,6 +287,64 @@ mod tests {
         assert!(super::super::lock(dir.path()).is_err());
         drop(lock);
         assert!(super::super::lock(dir.path()).is_ok());
+    }
+
+    #[test]
+    fn a_block_saved_on_one_main_is_not_current_after_remote_main_moves() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let git = |at: &Path, args: &[&str]| {
+            let out = Command::new("git")
+                .current_dir(at)
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{args:?}");
+            String::from_utf8(out.stdout).unwrap().trim().to_owned()
+        };
+        let (origin, repo, other) = (root.join("o"), root.join("r"), root.join("x"));
+        git(
+            root,
+            &[
+                "init",
+                "-q",
+                "--bare",
+                "-b",
+                "main",
+                origin.to_str().unwrap(),
+            ],
+        );
+        for (at, from) in [(&repo, false), (&other, true)] {
+            if from {
+                git(
+                    root,
+                    &[
+                        "clone",
+                        "-q",
+                        origin.to_str().unwrap(),
+                        at.to_str().unwrap(),
+                    ],
+                );
+            } else {
+                git(root, &["init", "-qb", "main", at.to_str().unwrap()]);
+                git(at, &["remote", "add", "origin", origin.to_str().unwrap()]);
+            }
+            git(at, &["config", "user.name", "F"]);
+            git(at, &["config", "user.email", concat!("f@", "example.test")]);
+        }
+        git(&repo, &["commit", "-q", "--allow-empty", "-m", "a"]);
+        git(&repo, &["push", "-q", "origin", "main"]);
+        let a = serial::fetch(&repo).unwrap();
+        let block = json!({"review":"blocker","base":a});
+        assert!(block_matches_remote_main(&repo, &block).unwrap());
+        git(&other, &["pull", "-q", "origin", "main"]);
+        git(&other, &["commit", "-q", "--allow-empty", "-m", "b"]);
+        git(&other, &["push", "-q", "origin", "main"]);
+        assert_eq!(git(&repo, &["rev-parse", "origin/main"]), a);
+        assert!(!block_matches_remote_main(&repo, &block).unwrap());
+        git(&repo, &["remote", "set-url", "origin", "/nonexistent"]);
+        assert!(block_matches_remote_main(&repo, &block).is_err());
+        assert!(block_matches_remote_main(&repo, &json!({"review":"blocker"})).is_err());
     }
 
     #[test]
