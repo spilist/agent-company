@@ -84,7 +84,6 @@ pub(in crate::workspace::landing) fn installation(
             superseded,
             q["answer"].is_null(),
             q["current"] == true,
-            q["state"] == "mending",
         );
         let same = direct && q["basis"]["task"]["report"] == report["id"];
         // Only the commander settles a commander question: a withdrawal by anyone else, or a
@@ -107,7 +106,7 @@ pub(in crate::workspace::landing) fn installation(
             !q["answer"].is_null(),
             settled,
             same,
-            q["withdrawal"].is_null() || q["state"] == "mending",
+            q["withdrawal"].is_null(),
         ) {
             unsettled = true;
             reservation = Some(q);

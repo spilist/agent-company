@@ -86,6 +86,7 @@ For friction first seen after reporting, the author or main adds the same kind o
 Use only with an explicit queue prompt for a public ac change.
 Workers still use a local `worker/NAME` branch, a public identity, the full gate, both critiques and the privacy inspection under **Worker publication**.
 Run `git fetch origin main` and `cargo run --quiet --locked -- docs public "$(git rev-parse HEAD)"`.
+A gate-failed ac report shows `Gate failed · not queued` on its Board row with the observation, and the supervisor posts one main repair comment per task and commit asking for a same-tree verification rerun; the unchanged resume loop restarts the worker from that trigger, capped at one automatic retry per commit. Before reporting, the worker pushes only its `worker/<session>` handoff ref so another machine can continue the commit after rejection or reassignment; the queue and resumed workers fetch missing commits from those refs. Pull requests, merge and external review remain with the queue.
 Leave the clean branch in the shared repository and report that full commit with a passing gate.
 The supervisor owns the push, PR and external review.
 Skip the manual publication steps, including the worker receipt.
@@ -489,6 +490,7 @@ The [comparison](<design/reviews/Manual Landing.md#screen-comparison>) uses a si
 When the browser or build environment prevents capture, `worker screens` records `capture unavailable` and the error reason instead. A missing, damaged or differently bound record still stops because it establishes neither captured evidence nor why capture was unavailable. The record may contain `"retained":"before"` only when that complete, bound side is present; a directory without the field is likewise inconsistent. Installed-workspace checks fully decode every PNG rather than trusting its dimensions header. The browser captures run in an owned process group recorded by the capture wrapper, so a timed-out driver cannot leave Chromium behind.
 For that outcome, explain the reason in `GROUNDS`, use `MODE=decision`, and do not add screenshot arguments; the ordinary choice below still decides whether installation continues.
 For a completed photographic comparison, inspect the photographs and both rule reports.
+A failed fixed rule on the candidate build stops the comparison before it can report `no visible change` and names the failed rule; a rule failure on the base build alone is recorded and does not stop the comparison.
 For `no visible change` across all twelve pairs, skip the question unless a separate judgment is needed.
 A difference at either width requires a decision.
 In `GROUNDS`, identify the affected screens and explain the sheets in order.
@@ -538,7 +540,7 @@ Land counts main's choice only when all of these hold:
 - The same session asked and answered, and the server recorded both as written by main (`main_at_write`). A choice written as main survives relief. An answer written after relief does not count.
 - The question has grounds and offers exactly `Install <head>` for this report and head. The answer is exactly that option, and the question carries every difference image.
 - No commander message appeared in the task conversation after main's question. Read any such message, and later commander messages elsewhere, and decide again.
-- No commander hold applies. A commander's choice on this report always wins. A commander's `Hold` or other refusal on any report of the task stands until the commander approves. Main also cannot decide while a commander question on this report is unanswered and was not settled by the commander, for example one withdrawn by main or replaced by a commander question that does not offer the same report's exact install option, or while any related commander question remains unanswered without a withdrawal or is being redone.
+- No commander hold applies. A commander's choice on this report always wins. A commander's `Hold` or other refusal on any report of the task stands until the commander approves. Main also cannot decide while a commander question on this report is unanswered and was not settled by the commander, for example one withdrawn by main or replaced by a commander question that does not offer the same report's exact install option, or while any related commander question remains unanswered without a withdrawal.
 - Commander questions on an older report that were withdrawn do not block main. Unanswered ones, even if stale, still block. An earlier commander approval of another head neither carries over nor blocks main.
 
 Main's own question cannot replace a commander's question in the conversation, whether it is open or answered.

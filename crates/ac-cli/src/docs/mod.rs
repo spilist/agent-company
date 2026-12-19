@@ -1,9 +1,11 @@
+mod notices;
 pub(crate) mod public;
 mod sources;
 mod styles;
 pub(crate) use generated::{
     mutation_failed, mutation_succeeded, publish_mutation, test_review_advances, test_review_clear,
 };
+mod comments;
 mod generated;
 mod length;
 pub mod relations;
@@ -181,7 +183,7 @@ fn collect(path: &Path, every: bool, files: &mut BTreeSet<PathBuf>) -> io::Resul
     Ok(())
 }
 
-pub const USAGE: &str = "usage: ac docs check [--profile metadata|adr|design|files] [--json] [FILE_OR_DIRECTORY ...]\n       ac docs template design\n       ac docs graph [--json] [FILE_OR_DIRECTORY ...]\n       ac docs rules\n       ac docs sources\n       ac docs styles\n       ac docs public COMMIT";
+pub const USAGE: &str = "usage: ac docs check [--profile metadata|adr|design|files] [--json] [FILE_OR_DIRECTORY ...]\n       ac docs template design\n       ac docs graph [--json] [FILE_OR_DIRECTORY ...]\n       ac docs rules\n       ac docs sources\n       ac docs styles\n       ac docs notices [--list] [DIR]\n       ac docs public COMMIT";
 
 pub const HELP: &str =
     "Check document contracts and inspect declared relations without changing files.
@@ -189,6 +191,7 @@ pub const HELP: &str =
   check                Validate optional metadata, required ADR metadata or design notes.
   sources              Check source growth and public exposure against Git history.
   styles               Check Svelte style measurements from standard input.
+  notices              Check the Svelte notice catalog and render sites in DIR (default src or web/src).
   public COMMIT        Check outgoing history from origin/main to a full commit ID.
   template             Print a design note to fill in, generated with its check.
   graph                Check both relation forms and report declarations and derived relations.
@@ -220,7 +223,11 @@ pub fn run(args: &[String]) -> Result<bool, String> {
     let values: Vec<_> = args.iter().map(String::as_str).collect();
     if matches!(
         values.as_slice(),
-        ["--help" | "-h"] | ["check" | "graph" | "rules" | "template", "--help" | "-h"]
+        ["--help" | "-h"]
+            | [
+                "check" | "graph" | "rules" | "template" | "notices",
+                "--help" | "-h"
+            ]
     ) {
         println!("{USAGE}\n\n{HELP}");
         return Ok(true);
@@ -233,6 +240,9 @@ pub fn run(args: &[String]) -> Result<bool, String> {
     }
     if values == ["styles"] {
         return styles::check().map_err(|e| e.to_string());
+    }
+    if values.first() == Some(&"notices") {
+        return notices::run(&args[1..]);
     }
     if values == ["sources"] {
         return sources::check().map_err(|e| e.to_string());

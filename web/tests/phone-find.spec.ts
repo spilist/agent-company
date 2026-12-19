@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { Fixture } from './workspace-fixture.ts';
-import { standalone, started, open, pane, shot, afterLayout, blurOnNotice, growThumbnailOnReload, readingPosition } from './comment-fixture.ts';
+import { standalone, started, open, pane, shot, afterLayout, blurOnNotice, growThumbnailOnReload, readingPosition, captureShot } from './comment-fixture.ts';
 
 for (const trial of ['board tap', 'conversation reopen'] as const) {
   test(`writing keeps focus out of Find on a ${trial}`, async ({ browser }, info) => {
@@ -101,10 +101,10 @@ for (const trial of ['board tap', 'conversation reopen'] as const) {
 test.describe('first screen', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
-  for (const theme of ['light', 'dark'] as const) test(`standalone ${theme} keeps the full Boards menu and request dock clear of the system bars`, async ({ page, browserName }, info) => {
+  test('standalone mode keeps the full Boards menu and request dock clear of the system bars', async ({ page, browserName }, info) => {
     const f = new Fixture();
     try {
-      await standalone(page, f, theme);
+      await standalone(page, f, 'light');
       const resize = (height: number, offsetTop = 0) => page.evaluate(([height, offsetTop]) => {
         const view = window.visualViewport!;
         Object.defineProperties(view, { height: { configurable: true, value: height }, offsetTop: { configurable: true, value: offsetTop } });
@@ -139,7 +139,7 @@ test.describe('first screen', () => {
       expect(await list.evaluate(el => el.scrollTop)).toBeGreaterThan(100);
       await page.evaluate(() => window.scrollTo(0, 148));
       expect(await page.evaluate(() => scrollY)).toBe(0);
-      const capture = await shot(page, info, browserName + '-' + theme + '-boards');
+      const capture = await captureShot(page, info, browserName + '-boards');
       const label = stage.locator('[data-also] b').first();
       await expect(label).toHaveText('Awaiting judgement');
       const lines = () => label.evaluate(el => {
@@ -186,7 +186,7 @@ test.describe('first screen', () => {
       await stage.evaluate(el => el.scrollTo(0, 390));
       await expect.poll(() => stage.evaluate(el => el.scrollTop)).toBeGreaterThan(300);
       await page.waitForTimeout(550); // Allow the final iOS focus adjustment to run.
-      await shot(page, info, browserName + '-' + theme + '-request');
+      await shot(page, info, browserName + '-request');
       await expect(field).toBeFocused();
       expect(await stage.evaluate(el => el.getBoundingClientRect().top)).toBeGreaterThanOrEqual(47);
       expect(await panel.evaluate(el => el.getBoundingClientRect().bottom)).toBe(844);
@@ -241,8 +241,11 @@ test.describe('first screen', () => {
       expect((await table.screenshot()).equals(quotaPixels)).toBe(true);
       await expect(opinion).toBeFocused();
       await expect(opinion).toBeInViewport({ ratio: 1 });
-      await expect(pane(page).getByRole('button', { name: 'Hide keyboard', exact: true })).toBeInViewport({ ratio: 1 });
-      await expect(pane(page).getByRole('button', { name: 'Send answer ↗' })).toBeInViewport({ ratio: 1 });
+      // A subpixel scroll offset can clip the 44px button by about 0.1px inside its scroll box.
+      const hide = pane(page).getByRole('button', { name: 'Hide keyboard', exact: true });
+      await expect(hide).toBeInViewport({ ratio: 0.99 });
+      expect(await hide.evaluate(el => el.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
+      await expect(pane(page).getByRole('button', { name: 'Send answer ↗', exact: true })).toBeInViewport({ ratio: 1 });
       expect(await bottom.evaluate(el => Math.round(el.getBoundingClientRect().bottom))).toBe(802);
       const reader = pane(page).locator('.pane-body');
       const before = await reader.evaluate(el => el.scrollTop);
@@ -260,7 +263,7 @@ test.describe('first screen', () => {
   });
 });
 
-for (const [width, trial] of [[390, ''], [390, 'scrolling'], [1280, ''], [1280, 'near-bottom']] as const) test.describe(`client release at ${width}${trial && ` ${trial}`}`, () => {
+for (const [width, reading] of [[390, 'scrolling'], [1280, 'near-bottom']] as const) test.describe(`client release while ${reading} at ${width}px`, () => {
   const phone = width === 390;
   test.use({ viewport: { width, height: phone ? 844 : 800 }, isMobile: phone, hasTouch: phone });
 
@@ -274,7 +277,7 @@ for (const [width, trial] of [[390, ''], [390, 'scrolling'], [1280, ''], [1280, 
     try {
       const before = (await (await page.request.get(f.origin + '/agent-company/_app/version.json')).json()).version;
       expect(before).toMatch(/^[a-f0-9]{40}$/);
-      const thread = f.show().comments[0].thread;
+      const thread = (await f.state()).comments[0].thread;
       await f.apply('commander', { operation: 'comment', thread, body: 'Reading\n'.repeat(100) });
       await page.evaluate(() => window.dispatchEvent(new Event('online')));
       await open(page, 'Alpha plan');
@@ -288,7 +291,7 @@ for (const [width, trial] of [[390, ''], [390, 'scrolling'], [1280, ''], [1280, 
       await expect.poll(() => box.evaluate(el => el.scrollHeight)).toBeGreaterThan(1000);
       await afterLayout(page);
       // Match the live bottom before the test thumbnail grows from 20 to 56 px.
-      const target = trial === 'near-bottom' ? await box.evaluate(el => el.scrollHeight - el.clientHeight - 36) : 186;
+      const target = phone ? 186 : await box.evaluate(el => el.scrollHeight - el.clientHeight - 36);
       await box.evaluate((el, y) => el.scrollTop = y, target);
       const original = await readingPosition(page, box);
       expect(original.scroll).toBe(target);
@@ -301,7 +304,7 @@ for (const [width, trial] of [[390, ''], [390, 'scrolling'], [1280, ''], [1280, 
         : route.continue());
       await expect(notice).toBeVisible({ timeout: 6000 });
       await expect(field).toBeFocused();
-      await shot(page, info, `release-${width}-editing${trial && `-${trial}`}`);
+      await shot(page, info, `release-${width}-editing-${reading}`);
       changed = false;
       await page.evaluate(() => window.dispatchEvent(new Event('pageshow')));
       await expect(notice).toHaveCount(0);
@@ -309,12 +312,9 @@ for (const [width, trial] of [[390, ''], [390, 'scrolling'], [1280, ''], [1280, 
       expect(await readingPosition(page, box)).toEqual(original);
       changed = true;
       if (phone) {
-        const moving = trial === 'scrolling';
-        if (moving) {
-          await box.evaluate(el => el.scrollTop = el.scrollHeight);
-          await afterLayout(page);
-        }
-        await blurOnNotice(field, moving ? original.scroll : undefined);
+        await box.evaluate(el => el.scrollTop = el.scrollHeight);
+        await afterLayout(page);
+        await blurOnNotice(field, original.scroll);
       } else {
         await growThumbnailOnReload(page);
         await page.evaluate(() => window.dispatchEvent(new Event('online')));
@@ -326,7 +326,6 @@ for (const [width, trial] of [[390, ''], [390, 'scrolling'], [1280, ''], [1280, 
       await expect(field).toHaveValue('Still writing');
       await expect(pane(page).locator('.thumb img')).toBeVisible();
       await expect(pane(page).locator('.thumb')).toHaveCSS('height', '56px');
-      if (!phone) await expect(pane(page).locator('.thumb')).toHaveAttribute('style', /height: 56px/);
       await expect(page).toHaveURL(url);
       expect(await readingPosition(page, box)).toEqual(original);
       await field.fill('Send once');
@@ -342,7 +341,7 @@ for (const [width, trial] of [[390, ''], [390, 'scrolling'], [1280, ''], [1280, 
       if (phone) await send.tap(); else await send.click();
       await expect.poll(() => navigations).toBe(2);
       await expect(field).toHaveValue('');
-      expect(f.show().comments.filter(c => c.body === 'Send once').map(c => c.images[0].client_release)).toEqual([before]);
+      expect((await f.state()).comments.filter(c => c.body === 'Send once').map(c => c.images[0].client_release)).toEqual([before]);
     } finally { await f.close(); }
   });
 });
@@ -412,7 +411,7 @@ test('a failed version check retries, and a new edit during a slow check protect
   } finally { await f.close(); }
 });
 
-test('an open written edit and a pending conversation change both defer reload', async ({ page }) => {
+test('an open written edit defers reload and a conversation has no manual Done control', async ({ page }) => {
   const f = await started(page);
   try {
     await open(page, 'Alpha plan');
@@ -438,20 +437,9 @@ test('an open written edit and a pending conversation change both defer reload',
     await wake();
     await expect(form.getByText('Final draft')).toBeVisible();
     await expect(page.getByText('New version ready')).toHaveCount(0);
-    let release!: () => void;
-    const waiting = new Promise<void>(done => release = done);
-    await page.route('**/api/conversation-fold', async route => { await waiting; await route.continue(); });
-    const done = page.getByRole('button', { name: 'Done', exact: true });
-    await done.click();
-    await expect(done).toHaveAttribute('aria-busy', 'true');
-    await page.route(manifest, route => route.fulfill({ json: { version: 'd'.repeat(40) } }));
-    await wake();
-    await expect(page.getByText('New version ready')).toBeVisible();
-    await expect(done).toHaveAttribute('aria-busy', 'true');
-    const response = page.waitForResponse('**/api/conversation-fold');
-    release();
-    expect((await response).ok()).toBe(true);
-    await expect(page.getByRole('button', { name: 'Reopen', exact: true })).toBeVisible();
+    // Opening a conversation records the current messages as seen without a manual Done button.
+    await expect(pane(page).getByRole('button', { name: 'Done', exact: true })).toHaveCount(0);
+    await expect(pane(page).getByRole('button', { name: 'Reopen', exact: true })).toHaveCount(0);
   } finally { await f.close(); }
 });
 

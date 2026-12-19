@@ -33,9 +33,10 @@ The service and the two tests of startup refusal keep the ordinary command.
 For the same executable, [look](../../../crates/ac-cli/src/workspace/look.rs) uses that pipe.
 Screen comparisons must also run earlier builds with their original arguments.
 On Linux the caller starts its own running image through `/proc/self/exe`. An upgrade can replace its old path during the copy.
-For an earlier build the launcher arms a parent death signal, checks the parent again, then replaces itself with the selected executable.
+For an earlier build the launcher arms a parent death signal, checks the parent again because the owner may have exited before the signal was armed, then replaces itself with the selected executable.
 A separate monitor left the server alive when the monitor and owner were killed together.
 Other systems use a pipe to the launcher, which stops and reaps its own child. That requires the launcher to survive the owner.
+[serve_and_capture](../../../crates/ac-cli/src/workspace/look.rs#serve_and_capture) therefore kills its child only on Linux, where the earlier build replaced the launcher and has its process ID, or when it serves the same executable; elsewhere it only waits, which closes the sole writer so the launcher can reap the server.
 
 To repeat the Linux observation, serve a synthetic store independently, capture its copy and hold a request open after verifying HTTP on both ports.
 Terminate only the capture process. Check that the copy's listener and controller lock are released and the original still answers.

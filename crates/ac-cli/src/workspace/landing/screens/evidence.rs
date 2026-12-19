@@ -30,6 +30,13 @@ pub(super) fn validate_saved(dir: &std::path::Path, pair: &Pair, saved: &Value) 
             "Screen evidence no longer matches the tested integration and photographs".into(),
         );
     }
+    if actual["rules"]["after"].is_null() {
+        return Err("The candidate screen rule report is missing".into());
+    }
+    let failed = super::failed_rules(&actual["rules"]["after"]);
+    if !failed.is_empty() {
+        return Err(format!("Screen rules failed: {}", failed.join("; ")).into());
+    }
     Ok(actual)
 }
 

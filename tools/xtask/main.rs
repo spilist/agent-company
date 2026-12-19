@@ -7,8 +7,10 @@ mod hook;
 mod main_receiver;
 mod overlord;
 mod pins;
+mod platform;
 #[path = "../prepare.rs"]
 mod prepare;
+mod reuse;
 mod verify;
 mod web;
 
@@ -16,13 +18,24 @@ use std::{
     env, fs,
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    sync::atomic::{AtomicI32, Ordering},
     time::Instant,
 };
 
 type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
+static VERIFY_LEASE_FD: AtomicI32 = AtomicI32::new(-1);
+
+pub(crate) fn set_verify_lease_fd(fd: i32) {
+    VERIFY_LEASE_FD.store(fd, Ordering::Relaxed);
+}
+
 fn command(program: &str) -> Command {
     let mut cmd = Command::new(program);
+    let lease_fd = VERIFY_LEASE_FD.load(Ordering::Relaxed);
+    if lease_fd >= 0 {
+        cmd.env("AC_VERIFY_LEASE_FD", lease_fd.to_string());
+    }
     for key in env::vars_os().map(|(key, _)| key) {
         if key == "CARGO_MANIFEST_DIR"
             || key == "CARGO_MANIFEST_PATH"
@@ -104,7 +117,14 @@ fn ac() -> Result<String> {
     binary.ok_or_else(|| "Cargo did not report the ac executable".into())
 }
 
-fn docs() -> Result {
+fn slot() -> Result<bool> {
+    Ok(git(&["rev-parse", "--absolute-git-dir"])?
+        != git(&["rev-parse", "--path-format=absolute", "--git-common-dir"])?)
+}
+fn docs() -> Result<String> {
+    if slot()? {
+        phase("Web dependencies", prepare::share)?;
+    }
     let binary = ac()?;
     for args in [
         "sources",
@@ -116,11 +136,11 @@ fn docs() -> Result {
     ] {
         run(command(&binary).arg("docs").args(args.split_whitespace()))?;
     }
-    run(command("awiki").args(["lint", "-root", ".", "-recursive"]))
+    run(command("awiki").args(["lint", "-root", ".", "-recursive"]))?;
+    Ok(binary)
 }
 
-fn structural() -> Result {
-    pins::doctor()?;
+fn structural_checks() -> Result {
     run(command(pins::nose()?.as_deref().unwrap_or("nose")).args(["query", "crates", "all"]))?;
     cargo(&["shear", "--locked", "--deny-warnings", "."])?;
     cargo(&[
@@ -274,7 +294,7 @@ fn clippy() -> Result {
     tools("clippy", &["--", "-D", "warnings"])
 }
 
-fn phase(name: &str, f: impl FnOnce() -> Result) -> Result {
+fn phase<T>(name: &str, f: impl FnOnce() -> Result<T>) -> Result<T> {
     eprintln!("== {name} ==");
     let start = Instant::now();
     let result = f();
@@ -328,11 +348,11 @@ fn verify_suites(hosted: bool) -> Result {
 }
 
 fn verify_docs() -> Result {
-    phase("Documentation", docs)?;
-    run(command(&ac()?)
+    let binary = phase("Documentation", docs)?;
+    run(command(&binary)
         .args(["company", "describe", "--json"])
         .stdout(Stdio::null()))?;
-    phase("Structural checks", structural)
+    phase("Structural checks", structural_checks)
 }
 
 fn clean_tree() -> Option<String> {
@@ -343,10 +363,10 @@ fn clean_tree() -> Option<String> {
     }
 }
 
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 fn verify_local() -> Result {
     phase("Isolation", || isolation(false))?;
-    let slot = git(&["rev-parse", "--absolute-git-dir"])?
-        != git(&["rev-parse", "--path-format=absolute", "--git-common-dir"])?;
+    let slot = slot()?;
     if slot {
         prepare::own_tools()?;
         prepare::tools_share()?;
@@ -354,9 +374,6 @@ fn verify_local() -> Result {
     phase("Rust format", format_rust)?;
     phase("Doctor", pins::doctor)?;
     verify_docs()?;
-    if slot {
-        phase("Web dependencies", prepare::share)?;
-    }
     phase("Lean", formal::build)?;
     phase("Generated freshness", || formal::each("check-generated"))?;
     verify_suites(false)
@@ -371,6 +388,9 @@ fn main() -> Result {
         return hook::guard();
     }
     let args: Vec<_> = argv[1..].iter().map(String::as_str).collect();
+    if let Some(result) = ci::meta(&args) {
+        return result;
+    }
     match args.as_slice() {
         [] | ["verify"] => verify::run(),
         ["test", domain] => formal::focused(domain.strip_prefix("D=").unwrap_or(domain)),
@@ -414,7 +434,6 @@ fn main() -> Result {
         ["web-browser", flags @ ..] => {
             web::browser(&[&["install"][..], flags, &["chromium"]].concat())
         }
-        ["web-browser-deps"] => web::browser(&["install-deps", "chromium"]),
         ["webkit-phone"] => web::webkit(),
         ["web-checks"] => web::checks(),
         ["web-verify"] => web::verify(false),
@@ -422,7 +441,8 @@ fn main() -> Result {
         ["journal-view", store, task @ ..] if task.len() <= 1 => web::journal(store, task),
         ["workspace-view"] => web::workspace(),
         ["doctor"] => pins::doctor(),
-        ["structural"] => structural(),
+        ["non-linux-build"] => platform::non_linux_build(),
+        ["structural"] => pins::doctor().and_then(|()| structural_checks()),
         ["formal"] => formal::build(),
         ["generate"] => {
             formal::build()?;
@@ -443,19 +463,14 @@ fn main() -> Result {
             formal::broken(specs)
         }
         ["format-docs"] => run(command("awiki").args(["format", "-root", ".", "-recursive"])),
-        ["docs-verify"] => docs(),
+        ["docs-verify"] => docs().map(drop),
         ["mutation"] => run(command(&ac()?).args(["mutation", "daily", ".worker"])),
-        ["ci-seed-request"] => ci::seed_request(),
-        ["ci-plan"] => ci::plan(),
-        ["ci-test"] => ci::cases().and_then(|()| verify::cases()),
         ["verify-lanes-test"] => verify::cases(),
         ["verify-reservation-probe", millis] => verify::reservation_probe(millis),
-        ["verify-lock-probe", dir, name] => verify::fixture(&["lock", dir, name]),
+        ["verify-lock-probe", args @ ..] => verify::fixture(&[&["lock"][..], args].concat()),
         ["verify-affinity-probe", cpu] => verify::fixture(&["affinity", cpu]),
         ["verify-affinity-mask"] => verify::fixture(&["mask"]),
         ["ci-lean"] => pins::lean(),
-        ["ci-aggregate"] => ci::aggregate(),
-        ["ci-record"] => ci::record(),
         ["ci-prune"] => ci::prune(),
         ["ci-rust"] => {
             isolation(true)?;

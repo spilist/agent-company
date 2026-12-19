@@ -6,6 +6,21 @@ use std::{collections::BTreeMap, io::Write, path::Path, process::Stdio};
 mod verify_job;
 use verify_job::{complete_list, recorded_pair, successful_job, unique_step, verified_tree};
 
+#[path = "meta_command.rs"]
+mod meta_command;
+use meta_command::MetaCommand;
+
+pub(super) fn meta(args: &[&str]) -> Option<Result> {
+    let [target] = args else { return None };
+    Some(match MetaCommand::parse(target)? {
+        MetaCommand::Plan => plan(),
+        MetaCommand::Test => cases().and_then(|()| super::verify::cases()),
+        MetaCommand::Aggregate => aggregate(),
+        MetaCommand::Record => record(),
+        MetaCommand::SeedRequest => seed_request(),
+    })
+}
+
 fn api(path: &str) -> Result<Value> {
     let repo = env::var("GITHUB_REPOSITORY")?;
     Ok(serde_json::from_str(&output(

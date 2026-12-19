@@ -2,18 +2,18 @@ use super::append;
 use std::{env, fs, io::Write, path::Path, process::exit};
 
 const READING: &str = r#"[
-{"screen":"level0","size":"390x844-touch","file":"level0-390x844-touch.png","overflow":0,"chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[]},
-{"screen":"level0","size":"1280x800","file":"level0-1280x800.png","overflow":0,"chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[]},
-{"screen":"repository","size":"390x844-touch","file":"repository-390x844-touch.png","overflow":0,"chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[]},
-{"screen":"repository","size":"1280x800","file":"repository-1280x800.png","overflow":0,"chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[]},
-{"screen":"goal-board","size":"390x844-touch","file":"goal-board-390x844-touch.png","overflow":0,"chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[]},
-{"screen":"goal-board","size":"1280x800","file":"goal-board-1280x800.png","overflow":0,"chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[]},
-{"screen":"postit","size":"390x844-touch","file":"postit-390x844-touch.png","overflow":0,"chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[]},
-{"screen":"postit","size":"1280x800","file":"postit-1280x800.png","overflow":0,"chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[]},
-{"screen":"files","size":"390x844-touch","file":"files-390x844-touch.png","overflow":0,"chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[]},
-{"screen":"files","size":"1280x800","file":"files-1280x800.png","overflow":0,"chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[]},
-{"screen":"links","size":"390x844-touch","file":"links-390x844-touch.png","overflow":0,"chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[]},
-{"screen":"links","size":"1280x800","file":"links-1280x800.png","overflow":0,"chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[]}
+{"screen":"level0","size":"390x844-touch","file":"level0-390x844-touch.png","overflow":0,"chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[],"shortcuts":[]},
+{"screen":"level0","size":"1280x800","file":"level0-1280x800.png","overflow":0,"chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[],"shortcuts":[]},
+{"screen":"repository","size":"390x844-touch","file":"repository-390x844-touch.png","overflow":0,"chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[],"shortcuts":[]},
+{"screen":"repository","size":"1280x800","file":"repository-1280x800.png","overflow":0,"chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[],"shortcuts":[]},
+{"screen":"goal-board","size":"390x844-touch","file":"goal-board-390x844-touch.png","overflow":0,"chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[],"shortcuts":[]},
+{"screen":"goal-board","size":"1280x800","file":"goal-board-1280x800.png","overflow":0,"chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[],"shortcuts":[]},
+{"screen":"postit","size":"390x844-touch","file":"postit-390x844-touch.png","overflow":0,"chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[],"shortcuts":[]},
+{"screen":"postit","size":"1280x800","file":"postit-1280x800.png","overflow":0,"chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[],"shortcuts":[]},
+{"screen":"files","size":"390x844-touch","file":"files-390x844-touch.png","overflow":0,"chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[],"shortcuts":[]},
+{"screen":"files","size":"1280x800","file":"files-1280x800.png","overflow":0,"chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[],"shortcuts":[]},
+{"screen":"links","size":"390x844-touch","file":"links-390x844-touch.png","overflow":0,"chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[],"shortcuts":[]},
+{"screen":"links","size":"1280x800","file":"links-1280x800.png","overflow":0,"chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[],"shortcuts":[]}
 ]"#;
 
 pub(super) fn run(root: &Path, program: &str, args: &[&str]) {

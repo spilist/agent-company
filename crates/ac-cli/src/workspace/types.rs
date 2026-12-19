@@ -180,14 +180,14 @@ pub struct Question {
     pub images: Vec<String>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub evidence_html: String,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub mending: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub mend_reason: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub withdrawal: Option<Withdrawal>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recognition: Option<Recognition>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tailscale: Option<super::tailscale::Effect>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tailscale_approval_digest: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -437,6 +437,8 @@ pub struct View {
     pub main_conversation: Option<String>,
     /// The open-goal WIP limit and the current open count.
     pub wip: Wip,
+    /// The bounded facts the commander's home shows and `look` reads from the same object.
+    pub home: super::board::Home,
     /// Idle workers offered independent work, held work with grounds, and idle time.
     pub idle_offer: super::idle_offer::IdleOffer,
     /// The daily retro schedule and the latest retro on the board.

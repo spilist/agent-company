@@ -5,41 +5,33 @@ open AcJournal (Phase)
 
 /-- How a question reads to the one looking at it. -/
 inductive Asking where
-  | answered | withdrawn | superseded | mending | stale | waiting | yours
+  | answered | withdrawn | superseded | stale | waiting | yours
   deriving Repr, DecidableEq
 
-def asking (answered withdrawn superseded current mending mine : Bool) : Asking :=
+def asking (answered withdrawn superseded current mine : Bool) : Asking :=
   if answered then .answered
   else if withdrawn then .withdrawn
   else if superseded then .superseded
-  else if mending then .mending
   else if !current then .stale
   else if !mine then .waiting
   else .yours
 
 theorem only_the_respondent_of_a_current_open_question_is_asked
-    (answered withdrawn superseded current mending mine : Bool) :
-    asking answered withdrawn superseded current mending mine = .yours ↔
-      (answered = false ∧ withdrawn = false ∧ superseded = false ∧ mending = false ∧ current = true ∧ mine = true) := by
-  cases answered <;> cases withdrawn <;> cases superseded <;> cases current <;> cases mending <;> cases mine <;> decide
-
-theorem a_closed_question_never_reads_as_mending
-    (answered withdrawn superseded current mending mine : Bool) (done : answered = true ∨ withdrawn = true ∨ superseded = true) :
-    asking answered withdrawn superseded current mending mine = .mending ↔
-      answered = false ∧ withdrawn = false ∧ superseded = false ∧ mending = true := by
-  cases answered <;> cases withdrawn <;> cases superseded <;> cases current <;> cases mending <;> cases mine <;>
-    simp [asking] at done ⊢ <;> try decide
+    (answered withdrawn superseded current mine : Bool) :
+    asking answered withdrawn superseded current mine = .yours ↔
+      (answered = false ∧ withdrawn = false ∧ superseded = false ∧ current = true ∧ mine = true) := by
+  cases answered <;> cases withdrawn <;> cases superseded <;> cases current <;> cases mine <;> decide
 
 /-- A question the viewer must decide: open, current and asked of the viewer, in a conversation
 whose work, if it has any, was not cancelled. -/
 def decides (state : Asking) (work : Option Phase) : Bool := state == .yours && !(work == some .cancelled)
 
 theorem a_question_is_a_decision_exactly_when_it_is_the_viewers_and_its_work_stands
-    (answered withdrawn superseded current mending mine : Bool) (work : Option Phase) :
-    decides (asking answered withdrawn superseded current mending mine) work = true ↔
-      answered = false ∧ withdrawn = false ∧ superseded = false ∧ mending = false ∧ current = true ∧ mine = true ∧
+    (answered withdrawn superseded current mine : Bool) (work : Option Phase) :
+    decides (asking answered withdrawn superseded current mine) work = true ↔
+      answered = false ∧ withdrawn = false ∧ superseded = false ∧ current = true ∧ mine = true ∧
         work ≠ some .cancelled := by
-  cases answered <;> cases withdrawn <;> cases superseded <;> cases current <;> cases mending <;> cases mine <;> cases work <;>
+  cases answered <;> cases withdrawn <;> cases superseded <;> cases current <;> cases mine <;> cases work <;>
     simp [decides, asking] <;> decide
 
 theorem a_question_on_cancelled_work_is_not_a_decision (state : Asking) :
@@ -94,8 +86,8 @@ def reviewAnswers (main commander : Bool) (state : Asking) (work : Option Phase)
 def possibleAnswer (commander comment sameThread later : Bool) : Bool :=
   commander && comment && sameThread && later
 
-theorem withdrawal_settles_the_question (current mending mine : Bool) :
-    unsettled (asking false true false current mending mine) = false := by
+theorem withdrawal_settles_the_question (current mine : Bool) :
+    unsettled (asking false true false current mine) = false := by
   simp [asking, unsettled]
 
 /-- Whether a question leaves work undecided: it is unsettled, and it was asked in a conversation

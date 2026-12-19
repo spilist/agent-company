@@ -8,7 +8,7 @@ namespace AcWorkspace
 inductive Action where
   | register | grant | revoke | open | discuss | context | comment | assign | returnThread | take
   | report | wait | assess | revise | cancel | acknowledge | propose | review | dispose | publish | dismiss
-  | commission | revokeCommission | bind | frame | question | answer | recognizeAnswer | requestMend | withdrawQuestion | interpret | work | reconcile | attestSource | hold | observe | retract | endReporter | amend | repository | placeGoal | promise | resolvePromise | rebindPromise | messageOutcome | resolveReply | wip | partition | retro | seatLoop
+  | commission | revokeCommission | bind | frame | question | answer | recognizeAnswer | withdrawQuestion | interpret | work | reconcile | attestSource | hold | observe | retract | endReporter | amend | repository | placeGoal | promise | resolvePromise | rebindPromise | messageOutcome | resolveReply | wip | partition | retro | seatLoop
   | releaseTarget | release | releaseClaim | releaseObservation
   deriving Repr, DecidableEq
 inductive Guard where
@@ -23,7 +23,7 @@ inductive Capability where
 
 def actions : List Action := [.register, .grant, .revoke, .open, .discuss, .context, .comment,
   .assign, .returnThread, .take, .report, .wait, .assess, .revise, .cancel, .acknowledge, .propose, .review, .dispose, .publish, .dismiss,
-  .commission, .revokeCommission, .bind, .frame, .question, .answer, .recognizeAnswer, .requestMend, .withdrawQuestion, .interpret, .work, .reconcile, .attestSource, .hold, .observe, .retract, .endReporter, .amend, .repository, .placeGoal, .promise, .resolvePromise, .rebindPromise, .messageOutcome, .resolveReply, .wip, .partition, .retro, .seatLoop,
+  .commission, .revokeCommission, .bind, .frame, .question, .answer, .recognizeAnswer, .withdrawQuestion, .interpret, .work, .reconcile, .attestSource, .hold, .observe, .retract, .endReporter, .amend, .repository, .placeGoal, .promise, .resolvePromise, .rebindPromise, .messageOutcome, .resolveReply, .wip, .partition, .retro, .seatLoop,
   .releaseTarget, .release, .releaseClaim, .releaseObservation]
 def guards : List Guard := [.authenticated, .commander, .administrator, .session, .participant, .create, .work,
   .manage, .assess, .publish, .routed, .basis, .covered, .previous, .proposal, .reviewed, .decisions,
@@ -37,7 +37,6 @@ def required : Action → List Guard
   | .frame | .question => [.manage, .basis, .covered, .previous]
   | .recognizeAnswer => [.session, .manage, .basis, .covered, .previous, .proposal]
   | .answer => [.participant, .respondent, .proposal, .basis, .covered, .previous]
-  | .requestMend => [.participant, .respondent]
   | .interpret | .work => [.create, .basis, .covered, .previous]
   | .reconcile | .withdrawQuestion => [.manage, .proposal]
   | .open | .discuss => [.create]
@@ -187,7 +186,7 @@ def Action.name : Action → String
   | .revise => "Revise" | .cancel => "Cancel" | .acknowledge => "Acknowledge"
   | .propose => "Propose" | .review => "Review" | .dispose => "Dispose" | .publish => "Publish" | .dismiss => "Dismiss"
   | .commission => "Commission" | .revokeCommission => "RevokeCommission" | .bind => "Bind"
-  | .frame => "Frame" | .question => "Question" | .answer => "Answer" | .recognizeAnswer => "RecognizeAnswer" | .requestMend => "RequestMend" | .withdrawQuestion => "WithdrawQuestion" | .interpret => "Interpret"
+  | .frame => "Frame" | .question => "Question" | .answer => "Answer" | .recognizeAnswer => "RecognizeAnswer" | .withdrawQuestion => "WithdrawQuestion" | .interpret => "Interpret"
   | .work => "Work" | .reconcile => "Reconcile" | .attestSource => "AttestSource" | .hold => "Hold" | .repository => "Repository" | .placeGoal => "PlaceGoal" | .observe => "Observe" | .retract => "Retract" | .endReporter => "EndReporter"
   | .partition => "Partition" | .amend => "Amend" | .promise => "Promise" | .resolvePromise => "ResolvePromise" | .rebindPromise => "RebindPromise" | .messageOutcome => "MessageOutcome" | .resolveReply => "ResolveReply" | .retro => "Retro" | .seatLoop => "SeatLoop"
 
@@ -278,10 +277,10 @@ def Action.fields : Action → List (String × String)
   | .revokeCommission => [("commission", "String"), ("reason", "String")]
   | .bind => [("commission", "String"), ("generation", "u64"), ("session", "String"), ("reason", "String"), ("evidence", "Vec<crate::journal::Evidence>")]
   | .frame => [("thread", "String"), ("basis", "super::wiki::Basis"), ("title", "String"), ("summary", "String"), ("next", "String"), ("attention", "super::types::Attention"), ("links", "Vec<super::types::Target>"), ("evidence", "Vec<crate::journal::Evidence>")]
-  | .question => [("thread", "String"), ("basis", "super::wiki::Basis"), ("body", "String"), ("options", "Vec<String>"), ("respondent", "String"), ("affects", "Vec<super::types::Target>"), ("supersedes", "Option<String>"), ("about", "Option<super::types::QuestionSubject>"), ("grounds", "Option<String>"), ("images", "Option<Vec<String>>"), ("evidence_html", "Option<String>")]
+  | .question => [("thread", "String"), ("basis", "super::wiki::Basis"), ("body", "String"), ("options", "Vec<String>"), ("respondent", "String"), ("affects", "Vec<super::types::Target>"), ("supersedes", "Option<String>"), ("about", "Option<super::types::QuestionSubject>"), ("grounds", "Option<String>"), ("images", "Option<Vec<String>>"), ("evidence_html", "Option<String>"), ("tailscale", "Option<super::tailscale::Effect>")]
   | .recognizeAnswer => [("thread", "String"), ("question", "String"), ("basis", "super::wiki::Basis"), ("comment", "String"), ("digest", "String"), ("choice", "String"), ("rationale", "Option<String>"), ("reviewed", "Option<Vec<String>>")]
   | .answer => [("thread", "String"), ("question", "String"), ("basis", "super::wiki::Basis"), ("body", "String"), ("images", "Option<Vec<String>>"), ("image_releases", "Option<Vec<Option<String>>>")]
-  | .requestMend | .withdrawQuestion => [("thread", "String"), ("question", "String"), ("reason", "String")]
+  | .withdrawQuestion => [("thread", "String"), ("question", "String"), ("reason", "String")]
   | .interpret => [("thread", "String"), ("basis", "super::wiki::Basis"), ("mission", "Option<String>"), ("mission_revision", "Option<u64>"), ("title", "String"), ("intent", "String"), ("source", "crate::journal::Source"), ("reason", "String"), ("repository", "Option<String>")]
   | .work => [("thread", "String"), ("basis", "super::wiki::Basis"), ("mission", "String"), ("mission_revision", "u64"), ("title", "String"), ("requirements", "String"), ("consumer", "String"), ("session", "Option<String>"), ("repository", "Option<String>"), ("in_reply_to", "Option<String>")]
   | .reconcile => [("thread", "String"), ("publication", "String"), ("reason", "String")]
@@ -310,7 +309,7 @@ def rustCommands : String :=
   "#[serde(tag = \"operation\", rename_all = \"snake_case\", deny_unknown_fields)]\n" ++
   "pub enum Command {\n" ++ String.join (actions.map fun a =>
     "    " ++ a.name ++ " {\n" ++ String.join (a.fields.map fun (name, type) =>
-      (if name == "edit_reading" || a == .retract && name == "report_sequence" || name == "peer_recall" || name == "cancelled_peer" || name == "worker_limit" || name == "worker_idle" || (a == .placeGoal && (name == "mission_revision" || name == "display_title")) || name == "rationale" || name == "seat_ready" || name == "opinion_only" || name == "landing_review" || name == "request_reply" || name == "reply_digest" || name == "images" || name == "image_releases" || name == "about" || name == "grounds" || name == "evidence_html" || name == "unknown_seconds" || name == "settle_seconds" || name == "repository" || name == "remote" || name == "in_reply_to" || name == "outcome" || name == "outcome_kind" || name == "outcome_reference" || name == "outcome_phase" || name == "gate" || (name == "report" && a == .comment) || (name == "reason" && (a == .comment || a == .messageOutcome)) then "        #[serde(default, skip_serializing_if = \"Option::is_none\")]\n" else "") ++
+      (if name == "edit_reading" || a == .retract && name == "report_sequence" || name == "peer_recall" || name == "cancelled_peer" || name == "worker_limit" || name == "worker_idle" || (a == .placeGoal && (name == "mission_revision" || name == "display_title")) || name == "rationale" || name == "seat_ready" || name == "opinion_only" || name == "landing_review" || name == "request_reply" || name == "reply_digest" || name == "images" || name == "image_releases" || name == "about" || name == "grounds" || name == "evidence_html" || name == "tailscale" || name == "unknown_seconds" || name == "settle_seconds" || name == "repository" || name == "remote" || name == "in_reply_to" || name == "outcome" || name == "outcome_kind" || name == "outcome_reference" || name == "outcome_phase" || name == "gate" || (name == "report" && a == .comment) || (name == "reason" && (a == .comment || a == .messageOutcome)) then "        #[serde(default, skip_serializing_if = \"Option::is_none\")]\n" else "") ++
       "        " ++ name ++ ": " ++ type ++ ",\n") ++ "    },\n") ++ "}\n\n" ++
   "impl Command {\n    pub fn action(&self) -> Action {\n        match self {\n" ++
   String.join (actions.map fun a => "            Self::" ++ a.name ++ " { .. } => Action::" ++ a.name ++ ",\n") ++

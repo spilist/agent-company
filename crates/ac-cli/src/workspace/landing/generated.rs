@@ -59,8 +59,8 @@ pub fn review_current(original: bool, same_receipt: bool, internal: bool, passin
 
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn blocks_landing(related: bool, superseded: bool, unanswered: bool, current: bool, mending: bool) -> bool {
-    ((related && !superseded) && unanswered) && (current || mending)
+pub fn blocks_landing(related: bool, superseded: bool, unanswered: bool, current: bool) -> bool {
+    ((related && !superseded) && unanswered) && current
 }
 
 /// Workspace questions arrive in asked order. Only a later eligible decision on this report
@@ -726,7 +726,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "docs_attempt" => docs_attempt(Case::read(&args[0]), Case::read(&args[1])).show(),
         "review_slot" => review_slot(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "review_current" => review_current(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
-        "blocks_landing" => blocks_landing(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
+        "blocks_landing" => blocks_landing(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "latest_decision" => latest_decision(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "capture_room" => capture_room(Case::read(&args[0])).show(),
         "captured_tree" => captured_tree(&<Option<String>>::read(&args[0]), &<Option<String>>::read(&args[1])).show(),

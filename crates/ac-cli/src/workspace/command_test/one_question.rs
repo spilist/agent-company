@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "legacy_mend.rs"]
+mod legacy_mend;
+
 fn withdraw(thread: &str, question: &str, reason: &str) -> Value {
     json!({"operation":"withdraw_question","thread":thread,"question":question,"reason":reason})
 }
@@ -124,7 +127,7 @@ fn main_can_review_acknowledged_comments_on_delegated_work_and_withdraw_by_id() 
     w.reject("again", "worker-a", close);
     w.reject("late","commander",json!({"operation":"answer","thread":task,"question":"choose","basis":asked["response_basis"],"body":"Yes"}));
     w.reject(
-        "redo",
+        "removed-mend",
         "commander",
         json!({"operation":"request_mend","thread":task,"question":"choose","reason":"Redo"}),
     );

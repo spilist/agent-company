@@ -72,7 +72,20 @@ jobs:
       - id: setup
         uses: ./.github/actions/verify-setup
         with:
+          shared-tools: 'false'
           lean: 'true'
+      - name: Restore only Formal tools
+        id: formal-tools
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.elan/toolchains
+            ~/.cargo/registry
+            target/xtask
+            .tools/bin/elan-init
+            .tools/bin/elan-init.sha256
+            .tools/lib/tla2tools.jar
+          key: formal-tools-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/xtask/pins.rs', 'tools/Cargo.toml', 'tools/Cargo.lock', '.cargo/config.toml', 'rust-toolchain.toml', 'lean-toolchain') }}
       - name: Install the pinned Lean toolchain
         run: cargo xtask ci-lean
       - name: Lean proofs
@@ -89,6 +102,18 @@ jobs:
         run: cargo xtask freshness
       - name: TLC models and broken variants
         run: cargo xtask model-check
+      - name: Save Formal tools after all checks pass (main only)
+        if: ${{ success() && github.ref == 'refs/heads/main' && steps.formal-tools.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.elan/toolchains
+            ~/.cargo/registry
+            target/xtask
+            .tools/bin/elan-init
+            .tools/bin/elan-init.sha256
+            .tools/lib/tla2tools.jar
+          key: ${{ steps.formal-tools.outputs.cache-primary-key }}
 
   rust:
     needs: [plan]
@@ -105,6 +130,8 @@ jobs:
         with:
           lean: 'true'
           node: 'true'
+      - name: Web packages
+        run: cargo xtask web-bootstrap
       - name: Install the pinned Lean toolchain
         run: cargo xtask ci-lean
       - name: Lean proofs for Rust tests
@@ -130,10 +157,13 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/verify-setup
         with:
-          lean: 'true'
           node: 'true'
+      - name: Web packages
+        run: cargo xtask web-bootstrap
       - name: Documentation and structural checks
         run: cargo xtask ci-docs
+      - name: Non-Linux xtask build
+        run: cargo xtask non-linux-build
       - name: Rust formatting, context hook and Clippy
         if: needs.plan.outputs.profile != 'docs-only'
         run: cargo xtask ci-static
@@ -159,18 +189,17 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('web/package-lock.json') }}
-          restore-keys: playwright-${{ runner.os }}-
-      - name: Install the browsers
-        if: steps.playwright.outputs.cache-hit != 'true'
+          key: playwright-browsers-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('web/node_modules/playwright-core/browsers.json') }}
+          restore-keys: |
+            playwright-browsers-v1-${{ runner.os }}-${{ runner.arch }}-
+            playwright-${{ runner.os }}-
+      - name: Ensure Chromium and its system libraries
         run: cargo xtask web-browser --with-deps
-      - name: Install the browser system libraries only
-        if: steps.playwright.outputs.cache-hit == 'true'
-        run: cargo xtask web-browser-deps
       - name: Web verification
         run: cargo xtask ci-web
+      # PR cache saves are local to their merge ref; don't upload the same archive per PR.
       - name: Save the Playwright browsers (main only, on a miss)
-        if: github.event_name == 'push' && steps.playwright.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/main' && steps.playwright.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: ~/.cache/ms-playwright

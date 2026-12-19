@@ -75,7 +75,9 @@ Serve a read-only copy of STORE with the installed build (STORE/runtime/current)
 on a free loopback port, capture level 0, repository zoom, goal whiteboard, a
 post-it, the file explorer and the company links index at 390x844 touch and
 1280x800 (12 photographs), and evaluate the machine-checkable product rules
-(no duplicate information, squares only, numbers carry sources) per screen.
+(no duplicate information, squares only, numbers carry sources, no horizontal
+scroll, no shortcut to what is already on screen) per screen. A failed rule fails the automatic
+installation comparison and prints on a manual look.
 Photographs and the rule list go to OUTDIR (default ./look-<date>).
 
 The copy lives in a temporary directory outside STORE and is removed when the
@@ -99,7 +101,6 @@ const UNCOPIED: [&str; 9] = [
 
 pub fn copy_store(from: &Path, to: &Path) -> Result<()> {
     fs::create_dir_all(to)?;
-    // Pin one snapshot even when a writer commits between backup steps.
     let journal = crate::storage::read_database(&from.join("journal.sqlite3"))?;
     let snapshot = journal.unchecked_transaction()?;
     snapshot.query_row("SELECT count(*) FROM sqlite_schema", [], |_| Ok(()))?;
@@ -179,16 +180,15 @@ fn wait_listening(stdout: std::process::ChildStdout) -> Result<()> {
         });
     });
     let deadline = Instant::now() + Duration::from_secs(15);
-    while let Some(left) = deadline.checked_duration_since(Instant::now()) {
-        match recv.recv_timeout(left) {
-            Ok(()) => return Ok(()),
-            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
-                return Err("The disposable server closed its output before readiness".into());
-            }
-            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => break,
+    match recv.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+        Ok(()) => Ok(()),
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+            Err("The disposable server closed its output before readiness".into())
+        }
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+            Err("The disposable server did not start listening within 15 seconds".into())
         }
     }
-    Err("The disposable server did not start listening within 15 seconds".into())
 }
 
 fn web_dir(checkout: Option<&Path>) -> Result<PathBuf> {
@@ -225,6 +225,10 @@ fn web_dir(checkout: Option<&Path>) -> Result<PathBuf> {
 
 use super::landing::{key_text, stop_child};
 
+pub(crate) fn node_command() -> Command {
+    Command::new("node")
+}
+
 pub fn run(args: &[&str]) -> Result<()> {
     match args {
         [store, out @ ..] if out.len() <= 1 => look(store, out.first().copied()),
@@ -238,7 +242,6 @@ fn look(store: &str, out: Option<&str>) -> Result<()> {
         return Err(format!("{} is not a workspace store directory", store.display()).into());
     }
     let current = store.join("runtime/current");
-    // Keep serving and reading the key with the same release across a switch.
     let missing = || {
         format!(
             "No installed build at {}; install the build first (./install.sh)",
@@ -260,8 +263,6 @@ fn look(store: &str, out: Option<&str>) -> Result<()> {
         None => PathBuf::from(format!("look-{stamp}")),
     };
     let store = store.canonicalize()?;
-    // Resolve the nearest existing ancestor before creating anything. This covers aliases such as
-    // /var -> /private/var and symlinked parents even when the capture folder does not exist.
     let absolute = if out.is_absolute() {
         out.clone()
     } else {
@@ -288,10 +289,12 @@ fn look(store: &str, out: Option<&str>) -> Result<()> {
     result
 }
 
+#[derive(Clone, Copy)]
 pub(super) struct Fixture<'a> {
     pub repositories: &'a Path,
     pub checkout: &'a Path,
     pub automatic: bool,
+    pub enforce: bool,
 }
 
 pub(super) fn serve_and_capture(
@@ -332,7 +335,6 @@ pub(super) fn serve_and_capture_evidence(
     if direct {
         command.arg("serve");
     } else {
-        // A comparison can run a release predating the stdin option.
         command
             .arg("look-serve")
             .arg(std::process::id().to_string())
@@ -353,6 +355,7 @@ pub(super) fn serve_and_capture_evidence(
     }
     let automatic = fixture.as_ref().is_some_and(|f| f.automatic);
     let landing = fixture.is_some();
+    let enforce = fixture.as_ref().is_some_and(|f| f.enforce);
     let server_error = super::landing::BoundedTail::default();
     command.stderr(Stdio::piped());
     if let Some(fixture) = &fixture {
@@ -382,7 +385,7 @@ pub(super) fn serve_and_capture_evidence(
         let observation = scratch.join("observation");
         let complete = scratch.join("complete");
         let browser_owner = scratch.join("browser-owner");
-        let mut driver = Command::new("node");
+        let mut driver = node_command();
         driver
             .arg(web.join("playwright.config.ts"))
             .current_dir(&web)
@@ -422,7 +425,7 @@ pub(super) fn serve_and_capture_evidence(
             )
             .into());
         }
-        let failed = rules::report(&origin, out, &measurements, landing)?;
+        let failed = finish_capture(&origin, out, &measurements, landing, enforce)?;
         // The queue's comparison keeps the service output quiet, as the driver's own output is.
         if !automatic {
             for line in failed {
@@ -442,7 +445,45 @@ pub(super) fn serve_and_capture_evidence(
     }
 }
 
-/// Protect an older build without an intermediate process that could itself die.
+fn finish_capture(
+    origin: &str,
+    out: &Path,
+    measurements: &Path,
+    complete: bool,
+    enforce: bool,
+) -> Result<Vec<String>> {
+    let failed = rules::report(origin, out, measurements, complete)?;
+    if enforce && !failed.is_empty() {
+        return Err(format!("Screen rules failed: {}", failed.join("; ")).into());
+    }
+    Ok(failed)
+}
+
+#[test]
+fn automatic_capture_rejects_a_failed_fixed_rule_and_keeps_the_rule_evidence() {
+    use serde_json::json;
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("measurements.json");
+    let reading = |screen: &str, size: &str, overflow: i64| {
+        json!({"screen":screen,"size":size,"file":format!("{screen}-{size}.png"),"overflow":overflow,
+            "chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[],"shortcuts":[]})
+    };
+    let mut readings = Vec::new();
+    for screen in rules::SCREEN_PAGES {
+        for (size, _, _) in rules::SCREEN_SIZES {
+            readings.push(reading(screen, size, if screen == "level0" { 3 } else { 0 }));
+        }
+    }
+    std::fs::write(&input, json!(readings).to_string()).unwrap();
+    let error = finish_capture("http://127.0.0.1:1", dir.path(), &input, true, true)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("no-horizontal-overflow"), "{error}");
+    assert!(dir.path().join("rules.json").is_file());
+    let failed = finish_capture("http://127.0.0.1:1", dir.path(), &input, true, false).unwrap();
+    assert_eq!(failed.len(), 1);
+    assert!(failed[0].contains("no-horizontal-overflow"));
+}
 #[cfg(target_os = "linux")]
 pub(super) fn serve(parent: &str, ac: &str, args: [&str; 4]) -> Result<()> {
     use rustix::process::{
@@ -451,7 +492,6 @@ pub(super) fn serve(parent: &str, ac: &str, args: [&str; 4]) -> Result<()> {
     use std::os::unix::process::CommandExt;
     let expected = parent.parse::<i32>()?;
     set_parent_process_death_signal(Some(Signal::KILL))?;
-    // The owner may already have exited before the signal was armed.
     if parent_process_death_signal()? != Some(Signal::KILL)
         || getppid().map(Pid::as_raw_pid) != Some(expected)
     {
@@ -464,8 +504,6 @@ pub(super) fn serve(parent: &str, ac: &str, args: [&str; 4]) -> Result<()> {
         .into())
 }
 
-/// A foreign build may predate the stdin option. Only this process holds its
-/// child handle. Owner loss before readiness closes the same pipe.
 #[cfg(not(target_os = "linux"))]
 pub(super) fn serve(_parent: &str, ac: &str, args: [&str; 4]) -> Result<()> {
     let mut server = Command::new(ac)

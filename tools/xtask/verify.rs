@@ -1,5 +1,9 @@
 //! Admission and timing for full local verification.
-use super::{Result, clean_tree, git, phase, verify_local};
+#[cfg(target_os = "linux")]
+mod cancel;
+use super::{Result, clean_tree, git};
+#[cfg(not(target_os = "macos"))]
+use super::{phase, verify_local};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -17,15 +21,15 @@ fn record_duration(dir: &Path, tree: &str, millis: u128) -> Result {
     Ok(())
 }
 
-#[cfg(not(target_os = "linux"))]
+#[allow(dead_code)]
 struct Single {
     _file: fs::File,
 }
 
-#[cfg(not(target_os = "linux"))]
+#[allow(dead_code)]
 impl Single {
     fn acquire() -> Result<(Self, f64)> {
-        let dir = fs::temp_dir().join("agent-company-verify");
+        let dir = std::env::temp_dir().join("agent-company-verify");
         fs::create_dir_all(&dir)?;
         let file = fs::File::options()
             .create(true)
@@ -161,6 +165,23 @@ mod lanes {
         waited: f64,
     }
 
+    impl Lease {
+        pub(super) fn lock_name(&self) -> String {
+            match self.lane {
+                Some(index) => format!("lane-{index}.lock"),
+                None => "reserve.lock".into(),
+            }
+        }
+
+        pub(super) fn lock_fd(&self) -> Result<i32> {
+            use std::os::fd::AsRawFd;
+            self._files
+                .first()
+                .map(|file| file.as_raw_fd())
+                .ok_or_else(|| "Lease has no descriptor".into())
+        }
+    }
+
     fn open_lock(dir: &Path, name: &str) -> Result<fs::File> {
         Ok(fs::File::options()
             .create(true)
@@ -174,6 +195,15 @@ mod lanes {
             Err(fs::TryLockError::WouldBlock) => Ok(false),
             Err(fs::TryLockError::Error(error)) => Err(error.into()),
         }
+    }
+
+    pub(super) fn acquire_file(dir: &Path, name: &str) -> Result<Option<fs::File>> {
+        let file = open_lock(dir, name)?;
+        if !try_file(&file)? {
+            return Ok(None);
+        }
+        rustix::io::fcntl_setfd(&file, rustix::io::FdFlags::empty())?;
+        Ok(Some(file))
     }
 
     fn candidates(plan: &Plan, allowed: &[usize]) -> Vec<(usize, Vec<usize>)> {
@@ -203,17 +233,15 @@ mod lanes {
             .collect()
     }
 
-    fn acquire() -> Result<Lease> {
+    pub(super) fn acquire_in(dir: &Path) -> Result<Lease> {
         let allowed = cpus(&sched_getaffinity(None)?);
         let plan = standard(machine()?);
-        let dir = state_dir();
-        fs::create_dir_all(&dir)?;
+        fs::create_dir_all(dir)?;
         let choices = candidates(&plan, &allowed);
         let started = Instant::now();
         loop {
             for (index, chosen) in &choices {
-                let file = open_lock(&dir, &format!("lane-{index}.lock"))?;
-                if try_file(&file)? {
+                if let Some(file) = acquire_file(dir, &format!("lane-{index}.lock"))? {
                     let file = vec![file];
                     sched_setaffinity(None, &mask(chosen)?)?;
                     return Ok(Lease {
@@ -226,21 +254,24 @@ mod lanes {
             }
             if choices.is_empty() {
                 let overlap = reserved_overlap(&plan, &allowed);
-                if !overlap.is_empty() {
-                    let file = open_lock(&dir, "reserve.lock")?;
-                    if try_file(&file)? {
-                        sched_setaffinity(None, &mask(&overlap)?)?;
-                        return Ok(Lease {
-                            _files: vec![file],
-                            lane: None,
-                            cpus: overlap,
-                            waited: started.elapsed().as_secs_f64(),
-                        });
-                    }
+                if !overlap.is_empty()
+                    && let Some(file) = acquire_file(dir, "reserve.lock")?
+                {
+                    sched_setaffinity(None, &mask(&overlap)?)?;
+                    return Ok(Lease {
+                        _files: vec![file],
+                        lane: None,
+                        cpus: overlap,
+                        waited: started.elapsed().as_secs_f64(),
+                    });
                 }
             }
             std::thread::sleep(std::time::Duration::from_millis(200));
         }
+    }
+
+    fn acquire() -> Result<Lease> {
+        acquire_in(&state_dir())
     }
 
     pub fn run() -> Result<Lease> {
@@ -364,6 +395,7 @@ mod lanes {
             .output()?;
         assert!(output.status.success(), "{output:?}");
         assert_eq!(String::from_utf8(output.stdout)?.trim(), chosen.to_string());
+        super::cancel::cases()?;
         Ok(())
     }
 
@@ -394,8 +426,14 @@ mod lanes {
 
 pub fn run() -> Result {
     let tree = clean_tree();
+    let slot = super::slot()?;
+    if super::reuse::skip_if_reused(&tree, slot)? {
+        return Ok(());
+    }
     #[cfg(target_os = "linux")]
     let lease = lanes::run()?;
+    #[cfg(target_os = "linux")]
+    super::set_verify_lease_fd(lease.lock_fd()?);
     #[cfg(not(target_os = "linux"))]
     let (lease, waited) = Single::acquire()?;
     #[cfg(not(target_os = "linux"))]
@@ -404,23 +442,34 @@ pub fn run() -> Result {
     if tree.is_some() && tree != clean_tree() {
         return Err("Working tree changed while waiting for verification".into());
     }
+    if super::reuse::skip_if_reused(&tree, slot)? {
+        return Ok(());
+    }
     let start = Instant::now();
+    #[cfg(target_os = "macos")]
+    super::reuse::verify_macos()?;
+    #[cfg(not(target_os = "macos"))]
     phase("Local verification", verify_local)?;
     let elapsed = start.elapsed().as_millis();
-    drop(lease);
     let common = PathBuf::from(git(&["rev-parse", "--git-common-dir"])?);
     if let Some(tree) = tree
         && clean_tree().as_ref() == Some(&tree)
-        && let Err(error) = record_duration(&common.join("ac-verify"), &tree, elapsed)
     {
-        eprintln!("Local verification timing unavailable: {error}");
+        if let Err(error) = record_duration(&common.join("ac-verify"), &tree, elapsed) {
+            eprintln!("Local verification timing unavailable: {error}");
+        }
+        if let Err(error) = super::reuse::record(&tree, slot, elapsed) {
+            eprintln!("Local verification reuse marker unavailable: {error}");
+        }
     }
+    drop(lease);
     Ok(())
 }
 
 pub fn cases() -> Result {
     #[cfg(target_os = "linux")]
     lanes::cases()?;
+    super::reuse::cases()?;
     Ok(())
 }
 
@@ -436,6 +485,9 @@ pub fn reservation_probe(millis: &str) -> Result {
 pub fn fixture(args: &[&str]) -> Result {
     match args {
         ["lock", dir, name] => lanes::lock_probe(dir, name),
+        ["lock", dir, _name, "cancel", mode] => cancel::cancel_probe(dir, mode),
+        ["lock", _dir, _name, "hold"] => cancel::hold_probe(),
+        ["lock", dir, _name, "link"] => cancel::link_probe(dir),
         ["affinity", cpu] => lanes::affinity_probe(cpu),
         ["mask"] => lanes::affinity_mask(),
         _ => Err("Unknown verification lane fixture".into()),

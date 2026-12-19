@@ -100,7 +100,7 @@ fn exercise_queue(close_first: bool, capture_case: Option<u8>) {
             "worker-a",
             json!({"operation":"report","task":task,"expected":w.basis_for(&task),
             "sortie":format!("ws-{name}-take"),"summary":"Done","commit":commit,
-            "gate":{"status":"pass","observation":"Verified locally"},
+            "gate":{"status":"pass","observation":if name=="first" {"macOS verification scope passed: Rust format, documentation, structural and web checks; Linux-only Lean/TLA+/isolated Rust/Playwright NOT run"} else {"Verified locally"}},
             "evidence":[{"reference":marker,"observation":mode}]}),
         );
     }

@@ -1,5 +1,6 @@
 //! Landing uses an explicitly configured provider. The ac queue requires a single main writer.
 mod absence;
+mod block;
 mod bounded;
 pub(super) mod checks;
 mod evidence;
@@ -17,6 +18,7 @@ pub(super) mod retire;
 mod review_tests;
 pub(super) mod screens;
 pub(super) mod serial;
+pub(crate) mod share;
 mod stale;
 pub(super) mod step;
 pub mod supervisor;
@@ -99,6 +101,22 @@ pub(crate) fn oid(s: &str) -> bool {
     matches!(s.len(), 40 | 64)
         && s.bytes()
             .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+}
+
+pub(crate) fn queue_blocked(check: &Value) -> bool {
+    block::parked(check)
+}
+
+pub(super) fn publication_pending(store: &Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(store) else {
+        return true;
+    };
+    entries.flatten().any(|entry| {
+        entry
+            .file_name()
+            .to_string_lossy()
+            .starts_with("landing-github-pr-create-")
+    })
 }
 
 fn invoke(store: &Path, provider: &Path, request: &Value) -> Result<Value> {

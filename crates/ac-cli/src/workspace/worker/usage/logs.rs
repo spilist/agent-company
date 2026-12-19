@@ -1,8 +1,8 @@
 use super::{Connection, Path, Result, Value, json, params, rules, storage};
-use ac_agents::usage::{self, Counts, Record, Sessions, Spans};
+use ac_agents::usage::{self, Counts, Record, Sessions, Spans, SubagentExpected};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     io::{BufRead, BufReader, Read, Seek, SeekFrom},
 };
 
@@ -59,6 +59,10 @@ fn registered(root: &Path) -> Result<Sessions> {
 
 type Holders = BTreeMap<String, (usage::Session, bool)>;
 
+fn subagent_source(source: &str) -> String {
+    storage::digest(format!("{source}\0subagent").as_bytes())
+}
+
 fn holds(spans: &Spans, at: u64) -> bool {
     spans
         .iter()
@@ -111,6 +115,10 @@ struct Cursor {
     model: String,
     provider: String,
     gaps: bool,
+    #[serde(default)]
+    open_calls: BTreeSet<String>,
+    #[serde(default)]
+    open_expectations: BTreeMap<String, SubagentExpected>,
     #[serde(skip)]
     pending: bool,
 }
@@ -139,7 +147,21 @@ pub(super) fn collect(
         let source = digest(&id);
         let path = session.path.take();
         session.starter = session.starter.as_deref().map(digest);
-        holders.insert(source.clone(), (session, discovery.complete(&cli)));
+        let complete = discovery.complete(&cli);
+        holders.insert(source.clone(), (session, complete));
+        if cli == "pi" {
+            holders.insert(
+                subagent_source(&source),
+                (
+                    usage::Session {
+                        child: true,
+                        starter: Some(source.clone()),
+                        ..Default::default()
+                    },
+                    complete,
+                ),
+            );
+        }
         let count = counts.entry(cli.clone()).or_default();
         count[0] += 1;
         if !refresh {
@@ -180,7 +202,11 @@ pub(super) fn collect(
             continue;
         }
         db.execute_batch("RELEASE observe")?;
-        if cursor.gaps || cursor.pending || !discovery.complete(&cli) {
+        if cursor.gaps
+            || cursor.pending
+            || !cursor.open_calls.is_empty()
+            || !discovery.complete(&cli)
+        {
             count[2] += 1
         }
         db.execute(
@@ -207,6 +233,38 @@ impl Reader<'_> {
         counts: [Option<u64>; 4],
         noncached: Option<u64>,
     ) -> Result<()> {
+        self.save_on(self.source, event, at, counts, noncached)
+    }
+
+    fn save_subagent(
+        &self,
+        event: &str,
+        at: u64,
+        counts: [Option<u64>; 4],
+        noncached: Option<u64>,
+    ) -> Result<()> {
+        if at < self.since {
+            return Ok(());
+        }
+        let child = subagent_source(self.source);
+        self.db
+            .prepare_cached(
+                "INSERT INTO sources(source,cli,cursor)
+                 SELECT ?1,cli,NULL FROM sources WHERE source=?2
+                 ON CONFLICT(source) DO NOTHING",
+            )?
+            .execute(params![child, self.source])?;
+        self.save_on(&child, event, at, counts, noncached)
+    }
+
+    fn save_on(
+        &self,
+        source: &str,
+        event: &str,
+        at: u64,
+        counts: [Option<u64>; 4],
+        noncached: Option<u64>,
+    ) -> Result<()> {
         if at < self.since {
             return Ok(());
         }
@@ -224,7 +282,7 @@ impl Reader<'_> {
         self.db.prepare_cached("INSERT INTO events VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(source,event) DO UPDATE SET
             at=excluded.at,provider=excluded.provider,model=excluded.model,input=excluded.input,read=excluded.read,
             write=excluded.write,output=excluded.output,noncached=excluded.noncached WHERE excluded.at>=events.at")?
-            .execute(params![self.source,event,at as i64,self.cursor.provider,self.cursor.model,input.map(sql),read.map(sql),write.map(sql),output.map(sql),noncached.map(sql)])?;
+            .execute(params![source,event,at as i64,self.cursor.provider,self.cursor.model,input.map(sql),read.map(sql),write.map(sql),output.map(sql),noncached.map(sql)])?;
         Ok(())
     }
 
@@ -287,7 +345,16 @@ impl Reader<'_> {
                 model,
                 provider,
                 counts,
+                gap,
+                opens,
             } => {
+                self.cursor.gaps |= gap;
+                for (call, expected) in opens {
+                    self.cursor.open_calls.insert(call.clone());
+                    if let Some(expected) = expected {
+                        self.cursor.open_expectations.insert(call, expected);
+                    }
+                }
                 self.cursor.provider = provider;
                 self.cursor.model = model;
                 self.save(
@@ -296,6 +363,46 @@ impl Reader<'_> {
                     counts,
                     subtotal(counts),
                 )
+            }
+            Record::Messages {
+                call,
+                rows,
+                gap,
+                result,
+            } => {
+                if let Some(call) = call.filter(|call| {
+                    result.as_ref().is_some_and(|result| {
+                        self.cursor
+                            .open_expectations
+                            .get(call)
+                            .is_some_and(|expected| result.completes(expected))
+                    })
+                }) {
+                    self.cursor.open_calls.remove(&call);
+                    self.cursor.open_expectations.remove(&call);
+                }
+                for (key, model, provider, counts, row_at) in rows {
+                    self.cursor.provider = provider;
+                    self.cursor.model = model;
+                    self.save_subagent(
+                        &storage::digest(key.as_bytes()),
+                        row_at.unwrap_or(at),
+                        counts,
+                        subtotal(counts),
+                    )?;
+                }
+                if gap {
+                    self.cursor.gaps = true;
+                }
+                Ok(())
+            }
+            Record::SubagentStarted(call, expected) => {
+                let id = call.clone();
+                if let Some(expected) = expected {
+                    self.cursor.open_expectations.insert(id.clone(), expected);
+                }
+                self.cursor.open_calls.insert(id);
+                Ok(())
             }
             _ => Err("expected usage".into()),
         }
@@ -350,60 +457,6 @@ fn subtotal([input, _, write, _]: [Option<u64>; 4]) -> Option<u64> {
     }
 }
 
-#[test]
-fn missing_read_at_period_boundary_cannot_charge_old_input() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    let db = super::database(dir.path())?;
-    db.execute("INSERT INTO sources VALUES('test','cli',NULL)", [])?;
-    let mut cursor = Cursor::default();
-    let mut reader = Reader {
-        db: &db,
-        source: "test",
-        since: 100,
-        cursor: &mut cursor,
-    };
-    reader.cumulative(50, [Some(100), None, None, Some(7)])?;
-    reader.cumulative(101, [Some(140), Some(60), None, Some(9)])?;
-    let row = db.query_row("SELECT noncached,output FROM events", [], |r| {
-        Ok((r.get::<_, Option<i64>>(0)?, r.get::<_, i64>(1)?))
-    })?;
-    assert_eq!(row, (None, 2));
-    reader.since = 102;
-    let path = dir.path().join("usage");
-    let sample = |timestamp: &str, output| json!({"timestamp": timestamp, "type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"output_tokens":output}}}});
-    let at = "1970-01-01T00:00:00.102Z";
-    std::fs::write(
-        &path,
-        format!(
-            "{}\n{}\n{}\n",
-            sample("invalid", 15),
-            sample(at, 39),
-            sample(at, 42)
-        ),
-    )?;
-    let cumulative = |id: &&str| {
-        matches!(
-            usage::record(id, "test", &sample(at, 1)),
-            Ok(Record::Cumulative(_))
-        )
-    };
-    let cli = ac_agents::ids()
-        .find(cumulative)
-        .ok_or("no cumulative adapter")?;
-    reader.file(&path, cli, "test")?;
-    let sum: i64 = db.query_row("SELECT sum(output) FROM events WHERE at >= 102", [], |r| {
-        r.get(0)
-    })?;
-    assert_eq!(sum, 3);
-    use std::io::Write;
-    let mut log = std::fs::OpenOptions::new().append(true).open(&path)?;
-    let later = "1970-01-01T00:00:00.103Z";
-    let replay = [sample("invalid", 60), sample(at, 42), sample(later, 70)];
-    writeln!(log, "{}\n{}\n{}", replay[0], replay[1], replay[2])?;
-    reader.file(&path, cli, "test")?;
-    let sum: i64 = db.query_row("SELECT sum(output) FROM events WHERE at >= 102", [], |r| {
-        r.get(0)
-    })?;
-    assert_eq!(sum, 3);
-    Ok(())
-}
+#[cfg(test)]
+#[path = "logs_tests.rs"]
+mod tests;

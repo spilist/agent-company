@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { Fixture } from './workspace-fixture.ts';
+import { captureShot } from './comment-fixture.ts';
 
 async function pushBrowser(page: Page) {
   await page.addInitScript(() => {
@@ -113,10 +114,9 @@ test('device settings preserve the selected route on errors and verify Overlord 
   } finally { await fixture.closeRouted(page); }
 });
 
-test('worker opens only workspace URLs and falls back for foreign destinations', async ({ page }) => {
+test('worker opens only workspace URLs and falls back for foreign destinations', async () => {
   const code = await readFile('static/sw.js', 'utf8');
-  await page.goto('about:blank');
-  const opened = await page.evaluate(async code => {
+  const opened = await (async () => {
     const handlers: Record<string, (event: any) => void> = {};
     const destinations: string[] = [];
     const fake = {
@@ -131,7 +131,7 @@ test('worker opens only workspace URLs and falls back for foreign destinations',
       await waiting;
     }
     return destinations;
-  }, code);
+  })();
   expect(opened).toEqual(['https://ac.test/agent-company/ac/mission:test/thread', 'https://ac.test/agent-company/', 'https://ac.test/agent-company/']);
 });
 
@@ -190,7 +190,7 @@ test('level 0 offers enrollment before the first decision and preserves existing
     for (let i = 1; i <= 3; i++) {
       const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'A matter to decide.', session: 'fixture-codex' })).result.thread;
       if (i === 1) await f.enroll();
-      await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Which action first? ' + i, options: ['Observe', 'Repair'], respondent: 'commander', affects: [], supersedes: null });
+      await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Which action first? ' + i, options: ['Observe', 'Repair'], respondent: 'commander', affects: [], supersedes: null });
       if (i === 1) {
         await expect(area.locator('[data-decision]')).toHaveCount(1);
         await expect(button).toHaveCount(0);
@@ -258,4 +258,145 @@ test('level 0 offers enrollment before the first decision and preserves existing
     await expect(button).toHaveCount(0);
     expect(writes).toHaveLength(3);
   } finally { await f.closeRouted(page); }
+});
+
+async function pushPath(f: Fixture, thread: string) {
+  const view = await f.state();
+  const board = view.boards.list.find(b => b.threads.includes(thread));
+  return '/agent-company/' + [...(board?.repository ? [board.repository] : []), board?.key ?? 'other', thread].map(encodeURIComponent).join('/');
+}
+
+const pushPhone = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } as const;
+
+test.describe('push notification open', () => {
+  test.use(pushPhone);
+
+  test('a deep link holds a skeleton until the target conversation is on screen', async ({ page }, info) => {
+    const f = new Fixture();
+    try {
+      await f.start();
+      const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Push target', session: 'fixture-codex' })).result.thread as string;
+      await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Latest comment from push' });
+      const path = await pushPath(f, thread);
+      await f.connect(page);
+      const held = Promise.withResolvers<void>();
+      await page.route('**/api/state', async route => { await held.promise; await route.continue(); });
+      await page.goto(f.origin + path);
+      const skeleton = page.locator('[data-notice="workspace-target-loading"]');
+      await expect(skeleton).toBeVisible();
+      await expect(page.getByRole('region', { name: /whiteboard/, exact: false })).toHaveCount(0);
+      await expect(page.getByRole('complementary', { name: 'Selected conversation' })).toHaveCount(0);
+      await info.attach('push-deep-link-skeleton', { body: await captureShot(page, info, 'push-deep-link-skeleton-390'), contentType: 'image/png' });
+      await page.evaluate(() => {
+        const seen: { skeleton: boolean; target: boolean }[] = [];
+        (window as unknown as { __pushSeen: typeof seen }).__pushSeen = seen;
+        const target = 'Latest comment from push';
+        const record = () => {
+          const skeleton = !!document.querySelector('[data-notice="workspace-target-loading"]');
+          const pane = document.querySelector('[aria-label="Selected conversation"]');
+          seen.push({ skeleton, target: !!pane && (pane.textContent ?? '').includes(target) });
+        };
+        new MutationObserver(record).observe(document.body, { childList: true, subtree: true, attributes: true, characterData: true });
+      });
+      held.resolve();
+      await expect(page.getByRole('complementary', { name: 'Selected conversation' })).toContainText('Latest comment from push');
+      await expect(skeleton).toHaveCount(0);
+      const seen = await page.evaluate(() => (window as unknown as { __pushSeen: { skeleton: boolean; target: boolean }[] }).__pushSeen);
+      const hiddenStates = seen.filter(state => !state.skeleton);
+      expect(hiddenStates.length, 'the board rendered after the skeleton').toBeGreaterThan(0);
+      expect(hiddenStates.every(state => state.target), 'the target conversation appeared as the skeleton left').toBe(true);
+      await info.attach('push-deep-link-target', { body: await captureShot(page, info, 'push-deep-link-target-390'), contentType: 'image/png' });
+    } finally { await f.close(); }
+  });
+
+  test('a cold push deep link shows a skeleton while identity is read and leaves it for the key form without identity', async ({ page, browser }, info) => {
+    const f = new Fixture();
+    try {
+      await f.start();
+      const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Push target', session: 'fixture-codex' })).result.thread as string;
+      await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Cold push target' });
+      const path = await pushPath(f, thread);
+      await page.route('**/api/identity', route => route.fulfill({ json: { credential: f.token } }));
+      const held = Promise.withResolvers<void>();
+      await page.route('**/api/state', async route => { await held.promise; await route.continue(); });
+      await page.goto(f.origin + path);
+      const skeleton = page.locator('[data-notice="workspace-target-loading"]');
+      await expect(skeleton).toBeVisible();
+      await expect(page.getByLabel('Access key', { exact: true })).toHaveCount(0);
+      await info.attach('push-cold-skeleton', { body: await captureShot(page, info, 'push-cold-skeleton-390'), contentType: 'image/png' });
+      held.resolve();
+      await expect(page.getByRole('complementary', { name: 'Selected conversation' })).toContainText('Cold push target');
+      await expect(skeleton).toHaveCount(0);
+      const anonymous = await browser.newContext(pushPhone);
+      const login = await anonymous.newPage();
+      try {
+        await login.route('**/api/identity', route => route.fulfill({ status: 404, json: { error: 'No commander identity accompanies this request.' } }));
+        await login.goto(f.origin + path);
+        await expect(login.getByLabel('Access key', { exact: true })).toBeVisible();
+        await expect(login.locator('[data-notice="workspace-target-loading"]')).toHaveCount(0);
+      } finally { await anonymous.close(); }
+    } finally { await f.close(); }
+  });
+
+  test('a push click on an open conversation hides it until refreshed without losing an unsaved edit', async ({ page }, info) => {
+    const f = new Fixture();
+    try {
+      await f.start();
+      const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Push target', session: 'fixture-codex' })).result.thread as string;
+      await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Old message' });
+      const path = await pushPath(f, thread);
+      const url = f.origin + path;
+      await f.connect(page);
+      await page.goto(url);
+      const pane = page.locator('[aria-label="Selected conversation"]');
+      await expect(pane).toContainText('Old message');
+      const composer = pane.locator('form[aria-label="Message composer"]');
+      await composer.getByLabel('Message', { exact: true }).fill('Keep this written message');
+      await composer.getByRole('button', { name: 'Write', exact: true }).click();
+      const written = composer.getByRole('group', { name: 'Written message', exact: true });
+      await written.getByRole('button', { name: 'Edit', exact: true }).click();
+      const edit = composer.getByLabel('Edit written message', { exact: true });
+      await edit.fill('Unsaved edit that must survive');
+      await expect(page).toHaveURL(url);
+      expect(await page.evaluate(() => typeof navigator.serviceWorker?.dispatchEvent)).toBe('function');
+      await f.apply('fixture-codex', { operation: 'comment', thread, body: 'New message from push' });
+      const held = Promise.withResolvers<void>();
+      await page.route('**/api/state', async route => { await held.promise; await route.continue(); });
+      await page.evaluate(target => navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { type: 'ac-push-open', url: target } })), url);
+      const skeleton = page.locator('[data-notice="workspace-target-loading"]');
+      await expect(skeleton).toBeVisible();
+      const frame = page.locator('.frame');
+      await expect(frame).toBeHidden();
+      await expect(frame).toHaveJSProperty('inert', true);
+      await expect(pane).toHaveCount(1);
+      await expect(edit).toHaveCount(1);
+      await expect(edit).toHaveValue('Unsaved edit that must survive');
+      await expect(page.getByText('Old message', { exact: true })).not.toBeVisible();
+      await info.attach('push-focus-skeleton', { body: await captureShot(page, info, 'push-focus-skeleton-390'), contentType: 'image/png' });
+      held.resolve();
+      await expect(pane).toContainText('New message from push');
+      await expect(pane).toBeVisible();
+      await expect(skeleton).toHaveCount(0);
+      await expect(frame).toHaveJSProperty('inert', false);
+      await expect(edit).toHaveValue('Unsaved edit that must survive');
+      await expect(page).toHaveURL(url);
+      await info.attach('push-focus-updated', { body: await captureShot(page, info, 'push-focus-updated-390'), contentType: 'image/png' });
+      await page.unroute('**/api/state');
+
+      const failed = Promise.withResolvers<void>();
+      await page.route('**/api/state', async route => { await failed.promise; await route.fulfill({ status: 503, json: { error: 'Temporarily unavailable' } }); });
+      await page.evaluate(target => navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { type: 'ac-push-open', url: target } })), url);
+      await expect(skeleton).toBeVisible();
+      await expect(frame).toBeHidden();
+      await expect(frame).toHaveJSProperty('inert', true);
+      await expect(edit).toHaveValue('Unsaved edit that must survive');
+      failed.resolve();
+      await expect(skeleton).toHaveCount(0);
+      await expect(pane).toBeVisible();
+      await expect(frame).toHaveJSProperty('inert', false);
+      await expect(edit).toHaveValue('Unsaved edit that must survive');
+      await expect(page).toHaveURL(url);
+      await page.unroute('**/api/state');
+    } finally { await f.close(); }
+  });
 });

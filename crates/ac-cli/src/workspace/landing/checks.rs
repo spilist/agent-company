@@ -255,6 +255,9 @@ impl Pass {
         work: &Work,
         check: &Value,
     ) -> Result<Priority> {
+        if super::block::parked(check) {
+            return Ok(Priority::Parked(None));
+        }
         let ordinary = Priority::Eligible(default_rank(check));
         if check["ready"] != false {
             return Ok(ordinary);

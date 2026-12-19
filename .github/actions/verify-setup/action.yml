@@ -2,6 +2,10 @@ name: Verify setup
 description: Restore the shared tool caches, and set up Node when asked.
 
 inputs:
+  shared-tools:
+    description: Restore the workspace-wide tool and Cargo cache.
+    required: false
+    default: 'true'
   lookup-only:
     description: Check for an exact Lean key without downloading caches.
     required: false
@@ -26,7 +30,7 @@ outputs:
 runs:
   using: composite
   steps:
-    - if: inputs.lookup-only != 'true'
+    - if: inputs.shared-tools == 'true' && inputs.lookup-only != 'true'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
       id: tools
       with:

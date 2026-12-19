@@ -31,6 +31,9 @@ rust_module translated where
   emit_fn testReviewClear
   emit_fn testReviewAdvances
   emit_fn lengthAccepts
+  emit_fn occurrences
+  emit_fn commentsAccept
+  emit_fn commentDirectives
   emit_type Relations.Kind
   emit_fn Relations.vocabulary
   emit_fn Relations.Kind.name
@@ -53,6 +56,7 @@ rust_module buildRules where
   emit_fn browserWorkers
   emit_fn parallelRust
   emit_fn overlapSuites
+  emit_fn verifyReuse
   emit_fn pruneCache
 
 def buildPath := "tools/xtask/generated.rs"

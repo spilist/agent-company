@@ -233,6 +233,12 @@ pub(in crate::workspace) fn queue_steps(
             .as_deref()
             .and_then(|s| serde_json::from_str(s).ok())
             .unwrap_or_default();
+        if let Some(reason) = check["blocked"].as_str().filter(|s| !s.is_empty())
+            && crate::workspace::landing::queue_blocked(&check)
+        {
+            row.standing = format!("Queue blocked · {reason}");
+            continue;
+        }
         let base = check["base"].as_str().filter(|s| landing::oid(s));
         if let (Some(hints), Some(status)) = (evidence.as_deref_mut(), status.as_deref()) {
             let mut hint = serde_json::json!({"status":status});
@@ -267,25 +273,6 @@ pub(in crate::workspace) fn queue_steps(
         }
     }
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::screen_unavailable;
-    use serde_json::json;
-
-    #[test]
-    fn unavailable_screen_reason_is_board_text() {
-        let check = json!({"screens":{"outcome":"capture unavailable","reason":"Screen browser failed.\nMissing dependency"}});
-        assert_eq!(
-            screen_unavailable(&check).as_deref(),
-            Some("Screen browser failed. Missing dependency")
-        );
-        assert_eq!(
-            screen_unavailable(&json!({"screens":{"outcome":"no visible change"}})),
-            None
-        );
-    }
 }
 
 /// Fills each goal's pulse, and each task's `since` and `why`, for every viewer alike: whose turn
@@ -464,4 +451,23 @@ pub fn pulse(
         };
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::screen_unavailable;
+    use serde_json::json;
+
+    #[test]
+    fn unavailable_screen_reason_is_board_text() {
+        let check = json!({"screens":{"outcome":"capture unavailable","reason":"Screen browser failed.\nMissing dependency"}});
+        assert_eq!(
+            screen_unavailable(&check).as_deref(),
+            Some("Screen browser failed. Missing dependency")
+        );
+        assert_eq!(
+            screen_unavailable(&json!({"screens":{"outcome":"no visible change"}})),
+            None
+        );
+    }
 }

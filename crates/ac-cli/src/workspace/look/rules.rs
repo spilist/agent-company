@@ -14,8 +14,9 @@ pub(in crate::workspace) const SCREEN_PAGES: [&str; 6] = [
 ];
 pub(in crate::workspace) const SCREEN_SIZES: [(&str, usize, usize); 2] =
     [("390x844-touch", 390, 844), ("1280x800", 1280, 800)];
-const MANDATORY_RULES: [&str; 6] = [
+const MANDATORY_RULES: [&str; 7] = [
     "no-horizontal-overflow",
+    "no-redundant-shortcut",
     "squares-only",
     "no-unsourced-numbers",
     "no-duplicate-conversation",
@@ -76,7 +77,17 @@ struct Screen {
     duplicate_thread: bool,
     board_counts: Vec<Count>,
     smallest_controls: Vec<Control>,
+    shortcuts: Vec<Shortcut>,
 }
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Shortcut {
+    to: String,
+    arrives: bool,
+    destination_on_screen: bool,
+}
+
 #[derive(Deserialize)]
 struct Count {
     count: Option<u64>,
@@ -190,6 +201,27 @@ pub(super) fn report(
             "no-horizontal-overflow",
             s.overflow <= 0,
             format!("scrollWidth - innerWidth = {}", s.overflow),
+        );
+        let stray: Vec<&str> = s
+            .shortcuts
+            .iter()
+            .filter(|shortcut| !shortcut.arrives || shortcut.destination_on_screen)
+            .map(|shortcut| shortcut.to.as_str())
+            .collect();
+        add(
+            "no-redundant-shortcut",
+            stray.is_empty(),
+            if stray.is_empty() {
+                format!(
+                    "{} shortcut(s) on screen, each leading off screen",
+                    s.shortcuts.len()
+                )
+            } else {
+                format!(
+                    "shortcut to {} has no destination or its destination is already on screen",
+                    stray.join(", ")
+                )
+            },
         );
         add(
             "squares-only",
@@ -325,14 +357,14 @@ fn each_rule_fails_on_its_own_reading_and_a_clean_screen_passes() {
     // A clean phone goal board; each case below changes exactly one field.
     let clean = json!({"screen":"goal-board","size":"390x844-touch","file":"f.png","overflow":0,
         "chrome":"74 reported · 18/74\nproof 3 met","squares":["■","□"],"duplicateThread":false,
-        "boardCounts":[{"count":2,"drawn":2}],"smallestControls":control(44.)});
+        "boardCounts":[{"count":2,"drawn":2}],"smallestControls":control(44.),"shortcuts":[]});
     let clean_with_file = || {
         let mut reading = clean.clone();
         reading["file"] = json!("goal-board-390x844-touch.png");
         reading
     };
     let desktop = json!({"screen":"goal-board","size":"1280x800","file":"goal-board-1280x800.png","overflow":0,
-        "chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[]});
+        "chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[],"shortcuts":[]});
     let readings = |phone: &Value, desktop: &Value| {
         SCREEN_PAGES
             .iter()
@@ -346,7 +378,7 @@ fn each_rule_fails_on_its_own_reading_and_a_clean_screen_passes() {
                         }
                     } else {
                         json!({"screen":screen,"size":size,"file":format!("{screen}-{size}.png"),"overflow":0,
-                            "chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[]})
+                            "chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[],"shortcuts":[]})
                     }
                 })
             })
@@ -374,6 +406,13 @@ fn each_rule_fails_on_its_own_reading_and_a_clean_screen_passes() {
             .collect::<Vec<_>>()
     };
     assert!(run("", json!(null)).is_empty());
+    assert!(
+        run(
+            "shortcuts",
+            json!([{"to":"anywhere","arrives":true,"destinationOnScreen":false}])
+        )
+        .is_empty()
+    );
     // The touch rule binds the phone only: a small desktop control fails nothing.
     let mut small_desktop = desktop.clone();
     small_desktop["smallestControls"] = control(10.);
@@ -389,6 +428,16 @@ fn each_rule_fails_on_its_own_reading_and_a_clean_screen_passes() {
     );
     for (field, value, rule) in [
         ("overflow", json!(3), "no-horizontal-overflow"),
+        (
+            "shortcuts",
+            json!([{"to":"anywhere","arrives":true,"destinationOnScreen":true}]),
+            "no-redundant-shortcut",
+        ),
+        (
+            "shortcuts",
+            json!([{"to":"anywhere","arrives":false,"destinationOnScreen":false}]),
+            "no-redundant-shortcut",
+        ),
         ("chrome", json!("◆"), "squares-only"),
         ("squares", json!(["◇"]), "squares-only"),
         (
@@ -444,7 +493,7 @@ fn ordinary_capture_accepts_a_sparse_available_screen_set() {
     let input = dir.path().join("measurements.json");
     let reading = |screen: &str, size: &str| {
         json!({"screen":screen,"size":size,"file":format!("{screen}-{size}.png"),"overflow":0,
-            "chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[]})
+            "chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[],"shortcuts":[]})
     };
     let sparse = json!([
         reading("level0", "390x844-touch"),
