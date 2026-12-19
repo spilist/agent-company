@@ -226,6 +226,34 @@ fn a_quoted_docs_diagnostic_binds_its_escaped_rust_literal() {
 }
 
 #[test]
+fn the_docs_document_constant_binds_its_sampled_rules() {
+    let render = |size: &str, document: &str| {
+        let fragment = format!("if !at_most(read(doc), {size}) {{ errors.push(\"{document}\"); }}");
+        json!([
+            [
+                "generated-output::docs::assembled",
+                [[format!(
+                    "header\n{fragment}\npub const RULES: &str = \"{document}\";\n"
+                )]]
+            ],
+            ["generated-output::docs::document", [[document]]],
+            ["generated-output::docs::manual_profile_files", [[fragment]]],
+            [
+                "docs-manual::profile_source_files",
+                [[json!({"size": size, "message": document})]]
+            ]
+        ])
+    };
+    let before = render("102400", "old docs");
+    let after = render("102401", "new docs");
+    let table = render_changes(&before, &after).unwrap().unwrap();
+    assert!(
+        table.contains("| docs-manual::profile_source_files |"),
+        "{table}"
+    );
+}
+
+#[test]
 fn duty_behavior_outside_the_sampled_ranges_is_refused() {
     let fragment = |range: &str, wrapper: bool| {
         if wrapper {

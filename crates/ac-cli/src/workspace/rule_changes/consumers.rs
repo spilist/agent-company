@@ -248,11 +248,14 @@ fn imports_from_module(
                 && resolved[..module.len()] == *module
                 && names.contains(&resolved[module.len()])
                 || resolved == *module
-                    && alias.as_ref().is_some_and(|alias| {
-                        names
-                            .iter()
-                            .any(|name| code.contains(&format!("{alias}::{name}")))
-                    })
+                    && alias
+                        .as_deref()
+                        .or_else(|| path.last().map(String::as_str))
+                        .is_some_and(|alias| {
+                            names
+                                .iter()
+                                .any(|name| code.contains(&format!("{alias}::{name}")))
+                        })
         })
     })
 }

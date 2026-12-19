@@ -377,14 +377,14 @@ fn a_reexported_generated_module_selects_its_nested_consumer() {
     .unwrap();
     fs::write(
         &consumer,
-        "use crate::workspace::origin::valid_count;\nfn count() -> bool { valid_count(1) }\n",
+        "use crate::workspace::origin;\nfn count() -> bool { origin::valid_count(1) }\n",
     )
     .unwrap();
     git(&repo, &["add", "."]).unwrap();
     git(&repo, &["commit", "--quiet", "-m", "Base"]).unwrap();
     fs::write(
         &consumer,
-        "use crate::workspace::origin::valid_count;\nfn count() -> bool { valid_count(1) && true }\n",
+        "use crate::workspace::origin;\nfn count() -> bool { origin::valid_count(1) && true }\n",
     )
     .unwrap();
     git(

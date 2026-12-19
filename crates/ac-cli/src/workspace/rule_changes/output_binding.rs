@@ -67,14 +67,16 @@ pub(super) fn validate_data_fragments(
     changed_names: &[String],
 ) -> Result<()> {
     for name in changed_names {
-        let source = if name == "generated-output::docs::manual_relation" {
-            "docs-manual::relation_rule".to_owned()
+        let scalars = if name == "generated-output::docs::document" {
+            changed_scalars(before, after, None)
+        } else if name == "generated-output::docs::manual_relation" {
+            changed_scalars(before, after, Some("docs-manual::relation_rule"))
         } else if let Some(profile) = name.strip_prefix("generated-output::docs::manual_profile_") {
-            format!("docs-manual::profile_source_{profile}")
+            let source = format!("docs-manual::profile_source_{profile}");
+            changed_scalars(before, after, Some(&source))
         } else {
             continue;
         };
-        let scalars = changed_scalars(before, after, &source);
         let old = generated_result(before, name)
             .ok_or_else(|| format!("Generated output {name} is not a string"))?;
         let new = generated_result(after, name)
@@ -145,9 +147,10 @@ fn assembly_skeleton(rules: &Rules, suite: &str, name: &str, assembled: &str) ->
         .iter()
         .filter_map(|(fragment_name, rows)| {
             let specific = fragment_name.strip_prefix(&prefix)?;
+            let document = suite == "docs" && specific == "document";
             if fragment_name == name
                 || fragment_name.ends_with("::shell")
-                || !assembly_fragment(suite, specific)
+                || (!assembly_fragment(suite, specific) && !document)
             {
                 return None;
             }
@@ -155,7 +158,15 @@ fn assembly_skeleton(rules: &Rules, suite: &str, name: &str, assembled: &str) ->
                 rows.values()
                     .filter_map(|(_, result)| result.as_str())
                     .filter(|fragment| !fragment.is_empty())
-                    .map(|fragment| (specific.to_owned(), fragment))
+                    .map(|fragment| {
+                        let fragment = if document {
+                            serde_json::to_string(fragment)
+                                .expect("a generated documentation string serializes")
+                        } else {
+                            fragment.to_owned()
+                        };
+                        (specific.to_owned(), fragment)
+                    })
                     .collect::<Vec<_>>(),
             )
         })
@@ -170,15 +181,24 @@ fn assembly_skeleton(rules: &Rules, suite: &str, name: &str, assembled: &str) ->
     });
     let mut skeleton = assembled.to_owned();
     for (fragment, text) in fragments {
-        skeleton = skeleton.replace(text, &format!("\u{1}fragment:{fragment}\u{1}"));
+        skeleton = skeleton.replace(&text, &format!("\u{1}fragment:{fragment}\u{1}"));
     }
     skeleton
 }
 
-fn changed_scalars(before: &Rules, after: &Rules, source: &str) -> Vec<(String, String, String)> {
+fn changed_scalars(
+    before: &Rules,
+    after: &Rules,
+    source: Option<&str>,
+) -> Vec<(String, String, String)> {
     let mut changes = before
         .iter()
-        .filter(|(name, _)| name.as_str() == source)
+        .filter(|(name, _)| {
+            source.map_or_else(
+                || name.starts_with("docs::") || name.starts_with("docs-manual::"),
+                |source| name.as_str() == source,
+            )
+        })
         .filter_map(|(name, rows)| {
             let new_rows = after.get(name)?;
             Some(
