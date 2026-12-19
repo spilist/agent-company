@@ -792,6 +792,7 @@ The report link opens the task conversation.
 A report does not establish acceptance or slot release.
 The report field `seat_start` is true for a confirmed local seat-loop start or, on a peer, a registered or finished peer start for the same session and task.
 It is false when the readable ledger has no matching record.
+It is absent when the [history](machines/history.rs#collect) ledger could not be read or a peer's registration is unfinished, and Machines then shows **Start unknown**.
 Automatic resumes, manual launches and peer pickup can lack that record.
 Every peer start writes the controller's peer ledger, so its absence means none was recorded.
 A missing local seat ledger, an unreadable ledger or a peer reservation whose registration was not recorded as complete leaves the delivery's origin unknown (`null`).

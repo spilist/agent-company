@@ -18,7 +18,7 @@ fn git(args: &[&str]) -> Result<Vec<u8>> {
     Ok(out.stdout)
 }
 
-fn base() -> Result<String> {
+pub(super) fn base() -> Result<String> {
     let event = env::var("GITHUB_EVENT_NAME").unwrap_or_default();
     let rev = match event.as_str() {
         "pull_request" | "push" => {
