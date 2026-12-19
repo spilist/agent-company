@@ -67,6 +67,10 @@ structure Module where
 
 def Module.rust (module : Module) : String := module.source ++ module.tests
 
+def Module.rustCases (module : Module) : List (String × Except String (List (List Json))) :=
+  module.parts.map fun (name, sampled, source) =>
+    ((if sampled then "rule_" else "part_") ++ name, pure [[toJson source]])
+
 def rowLimit := 100000
 
 /-- Every rule's rows, or the first rule whose samples pass a limit. -/

@@ -33,7 +33,9 @@ def artifacts : List (String × String) := [
 private def outputCases : Translate.Module := {
   source := ""
   tests := ""
-  cases := fun () => [("tla", pure [[toJson containerTla]])]
+  cases := fun () => ("assembled", pure [[toJson
+    ("// Generated from conversations/spec/Contract.lean and Containers.lean.\n" ++ rules.rust)]]) ::
+    ("tla", pure [[toJson containerTla]]) :: rules.rustCases
 }
 
 def main (args : List String) : IO UInt32 := do

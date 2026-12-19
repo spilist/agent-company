@@ -90,17 +90,132 @@ fn a_schedule_tla_change_cannot_hide_behind_an_unrelated_rule() {
 }
 
 #[test]
-fn a_duty_source_change_uses_the_sampled_duty_module() {
+fn a_duty_named_fragment_uses_only_its_sampled_rule() {
     let before = json!([
-        ["generated-output::duty::source", [["old duty source"]]],
+        [
+            "generated-output::duty::assembled",
+            [["header\nold hidden"]]
+        ],
+        ["generated-output::duty::manual_hidden", [["old hidden"]]],
+        ["duty::duty_key", [["worker", "old key"]]],
         ["duty::hidden_ranges", [[0, 1]]]
     ]);
+    let hidden = json!([
+        [
+            "generated-output::duty::assembled",
+            [["header\nnew hidden"]]
+        ],
+        ["generated-output::duty::manual_hidden", [["new hidden"]]],
+        ["duty::duty_key", [["worker", "new key"]]],
+        ["duty::hidden_ranges", [[0, 1]]]
+    ]);
+    assert!(
+        render_changes(&before, &hidden)
+            .unwrap_err()
+            .to_string()
+            .contains("changed without a changed sampled rule for duty")
+    );
     let after = json!([
-        ["generated-output::duty::source", [["new duty source"]]],
+        [
+            "generated-output::duty::assembled",
+            [["header\nnew hidden"]]
+        ],
+        ["generated-output::duty::manual_hidden", [["new hidden"]]],
+        ["duty::duty_key", [["worker", "old key"]]],
         ["duty::hidden_ranges", [[0, 2]]]
     ]);
     let table = render_changes(&before, &after).unwrap().unwrap();
     assert!(table.contains("| duty::hidden_ranges |"), "{table}");
+}
+
+#[test]
+fn company_visible_output_needs_the_visible_rule_sample() {
+    let before = json!([
+        [
+            "generated-output::company::assembled",
+            [["header\nold visible"]]
+        ],
+        ["generated-output::company::rule_visible", [["old visible"]]],
+        ["company::visible", [[true]]]
+    ]);
+    let hidden = json!([
+        [
+            "generated-output::company::assembled",
+            [["header\nnew visible"]]
+        ],
+        ["generated-output::company::rule_visible", [["new visible"]]],
+        ["company::visible", [[true]]]
+    ]);
+    assert!(
+        render_changes(&before, &hidden)
+            .unwrap_err()
+            .to_string()
+            .contains("changed without a changed sampled rule for company")
+    );
+    let explained = json!([
+        [
+            "generated-output::company::assembled",
+            [["header\nnew visible"]]
+        ],
+        ["generated-output::company::rule_visible", [["new visible"]]],
+        ["company::visible", [[false]]]
+    ]);
+    let table = render_changes(&before, &explained).unwrap().unwrap();
+    assert!(table.contains("| company::visible |"), "{table}");
+}
+
+#[test]
+fn an_unsampled_generated_part_cannot_borrow_a_rule_change() {
+    let before = json!([
+        [
+            "generated-output::company::part_VisibleView",
+            [["old view"]]
+        ],
+        ["company::visible", [[true]]]
+    ]);
+    let after = json!([
+        [
+            "generated-output::company::part_VisibleView",
+            [["new view"]]
+        ],
+        ["company::visible", [[false]]]
+    ]);
+    assert!(
+        render_changes(&before, &after)
+            .unwrap_err()
+            .to_string()
+            .contains("changed without a changed sampled rule for company")
+    );
+}
+
+#[test]
+fn a_docs_manual_profile_needs_its_own_sample() {
+    let before = json!([
+        ["generated-output::docs::assembled", [["header\nold adr"]]],
+        ["generated-output::docs::manual_profile_adr", [["old adr"]]],
+        ["docs::sourceAllowed", [[true]]],
+        ["docs-manual::profile_adr", [["old profile"]]]
+    ]);
+    let hidden = json!([
+        ["generated-output::docs::assembled", [["header\nnew adr"]]],
+        ["generated-output::docs::manual_profile_adr", [["new adr"]]],
+        ["docs::sourceAllowed", [[false]]],
+        ["docs-manual::profile_adr", [["old profile"]]]
+    ]);
+    assert!(
+        render_changes(&before, &hidden)
+            .unwrap_err()
+            .to_string()
+            .contains("changed without a changed sampled rule for docs")
+    );
+    let explained = json!([
+        ["generated-output::docs::assembled", [["header\nnew adr"]]],
+        ["generated-output::docs::manual_profile_adr", [["new adr"]]],
+        ["docs::sourceAllowed", [[true]]],
+        ["docs-manual::profile_adr", [["new profile"]]]
+    ]);
+    let table = render_changes(&before, &explained).unwrap().unwrap();
+    assert!(table.contains("| docs-manual::profile_adr |"), "{table}");
 }
 
 #[test]

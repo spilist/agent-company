@@ -24,7 +24,10 @@ def artifacts : List (String × String) := [
 private def outputCases : Translate.Module := {
   source := ""
   tests := ""
-  cases := fun () => [("tla", pure [[Lean.toJson tlaSource]])]
+  cases := fun () => ("assembled", pure [[Lean.toJson
+    ("// Generated from slots/spec/Slots.lean.\n" ++
+      "pub const RULES: &str = " ++ (Lean.Json.str readable).compress ++ ";\n\n" ++ rules.rust)]]) ::
+    ("tla", pure [[Lean.toJson tlaSource]]) :: rules.rustCases
 }
 
 def main (args : List String) : IO UInt32 := do

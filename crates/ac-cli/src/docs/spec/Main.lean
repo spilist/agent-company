@@ -58,7 +58,9 @@ rust_module buildRules where
 private def manualCases : Translate.Module := {
   source := ""
   tests := ""
-  cases := fun () => [
+  cases := fun () => checkedProfiles.map (fun profile =>
+      ("profile_" ++ profile.name, pure (profile.checks.zipIdx.map fun (rule, index) =>
+        [toJson index, Rule.json rule]))) ++ [
     ("profile_required", pure (checkedProfiles.zipIdx.map fun (profile, index) =>
       [toJson index, toJson profile.name,
         match profile.required with | none => toJson "optional" | some rule => Rule.json rule])),
@@ -76,10 +78,15 @@ private def manualCases : Translate.Module := {
 private def outputCases : Translate.Module := {
   source := ""
   tests := ""
-  cases := fun () => [
-    ("source", pure [[toJson rustSource]]),
-    ("document", pure [[toJson formatDocument]])
-  ]
+  cases := fun () => ("assembled", pure [[toJson (generatedSource ++ "\n" ++ translated.rust)]]) ::
+    ("document", pure [[toJson formatDocument]]) ::
+    translated.rustCases ++ manualRustParts.map (fun (name, source) => (name, pure [[toJson source]]))
+}
+
+private def buildOutputCases : Translate.Module := {
+  source := ""
+  tests := ""
+  cases := fun () => ("assembled", pure [[toJson buildRules.rust]]) :: buildRules.rustCases
 }
 
 def buildPath := "tools/xtask/generated.rs"
@@ -99,7 +106,9 @@ def main (args : List String) : IO UInt32 := do
     (← IO.getStdout).putStr ir
     return 0
   | ["cases"] =>
-    (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJson [("docs", translated), ("build", buildRules), ("docs-manual", manualCases), ("generated-output::docs", outputCases)])).compress
+    (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJson
+      [("docs", translated), ("build", buildRules), ("docs-manual", manualCases),
+       ("generated-output::docs", outputCases), ("generated-output::docs-build", buildOutputCases)])).compress
     return 0
   | ["eval"] =>
     let input ← (← IO.getStdin).readToEnd

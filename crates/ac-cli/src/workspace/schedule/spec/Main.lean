@@ -30,8 +30,8 @@ private def outputSource : String :=
 private def outputCases : Translate.Module := {
   source := ""
   tests := ""
-  cases := fun () => [
-    ("source", pure [[Lean.toJson outputSource]]),
+  cases := fun () => ("assembled", pure [[Lean.toJson outputSource]]) ::
+    rules.rustCases ++ [
     ("tla", pure [[Lean.toJson tlaSource]]),
     ("tla_due", pure [[Lean.toJson tlaDue]]),
     ("tla_should_start", pure [[Lean.toJson tlaShouldStart]]),

@@ -90,8 +90,14 @@ private def bridgeRules : Translate.Module := {
 private def outputCases : Translate.Module := {
   source := ""
   tests := ""
-  cases := fun () => [
-    ("source", pure [[toJson rustSource]]),
+  cases := fun () => ("assembled", pure [[toJson
+    ("// Generated from workspace/duty/spec/Duty.lean.\n" ++
+      "pub const RULES: &str = " ++ (Lean.Json.str readable).compress ++ ";\n\n" ++
+      rustSource ++ bridge ++ rules.rust)]]) :: rules.rustCases ++ [
+    ("manual_duty_key", pure [[toJson dutyKeyRust]]),
+    ("manual_key_allowed", pure [[toJson keyAllowedRust]]),
+    ("manual_hidden", pure [[toJson hiddenRust]]),
+    ("manual_bridge", pure [[toJson bridge]]),
     ("tla", pure [[toJson tlaSource]]),
     ("tla_change", pure [[toJson tlaChange]]),
     ("tla_outage", pure [[toJson tlaOutage]]),

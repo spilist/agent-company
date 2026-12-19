@@ -32,10 +32,9 @@ rust_module rules where
 private def outputCases : Translate.Module := {
   source := ""
   tests := ""
-  cases := fun () => [
+  cases := fun () => ("assembled", pure [[Lean.toJson (rustSource ++ rules.rust)]]) :: rules.rustCases ++ [
     ("minimum", pure [[Lean.toJson minimumAlternatives]]),
     ("note_encoded", pure [[Lean.toJson ((Lean.toJson noteTemplate).compress)]]),
-    ("source", pure [[Lean.toJson rustSource]]),
     ("design", pure [[Lean.toJson designTemplate]]),
     ("note", pure [[Lean.toJson noteTemplate]])
   ]
