@@ -103,7 +103,8 @@ pub(super) fn summary(db: &Connection, tasks: &[Task]) -> Result<String> {
         let assessment = report.and_then(|r| task.assessment_for(r));
         let fresh = fresh_of(task);
         // Only the commander or the one asked to compare can speak, and only a record made after
-        // the acceptance speaks for it; the latest such record counts.
+        // the acceptance speaks for it; the latest such record counts. The first retro after the
+        // acceptance is only the first look, so an improvement needs a later one.
         let judge = mains.judge(task);
         let record = effects.get(&task.id).and_then(|all| {
             all.iter()
@@ -119,7 +120,7 @@ pub(super) fn summary(db: &Connection, tasks: &[Task]) -> Result<String> {
                     [&a.recorded_at, at],
                     |r| r.get(0),
                 )?;
-                effect_seen(*effect, compared > 0)
+                effect_seen(*effect, compared > 1)
             }
             _ => Effect::Unobserved,
         };

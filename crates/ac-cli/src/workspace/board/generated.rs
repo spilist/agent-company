@@ -78,8 +78,8 @@ pub enum Effect {
     Stopped,
 }
 
-/// An improvement counts only when a retro was posted between the acceptance and the claim, so
-/// the first look at the day of acceptance never settles it; an unproven one reads as no chance yet.
+/// An improvement counts only when a retro after the first one that listed the acceptance was
+/// posted before the claim (`compared`), so the first look never settles it; an unproven one reads as no chance yet.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn effect_seen(claimed: Effect, compared: bool) -> Effect {

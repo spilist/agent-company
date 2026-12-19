@@ -39,12 +39,12 @@ inductive Effect where
   | unobserved | improved | recurred | notYet | stopped
   deriving Repr, DecidableEq
 
-/-- An improvement counts only when a retro was posted between the acceptance and the claim, so
-the first look at the day of acceptance never settles it; an unproven one reads as no chance yet. -/
+/-- An improvement counts only when a retro after the first one that listed the acceptance was
+posted before the claim (`compared`), so the first look never settles it; an unproven one reads as no chance yet. -/
 def effectSeen (claimed : Effect) (compared : Bool) : Effect :=
   if compared then claimed else match claimed with | .improved => .notYet | other => other
 
-theorem an_improvement_needs_a_retro_between_acceptance_and_claim (claimed : Effect) :
+theorem an_improvement_needs_a_comparison_after_the_first_look (claimed : Effect) :
     effectSeen claimed false = .improved → False := by
   cases claimed <;> simp [effectSeen]
 
