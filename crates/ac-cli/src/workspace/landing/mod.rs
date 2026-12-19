@@ -1,5 +1,6 @@
 //! Landing uses an explicitly configured provider. The ac queue requires a single main writer.
 mod absence;
+pub(in crate::workspace) mod admission;
 mod block;
 mod bounded;
 pub(super) mod checks;
@@ -12,6 +13,7 @@ mod github_publish;
 pub mod installer;
 pub(super) mod manual;
 pub(super) mod notice;
+mod receipt;
 pub mod repair;
 pub(super) mod retire;
 #[cfg(test)]
