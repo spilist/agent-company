@@ -111,8 +111,8 @@ pub(super) fn spawn(
     provider_key: Option<&(String, String)>,
     pid_file: &Path,
 ) -> Result<Launch> {
-    if agent != "codex" {
-        return Err("Turn mode supports only codex in this first piece".into());
+    if !ac_agents::worker::worker(agent).is_some_and(|worker| worker.turn_recipe()) {
+        return Err(format!("Turn mode has no recipe for {agent} in this first piece").into());
     }
     let mut args = vec!["exec".to_owned()];
     if let Some(profile) = profile {
@@ -219,7 +219,7 @@ fn event_error(value: &Value) -> Option<String> {
             .as_str()
             .or_else(|| value["error"].as_str())
             .or_else(|| value["message"].as_str())
-            .unwrap_or("Codex error event")
+            .unwrap_or("CLI error event")
             .to_owned(),
     )
 }
@@ -245,7 +245,7 @@ impl Events {
         on_session: &mut dyn FnMut(&str) -> Result<()>,
     ) -> Result<Option<String>> {
         let value: Value =
-            serde_json::from_str(line).map_err(|e| format!("Codex output is not JSON: {e}"))?;
+            serde_json::from_str(line).map_err(|e| format!("CLI output is not JSON: {e}"))?;
         if let Some(message) = event_error(&value) {
             return Ok(Some(message));
         }
@@ -311,7 +311,7 @@ pub(super) fn collect(
             bytes = bytes.saturating_add(line.len());
             append(log, &line);
             if bytes > READ_CAP {
-                error.get_or_insert("Codex output exceeds the turn limit".into());
+                error.get_or_insert("turn output exceeds the limit".into());
                 kill_group(&mut launch.child);
                 break;
             }

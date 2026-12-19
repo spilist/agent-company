@@ -53,7 +53,7 @@ registers NAME with the session id overlord reports, grants it work on TASK alon
 TASK's conversation, types the agent's exit text after its report, closes the pane, or revokes the
 grant and releases a slot without uncommitted work. enter is the typed line: it runs AGENT once,
 only in the recorded pane, with a terminal program's environment, and writes its exit status.
-turn is an opt-in paneless Codex worker: claims its slot, records STORE/worker-turns/NAME.json,
+turn is an opt-in paneless non-interactive worker: claims its slot, records STORE/worker-turns/NAME.json,
 runs one non-interactive turn, resumes the same provider session for new main/commander messages,
 and releases its clean slot between turns and after report or wait; pass follows a turn record.
 KEY is the credential file of the session that starts the worker: it reads the workspace and

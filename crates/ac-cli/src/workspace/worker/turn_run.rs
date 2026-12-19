@@ -331,7 +331,6 @@ pub(super) fn drive(ctx: &turn::Ctx<'_>, record: &mut Value, _fresh_start: bool)
             .map(|e| json!({"id":e["id"],"digest":e["digest"]}))
             .collect::<Vec<_>>()
     );
-    record["turn"] = json!(turn_no);
     record["status"] = json!("starting");
     record["pid"] = Value::Null;
     record["start_ticks"] = Value::Null;
@@ -356,6 +355,7 @@ pub(super) fn drive(ctx: &turn::Ctx<'_>, record: &mut Value, _fresh_start: bool)
     record["status"] = json!("running");
     turn::save(ctx.store, ctx.name, record)?;
     turn_exec::release(&mut launch)?;
+    let log_path = record["log"].as_str().unwrap_or_default().to_owned();
     let mut observed = record["provider_session"].as_str().map(str::to_owned);
     let mut on_session = |session: &str| -> Result<()> {
         if let Some(old) = &observed {
@@ -367,18 +367,21 @@ pub(super) fn drive(ctx: &turn::Ctx<'_>, record: &mut Value, _fresh_start: bool)
         }
         ensure_worker(ctx, &task, &agent, session)?;
         observed = Some(session.to_owned());
+        record["provider_session"] = json!(session);
+        turn::save(ctx.store, ctx.name, record)?;
         Ok(())
     };
     let exec = turn_exec::collect(
         launch,
         turn::turn_seconds(),
-        Path::new(record["log"].as_str().unwrap_or_default()),
+        Path::new(&log_path),
         &mut on_session,
     )?;
     let _ = fs::remove_file(&pid_file);
-    if let Some(session) = observed.or(exec.session) {
+    if let Some(session) = observed.or(exec.session.clone()) {
         record["provider_session"] = json!(session);
     }
+    record["turn"] = json!(turn_no);
     record["tokens"] = exec.tokens;
     record["result"] = exec.result.clone().map_or(Value::Null, Value::String);
     record["exit"] = exec.exit.map_or(Value::Null, |code| json!(code));

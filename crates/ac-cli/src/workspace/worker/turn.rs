@@ -130,17 +130,18 @@ type Resolved = (
 );
 
 pub(super) fn resolve_binding(agent: &str, explicit: Option<&str>) -> Result<Resolved> {
-    if agent != "codex" {
-        return Err("Turn mode supports only codex in this first piece".into());
+    let worker = ac_agents::worker::worker(agent).ok_or("Unknown worker CLI")?;
+    if !worker.turn_recipe() {
+        return Err(format!("Turn mode has no recipe for {agent} in this first piece").into());
     }
     let lookup = |key: &str| setting(key);
     let binding = Binding::discover_with(agent, PROVIDER_KEYS, &lookup)?;
     let model = match explicit {
         Some(value) => Some(value.to_owned()),
-        None => setting("AC_WORKER_MODEL_CODEX")?,
+        None => setting(&format!("AC_WORKER_MODEL_{}", agent.to_ascii_uppercase()))?,
     };
     if model.as_deref().is_some_and(|value| !plain_model(value)) {
-        return Err("Invalid model for codex".into());
+        return Err(format!("Invalid model for {agent}").into());
     }
     let profile = binding.route().map(|route| route.profile.clone());
     binding.verify(PROVIDER_KEYS)?;
@@ -199,12 +200,6 @@ pub(super) fn pending_comments(view: &Value, task: &str, name: &str, seen: &Valu
         };
         let digest = comment_digest(comment);
         if seen[id].as_str() == Some(digest.as_str()) {
-            continue;
-        }
-        if comment["acknowledged_by"]
-            .as_array()
-            .is_some_and(|list| list.iter().any(|v| v == name))
-        {
             continue;
         }
         pending.push(json!({
@@ -376,10 +371,11 @@ fn start_new(ctx: &Ctx<'_>, task: &str, agent_spec: Option<&str>) -> Result<Valu
     if reclaim::held(ctx.name).is_ok() {
         return Err(format!("Worker {} already holds a slot", ctx.name).into());
     }
-    let (agent, explicit) = agent_spec
-        .unwrap_or("codex")
+    let default_agent = ac_agents::worker::turn_agent().name;
+    let parsed = agent_spec.unwrap_or(default_agent);
+    let (agent, explicit) = parsed
         .split_once(':')
-        .map_or((agent_spec.unwrap_or("codex"), None), |(a, m)| (a, Some(m)));
+        .map_or((parsed, None), |(a, m)| (a, Some(m)));
     let (binding, profile, model, _) = resolve_binding(agent, explicit)?;
     let view = ctx.view(task)?;
     if super::reclaim::named(&view["sessions"], "id", &json!(ctx.name)).is_some() {
