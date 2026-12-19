@@ -23,7 +23,16 @@ fn transient_validation_failure_does_not_pause_pending_work() {
     append(root, "same", 850., Some("valid")).unwrap();
     let before = read_rows(&series_file(root)).unwrap();
     let event = head(&before).unwrap().id.clone();
-    append_with_validation(root, "same", 850., Some("valid"), true, true, None).unwrap();
+    append_with_validation(
+        root,
+        "same",
+        850.,
+        Some("valid"),
+        true,
+        true,
+        Some(timing::Build::fixture(true)),
+    )
+    .unwrap();
     let after = read_rows(&series_file(root)).unwrap();
     assert_eq!(head(&after).unwrap().id, event);
     assert!(!after.last().unwrap().state.as_ref().unwrap().paused);
@@ -54,13 +63,58 @@ fn unreadable_active_opening_is_checked_before_replaying_the_correction() {
 }
 
 #[test]
+fn confirmed_phase_specific_cpu_regression_opens_with_its_phase() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::create_dir_all(root.join("runtime/current")).unwrap();
+    fs::write(root.join("runtime/current/revision"), "same").unwrap();
+    append_with_validation(
+        root,
+        "same",
+        300.,
+        Some("valid"),
+        false,
+        false,
+        Some(timing::Build::fixture_profile(false)),
+    )
+    .unwrap();
+    append_with_validation(
+        root,
+        "same",
+        850.,
+        Some("valid"),
+        false,
+        false,
+        Some(timing::Build::fixture_profile(true)),
+    )
+    .unwrap();
+    let rows = read_rows(&series_file(root)).unwrap();
+    let event = head(&rows).unwrap();
+    assert!(!event.recovered);
+    assert!(
+        event.diagnosis.contains("specific phase Wiki"),
+        "{}",
+        event.diagnosis
+    );
+}
+
+#[test]
 fn retries_preserve_sample_order_after_database_recovery() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     fs::create_dir_all(root.join("runtime/current")).unwrap();
     fs::write(root.join("runtime/current/revision"), "same").unwrap();
     append(root, "same", 300., None).unwrap();
-    append_with_validation(root, "same", 850., Some("valid"), true, true, None).unwrap();
+    append_with_validation(
+        root,
+        "same",
+        850.,
+        Some("valid"),
+        true,
+        true,
+        Some(timing::Build::fixture(true)),
+    )
+    .unwrap();
     append(root, "same", 300., None).unwrap();
     valid_origins(root, &["valid"]);
     tick(root, "unused", &mut None).unwrap();
@@ -144,7 +198,16 @@ fn corrected_origin_retains_slowdown_after_invalid_measurement() {
     fs::create_dir_all(root.join("runtime/current")).unwrap();
     fs::write(root.join("runtime/current/revision"), "same").unwrap();
     append(root, "same", 300., None).unwrap();
-    append_with_validation(root, "same", 850., None, true, false, None).unwrap();
+    append_with_validation(
+        root,
+        "same",
+        850.,
+        None,
+        true,
+        false,
+        Some(timing::Build::fixture(true)),
+    )
+    .unwrap();
     append(root, "same", 850., Some("valid")).unwrap();
     let rows = read_rows(&series_file(root)).unwrap();
     assert_eq!(
