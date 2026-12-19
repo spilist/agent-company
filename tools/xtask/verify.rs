@@ -1,7 +1,7 @@
 //! Admission and timing for full local verification.
 #[cfg(target_os = "linux")]
 mod cancel;
-use super::{Result, clean_tree, git};
+use super::{Result, clean_tree, git, reuse};
 #[cfg(not(target_os = "macos"))]
 use super::{phase, verify_local};
 use std::{
@@ -446,9 +446,7 @@ pub fn run() -> Result {
         return Ok(());
     }
     let start = Instant::now();
-    let before = tree
-        .as_ref()
-        .map(|_| super::reuse::marker_fingerprint(slot));
+    let before = tree.as_ref().map(|_| reuse::marker_fingerprint(slot));
     #[cfg(target_os = "macos")]
     super::reuse::verify_macos()?;
     #[cfg(not(target_os = "macos"))]
