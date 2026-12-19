@@ -1,6 +1,9 @@
 use super::*;
 use serde_json::json;
-use std::fs;
+use std::{
+    fs,
+    time::{SystemTime, UNIX_EPOCH},
+};
 
 fn muse_windows(now: u64) -> Value {
     let reset = now / 1000 + 600;
@@ -236,13 +239,16 @@ fn every_picked_opencode_profile_is_checked_after_an_earlier_check_fails() {
         {"id":"go:b","provider":"go","updated_at":now,"windows":[{"label":"5h","remaining":50}]}]});
     let run = |fails: &dyn Fn(usize) -> bool| {
         let mut checked: Vec<String> = Vec::new();
+        let read = || configured(&path);
+        let skips = || Ok(vec![]);
         let picked = settle(
             |excluded, _| {
-                choose_with(
+                choose_snapshot(
                     dir.path(),
-                    &path,
+                    &read,
+                    &skips,
+                    None,
                     &quotas,
-                    || Ok(vec![]),
                     |entry| !excluded.contains(entry.name.as_str()),
                     |_| UsageAdmitsInputs {
                         free: true,
@@ -251,24 +257,25 @@ fn every_picked_opencode_profile_is_checked_after_an_earlier_check_fails() {
                     |_| None,
                 )
             },
-            |name, _| {
+            |choice| {
+                let name = choice.entry.name.clone();
                 let failing = fails(checked.len());
-                checked.push(name.to_string());
+                checked.push(name.clone());
                 if failing {
-                    Err(format!("{name} lists no model"))
+                    Ok(Check::Reject(format!("{name} lists no model")))
                 } else {
-                    Ok(())
+                    Ok(Check::Pass)
                 }
             },
         );
         (picked, checked)
     };
     let (picked, checked) = run(&|_| false);
-    assert_eq!(checked, [picked.unwrap().0]);
+    assert_eq!(checked, [picked.unwrap().unwrap().entry.name]);
     let (picked, checked) = run(&|n| n == 0);
     assert_eq!(checked.len(), 2, "{checked:?}");
     assert_ne!(checked[0], checked[1]);
-    assert_eq!(picked.unwrap().0, checked[1]);
+    assert_eq!(picked.unwrap().unwrap().entry.name, checked[1]);
     let (picked, checked) = run(&|_| true);
     let err = picked.unwrap_err().to_string();
     assert_eq!(checked.len(), 2);

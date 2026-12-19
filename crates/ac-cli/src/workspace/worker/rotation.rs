@@ -1,21 +1,26 @@
 use super::Result;
-use super::roster::{self, Entry};
 pub(super) use super::roster::{
     configured, discovering, enabled_for_binding, enabled_legacy, requested, roster,
 };
-use super::{launch, overlord, pi_setup, rotation_generated, seat, seat_settings};
+use super::{launch, overlord, pi_setup, rotation_generated, seat};
 use ac_agents::{
     account::{Binding, GO_METERS},
     worker::worker,
 };
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::Deserialize;
 use serde_json::Value;
-use std::{
-    collections::{HashMap, HashSet},
-    path::Path,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+
+#[path = "rotation_choice.rs"]
+mod choice;
+#[path = "rotation_select.rs"]
+mod select;
+#[cfg(test)]
+pub(crate) use choice::{
+    Check, Choice, Choose, UsageAdmitsInputs, choose_snapshot, restore_cursor, settle,
 };
+#[cfg(test)]
+pub(crate) use select::{Selected, choose, choose_with, select_prepared};
+pub(super) use select::{select, select_cli_with};
 
 pub(super) const PROVIDER_KEYS: ac_agents::account::ProviderKeys =
     &crate::workspace::vault::worker_provider_key;
@@ -77,237 +82,6 @@ pub(super) fn inventory() -> Result<Value> {
 
 pub(super) fn usage_unreadable(binding: &Binding) -> bool {
     binding.route().is_some_and(|route| !route.readable)
-}
-
-#[derive(Default, Clone, Copy)]
-struct UsageAdmitsInputs {
-    free: bool,
-    unreadable: bool,
-    listed: bool,
-}
-
-type Automatic = (Option<String>, Option<launch::Pair>);
-type BindingChoice = (Binding, Automatic);
-
-pub(super) struct Selected {
-    pub worker: String,
-    pub agent: String,
-    pub binding: Binding,
-    model: Option<String>,
-    pair: Option<launch::Pair>,
-    fallback: bool,
-    profile: Option<String>,
-}
-
-impl Selected {
-    /// Writes what `launch::begin` reads back in the pane.
-    pub(super) fn record(&self, record: &mut Value) {
-        if let Some(profile) = &self.profile {
-            record["worker_profile"] = serde_json::json!(profile);
-        }
-        if let Some(model) = &self.model {
-            record["model"] = serde_json::json!(model);
-        }
-        if let Some(pair) = &self.pair {
-            record["go_model"] = serde_json::json!(pair.go);
-            record["go_fallback"] = serde_json::json!(self.fallback);
-        }
-    }
-}
-
-pub(super) fn select(store: &Path, base: &str) -> Result<Selected> {
-    let db = crate::storage::read_database(&store.join("journal.sqlite3"))?;
-    select_with(store, base, &|| {
-        seat_settings::settings(&db)?.skipped_here(|| seat_settings::here(base))
-    })
-}
-
-pub(super) fn select_with(
-    store: &Path,
-    base: &str,
-    skips: &dyn Fn() -> Result<Vec<String>>,
-) -> Result<Selected> {
-    select_mode(store, base, skips, true)
-}
-
-pub(super) fn select_cli_with(
-    store: &Path,
-    base: &str,
-    skips: &dyn Fn() -> Result<Vec<String>>,
-) -> Result<Selected> {
-    select_mode(store, base, skips, false)
-}
-
-fn select_mode(
-    store: &Path,
-    base: &str,
-    skips: &dyn Fn() -> Result<Vec<String>>,
-    named: bool,
-) -> Result<Selected> {
-    let path = seat::agents_path()?;
-    let skip = skips()?;
-    let config = configured(&path)?;
-    let caps = overlord::capabilities(base)?;
-    let snapshot = overlord::quotas(base).unwrap_or_default();
-    let entries: Vec<Entry> = match &config {
-        Some(entries) => entries
-            .iter()
-            .filter(|entry| named || (entry.name == entry.agent && entry.profile.is_none()))
-            .cloned()
-            .collect(),
-        None => roster::defaults(),
-    };
-    let agents: HashMap<String, String> = entries
-        .iter()
-        .map(|entry| (entry.name.clone(), entry.agent.clone()))
-        .collect();
-    let allowed = |entry: &Entry| named || (entry.name == entry.agent && entry.profile.is_none());
-    let mut bindings: HashMap<String, BindingChoice> = HashMap::new();
-    for entry in &entries {
-        let Some(spec) = worker(&entry.agent) else {
-            continue;
-        };
-        if !observable(&caps, spec) || skip.iter().any(|s| s == &entry.agent || s == &entry.name) {
-            continue;
-        }
-        let Ok(binding) = discovered_profile_binding(spec.name, entry.profile.as_deref()) else {
-            continue;
-        };
-        if config.as_ref().is_some_and(|entries| {
-            !enabled_for_binding(
-                entries,
-                &entry.name,
-                &entry.agent,
-                binding.account(),
-                binding.route().map(|route| route.profile.as_str()),
-            )
-        }) {
-            continue;
-        }
-        if let Ok(automatic) = launch::automatic_named(spec, entry.model.as_deref()) {
-            bindings.insert(entry.name.clone(), (binding, automatic));
-        }
-    }
-    let deliverable = |id: &str| match bindings.get(id) {
-        Some((binding, _)) => {
-            let agent = agents.get(id).map(String::as_str).unwrap_or(id);
-            let advertised = overlord::delivers(&caps, agent);
-            advertised != Some(false)
-                && (advertised.is_none()
-                    || worker(agent).is_some_and(|spec| {
-                        spec.delivery_supported(Some(binding.opencode_db()), None)
-                    }))
-        }
-        None => false,
-    };
-    let (choice, positive) = settle(
-        |excluded, prefer| {
-            choose_with(
-                store,
-                &path,
-                &snapshot,
-                skips,
-                |entry| {
-                    allowed(entry)
-                        && !excluded.contains(entry.name.as_str())
-                        && (!prefer || deliverable(&entry.name))
-                        && bindings.get(&entry.name).is_some_and(|(b, _)| {
-                            b.account() == entry.account && b.verify(PROVIDER_KEYS).is_ok()
-                        })
-                },
-                |id| {
-                    let bound = bindings.get(id);
-                    let agent = agents.get(id).map(String::as_str).unwrap_or(id);
-                    UsageAdmitsInputs {
-                        free: bound.is_some_and(|(_, (_, pair))| pair.is_some()),
-                        unreadable: bound.is_some_and(|(b, _)| usage_unreadable(b)),
-                        listed: config.as_ref().is_some_and(|entries| {
-                            bound.is_some_and(|(b, _)| {
-                                enabled_for_binding(
-                                    entries,
-                                    id,
-                                    agent,
-                                    b.account(),
-                                    b.route().map(|route| route.profile.as_str()),
-                                )
-                            })
-                        }),
-                    }
-                },
-                |id| bindings.get(id).map(|(b, _)| b.account().to_string()),
-            )
-        },
-        |choice, positive| match bindings.get(choice) {
-            Some((binding, (_, Some(pair)))) => {
-                let fallback = rotation_generated::go_fallback(true, positive);
-                super::free_check::check(binding, pair, fallback)
-            }
-            _ => Ok(()),
-        },
-    )?;
-    let agent = agents
-        .get(&choice)
-        .cloned()
-        .unwrap_or_else(|| choice.clone());
-    let entry_model = entries
-        .iter()
-        .find(|entry| entry.name == choice)
-        .and_then(|entry| entry.model.clone());
-    let (binding, (mut model, pair)) = bindings
-        .remove(choice.as_str())
-        .ok_or("The selected account could not be bound")?;
-    if agent != "opencode" && entry_model.is_some() {
-        model = entry_model;
-    }
-    let fallback = rotation_generated::go_fallback(pair.is_some(), positive);
-    let profile = entries
-        .iter()
-        .find(|entry| entry.name == choice)
-        .and_then(|entry| entry.profile.clone());
-    Ok(Selected {
-        worker: choice,
-        agent,
-        binding,
-        model,
-        pair,
-        fallback,
-        profile,
-    })
-}
-
-fn settle(
-    mut choose: impl FnMut(&HashSet<String>, bool) -> Result<(String, bool)>,
-    mut check: impl FnMut(&str, bool) -> std::result::Result<(), String>,
-) -> Result<(String, bool)> {
-    let mut rejected: Vec<(String, String)> = Vec::new();
-    loop {
-        let excluded: HashSet<String> = rejected.iter().map(|(name, _)| name.clone()).collect();
-        let (choice, positive) = choose(&excluded, true)
-            .or_else(|_| choose(&excluded, false))
-            .map_err(|e| {
-                rejected.iter().fold(e.to_string(), |text, (name, reason)| {
-                    format!("{text}; {name} model check: {reason}")
-                })
-            })?;
-        match check(&choice, positive) {
-            Ok(()) => return Ok((choice, positive)),
-            Err(reason) => rejected.push((choice, reason)),
-        }
-    }
-}
-
-#[cfg(test)]
-fn choose(store: &Path, path: &Path, quotas: &Value) -> Result<String> {
-    choose_with(
-        store,
-        path,
-        quotas,
-        || Ok(vec![]),
-        |_| true,
-        |_| UsageAdmitsInputs::default(),
-        |_| None,
-    )
-    .map(|(c, _)| c)
 }
 
 #[derive(serde::Serialize, Deserialize, Debug)]
@@ -388,90 +162,9 @@ pub(super) fn observed(account: &Value, now: u64) -> Option<Quota> {
     q.fresh(now).then_some(q)
 }
 
-fn choose_with(
-    store: &Path,
-    path: &Path,
-    quotas: &Value,
-    skip: impl FnOnce() -> Result<Vec<String>>,
-    mut available: impl FnMut(&Entry) -> bool,
-    route: impl Fn(&str) -> UsageAdmitsInputs,
-    account: impl Fn(&str) -> Option<String>,
-) -> Result<(String, bool)> {
-    let mut db = Connection::open(store.join("worker-rotation.sqlite"))?;
-    db.busy_timeout(Duration::from_secs(5))?;
-    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let skip = skip()?;
-    let mut entries = configured(path)?.unwrap_or_else(|| {
-        roster::defaults()
-            .into_iter()
-            .map(|spec| Entry {
-                account: account(&spec.name).unwrap_or_default(),
-                ..spec
-            })
-            .collect()
-    });
-    for entry in &mut entries {
-        entry.enabled = rotation_generated::enabled_for_rotation(
-            entry.enabled,
-            skip.contains(&entry.agent) || skip.contains(&entry.name),
-        );
-    }
-    let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as u64;
-    let accounts = accounts(quotas);
-    let (mut unknown, mut exhausted) = (0, 0);
-    tx.execute_batch("CREATE TABLE IF NOT EXISTS cursor (id INTEGER PRIMARY KEY CHECK(id = 1), agent TEXT NOT NULL, account TEXT NOT NULL);")?;
-    let last: Option<String> = tx
-        .query_row("SELECT agent FROM cursor WHERE id = 1", [], |row| {
-            row.get(0)
-        })
-        .optional()?;
-    let mut positive = HashSet::new();
-    let candidates: Vec<_> = entries
-        .iter()
-        .map(|entry| {
-            let quota = worker(&entry.agent)
-                .and_then(|spec| matching_account(accounts, &entry.account, spec.provider))
-                .and_then(|account| observed(account, now))
-                .map(|q| q.positive);
-            if quota == Some(true) {
-                positive.insert(entry.name.clone());
-            }
-            let UsageAdmitsInputs {
-                free,
-                unreadable,
-                listed,
-            } = route(&entry.name);
-            let admits =
-                rotation_generated::usage_admits(free, unreadable, listed, quota == Some(true));
-            if entry.enabled && !admits {
-                match quota {
-                    None => unknown += 1,
-                    Some(false) => exhausted += 1,
-                    Some(true) => (),
-                }
-            }
-            rotation_generated::Candidate {
-                id: entry.name.clone(),
-                enabled: entry.enabled,
-                available: rotation_generated::eligible(
-                    entry.enabled,
-                    admits,
-                    entry.enabled && admits && available(entry),
-                ),
-            }
-        })
-        .collect();
-    let choice = super::rotation_generated::choose(&last, &candidates)
-        .ok_or_else(|| format!("No enabled worker CLI has both a usable quota and a matching login: {exhausted} exhausted, {unknown} unknown (missing, stale, mismatched or erroneous observation); an OpenCode free route needs its configured model pair"))?;
-    let entry = entries
-        .iter()
-        .find(|entry| entry.name == choice)
-        .ok_or("Selected agent disappeared")?;
-    tx.execute("INSERT INTO cursor (id, agent, account) VALUES (1, ?1, ?2) ON CONFLICT(id) DO UPDATE SET agent = excluded.agent, account = excluded.account", params![entry.name, entry.account])?;
-    tx.commit()?;
-    Ok((entry.name.clone(), positive.contains(&entry.name)))
-}
-
+#[cfg(test)]
+#[path = "rotation_select_tests.rs"]
+mod select_tests;
 #[cfg(test)]
 #[path = "rotation_tests.rs"]
 mod tests;

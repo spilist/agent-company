@@ -6,7 +6,7 @@ use ac_agents::{
 use serde::Deserialize;
 use std::{collections::HashSet, fs, path::Path};
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Entry {
     pub name: String,
     pub agent: String,
