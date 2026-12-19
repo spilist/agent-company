@@ -9,12 +9,7 @@ use crate::conversations::{self, Found, input_db_path, statements};
 use crate::workspace::origin::Sender;
 use rusqlite::{Connection, OpenFlags, params};
 use serde::Serialize;
-use std::{
-    collections::HashMap,
-    path::Path,
-    sync::Mutex,
-    time::SystemTime,
-};
+use std::{collections::HashMap, path::Path, sync::Mutex, time::SystemTime};
 
 /// How far one main's archive reaches. `captured_later` is `None` when it cannot be counted:
 /// the session has no readable archive or the hook store cannot be read. Never a silent zero.
@@ -35,7 +30,8 @@ pub(super) fn load(root: &Path, provider_session: &str) -> (Option<Found>, Reach
     let read = || statements(root, root, provider_session, Sender::Person).ok();
     let mut found = read();
     let boundary = |found: &Option<Found>| found.as_ref().and_then(|f| f.archived_through.clone());
-    let pending = |found: &Option<Found>| captured_after(&hook, provider_session, boundary(found).as_deref());
+    let pending =
+        |found: &Option<Found>| captured_after(&hook, provider_session, boundary(found).as_deref());
     if pending(&found) != Some(0) {
         if let Some(log) = log_of(&hook, provider_session) {
             if changed(provider_session, &log.1) {
@@ -83,9 +79,11 @@ fn captured_after(store: &Path, session: &str, through: Option<&str>) -> Option<
     let db = Connection::open_with_flags(store, OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
     let at = match through {
         Some(through) => db
-            .query_row("SELECT CAST(strftime('%s', ?1) AS INTEGER)", [through], |r| {
-                r.get::<_, Option<i64>>(0)
-            })
+            .query_row(
+                "SELECT CAST(strftime('%s', ?1) AS INTEGER)",
+                [through],
+                |r| r.get::<_, Option<i64>>(0),
+            )
             .ok()??,
         None => 0,
     };

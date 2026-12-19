@@ -19,7 +19,11 @@ fn typed(session: &str, uuid: &str, second: u8, text: &str) -> Value {
 }
 
 fn log(path: &Path, rows: &[Value]) {
-    std::fs::write(path, rows.iter().map(|r| format!("{r}\n")).collect::<String>()).unwrap();
+    std::fs::write(
+        path,
+        rows.iter().map(|r| format!("{r}\n")).collect::<String>(),
+    )
+    .unwrap();
 }
 
 fn import(w: &Workspace, path: &Path) {
@@ -29,7 +33,11 @@ fn import(w: &Workspace, path: &Path) {
         .arg(path)
         .output()
         .unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 }
 
 /// The hook's own store, with the columns the server reads: what each input was, where its
@@ -57,28 +65,63 @@ fn at(second: u8) -> i64 {
 fn new_words_reach_recent_without_a_hand_import_and_each_main_keeps_its_own_boundary() {
     let mut w = Workspace::new();
     let state = w.directory.path().join("state");
-    std::fs::write(w.directory.path().join("state-home"), state.to_str().unwrap()).unwrap();
+    std::fs::write(
+        w.directory.path().join("state-home"),
+        state.to_str().unwrap(),
+    )
+    .unwrap();
     w.stop();
     w.start();
     start(&w);
     w.apply("bind-b", "worker-b", binding(1, "worker-b"));
-    let (a, b) = (w.directory.path().join("a.jsonl"), w.directory.path().join("b.jsonl"));
+    let (a, b) = (
+        w.directory.path().join("a.jsonl"),
+        w.directory.path().join("b.jsonl"),
+    );
 
     // Main A: one word archived by hand, a second typed later and only in its log.
     log(&a, &[typed("fixture-worker-a", "a-1", 1, "First to A.")]);
     import(&w, &a);
-    log(&a, &[typed("fixture-worker-a", "a-1", 1, "First to A."), typed("fixture-worker-a", "a-2", 5, "Second to A, never imported.")]);
+    log(
+        &a,
+        &[
+            typed("fixture-worker-a", "a-1", 1, "First to A."),
+            typed("fixture-worker-a", "a-2", 5, "Second to A, never imported."),
+        ],
+    );
     // Main B: archived through second 30, so a global "newest statement" would sit at 30.
     log(&b, &[typed("fixture-worker-b", "b-1", 30, "Late to B.")]);
     import(&w, &b);
-    hook(&state, &[("fixture-worker-a", &a, at(5)), ("fixture-worker-b", &b, at(30))]);
+    hook(
+        &state,
+        &[
+            ("fixture-worker-a", &a, at(5)),
+            ("fixture-worker-b", &b, at(30)),
+        ],
+    );
 
     let shown = w.show()["terminal"].clone();
-    let events: Vec<_> = shown["statements"].as_array().unwrap().iter().map(|s| s["event"].as_str().unwrap()).collect();
+    let events: Vec<_> = shown["statements"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["event"].as_str().unwrap())
+        .collect();
     assert_eq!(events, ["a-1", "a-2", "b-1"], "{shown}");
-    let reach = |session: &str| shown["sessions"].as_array().unwrap().iter().find(|r| r["session"] == session).unwrap().clone();
+    let reach = |session: &str| {
+        shown["sessions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["session"] == session)
+            .unwrap()
+            .clone()
+    };
     assert_eq!(reach("fixture-worker-a")["captured_later"], 0, "{shown}");
-    assert_eq!(reach("fixture-worker-a")["read_through"], "2026-12-08T00:00:05.000Z");
+    assert_eq!(
+        reach("fixture-worker-a")["read_through"],
+        "2026-12-08T00:00:05.000Z"
+    );
     assert_eq!(reach("fixture-worker-b")["captured_later"], 0);
     assert_eq!(shown["captured_later"], 0);
 
@@ -86,16 +129,40 @@ fn new_words_reach_recent_without_a_hand_import_and_each_main_keeps_its_own_boun
     std::fs::remove_file(&a).unwrap();
     hook(&state, &[("fixture-worker-a", &a, at(40))]);
     let shown = w.show()["terminal"].clone();
-    assert_eq!(reach_of(&shown, "fixture-worker-a")["captured_later"], 1, "{shown}");
-    assert_eq!(reach_of(&shown, "fixture-worker-b")["captured_later"], 0, "{shown}");
-    assert_eq!(shown["captured_later"], 1, "B's import at 30 does not hide A's input at 40");
+    assert_eq!(
+        reach_of(&shown, "fixture-worker-a")["captured_later"],
+        1,
+        "{shown}"
+    );
+    assert_eq!(
+        reach_of(&shown, "fixture-worker-b")["captured_later"],
+        0,
+        "{shown}"
+    );
+    assert_eq!(
+        shown["captured_later"], 1,
+        "B's import at 30 does not hide A's input at 40"
+    );
 
     // A main with no archive and no log is unknown, never zero, and so is the total.
-    hook(&state, &[("fixture-worker-b", Path::new("/nonexistent"), at(50))]);
+    hook(
+        &state,
+        &[("fixture-worker-b", Path::new("/nonexistent"), at(50))],
+    );
     let shown = w.show()["terminal"].clone();
-    assert_eq!(reach_of(&shown, "fixture-worker-b")["captured_later"], 1, "{shown}");
+    assert_eq!(
+        reach_of(&shown, "fixture-worker-b")["captured_later"],
+        1,
+        "{shown}"
+    );
 }
 
 fn reach_of(shown: &Value, session: &str) -> Value {
-    shown["sessions"].as_array().unwrap().iter().find(|r| r["session"] == session).unwrap().clone()
+    shown["sessions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["session"] == session)
+        .unwrap()
+        .clone()
 }
