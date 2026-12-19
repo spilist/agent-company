@@ -167,7 +167,6 @@ fn matches(home: &Path, expected: &[u8]) {
 
 #[test]
 fn set_prompts_by_name_without_any_shell_and_keeps_other_values() {
-    // `ac` is started directly: the command involves no shell syntax, so bash and zsh behave alike.
     let temp = tempfile::tempdir().unwrap();
     let home = temp.path();
     vault(
@@ -263,7 +262,6 @@ fn set_hides_input_on_a_real_terminal() {
         assert_eq!(out.read(&mut byte).unwrap(), 1, "{seen:?}");
         seen.push(byte[0]);
     }
-    // Let ac finish turning echo off before the synthetic value arrives.
     std::thread::sleep(std::time::Duration::from_millis(500));
     child
         .stdin
