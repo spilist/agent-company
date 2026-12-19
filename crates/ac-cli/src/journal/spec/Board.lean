@@ -20,17 +20,31 @@ theorem decision_push_exactly_when (routed endpoint consent decision newer : Boo
     routed = true ∧ endpoint = true ∧ consent = true ∧ decision = true ∧ newer = true := by
   simp [decisionPush, decisionEnabled, and_assoc]
 
-/-- Whether a periodic retro is due: the last window end plus the period has been reached, in
-unix seconds read by the controller. `lastDue = 0` means no retro yet, so the first retro is due
-once the first scheduled KST time is reached. Written without an addition past `now` so the
-translated Rust cannot overflow a `u64`. -/
-def retroDue (lastDue now periodSecs : Nat) : Bool :=
-  periodSecs ≤ now && lastDue ≤ now - periodSecs
+/-- All times are Unix seconds. A daily post consumes its KST day.
+Other intervals retain an elapsed-time minimum and the same clock floor. -/
+def retroDue (lastEnd install now midnight scheduled periodSecs : Nat) : Bool :=
+  scheduled ≤ now &&
+    (if lastEnd == 0 then 0 < install && install < scheduled
+     else if periodSecs == 86400 then lastEnd < midnight
+     else periodSecs ≤ now && lastEnd ≤ now - periodSecs)
 
-theorem a_retro_is_due_exactly_when_last_plus_period_has_been_reached
-    (lastDue now periodSecs : Nat) :
-    retroDue lastDue now periodSecs = true ↔ lastDue + periodSecs ≤ now := by
-  simp [retroDue]; omega
+theorem first_retro_after_install (install now midnight scheduled period : Nat) :
+    retroDue 0 install now midnight scheduled period = true ↔
+      scheduled ≤ now ∧ 0 < install ∧ install < scheduled := by
+  simp [retroDue]
+
+theorem daily_retro_once_per_day (lastEnd install now midnight scheduled : Nat)
+    (posted : lastEnd ≠ 0) :
+    retroDue lastEnd install now midnight scheduled 86400 = true ↔
+      scheduled ≤ now ∧ lastEnd < midnight := by
+  simp [retroDue, posted]
+
+theorem other_retros_keep_interval (lastEnd install now midnight scheduled period : Nat)
+    (posted : lastEnd ≠ 0) (other : period ≠ 86400) :
+    retroDue lastEnd install now midnight scheduled period = true ↔
+      scheduled ≤ now ∧ lastEnd + period ≤ now := by
+  simp [retroDue, posted, other]
+  omega
 
 /-- Follow directly linked work until it ends, showing an acceptance once. -/
 def retroAction (phase : Phase) (freshAcceptance : Bool) : Bool :=

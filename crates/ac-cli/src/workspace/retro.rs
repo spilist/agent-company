@@ -1,4 +1,6 @@
 mod actions;
+#[cfg(test)]
+mod clock_tests;
 mod friction;
 
 use super::{
@@ -140,74 +142,47 @@ fn last_end(db: &Connection) -> Result<u64> {
     Ok(u64::try_from(secs).unwrap_or(0))
 }
 
-/// The first scheduled KST time today as a UTC string and unix seconds.
-fn first_due(db: &Connection, s: &Settings) -> Result<(String, u64)> {
-    let utc: String = db.query_row(
-        "SELECT strftime('%Y-%m-%dT%H:%M:%SZ', date('now','+9 hours') || ' ' || printf('%02d:%02d:00',?1,?2), '-9 hours')",
-        params![s.hour as i64, s.minute as i64],
-        |row| row.get(0),
-    )?;
-    let secs: i64 = db.query_row("SELECT CAST(strftime('%s',?1) AS INTEGER)", [&utc], |row| {
-        row.get(0)
-    })?;
-    Ok((utc, u64::try_from(secs).unwrap_or(0)))
-}
-
 fn install_unix(db: &Connection) -> Result<u64> {
     setting(db, INSTALL_KEY, 0)
 }
 
-/// The due window as `(start, end)` UTC strings, read without writing anything.
-/// The window ends at creation time, so a retro written at the scheduled KST
-/// time covers the past period from then. The first retro follows the first
-/// scheduled KST time after install, so a controller installed after today's
-/// time waits for tomorrow's instead of backfilling.
-fn due(db: &Connection) -> Result<Option<(String, String)>> {
+struct Window {
+    start: String,
+    end: String,
+    at: String,
+}
+
+fn due(db: &Connection, clock: &str) -> Result<Option<Window>> {
     let s = settings(db)?;
-    let period_secs = s.period_hours * 3600;
-    let now_secs: i64 =
-        db.query_row("SELECT CAST(strftime('%s','now') AS INTEGER)", [], |row| {
-            row.get(0)
-        })?;
-    let now = u64::try_from(now_secs).unwrap_or(0);
     let last = last_end(db)?;
-    if last == 0 {
-        let install = install_unix(db)?;
-        if install == 0 {
-            return Ok(None);
-        }
-        let (_, mut first_secs) = first_due(db, &s)?;
-        if first_secs <= install {
-            first_secs += 86400;
-        }
-        if !retro_due(0, now, first_secs) {
-            return Ok(None);
-        }
-    } else {
-        if !retro_due(last, now, period_secs) {
-            return Ok(None);
-        }
-        // The clock time still applies after the first retro, so changing the
-        // hour moves the next fire time instead of keeping the last creation
-        // time of day.
-        let minutes: i64 = db.query_row(
-            "SELECT CAST(strftime('%H','now','+9 hours') AS INTEGER)*60+CAST(strftime('%M','now','+9 hours') AS INTEGER)",
-            [],
-            |row| row.get(0),
-        )?;
-        if minutes < (s.hour * 60 + s.minute) as i64 {
-            return Ok(None);
-        }
+    let install = install_unix(db)?;
+    // SQLite keeps 'now' stable within one step, including across KST midnight.
+    let (now, midnight, at): (i64, i64, String) = db.query_row(
+        "SELECT unixepoch(?1), unixepoch(?1,'+9 hours','start of day','-9 hours'),
+                strftime('%Y-%m-%dT%H:%M:%fZ',?1)",
+        [clock],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    )?;
+    let midnight = u64::try_from(midnight)?;
+    let scheduled = midnight + s.hour * 3600 + s.minute * 60;
+    if !retro_due(
+        last,
+        install,
+        now.try_into()?,
+        midnight,
+        scheduled,
+        s.period_hours * 3600,
+    ) {
+        return Ok(None);
     }
-    let end: String = db.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%SZ','now')", [], |row| {
-        row.get(0)
-    })?;
-    let start: String = db.query_row(
-        "SELECT strftime('%Y-%m-%dT%H:%M:%SZ','now',?1)",
-        [format!("-{} hours", s.period_hours)],
+    let since = if last == 0 { install } else { last };
+    let start = db.query_row(
+        "SELECT strftime('%Y-%m-%dT%H:%M:%SZ',?1,'unixepoch')",
+        [i64::try_from(since)?],
         |row| row.get(0),
     )?;
-    Ok(Some((start, end)))
+    let end = format!("{}Z", &at[..19]);
+    Ok(Some(Window { start, end, at }))
 }
 
 struct Retrospective {
@@ -280,10 +255,10 @@ fn collect(db: &Connection, start: &str, end: &str) -> Result<Retrospective> {
         })
         .collect();
     let mut q = db.prepare(
-        "SELECT c.id,c.body,p.deadline,c.recorded_at,CAST(strftime('%s',p.deadline) AS INTEGER)<CAST(strftime('%s','now') AS INTEGER) FROM workspace_promises p JOIN workspace_comments c ON c.id=p.id WHERE p.resolution IS NULL ORDER BY p.deadline",
+        "SELECT c.id,c.body,p.deadline,c.recorded_at,CAST(strftime('%s',p.deadline) AS INTEGER)<unixepoch(?1) FROM workspace_promises p JOIN workspace_comments c ON c.id=p.id WHERE p.resolution IS NULL ORDER BY p.deadline",
     )?;
     let rows: Vec<(String, String, String, String, bool)> = q
-        .query_map([], |row| {
+        .query_map([end], |row| {
             Ok((
                 row.get(0)?,
                 row.get(1)?,
@@ -382,10 +357,12 @@ pub(super) fn post(db: &Connection, key: &str, thread: &str, body: &str, at: &st
     Ok(())
 }
 
-/// The controller's one periodic check: every `period_hours` after the last
-/// window end, or at the scheduled KST time for the first retro, write one
-/// retro post-it on the board. Nothing is written unless it is due.
+/// Publish at most one due window per controller check.
 pub fn tick(root: &Path) -> Result<Option<Duration>> {
+    tick_at(root, "now")
+}
+
+fn tick_at(root: &Path, clock: &str) -> Result<Option<Duration>> {
     let path = root.join("journal.sqlite3");
     let needs_install = {
         let db = crate::storage::read_database(&path)?;
@@ -395,32 +372,26 @@ pub fn tick(root: &Path) -> Result<Option<Duration>> {
         let mut conn = crate::storage::database(&path)?;
         let tx = crate::journal::store::begin(&mut conn)?;
         if last_end(&tx)? == 0 && install_unix(&tx)? == 0 {
-            let now: i64 =
-                tx.query_row("SELECT CAST(strftime('%s','now') AS INTEGER)", [], |row| {
-                    row.get(0)
-                })?;
-            store(&tx, INSTALL_KEY, u64::try_from(now).unwrap_or(0))?;
+            let now: i64 = tx.query_row("SELECT unixepoch(?1)", [clock], |row| row.get(0))?;
+            store(&tx, INSTALL_KEY, now.try_into()?)?;
         }
         tx.commit()?;
         return Ok(Some(Duration::from_secs(60)));
     }
     let window = {
         let db = crate::storage::read_database(&path)?;
-        due(&db)?
+        due(&db, clock)?
     };
-    let Some((start, end)) = window else {
+    if window.is_none() {
         return Ok(Some(Duration::from_secs(60)));
-    };
+    }
     let mut conn = crate::storage::database(&path)?;
     let tx = crate::journal::store::begin(&mut conn)?;
     // Re-read inside the write lock so two ticks cannot post twice.
-    if due(&tx)?.is_none() {
+    let Some(Window { start, end, at }) = due(&tx, clock)? else {
         tx.commit()?;
         return Ok(Some(Duration::from_secs(60)));
-    }
-    let at: String = tx.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')", [], |row| {
-        row.get(0)
-    })?;
+    };
     let id = retro_id(&end);
     let thread = format!("{id}-thread");
     let r = collect(&tx, &start, &end)?;
