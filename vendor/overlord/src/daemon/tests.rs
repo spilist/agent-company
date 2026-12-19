@@ -2,7 +2,9 @@ use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use super::http_util::percent_decode;
-use super::input::{check_idle, idle_refusal, input_refusal, reported_input, runs_session};
+use super::input::{
+    check_idle, expected_session_refusal, idle_refusal, input_refusal, reported_input, runs_session,
+};
 use super::scan::{Session, session_json};
 use super::seen::{IdleSettle, stop_fingerprint, sync_seen};
 use super::subproc::output_within;
@@ -237,6 +239,19 @@ fn expected_session_matches_only_the_agent_session_in_that_pane() {
     for (pane, expected) in refused {
         assert!(!runs_session(&sessions, pane, expected), "{pane} {expected}");
     }
+    assert_eq!(expected_session_refusal(&sessions, "%1", "abc"), None);
+    assert_eq!(
+        expected_session_refusal(&sessions, "%1", "abd"),
+        Some("pane does not run the expected session")
+    );
+    assert_eq!(
+        expected_session_refusal(&sessions, "%3", "abc"),
+        Some("agent state is unknown")
+    );
+    assert_eq!(
+        expected_session_refusal(&sessions, "%5", "abc"),
+        Some("agent state is a guess")
+    );
 }
 
 #[test]
