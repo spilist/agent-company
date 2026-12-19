@@ -45,7 +45,7 @@ pub struct OpenPromise {
     pub deadline: String,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct PossibleAnswer {
     thread: String,
     question: String,

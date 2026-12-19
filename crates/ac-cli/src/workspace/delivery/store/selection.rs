@@ -274,3 +274,21 @@ pub(in crate::workspace) fn selected_ids(
         .collect::<rusqlite::Result<_>>()
         .unwrap()
 }
+
+/// Run the production unread selection for one thread and receiver after the
+/// stored main history and prior receipts are refreshed, without the caller's
+/// full pending scan. Used only by the generated receipt-fact correspondence.
+#[cfg(test)]
+pub(in crate::workspace) fn receipt_fact_selected_ids(
+    db: &Connection,
+    thread: &str,
+    session: &str,
+) -> Result<Vec<String>> {
+    rules(db)?;
+    super::prior::refresh(db)?;
+    let mut rows = db.prepare(&format!("SELECT c.id {UNREAD} ORDER BY c.sequence"))?;
+    let selected = rows
+        .query_map([thread, session], |row| row.get(0))?
+        .collect::<rusqlite::Result<Vec<String>>>()?;
+    Ok(selected)
+}
