@@ -1,5 +1,6 @@
 use super::{Result, Work, bounded_for, github_publish, manual::REPO, serial, share};
 use crate::{slots::line, storage};
+use ac_agents::worker::ARRIVAL_PROVIDERS as PROVIDERS;
 use rusqlite::Connection;
 use serde_json::{Value, json};
 use std::{
@@ -10,7 +11,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-const PROVIDERS: [&str; 5] = ["codex", "claude", "pi", "opencode", "agy"];
 static JOBS: Mutex<Vec<(PathBuf, Option<Instant>)>> = Mutex::new(Vec::new());
 
 fn receipt(root: &Path, work: &Work, base: &str) -> PathBuf {
@@ -318,12 +318,12 @@ mod tests {
         let base = "b".repeat(40);
         let head = "c".repeat(40);
         let path = receipt(root, &work, &base);
-        let row = json!({"author":"codex","provider":"claude","verdict":"pass","detail":"caller checked",
+        let row = json!({"author":PROVIDERS[0],"provider":PROVIDERS[1],"verdict":"pass","detail":"caller checked",
             "report":work.report,"commit":work.commit,"head":head,"base":base});
         for (field, value) in [
             ("head", "stale"),
             ("verdict", "defer"),
-            ("provider", "codex"),
+            ("provider", PROVIDERS[0]),
             ("detail", " "),
         ] {
             let mut wrong = row.clone();
