@@ -5,7 +5,7 @@ use crate::{
     workspace::{
         authority, client, credentials, delivery, lifecycle, repositories,
         types::Capability,
-        worker::{base, generated, named, repository, resume, seat_settings},
+        worker::{base, generated, named, repository, resume, seat_policy, seat_settings},
     },
 };
 use serde::{Deserialize, Serialize};
@@ -19,6 +19,8 @@ const POLICY: &str = "worker-pull.json";
 pub(in crate::workspace::worker) struct Policy {
     sessions: BTreeMap<String, String>,
     pub(in crate::workspace::worker) tasks: BTreeMap<String, Need>,
+    #[serde(skip)]
+    active: bool,
 }
 
 #[derive(Deserialize)]
@@ -31,7 +33,12 @@ pub(in crate::workspace::worker) struct Need {
 pub(in crate::workspace::worker) fn policy(root: &Path) -> Result<Policy> {
     match root.join(POLICY).symlink_metadata() {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Policy::default()),
-        _ => load(root, POLICY).ok_or_else(|| format!("Unreadable or invalid {POLICY}").into()),
+        _ => {
+            let mut policy: Policy =
+                load(root, POLICY).ok_or_else(|| format!("Unreadable or invalid {POLICY}"))?;
+            policy.active = true;
+            Ok(policy)
+        }
     }
 }
 
@@ -43,6 +50,8 @@ struct Offer {
     agent: String,
     capabilities: Vec<String>,
     repositories: Vec<String>,
+    #[serde(default)]
+    commits: BTreeMap<String, Vec<String>>,
     free_slots: usize,
 }
 
@@ -60,15 +69,58 @@ pub(in crate::workspace::worker) fn offer(provider: &str, capabilities: &[&str])
         return Err("Offer requires one confirmed idle session without pending questions".into());
     }
     let pane = matching[0];
+    let checkouts: Vec<_> = repositories::checkouts()
+        .into_iter()
+        .filter(|(_, path)| path.is_dir())
+        .collect();
+    let repositories = checkouts.iter().map(|(slug, _)| slug.clone()).collect();
+    let mut commits = BTreeMap::new();
+    for (slug, path) in &checkouts {
+        let mut found = Vec::new();
+        let mut fetch = std::process::Command::new("git");
+        fetch
+            .current_dir(path)
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .args([
+                "fetch",
+                "--no-tags",
+                "origin",
+                "+refs/heads/worker/*:refs/remotes/origin/worker/*",
+            ]);
+        let _ =
+            crate::workspace::landing::bounded_for(fetch, &[], std::time::Duration::from_secs(10));
+        if let Ok(output) = std::process::Command::new("git")
+            .current_dir(path)
+            .args(["for-each-ref", "--format=%(objectname)"])
+            .output()
+            && output.status.success()
+        {
+            found.extend(
+                String::from_utf8_lossy(&output.stdout)
+                    .lines()
+                    .filter(|line| !line.is_empty())
+                    .map(str::to_owned),
+            );
+        }
+        if let Ok(head) = std::process::Command::new("git")
+            .current_dir(path)
+            .args(["rev-parse", "HEAD"])
+            .output()
+            && head.status.success()
+        {
+            found.push(String::from_utf8_lossy(&head.stdout).trim().to_owned());
+        }
+        found.sort();
+        found.dedup();
+        commits.insert(slug.clone(), found);
+    }
     Ok(serde_json::to_value(Offer {
         survey,
         provider_session: provider.into(),
         agent: pane.agent.clone(),
         capabilities: capabilities.iter().map(|s| (*s).to_owned()).collect(),
-        repositories: repositories::checkouts()
-            .into_iter()
-            .filter_map(|(slug, path)| path.is_dir().then_some(slug))
-            .collect(),
+        repositories,
+        commits,
         free_slots: seat::free_slots()?,
     })?)
 }
@@ -98,13 +150,39 @@ pub(super) fn input<T: serde::de::DeserializeOwned>() -> Result<T> {
     Ok(serde_json::from_slice(&bytes)?)
 }
 
+fn offered_commit(offer: &Offer, slug: &str, commit: &str) -> bool {
+    let Some(commits) = offer.commits.get(slug) else {
+        return false;
+    };
+    if commits.iter().any(|known| known == commit) {
+        return true;
+    }
+    let Some(checkout) = repositories::checkout(slug) else {
+        return false;
+    };
+    if crate::workspace::landing::share::ensure_commit(&checkout, commit).is_err() {
+        return false;
+    }
+    commits.iter().any(|tip| {
+        tip != commit
+            && crate::workspace::landing::share::ensure_commit(&checkout, tip).is_ok()
+            && std::process::Command::new("git")
+                .current_dir(&checkout)
+                .args(["merge-base", "--is-ancestor", commit, tip])
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status()
+                .is_ok_and(|status| status.success())
+    })
+}
+
 impl Offer {
     fn validate(&self, view: &Value, session: &str, policy: &Policy) -> Result<()> {
         let host = &self.survey.host;
         let registered =
             named(&view["sessions"], "id", &json!(session)).ok_or("Unregistered peer session")?;
         if host.trim().is_empty()
-            || policy.sessions.get(session) != Some(host)
+            || (policy.active && policy.sessions.get(session) != Some(host))
             || registered["engine"] != self.agent
             || registered["provider_session"] != self.provider_session
             || ac_agents::worker::worker(&self.agent).is_none()
@@ -137,16 +215,42 @@ pub(in crate::workspace::worker) fn pull(
     let view = client::json_call(endpoint, key, seat::STATE, None)?;
     offer.validate(&view, session, &policy)?;
     let host = &offer.survey.host;
-    let occupied = view["threads"]
-        .as_array()
-        .ok_or("Missing routes")?
-        .iter()
-        .any(|thread| {
-            thread["target"]["kind"] == "task"
-                && thread["session"]
-                    .as_str()
-                    .is_some_and(|owner| policy.sessions.get(owner) == Some(host))
-        });
+    if offer.survey.overloaded(now()) {
+        return Ok(json!({"act":"idle","session":session,"host":host,"reason":"overloaded"}));
+    }
+    let mut occupied = false;
+    for thread in view["threads"].as_array().ok_or("Missing routes")? {
+        if thread["target"]["kind"] != "task" {
+            continue;
+        }
+        let active = thread["target"]["id"]
+            .as_str()
+            .and_then(|id| {
+                view["journal"]["tasks"]
+                    .as_array()?
+                    .iter()
+                    .find(|task| task["id"].as_str() == Some(id))
+            })
+            .is_some_and(|task| {
+                !matches!(
+                    task["state"]["phase"].as_str(),
+                    Some("accepted" | "cancelled")
+                )
+            });
+        if !active {
+            continue;
+        }
+        let Some(owner) = thread["session"].as_str() else {
+            continue;
+        };
+        if owner == session
+            || (policy.active && policy.sessions.get(owner) == Some(host))
+            || history::host_of(root, owner)?.as_deref() == Some(host)
+        {
+            occupied = true;
+            break;
+        }
+    }
     let settings = seat_settings::settings(&db)?;
     let (candidates, landing) = seat::available(&view, &main, &db)?;
     let act = generated::seat_act(
@@ -158,12 +262,16 @@ pub(in crate::workspace::worker) fn pull(
     if act == generated::SeatAct::Start {
         let held = resume::held_all(root)?;
         for task in candidates {
-            let Some(need) = policy.tasks.get(&task) else {
+            let need = policy.tasks.get(&task);
+            if policy.active && need.is_none() {
                 continue;
-            };
+            }
             let thread =
                 named(&view["threads"], "id", &json!(task)).ok_or("No task conversation")?;
-            if thread["basis"]["task"]["expected"] != json!(need.expected)
+            let expected = need
+                .map(|need| serde_json::to_value(need.expected).unwrap_or(Value::Null))
+                .unwrap_or_else(|| thread["basis"]["task"]["expected"].clone());
+            if thread["basis"]["task"]["expected"] != expected
                 || resume::already_held(&held, &task, true)
             {
                 continue;
@@ -173,6 +281,16 @@ pub(in crate::workspace::worker) fn pull(
             {
                 return Err("Seat settings or main changed during pickup".into());
             }
+            let entry = named(&view["journal"]["tasks"], "id", &json!(task)).ok_or("No task")?;
+            if !offer.survey.platform_fits(entry) {
+                continue;
+            }
+            let slug = repository(&view, &json!(task))?;
+            if seat_policy::report_commit(entry)
+                .is_some_and(|commit| commit != "HEAD" && !offered_commit(&offer, &slug, commit))
+            {
+                continue;
+            }
             let allowed = authority::find(
                 &db,
                 session,
@@ -180,13 +298,12 @@ pub(in crate::workspace::worker) fn pull(
                 Capability::Work,
             )?
             .is_some();
-            let mapped = offer
-                .repositories
-                .contains(&repository(&view, &json!(task))?);
-            let equipped = need
-                .capabilities
-                .iter()
-                .all(|c| offer.capabilities.contains(c));
+            let mapped = offer.repositories.contains(&slug);
+            let equipped = need.is_none_or(|need| {
+                need.capabilities
+                    .iter()
+                    .all(|c| offer.capabilities.contains(c))
+            });
             let time = now();
             let checked = offer.survey.checked_at;
             let current =
@@ -208,17 +325,15 @@ pub(in crate::workspace::worker) fn pull(
             // A different peer with the same observation loses at the journal basis check.
             let request = json!({"key":format!("pull-{}", storage::digest(session.as_bytes())),
                 "command":{"operation":"assign","thread":task,"session":session,
-                "generation":thread["generation"],"expected":need.expected,
+                "generation":thread["generation"],"expected":expected,
                 "reason":format!("Peer offer from {host} checked at {checked} for {}",offer.agent)}});
-            client::json_call(endpoint, key, "commands", Some(&request))?;
-            if let Err(e) = history::save(
+            history::save(
                 root,
                 session,
                 &json!({"task":task,"agent":offer.agent}),
                 host,
-            ) {
-                eprintln!("Assigned, but machine attribution failed: {e}");
-            }
+            )?;
+            client::json_call(endpoint, key, "commands", Some(&request))?;
             return Ok(
                 json!({"act":"assigned","session":session,"host":host,"task":task,"checked_at":checked}),
             );

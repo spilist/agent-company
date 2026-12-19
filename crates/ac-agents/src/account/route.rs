@@ -17,6 +17,17 @@ pub struct Route {
     key: Option<String>,
 }
 
+impl Route {
+    pub(super) fn unreadable(profile: &str, provider: &str, key: &str) -> Self {
+        Self {
+            profile: profile.into(),
+            provider: provider.into(),
+            readable: false,
+            key: Some(key.into()),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RouteProblem {
     Profile,
@@ -24,6 +35,7 @@ pub enum RouteProblem {
     Own,
     Key,
     Unchosen,
+    Opengateway,
 }
 
 impl std::fmt::Display for RouteProblem {
@@ -41,6 +53,9 @@ impl std::fmt::Display for RouteProblem {
             }
             Self::Unchosen => {
                 "This CLI has profiles on this machine and AC_WORKER_PROFILE_<CLI> names none; set it in the service or tick environment to the profile to run, or to - for the CLI's own sign-in"
+            }
+            Self::Opengateway => {
+                "Opengateway profiles are retired for this CLI; run opengateway as Pi and keep this CLI on its own login or another provider"
             }
         })
     }
@@ -307,12 +322,25 @@ pub(super) fn evaluate(
     let address = text(field("base_url"))
         .map_err(|_| provider_error)?
         .unwrap_or_default();
+    let normalized = address.trim().to_ascii_lowercase();
+    let host = normalized
+        .split_once("://")
+        .map(|(_, rest)| rest)
+        .and_then(|rest| rest.split(['/', '?', '#']).next())
+        .and_then(|authority| authority.rsplit('@').next())
+        .and_then(|authority| authority.split(':').next());
+    if host.is_some_and(|host| host.trim_end_matches('.') == "apis.opengateway.ai") {
+        return Err(RouteProblem::Opengateway.into());
+    }
     let mut billed = format!("profile\0{provider}\0{address}\0").into_bytes();
     let variable = text(field("env_key"))
         .map_err(|_| provider_error)?
         .ok_or(RouteProblem::Auth)?;
     if !shell::variable(variable) {
         return Err(provider_error.into());
+    }
+    if variable == "OPENGATEWAY_API_KEY" {
+        return Err(RouteProblem::Opengateway.into());
     }
     let value = lookup(variable)
         .filter(|value| !value.is_empty())

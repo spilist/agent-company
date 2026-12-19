@@ -206,6 +206,13 @@ fn peer_pull_offer_requires_an_exact_idle_pane_and_omits_checkout_paths() {
     let w = Workspace::new();
     let stand = Overlord::start(&w, vec![]);
     let root = w.directory.path();
+    let checkout = root.join("ac-checkout");
+    fs::create_dir_all(&checkout).unwrap();
+    fs::write(
+        root.join("repositories.json"),
+        json!({"ac": checkout}).to_string(),
+    )
+    .unwrap();
     fs::write(root.join("agents.json"), "[]").unwrap();
     let check = || {
         Command::new(env!("CARGO_BIN_EXE_ac"))
@@ -237,4 +244,14 @@ fn peer_pull_offer_requires_an_exact_idle_pane_and_omits_checkout_paths() {
     assert_eq!(value["capabilities"], json!(["gui"]));
     assert!(value["free_slots"].as_u64().unwrap() > 0);
     assert!(!value.to_string().contains(env!("CARGO_MANIFEST_DIR")));
+}
+
+#[test]
+fn an_idle_peer_session_can_take_ready_work_without_a_manual_pull_policy() {
+    let w = setup();
+    enable(&w);
+    fs::remove_file(w.store.join("worker-pull.json")).unwrap();
+    let assigned = success(pull(&w, "b", &offer("b")).wait_with_output().unwrap());
+    assert_eq!(assigned["act"], "assigned");
+    assert_eq!(assigned["task"], TASK);
 }

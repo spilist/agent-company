@@ -86,6 +86,7 @@ For friction first seen after reporting, the author or main adds the same kind o
 Use only with an explicit queue prompt for a public ac change.
 Workers still use a local `worker/NAME` branch, a public identity, the full gate, both critiques and the privacy inspection under **Worker publication**.
 Run `git fetch origin main` and `cargo run --quiet --locked -- docs public "$(git rev-parse HEAD)"`.
+A gate-failed ac report shows `Gate failed · not queued` on its Board row with the observation, and the supervisor posts one main repair comment per task and commit asking for a same-tree verification rerun; the unchanged resume loop restarts the worker from that trigger, capped at one automatic retry per commit. Before reporting, the worker pushes only its `worker/<session>` handoff ref so another machine can continue the commit after rejection or reassignment; the queue and resumed workers fetch missing commits from those refs. Pull requests, merge and external review remain with the queue.
 Leave the clean branch in the shared repository and report that full commit with a passing gate.
 The supervisor owns the push, PR and external review.
 Skip the manual publication steps, including the worker receipt.
@@ -483,6 +484,7 @@ done < <(jq -r '.images[].file' "$dir/screens.json")
 
 The [comparison](<design/reviews/Manual Landing.md#screen-comparison>) uses a single sample workspace, a sample repository and still images with motion disabled.
 Inspect the photographs and both rule reports.
+A failed fixed rule on the candidate build stops the comparison before it can report `no visible change` and names the failed rule; a rule failure on the base build alone is recorded and does not stop the comparison.
 For `no visible change` across all twelve pairs, skip the question unless a separate judgment is needed.
 A difference at either width requires a decision.
 In `GROUNDS`, identify the affected screens and explain the sheets in order.

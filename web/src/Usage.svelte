@@ -1,5 +1,6 @@
 <script lang="ts">
   import { addressOf, placeOf, type Listing } from './workspace.ts';
+  import Notice from './Notice.svelte';
   let { root, token, data }: { root: string; token: string; data: Listing } = $props();
   type Group = {
     role: string; owner: string; cli: string; provider: string; model: string; at: number; partial: boolean;
@@ -43,14 +44,14 @@
     {/each}
     <button onclick={() => reload++}>Refresh</button>
   </div>
-  {#if failed}Usage unavailable.
+  {#if failed}<Notice id="usage-unavailable" tag="span">Usage unavailable.</Notice>
   {:else if !report}Reading local usage…
   {:else}
     {@const changes = report.outcomes.filter(o => o.counted).length}
     {@const total = amount(report.groups)}
     <small>{stamp(report.since)} – {stamp(report.at)}</small>
     {#if report.refreshBlocked}
-      <strong>Refresh blocked. Showing saved readings only. New tokens and weekly changes may be missing.</strong>
+      <Notice id="usage-refresh-blocked" tag="strong">Refresh blocked. Showing saved readings only. New tokens and weekly changes may be missing.</Notice>
     {/if}
     <h3>{number(total)} observed tokens</h3>
     Local AC sessions only. Includes cache writes and output. Cache reads excluded. Remote usage unobserved.
@@ -58,13 +59,13 @@
       <summary>{report.outcomes.length} accepted · {report.outcomes.filter(o => o.installed).length} installed · {changes} verified product change{changes === 1 ? '' : 's'}</summary>
       {#if changes && total !== null}
         <strong>{number(Math.round(total / changes))} observed tokens per verified change</strong>
-      {:else}Tokens per change unavailable.{/if}
+      {:else}<Notice id="usage-unavailable-detail" tag="span">Tokens per change unavailable.</Notice>{/if}
       <small>By acceptance date. Work can cross periods. Only distinct consumer-marked changes with a reviewed install and passing gate count. This period ratio cannot assign costs to a product. Post-install regressions unknown.</small>
       {#each report.outcomes as outcome}
         {@const thread = data.threads.find(t => t.target.kind === 'task' && t.target.id === outcome.task)}
         {@const title = data.journal.tasks.find(t => t.id === outcome.task)?.revisions.at(-1)?.title ?? outcome.task}
         <div>{outcome.product} · {stamp(outcome.at)}</div>
-        {#if thread}<a href={addressOf(data, root, placeOf(data, thread), thread.id)}>{title}</a>{:else}{title} · Link unavailable{/if}
+        {#if thread}<a href={addressOf(data, root, placeOf(data, thread), thread.id)}>{title}</a>{:else}<Notice id="usage-unavailable-detail" tag="span">{title} · Link unavailable</Notice>{/if}
         <small>{outcome.counted ? 'Verified change' : 'Excluded from ratio'} · {outcome.installed ? 'Installed' : 'Install unconfirmed'} · {outcome.passed ? 'Gate passed' : 'Gate unconfirmed'} · {outcome.reviewed ? 'Reviewed' : 'Review unconfirmed'} · {outcome.rejections} prior rejections</small>
       {/each}
     </details>
@@ -102,7 +103,7 @@
     <h3>Local coverage</h3>
     <small>— means unobserved. Totals include known amounts only. Registered sessions and discovered children, including finished work.</small>
     {#each Object.entries(report.coverage) as [cli, [all, missing, partial]]}
-      <div>{cli} · {all} source{all === 1 ? '' : 's'} · {missing} unavailable · {partial} incomplete reads</div>
+      <div data-label>{cli} · {all} source{all === 1 ? '' : 's'} · {missing} unavailable · {partial} incomplete reads</div>
     {/each}
   {/if}
 </section>

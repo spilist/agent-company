@@ -1,5 +1,5 @@
 use super::Result;
-use super::{launch, overlord, rotation_generated, seat, seat_settings};
+use super::{launch, overlord, pi_setup, rotation_generated, seat, seat_settings};
 use ac_agents::{
     account::{Binding, GO_METERS},
     worker::{WORKERS, worker},
@@ -74,6 +74,17 @@ fn setting() -> ac_agents::account::Setting<'static> {
     &crate::workspace::settings::worker_setting
 }
 
+pub(super) fn discovered_binding_with(
+    agent: &str,
+    values: ac_agents::account::Setting,
+) -> Result<Binding> {
+    let binding = Binding::discover_with(agent, PROVIDER_KEYS, values)?;
+    if agent == "pi" {
+        pi_setup::verify(&binding.pi_root()?, &binding.executable("pi")?)?;
+    }
+    Ok(binding)
+}
+
 pub(super) fn named_binding(agent: &str) -> Result<Binding> {
     named_binding_with(agent, setting())
 }
@@ -82,7 +93,7 @@ pub(super) fn named_binding_with(
     agent: &str,
     values: ac_agents::account::Setting,
 ) -> Result<Binding> {
-    let binding = Binding::discover_with(agent, PROVIDER_KEYS, values)?;
+    let binding = discovered_binding_with(agent, values)?;
     let unreadable = usage_unreadable(&binding);
     let listed = unreadable
         && configured(&seat::agents_path()?)?
@@ -109,7 +120,7 @@ pub(super) fn inventory() -> Value {
         WORKERS
             .iter()
             .map(|worker| {
-                let profile = Binding::discover_with(worker.name, PROVIDER_KEYS, setting());
+                let profile = discovered_binding_with(worker.name, setting());
                 let model = launch::automatic(worker);
                 let delivery = caps.as_ref().and_then(|c| overlord::delivers(c, worker.name));
                 let model_name = match &model {
@@ -217,7 +228,7 @@ fn select_impl(
         if !observable(&caps, spec) || skip.iter().any(|s| s == spec.name) || !capable(spec.name) {
             continue;
         }
-        let Ok(binding) = Binding::discover_with(spec.name, PROVIDER_KEYS, values) else {
+        let Ok(binding) = discovered_binding_with(spec.name, values) else {
             continue;
         };
         if config

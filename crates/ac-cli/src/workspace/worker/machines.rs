@@ -5,10 +5,7 @@ use super::{
     seat,
 };
 use crate::{journal::Journal, storage, workspace::types::Session};
-use ac_agents::{
-    account::{Binding, RouteProblem},
-    worker::WORKERS,
-};
+use ac_agents::{account::RouteProblem, worker::WORKERS};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -54,6 +51,31 @@ impl Survey {
             .map(|w| w.name.to_owned())
             .collect()
     }
+}
+
+impl Survey {
+    pub(in crate::workspace::worker) fn overloaded(&self, at: u64) -> bool {
+        self.machine
+            .as_ref()
+            .is_some_and(|facts| facts.overloaded(at))
+    }
+
+    pub(in crate::workspace::worker) fn linux(&self) -> Option<bool> {
+        self.machine.as_ref()?.os.as_deref().map(|os| os == "linux")
+    }
+
+    pub(in crate::workspace::worker) fn platform_fits(&self, task: &serde_json::Value) -> bool {
+        let linux = self.linux();
+        crate::workspace::worker::generated::platform_admits(
+            crate::workspace::worker::seat_policy::requires_linux(task),
+            linux == Some(true),
+            linux.is_some(),
+        )
+    }
+}
+
+pub(in crate::workspace::worker) fn overloaded_now() -> bool {
+    facts::overloaded_now()
 }
 
 #[derive(Serialize, Deserialize)]
@@ -112,9 +134,8 @@ pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
     let checked_at = now();
     let mut agents = BTreeMap::new();
     for spec in WORKERS {
-        let binding = Binding::discover_with(
+        let binding = rotation::discovered_binding_with(
             spec.name,
-            rotation::PROVIDER_KEYS,
             &crate::workspace::settings::worker_setting,
         );
         let observer = caps.as_ref().map(|caps| rotation::observable(caps, spec));
@@ -128,6 +149,7 @@ pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
                 Some(RouteProblem::Own) => Profile::Own,
                 Some(RouteProblem::Key) => Profile::Keyless,
                 Some(RouteProblem::Unchosen) => Profile::Unchosen,
+                Some(RouteProblem::Opengateway) => Profile::Auth,
                 None => Profile::Unverified,
             },
             _ => Profile::Unverified,
