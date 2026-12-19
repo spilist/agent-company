@@ -353,13 +353,9 @@ fn adjudicate(
     if proposals.is_empty() {
         return (Vec::new(), None);
     }
-    match judge::OpenAi::from_vault(root) {
-        Ok(judge) => {
-            let identity = judge.identity();
-            adjudicate_with(proposals, judge, root, now, identity)
-        }
-        Err(error) => (Vec::new(), Some(error.to_string())),
-    }
+    let judge = judge::Decisions::new();
+    let identity = judge.identity();
+    adjudicate_with(proposals, judge, root, now, identity)
 }
 
 fn adjudicate_with(
@@ -397,10 +393,13 @@ fn adjudicate_with(
             }
         };
         if verdict.as_ref().is_some_and(judge::accepted) {
-            let reason = verdict.unwrap().reason;
+            // The shown reason is rebuilt from a supplied fact the judge supports,
+            // never from model-written text.
+            let cited = judge::cited(&verdict.unwrap());
+            let fact = &proposal.candidate.facts[cited[0]];
             accepted.push((
                 proposal.subject,
-                clean(&format!("{} · {}", proposal.summary, reason), 300),
+                clean(&format!("{} · {}", proposal.summary, fact), 300),
             ));
             if accepted.len() == SHOW_LIMIT {
                 break;

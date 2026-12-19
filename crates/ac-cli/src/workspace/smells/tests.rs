@@ -73,11 +73,8 @@ struct FixedJudge(f64);
 impl judge::Judge for FixedJudge {
     fn decide(&mut self, _: &judge::Candidate) -> Result<Verdict> {
         Ok(Verdict {
-            smell: true,
-            confidence: self.0,
-            kind: judge::Kind::Boundary,
-            reason: "구체적인 근거가 작업 경계를 넘습니다.".into(),
-            facts: vec![1],
+            probability: self.0,
+            cited: vec![0.9],
         })
     }
 }
