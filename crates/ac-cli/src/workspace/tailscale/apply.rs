@@ -123,6 +123,7 @@ pub(super) fn apply_action(root: &Path, candidate: &Candidate, action: Action) -
                 supersedes: None,
                 about: None,
                 grounds: Some(question.grounds),
+                rule_changes: None,
                 images: None,
                 evidence_html: None,
                 tailscale: Some(question.effect),

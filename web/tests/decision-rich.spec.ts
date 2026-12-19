@@ -221,3 +221,47 @@ test('opening grounds in the current conversation keeps the question visible as 
     await expect(question.locator('.grounds')).toHaveCount(0);
   } finally { release(); await f.close(); }
 });
+
+const changedJudgeSeatRows = [
+  '| 규칙 | 경우 | 전 | 후 |',
+  '|---|---|---|---|',
+  '| 평가자 자리 | 지명 안 됨 · 전 메인 · 현재 메인 · 보고자 아님 | 평가 가능 | 평가 불가 |',
+  '| 평가자 자리 | 지명 안 됨 · 전 메인 · 현재 메인 · 보고자 | 평가 불가 | 평가 가능 |',
+].join('\n');
+
+test('an installation decision shows only the changed judge-seat rows on one phone screen', async ({ browser }, info) => {
+  test.setTimeout(120000);
+  const f = new Fixture();
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const page = await phone.newPage();
+  try {
+    await f.start();
+    await f.connect(page);
+    const first = await f.say(page, 'Make the judge-seat rule visible when installation changes it.');
+    await f.enroll(); await f.frame(first);
+    const source = f.show().comments[0].source;
+    const goal = await f.apply('fixture-codex', { operation: 'interpret', thread: first, basis: f.thread(first).basis, mission: null, mission_revision: null, title: 'Read changing rules', intent: 'Recognize changed rule rows before installing.', source, reason: 'Interpret the request' });
+    const thread = (await f.apply('fixture-codex', { operation: 'work', thread: first, basis: f.thread(first).basis, mission: goal.result.object, mission_revision: 1, title: 'Read changing rules', requirements: 'Changed rows fit one phone screen.', consumer: 'commander', session: 'fixture-codex' })).result.object as string;
+    const head = '1111111111111111111111111111111111111111';
+    const asked = await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Install this change?', options: [`Install ${head}`, 'Hold'], respondent: 'commander', affects: [], supersedes: null, rule_changes: changedJudgeSeatRows });
+    const question = (asked as { key: string }).key;
+    await page.goto(`${f.origin}/agent-company/ac/mission:${goal.result.object}/${thread}?decision=${question}`);
+    const card = page.locator(`[data-decision-target="${question}"]`);
+    const changed = card.locator('.rule-changes-html');
+    await expect(changed.getByText('평가자 자리', { exact: true })).toHaveCount(2);
+    await expect(changed.locator('tbody tr')).toHaveCount(2);
+    const fit = await changed.locator('table').evaluate(table => {
+      const box = table.getBoundingClientRect();
+      const cell = table.querySelector('td')!;
+      return { top: box.top, bottom: box.bottom, width: box.width, viewportHeight: innerHeight, viewportWidth: innerWidth, cellOverflow: cell.scrollWidth > cell.clientWidth };
+    });
+    expect(fit.cellOverflow).toBe(false);
+    expect(fit.width).toBeLessThanOrEqual(fit.viewportWidth);
+    expect(fit.top).toBeGreaterThanOrEqual(0);
+    expect(fit.bottom).toBeLessThanOrEqual(fit.viewportHeight);
+    await page.screenshot({ path: info.outputPath('rule-changes-390x844.png') });
+  } finally {
+    await phone.close();
+    await f.stop();
+  }
+});

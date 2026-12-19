@@ -16,7 +16,6 @@ mod drafts;
 pub(crate) mod duty;
 mod evidence;
 mod generated;
-
 pub(crate) fn return_rules(db: &rusqlite::Connection) -> Result<()> {
     use rusqlite::functions::FunctionFlags;
     db.create_scalar_function(
@@ -54,6 +53,7 @@ mod readings;
 mod reply_config;
 mod repositories;
 mod retro;
+mod rule_changes;
 mod schedule;
 mod server;
 mod settings;
