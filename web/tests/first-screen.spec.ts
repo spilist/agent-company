@@ -740,7 +740,7 @@ test('phone and desktop home show why main cannot receive and the action while m
     comments: [], wiki: { proposals: [], publications: [], owed: [], decisions_made: [] }, delivery: { attempts: [], receivers: [], pending: [] },
     wip: { max_open_goals: 5, open_goals: 0, full: false }, retro: { time_kst: '09:00', period_hours: 24, latest: null },
     journal: { schema: 'ac.journal.v1', store: 'test-only', observed_at: at, missions: [], tasks: [] },
-    home: { promises: [], recent: null, goals: [], blocked: [], stalled: { main_missing: false, main_receiver: { session: 'main', receiver: 'approximate', label: 'Waiting: overlord is not certain which session the pane runs', detail: 'shared codex window', action: 'Reopen this session exactly (relieve: Codex --no-daemon with the configured title), or read and acknowledge pending messages with ac workspace show', pending: 50, observed_at: at }, wip_full: false, wip_open: 0, wip_limit: 5, conditions_attention: 0, conditions_unknown: 0, conditions_board: null }, installed: null },
+    home: { promises: [], recent: null, goals: [], blocked: [], stalled: { main_missing: false, main_receiver: { session: 'main', receiver: 'approximate', label: 'Waiting: overlord is not certain which session the pane runs', detail: 'shared codex window', action: 'Reopen this session exactly with the relieve skill (same thread, no shared writer, configured title), or read and acknowledge pending messages with ac workspace show', pending: 50, observed_at: at }, wip_full: false, wip_open: 0, wip_limit: 5, conditions_attention: 0, conditions_unknown: 0, conditions_board: null }, installed: null },
   };
   for (const width of [390, 1280]) {
     const context = await browser.newContext({ viewport: { width, height: 900 } });
@@ -758,12 +758,14 @@ test('phone and desktop home show why main cannot receive and the action while m
       await page.getByLabel('Access key', { exact: true }).fill('test-key');
       await page.getByRole('button', { name: 'Connect', exact: true }).click();
       const notice = page.locator('main.workspace').locator('[data-stall="main-receiver"]');
+      await expect(notice).toBeVisible();
       await expect(notice).toContainText('Waiting: overlord is not certain which session the pane runs · shared codex window');
       await expect(notice).toContainText('50 messages wait');
-      await expect(notice).toContainText('Reopen this session exactly');
+      await expect(notice).toContainText('Reopen this session exactly with the relieve skill');
+      await expect(notice).toContainText('ac workspace show');
       const fits = await notice.evaluate(el => {
         const box = el.getBoundingClientRect();
-        return el.scrollWidth <= el.clientWidth + 1 && box.right <= innerWidth + 1 && box.left >= -1;
+        return box.width > 0 && box.height > 0 && el.scrollWidth <= el.clientWidth + 1 && box.right <= innerWidth + 1 && box.left >= -1;
       });
       expect(fits, `${width}px`).toBe(true);
       await page.screenshot({ path: info.outputPath(`home-main-receiver-${width}.png`) });

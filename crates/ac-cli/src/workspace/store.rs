@@ -162,7 +162,7 @@ pub(super) fn schema(tx: &Connection) -> Result<()> {
 
 /// The workspace as `viewer` sees it; `session` narrows it to that session's conversations.
 pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<View> {
-    snapshot(root, session, viewer, None, false, &mut |_| {})
+    snapshot(root, session, viewer, None, false, true, &mut |_| {})
 }
 
 pub(super) fn snapshot(
@@ -171,6 +171,7 @@ pub(super) fn snapshot(
     viewer: Option<&str>,
     task: Option<&str>,
     first: bool,
+    detail: bool,
     measured: &mut dyn FnMut(Phase),
 ) -> Result<View> {
     let mut db = storage::read_database(&root.join("journal.sqlite3"))?;
@@ -273,9 +274,9 @@ pub(super) fn snapshot(
         Some(history)
     };
     measured(Phase::History);
-    let mut delivery = super::delivery::project(&tx, session, &every)?;
+    let mut delivery = super::delivery::project(&tx, session, &every, detail)?;
     let task_brief = if task.is_some() {
-        let complete = super::delivery::project(&tx, None, &every)?;
+        let complete = super::delivery::project(&tx, None, &every, detail)?;
         Some(super::brief::project(
             &tx,
             &journal,
@@ -283,6 +284,7 @@ pub(super) fn snapshot(
             session,
             &complete,
             &every,
+            detail,
         )?)
     } else {
         None
@@ -329,7 +331,15 @@ pub(super) fn snapshot(
     }
     let main_brief = match task_brief {
         Some(brief) => brief,
-        None => super::brief::project(&tx, &journal, possible_answers, session, &delivery, &every)?,
+        None => super::brief::project(
+            &tx,
+            &journal,
+            possible_answers,
+            session,
+            &delivery,
+            &every,
+            detail,
+        )?,
     };
     goals.retain(|goal| journal.missions.iter().any(|m| m.id == goal.mission));
     let repositories = super::repositories::shown(&tx)?;

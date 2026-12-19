@@ -58,6 +58,7 @@ pub(in crate::workspace) fn pending_for<C>(
     session: Option<&str>,
     every: &[crate::workspace::types::Thread<C>],
     markers_only: bool,
+    detail: bool,
     deadline: impl Fn(&str, &str) -> Result<Option<String>>,
 ) -> Result<Vec<Pending>> {
     rules(db)?;
@@ -72,11 +73,13 @@ pub(in crate::workspace) fn pending_for<C>(
     } else {
         ""
     };
+    let details = if detail {
+        "json_group_array(json_object('id',c.id,'actor',c.actor,'recorded_at',c.recorded_at,'body',c.latest_body,'digest',c.latest_digest,'amended_at',c.latest_at))"
+    } else {
+        "'[]'"
+    };
     let mut unread = db.prepare(&format!(
-        "SELECT COUNT(*),json_group_array(c.id) FILTER (WHERE c.actor='commander'),
-         json_group_array(json_object('id',c.id,'actor',c.actor,'recorded_at',c.recorded_at,
-           'body',c.latest_body,'digest',c.latest_digest,'amended_at',c.latest_at))
-         {UNREAD} {suffix}"
+        "SELECT COUNT(*),json_group_array(c.id) FILTER (WHERE c.actor='commander'),{details} {UNREAD} {suffix}"
     ))?;
     for thread in every {
         let mut recipients = Vec::new();

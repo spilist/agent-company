@@ -39,7 +39,12 @@ pub(super) fn unseen(db: &Connection, session: &str) -> Result<Vec<u64>> {
         .collect::<Result<_>>()
 }
 
-pub fn project(db: &Connection, session: Option<&str>, every: &[Thread]) -> Result<Projection> {
+pub fn project(
+    db: &Connection,
+    session: Option<&str>,
+    every: &[Thread],
+    detail: bool,
+) -> Result<Projection> {
     let attempts = db
         .prepare("SELECT document,sent_at,seen_at,problem FROM workspace_deliveries WHERE ?1 IS NULL OR session=?1 ORDER BY rowid")?
         .query_map([session], |r| Ok((r.get::<_, String>(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
@@ -62,7 +67,7 @@ pub fn project(db: &Connection, session: Option<&str>, every: &[Thread]) -> Resu
         seen.label = generated::receiver_label(seen.receiver);
         seen.action = generated::receiver_action(seen.receiver);
     }
-    let pending = pending_for(db, session, every, false, |thread, id| {
+    let pending = pending_for(db, session, every, false, detail, |thread, id| {
         Waiting::read(db, thread, id)?.due_at(db)
     })?;
     let prior_main = db

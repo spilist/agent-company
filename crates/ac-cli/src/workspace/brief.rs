@@ -213,6 +213,7 @@ pub fn project(
     session: Option<&str>,
     delivery: &delivery::Projection,
     every: &[Thread],
+    detailed: bool,
 ) -> Result<Brief> {
     let main_session = lifecycle::main_session(db)?;
     let mut instructions = Vec::new();
@@ -339,7 +340,7 @@ pub fn project(
             deadline,
         });
     }
-    let detail = session.is_none_or(|id| main_session.as_deref() == Some(id));
+    let detail = detailed && session.is_none_or(|id| main_session.as_deref() == Some(id));
     let main_receiver = if detail {
         main_session
             .as_deref()
@@ -359,7 +360,7 @@ pub fn project(
         // Only another session's inbox lacks the main receiver's pending rows.
         let main_only = session
             .filter(|id| *id != main)
-            .map(|_| delivery::project(db, Some(main), every))
+            .map(|_| delivery::project(db, Some(main), every, detail))
             .transpose()?;
         let mut rows = Vec::new();
         for pending in main_only

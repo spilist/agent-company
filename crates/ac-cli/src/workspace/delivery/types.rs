@@ -70,6 +70,7 @@ pub struct Pending {
     pub count: usize,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub commander: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub messages: Vec<PendingMessage>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub due_at: Option<String>,

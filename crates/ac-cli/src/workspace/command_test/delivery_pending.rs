@@ -133,14 +133,14 @@ fn approximate_main_shows_pending_originals_reason_and_action_and_recovers_by_ma
         .call()
         .unwrap();
     let board: Value = response.body_mut().read_json().unwrap();
-    assert!(board["delivery"]["pending"].as_array().unwrap().iter().all(|p| p["messages"].as_array().is_some_and(Vec::is_empty)));
+    assert!(board["delivery"]["pending"].as_array().unwrap().iter().all(|p| p["messages"].is_null()));
     assert!(board["main_brief"]["waiting_delivery"].as_array().unwrap().iter().all(|row| row["messages"].is_null()));
 
     let narrowed = success(
         Command::new(env!("CARGO_BIN_EXE_ac"))
             .args(["workspace", "inbox", &w.endpoint])
-            .arg(w.credential("worker-a"))
-            .args(["worker-a", "0"])
+            .arg(w.credential("worker-b"))
+            .args(["worker-b", "0"])
             .output()
             .unwrap(),
     );
@@ -148,7 +148,10 @@ fn approximate_main_shows_pending_originals_reason_and_action_and_recovers_by_ma
     for row in narrowed["main_brief"]["waiting_delivery"].as_array().unwrap() {
         assert!(row["messages"].is_null(), "{row}");
     }
-    assert!(narrowed["delivery"]["pending"].as_array().unwrap().iter().all(|p| p["session"] == "worker-a"));
+    let narrowed_pending = narrowed["delivery"]["pending"].as_array().unwrap();
+    assert!(!narrowed_pending.is_empty());
+    assert!(narrowed_pending.iter().all(|p| p["session"] == "worker-b"));
+    assert!(narrowed_pending.iter().all(|p| p["messages"].is_array()));
 
     let original = comment["source"]["snapshot"].clone();
     w.apply(
@@ -164,6 +167,8 @@ fn approximate_main_shows_pending_originals_reason_and_action_and_recovers_by_ma
         .collect();
     assert!(stale_messages.iter().any(|m| m["id"] == "main-intent" && m["digest"] == corrected["digest"]));
     let pending_rows = main_pending(&view);
+    let before = messages.len();
+    let mut acked = 0usize;
     for row in &pending_rows {
         for message in row["messages"].as_array().unwrap() {
             if message["id"] == "main-intent" && message["digest"] == original {
@@ -174,6 +179,16 @@ fn approximate_main_shows_pending_originals_reason_and_action_and_recovers_by_ma
                 "worker-c",
                 json!({"operation":"acknowledge","thread":row["thread"],"comment":message["id"],"digest":message["digest"]}),
             );
+            acked += 1;
+            if acked == 1 {
+                let one = w.show();
+                let after: usize = main_pending(&one)
+                    .iter()
+                    .map(|p| p["messages"].as_array().unwrap().len())
+                    .sum();
+                assert_eq!(after, before - 1);
+                assert!(main_pending(&one).iter().flat_map(|p| p["messages"].as_array().unwrap()).all(|m| m["id"] != message["id"]));
+            }
         }
     }
     let remaining = until("pending cleared after individual acknowledgements", || {

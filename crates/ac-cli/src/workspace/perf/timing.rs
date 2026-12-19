@@ -79,7 +79,7 @@ pub(super) fn measure(root: &Path) -> Result<(f64, Build)> {
         previous = end;
         cpu = now;
     };
-    let view = store::snapshot(root, None, None, None, false, &mut measured)?;
+    let view = store::snapshot(root, None, None, None, false, true, &mut measured)?;
     measured(Phase::Finish);
     let ms = (previous - start).as_secs_f64() * 1000.0;
     let run_queue_us = queued
