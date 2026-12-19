@@ -28,9 +28,9 @@ impl Watch {
     /// watched window. A test supplies the clock and the read; the daemon passes the real ones.
     fn observe_at(&self, now: Instant, read: impl FnOnce() -> Panes) {
         let asked = *self.asked.lock().unwrap();
-        let panes = if asked.is_some_and(|at| {
-            generated::watched(now.saturating_duration_since(at).as_secs())
-        }) {
+        let panes = if asked
+            .is_some_and(|at| generated::watched(now.saturating_duration_since(at).as_secs()))
+        {
             read()
         } else {
             vec![]
