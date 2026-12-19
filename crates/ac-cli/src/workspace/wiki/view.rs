@@ -145,7 +145,34 @@ pub(super) fn current_and_covered(
 
 pub fn project(db: &Connection, root: &Path, threads: &[Thread]) -> Result<Wiki> {
     // Proposals and publications share one read. The supplied threads define visibility and order.
-    let raised_for = |_proposal: &Proposal| Vec::<Raised>::new();
+    let mut follow_ups = HashMap::<String, HashSet<String>>::new();
+    let mut links = db.prepare(
+        "SELECT json_extract(r.request,'$.command.follow_up') AS proposal, c.thread
+         FROM workspace_comments c JOIN workspace_requests r ON r.key=c.id
+         WHERE EXISTS(SELECT 1 FROM workspace_proposals)
+           AND json_extract(r.request,'$.command.operation')='discuss' AND proposal IS NOT NULL",
+    )?;
+    let mut rows = links.query([])?;
+    while let Some(row) = rows.next()? {
+        follow_ups
+            .entry(row.get(0)?)
+            .or_default()
+            .insert(row.get(1)?);
+    }
+    let raised_for = |proposal: &Proposal| {
+        let Some(ids) = follow_ups.get(&proposal.id) else {
+            return vec![];
+        };
+        threads
+            .iter()
+            .filter(|t| t.id != proposal.thread && ids.contains(&t.id))
+            .map(|t| Raised {
+                thread: t.id.clone(),
+                kind: "follow-up".into(),
+                reference: t.id.clone(),
+            })
+            .collect()
+    };
     // Index only this reader's threads. The vector keeps decision order, including
     // conversations with no proposal. Published files use their own historical cutoff.
     let mut decisions_made = Vec::new();
