@@ -18,7 +18,9 @@ use std::{
 
 mod facts;
 mod lane;
+mod login;
 use lane::{Lane, availability, profiled};
+pub(in crate::workspace) use login::{LoginState, LoginWatch, watch as watch_login};
 mod history;
 pub(super) mod host;
 pub(in crate::workspace) use host::retire;
@@ -87,6 +89,7 @@ struct Reading {
 #[serde(rename_all = "snake_case")]
 enum Profile {
     Recognized,
+    LoginRequired,
     Missing,
     Unverified,
     GoLogin,
@@ -116,6 +119,7 @@ pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
         let observer = caps.as_ref().map(|caps| rotation::observable(caps, spec));
         let profile = match &binding {
             Ok(b) if b.verify(rotation::PROVIDER_KEYS).is_ok() => Profile::Recognized,
+            Err(e) if e.is::<ac_agents::account::LoginRequired>() => Profile::LoginRequired,
             Err(e) if e.to_string() == "Worker CLI is not installed" => Profile::Missing,
             Err(e) if e.is::<ac_agents::account::GoLogin>() => Profile::GoLogin,
             Err(e) => match e.downcast_ref::<RouteProblem>() {
