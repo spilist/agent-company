@@ -8,6 +8,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 const PROVIDER = "opengateway";
 const MODEL = "deepseek/deepseek-v4.1-flash-eco";
 const KEY_SLOT = Symbol.for("ac.pi.opengatewayKey");
+const FALLBACK_COOLDOWN_MS = 5000;
 
 function limit(): number {
 	const parsed = Number.parseInt(process.env.AC_WORKER_CONCURRENCY_PI ?? "1", 10);
@@ -151,8 +152,7 @@ export default function (pi: ExtensionAPI) {
 	});
 	pi.on("after_provider_response", (event) => {
 		if (event.status !== 429) return;
-		const until = retryAfter(event.headers);
-		if (!until) return;
+		const until = retryAfter(event.headers) || Date.now() + FALLBACK_COOLDOWN_MS;
 		try {
 			transaction(() =>
 				db
@@ -160,13 +160,14 @@ export default function (pi: ExtensionAPI) {
 					.run(randomBytes(12).toString("hex"), until),
 			);
 		} catch {
-			fail("cannot record the provider's Retry-After");
+			fail("cannot record the shared provider cooldown");
 		}
 	});
 	pi.on("message_end", (event) => {
 		if (event.message.role === "assistant") release();
 	});
 	pi.on("agent_end", release);
+	pi.on("cache_warming_decision", () => ({ action: "stop" }));
 	pi.on("session_before_compact", () => ({ cancel: true }));
 	pi.on("session_shutdown", release);
 }

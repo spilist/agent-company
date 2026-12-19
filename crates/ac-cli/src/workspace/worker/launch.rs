@@ -27,6 +27,17 @@ pub(super) fn pi_concurrency() -> Result<Option<String>> {
         .transpose()
 }
 
+pub(super) fn recorded_pi_concurrency(record: &Value) -> Result<Option<String>> {
+    let Some(value) = record.get("pi_concurrency") else {
+        return Ok(None);
+    };
+    value
+        .as_str()
+        .ok_or_else(|| "recorded AC_WORKER_CONCURRENCY_PI is not a string".into())
+        .and_then(validate_pi_concurrency)
+        .map(Some)
+}
+
 fn validate_pi_concurrency(value: &str) -> Result<String> {
     let limit: u16 = value
         .parse()
@@ -329,6 +340,12 @@ fn pi_concurrency_accepts_only_the_bounded_integer() {
     for invalid in ["", "0", "1025", "-1", "2.0", "two"] {
         assert!(validate_pi_concurrency(invalid).is_err(), "{invalid}");
     }
+    assert_eq!(
+        recorded_pi_concurrency(&json!({"pi_concurrency": "7"})).unwrap(),
+        Some("7".into())
+    );
+    assert!(recorded_pi_concurrency(&json!({"pi_concurrency": 7})).is_err());
+    assert_eq!(recorded_pi_concurrency(&json!({})).unwrap(), None);
 }
 
 #[cfg(unix)]

@@ -318,6 +318,7 @@ pub(super) fn evaluate(
         .split_once("://")
         .map(|(_, rest)| rest)
         .and_then(|rest| rest.split(['/', '?', '#']).next())
+        .and_then(|authority| authority.rsplit('@').next())
         .and_then(|authority| authority.split(':').next());
     if host.is_some_and(|host| host.trim_end_matches('.') == "apis.opengateway.ai") {
         return Err(RouteProblem::Opengateway.into());
@@ -328,6 +329,9 @@ pub(super) fn evaluate(
         .ok_or(RouteProblem::Auth)?;
     if !shell::variable(variable) {
         return Err(provider_error.into());
+    }
+    if variable == "OPENGATEWAY_API_KEY" {
+        return Err(RouteProblem::Opengateway.into());
     }
     let value = lookup(variable)
         .filter(|value| !value.is_empty())

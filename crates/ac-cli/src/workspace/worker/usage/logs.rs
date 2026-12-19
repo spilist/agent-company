@@ -1,5 +1,5 @@
 use super::{Connection, Path, Result, Value, json, params, rules, storage};
-use ac_agents::usage::{self, Counts, Record, Sessions, Spans};
+use ac_agents::usage::{self, Counts, Record, Sessions, Spans, SubagentExpected};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -113,6 +113,8 @@ struct Cursor {
     gaps: bool,
     #[serde(default)]
     open_calls: BTreeSet<String>,
+    #[serde(default)]
+    open_expectations: BTreeMap<String, SubagentExpected>,
     #[serde(skip)]
     pending: bool,
 }
@@ -297,7 +299,12 @@ impl Reader<'_> {
                 opens,
             } => {
                 self.cursor.gaps |= gap;
-                self.cursor.open_calls.extend(opens);
+                for (call, expected) in opens {
+                    self.cursor.open_calls.insert(call.clone());
+                    if let Some(expected) = expected {
+                        self.cursor.open_expectations.insert(call, expected);
+                    }
+                }
                 self.cursor.provider = provider;
                 self.cursor.model = model;
                 self.save(
@@ -307,9 +314,22 @@ impl Reader<'_> {
                     subtotal(counts),
                 )
             }
-            Record::Messages { call, rows, gap } => {
-                if let Some(call) = call {
+            Record::Messages {
+                call,
+                rows,
+                gap,
+                result,
+            } => {
+                if let Some(call) = call.filter(|call| {
+                    result.as_ref().is_some_and(|result| {
+                        self.cursor
+                            .open_expectations
+                            .get(call)
+                            .is_some_and(|expected| result.completes(expected))
+                    })
+                }) {
                     self.cursor.open_calls.remove(&call);
+                    self.cursor.open_expectations.remove(&call);
                 }
                 for (key, model, provider, counts) in rows {
                     self.cursor.provider = provider;
@@ -326,8 +346,12 @@ impl Reader<'_> {
                 }
                 Ok(())
             }
-            Record::SubagentStarted(call) => {
-                self.cursor.open_calls.insert(call);
+            Record::SubagentStarted(call, expected) => {
+                let id = call.clone();
+                if let Some(expected) = expected {
+                    self.cursor.open_expectations.insert(id.clone(), expected);
+                }
+                self.cursor.open_calls.insert(id);
                 Ok(())
             }
             _ => Err("expected usage".into()),

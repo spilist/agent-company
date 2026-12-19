@@ -558,6 +558,8 @@ async function runSingleAgent(
 				return;
 			}
 
+			proc.stdout?.setEncoding("utf8");
+			proc.stderr?.setEncoding("utf8");
 			proc.stdout?.on("data", (data) => {
 				// Split only the new text, so a long line arriving in many chunks is not rescanned per chunk.
 				const lines = data.toString().split("\n");
@@ -771,7 +773,7 @@ export default function (pi: ExtensionAPI) {
 
 				for (let i = 0; i < params.chain.length; i++) {
 					const step = params.chain[i];
-					const taskWithContext = step.task.replace(/\{previous\}/g, previousOutput);
+					const taskWithContext = step.task.replace(/\{previous\}/g, () => previousOutput);
 
 					// Create update callback that includes all previous results
 					const chainUpdate: OnUpdateCallback | undefined = onUpdate
@@ -813,7 +815,7 @@ export default function (pi: ExtensionAPI) {
 							details: makeDetails("chain")(results),
 						};
 					}
-					previousOutput = getFinalOutput(result.messages);
+					previousOutput = getTerminalOutput(result.messages);
 				}
 				return {
 					content: [

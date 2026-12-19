@@ -148,7 +148,54 @@ fn persisted_assistant_subagent_call_opens_coverage_until_its_result() {
         }
     });
     match record("pi", "session", &parent).unwrap() {
-        Record::Message { opens, .. } => assert_eq!(opens, ["call-persisted"]),
+        Record::Message { opens, .. } => {
+            assert_eq!(opens.len(), 1);
+            assert_eq!(opens[0].0, "call-persisted");
+            assert!(opens[0].1.is_none());
+        }
         _ => panic!("assistant subagent call was not retained"),
     }
+}
+
+#[test]
+fn pi_auxiliary_usage_is_attributed_and_unsupported_usage_is_a_gap() {
+    let warm = json!({
+        "id": "warm-one",
+        "type": "usage",
+        "kind": "cache_warm",
+        "provider": "opengateway",
+        "model": "deepseek/deepseek-v4.1-flash-eco",
+        "usage": {"input": 12, "cacheRead": 3, "cacheWrite": 4, "output": 2}
+    });
+    match record("pi", "session", &warm).unwrap() {
+        Record::Message {
+            key,
+            provider,
+            counts,
+            ..
+        } => {
+            assert_eq!(key, "auxiliary:warm-one");
+            assert_eq!(provider, "opengateway");
+            assert_eq!(counts, [Some(12), Some(3), Some(4), Some(2)]);
+        }
+        _ => panic!("persisted Pi auxiliary usage was skipped"),
+    }
+    let unattributed = json!({
+        "id": "compact-one",
+        "type": "compaction",
+        "usage": {"input": 100, "cacheRead": 0, "cacheWrite": 0, "output": 20}
+    });
+    assert!(matches!(
+        record("pi", "session", &unattributed).unwrap(),
+        Record::Gap
+    ));
+    let future = json!({
+        "id": "future-one",
+        "type": "future_usage",
+        "usage": {"input": 1}
+    });
+    assert!(matches!(
+        record("pi", "session", &future).unwrap(),
+        Record::Gap
+    ));
 }

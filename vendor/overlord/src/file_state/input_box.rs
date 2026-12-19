@@ -29,7 +29,7 @@ pub(crate) fn typed_input(agent: Agent) -> bool {
 /// or goes to a menu or a dialog. `None` when the agent's input row is not known.
 pub(crate) fn input_clear(agent: Agent, screen: &Screen) -> Option<bool> {
     if agent == Agent::Pi {
-        if screen.cursor.x != 0 || screen.cursor.y == 0 {
+        if !screen.cursor.visible || !screen.mode.is_empty() || screen.cursor.x != 0 || screen.cursor.y == 0 {
             return Some(false);
         }
         let current = row_cells(&screen.text, screen.cursor.y);
@@ -51,11 +51,17 @@ pub(crate) fn input_clear(agent: Agent, screen: &Screen) -> Option<bool> {
             .into_iter()
             .map(|(c, _)| c)
             .collect();
+        let fields: Vec<_> = footer.split_whitespace().collect();
+        let model = fields
+            .iter()
+            .position(|field| *field == "deepseek/deepseek-v4.1-flash-eco");
+        let stats = model
+            .map(|model| &fields[..model])
+            .is_some_and(|stats| stats.iter().any(|field| field.contains("%/1.0M")));
         return Some(
             matches
                 && (directory.starts_with('~') || directory.starts_with('/'))
-                && footer.contains("deepseek/deepseek-v4.1-flash-eco")
-                && footer.contains("/1.0M"),
+                && stats,
         );
     }
     let prompt = prompt(agent)?;
@@ -150,12 +156,27 @@ mod tests {
         let footer = "0.0%/1.0M (auto) deepseek/deepseek-v4.1-flash-eco";
         let rows = [RULE, "", RULE, directory, footer];
         assert_eq!(input_clear(Agent::Pi, &screen(&rows, 0, 1)), Some(true));
+        let used = "↑1.2k ↓300 2.1%/1.0M (auto) deepseek/deepseek-v4.1-flash-eco";
+        assert_eq!(input_clear(Agent::Pi, &screen(&[RULE, "", RULE, directory, used], 0, 1)), Some(true));
         assert_eq!(input_clear(Agent::Pi, &screen(&rows, 1, 1)), Some(false));
         assert_eq!(input_clear(Agent::Pi, &screen(&[RULE, "draft", RULE, directory, footer], 0, 1)), Some(false));
         assert_eq!(input_clear(Agent::Pi, &screen(&["menu", "", RULE, directory, footer], 0, 1)), Some(false));
         assert_eq!(input_clear(Agent::Pi, &screen(&[RULE, "draft", RULE, directory, footer], 5, 1)), Some(false));
         assert_eq!(input_clear(Agent::Pi, &screen(&["───", "", "────", directory, footer], 0, 1)), Some(false));
         assert_eq!(input_clear(Agent::Pi, &screen(&[RULE, "", RULE, "not a directory", footer], 0, 1)), Some(false));
+        let suffix = ["deepseek/deepseek-v4.1-flash-eco", "-other /1.0M"].concat();
+        assert_eq!(input_clear(Agent::Pi, &screen(&[RULE, "", RULE, directory, &suffix], 0, 1)), Some(false));
+        let truncated = "0.0%/1.0M (auto)   deepseek/deepseek-v4.1-flash-";
+        assert_eq!(input_clear(Agent::Pi, &screen(&[RULE, "", RULE, directory, truncated], 0, 1)), Some(false));
+        let mut narrow = screen(&[RULE, "", RULE, directory, truncated], 0, 1);
+        narrow.width = 40;
+        assert_eq!(input_clear(Agent::Pi, &narrow), Some(false));
+        let mut hidden = screen(&[RULE, "", RULE, directory, footer], 0, 1);
+        hidden.cursor.visible = false;
+        assert_eq!(input_clear(Agent::Pi, &hidden), Some(false));
+        let mut menu = screen(&[RULE, "", RULE, directory, footer], 0, 1);
+        menu.mode = "copy".into();
+        assert_eq!(input_clear(Agent::Pi, &menu), Some(false));
         assert_eq!(input_clear(Agent::Pi, &screen(&[RULE, "", RULE, "dialog controls"], 0, 1)), Some(false));
         let dim = [RULE, "draft", RULE, directory, footer];
         assert_eq!(input_clear(Agent::Pi, &screen(&dim, 0, 1)), Some(false));

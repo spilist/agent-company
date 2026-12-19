@@ -251,6 +251,10 @@ fn label(v: &Value) -> String {
 
 pub type Counts = [Option<u64>; 4];
 
+mod pi_parse;
+pub use pi_parse::{SubagentExpected, SubagentResult};
+use pi_parse::{pi_usage, subagent_expected};
+
 pub enum Record {
     Provider(String),
     Model(String),
@@ -261,14 +265,15 @@ pub enum Record {
         provider: String,
         counts: Counts,
         gap: bool,
-        opens: Vec<String>,
+        opens: Vec<(String, Option<SubagentExpected>)>,
     },
     Messages {
         call: Option<String>,
         rows: Vec<(String, String, String, Counts)>,
         gap: bool,
+        result: Option<SubagentResult>,
     },
-    SubagentStarted(String),
+    SubagentStarted(String, Option<SubagentExpected>),
     Gap,
     Skip,
 }
@@ -297,7 +302,7 @@ pub fn record(cli: &str, id: &str, v: &Value) -> Result<Record> {
                     part["id"]
                         .as_str()
                         .filter(|id| !id.is_empty())
-                        .map(str::to_owned)
+                        .map(|id| (id.to_owned(), subagent_expected(part)))
                 })
                 .collect();
             Record::Message {
@@ -355,6 +360,24 @@ pub fn record(cli: &str, id: &str, v: &Value) -> Result<Record> {
                     counts,
                 ));
             }
+            let result = Some(SubagentResult {
+                mode: message["details"]["mode"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .into(),
+                agents: results
+                    .iter()
+                    .map(|result| result["agent"].as_str().map(str::to_owned))
+                    .collect(),
+                steps: results
+                    .iter()
+                    .map(|result| result["step"].as_u64())
+                    .collect(),
+                terminal_failure: results
+                    .last()
+                    .and_then(|result| result["status"].as_str())
+                    .is_some_and(|status| matches!(status, "failed" | "aborted")),
+            });
             if messages.is_empty() {
                 Record::Gap
             } else {
@@ -362,13 +385,16 @@ pub fn record(cli: &str, id: &str, v: &Value) -> Result<Record> {
                     call,
                     rows: messages,
                     gap,
+                    result,
                 }
             }
         }
+        ("pi", Some("usage")) => pi_usage(v),
+        ("pi", Some("compaction" | "branch_summary")) if v["usage"].is_object() => pi_usage(v),
         ("pi", Some("tool_execution_start"))
             if v["toolName"] == "subagent" && v["toolCallId"].is_string() =>
         {
-            Record::SubagentStarted(v["toolCallId"].as_str().unwrap_or_default().into())
+            Record::SubagentStarted(v["toolCallId"].as_str().unwrap_or_default().into(), None)
         }
         ("codex", Some("session_meta")) => {
             if p["id"] != id {
@@ -410,6 +436,7 @@ pub fn record(cli: &str, id: &str, v: &Value) -> Result<Record> {
                 opens: Vec::new(),
             }
         }
+        ("pi", _) if v["usage"].is_object() => Record::Gap,
         _ => Record::Skip,
     })
 }

@@ -13,7 +13,16 @@ fn an_open_subagent_call_is_cleared_only_by_its_reported_result() -> Result<()> 
         since: 0,
         cursor: &mut cursor,
     };
-    reader.observe(100, Record::SubagentStarted("call-one".into()))?;
+    reader.observe(
+        100,
+        Record::SubagentStarted(
+            "call-one".into(),
+            Some(SubagentExpected {
+                mode: "single".into(),
+                agents: vec!["reviewer".into()],
+            }),
+        ),
+    )?;
     assert!(reader.cursor.open_calls.contains("call-one"));
     reader.observe(
         101,
@@ -26,6 +35,67 @@ fn an_open_subagent_call_is_cleared_only_by_its_reported_result() -> Result<()> 
                 [Some(1), Some(0), Some(0), Some(1)],
             )],
             gap: false,
+            result: Some(usage::SubagentResult {
+                mode: "single".into(),
+                agents: vec![Some("reviewer".into())],
+                steps: vec![None],
+                terminal_failure: false,
+            }),
+        },
+    )?;
+    assert!(reader.cursor.open_calls.is_empty());
+    Ok(())
+}
+
+#[test]
+fn an_incomplete_parallel_result_does_not_close_its_call() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let db = database(dir.path())?;
+    db.execute("INSERT INTO sources VALUES('test','cli',NULL)", [])?;
+    let mut cursor = Cursor::default();
+    let mut reader = Reader {
+        db: &db,
+        source: "test",
+        since: 0,
+        cursor: &mut cursor,
+    };
+    reader.observe(
+        100,
+        Record::SubagentStarted(
+            "call-two".into(),
+            Some(SubagentExpected {
+                mode: "parallel".into(),
+                agents: vec!["reviewer".into(), "scout".into()],
+            }),
+        ),
+    )?;
+    reader.observe(
+        101,
+        Record::Messages {
+            call: Some("call-two".into()),
+            rows: vec![],
+            gap: true,
+            result: Some(usage::SubagentResult {
+                mode: "parallel".into(),
+                agents: vec![Some("reviewer".into())],
+                steps: vec![None],
+                terminal_failure: false,
+            }),
+        },
+    )?;
+    assert!(reader.cursor.open_calls.contains("call-two"));
+    reader.observe(
+        102,
+        Record::Messages {
+            call: Some("call-two".into()),
+            rows: vec![],
+            gap: false,
+            result: Some(usage::SubagentResult {
+                mode: "parallel".into(),
+                agents: vec![Some("reviewer".into()), Some("scout".into())],
+                steps: vec![None, None],
+                terminal_failure: false,
+            }),
         },
     )?;
     assert!(reader.cursor.open_calls.is_empty());
@@ -43,7 +113,7 @@ fn a_persisted_assistant_call_is_open_until_its_persisted_result() -> Result<()>
     std::fs::write(
         &path,
         concat!(
-            r#"{"id":"event-assistant","type":"message","timestamp":"2026-12-19T00:00:01Z","message":{"role":"assistant","provider":"opengateway","model":"deepseek/deepseek-v4.1-flash-eco","responseId":"response-assistant","usage":{"input":10,"cacheRead":4,"cacheWrite":2,"output":3},"content":[{"type":"toolCall","id":"call-persisted","name":"subagent"}]}}"#,
+            r#"{"id":"event-assistant","type":"message","timestamp":"2026-12-19T00:00:01Z","message":{"role":"assistant","provider":"opengateway","model":"deepseek/deepseek-v4.1-flash-eco","responseId":"response-assistant","usage":{"input":10,"cacheRead":4,"cacheWrite":2,"output":3},"content":[{"type":"toolCall","id":"call-persisted","name":"subagent","arguments":{"agent":"reviewer","task":"review"}}]}}"#,
             "\n"
         ),
     )?;
@@ -69,7 +139,8 @@ fn a_persisted_assistant_call_is_open_until_its_persisted_result() -> Result<()>
                 "role": "toolResult",
                 "toolName": "subagent",
                 "toolCallId": "call-persisted",
-                "details": {"results": [{
+                "details": {"mode": "single", "results": [{
+                    "agent": "reviewer",
                     "model": "opengateway/deepseek/deepseek-v4.1-flash-eco",
                     "provider": "opengateway",
                     "usage": {"input": 1, "cacheRead": 0, "cacheWrite": 0, "output": 1}

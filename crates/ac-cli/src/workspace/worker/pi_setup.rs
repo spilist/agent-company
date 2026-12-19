@@ -7,9 +7,12 @@ use std::{
     io::Write,
     path::{Path, PathBuf},
     process::Command,
+    sync::atomic::{AtomicU64, Ordering},
 };
 
 const MANIFEST: &str = ".ac-pi-manifest.json";
+const LOCK: &str = ".ac-pi-install.lock";
+static TEMP: AtomicU64 = AtomicU64::new(0);
 const FILES: &[(&str, &str)] = &[
     (
         "models.json",
@@ -32,7 +35,7 @@ const FILES: &[(&str, &str)] = &[
         include_str!("../../../assets/pi/extensions/ac-credential.txt"),
     ),
     (
-        "extensions/overlord-request-preview.ts",
+        "extensions/ac-overlord-request-preview.ts",
         include_str!("../../../../../vendor/overlord/assets/pi-request-preview.ts"),
     ),
     (
@@ -108,39 +111,117 @@ fn root() -> Result<PathBuf> {
     Ok(root)
 }
 
-fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
+fn temporary(path: &Path, bytes: &[u8], sequence: &AtomicU64) -> Result<PathBuf> {
     let parent = path.parent().ok_or("Pi install target has no parent")?;
     fs::create_dir_all(parent)?;
-    let name = path
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or("file");
-    let temp = parent.join(format!(".{name}.ac-pi-{}.tmp", std::process::id()));
-    let mut created = false;
-    let outcome = (|| -> Result<()> {
-        let mut file = fs::OpenOptions::new()
+    for _ in 0..100 {
+        let id = sequence.fetch_add(1, Ordering::Relaxed);
+        let name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("file");
+        let temp = parent.join(format!(".{name}.ac-pi-{}-{id}.tmp", std::process::id()));
+        let mut file = match fs::OpenOptions::new()
             .write(true)
             .create_new(true)
-            .open(&temp)?;
-        created = true;
-        file.write_all(bytes)?;
-        file.sync_all()?;
-        fs::rename(&temp, path)?;
-        Ok(())
-    })();
-    if outcome.is_err() && created {
-        let _ = fs::remove_file(&temp);
+            .open(&temp)
+        {
+            Ok(file) => file,
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error.into()),
+        };
+        let outcome = file
+            .write_all(bytes)
+            .and_then(|_| file.sync_all())
+            .map_err(Into::into);
+        if outcome.is_err() {
+            let _ = fs::remove_file(&temp);
+        }
+        return outcome.map(|_| temp);
     }
-    outcome
+    Err("could not allocate a private Pi install temporary file".into())
+}
+
+fn publish_new(temp: &Path, path: &Path) -> Result<()> {
+    if let Err(error) = fs::hard_link(temp, path) {
+        if error.kind() == std::io::ErrorKind::AlreadyExists {
+            return Err(format!(
+                "Refused to replace Pi file {} created during installation",
+                path.display()
+            )
+            .into());
+        }
+        return Err(error.into());
+    }
+    fs::remove_file(temp)?;
+    Ok(())
+}
+
+fn publish_replacement(temp: &Path, path: &Path, expected: &str) -> Result<()> {
+    let parent = path.parent().ok_or("Pi install target has no parent")?;
+    let directory = tempfile::Builder::new()
+        .prefix(".ac-pi-displaced-")
+        .tempdir_in(parent)?
+        .keep();
+    let displaced = directory.join("file");
+    if let Err(error) = fs::rename(path, &displaced) {
+        if error.kind() == std::io::ErrorKind::NotFound {
+            return Err(format!(
+                "Refused Pi file {} because it disappeared during installation",
+                path.display()
+            )
+            .into());
+        }
+        return Err(error.into());
+    }
+    let actual = fs::read(&displaced).map(|bytes| digest(&bytes))?;
+    if actual != expected {
+        let restored = fs::hard_link(&displaced, path).is_ok();
+        return Err(format!(
+            "Refused Pi file {} because it changed during installation; the displaced file is preserved at {}{}",
+            path.display(),
+            displaced.display(),
+            if restored { " and restored" } else { " because the destination was recreated" }
+        )
+        .into());
+    }
+    match fs::hard_link(temp, path) {
+        Ok(()) => {
+            fs::remove_file(temp)?;
+            fs::remove_file(&displaced)?;
+            fs::remove_dir(&directory)?;
+            Ok(())
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Err(format!(
+            "Refused Pi file {} because it was recreated during installation; the displaced file is preserved at {}",
+            path.display(),
+            displaced.display()
+        )
+        .into()),
+        Err(error) => {
+            let _ = fs::hard_link(&displaced, path);
+            Err(error.into())
+        }
+    }
 }
 
 fn install_at(root: &Path) -> Result<BTreeMap<&'static str, &'static str>> {
     fs::create_dir_all(root)?;
+    let lock = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(root.join(LOCK))?;
+    lock.lock()?;
     let manifest_path = root.join(MANIFEST);
-    let owned: Owned = match fs::read(&manifest_path) {
-        Ok(bytes) => serde_json::from_slice(&bytes)
-            .map_err(|_| "The ac Pi ownership manifest is not valid JSON")?,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Owned::default(),
+    let (owned, manifest_expected): (Owned, Option<String>) = match fs::read(&manifest_path) {
+        Ok(bytes) => (
+            serde_json::from_slice(&bytes)
+                .map_err(|_| "The ac Pi ownership manifest is not valid JSON")?,
+            Some(digest(&bytes)),
+        ),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => (Owned::default(), None),
         Err(error) => return Err(error.into()),
     };
     let mut pending: Vec<(
@@ -190,7 +271,15 @@ fn install_at(root: &Path) -> Result<BTreeMap<&'static str, &'static str>> {
             )
             .into());
         }
-        write_atomic(&path, text.as_bytes())?;
+        let temp = temporary(&path, text.as_bytes(), &TEMP)?;
+        let outcome = match inspected {
+            Some(expected) => publish_replacement(&temp, &path, &expected),
+            None => publish_new(&temp, &path),
+        };
+        if outcome.is_err() {
+            let _ = fs::remove_file(&temp);
+        }
+        outcome?;
         changed.insert(relative, action);
     }
     let manifest = Owned(
@@ -199,10 +288,16 @@ fn install_at(root: &Path) -> Result<BTreeMap<&'static str, &'static str>> {
             .map(|(relative, text)| ((*relative).into(), digest(text.as_bytes())))
             .collect(),
     );
-    write_atomic(
-        &manifest_path,
-        (serde_json::to_string_pretty(&manifest)? + "\n").as_bytes(),
-    )?;
+    let bytes = (serde_json::to_string_pretty(&manifest)? + "\n").into_bytes();
+    let temp = temporary(&manifest_path, &bytes, &TEMP)?;
+    let outcome = match manifest_expected {
+        Some(expected) => publish_replacement(&temp, &manifest_path, &expected),
+        None => publish_new(&temp, &manifest_path),
+    };
+    if outcome.is_err() {
+        let _ = fs::remove_file(&temp);
+    }
+    outcome?;
     Ok(changed)
 }
 
@@ -255,13 +350,24 @@ pub(super) fn add_extensions(argv: &mut Vec<std::ffi::OsString>, root: &Path) {
     for extension in [
         "extensions/subagent/index.ts",
         "extensions/ac-policy.ts",
-        "extensions/overlord-request-preview.ts",
+        "extensions/ac-overlord-request-preview.ts",
     ] {
         argv.splice(
             prompt..prompt,
             ["--extension".into(), root.join(extension).into()],
         );
     }
+}
+
+pub(super) fn add_session_dir(argv: &mut Vec<std::ffi::OsString>, root: &Path) {
+    let prompt = argv.len().saturating_sub(1);
+    argv.splice(
+        prompt..prompt,
+        [
+            "--session-dir".into(),
+            root.join("sessions").into_os_string(),
+        ],
+    );
 }
 
 #[cfg(test)]
@@ -297,19 +403,52 @@ mod tests {
     }
 
     #[test]
-    fn a_preexisting_temporary_file_is_never_removed() {
+    fn a_file_created_after_inspection_is_never_replaced() {
         let root = tempfile::tempdir().unwrap();
         let target = root.path().join("asset");
-        let temporary = root
-            .path()
-            .join(format!(".asset.ac-pi-{}.tmp", std::process::id()));
-        fs::write(&temporary, "someone else's file").unwrap();
-        assert!(write_atomic(&target, b"reviewed").is_err());
-        assert_eq!(
-            fs::read_to_string(&temporary).unwrap(),
-            "someone else's file"
-        );
-        assert!(!target.exists());
+        let temp = temporary(&target, b"reviewed", &TEMP).unwrap();
+        fs::write(&target, "someone else's file").unwrap();
+        assert!(publish_new(&temp, &target).is_err());
+        assert_eq!(fs::read_to_string(&target).unwrap(), "someone else's file");
+        fs::remove_file(temp).unwrap();
+    }
+
+    #[test]
+    fn a_replacement_edit_after_inspection_is_restored() {
+        let root = tempfile::tempdir().unwrap();
+        let target = root.path().join("asset");
+        fs::write(&target, "reviewed old file").unwrap();
+        let inspected = digest(b"reviewed old file");
+        fs::write(&target, "editor saved this").unwrap();
+        let temp = temporary(&target, b"reviewed new file", &TEMP).unwrap();
+
+        let error = publish_replacement(&temp, &target, &inspected)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("changed during installation"));
+        assert_eq!(fs::read_to_string(&target).unwrap(), "editor saved this");
+        fs::remove_file(temp).unwrap();
+    }
+
+    #[test]
+    fn concurrent_installers_serialize_publication() {
+        let root = tempfile::tempdir().unwrap();
+        let first = root.path().to_owned();
+        let second = root.path().to_owned();
+        let left = std::thread::spawn(move || install_at(&first).unwrap());
+        let right = std::thread::spawn(move || install_at(&second).unwrap());
+        let changed = left.join().unwrap().len() + right.join().unwrap().len();
+        assert_eq!(changed, FILES.len());
+    }
+
+    #[test]
+    fn pi_session_directory_is_before_the_prompt() {
+        let root = tempfile::tempdir().unwrap();
+        let mut argv: Vec<std::ffi::OsString> = ["pi", "prompt"].map(Into::into).to_vec();
+        add_session_dir(&mut argv, root.path());
+        assert_eq!(argv[1], "--session-dir");
+        assert_eq!(argv[2], root.path().join("sessions"));
+        assert_eq!(argv[3], "prompt");
     }
 
     #[cfg(unix)]

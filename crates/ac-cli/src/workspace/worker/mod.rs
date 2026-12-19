@@ -358,6 +358,7 @@ fn enter(name: &str) -> Result<()> {
         match checked {
             Ok(root) => {
                 pi_root = Some(root.clone());
+                pi_setup::add_session_dir(&mut start.argv, &root);
                 pi_setup::add_extensions(&mut start.argv, &root)
             }
             Err(error) => {
@@ -365,7 +366,7 @@ fn enter(name: &str) -> Result<()> {
                 return Err(error);
             }
         }
-        match launch::pi_concurrency() {
+        match launch::recorded_pi_concurrency(&record) {
             Ok(limit) => pi_limit = limit,
             Err(error) => {
                 write("status", format!("not started: {error}"))?;
