@@ -9,7 +9,10 @@ fn a_refused_pi_entry_records_status_and_releases_its_window_and_slot() {
     std::fs::create_dir_all(&project).unwrap();
     std::fs::create_dir_all(&bin).unwrap();
     git(&project, &["init", "--quiet"]);
-    git(&project, &["commit", "--quiet", "--allow-empty", "--message", "First"]);
+    git(
+        &project,
+        &["commit", "--quiet", "--allow-empty", "--message", "First"],
+    );
     let codex = bin.join("codex");
     std::fs::write(&codex, AGENT).unwrap();
     std::fs::set_permissions(&codex, PermissionsExt::from_mode(0o755)).unwrap();
@@ -88,7 +91,11 @@ fn a_refused_pi_entry_records_status_and_releases_its_window_and_slot() {
         "running",
         json!({"session_id":null,"pid":77,"started":5,"cwd":tree}),
     )]);
-    std::fs::write(root.join(".pi/agent/settings.json"), br#"{"showHardwareCursor":false}"#).unwrap();
+    std::fs::write(
+        root.join(".pi/agent/settings.json"),
+        br#"{"showHardwareCursor":false}"#,
+    )
+    .unwrap();
     let started = begin(&w, "w5", "pi", "%1").output().unwrap();
     assert!(
         started.status.success(),
@@ -226,7 +233,53 @@ fn a_refused_pi_entry_records_status_and_releases_its_window_and_slot() {
         "{}",
         String::from_utf8_lossy(&next.stderr)
     );
-    let entered = worker(&w, "%5", &["enter", "w8"]).output().unwrap();
+    let not_a_directory = root.join("not-a-directory");
+    std::fs::write(&not_a_directory, b"").unwrap();
+    let handoff_refused = worker(&w, "%5", &["enter", "w8"])
+        .env("TMPDIR", &not_a_directory)
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&handoff_refused.stderr);
+    assert_eq!(handoff_refused.status.code(), Some(2), "{said}");
+    assert!(said.contains("Not a directory"), "{said}");
+    let status = std::fs::read_to_string(Path::new(&files).join("status")).unwrap();
+    assert!(status.starts_with("not started: "), "{status}");
+    assert!(status.contains("Not a directory"), "{status}");
+    let shell = pane(
+        "%5",
+        "shell",
+        "thread-9",
+        "running",
+        json!({"session_id":null,"pid":79,"started":7,"cwd":tree}),
+    );
+    stand.set(vec![shell]);
+    let before_close = stand.posts(200).len();
+    assert_eq!(pass_named(&w, "w8"), "ended");
+    assert_eq!(
+        &stand.posts(200)[before_close..],
+        &[
+            json!({"pane":"%5","key":"C-b"}),
+            json!({"pane":"%5","text":"x"}),
+        ]
+    );
+    stand.set(vec![]);
+    assert_eq!(pass_named(&w, "w8"), "released");
+    assert!(!Path::new(&files).exists());
+
+    stand.set(vec![pane(
+        "%5",
+        "shell",
+        "thread-9",
+        "running",
+        json!({"session_id":null,"pid":80,"started":8,"cwd":tree}),
+    )]);
+    let next = begin(&w, "w9", "pi", "%1").output().unwrap();
+    assert!(
+        next.status.success(),
+        "{}",
+        String::from_utf8_lossy(&next.stderr)
+    );
+    let entered = worker(&w, "%5", &["enter", "w9"]).output().unwrap();
     assert!(
         entered.status.success(),
         "{}",
