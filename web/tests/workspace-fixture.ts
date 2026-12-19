@@ -160,9 +160,16 @@ export class Fixture {
     const credential = join(this.store, actor === 'commander' ? 'commander.key' : `credentials/${actor}.key`);
     const args = this.stopServer ? ['apply', `${this.origin}/agent-company`, credential, path] : ['admin-apply', this.store, path];
     const run = () => execFileSync(binary, ['workspace', ...args], { encoding: 'utf8' });
-    try { return JSON.parse(run()); } catch (error) {
-      if (!(error instanceof Error) || !error.message.includes('Workspace response outcome unknown')) throw error;
-      return JSON.parse(run());
+    for (let attempt = 0; ; attempt++) {
+      try { return JSON.parse(run()); } catch (error) {
+        const uncertain = error instanceof Error && [
+          'Workspace response outcome unknown',
+          'Workspace outcome uncertain:',
+          'Workspace response could not be read',
+        ].some(text => error.message.includes(text));
+        if (!uncertain || attempt === 8) throw error;
+        await new Promise(done => setTimeout(done, 100 * (attempt + 1)));
+      }
     }
   }
   inbox(session: string): Workspace { return JSON.parse(execFileSync(binary, ['workspace', 'inbox', this.origin + '/agent-company', join(this.store, 'commander.key'), session], { encoding: 'utf8' })); }
