@@ -59,6 +59,7 @@ private def manualCases : Translate.Module := {
   source := ""
   tests := ""
   cases := fun () => [
+    ("format_document", pure [[toJson formatDocument]]),
     ("profile_required", pure (checkedProfiles.zipIdx.map fun (profile, index) =>
       [toJson index, toJson profile.name,
         match profile.required with | none => toJson "optional" | some rule => Rule.json rule])),

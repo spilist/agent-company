@@ -56,6 +56,32 @@ private def providerCases : Translate.Module := {
   ]
 }
 
+private def deliveryStatusRows : List (List Json) :=
+  [false, true].flatMap fun posted =>
+    [false, true].flatMap fun assigned =>
+      [false, true].flatMap fun acknowledged =>
+        [false, true].flatMap fun sent =>
+          [false, true].map fun seen =>
+            let status := AcDelivery.status posted assigned acknowledged sent seen
+            [toJson posted, toJson assigned, toJson acknowledged, toJson sent, toJson seen,
+              toJson status.name]
+
+private def deliveryManualCases : Translate.Module := {
+  source := ""
+  tests := ""
+  cases := fun () => [("status", pure deliveryStatusRows)]
+}
+
+private def workspaceManualCases : Translate.Module := {
+  source := ""
+  tests := ""
+  cases := fun () => [
+    ("command_descriptions", pure (match AcWorkspace.commandDescriptions with
+      | .arr rows => rows.toList.zipIdx.map fun (row, index) => [toJson index, row]
+      | _ => []))
+  ]
+}
+
 def main (args : List String) : IO UInt32 := do
   match args with
   | ["generate"] => Translate.generate artifacts
@@ -63,7 +89,7 @@ def main (args : List String) : IO UInt32 := do
   | ["rules"] => (← IO.getStdout).putStr readable; return 0
   | "cases" :: wanted =>
     (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJsonFor wanted [("journal", translated), ("origin", AcSourceOrigin.rules), ("board", AcBoard.rules), ("workspace", AcWorkspace.rules), ("promise", AcPromise.rules),
-      ("delivery", AcDelivery.rules), ("wiki", AcPublication.rules), ("worker", AcWorker.rules), ("landing", AcLanding.rules), ("rotation", AcRotation.rules), ("compose", AcCompose.rules), ("repository", AcRepository.rules), ("provider", providerCases)])).compress
+      ("delivery", AcDelivery.rules), ("wiki", AcPublication.rules), ("worker", AcWorker.rules), ("landing", AcLanding.rules), ("rotation", AcRotation.rules), ("compose", AcCompose.rules), ("repository", AcRepository.rules), ("provider", providerCases), ("delivery-manual", deliveryManualCases), ("workspace-manual", workspaceManualCases)])).compress
     return 0
   | ["receipt-cases"] =>
     (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJson [("receipt", AcDelivery.receiptModule)])).compress
