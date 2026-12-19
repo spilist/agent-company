@@ -195,7 +195,6 @@ private def composeOutputCases : Translate.Module := {
     ("reads_again", pure [[toJson AcCompose.readsAgainTs]]),
     ("limits", pure [[toJson AcCompose.limitsTs]])
     ,("assembled", pure [[toJson AcCompose.tsSource]])
-    ,("rust", pure [[toJson AcCompose.rustSource]])
   ]
 }
 
@@ -212,6 +211,30 @@ private def originOutputCases : Translate.Module := {
   source := ""
   tests := ""
   cases := fun () => [("source", pure [[toJson AcSourceOrigin.rustSource]])]
+}
+
+private def composeRustOutputCases : Translate.Module := {
+  source := ""
+  tests := ""
+  cases := fun () => [("assembled", pure [[toJson AcCompose.rustSource]])]
+}
+
+private def repositoryRustOutputCases : Translate.Module := {
+  source := ""
+  tests := ""
+  cases := fun () => [("assembled", pure [[toJson AcRepository.rustSource]])]
+}
+
+private def boardRustOutputCases : Translate.Module := {
+  source := ""
+  tests := ""
+  cases := fun () => [("assembled", pure [[toJson AcBoard.rustSource]])]
+}
+
+private def deliveryRustOutputCases : Translate.Module := {
+  source := ""
+  tests := ""
+  cases := fun () => [("assembled", pure [[toJson AcDelivery.rustSource]])]
 }
 
 private def promiseOutputCases : Translate.Module := {
@@ -260,7 +283,6 @@ private def repositoryOutputCases : Translate.Module := {
     ("code_reference", pure [[toJson AcRepository.codeReferenceTs]]),
     ("home", pure [[toJson AcRepository.homeTs]])
     ,("assembled", pure [[toJson AcRepository.tsSource]])
-    ,("rust", pure [[toJson AcRepository.rustSource]])
   ]
 }
 
@@ -279,7 +301,6 @@ private def boardOutputCases : Translate.Module := {
     ("accepted_rank", pure [[toJson AcBoard.acceptedRankTs]]),
     ("shown", pure [[toJson AcBoard.shownTs]])
     ,("assembled", pure [[toJson AcBoard.tsSource]])
-    ,("rust", pure [[toJson AcBoard.rustSource]])
   ]
 }
 
@@ -288,8 +309,7 @@ private def deliveryOutputCases : Translate.Module := {
   tests := ""
   cases := fun () => [
     ("status", pure [[toJson AcDelivery.tsSource]]),
-    ("assembled", pure [[toJson AcDelivery.tsSource]]),
-    ("rust", pure [[toJson AcDelivery.rustSource]])
+    ("assembled", pure [[toJson AcDelivery.tsSource]])
   ]
 }
 
@@ -321,7 +341,9 @@ def main (args : List String) : IO UInt32 := do
       ("generated-output::receipt", receiptModelCases), ("generated-output::publication", publicationModelCases),
       ("generated-output::journal", journalModelCases), ("generated-output::origin", originOutputCases),
       ("generated-output::promise", promiseOutputCases), ("generated-output::worker", workerOutputCases),
-      ("generated-output::landing", landingOutputCases), ("generated-output::rotation", rotationOutputCases)
+      ("generated-output::landing", landingOutputCases), ("generated-output::rotation", rotationOutputCases),
+      ("generated-output::compose-rust", composeRustOutputCases), ("generated-output::repository-rust", repositoryRustOutputCases),
+      ("generated-output::board-rust", boardRustOutputCases), ("generated-output::delivery-rust", deliveryRustOutputCases)
     ])).compress
     return 0
   | ["receipt-cases"] =>

@@ -91,12 +91,25 @@ pub(super) fn render_changes(before: &Value, after: &Value) -> Result<Option<Str
         let specific = name
             .strip_prefix(&format!("generated-output::{suite}::"))
             .unwrap_or_default();
-        let covered = if specific == "assembled" {
-            changed_names.iter().any(|changed| {
+        let covered = match (suite, specific) {
+            ("compose-rust", "assembled") => changed_names.iter().any(|changed| {
+                changed.starts_with("compose::")
+                    || changed.starts_with("compose-source::")
+                    || changed.starts_with("receipt::")
+            }),
+            ("repository-rust", "assembled") => changed_names.iter().any(|changed| {
+                changed.starts_with("repository::") || changed.starts_with("repository-source::")
+            }),
+            ("board-rust", "assembled") => changed_names.iter().any(|changed| {
+                changed.starts_with("board::") || changed.starts_with("board-source::")
+            }),
+            ("delivery-rust", "assembled") => changed_names.iter().any(|changed| {
+                changed.starts_with("delivery::") || changed.starts_with("delivery-manual::")
+            }),
+            (_, "assembled") => changed_names.iter().any(|changed| {
                 changed.starts_with(&format!("generated-output::{suite}::")) && changed != name
-            })
-        } else {
-            changed_names.iter().any(|changed| match suite {
+            }),
+            _ => changed_names.iter().any(|changed| match suite {
                 "provider" => match specific {
                     "table" => {
                         changed == "provider::maximum_length"
@@ -123,37 +136,18 @@ pub(super) fn render_changes(before: &Value, after: &Value) -> Result<Option<Str
                     "tla" => false,
                     "amending" => changed == "compose::amending",
                     "header" => false,
-                    "rust" => {
-                        changed.starts_with("compose::")
-                            || changed.starts_with("compose-source::")
-                            || changed.starts_with("receipt::")
-                    }
                     _ => changed == &format!("compose-source::{specific}"),
                 },
                 "repository" => match specific {
                     "home" => changed == "repository::home",
                     "header" => false,
-                    "rust" => {
-                        changed.starts_with("repository::")
-                            || changed.starts_with("repository-source::")
-                    }
                     _ => changed == &format!("repository-source::{specific}"),
                 },
                 "board" => {
-                    specific == "rust"
-                        && (changed.starts_with("board::") || changed.starts_with("board-source::"))
-                        || specific != "rust"
-                            && (changed == &format!("board-source::{specific}")
-                                || changed.starts_with(&format!("board::{specific}::")))
+                    changed == &format!("board-source::{specific}")
+                        || changed.starts_with(&format!("board::{specific}::"))
                 }
-                "delivery" => match specific {
-                    "rust" => {
-                        changed.starts_with("delivery::")
-                            || changed.starts_with("delivery-manual::")
-                    }
-                    "status" => changed == "delivery-manual::status",
-                    _ => false,
-                },
+                "delivery" => specific == "status" && changed == "delivery-manual::status",
                 "workspace" => match specific {
                     "source" => changed == "workspace-manual::command_descriptions",
                     "rules" => {
@@ -211,7 +205,7 @@ pub(super) fn render_changes(before: &Value, after: &Value) -> Result<Option<Str
                 "rotation" => specific == "source" && changed.starts_with("rotation::"),
                 "conversations" | "slots" | "journal" => false,
                 _ => false,
-            })
+            }),
         };
         if !covered {
             return Err(format!(
