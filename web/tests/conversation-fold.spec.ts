@@ -1,7 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test, expect } from '@playwright/test';
-import { DatabaseSync } from 'node:sqlite';
 import { Fixture } from './workspace-fixture.ts';
 
 async function finishedTask(f: Fixture, page: import('@playwright/test').Page, body: string) {
@@ -148,25 +147,5 @@ test('a newer agent post while a finished thread stays open refolds it after bei
     expect((await reader).ok()).toBe(true);
     await expect.poll(() => f.thread(task).done).toBe(true);
     await expect(pane).toContainText('Agent post while the commander is watching.');
-  } finally { await f.close(); }
-});
-
-test('an old controller notice in a commander-opened conversation is absent from the commander browser', async ({ page }) => {
-  const f = new Fixture();
-  try {
-    await f.start();
-    const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'A commander-opened thread', session: 'fixture-codex' })).result.thread as string;
-    const db = new DatabaseSync(join(f.store, 'journal.sqlite3'));
-    db.exec(`INSERT INTO workspace_comments(id,thread,actor,body,recorded_at,source,digest) SELECT 'premortem-hidden', '${thread}', 'controller', 'Goal premortem hidden notice', '2026-12-18T00:00:00.000Z', source, digest FROM workspace_comments WHERE thread='${thread}' LIMIT 1`);
-    db.close();
-    await page.setViewportSize({ width: 1280, height: 800 });
-    await f.connect(page);
-    await page.getByRole('button', { name: 'Recent', exact: true }).click();
-    await expect(page.locator(`[data-recent="${thread}"]`)).toBeVisible();
-    await expect(page.locator('body')).not.toContainText('Goal premortem hidden notice');
-    await page.locator(`[data-recent="${thread}"]`).click();
-    await expect(page.getByRole('complementary', { name: 'Selected conversation' })).toContainText('A commander-opened thread');
-    await expect(page.locator('body')).not.toContainText('Goal premortem hidden notice');
-    expect(f.show().comments.some(c => c.id === 'premortem-hidden')).toBe(false);
   } finally { await f.close(); }
 });

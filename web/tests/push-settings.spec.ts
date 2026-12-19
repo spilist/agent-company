@@ -113,10 +113,9 @@ test('device settings preserve the selected route on errors and verify Overlord 
   } finally { await fixture.closeRouted(page); }
 });
 
-test('worker opens only workspace URLs and falls back for foreign destinations', async ({ page }) => {
+test('worker opens only workspace URLs and falls back for foreign destinations', async () => {
   const code = await readFile('static/sw.js', 'utf8');
-  await page.goto('about:blank');
-  const opened = await page.evaluate(async code => {
+  const opened = await (async () => {
     const handlers: Record<string, (event: any) => void> = {};
     const destinations: string[] = [];
     const fake = {
@@ -131,7 +130,7 @@ test('worker opens only workspace URLs and falls back for foreign destinations',
       await waiting;
     }
     return destinations;
-  }, code);
+  })();
   expect(opened).toEqual(['https://ac.test/agent-company/ac/mission:test/thread', 'https://ac.test/agent-company/', 'https://ac.test/agent-company/']);
 });
 

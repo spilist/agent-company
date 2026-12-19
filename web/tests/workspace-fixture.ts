@@ -153,12 +153,28 @@ export class Fixture {
     try { await page.unrouteAll({ behavior: 'wait' }); } finally { await this.close(); }
   }
   async close() { await this.stop(); await rm(this.directory, { recursive: true, force: true }); }
+  private credential(actor: string) {
+    return join(this.store, actor === 'commander' ? 'commander.key' : `credentials/${actor}.key`);
+  }
+
   async apply(actor: string, command: Record<string, unknown>) {
-    const path = join(this.directory, `command-${++this.serial}.json`);
-    await writeFile(path, JSON.stringify({ key: `fixture-${this.serial}`, ...(this.stopServer ? {} : { actor }), command }));
-    const credential = join(this.store, actor === 'commander' ? 'commander.key' : `credentials/${actor}.key`);
-    const args = this.stopServer ? ['apply', `${this.origin}/agent-company`, credential, path] : ['admin-apply', this.store, path];
-    return JSON.parse(execFileSync(binary, ['workspace', ...args], { encoding: 'utf8' }));
+    const key = `fixture-${++this.serial}`;
+    if (this.stopServer) {
+      // The CLI forwards the same authorized request. Fixture setup does not
+      // need a subprocess and a command file for every write.
+      const token = readFileSync(this.credential(actor), 'utf8').trim();
+      const response = await fetch(`${this.origin}/agent-company/api/commands`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ key, command }),
+        signal: AbortSignal.timeout(30000),
+      });
+      if (!response.ok) throw new Error(`Fixture command ${command.operation} failed (${response.status}): ${await response.text()}`);
+      return response.json();
+    }
+    const path = join(this.directory, `command-${this.serial}.json`);
+    await writeFile(path, JSON.stringify({ key, actor, command }));
+    return JSON.parse(execFileSync(binary, ['workspace', 'admin-apply', this.store, path], { encoding: 'utf8' }));
   }
   inbox(session: string): Workspace { return JSON.parse(execFileSync(binary, ['workspace', 'inbox', this.origin + '/agent-company', join(this.store, 'commander.key'), session], { encoding: 'utf8' })); }
   look(): string { return execFileSync(binary, ['workspace', 'look', this.origin + '/agent-company', join(this.store, 'commander.key')], { encoding: 'utf8' }); }
@@ -232,7 +248,7 @@ export class Fixture {
   read(actor: string, comment: Comment) { return this.apply(actor, { operation: 'acknowledge', thread: comment.thread, comment: comment.id, digest: comment.amended?.digest ?? comment.source.snapshot }); }
   /** Keeps a draft as `actor` through the draft route, as another browser of that identity would. */
   async keep(actor: string, id: string, revision: number, command: Record<string, unknown>): Promise<Draft> {
-    const token = readFileSync(join(this.store, actor === 'commander' ? 'commander.key' : `credentials/${actor}.key`), 'utf8').trim();
+    const token = readFileSync(this.credential(actor), 'utf8').trim();
     const response = await fetch(`${this.origin}/agent-company/api/drafts/${id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ revision, command }) });
     if (!response.ok) throw new Error(JSON.stringify(await response.json()));
     return await response.json();
