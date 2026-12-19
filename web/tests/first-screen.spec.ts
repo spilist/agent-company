@@ -2,9 +2,7 @@ import { join, resolve } from 'node:path';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { test, expect, type Page } from '@playwright/test';
-import { expectState, Fixture, recordState } from './workspace-fixture.ts';
-
-import { company, submitReport } from './first-screen-fixture.ts';
+import { company, expectState, Fixture, recordState, submitReport } from './workspace-fixture.ts';
 
 async function checkStack(page: Page, atlas = false) {
   const stack = page.locator(atlas ? '[data-area="stack"] .board-stack' : 'main.workspace');
