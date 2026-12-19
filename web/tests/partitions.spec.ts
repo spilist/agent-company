@@ -1,10 +1,53 @@
 import { test, expect } from '@playwright/test';
+import type { Page, Request } from '@playwright/test';
+import { EventEmitter } from 'node:events';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { started, open, pane } from './comment-fixture.ts';
 import { closeWithin, finishFailure, loadState, observed, persistCapture, trackTransport, whole } from '../playwright.config.ts';
+
+function transportFixture() {
+  const events = new EventEmitter();
+  return { events, page: { on: events.on.bind(events) } as unknown as Page };
+}
+
+function stateRequest() {
+  return {
+    url: () => 'http://look.test/agent-company/api/state',
+    method: () => 'GET',
+    resourceType: () => 'fetch',
+    failure: () => ({ errorText: 'connection reset' }),
+    isNavigationRequest: () => false,
+    frame: () => null,
+  } as unknown as Request;
+}
+
+test('an old navigation completion cannot clear a current failure', () => {
+  const { events, page } = transportFixture();
+  const transport = trackTransport(page);
+  const old = stateRequest();
+  events.emit('request', old);
+  transport.reset();
+  const current = stateRequest();
+  events.emit('request', current);
+  events.emit('requestfailed', current);
+  events.emit('requestfinished', old);
+  expect(transport.failure()?.message).toContain('connection reset');
+});
+
+test('an older overlapping completion cannot clear a newer failure', () => {
+  const { events, page } = transportFixture();
+  const transport = trackTransport(page);
+  const old = stateRequest();
+  const current = stateRequest();
+  events.emit('request', old);
+  events.emit('request', current);
+  events.emit('requestfailed', current);
+  events.emit('requestfinished', old);
+  expect(transport.failure()?.message).toContain('connection reset');
+});
 
 test('phone shows a message partition and returns to unknown after an edit', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -207,6 +250,48 @@ test('an unrelated transport failure does not hide a missing region', async ({ b
   }
 });
 
+test('optional scripts and fonts do not hide a missing region', async ({ browser }) => {
+  const dir = await mkdtemp(join(tmpdir(), 'capture-optional-'));
+  const marker = join(dir, 'observation');
+  const failed: string[] = [];
+  const server = createServer((request, response) => {
+    if (request.url === '/agent-company/api/state') {
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end('{"boards":{"list":[]},"repositories":[]}');
+    } else if (request.url === '/agent-company/optional.js' || request.url === '/agent-company/optional.woff2') {
+      response.writeHead(200, { 'content-length': '1000' });
+      response.write('partial');
+      setTimeout(() => response.destroy(), 20);
+    } else {
+      response.writeHead(200, { 'content-type': 'text/html' });
+      response.end(`<style>@font-face { font-family: Optional; src: url('/agent-company/optional.woff2'); }</style>
+        <script async src="/agent-company/optional.js"></script>
+        <div style="font-family: Optional">font probe</div>
+        <div aria-label="Different screen">missing whiteboard</div>`);
+    }
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('Missing local server address');
+  const origin = `http://127.0.0.1:${address.port}`;
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  page.on('requestfailed', request => { if (request.url().includes('optional.')) failed.push(request.url()); });
+  try {
+    const transport = trackTransport(page);
+    transport.reset();
+    await page.goto(origin);
+    await expect.poll(() => failed.length, { timeout: 2000 }).toBe(2);
+    page.setDefaultTimeout(500);
+    await expect(whole(page, marker, transport)).rejects.toThrow(/locator.waitFor: Timeout/);
+    expect(await readFile(marker, 'utf8')).toContain('locator.waitFor: Timeout');
+  } finally {
+    await context.close();
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test('a recovered state request still lets a missing region become an observation', async ({ browser }) => {
   const dir = await mkdtemp(join(tmpdir(), 'capture-recovered-region-'));
   const marker = join(dir, 'observation');
@@ -299,6 +384,11 @@ test('an unusable access-key control is a product observation', async ({ page })
     await page.setContent('<label>Access key <span>not editable</span></label>');
     await expect(observed(marker, () => page.getByText('not editable').fill('key'))).rejects.toThrow(/not an <input/);
     expect(await readFile(marker, 'utf8')).toContain('not an <input');
+    for (const control of ['<input type="checkbox">', '<input type="number">']) {
+      await page.setContent(`<label>Access key ${control}</label>`);
+      await expect(observed(marker, () => page.getByLabel('Access key', { exact: true }).fill('secret'))).rejects.toThrow();
+      expect(await readFile(marker, 'utf8')).toMatch(/cannot be filled|Cannot type text/);
+    }
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -312,16 +402,16 @@ test('an interrupted application script is transport loss', async ({ browser }) 
     if (request.url === '/agent-company/api/state') {
       response.writeHead(200, { 'content-type': 'application/json' });
       response.end('{"boards":{"list":[]},"repositories":[]}');
-    } else if (request.url === '/application.js' && interrupt) {
+    } else if (request.url === '/agent-company/_app/application.js' && interrupt) {
       response.writeHead(200, { 'content-type': 'text/javascript', 'content-length': '1000' });
       response.write('const ready = ');
       setTimeout(() => response.destroy(), 20);
-    } else if (request.url === '/application.js') {
+    } else if (request.url === '/agent-company/_app/application.js') {
       response.writeHead(200, { 'content-type': 'text/javascript' });
       response.end('window.ready = true;');
     } else {
       response.writeHead(200, { 'content-type': 'text/html' });
-      response.end('<script src="/application.js"></script><button disabled>Connect</button>');
+      response.end('<script src="/agent-company/_app/application.js"></script><button disabled>Connect</button>');
     }
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));

@@ -104,12 +104,17 @@ function errorText(error: unknown) {
 
 export type Transport = { reset(): void; failure(): Error | undefined };
 
-function relevantTransport(request: Request) {
+function relevantTransport(page: Page, request: Request) {
   try {
     const url = new URL(request.url());
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
-    return ['document', 'script', 'stylesheet', 'font'].includes(request.resourceType())
-      || url.pathname === '/agent-company/api/state';
+    if (url.pathname === '/agent-company/api/state') return true;
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {
+      return url.pathname === '/agent-company' || url.pathname.startsWith('/agent-company/');
+    }
+    const application = url.pathname.startsWith('/agent-company/_app/');
+    return (application && ['script', 'stylesheet'].includes(request.resourceType()))
+      || (url.pathname === '/agent-company/theme-init.js' && request.resourceType() === 'script');
   } catch {
     return false;
   }
@@ -117,25 +122,33 @@ function relevantTransport(request: Request) {
 
 export function trackTransport(page: Page): Transport {
   let epoch = 0;
-  const requestEpoch = new WeakMap<Request, number>();
-  const failures = new Map<Request, Error>();
-  page.on('request', request => requestEpoch.set(request, epoch));
+  let sequence = 0;
+  const requests = new WeakMap<Request, { epoch: number; sequence: number }>();
+  const failures = new Map<Request, { error: Error; sequence: number }>();
+  page.on('request', request => requests.set(request, { epoch, sequence: ++sequence }));
   page.on('requestfailed', request => {
-    if (requestEpoch.get(request) !== epoch || !relevantTransport(request)) return;
-    failures.set(request, new Error(
-      `browser request failed: ${request.failure()?.errorText ?? 'transport lost'} (${request.url()})`,
-    ));
+    const requestOrder = requests.get(request);
+    if (requestOrder?.epoch !== epoch || !relevantTransport(page, request)) return;
+    failures.set(request, {
+      sequence: requestOrder.sequence,
+      error: new Error(
+        `browser request failed: ${request.failure()?.errorText ?? 'transport lost'} (${request.url()})`,
+      ),
+    });
   });
   page.on('requestfinished', request => {
-    for (const failed of failures.keys()) {
-      if (failed.method() === request.method() && failed.url() === request.url()) failures.delete(failed);
+    const requestOrder = requests.get(request);
+    if (requestOrder?.epoch !== epoch) return;
+    for (const [failed, failure] of failures) {
+      if (failure.sequence < requestOrder.sequence
+        && failed.method() === request.method() && failed.url() === request.url()) failures.delete(failed);
     }
   });
   return {
     reset() { epoch += 1; failures.clear(); },
     failure() {
-      for (const [request, failure] of failures) {
-        if (requestEpoch.get(request) === epoch) return failure;
+      for (const [, failure] of failures) {
+        return failure.error;
       }
     },
   };
@@ -152,6 +165,7 @@ function isProductFailure(error: unknown) {
 function isIncompatibleControl(error: unknown) {
   return error instanceof Error && [
     'not an <input', 'not a <textarea', 'not a <select', 'not a <button', 'not an <a',
+    'cannot be filled', 'Cannot type text into input[type=',
   ].some(text => error.message.includes(text));
 }
 

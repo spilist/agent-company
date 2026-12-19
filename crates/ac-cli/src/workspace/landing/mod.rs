@@ -23,7 +23,7 @@ pub mod supervisor;
 #[cfg(test)]
 mod tests;
 pub(crate) use bounded::{
-    bounded, bounded_diagnostic_for, bounded_for, bounded_nested, key_text, stop_child,
+    BoundedTail, bounded, bounded_diagnostic_for, bounded_for, bounded_nested, key_text, stop_child,
 };
 
 use super::Result;

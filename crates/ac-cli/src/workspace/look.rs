@@ -11,7 +11,7 @@ pub(in crate::workspace) mod rules;
 use super::Result;
 use std::{
     fmt, fs,
-    io::{BufRead, BufReader, Read, Seek},
+    io::{BufRead, BufReader},
     net::TcpListener,
     os::unix::process::CommandExt,
     path::{Path, PathBuf},
@@ -45,26 +45,6 @@ impl fmt::Display for CaptureFailure {
 }
 
 impl std::error::Error for CaptureFailure {}
-
-fn diagnostic(file: &std::fs::File) -> String {
-    let Ok(mut file) = file.try_clone() else {
-        return String::new();
-    };
-    let Ok(length) = file.metadata().map(|meta| meta.len()) else {
-        return String::new();
-    };
-    if file
-        .seek(std::io::SeekFrom::Start(length.saturating_sub(4096)))
-        .is_err()
-    {
-        return String::new();
-    }
-    let mut bytes = Vec::new();
-    if file.take(4096).read_to_end(&mut bytes).is_err() {
-        return String::new();
-    }
-    normalized(&bytes)
-}
 
 fn normalized(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes)
@@ -351,12 +331,8 @@ pub(super) fn serve_and_capture_evidence(
     }
     let automatic = fixture.as_ref().is_some_and(|f| f.automatic);
     let landing = fixture.is_some();
-    let server_error = tempfile::tempfile().map_err(CaptureFailure::unavailable)?;
-    command.stderr(Stdio::from(
-        server_error
-            .try_clone()
-            .map_err(CaptureFailure::unavailable)?,
-    ));
+    let server_error = super::landing::BoundedTail::default();
+    command.stderr(Stdio::piped());
     if let Some(fixture) = &fixture {
         command.env("AC_REPOSITORIES", fixture.repositories);
     } else if let Some(file) = super::repositories::host_file() {
@@ -366,10 +342,11 @@ pub(super) fn serve_and_capture_evidence(
     command.process_group(0);
     let mut child = command.spawn().map_err(CaptureFailure::unavailable)?;
     let stdout = child.stdout.take().expect("stdout is piped above");
+    server_error.drain(child.stderr.take().expect("stderr is piped above"));
     let mut validating = false;
     let outcome = (|| -> Result<()> {
         if let Err(error) = wait_listening(stdout) {
-            let note = diagnostic(&server_error);
+            let note = server_error.text();
             return Err(if note.is_empty() {
                 error
             } else {

@@ -1,12 +1,95 @@
 //! Bounded child execution with process-group kill on timeout.
 use super::Result;
 use std::{
-    fs::File,
-    io::{Read, Seek, Write},
+    io::{Read, Write},
     os::unix::process::CommandExt,
     path::Path,
     process::{Child, Command, Stdio},
+    sync::{Arc, Mutex},
 };
+
+const DIAGNOSTIC_TAIL: usize = 4096;
+
+#[derive(Clone, Default)]
+pub(crate) struct BoundedTail(Arc<Mutex<Vec<u8>>>);
+
+impl BoundedTail {
+    pub(crate) fn drain<R: Read + Send + 'static>(
+        &self,
+        mut reader: R,
+    ) -> std::thread::JoinHandle<()> {
+        let tail = self.clone();
+        std::thread::spawn(move || {
+            let mut bytes = [0; 4096];
+            loop {
+                match reader.read(&mut bytes) {
+                    Ok(0) | Err(_) => break,
+                    Ok(count) => tail.remember(&bytes[..count]),
+                }
+            }
+        })
+    }
+
+    pub(crate) fn text(&self) -> String {
+        let bytes = self.0.lock().unwrap_or_else(|error| error.into_inner());
+        sanitize(&bytes)
+    }
+
+    fn remember(&self, bytes: &[u8]) {
+        let mut tail = self.0.lock().unwrap_or_else(|error| error.into_inner());
+        let keep = bytes.len().min(DIAGNOSTIC_TAIL);
+        let incoming = &bytes[bytes.len() - keep..];
+        if incoming.len() >= DIAGNOSTIC_TAIL {
+            tail.clear();
+            tail.extend_from_slice(incoming);
+            return;
+        }
+        let drop = tail
+            .len()
+            .saturating_add(incoming.len())
+            .saturating_sub(DIAGNOSTIC_TAIL);
+        if drop > 0 {
+            let drop = drop.min(tail.len());
+            tail.drain(..drop);
+        }
+        tail.extend_from_slice(incoming);
+    }
+
+    #[cfg(test)]
+    fn len(&self) -> usize {
+        self.0
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .len()
+    }
+}
+
+struct BoundedJoin(Option<std::thread::JoinHandle<()>>);
+
+impl Drop for BoundedJoin {
+    fn drop(&mut self) {
+        let Some(handle) = self.0.take() else {
+            return;
+        };
+        let until = std::time::Instant::now() + std::time::Duration::from_millis(250);
+        while !handle.is_finished() && std::time::Instant::now() < until {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        if handle.is_finished() {
+            let _ = handle.join();
+        }
+    }
+}
+
+fn sanitize(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes)
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
 
 pub(crate) fn bounded(command: Command, input: &[u8]) -> Result<Vec<u8>> {
     bounded_for(command, input, std::time::Duration::from_secs(2))
@@ -31,13 +114,13 @@ pub(crate) fn bounded_diagnostic_for(
     input: &[u8],
     duration: std::time::Duration,
 ) -> Result<Vec<u8>> {
-    let stderr = tempfile::tempfile()?;
-    let stdout = tempfile::tempfile()?;
+    let stderr = BoundedTail::default();
+    let stdout = BoundedTail::default();
     match bounded_mode(command, input, duration, true, Some(&stderr), Some(&stdout)) {
         Ok(output) => Ok(output),
         Err(error) => {
-            let stderr = diagnostic(&stderr).unwrap_or_default();
-            let stdout = diagnostic(&stdout).unwrap_or_default();
+            let stderr = stderr.text();
+            let stdout = stdout.text();
             let mut notes = Vec::new();
             if !stdout.is_empty() {
                 notes.push(format!("stdout: {stdout}"));
@@ -69,6 +152,16 @@ pub(crate) fn stop_child(child: &mut Child) {
     if matches!(child.try_wait(), Ok(Some(_)) | Err(_)) {
         return;
     }
+    // A wrapper may own a server in another process group. Closing its input
+    // lets that wrapper stop the server before escalation can kill only the wrapper.
+    drop(child.stdin.take());
+    let graceful = std::time::Instant::now() + std::time::Duration::from_millis(500);
+    while std::time::Instant::now() < graceful {
+        match child.try_wait() {
+            Ok(Some(_)) | Err(_) => return,
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(20)),
+        }
+    }
     if let Some(pid) = rustix::process::Pid::from_raw(child.id() as i32) {
         let _ = rustix::process::kill_process_group(pid, rustix::process::Signal::KILL);
     }
@@ -81,25 +174,16 @@ pub(crate) fn stop_child(child: &mut Child) {
     }
 }
 
-fn diagnostic(file: &File) -> std::io::Result<String> {
-    let mut file = file.try_clone()?;
-    let length = file.metadata()?.len();
-    file.seek(std::io::SeekFrom::Start(length.saturating_sub(4096)))?;
-    let mut bytes = Vec::new();
-    file.take(4096).read_to_end(&mut bytes)?;
-    Ok(String::from_utf8_lossy(&bytes)
-        .chars()
-        .map(|c| if c.is_control() { ' ' } else { c })
-        .collect::<String>()
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" "))
-}
-
 #[cfg(all(test, unix))]
 mod tests {
-    use super::{key_text_for, stop_child};
-    use std::{os::unix::process::CommandExt, path::Path, process::Command, time::Duration};
+    use super::{BoundedTail, key_text_for, stop_child};
+    use std::{
+        fs,
+        os::unix::process::CommandExt,
+        path::Path,
+        process::{Command, Stdio},
+        time::Duration,
+    };
 
     #[test]
     fn unbounded_key_output_is_stopped_without_echoing_it() {
@@ -120,17 +204,62 @@ mod tests {
         stop_child(&mut child);
         assert!(child.try_wait().unwrap().is_some());
     }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn cleanup_closes_wrapper_input_before_killing_the_wrapper_group() {
+        let dir = tempfile::tempdir().unwrap();
+        let pid = dir.path().join("server.pid");
+        let mut wrapper = Command::new(crate::process_support::fixture_binary())
+            .arg("wrapper")
+            .env("FIXTURE_SERVER_PID", &pid)
+            .stdin(Stdio::piped())
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        let until = std::time::Instant::now() + Duration::from_secs(2);
+        while !pid.is_file() && std::time::Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let server = fs::read_to_string(&pid)
+            .unwrap()
+            .trim()
+            .parse::<u32>()
+            .unwrap();
+        stop_child(&mut wrapper);
+        assert!(wrapper.try_wait().unwrap().is_some());
+        let until = std::time::Instant::now() + Duration::from_secs(2);
+        while Path::new(&format!("/proc/{server}")).exists() && std::time::Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(!Path::new(&format!("/proc/{server}")).exists());
+    }
+
+    #[test]
+    fn sustained_stderr_keeps_only_a_useful_bounded_tail() {
+        let tail = BoundedTail::default();
+        let mut producer = Command::new(crate::process_support::fixture_binary())
+            .arg("diagnostic-sustained")
+            .stderr(Stdio::piped())
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        tail.drain(producer.stderr.take().unwrap());
+        let until = std::time::Instant::now() + Duration::from_secs(5);
+        while !tail.text().contains("last dependency failure") && std::time::Instant::now() < until
+        {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(tail.len() <= super::DIAGNOSTIC_TAIL);
+        assert!(tail.text().contains("last dependency failure"));
+        stop_child(&mut producer);
+    }
 }
 
-fn remember(file: Option<&File>, bytes: &[u8]) {
+fn remember(file: Option<&BoundedTail>, bytes: &[u8]) {
     let Some(file) = file else { return };
     let start = bytes.len().saturating_sub(4096);
-    let Ok(mut file) = file.try_clone() else {
-        return;
-    };
-    let _ = file.set_len(0);
-    let _ = file.seek(std::io::SeekFrom::Start(0));
-    let _ = file.write_all(&bytes[start..]);
+    file.remember(&bytes[start..]);
 }
 
 pub(crate) fn bounded_mode(
@@ -138,8 +267,8 @@ pub(crate) fn bounded_mode(
     input: &[u8],
     duration: std::time::Duration,
     group: bool,
-    stderr: Option<&File>,
-    stdout_note: Option<&File>,
+    stderr: Option<&BoundedTail>,
+    stdout_note: Option<&BoundedTail>,
 ) -> Result<Vec<u8>> {
     if group {
         command.process_group(0);
@@ -148,7 +277,7 @@ pub(crate) fn bounded_mode(
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(match stderr {
-            Some(file) => Stdio::from(file.try_clone()?),
+            Some(_) => Stdio::piped(),
             None => Stdio::null(),
         });
     let mut child = match command.spawn() {
@@ -167,6 +296,10 @@ pub(crate) fn bounded_mode(
         } else {
             let _ = rustix::process::kill_process(pid, rustix::process::Signal::KILL);
         }
+    };
+    let _stderr_drain = match (stderr, child.stderr.take()) {
+        (Some(tail), Some(stderr)) => Some(BoundedJoin(Some(tail.drain(stderr)))),
+        _ => None,
     };
     if let Err(error) = child
         .stdin

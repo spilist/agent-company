@@ -285,6 +285,16 @@ fn validate_unavailable_files(dir: &Path, pair: &Pair) -> Result<()> {
         let name = entry.file_name();
         match name.to_str() {
             Some("screens.json") => (),
+            Some("before.required") => {
+                let binding: Value =
+                    serde_json::from_slice(&fs::read(dir.join("before.required"))?)?;
+                if !bound(&binding, pair) || binding["side"] != "before" {
+                    return Err("Retained before marker does not match the integration".into());
+                }
+                if !dir.join("before").is_dir() {
+                    return Err("Retained before photographs are missing".into());
+                }
+            }
             Some("before") => validate_retained_before(dir, pair)?,
             _ => {
                 return Err(format!(
@@ -295,6 +305,17 @@ fn validate_unavailable_files(dir: &Path, pair: &Pair) -> Result<()> {
             }
         }
     }
+    Ok(())
+}
+
+pub(super) fn require_before(dir: &Path, pair: &Pair) -> Result<()> {
+    let binding = json!({
+        "base":pair.base,"head":pair.head,"merge":pair.merge,"tree":pair.tree,"side":"before",
+    });
+    fs::write(
+        dir.join("before.required"),
+        serde_json::to_vec_pretty(&binding)?,
+    )?;
     Ok(())
 }
 

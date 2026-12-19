@@ -402,6 +402,33 @@ fn main() {
                 println!("stdout-only cause");
                 exit(1);
             }
+            ["diagnostic-sustained"] => {
+                let warning = [b'x'; 8192];
+                for _ in 0..1024 {
+                    std::io::stderr().write_all(&warning).unwrap();
+                }
+                eprintln!("last dependency failure");
+                std::thread::sleep(std::time::Duration::from_secs(30));
+            }
+            ["wrapper"] => {
+                use std::os::unix::process::CommandExt;
+                let mut server = std::process::Command::new(path)
+                    .arg("sleep-server")
+                    .process_group(0)
+                    .spawn()
+                    .unwrap();
+                fs::write(
+                    env::var("FIXTURE_SERVER_PID").unwrap(),
+                    server.id().to_string(),
+                )
+                .unwrap();
+                std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink()).unwrap();
+                let _ = server.kill();
+                let _ = server.wait();
+            }
+            ["sleep-server"] => {
+                std::thread::sleep(std::time::Duration::from_secs(30));
+            }
             _ => panic!("unexpected pipe fixture arguments"),
         },
         "slow-systemd" => {
