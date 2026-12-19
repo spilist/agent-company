@@ -463,7 +463,7 @@ fn enter(name: &str) -> Result<()> {
             return Err(error);
         }
     };
-    if let Err(error) = record_fallback(&mut record, entry_config.as_ref(), &write) {
+    if let Err(error) = record_fallback(&mut record, entry_config.as_ref(), write) {
         return record_not_started(error.to_string()).and(Err(error));
     }
     let hold = match machines::network::before_start(&record) {
