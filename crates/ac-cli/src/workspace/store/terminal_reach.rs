@@ -38,11 +38,10 @@ pub(super) fn load(root: &Path, provider_session: &str) -> (Option<Found>, Reach
     if pending(&found) != Some(0)
         && let Some((agent, path)) = log_of(&hook, provider_session)
         && let Some(stamp) = due(provider_session, &path)
+        && conversations::import(&agent, root, std::slice::from_ref(&path)).is_ok()
     {
-        if conversations::import(&agent, root, std::slice::from_ref(&path)).is_ok() {
-            remember(provider_session, stamp);
-            found = read();
-        }
+        remember(provider_session, stamp);
+        found = read();
     }
     let reach = Reach {
         session: provider_session.to_owned(),
