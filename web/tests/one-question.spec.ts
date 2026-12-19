@@ -178,7 +178,7 @@ for (const width of [390, 1280]) {
       await expect(pending).toHaveCount(0);
       await toggle.click();
       await expect(entries).toHaveCount(width === 390 ? 5 : 6);
-      await expect(filter.getByRole('option', { name: 'Main', exact: true })).toHaveCount(0);
+      await expect(filter.getByRole('option')).toHaveText(['All', 'Commander']);
       await expect(entries.filter({ hasText: 'Keep the original' })).toHaveCount(1);
     } finally {
       await context.close();
