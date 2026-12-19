@@ -56,11 +56,12 @@ fn evaluate_at(home: &Path, endpoint: &str, input: &Value, questions: &[Value]) 
     if questions.is_empty() || questions.len() > 400 {
         return Err("Decisions request needs between 1 and 400 questions".into());
     }
-    if serde_json::to_vec(input)?.len() > INPUT_LIMIT {
-        return Err("Decisions input exceeds the 32 KiB cost cap".into());
+    let body = json!({"model": MODEL, "input": input, "questions": questions});
+    let encoded = serde_json::to_vec(&body)?;
+    if encoded.len() > INPUT_LIMIT {
+        return Err("Decisions request exceeds the 32 KiB cost cap".into());
     }
     let key = vault::secret_value_at(home, SLUG, DESTINATION, KEY_NAME)?;
-    let body = json!({"model": MODEL, "input": input, "questions": questions});
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_millis(TIMEOUT_MS)))
         .build()
@@ -68,7 +69,8 @@ fn evaluate_at(home: &Path, endpoint: &str, input: &Value, questions: &[Value]) 
     let mut response = agent
         .post(endpoint)
         .header("authorization", format!("Bearer {key}"))
-        .send_json(&body)
+        .header("content-type", "application/json")
+        .send(encoded)
         .map_err(|error| request_error(&error))?;
     let status = response.status().as_u16();
     if !(200..300).contains(&status) {
@@ -123,6 +125,7 @@ mod tests {
     const A: &str = "fixture-vault-key-a";
     const B: &str = "fixture-vault-key-b";
     const DECOY: &str = "fixture-env-decoy";
+    mod body_cap;
 
     #[derive(Clone)]
     enum Reply {
@@ -135,6 +138,7 @@ mod tests {
     #[derive(Clone)]
     struct Seen {
         body: Value,
+        encoded_len: usize,
         authorization: String,
     }
 
@@ -259,6 +263,7 @@ mod tests {
         let body = serde_json::from_slice(&buffer[start..start + length]).ok()?;
         Some(Seen {
             body,
+            encoded_len: length,
             authorization,
         })
     }
@@ -303,41 +308,6 @@ mod tests {
         .unwrap();
         let path = home.path().to_path_buf();
         (home, path)
-    }
-    #[test]
-    fn boundaries_and_question_counts_fail_before_network() {
-        let (_home, home) = with_vault(A);
-        let mock = Mock::start();
-        let error = evaluate_at(&home, &mock.url, &json!({"x":1}), &[]).unwrap_err();
-        assert_eq!(
-            error.to_string(),
-            "Decisions request needs between 1 and 400 questions"
-        );
-        assert_error_safe(error.as_ref());
-        let too_many = vec![question(); 401];
-        let error = evaluate_at(&home, &mock.url, &json!({"x":1}), &too_many).unwrap_err();
-        assert_eq!(
-            error.to_string(),
-            "Decisions request needs between 1 and 400 questions"
-        );
-        assert_error_safe(error.as_ref());
-        let over = json!("x".repeat(INPUT_LIMIT - 1));
-        assert_eq!(serde_json::to_vec(&over).unwrap().len(), INPUT_LIMIT + 1);
-        let error = evaluate_at(&home, &mock.url, &over, &[question()]).unwrap_err();
-        assert_eq!(
-            error.to_string(),
-            "Decisions input exceeds the 32 KiB cost cap"
-        );
-        assert_error_safe(error.as_ref());
-        assert_eq!(mock.seen().len(), 0);
-        let exact = json!("x".repeat(INPUT_LIMIT - 2));
-        assert_eq!(serde_json::to_vec(&exact).unwrap().len(), INPUT_LIMIT);
-        mock.push(Reply::Json(ok_body(0.5)));
-        assert!(evaluate_at(&home, &mock.url, &exact, &[question()]).is_ok());
-        mock.push(Reply::Json(ok_body(0.5)));
-        let max_questions = vec![question(); 400];
-        assert!(evaluate_at(&home, &mock.url, &json!({"x":1}), &max_questions).is_ok());
-        assert_eq!(mock.seen().len(), 2);
     }
     #[test]
     fn mock_endpoint_fixes_success_errors_timeout_refusal_and_shapes() {
