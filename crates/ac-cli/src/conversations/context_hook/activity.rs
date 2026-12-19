@@ -155,6 +155,11 @@ fn collect<'a>(value: &'a Value, key: Option<&'a str>, out: &mut Vec<(&'a str, &
                 collect(child, Some(name), out);
             }
         }
+        Value::Array(_) if matches!(key, Some("command" | "cmd")) => {
+            if let Some(key) = key {
+                out.push((key, value));
+            }
+        }
         Value::Array(items) => {
             for child in items {
                 collect(child, key, out);
@@ -375,6 +380,53 @@ mod tests {
                 .any(|action| action.path == Path::new("/repo/src/tool.py"))
         );
         assert!(!format!("{found:?}").contains("secret contents"));
+    }
+
+    #[test]
+    fn direct_argv_execution_records_python_script_through_local_hook() {
+        let tmp = tempfile::tempdir().unwrap();
+        let state = tmp.path().join("state");
+        let pushed = json!({
+            "hook_event_name": "PreToolUse",
+            "session_id": "smells-argv-test",
+            "turn_id": "t",
+            "tool_name": "exec_command",
+            "tool_input": {"cmd": ["python3", "/state/example.py"]}
+        });
+        let hook = ac_agents::hook(&pushed).unwrap().unwrap();
+        let env = Env {
+            state: &state,
+            vars: Default::default(),
+            checkout: "/repo",
+            now: 7_200,
+        };
+        super::super::handle_event(&hook, "codex", &env, &pushed).unwrap();
+        let db = Connection::open(state.join("codex-inputs.sqlite3")).unwrap();
+        let found: (String, Option<String>, Option<String>, Option<String>, i64) = db
+            .query_row(
+                "SELECT kind, executable, language, subject, inside FROM activity_event WHERE session=?1",
+                ["smells-argv-test"],
+                |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                    ))
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            found,
+            (
+                "command".into(),
+                Some("python3".into()),
+                Some("Python".into()),
+                Some("example.py".into()),
+                0,
+            )
+        );
     }
 
     #[test]
