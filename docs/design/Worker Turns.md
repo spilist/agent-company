@@ -2,7 +2,7 @@
 profile: design
 ---
 
-A worker holds a tmux window and a work slot from its start until someone types an exit into the window, and a CLI whose composer ac cannot read (OpenCode) is never exited by ac.
+A worker holds a tmux window and a work slot from its start until someone types an exit into the window, and a CLI whose composer ac cannot read (OpenCode, agy, Pi) was never exited by ac before the narrow close described under Smaller alternative.
 The commander asked, in the words the task's requirements quote, on 2026-12-19 07:00 KST "지금 보니 tmux 가 켜지기만 하고 꺼지지 않는 것 같은데 내 착각인가? 대원들 깨우는 구조가 최적인가?" and earlier "non interactive mode 로 뜨든가 해야 하는 거 아닌가? 냄새 나네" (task `ws-main-1219-wake`, requirement 2).
 Required outcome: a worker that has reported or is waiting holds no window, no process and no slot, and the commander sees a worker's screen only when they ask for it; what must survive is delivery and `seen` of mid-work messages, resuming the same conversation, the web Terminal view, rotation and account choices, slot isolation and the member workflow.
 This note is the design and the measured per-CLI evidence; its one code change is the narrow close of an unreadable-composer pane after a report or wait (see Smaller alternative). At the CLI level, a Codex task was done in two turns with a correction between them and no process left behind, and the other three CLIs were shown to remember turn 1 in turn 2 (none was given a correction); nothing runs through ac, and the after-count is unmeasured until step 2 ships.
@@ -60,7 +60,7 @@ This is why step 2 is the Lean state change and not an adapter addition, and why
 ## Smaller alternative
 
 Only the exit: have `pass` end an OpenCode pane through overlord's process kill instead of typed text.
-Dropped as the whole answer because it leaves waiting workers holding slots and start failures hidden in windows, which are two of the three leaks the commander listed; main's 09:15 correction on the task thread asked for it first, and it is built in the same change: `pass` closes a pane whose composer overlord cannot read once the report or wait is recorded (`pass.rs`, test `a_pane_whose_composer_cannot_be_read_is_closed_after_the_report_not_typed_into`). It fixes the OpenCode leak only; waiting workers of every CLI still hold their slot until step 2.
+Dropped as the whole answer because it leaves waiting workers holding slots and start failures hidden in windows, which are two of the three leaks the commander listed; main's 09:15 correction on the task thread asked for it first, and it is built in the same change: `pass` closes a pane whose composer overlord cannot read once the report or wait is recorded (`pass.rs`, test `a_pane_whose_composer_cannot_be_read_is_closed_after_the_report_not_typed_into`). It covers local workers of the CLIs whose composer overlord cannot read (OpenCode, agy, Pi) once the task is reported or its sortie rested untaken, and loses unsent composer text there; Codex, Claude and Muse still need a clear composer, a peer worker or exact restart still waits for a person, a worker idle with taken but unreported work keeps its pane, and a dirty slot stays held, so waiting workers keep their slot until step 2.
 
 ## Rule placement
 

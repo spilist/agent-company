@@ -287,6 +287,9 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
                     // An agent that cannot report a clear composer is never asked to exit;
                     // its report or wait is recorded, so the pane is closed instead.
                     if refused.as_deref() == Some(UNREADABLE_COMPOSER) && !displaced {
+                        if !overlord::sessions(&base)?.iter().any(|p| here(&p)) {
+                            return Err("The pane changed; nothing was closed".into());
+                        }
                         overlord::close(&base, pane)?;
                         typed = json!("closed the pane");
                         false
