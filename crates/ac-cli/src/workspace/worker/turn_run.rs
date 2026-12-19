@@ -337,6 +337,7 @@ pub(super) fn drive(
             .map(|e| json!({"id":e["id"],"digest":e["digest"]}))
             .collect::<Vec<_>>()
     );
+    record["waits_before"] = json!(turn::wait_count(&view, ctx.name));
     record["status"] = json!("starting");
     record["pid"] = Value::Null;
     record["start_ticks"] = Value::Null;

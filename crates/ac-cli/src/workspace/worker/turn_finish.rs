@@ -179,7 +179,10 @@ pub(super) fn finish_turn(
             })
     });
     let had_work = !record["in_flight"].as_array().is_some_and(|a| a.is_empty()) || acked_mid;
-    if error.is_some() || (had_work && phase == "running") {
+    let waited =
+        turn::wait_count(&view, ctx.name) > record["waits_before"].as_u64().unwrap_or(0) as usize;
+    let unreported_wait = phase == "waiting" && !waited;
+    if error.is_some() || (had_work && (phase == "running" || unreported_wait)) {
         let message =
             error.unwrap_or_else(|| "turn CLI exited before reporting or waiting".to_owned());
         if !interrupt(ctx, record, message.clone())? {

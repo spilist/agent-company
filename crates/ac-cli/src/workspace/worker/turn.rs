@@ -222,6 +222,20 @@ pub(super) fn pending_comments(
     pending
 }
 
+pub(super) fn wait_count(view: &Value, name: &str) -> usize {
+    view["comments"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|c| {
+            c["actor"] == name
+                && c["body"]
+                    .as_str()
+                    .is_some_and(|body| body.starts_with("Waiting task:"))
+        })
+        .count()
+}
+
 pub(super) fn commit_acks(record: &mut Value, view: &Value, name: &str) {
     let Some(in_flight) = record["in_flight"].as_array() else {
         return;

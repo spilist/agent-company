@@ -206,3 +206,30 @@ fn a_mid_turn_acknowledged_correction_resumes_after_abnormal_exit() {
     assert_eq!(pids(&f).len(), 2);
     pids_dead(&f);
 }
+
+#[test]
+fn a_wait_resumed_clean_exit_after_acknowledging_resumes_on_clock_wake() {
+    let f = setup_wake("WAIT-FIRST then wait for correction.");
+    let first = command(&f, &[]).output().unwrap();
+    assert!(first.status.success(), "{}", String::from_utf8_lossy(&first.stderr));
+    let waited: Value = serde_json::from_slice(&first.stdout).unwrap();
+    assert_eq!(waited["standing"], "waiting");
+    f.w.apply(
+        "correction",
+        "commander",
+        json!({"operation":"comment","thread":TASK,"body":"CORRECTION: STOP-ONCE after wait"}),
+    );
+    let stopped = command(&f, &[]).output().unwrap();
+    assert!(stopped.status.success(), "{}", String::from_utf8_lossy(&stopped.stderr));
+    let interrupted: Value = serde_json::from_slice(&stopped.stdout).unwrap();
+    assert_eq!(interrupted["standing"], "interrupted");
+    let record_path = f.w.store.join("worker-turns/w-turn.json");
+    super::until("the clock wakes the interrupted waiting turn to report", || {
+        (report_summary(&f.w).contains("STOP-ONCE after wait") && !record_path.exists())
+            .then_some(())
+    });
+    assert_zero_slot(&f);
+    assert!(!f.w.credential("w-turn").exists());
+    assert_eq!(pids(&f).len(), 3);
+    pids_dead(&f);
+}
