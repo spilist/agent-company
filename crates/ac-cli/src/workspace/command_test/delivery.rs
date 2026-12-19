@@ -8,15 +8,12 @@ use std::{
     time::{Duration, Instant},
 };
 
-#[path="amend.rs"] #[rustfmt::skip] mod amend;
-#[path="delivery_noise.rs"] #[rustfmt::skip] mod delivery_noise;
+#[path="amend.rs"] #[rustfmt::skip] mod amend; #[path="delivery_noise.rs"] #[rustfmt::skip] mod delivery_noise;
 #[path="delivery_remote.rs"] #[rustfmt::skip] mod delivery_remote; #[path="delivery_reach.rs"] #[rustfmt::skip] mod delivery_reach;
-#[path="delivery_notices.rs"] #[rustfmt::skip] pub(super) mod delivery_notices;
-#[path="delivery_relief.rs"] #[rustfmt::skip] mod delivery_relief;
-#[path="nudge.rs"] #[rustfmt::skip] mod nudge;
-#[path="worker.rs"] #[rustfmt::skip] pub(super) mod worker;
+#[path="delivery_notices.rs"] #[rustfmt::skip] pub(super) mod delivery_notices; #[path="delivery_relief.rs"] #[rustfmt::skip] mod delivery_relief;
+#[path="nudge.rs"] #[rustfmt::skip] mod nudge; #[path="worker.rs"] #[rustfmt::skip] pub(super) mod worker;
 #[path="worker_alert.rs"] #[rustfmt::skip] mod worker_alert;
-
+const NOT_CLEAR: &str = "agent does not report whether its input is clear";
 #[derive(Default)]
 struct Stand {
     panes: Vec<Value>,
@@ -29,7 +26,6 @@ struct Stand {
     waiting: usize,
     observations: usize,
     draft: String,
-    unreadable: bool,
     screen: String,
     quota_exhausted: bool,
     on_create: Option<Box<dyn FnOnce() + Send>>,
@@ -158,10 +154,11 @@ impl Overlord {
             assert!(head.starts_with("post /api/keys "), "{head}");
             let marked = head.contains("\r\nx-overlord: ") && !head.contains("\r\norigin: ");
             let sent: Value = serde_json::from_slice(&request[body..]).unwrap();
-            let (status, error) = if stand.unreadable && sent["expect_idle"] == true {
-                (409, "agent does not report whether its input is clear")
-            } else if !stand.draft.is_empty() && sent["expect_idle"] == true {
-                (409, "input box is not empty")
+            let (status, error) = if !stand.draft.is_empty() && sent["expect_idle"] == true {
+                (
+                    409,
+                    ["input box is not empty", NOT_CLEAR][usize::from(stand.draft == "u")],
+                )
             } else {
                 stand.answer.unwrap_or((200, ""))
             };
@@ -189,9 +186,6 @@ impl Overlord {
     }
     pub(super) fn answers(&self, answer: Option<(u16, &'static str)>) {
         self.0.lock().unwrap().answer = answer;
-    }
-    pub(super) fn unreadable(&self) {
-        self.0.lock().unwrap().unreadable = true;
     }
     pub(super) fn draft(&self, value: &str) {
         self.0.lock().unwrap().draft = value.to_owned();

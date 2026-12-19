@@ -274,7 +274,7 @@ fn exit_warnings_restart_after_success_or_a_reason_change_and_clear_on_work() {
 #[test]
 fn a_pane_whose_composer_cannot_be_read_is_closed_after_the_report_not_typed_into() {
     let mut worker = Worker::reported();
-    worker.stand.unreadable();
+    worker.stand.draft("u");
     assert_eq!(worker.step("exit")["standing"], "finished");
     assert!(worker.files.join("exit").exists());
     assert!(!worker.files.join("exit-refusals").exists());
