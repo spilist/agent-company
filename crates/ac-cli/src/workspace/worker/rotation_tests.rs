@@ -102,6 +102,7 @@ fn discovery_keeps_the_cursor_across_exhaustion_and_login_loss() {
             || Ok(skip.to_vec()),
             |entry| entry.agent != failed,
             |_| UsageAdmitsInputs::default(),
+            |_| None,
             |name| (name != absent).then(|| name.to_string()),
         )
         .map(|(c, _)| c)
@@ -162,6 +163,7 @@ fn a_free_route_starts_while_go_is_exhausted_or_unknown_and_opens_go_only_when_p
                 free: a == "opencode",
                 ..UsageAdmitsInputs::default()
             },
+            |_| None,
             |_| None,
         )
     };

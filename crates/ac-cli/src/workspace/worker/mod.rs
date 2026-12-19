@@ -64,6 +64,8 @@ mod fresh;
 pub mod generated;
 pub(super) mod holdings;
 mod launch;
+mod limit_peer;
+mod limit_recovery;
 mod lost_restart;
 mod lost_seat;
 pub(crate) mod machines;
@@ -312,7 +314,7 @@ fn start(
 }
 
 fn enter(name: &str) -> Result<()> {
-    let (token, tree, files, record) = held(name)?;
+    let (token, tree, files, mut record) = held(name)?;
     let write = |file: &str, value: String| window::write(&token, files.join(file), value);
     if std::env::var("TMUX_PANE").ok().map(Value::from) != Some(record["pane"].clone()) {
         return Err(format!("Refused: this is not the pane recorded for worker {name}").into());
@@ -341,6 +343,22 @@ fn enter(name: &str) -> Result<()> {
         }
         Some(binding)
     };
+    let mut entry_config = None;
+    if let (Some(binding), Some(pair)) = (&binding, &pair) {
+        let fallback =
+            pair.entry_fallback(binding, record["go_fallback"] == true, snapshot.as_ref());
+        let go_first = rotation_generated::go_first(record["free_exhausted"] == true, fallback);
+        if record["free_exhausted"] == true && !fallback {
+            let error = "Free quota was exhausted today and Go was not verified at entry";
+            write("status", format!("not started: {error}"))?;
+            return Err(error.into());
+        }
+        entry_config = Some(if go_first {
+            pair.go_config()
+        } else {
+            pair.entry_config(binding, record["go_fallback"] == true, snapshot.as_ref())
+        });
+    }
     let mut mark = slots::with_claim(&token, |_| fs::File::create_new(files.join("entered")))?
         .map_err(|error| format!("Refused: worker {name} was entered before ({error})"))?;
     write!(mark, "{}", std::process::id())?;
@@ -353,16 +371,23 @@ fn enter(name: &str) -> Result<()> {
     command.current_dir(&start.cwd);
     command.args(&start.argv[1..]).env_clear();
     command.envs(std::env::vars_os().filter(|(name, _)| name.to_str().is_some_and(kept)));
+    let mut entry_go = None;
     if let Some((variable, value)) = provider_key {
         command.env(variable, value);
     }
     if let Some(binding) = binding {
         binding.apply(&mut command);
-        if let Some(pair) = pair {
-            let config =
-                pair.entry_config(&binding, record["go_fallback"] == true, snapshot.as_ref());
+        if let Some(config) = entry_config {
+            let fallback = config["enabled_providers"]
+                .as_array()
+                .is_some_and(|providers| providers.iter().any(|p| p == "opencode-go"));
             command.env("OPENCODE_CONFIG_CONTENT", config.to_string());
+            entry_go = Some(fallback);
         }
+    }
+    if let Some(fallback) = entry_go {
+        record["entry_go_fallback"] = json!(fallback);
+        write("worker.json", record.to_string())?;
     }
     if let Some(hold) = machines::network::before_start(&record)? {
         write("exit", hold.to_string())?;
@@ -428,7 +453,7 @@ pub fn run(args: &[String]) -> Result<()> {
         )
         .map_err(|failure| failure.message)?,
         ["pass", store, endpoint, key, name] => {
-            sweep::sweep_ended(endpoint, Path::new(key));
+            sweep::sweep_ended(endpoint, Path::new(key), Path::new(store));
             pass(Path::new(store), endpoint, key, name)?
         }
         ["enter", name] => return enter(name),

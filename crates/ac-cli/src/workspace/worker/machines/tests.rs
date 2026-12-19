@@ -271,6 +271,39 @@ fn a_peer_with_a_free_route_is_fit_while_go_is_exhausted() {
         availability("opencode", Some(&old), false, true, at, false),
         "No free-first model pair"
     );
+    let exhausted = |positive: bool, fresh: bool| -> Reading {
+        let updated = if fresh {
+            at
+        } else {
+            at.saturating_sub(2_000_000)
+        };
+        serde_json::from_value(json!({
+            "profile":"recognized","observer":true,"configured":true,
+            "quota":{"positive":positive,"updated_at":updated,"reset_at":null},
+            "free":true,"free_exhausted":true
+        }))
+        .unwrap()
+    };
+    let negative = exhausted(false, true);
+    let positive = exhausted(true, true);
+    assert!(!negative.fit("opencode", false, true, at));
+    assert!(positive.fit("opencode", false, true, at));
+    assert!(!exhausted(true, false).fit("opencode", false, true, at));
+    assert_eq!(
+        availability("opencode", Some(&negative), false, true, at, false),
+        "Quota exhausted"
+    );
+    assert!(
+        survey(json!({"opencode": serde_json::to_value(&positive).unwrap()}))
+            .unrouted()
+            .is_empty(),
+        "an exhausted peer with positive Go stays routable"
+    );
+    assert_eq!(
+        survey(json!({"opencode": serde_json::to_value(&negative).unwrap()})).unrouted(),
+        ["opencode"],
+        "an exhausted peer without positive Go is skipped"
+    );
 }
 
 fn host_facts(mobility: Mobility, at: u64) -> facts::Facts {
