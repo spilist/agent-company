@@ -1,4 +1,3 @@
-//! Run one reviewer: select, spawn, validate and record.
 use super::super::{overlord, rotation};
 use super::check::{
     Args, PROMPT_CAP, effective_prompt, now_ms, parse_args, read_bounded, skill_snapshot,

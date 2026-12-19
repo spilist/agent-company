@@ -1,4 +1,3 @@
-//! Durable local state for reviewer runs, bounded by rows and SQLite pages.
 use super::super::Result;
 use super::record::{RunRecord, Tokens};
 use crate::storage;
@@ -94,8 +93,6 @@ fn write(
     Ok(())
 }
 
-/// Claim `record.id` exclusively: true only for the one caller whose insert created the row.
-/// The primary key decides between overlapping callers, so a loser must follow the stored row.
 pub(super) fn insert_started(root: &Path, record: &RunRecord, deadline: u64) -> Result<bool> {
     let db = database(root)?;
     let claimed = db.execute(

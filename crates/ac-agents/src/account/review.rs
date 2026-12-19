@@ -1,7 +1,6 @@
 use super::{Binding, profile_directory, route, worker};
 
 impl Binding {
-    /// The effective configured model for a Codex profile or login, when readable.
     pub fn configured_model(&self) -> Option<String> {
         if self.agent != "codex" {
             return None;

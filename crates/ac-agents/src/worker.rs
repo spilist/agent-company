@@ -87,7 +87,6 @@ pub fn worker(name: &str) -> Option<&'static Worker> {
 }
 
 impl Worker {
-    /// The non-interactive reviewer output recipe of this CLI, when ac has one.
     pub fn reviewer_kind(&self) -> Option<ReviewerKind> {
         match self.name {
             "codex" => Some(ReviewerKind::JsonLines),
@@ -97,7 +96,6 @@ impl Worker {
         }
     }
 
-    /// Whether this CLI has a non-interactive reviewer recipe in ac.
     pub fn reviewer(&self) -> bool {
         self.reviewer_kind().is_some()
     }

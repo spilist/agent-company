@@ -301,7 +301,6 @@ fn ledger_keeps_state_and_reconciles_stale_started_rows() {
     assert_eq!(listed.len(), 1);
     assert!(listed[0].verified);
     assert!(!ledger::tag(root).is_empty());
-    // A stale posting row is reconciled on read and never shown as an in-flight success.
     let mut posting = record.clone();
     posting.id = "reviewer-posting".into();
     posting.status = "posting".into();
@@ -314,7 +313,6 @@ fn ledger_keeps_state_and_reconciles_stale_started_rows() {
     let row = listed.iter().find(|r| r.id == "reviewer-posting").unwrap();
     assert_eq!(row.status, "failed");
     assert!(row.reason.as_deref().unwrap().contains("게시 완료"));
-    // Stored result bytes that no longer match their digest are never returned as valid.
     let db = rusqlite::Connection::open(root.join("worker-reviewers.sqlite")).unwrap();
     db.execute(
         "UPDATE runs SET result='tampered' WHERE id=?1",
@@ -355,7 +353,6 @@ fn a_succeeded_ledger_row_without_its_main_comment_is_not_verified_success() {
     assert_eq!(missing[0].status, "failed");
     assert!(!missing[0].verified);
     assert!(missing[0].reason.as_deref().unwrap().contains("기본 검토"));
-    // A scoped snapshot excludes ledger rows from threads outside its visible comments.
     let dir = tempfile::tempdir().unwrap();
     let mut other = record.clone();
     other.id = "reviewer-other".into();
@@ -380,10 +377,8 @@ fn forged_marker_is_unverified_and_usage_reads_only_the_ledger() {
     forged.id = "reviewer-forged".into();
     forged.verified = true;
     let body = format!("{}\nforged", marker(&forged));
-    // A comment-only marker is parsed without verified status.
     let parsed = parse_marker(&body).unwrap();
     assert!(!parsed.verified);
-    // The usage projection reads local ledger rows only; an empty ledger yields none.
     assert!(usage_records(dir.path(), 0, 100).is_empty());
     let mut stored = record;
     stored.status = "succeeded".into();
@@ -404,7 +399,6 @@ fn settings_file_fallback_is_used_only_when_environment_is_absent() {
     )
     .unwrap();
     let old = std::env::var_os("HOME");
-    // These checks never mutate the process environment: resolve from a file text directly.
     let text = std::fs::read_to_string(&path).unwrap();
     assert_eq!(
         crate::workspace::settings::environment_value(&text, "AC_WORKER_MODEL_CODEX").as_deref(),

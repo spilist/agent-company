@@ -1,4 +1,3 @@
-//! Reviewer inputs: parsed arguments, pinned subject, tree and critique-skill snapshot.
 use super::super::Result;
 use super::super::client;
 use crate::{journal::store::validate_key, storage::digest};

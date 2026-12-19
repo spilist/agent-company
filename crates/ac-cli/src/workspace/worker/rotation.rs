@@ -189,8 +189,6 @@ pub(super) fn select_with(
     select_impl(store, base, skips, setting(), |_| true)
 }
 
-/// Selects a CLI that has a non-interactive reviewer recipe, using the same cursor,
-/// account, profile, quota and allowlist decisions as worker starts.
 pub(super) fn select_reviewer(store: &Path, base: &str) -> Result<Selected> {
     let db = crate::storage::read_database(&store.join("journal.sqlite3"))?;
     select_impl(

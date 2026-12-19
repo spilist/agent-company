@@ -1,4 +1,3 @@
-//! The reviewer-run record, its comment marker, rendering and result chunking.
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -181,7 +180,6 @@ pub(crate) fn render_success(
     record: &RunRecord,
     result: &str,
 ) -> Result<(RunRecord, Vec<String>), String> {
-    // Fixed reserves keep chunk boundaries identical across fresh runs and resume.
     const FIRST_RESERVE: usize = 8192;
     const PART_RESERVE: usize = 160;
     let mut rec = record.clone();

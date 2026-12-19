@@ -1,4 +1,3 @@
-//! Helpers for one reviewer run: arguments, temp prompt, read-only checks and selection.
 use super::super::{launch, rotation};
 use super::Result;
 use super::check::{Args, skill_snapshot, tree_state};

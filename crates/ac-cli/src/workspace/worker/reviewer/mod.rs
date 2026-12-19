@@ -1,4 +1,3 @@
-//! One ac-owned non-interactive reviewer run: select, execute, validate, record.
 use super::{Result, client};
 use crate::{storage, workspace::types::Comment};
 use check::{Args, now_ms};
@@ -149,7 +148,6 @@ fn resume_publish(
     let (mut ready, bodies) = record::render_success(&base, result)
         .map_err(|e| -> Box<dyn std::error::Error> { e.into() })?;
     let parts = bodies.len() as u64;
-    // Validate any existing part before publishing anything else; tampering is not resumable.
     for (index, body) in bodies.iter().enumerate() {
         let part = index as u64 + 1;
         let key = if part == 1 {
@@ -277,7 +275,6 @@ fn existing_id(
     proposal_info: Option<&Value>,
 ) -> Result<()> {
     let saved = &stored.record;
-    // A bare claim row has not recorded its subject, prompt or commit yet; only the thread is known.
     let differs = |saved: Option<&str>, now: &str| saved.is_some_and(|saved| saved != now);
     if saved.thread != args.thread
         || differs(saved.subject.as_deref(), &args.subject)

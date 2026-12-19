@@ -1,4 +1,3 @@
-//! Bounded child execution and fail-closed parsing of each CLI's structured output.
 use super::record::Tokens;
 use ac_agents::worker::ReviewerKind;
 use serde_json::Value;
