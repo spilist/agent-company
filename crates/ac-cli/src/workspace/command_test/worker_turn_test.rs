@@ -1,0 +1,281 @@
+use super::*;
+use serde_json::{Value, json};
+use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf, process::{Command, Stdio}};
+
+const BODY: &str = r#"/usr/bin/python3
+import sys, os, json, time, re, subprocess, uuid
+args = sys.argv[1:]
+m = re.search(r'Read the file (.+) and do what it says\.', args[-1] if args else '')
+prompt = open(m.group(1)).read() if m else ''
+def rx(pat):
+    mm = re.search(pat, prompt)
+    if not mm: raise SystemExit('missing ' + pat)
+    return mm.group(1)
+key = rx(r'KEY is (\S+) and TASK is')
+task = rx(r'KEY is \S+ and TASK is ([^.\s]+)')
+endpoint = rx(r'ENDPOINT is `([^`]+)`')
+ac = rx(r'AC is `([^`]+)`')
+files = rx(r'Write request files in ([^.\n]+)')
+store = os.path.dirname(os.path.dirname(key))
+def apply(command):
+    path = os.path.join(files, 'req-' + uuid.uuid4().hex + '.json')
+    open(path, 'w').write(json.dumps({'key': 'turn-' + uuid.uuid4().hex, 'command': command}))
+    p = subprocess.run([ac, 'workspace', 'apply', endpoint, key, path], capture_output=True, text=True)
+    if p.returncode != 0: raise RuntimeError(p.stderr + p.stdout)
+    return json.loads(p.stdout)
+def view():
+    p = subprocess.run([ac, 'workspace', 'task', endpoint, key, task], capture_output=True, text=True)
+    if p.returncode != 0: raise RuntimeError(p.stderr + p.stdout)
+    return json.loads(p.stdout)
+def expected(v):
+    return next(x for x in v['threads'] if x['target'] == {'kind':'task','id':task})['basis']['task']['expected']
+print(json.dumps({'thread_id':'thread-turn-1'}), flush=True)
+for _ in range(200):
+    if os.path.exists(key): break
+    time.sleep(0.05)
+else: raise SystemExit('no credential')
+open(os.path.join(store, 'turn-pids.txt'), 'a').write(str(os.getpid()) + '\n')
+v = view()
+if '--- message ' not in prompt:
+    t = v['journal']['tasks'][0]
+    if t['state']['phase'] == 'ready':
+        apply({'operation':'take','task':task,'expected':expected(v)})
+        v = view(); t = v['journal']['tasks'][0]
+    req = json.dumps(t['revisions'][-1])
+    if 'WAIT-FIRST' in req:
+        apply({'operation':'wait','task':task,'expected':expected(v),'sortie':t['current_sortie'],
+               'reason':'Need correction','resume_when':'Main sends correction','uncertain':False})
+    else:
+        time.sleep(1.5)
+    print(json.dumps({'type':'turn.completed','usage':{'input_tokens':10,'cached_input_tokens':5,'output_tokens':2}}), flush=True)
+    print(json.dumps({'type':'item.completed','item':{'type':'agent_message','text':'turn 1'}}), flush=True)
+    sys.exit(0)
+blocks = re.findall(r'--- message (\S+) from (\S+) \(digest (\S+)\) ---\n(.*?)(?=\n--- message |\nacknowledge:|\Z)', prompt, re.S)
+if not blocks: raise SystemExit('no correction in resume')
+correction = ''
+for cid, actor, digest, body in blocks:
+    apply({'operation':'acknowledge','thread':task,'comment':cid,'digest':digest})
+    correction = body.strip()
+v = view(); t = v['journal']['tasks'][0]
+apply({'operation':'report','task':task,'expected':expected(v),'sortie':t['current_sortie'],
+       'summary':'Applied: ' + correction,'evidence':[{'reference':'correction','observation':'applied in next turn'}]})
+print(json.dumps({'type':'turn.completed','usage':{'input_tokens':10,'cached_input_tokens':5,'output_tokens':2}}), flush=True)
+print(json.dumps({'type':'item.completed','item':{'type':'agent_message','text':'reported'}}), flush=True)
+"#;
+
+struct Fixture {
+    w: Workspace,
+    stand: Overlord,
+    root: PathBuf,
+}
+
+fn setup(requirements: &str) -> Fixture {
+    let (w, stand, root) = super::fixture();
+    let (project, bin) = (root.join("project"), root.join("bin"));
+    fs::create_dir_all(&project).unwrap();
+    fs::create_dir_all(&bin).unwrap();
+    super::git(&project, &["init", "--quiet"]);
+    super::git(&project, &["commit", "--quiet", "--allow-empty", "--message", "First"]);
+    fs::write(bin.join("codex"), format!("#!{BODY}")).unwrap();
+    fs::set_permissions(bin.join("codex"), fs::Permissions::from_mode(0o755)).unwrap();
+    w.apply("request", "commander", json!({"operation":"open","title":"Turn task","body":"Write a note","requirements":requirements,"consumer":"commander"}));
+    super::register_starter(&w);
+    let source = w.show()["comments"][0]["source"].clone();
+    w.apply("z-manage", "commander", json!({"operation":"grant","session":STARTER,"scope":{"kind":"company"},"capabilities":["manage","work"],"source":source,"reason":"The starter manages this task"}));
+    w.apply("main-commission", "commander", json!({"operation":"commission","role":"main","sessions":[STARTER],"scope":{"kind":"company"},"capabilities":["manage","work"],"source":w.show()["comments"][0]["source"],"reason":"Main owns returned conversations"}));
+    w.apply("main-bind", STARTER, json!({"operation":"bind","commission":"main-commission","generation":0,"session":STARTER,"reason":"Main is active","evidence":[{"reference":"fixture","observation":"Main is registered"}]}));
+    Fixture { w, stand, root }
+}
+
+fn command(f: &Fixture, args: &[&str]) -> Command {
+    let store = f.w.store.to_str().unwrap();
+    let key = f.w.credential(STARTER);
+    let key = key.to_str().unwrap();
+    let mut command = super::worker(&f.w, "", args);
+    command.args(["turn", store, &f.w.endpoint, key, "w-turn", TASK]);
+    command
+}
+
+fn assert_zero_slot(f: &Fixture) {
+    let slots = f.root.join("slots");
+    assert_eq!(super::worker_roots_test::token_at(&slots, "w-turn"), "");
+    let state: Value = serde_json::from_slice(&fs::read(slots.join("state.json")).unwrap()).unwrap();
+    assert!(state["slots"].as_array().unwrap().iter().all(|s| s["holder"].is_null()));
+}
+
+fn pids_dead(f: &Fixture) {
+    let path = f.w.store.join("turn-pids.txt");
+    if let Ok(text) = fs::read_to_string(path) {
+        for line in text.lines() {
+            let pid: u32 = line.parse().unwrap();
+            assert!(!Path::new(&format!("/proc/{pid}")).exists(), "pid {pid} still exists");
+        }
+    }
+}
+
+fn report_summary(w: &Workspace) -> String {
+    let view = w.show();
+    view["journal"]["tasks"][0]["latest_report"].as_str().map_or_else(String::new, |id| {
+        view["journal"]["tasks"][0]["reports"].as_array().unwrap().iter()
+            .find(|r| r["id"] == id).unwrap()["summary"].as_str().unwrap().to_owned()
+    })
+}
+
+#[test]
+fn a_real_ac_task_finishes_in_two_noninteractive_turns_with_a_correction() {
+    let f = setup("Finish after a correction.");
+    let first = command(&f, &[])
+        .stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    super::until("the worker takes the task", || {
+        let v = f.w.show();
+        (v["journal"]["tasks"][0]["state"]["phase"] == json!("running")).then_some(())
+    });
+    f.w.apply("correction", "commander", json!({"operation":"comment","thread":TASK,"body":"CORRECTION: use the dated note"}));
+    let out = first.wait_with_output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let between: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!((between["standing"].clone(), between["turn"].clone(), between["session"].clone()), (json!("between"), json!(1), json!("thread-turn-1")));
+    assert_zero_slot(&f);
+    let record: Value = serde_json::from_slice(&fs::read(f.w.store.join("worker-turns/w-turn.json")).unwrap()).unwrap();
+    assert_eq!(record["status"], "between");
+    assert!(record["pid"].is_null());
+    assert!(f.stand.posts(201).is_empty() && f.stand.posts(200).is_empty(), "turn mode opens no window");
+
+    let second = command(&f, &[]).output().unwrap();
+    assert!(second.status.success(), "{}", String::from_utf8_lossy(&second.stderr));
+    let done: Value = serde_json::from_slice(&second.stdout).unwrap();
+    assert_eq!((done["standing"].clone(), done["turn"].clone(), done["session"].clone()), (json!("released"), json!(2), json!("thread-turn-1")));
+    assert_zero_slot(&f);
+    assert!(!f.w.store.join("worker-turns/w-turn.json").exists());
+    let view = f.w.show();
+    assert!(report_summary(&f.w).contains("CORRECTION: use the dated note"), "{view}");
+    let comment = view["comments"].as_array().unwrap().iter().find(|c| c["id"] == "correction").unwrap();
+    assert!(comment["acknowledged_by"].as_array().unwrap().iter().any(|a| a == "w-turn"), "{comment}");
+    assert!(view["grants"].as_array().unwrap().iter().filter(|g| g["id"] == "w-turn-grant").all(|g| g["revoked_at"].is_string()));
+    assert!(!f.w.credential("w-turn").exists());
+    pids_dead(&f);
+}
+
+#[test]
+fn a_waiting_turn_releases_its_slot_and_resumes_the_same_session() {
+    let f = setup("WAIT-FIRST then finish.");
+    let first = command(&f, &[]).output().unwrap();
+    assert!(first.status.success(), "{}", String::from_utf8_lossy(&first.stderr));
+    let waited: Value = serde_json::from_slice(&first.stdout).unwrap();
+    assert_eq!((waited["standing"].clone(), waited["turn"].clone()), (json!("waiting"), json!(1)));
+    assert_eq!(f.w.show()["journal"]["tasks"][0]["state"]["phase"], "waiting");
+    assert_zero_slot(&f);
+    let record: Value = serde_json::from_slice(&fs::read(f.w.store.join("worker-turns/w-turn.json")).unwrap()).unwrap();
+    assert_eq!(record["status"], "waiting");
+    assert!(record["pid"].is_null());
+
+    f.w.apply("correction", "commander", json!({"operation":"comment","thread":TASK,"body":"CORRECTION after wait"}));
+    let second = command(&f, &[]).output().unwrap();
+    assert!(second.status.success(), "{}", String::from_utf8_lossy(&second.stderr));
+    let done: Value = serde_json::from_slice(&second.stdout).unwrap();
+    assert_eq!((done["standing"].clone(), done["turn"].clone(), done["session"].clone()), (json!("released"), json!(2), json!("thread-turn-1")));
+    assert_zero_slot(&f);
+    assert!(report_summary(&f.w).contains("CORRECTION after wait"));
+    pids_dead(&f);
+}
+
+fn pass_command(f: &Fixture) -> Command {
+    let store = f.w.store.to_str().unwrap();
+    let key = f.w.credential(STARTER);
+    let key = key.to_str().unwrap();
+    let mut command = super::worker(&f.w, "", &[]);
+    command.args(["pass", store, &f.w.endpoint, key, "w-turn"]);
+    command
+}
+
+fn pids(f: &Fixture) -> Vec<u32> {
+    fs::read_to_string(f.w.store.join("turn-pids.txt"))
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|line| line.parse().ok())
+        .collect()
+}
+
+#[test]
+fn concurrent_turn_starts_spawn_one_cli_and_a_live_record_spawns_none() {
+    let f = setup("Concurrent start.");
+    let one = command(&f, &[]).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    let two = command(&f, &[]).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    let (a, b) = (one.wait_with_output().unwrap(), two.wait_with_output().unwrap());
+    assert!(a.status.success(), "{}", String::from_utf8_lossy(&a.stderr));
+    assert!(b.status.success(), "{}", String::from_utf8_lossy(&b.stderr));
+    assert_eq!(pids(&f).len(), 1, "two starts on a fresh task ran one CLI");
+    assert_zero_slot(&f);
+
+    let record_path = f.w.store.join("worker-turns/w-turn.json");
+    let mut record: Value = serde_json::from_slice(&fs::read(&record_path).unwrap()).unwrap();
+    let mut sleeper = std::process::Command::new("/bin/sleep").arg("10").spawn().unwrap();
+    record["status"] = json!("running");
+    record["pid"] = json!(sleeper.id());
+    record["start_ticks"] = Value::Null;
+    fs::write(&record_path, serde_json::to_string(&record).unwrap()).unwrap();
+    let live = pass_command(&f).output().unwrap();
+    assert!(live.status.success(), "{}", String::from_utf8_lossy(&live.stderr));
+    assert_eq!(serde_json::from_slice::<Value>(&live.stdout).unwrap()["standing"], "working");
+    assert_eq!(pids(&f).len(), 1, "a recorded live turn is not started twice");
+    let _ = sleeper.kill();
+    let _ = sleeper.wait();
+}
+
+#[test]
+fn an_interrupted_turn_keeps_its_correction_pending_until_the_next_turn() {
+    let f = setup("Interrupted input.");
+    let first = command(&f, &[]).output().unwrap();
+    assert!(first.status.success(), "{}", String::from_utf8_lossy(&first.stderr));
+    f.w.apply("correction", "commander", json!({"operation":"comment","thread":TASK,"body":"CORRECTION: exactly once"}));
+    let view = f.w.show();
+    let comment = view["comments"].as_array().unwrap().iter().find(|c| c["id"] == "correction").unwrap();
+    let digest = comment["source"]["snapshot"].as_str().unwrap();
+    let record_path = f.w.store.join("worker-turns/w-turn.json");
+    let mut record: Value = serde_json::from_slice(&fs::read(&record_path).unwrap()).unwrap();
+    let mut dead = std::process::Command::new("/bin/true").spawn().unwrap();
+    let dead_pid = dead.id();
+    dead.wait().unwrap();
+    record["status"] = json!("running");
+    record["pid"] = json!(dead_pid);
+    record["in_flight"] = json!([{"id":"correction","digest":digest}]);
+    fs::write(&record_path, serde_json::to_string(&record).unwrap()).unwrap();
+    let second = pass_command(&f).output().unwrap();
+    assert!(second.status.success(), "{}", String::from_utf8_lossy(&second.stderr));
+    let done: Value = serde_json::from_slice(&second.stdout).unwrap();
+    assert_eq!((done["standing"].clone(), done["turn"].clone(), done["session"].clone()), (json!("released"), json!(2), json!("thread-turn-1")));
+    assert_eq!(pids(&f).len(), 2, "the correction was delivered by one new turn");
+    assert_zero_slot(&f);
+    assert!(report_summary(&f.w).contains("CORRECTION: exactly once"));
+    let view = f.w.show();
+    let comment = view["comments"].as_array().unwrap().iter().find(|c| c["id"] == "correction").unwrap();
+    assert_eq!(comment["acknowledged_by"], json!(["w-turn"]));
+}
+
+#[test]
+fn launcher_records_pid_before_exec_and_closes_without_execing_when_parent_dies() {
+    let dir = tempfile::tempdir().unwrap();
+    let pidfile = dir.path().join("pid");
+    let side = dir.path().join("side");
+    let ac = env!("CARGO_BIN_EXE_ac");
+    let command = |extra: &mut std::process::Command| {
+        extra.args(["worker", "_turn-exec"]).arg(&pidfile).args(["/usr/bin/touch"]).arg(&side);
+    };
+    let mut first = std::process::Command::new(ac);
+    command(&mut first);
+    let mut first = first.stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+    super::until("the launcher pid file", || pidfile.exists().then_some(()));
+    drop(first.stdin.take());
+    assert!(!first.wait().unwrap().success());
+    assert!(!side.exists(), "no CLI ran without go");
+
+    let _ = fs::remove_file(&pidfile);
+    let mut second = std::process::Command::new(ac);
+    command(&mut second);
+    let mut second = second.stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+    super::until("the second launcher pid file", || pidfile.exists().then_some(()));
+    use std::io::Write;
+    second.stdin.take().unwrap().write_all(b"go\n").unwrap();
+    assert!(second.wait().unwrap().success());
+    super::until("the released command side effect", || side.exists().then_some(()));
+}

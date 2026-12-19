@@ -86,6 +86,9 @@ mod seat_idle;
 pub(super) mod seat_settings;
 mod seat_skip;
 mod trust_alert;
+mod turn;
+mod turn_exec;
+mod turn_run;
 pub(super) mod usage;
 mod window;
 use window::{prompt_tail, window};
@@ -403,6 +406,9 @@ pub fn check(args: &[String]) -> Option<Result<bool>> {
 }
 
 pub fn run(args: &[String]) -> Result<()> {
+    if args.first().map(String::as_str) == Some("_turn-exec") {
+        return turn_exec::wrapper(&args[1..]);
+    }
     let args: Vec<_> = args.iter().map(String::as_str).collect();
     let standing = match args.as_slice() {
         ["list"] => rotation::inventory(),
@@ -429,8 +435,13 @@ pub fn run(args: &[String]) -> Result<()> {
         .map_err(|failure| failure.message)?,
         ["pass", store, endpoint, key, name] => {
             sweep::sweep_ended(endpoint, Path::new(key));
-            pass(Path::new(store), endpoint, key, name)?
+            if turn::exists(Path::new(store), name) {
+                turn::pass(Path::new(store), endpoint, Path::new(key), name)?
+            } else {
+                pass(Path::new(store), endpoint, key, name)?
+            }
         }
+        ["turn", rest @ ..] if !rest.is_empty() => turn::run(rest)?,
         ["enter", name] => return enter(name),
         ["review", pr, head] => super::landing::manual::review(pr.parse()?, head)?,
         ["screens", merge] => super::landing::screens::capture(merge)?,

@@ -5,6 +5,7 @@ use crate::{slots, workspace::delivery::overlord};
 use serde_json::{Value, json};
 use std::{
     fs,
+    io::Write as _,
     path::{Path, PathBuf},
 };
 
@@ -15,14 +16,55 @@ pub(super) fn write(token: &str, path: PathBuf, value: impl AsRef<[u8]>) -> Resu
     Ok(slots::with_claim(token, |_| fs::write(path, value))??)
 }
 
-pub(super) fn markers(token: &str, files: &Path) -> Result<(Option<String>, bool, Option<String>)> {
+pub(super) type Markers = (
+    Option<String>,
+    bool,
+    Option<String>,
+    Option<serde_json::Value>,
+);
+
+pub(super) fn markers(token: &str, files: &Path) -> Result<Markers> {
     let status = super::exit_status(files);
     let marked = fs::read_to_string(files.join("exit")).is_ok();
     let child = fs::read_to_string(files.join("agent"))
         .ok()
         .filter(|_| status.is_none());
+    let closing = fs::read_to_string(files.join("close-intent"))
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok());
     // Validate after the reads, including held's worker record, without locking over I/O.
-    slots::with_claim(token, |_| (status, marked, child))
+    slots::with_claim(token, |_| (status, marked, child, closing))
+}
+
+/// A durable claim-bound write: rename plus sync so an interruption leaves the old or new bytes.
+pub(super) fn write_durable(token: &str, path: PathBuf, value: impl AsRef<[u8]>) -> Result<()> {
+    Ok(slots::with_claim(token, |_| -> std::io::Result<()> {
+        let staged = path.with_extension("new");
+        let mut file = fs::File::create(&staged)?;
+        file.write_all(value.as_ref())?;
+        file.sync_all()?;
+        fs::rename(&staged, &path)?;
+        if let Some(parent) = path.parent() {
+            fs::File::open(parent)?.sync_all()?;
+        }
+        Ok(())
+    })??)
+}
+
+/// Only the exact claim, worker, request, pane and process identity recorded now can close.
+pub(super) fn close_intent_matches(
+    intent: &serde_json::Value,
+    token: &str,
+    name: &str,
+    record: &serde_json::Value,
+) -> bool {
+    intent["token"] == token
+        && intent["worker"] == name
+        && intent["request"] == record["request"]
+        && intent["pane"] == record["pane"]
+        && intent["pid"] == record["pid"]
+        && intent["started"] == record["started"]
+        && intent["cwd"] == record["cwd"]
 }
 
 /// Launch adapters use the canonical checkout or its parent. Both belong to the slot.

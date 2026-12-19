@@ -128,7 +128,8 @@ pub fn seat_act(enabled: bool, landing_pending: bool, free_slot: bool, has_work:
 /// is written; `taken`, `reported`: the session took its task and reported it; `rested`: the agent
 /// ended a turn and waits with no question open; `dirty`: the slot holds uncommitted work;
 /// `assigned`: the task's conversation is assigned to this session; `alive`: the pane runs this
-/// session's agent (not only its shell).
+/// session's agent (not only its shell); `closing`: a claim-bound close intent was recorded before a
+/// pane whose composer cannot be read was closed, reconciling a gone pane as ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Facts {
     pub gone: bool,
@@ -143,6 +144,7 @@ pub struct Facts {
     pub dirty: bool,
     pub assigned: bool,
     pub alive: bool,
+    pub closing: bool,
 }
 
 /// A restart key follows the same attempt, its live route and the revision created by assignment.
@@ -244,7 +246,7 @@ pub enum Standing {
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn stand(f: &Facts) -> Standing {
     if f.gone {
-        if f.marked || (if f.reported {
+        if (f.marked || f.closing) || (if f.reported {
             f.exited
         } else {
             f.assigned && (!f.taken || f.exited)
@@ -537,10 +539,10 @@ impl crate::test_lean::Case for SeatAct {
 #[rustfmt::skip]
 impl crate::test_lean::Case for Facts {
     fn read(value: &serde_json::Value) -> Self {
-        Self { gone: crate::test_lean::Case::read(&value[0]), matching: crate::test_lean::Case::read(&value[1]), marked: crate::test_lean::Case::read(&value[2]), registered: crate::test_lean::Case::read(&value[3]), certain: crate::test_lean::Case::read(&value[4]), exited: crate::test_lean::Case::read(&value[5]), taken: crate::test_lean::Case::read(&value[6]), reported: crate::test_lean::Case::read(&value[7]), rested: crate::test_lean::Case::read(&value[8]), dirty: crate::test_lean::Case::read(&value[9]), assigned: crate::test_lean::Case::read(&value[10]), alive: crate::test_lean::Case::read(&value[11]) }
+        Self { gone: crate::test_lean::Case::read(&value[0]), matching: crate::test_lean::Case::read(&value[1]), marked: crate::test_lean::Case::read(&value[2]), registered: crate::test_lean::Case::read(&value[3]), certain: crate::test_lean::Case::read(&value[4]), exited: crate::test_lean::Case::read(&value[5]), taken: crate::test_lean::Case::read(&value[6]), reported: crate::test_lean::Case::read(&value[7]), rested: crate::test_lean::Case::read(&value[8]), dirty: crate::test_lean::Case::read(&value[9]), assigned: crate::test_lean::Case::read(&value[10]), alive: crate::test_lean::Case::read(&value[11]), closing: crate::test_lean::Case::read(&value[12]) }
     }
     fn show(&self) -> serde_json::Value {
-        serde_json::json!([crate::test_lean::Case::show(&self.gone), crate::test_lean::Case::show(&self.matching), crate::test_lean::Case::show(&self.marked), crate::test_lean::Case::show(&self.registered), crate::test_lean::Case::show(&self.certain), crate::test_lean::Case::show(&self.exited), crate::test_lean::Case::show(&self.taken), crate::test_lean::Case::show(&self.reported), crate::test_lean::Case::show(&self.rested), crate::test_lean::Case::show(&self.dirty), crate::test_lean::Case::show(&self.assigned), crate::test_lean::Case::show(&self.alive)])
+        serde_json::json!([crate::test_lean::Case::show(&self.gone), crate::test_lean::Case::show(&self.matching), crate::test_lean::Case::show(&self.marked), crate::test_lean::Case::show(&self.registered), crate::test_lean::Case::show(&self.certain), crate::test_lean::Case::show(&self.exited), crate::test_lean::Case::show(&self.taken), crate::test_lean::Case::show(&self.reported), crate::test_lean::Case::show(&self.rested), crate::test_lean::Case::show(&self.dirty), crate::test_lean::Case::show(&self.assigned), crate::test_lean::Case::show(&self.alive), crate::test_lean::Case::show(&self.closing)])
     }
 }
 

@@ -283,8 +283,64 @@ fn a_pane_whose_composer_cannot_be_read_is_closed_after_the_report_not_typed_int
     assert!(posts.iter().all(|post| post["text"] != "/exit"), "no exit text: {posts:?}");
     let tail: Vec<_> = posts[posts.len() - 2..].iter().map(|post| (post["key"].as_str(), post["text"].as_str())).collect();
     assert_eq!(tail, [(Some("C-b"), None), (None, Some("x"))], "the pane is closed: {posts:?}");
+    let unsent = worker.warning("Worker w5 unsent text not preserved").unwrap();
+    assert!(unsent["summary"].as_str().unwrap().contains("이 대원 창의 미전송 글은 보존되지 않음"), "{unsent}");
     worker.close();
     worker.release();
+    assert!(
+        super::worker_roots_test::has(&worker.w, STARTER, "Worker w5 unsent text not preserved"),
+        "the unsent-text notice survives the slot release: {}",
+        worker.w.show()["conditions"]
+    );
+}
+
+#[test]
+fn a_close_intent_reconciles_a_gone_pane_while_an_ordinary_gone_pane_vanishes() {
+    let worker = Worker::reported();
+    worker.stand.draft("u");
+    worker.stand.set(vec![]);
+    let gone = worker.step("look");
+    assert_eq!((gone["standing"].clone(), gone["act"].clone()), (json!("vanished"), json!("look")));
+    assert!(worker.w.credential("w5").exists(), "ordinary vanished keeps the slot");
+
+    let worker = Worker::reported();
+    worker.stand.draft("u");
+    let record: Value = serde_json::from_str(&fs::read_to_string(worker.files.join("worker.json")).unwrap()).unwrap();
+    let slots = worker.w.directory.path().join("slots");
+    let token = super::worker_roots_test::token_at(&slots, "w5");
+    let intent = json!({"token":token,"worker":"w5","request":record["request"],"pane":record["pane"],"pid":record["pid"],"started":record["started"],"cwd":record["cwd"]});
+    fs::write(worker.files.join("close-intent"), intent.to_string()).unwrap();
+    worker.stand.set(vec![]);
+    assert_eq!(worker.step("release")["standing"], "released");
+    assert!(!worker.w.credential("w5").exists());
+    assert!(!worker.files.exists());
+    assert!(super::worker_roots_test::has(&worker.w, STARTER, "Worker w5 unsent text not preserved"));
+}
+
+#[test]
+fn a_refused_close_keeps_its_intent_and_a_dirty_intent_stays_left_work() {
+    let mut worker = Worker::reported();
+    worker.stand.draft("u");
+    worker.stand.answers(Some((409, "busy")));
+    let failed = pass_command(&worker.w).output().unwrap();
+    assert!(!failed.status.success());
+    assert!(worker.files.join("close-intent").exists());
+    assert!(!worker.files.join("exit").exists());
+    assert!(worker.warning("Worker w5 unsent text not preserved").is_none());
+    worker.stand.answers(None);
+    assert_eq!(worker.step("exit")["standing"], "finished");
+    assert!(worker.files.join("exit").exists());
+    worker.close();
+
+    fs::write(worker.home.join("tree/left.txt"), "").unwrap();
+    let record: Value = serde_json::from_str(&fs::read_to_string(worker.files.join("worker.json")).unwrap()).unwrap();
+    let token = super::worker_roots_test::token_at(&worker.w.directory.path().join("slots"), "w5");
+    let intent = json!({"token":token,"worker":"w5","request":record["request"],"pane":record["pane"],"pid":record["pid"],"started":record["started"],"cwd":record["cwd"]});
+    fs::write(worker.files.join("close-intent"), intent.to_string()).unwrap();
+    worker.stand.set(vec![]);
+    assert_eq!(worker.step("look")["standing"], "left_work");
+    fs::remove_file(worker.home.join("tree/left.txt")).unwrap();
+    assert_eq!(worker.step("release")["standing"], "released");
 }
 
 #[test]
@@ -369,4 +425,17 @@ fn reused_slot_worker_record_survives_old_pass() {
     assert!(!old.files.join("status").exists());
     assert_eq!(fs::read_to_string(old.files.join("exit-refusals")).unwrap(), count);
     assert!(!roots::has(&old.w, STARTER, BLOCKED));
+}
+
+#[test]
+fn a_stale_or_wrong_close_intent_does_not_release_or_close() {
+    let worker = Worker::reported();
+    worker.stand.draft("u");
+    let record: Value = serde_json::from_str(&fs::read_to_string(worker.files.join("worker.json")).unwrap()).unwrap();
+    let bad = json!({"token":"wrong","worker":"w5","request":record["request"],"pane":record["pane"],"pid":record["pid"],"started":record["started"],"cwd":record["cwd"]});
+    fs::write(worker.files.join("close-intent"), bad.to_string()).unwrap();
+    worker.stand.set(vec![]);
+    assert_eq!(worker.step("look")["standing"], "vanished");
+    assert!(worker.w.credential("w5").exists());
+    assert!(!worker.files.join("exit").exists());
 }

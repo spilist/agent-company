@@ -136,7 +136,8 @@ is recorded; `certain`: the pane shows an agent with an exact session id; `exite
 is written; `taken`, `reported`: the session took its task and reported it; `rested`: the agent
 ended a turn and waits with no question open; `dirty`: the slot holds uncommitted work;
 `assigned`: the task's conversation is assigned to this session; `alive`: the pane runs this
-session's agent (not only its shell). -/
+session's agent (not only its shell); `closing`: a claim-bound close intent was recorded before a
+pane whose composer cannot be read was closed, reconciling a gone pane as ended. -/
 structure Facts where
   gone : Bool
   matching : Bool
@@ -150,6 +151,7 @@ structure Facts where
   dirty : Bool
   assigned : Bool
   alive : Bool
+  closing : Bool
 
 /-- A restart key follows the same attempt, its live route and the revision created by assignment. -/
 def restartKey (attempt routed : Bool) (before current : Nat) (sameGeneration : Bool) : Bool :=
@@ -274,7 +276,7 @@ theorem no_trust_alert_without_a_detected_dialog (f : Facts) (child : Bool) :
 A failed pane listing can look empty while the agent still runs. -/
 def stand (f : Facts) : Standing :=
   if f.gone then
-    if f.marked || (if f.reported then f.exited else f.assigned && (!f.taken || f.exited)) then
+    if f.marked || f.closing || (if f.reported then f.exited else f.assigned && (!f.taken || f.exited)) then
       (if f.dirty then .leftWork else .released)
     else .vanished
   else if f.assigned && !f.alive && f.exited && f.matching then
@@ -410,13 +412,18 @@ theorem a_pane_is_closed_exactly_when_marked_matching_and_owing_no_report :
       ((f.assigned = true ∧ f.alive = false ∧ f.exited = true) ∨ (f.taken = false ∨ f.reported = true)) := by facts
 
 theorem a_slot_is_released_exactly_after_its_dead_pane_is_gone_with_no_uncommitted_work :
-    ∀ f : Facts, (stand f).act = .release ↔ f.dirty = false ∧ ((f.gone = true ∧ (f.marked = true ∨ (f.reported = false ∧ f.assigned = true ∧ (f.taken = false ∨ f.exited = true)) ∨ (f.reported = true ∧ f.exited = true))) ∨ (f.gone = false ∧ f.matching = true ∧ f.assigned = true ∧ f.alive = false ∧ f.exited = true ∧ f.marked = false)) := by
+    ∀ f : Facts, (stand f).act = .release ↔ f.dirty = false ∧ ((f.gone = true ∧ (f.marked = true ∨ f.closing = true ∨ (f.reported = false ∧ f.assigned = true ∧ (f.taken = false ∨ f.exited = true)) ∨ (f.reported = true ∧ f.exited = true))) ∨ (f.gone = false ∧ f.matching = true ∧ f.assigned = true ∧ f.alive = false ∧ f.exited = true ∧ f.marked = false)) := by
   facts
 
 /-- A missing pane cannot establish exit after a take, a report or loss of assignment. -/
 theorem a_missing_pane_alone_never_releases_a_worker :
-    ∀ f : Facts, f.gone = true → f.marked = false → (f.taken = true ∨ f.reported = true ∨ f.assigned = false) → f.exited = false →
+    ∀ f : Facts, f.gone = true → f.marked = false → f.closing = false → (f.taken = true ∨ f.reported = true ∨ f.assigned = false) → f.exited = false →
       (stand f).act ≠ .release := by facts
+
+theorem a_recorded_close_intent_releases_a_clean_gone_pane (f : Facts)
+    (gone : f.gone = true) (closing : f.closing = true) (clean : f.dirty = false) :
+    (stand f).act = .release := by
+  simp [stand, gone, closing, clean, Standing.act]
 
 theorem a_pass_waits_exactly_for_an_unseen_or_unrested_agent_and_otherwise_acts_or_asks_a_person :
     ∀ f : Facts, (stand f).act = .wait ↔ f.gone = false ∧ f.matching = true ∧ f.marked = false ∧
