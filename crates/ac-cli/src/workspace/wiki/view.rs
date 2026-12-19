@@ -385,3 +385,181 @@ pub(in crate::workspace) fn published(db: &Connection, id: &str) -> Result<Publi
         id,
     )
 }
+
+/// The board refresh only needs publication state and, for the open conversation, its full
+/// proposals, reviews and rendered text. Proposals on other conversations keep their titles and
+/// status without carrying every review or markdown body through each refresh.
+pub(in crate::workspace) fn preview(
+    db: &Connection,
+    root: &Path,
+    threads: &[Thread],
+    selected: Option<&str>,
+) -> Result<Wiki> {
+    let mut tasks = HashMap::new();
+    for thread in threads {
+        if let Some(id) = task_id(thread)
+            && let std::collections::hash_map::Entry::Vacant(entry) = tasks.entry(id)
+        {
+            entry.insert(super::task(db, id)?);
+        }
+    }
+    let visible: HashMap<&str, &Thread> = threads.iter().map(|t| (t.id.as_str(), t)).collect();
+    let mut proposals = vec![];
+    for proposal in journal::store::query::<Proposal>(
+        db,
+        "SELECT document FROM workspace_proposals ORDER BY sequence",
+        [],
+    )? {
+        let Some(thread) = visible.get(proposal.thread.as_str()) else {
+            continue;
+        };
+        let standing = super::standing(proposal.progress);
+        let basis = proposal.basis.as_ref();
+        let task = task_id(thread).and_then(|id| tasks.get(id));
+        let current = current_and_covered(task, thread, basis, standing)
+            && basis.is_some_and(|b| b.previous == thread.context.basis.previous);
+        let chosen = selected == Some(thread.id.as_str());
+        let (review_ready, reviews, html, decisions) = if chosen {
+            let (review_ready, reviews) = super::reviews::assessed(db, &proposal, task)?;
+            (
+                review_ready,
+                reviews,
+                render(&proposal.content, false)?,
+                super::decisions_for(db, &thread.id)?,
+            )
+        } else {
+            (false, vec![], String::new(), vec![])
+        };
+        let raised = vec![];
+        let status = generated::proposal_label(standing, current, review_ready);
+        let critique_status = generated::critique_label(
+            proposal.critique.as_ref().map(|c| u64::from(c.required)),
+            review_ready,
+        );
+        proposals.push(ProposalView {
+            current,
+            html,
+            review_ready,
+            status,
+            critique_status,
+            reviews,
+            decisions,
+            raised,
+            proposal: Proposal {
+                content: if chosen {
+                    proposal.content
+                } else {
+                    String::new()
+                },
+                ..proposal
+            },
+        });
+    }
+    let mut publications = vec![];
+    let mut statement = db.prepare(
+        "SELECT document,state,resolved_at,problem FROM workspace_publications ORDER BY sequence",
+    )?;
+    let rows = statement.query_map([], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, Option<String>>(2)?,
+            row.get::<_, Option<String>>(3)?,
+        ))
+    })?;
+    for row in rows {
+        let (encoded, state, resolved_at, problem) = row?;
+        let publication: Publication = serde_json::from_str(&encoded)?;
+        let Some(thread) = visible.get(publication.thread.as_str()) else {
+            continue;
+        };
+        let task = task_id(thread).and_then(|id| tasks.get(id));
+        let is_head = thread.context.basis.previous.as_ref() == Some(&publication.id);
+        let proposal_ready = proposals
+            .iter()
+            .find(|p| p.proposal.id == publication.proposal)
+            .is_some_and(|p| p.review_ready);
+        let is_current = is_head
+            && current_and_covered(
+                task,
+                thread,
+                publication.basis.as_ref(),
+                super::standing(publication.progress),
+            )
+            && proposal_ready;
+        let observation = "matching";
+        let chosen = selected == Some(thread.id.as_str());
+        let (html, decisions) = if chosen && state == "published" {
+            let recorded =
+                super::decisions_before(db, &publication.thread, Some(&publication.proposal))?;
+            let file = files::observe(root, &publication.path, &publication.digest)?;
+            let html = file
+                .content
+                .map(|text| {
+                    let appendix = super::canonical_appendix(&publication.thread, &recorded);
+                    let article = text.strip_suffix(&appendix).unwrap_or(&text);
+                    render(article, true)
+                })
+                .transpose()?;
+            (html, recorded)
+        } else {
+            (None, vec![])
+        };
+        let status = generated::conclusion_label(
+            super::standing(publication.progress),
+            is_current,
+            Some(File::Matching),
+            publication.basis.is_some(),
+        );
+        publications.push(PublicationView {
+            current: is_current,
+            status,
+            head: is_head,
+            state,
+            resolved_at,
+            problem,
+            observation: observation.into(),
+            html,
+            decisions,
+            raised: vec![],
+            publication,
+        });
+    }
+    let mains = crate::workspace::lifecycle::Mains::read(db)?;
+    let mut owed: Vec<Owed> = Vec::new();
+    for thread in threads {
+        let task = task_id(thread).and_then(|id| tasks.get(id));
+        let completed = task.is_some_and(|t| t.state.phase == Phase::Accepted)
+            || super::resolved(db, &thread.id)?;
+        let published = thread.context.basis.previous.is_some();
+        let dismiss = super::dismissed(db, &thread.id)?;
+        let outstanding =
+            crate::workspace::board::generated::wiki_outstanding(completed, published, dismiss);
+        if outstanding {
+            let proposed = proposals
+                .iter()
+                .any(|p| p.current && p.proposal.thread == thread.id);
+            let owner = task
+                .map(|t| mains.judge(t))
+                .filter(|c| !c.trim().is_empty());
+            let owner = owner.as_deref().unwrap_or("main");
+            owed.push(Owed {
+                thread: thread.id.clone(),
+                task: task_id(thread).cloned(),
+                owner: owner.to_owned(),
+                label: crate::workspace::board::generated::wiki_owed_label(owner, proposed),
+                needs_new_proposal: crate::workspace::board::generated::needs_new_proposal(
+                    outstanding,
+                    proposed,
+                ),
+            });
+        }
+    }
+    Ok(Wiki {
+        proposals,
+        publications,
+        owed,
+        decisions_made: vec![],
+        report_reviews: vec![],
+    })
+}

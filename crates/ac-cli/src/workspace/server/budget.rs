@@ -78,7 +78,7 @@ fn write_samples(root: &Path, samples: &[(u64, u64)]) -> Result<()> {
     for (at, size) in samples {
         writeln!(file, "{at} {size}")?;
     }
-    file.persist(&root.join(SAMPLES))
+    file.persist(root.join(SAMPLES))
         .map_err(|error| error.error)?;
     Ok(())
 }

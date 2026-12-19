@@ -1,6 +1,6 @@
 use super::{
     Actor, App, Arc, Extension, IntoResponse, Json, Query, Response, State, StatusCode, Value,
-    blocking, blocking_value, budget, first, fold, json, reading, store, terminal,
+    blocking, blocking_value, budget, first, json, reading, store, terminal,
 };
 use crate::workspace::delivery;
 use serde::Deserialize;
@@ -87,6 +87,14 @@ pub(super) async fn snapshot(
     let whole =
         kind == "full" && selection.task.is_none() && selection.session.is_none() && omit.is_none();
     let known = headers.get("if-none-match").cloned();
+    let screen_refresh = headers
+        .get("ac-refresh")
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| value == "1");
+    let selected = headers
+        .get("ac-thread")
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_owned);
     let prepared = blocking_value(move || {
         // The board's statistics follow the clock: this view's tag changes once per refresh
         // interval and with nothing else, so an unchanged interval answers 304 without reading
@@ -120,12 +128,18 @@ pub(super) async fn snapshot(
         };
         let chosen = delivery::chosen(&app.root, &panes)?;
         let view = format!(
-            "{:?}{}{session:?}{overlord:?}{chosen:?}{kind}{:?}{omit:?}",
-            app.started, actor.0, selection.task
+            "{:?}{}{session:?}{overlord:?}{chosen:?}{kind}{:?}{omit:?}{}{:?}",
+            app.started, actor.0, selection.task,
+            if screen_refresh { "screen" } else { "" },
+            selected
         );
         let tag = format!("\"{}\"", store::tag(&app.root, &view, app.revision())?);
         if known.is_some_and(|known| known.to_str().is_ok_and(|known| known.contains(&tag))) {
             return Ok(Prepared::NotModified { tag });
+        }
+        if screen_refresh && kind == "board" && selection.task.is_none() && selection.session.is_none() && omit.is_none() {
+            let value = store::screen_view(&app.root, &actor.0, selected.as_deref())?;
+            return Ok(Prepared::Json { tag, value });
         }
         let first = kind == "first";
         let mut shown = store::snapshot(

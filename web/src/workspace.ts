@@ -159,6 +159,58 @@ they name. It is never a Workspace: goals, conversations and messages beyond tho
 in it, so nothing may conclude from it that they are absent. `written` counts the viewer's drafts. */
 export interface First extends Listing { view: 'first'; written: number }
 export const isFirst = (data: First | Workspace): data is First => 'view' in data;
+
+/** Whether a board answer is the narrow refresh, merged into the board already held. */
+export const isScreen = (data: Workspace | First): data is Workspace & { screen: true } => 'screen' in data && (data as { screen?: unknown }).screen === true;
+const rowsById = <T extends Record<string, unknown>>(oldRows: T[], newRows: T[], key: string): T[] => {
+  const old = new Map(oldRows.map(row => [JSON.stringify(row[key]), row]));
+  const seen = new Set<string>();
+  const merged = newRows.map(row => {
+    const id = JSON.stringify(row[key]);
+    seen.add(id);
+    const before = old.get(id);
+    return before ? { ...before, ...row } as T : row;
+  });
+  for (const [id, row] of old) if (!seen.has(id)) merged.push(row);
+  return merged;
+};
+const mergeTask = (before: Record<string, unknown>, next: Record<string, unknown>) => {
+  const out: Record<string, unknown> = { ...before, ...next };
+  for (const key of ['revisions', 'reports', 'assessments', 'sorties']) {
+    const oldRows = Array.isArray(before[key]) ? before[key] as Record<string, unknown>[] : [];
+    const newRows = Array.isArray(next[key]) ? next[key] as Record<string, unknown>[] : [];
+    if (Array.isArray(next[key])) out[key] = rowsById(oldRows, newRows, key === 'revisions' ? 'revision' : 'id');
+  }
+  return out;
+};
+/** Merge the narrow board refresh into the complete board already drawn, keeping detail for rows the refresh did not carry. */
+export function mergeScreen(current: Workspace, next: Workspace & { screen?: true }): Workspace {
+  const update: Record<string, unknown> = { ...next };
+  delete update.screen;
+  const merged: Record<string, unknown> = { ...current, ...update };
+  if (Array.isArray(update.comments)) {
+    merged.comments = rowsById(current.comments as unknown as Record<string, unknown>[], update.comments as Record<string, unknown>[], 'id')
+      .sort((a, b) => Number(a.sequence) - Number(b.sequence));
+  }
+  if (update.wiki && typeof update.wiki === 'object') {
+    const before = current.wiki, after = update.wiki as Workspace['wiki'];
+    merged.wiki = {
+      ...before, ...after,
+      proposals: rowsById(before.proposals as unknown as Record<string, unknown>[], after.proposals as unknown as Record<string, unknown>[], 'id'),
+      publications: rowsById(before.publications as unknown as Record<string, unknown>[], after.publications as unknown as Record<string, unknown>[], 'id'),
+    };
+  }
+  if (update.journal && typeof update.journal === 'object') {
+    const before = current.journal, after = update.journal as Workspace['journal'];
+    const oldTasks = new Map(before.tasks.map(task => [task.id, task as unknown as Record<string, unknown>]));
+    const tasks = after.tasks.map(task => oldTasks.has(task.id) ? mergeTask(oldTasks.get(task.id)!, task as unknown as Record<string, unknown>) : task);
+    merged.journal = { ...before, ...after, tasks, missions: after.missions ?? before.missions };
+  }
+  if (update.main_brief && typeof update.main_brief === 'object') {
+    merged.main_brief = { ...(current.main_brief ?? {}), ...(update.main_brief as Workspace['main_brief']) };
+  }
+  return merged as unknown as Workspace;
+}
 /** One authenticated read per id, kept until it fails so that a later call reads again. */
 export function cachedRead(url: (id: string) => string, token: () => string, failure: string, read: (response: Response) => Promise<string>) {
   const cache = new Map<string, Promise<string>>();

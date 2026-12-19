@@ -177,6 +177,18 @@ pub(super) fn snapshot(
     first: bool,
     measured: &mut dyn FnMut(Phase),
 ) -> Result<View> {
+    build(root, session, viewer, task, first, measured, None)
+}
+
+fn build(
+    root: &Path,
+    session: Option<&str>,
+    viewer: Option<&str>,
+    task: Option<&str>,
+    first: bool,
+    measured: &mut dyn FnMut(Phase),
+    screen: Option<Option<&str>>,
+) -> Result<View> {
     let mut db = storage::read_database(&root.join("journal.sqlite3"))?;
     let tx = db.transaction()?;
     schema(&tx)?;
@@ -205,10 +217,16 @@ pub(super) fn snapshot(
     let task_threads =
         task.map(|task| task_view::thread_ids(&every, &interpretations, &journal, task));
     let threads = task_view::visible_threads(&every, session, task_threads.as_deref());
-    let mut comments = read_comments(&tx, &threads)?;
+    let mut comments = match screen {
+        Some(selected) => comments::preview(&tx, &threads, selected)?,
+        None => read_comments(&tx, &threads)?,
+    };
     task_view::drop_controller_notices(viewer, &mut comments);
     measured(Phase::Conversations);
-    let wiki = wiki::project(&tx, root, &threads)?;
+    let wiki = match screen {
+        Some(selected) => wiki::preview(&tx, root, &threads, selected)?,
+        None => wiki::project(&tx, root, &threads)?,
+    };
     measured(Phase::Wiki);
     let frames: Vec<Frame> = journal::store::query(
         &tx,
@@ -333,6 +351,16 @@ pub(super) fn snapshot(
     }
     let main_brief = match task_brief {
         Some(brief) => brief,
+        None if screen.is_some() => super::brief::Brief {
+            possible_answers,
+            main_session: super::lifecycle::main_session(&tx)?,
+            instructions: vec![],
+            superseded_texts: vec![],
+            open_work: vec![],
+            open_promises: vec![],
+            waiting_delivery: vec![],
+            waiting_tasks: vec![],
+        },
         None => super::brief::project(&tx, &journal, possible_answers, session, &delivery, &every)?,
     };
     goals.retain(|goal| journal.missions.iter().any(|m| m.id == goal.mission));
@@ -418,6 +446,123 @@ pub(super) fn snapshot(
         perf,
         installed,
     })
+}
+
+/// A board refresh: the same derived rows as the board, with preview comments and summary wiki
+/// rows, built without the whole snapshot's comment and wiki projections. The open conversation
+/// keeps its complete rows. Returned as JSON with `screen: true` so the browser merges it.
+pub(super) fn screen_view(root: &Path, viewer: &str, selected: Option<&str>) -> Result<Value> {
+    let shown = build(
+        root,
+        None,
+        Some(viewer),
+        None,
+        false,
+        &mut |_| {},
+        Some(selected),
+    )?;
+    let mut value = serde_json::to_value(&shown)?;
+    value["screen"] = serde_json::json!(true);
+    if let Some(brief) = value["main_brief"].as_object_mut() {
+        let possible = brief.remove("possible_answers");
+        let main = brief.remove("main_session");
+        brief.clear();
+        if let Some(possible) = possible {
+            brief.insert("possible_answers".into(), possible);
+        }
+        if let Some(main) = main {
+            brief.insert("main_session".into(), main);
+        }
+    }
+    if let Some(proposals) = value["wiki"]["proposals"].as_array_mut() {
+        for proposal in proposals {
+            if selected.is_some_and(|selected| proposal["thread"].as_str() == Some(selected)) {
+                continue;
+            }
+            if let Some(row) = proposal.as_object_mut() {
+                row.remove("content");
+                row.remove("html");
+                row.remove("reviews");
+                row.remove("decisions");
+                row.remove("raised");
+            }
+        }
+    }
+    if let Some(publications) = value["wiki"]["publications"].as_array_mut() {
+        for publication in publications {
+            if selected.is_some_and(|selected| publication["thread"].as_str() == Some(selected)) {
+                continue;
+            }
+            if let Some(row) = publication.as_object_mut() {
+                if row.get("html").is_some_and(Value::is_null) {
+                    row.remove("html");
+                }
+                if row
+                    .get("decisions")
+                    .and_then(Value::as_array)
+                    .is_some_and(Vec::is_empty)
+                {
+                    row.remove("decisions");
+                }
+                if row
+                    .get("raised")
+                    .and_then(Value::as_array)
+                    .is_some_and(Vec::is_empty)
+                {
+                    row.remove("raised");
+                }
+            }
+        }
+    }
+    if let Some(replies) = value["owed_replies"].as_array_mut() {
+        for reply in replies {
+            let thread = reply["thread"].as_str().unwrap_or_default();
+            if selected.is_some_and(|selected| selected == thread) {
+                continue;
+            }
+            if let Some(body) = reply.get("body").and_then(Value::as_str) {
+                let short: String = body.chars().take(512).collect();
+                reply
+                    .as_object_mut()
+                    .map(|row| row.insert("body".into(), Value::String(short)));
+            }
+        }
+    }
+    if let Some(tasks) = value["journal"]["tasks"].as_array_mut() {
+        for task in tasks {
+            let id = task["id"].as_str().unwrap_or_default().to_owned();
+            let mission = task["mission"].as_str().unwrap_or_default().to_owned();
+            if selected.is_some_and(|selected| selected == id || selected == mission) {
+                continue;
+            }
+            task.as_object_mut().map(|row| row.remove("reference"));
+            for report in task["reports"].as_array_mut().into_iter().flatten() {
+                if let Some(row) = report.as_object_mut() {
+                    row.remove("evidence");
+                    if let Some(summary) = row.get("summary").and_then(Value::as_str) {
+                        let short: String = summary.chars().take(500).collect();
+                        row.insert("summary".into(), Value::String(short));
+                    }
+                }
+            }
+            for revision in task["revisions"].as_array_mut().into_iter().flatten() {
+                if let Some(row) = revision.as_object_mut() {
+                    row.remove("authority");
+                    row.remove("reason");
+                }
+            }
+            for assessment in task["assessments"].as_array_mut().into_iter().flatten() {
+                if let Some(row) = assessment.as_object_mut() {
+                    row.remove("evidence");
+                    if let Some(summary) = row.get("summary").and_then(Value::as_str) {
+                        let short: String = summary.chars().take(500).collect();
+                        row.insert("summary".into(), Value::String(short));
+                    }
+                }
+            }
+        }
+    }
+    Ok(value)
 }
 
 pub fn tag(root: &Path, view: &str, revision: Option<i64>) -> Result<String> {

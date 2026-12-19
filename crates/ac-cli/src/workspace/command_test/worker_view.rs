@@ -484,3 +484,124 @@ fn a_missing_estimate_table_is_reported_as_an_estimate_error() {
     assert!(summary.contains("workspace_frames"), "{summary}");
     assert!(!w.store.join("snapshot-budget.log").exists());
 }
+
+fn read_headers(w: &Workspace, actor: &str, route: &str, extra: &[(&str, &str)]) -> (u16, Vec<u8>) {
+    let key = fs::read_to_string(w.credential(actor)).unwrap();
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .build()
+        .into();
+    let mut request = agent
+        .get(format!("{}/api/{route}", w.endpoint))
+        .header("authorization", format!("Bearer {}", key.trim()))
+        .header("accept-encoding", "identity");
+    for &(name, value) in extra {
+        request = request.header(name, value);
+    }
+    let mut response = request.call().unwrap();
+    let status = response.status().as_u16();
+    let body = response.body_mut().read_to_vec().unwrap();
+    (status, body)
+}
+
+#[test]
+fn the_screen_refresh_is_small_does_not_grow_with_records_and_reads_no_full_snapshot() {
+    let w = Workspace::new();
+    w.open();
+    let thread = w.show()["threads"][0]["id"].as_str().unwrap().to_owned();
+    let mut middle = String::new();
+    for n in 0..6 {
+        let body = format!("record-{n} {}", "x".repeat(40_000));
+        w.apply(
+            &format!("record-{n}"),
+            "commander",
+            json!({"operation":"comment","thread":thread,"body":body}),
+        );
+        if n == 3 {
+            middle = format!("record-{n}");
+        }
+    }
+    let started = std::time::Instant::now();
+    let (full_status, full) = read_headers(&w, "commander", "state", &[("ac-view", "board")]);
+    let full_time = started.elapsed();
+    assert_eq!(full_status, 200);
+    let started = std::time::Instant::now();
+    let (screen_status, screen) = read_headers(
+        &w,
+        "commander",
+        "state",
+        &[("ac-view", "board"), ("ac-refresh", "1")],
+    );
+    let screen_time = started.elapsed();
+    assert_eq!(screen_status, 200);
+    let screen: Value = serde_json::from_slice(&screen).unwrap();
+    assert_eq!(screen["screen"], true);
+    assert_eq!(
+        screen["threads"],
+        serde_json::from_slice::<Value>(&full).unwrap()["threads"]
+    );
+    let full_len = full.len();
+    let screen_len = serde_json::to_vec(&screen).unwrap().len();
+    assert!(
+        screen_len * 4 < full_len,
+        "screen {screen_len} full {full_len}"
+    );
+    eprintln!(
+        "board {full_len} bytes in {full_time:?}; screen {screen_len} bytes in {screen_time:?}"
+    );
+    w.apply(
+        "record-6",
+        "commander",
+        json!({"operation":"comment","thread":thread,"body":format!("record-6 {}", "x".repeat(40_000))}),
+    );
+    let (_, full_after) = read_headers(&w, "commander", "state", &[("ac-view", "board")]);
+    let (_, screen_after) = read_headers(
+        &w,
+        "commander",
+        "state",
+        &[("ac-view", "board"), ("ac-refresh", "1")],
+    );
+    assert!(
+        full_after.len() > full_len + 30_000,
+        "{} {}",
+        full_after.len(),
+        full_len
+    );
+    assert!(
+        screen_after.len() < screen_len + 2_048,
+        "screen grew {} -> {}",
+        screen_len,
+        screen_after.len()
+    );
+
+    // A damaged old-middle comment stops the full snapshot but not the screen refresh: the
+    // refresh never builds the full comment projection.
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    let id: String = db
+        .query_row(
+            "SELECT id FROM workspace_comments WHERE thread=?1 AND body LIKE 'record-3 %'",
+            [&thread],
+            |row| row.get(0),
+        )
+        .unwrap();
+    db.execute(
+        "UPDATE workspace_comments SET source='{}' WHERE id=?1",
+        [&id],
+    )
+    .unwrap();
+    assert_ne!(
+        read_headers(&w, "commander", "state", &[("ac-view", "board")]).0,
+        200,
+        "the damaged comment must stop the whole snapshot"
+    );
+    let (status, refreshed) = read_headers(
+        &w,
+        "commander",
+        "state",
+        &[("ac-view", "board"), ("ac-refresh", "1")],
+    );
+    assert_eq!(status, 200);
+    let refreshed: Value = serde_json::from_slice(&refreshed).unwrap();
+    assert_eq!(refreshed["screen"], true);
+    let _ = middle;
+}
