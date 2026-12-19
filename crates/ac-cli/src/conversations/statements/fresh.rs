@@ -19,6 +19,7 @@ pub use source::SourceState;
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
 pub struct Freshness {
+    #[serde(skip)]
     pub session: String,
     pub read_through: Option<String>,
     pub captured_later: Option<u64>,

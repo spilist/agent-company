@@ -108,3 +108,39 @@ fn cli_statements_surface_same_length_and_shorter_rewrites_and_keep_history() {
     assert_eq!(shorter["freshness"]["captured_later"], 0);
     assert_eq!(shorter["freshness"]["sources"][0]["import"], "imported");
 }
+
+#[test]
+fn cli_statements_reconcile_repeated_speech_one_to_one() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let store = root.join("store");
+    let state = state(root);
+    let log = root.join("main.jsonl");
+    write_log(
+        &log,
+        &[
+            typed(SESSION, "a-1", 5, "Same words."),
+            typed(SESSION, "a-2", 6, "Same words."),
+        ],
+    );
+    deliveries(&store, &[]);
+    hook_row(
+        &state,
+        SESSION,
+        "claude",
+        Some(log.to_str().unwrap()),
+        Some(at(5)),
+        "Same words.",
+    );
+    hook_row(
+        &state,
+        SESSION,
+        "claude",
+        Some(log.to_str().unwrap()),
+        Some(at(6)),
+        "Same words.",
+    );
+    let shown = status(&store, &state, SESSION);
+    assert_eq!(events(&shown), ["a-1", "a-2"], "{shown}");
+    assert_eq!(shown["freshness"]["captured_later"], 0, "{shown}");
+}

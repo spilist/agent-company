@@ -21,6 +21,7 @@ pub struct Statement {
 pub struct ArchivedUser {
     pub time: String,
     pub text: String,
+    pub sender: Sender,
 }
 
 pub(super) fn text(event: &Event) -> String {
@@ -50,14 +51,6 @@ pub fn statements(root: &Path, deliveries: &Path, session: &str, sender: Sender)
     let events: Vec<&Event> = entries.iter().map(|entry| &entry.event).collect();
     let texts: Vec<String> = events.iter().map(|event| text(event)).collect();
     let archived_through = events.iter().map(|event| event.timestamp.clone()).max();
-    let archived_users = events
-        .iter()
-        .zip(&texts)
-        .map(|(event, text)| ArchivedUser {
-            time: event.timestamp.clone(),
-            text: text.clone(),
-        })
-        .collect();
     let (deliveries_read, mentions) = delivery_mentions(deliveries, session, &texts)?;
     let rows: Vec<origin::Row> = entries
         .iter()
@@ -85,7 +78,18 @@ pub fn statements(root: &Path, deliveries: &Path, session: &str, sender: Sender)
             }
         })
         .collect();
-    let statements = attribute_all(&rows)
+    let attributed = attribute_all(&rows);
+    let archived_users = events
+        .iter()
+        .zip(&texts)
+        .zip(&attributed)
+        .map(|((event, text), sender)| ArchivedUser {
+            time: event.timestamp.clone(),
+            text: text.clone(),
+            sender: *sender,
+        })
+        .collect();
+    let statements = attributed
         .into_iter()
         .zip(events)
         .zip(texts)
