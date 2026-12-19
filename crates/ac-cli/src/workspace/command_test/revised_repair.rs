@@ -144,7 +144,6 @@ fn rejected_repair(case: Repair) {
     let reject = |w: &Workspace| {
         w.apply("reject", "commander", json!({"operation":"assess","task":TASK,"expected":w.basis(),"report":"ws-old-report","verdict":"reject","summary":"Repair differently","evidence":[{"reference":"fixture","observation":"CI failed"}]}));
     };
-    // The previous main wrote the restart trigger and began the launch; another main replaces it.
     let relieve = || main.set(super::worker_ended_test::relieve_main(&w));
     if matches!(case, Repair::Relieved) {
         let source = w.show()["comments"][0]["source"].clone();
@@ -321,4 +320,23 @@ fn finished_repair_accepted() {
 #[test]
 fn finished_repair_cancelled() {
     rejected_repair(Repair::Cancelled);
+}
+
+#[test]
+fn an_answer_the_previous_main_wrote_starts_the_worker_after_a_relief() {
+    let (mut w, stand, root) = fixture();
+    let project = project(&root, "First");
+    let checkpoint = String::from_utf8(Command::new("git").arg("-C").arg(&project).args(["rev-parse", "HEAD"]).output().unwrap().stdout).unwrap().trim().to_owned();
+    git(&project, &["commit", "--quiet", "--allow-empty", "--message", "Advanced main"]);
+    let picked = prepare(&w, &root, &project, "Resume");
+    w.apply("old-wait", "old-worker", json!({"operation":"wait","task":TASK,"expected":w.basis(),"sortie":picked["result"]["key"],"reason":"Need answer","resume_when":"Main replies","uncertain":false,"commit":checkpoint}));
+    w.apply("resume-answer", "z-main", json!({"operation":"comment","thread":TASK,"body":"Please continue"}));
+    super::worker_ended_test::relieve_main(&w);
+    w.stop();
+    std::fs::write(root.join("resume-enabled"), "").unwrap();
+    stand.set(vec![pane("%5", "shell", "", "running", json!({"session_id":null,"pid":77,"started":5,"cwd":root.join("slots/1")}))]);
+    w.start();
+    let (_, record) = super::super::super::worker_helpers::worker_record(&stand, TASK);
+    assert_eq!(record["resume_report"], "ws-old-wait");
+    assert_eq!(record["resume_trigger"], "resume-answer");
 }

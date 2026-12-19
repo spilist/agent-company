@@ -230,9 +230,6 @@ fn newer(
     Ok(db.query_row("SELECT c.id FROM workspace_comments c JOIN workspace_requests r ON r.key=c.id WHERE c.thread=?1 AND (c.actor='commander' OR EXISTS(SELECT 1 FROM main_binds b WHERE b.session=c.actor AND b.sequence<r.sequence AND r.sequence<b.until)) AND r.sequence>?2 AND (?3 IS NULL OR c.id=?3) ORDER BY r.sequence DESC LIMIT 1", params![task, sequence, required], |r| r.get(0)).optional()?)
 }
 
-/// Whether `trigger` is a comment under `report`'s wait or repair that its author could write:
-/// the commander, or the session that held main when it was posted. A later change of main does
-/// not unwrite it; a session that never held main, or wrote outside its tenure, does not qualify.
 pub(crate) fn valid_trigger(
     db: &rusqlite::Connection,
     task: &str,

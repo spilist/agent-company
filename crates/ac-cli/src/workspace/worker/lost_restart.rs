@@ -104,7 +104,6 @@ impl Restart<'_> {
                 .transpose()?)
         };
         let receipt = |suffix: &str| -> Result<Option<Value>> { Ok(sent(suffix)?.map(|(r, _)| r)) };
-        // The launch is main's own when the acting session is main now or held main as it was sent.
         let by_main = |acting: &Value, sequence: i64| -> Result<bool> {
             Ok(*acting == starter
                 || tx.query_row(

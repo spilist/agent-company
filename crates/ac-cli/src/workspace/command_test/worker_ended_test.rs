@@ -73,7 +73,6 @@ fn seed_rows(w: &Workspace, root: &std::path::Path) {
     ]);
 }
 
-/// Another session replaces the bound main, as in a relief; returns its name.
 pub(super) fn relieve_main(w: &Workspace) -> &'static str {
     let source = w.show()["comments"][0]["source"].clone();
     w.apply("main-ends", "commander", json!({"operation":"revoke_commission","commission":"main-commission","reason":"Relieved"}));
