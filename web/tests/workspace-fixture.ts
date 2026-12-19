@@ -167,8 +167,8 @@ export class Fixture {
           'Workspace outcome uncertain:',
           'Workspace response could not be read',
         ].some(text => error.message.includes(text));
-        if (!uncertain || attempt === 8) throw error;
-        await new Promise(done => setTimeout(done, 100 * (attempt + 1)));
+        if (!uncertain || attempt === 19) throw error;
+        await new Promise(done => setTimeout(done, Math.min(500 * (attempt + 1), 5000)));
       }
     }
   }
