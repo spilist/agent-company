@@ -406,7 +406,7 @@
     {/if}
   {/if}{#if shown && (!readingPage || readerNav.embedded)}
     {#key shown.actor}
-    <div hidden={needsLogin || readingPage} class="frame" style:--board-dock={dock.boardHeight + 'px'} class:collapsed class:railVisible={!!shown.overlord}>
+    <div hidden={needsLogin || readingPage} class="frame" style:--board-dock={dock.boardHeight + 'px'} class:collapsed class:railVisible={!!shown.overlord || shown.actor === 'commander' || !!shown.seat?.machines}>
     {#key sideKey}<Sidebar whole={() => need()} disclosure={{ active: inlinePanel, toggle: togglePanel }} data={shown} {root} {token} {wide} {zoomed} {view} {collapsed} {menu} {theme} {cycleTheme} companyInfo={gate(() => { dismissPanel(); showCompany = !showCompany; })} setView={v => { const go = () => { dismissPanel(); view = v; if (v === 'links') { selected = ''; scrollToStart(); } }; if (v === 'boards') go(); else need(go); }} toggle={toggleSide} zoomTo={gate(zoomTo)} open={gate(open)} {send} disabled={blocked} visit={gate(visit)} mode={sideMode} setMode={m => { dismissPanel(); sideMode = m; }} home={goHome} />{/key}
     <main class="workspace stage board-stack" class:reading={!!selectedThread} inert={covered || !!terminals.current}>
       {#if view !== 'links' && !zoomedBoard}
