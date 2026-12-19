@@ -1,132 +1,66 @@
 use super::Result;
+use super::roster::{self, Entry};
+pub(super) use super::roster::{
+    configured, discovering, enabled_for_binding, enabled_legacy, requested, roster,
+};
 use super::{launch, overlord, rotation_generated, seat, seat_settings};
 use ac_agents::{
     account::{Binding, GO_METERS},
-    worker::{WORKERS, worker},
+    worker::worker,
 };
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::Deserialize;
 use serde_json::Value;
 use std::{
     collections::{HashMap, HashSet},
-    fs,
     path::Path,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(super) struct Entry {
-    pub agent: String,
-    pub account: String,
-    pub enabled: bool,
-}
-
-pub(super) fn discovering(path: &Path) -> Result<bool> {
-    if std::env::var_os("AC_WORKER_AGENTS").is_some_and(|v| !v.is_empty()) {
-        return Ok(false);
-    }
-    match fs::symlink_metadata(path) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(true),
-        Err(e) => Err(e.into()),
-        Ok(_) => Ok(false),
-    }
-}
-
-pub(super) fn configured(path: &Path) -> Result<Option<Vec<Entry>>> {
-    if discovering(path)? {
-        return Ok(None);
-    }
-    let bytes = fs::read(path)
-        .map_err(|e| format!("Cannot read worker configuration {}: {e}", path.display()))?;
-    if bytes.len() > 65536 {
-        return Err("Worker configuration exceeds 64 KiB".into());
-    }
-    let entries: Vec<Entry> = serde_json::from_slice(&bytes)?;
-    if entries.len() > 128 {
-        return Err("Worker configuration exceeds 128 entries".into());
-    }
-    let mut identities = HashSet::new();
-    for entry in &entries {
-        if entry.agent.trim().is_empty()
-            || entry.account.trim().is_empty()
-            || !identities.insert(&entry.agent)
-        {
-            return Err(
-                "Worker entries must have nonempty agent and account, and distinct agent names"
-                    .into(),
-            );
-        }
-    }
-    Ok(Some(entries))
-}
-
-pub(super) fn enabled_entry_names(entries: &[Entry], agent: &str, account: &str) -> bool {
-    entries
-        .iter()
-        .any(|e| e.agent == agent && e.enabled && e.account == account)
-}
-
 pub(super) const PROVIDER_KEYS: ac_agents::account::ProviderKeys =
     &crate::workspace::vault::worker_provider_key;
-
-pub(super) fn named_binding(agent: &str) -> Result<Binding> {
-    let binding = Binding::discover(agent, PROVIDER_KEYS)?;
-    let unreadable = usage_unreadable(&binding);
-    let listed = unreadable
-        && configured(&seat::agents_path()?)?
-            .is_some_and(|entries| enabled_entry_names(&entries, agent, binding.account()));
-    if !rotation_generated::named_admits(unreadable, listed) {
-        return Err(format!(
-            "Refused: another provider bills the {agent} profile, so ac cannot read its usage, and no enabled {agent} entry of this machine's worker-agents.json names the account `ac worker list` prints here; nothing was started"
-        )
-        .into());
-    }
-    Ok(binding)
-}
 
 pub(super) fn observable(caps: &Value, spec: &ac_agents::worker::Worker) -> bool {
     overlord::observes(caps, spec)
         && (spec.provider != "muse" || overlord::builtin(caps, "muse-quota", "quota"))
 }
 
-pub(super) fn inventory() -> Value {
+pub(super) fn inventory() -> Result<Value> {
     let caps = super::base()
         .ok()
         .and_then(|base| overlord::capabilities(&base).ok());
-    Value::Array(
-        WORKERS
-            .iter()
-            .map(|worker| {
-                let profile = Binding::discover(worker.name, PROVIDER_KEYS);
-                let model = launch::automatic(worker);
-                let delivery = caps.as_ref().and_then(|c| overlord::delivers(c, worker.name));
-                let model_name = match &model {
-                    Ok((Some(model), _)) => Some(model.as_str()),
-                    Ok((None, _)) => None,
-                    Err(_) => Some("unavailable"),
-                };
-                let supported = worker.delivery_supported(
-                    profile.as_ref().ok().map(|binding| binding.opencode_db()),
-                    model_name,
-                );
-                let delivery = delivery.map(|advertised| advertised && supported);
-                serde_json::json!({
-                    "agent": worker.name,
-                    "account": profile.as_ref().ok().map(|b| b.account()),
-                    "route": profile.as_ref().ok().and_then(|b| b.route()),
-                    "working_shortcuts": ac_agents::worker::bindings::shortcuts(worker.name),
-                    "delivery": delivery,
-                    "recognized": profile.is_ok() || profile.as_ref().is_err_and(|e| e.is::<ac_agents::account::GoLogin>()),
-                    "problem": profile.err().map(|e| e.to_string()),
-                    "observer": caps.as_ref().map(|c| observable(c, worker)),
-                    "model": model.as_ref().ok().and_then(|(m, _)| m.as_deref()),
-                    "go_model": model.as_ref().ok().and_then(|(_, p)| p.as_ref()).map(|p| p.go.as_str()),
-                    "model_error": model.err().map(|e|e.to_string())
-                })
-            })
-            .collect(),
-    )
+    let (discovery, entries) = roster(&seat::agents_path()?)?;
+    Ok(Value::Array(entries.iter().filter_map(|entry| {
+        let worker = worker(&entry.agent)?;
+        let profile = Binding::discover_profile(worker.name, entry.profile.as_deref(), PROVIDER_KEYS);
+        let model = launch::automatic_named(worker, entry.model.as_deref());
+        let delivery = caps.as_ref().and_then(|c| overlord::delivers(c, worker.name));
+        let model_name = match &model {
+            Ok((Some(model), _)) => Some(model.as_str()),
+            Ok((None, _)) => None,
+            Err(_) => Some("unavailable"),
+        };
+        let supported = worker.delivery_supported(
+            profile.as_ref().ok().map(|binding| binding.opencode_db()),
+            model_name,
+        );
+        let delivery = delivery.map(|advertised| advertised && supported);
+        Some(serde_json::json!({
+            "name": entry.name,
+            "agent": worker.name,
+            "configured": discovery || entry.enabled,
+            "account": profile.as_ref().ok().map(|b| b.account()),
+            "route": profile.as_ref().ok().and_then(|b| b.route()),
+            "working_shortcuts": ac_agents::worker::bindings::shortcuts(worker.name),
+            "delivery": delivery,
+            "recognized": profile.is_ok() || profile.as_ref().is_err_and(|e| e.is::<ac_agents::account::GoLogin>()),
+            "problem": profile.err().map(|e| e.to_string()),
+            "observer": caps.as_ref().map(|c| observable(c, worker)),
+            "model": model.as_ref().ok().and_then(|(m, _)| m.as_deref()),
+            "go_model": model.as_ref().ok().and_then(|(_, p)| p.as_ref()).map(|p| p.go.as_str()),
+            "model_error": model.err().map(|e|e.to_string())
+        }))
+    }).collect()))
 }
 
 pub(super) fn usage_unreadable(binding: &Binding) -> bool {
@@ -140,18 +74,26 @@ struct UsageAdmitsInputs {
     listed: bool,
 }
 
-/// One automatic choice: the CLI, its bound login and what it may run.
+type Automatic = (Option<String>, Option<launch::Pair>);
+type BindingChoice = (Binding, Automatic);
+
+/// One automatic choice: the named worker, its CLI, bound login and what it may run.
 pub(super) struct Selected {
+    pub worker: String,
     pub agent: String,
     pub binding: Binding,
     model: Option<String>,
     pair: Option<launch::Pair>,
     fallback: bool,
+    profile: Option<String>,
 }
 
 impl Selected {
     /// Writes what `launch::begin` reads back in the pane.
     pub(super) fn record(&self, record: &mut Value) {
+        if let Some(profile) = &self.profile {
+            record["worker_profile"] = serde_json::json!(profile);
+        }
         if let Some(model) = &self.model {
             record["model"] = serde_json::json!(model);
         }
@@ -169,37 +111,79 @@ pub(super) fn select(store: &Path, base: &str) -> Result<Selected> {
     })
 }
 
-/// Selects with the skip list the caller reads: the local switch, or the controller's for a peer.
+/// Selects including named workers: the local switch and direct starts.
 pub(super) fn select_with(
     store: &Path,
     base: &str,
     skips: &dyn Fn() -> Result<Vec<String>>,
 ) -> Result<Selected> {
+    select_mode(store, base, skips, true)
+}
+
+/// Selects only CLI-named entries for the legacy peer path; named peer reservations are a later slice.
+pub(super) fn select_cli_with(
+    store: &Path,
+    base: &str,
+    skips: &dyn Fn() -> Result<Vec<String>>,
+) -> Result<Selected> {
+    select_mode(store, base, skips, false)
+}
+
+fn select_mode(
+    store: &Path,
+    base: &str,
+    skips: &dyn Fn() -> Result<Vec<String>>,
+    named: bool,
+) -> Result<Selected> {
     let path = seat::agents_path()?;
     let skip = skips()?;
     let config = configured(&path)?;
     let caps = overlord::capabilities(base)?;
-    let mut bindings = HashMap::new();
     let snapshot = overlord::quotas(base).unwrap_or_default();
-    for spec in WORKERS {
-        if !observable(&caps, spec) || skip.iter().any(|s| s == spec.name) {
-            continue;
-        }
-        let Ok(binding) = Binding::discover(spec.name, PROVIDER_KEYS) else {
+    let entries: Vec<Entry> = match &config {
+        Some(entries) => entries
+            .iter()
+            .filter(|entry| named || (entry.name == entry.agent && entry.profile.is_none()))
+            .cloned()
+            .collect(),
+        None => roster::defaults(),
+    };
+    let agents: HashMap<String, String> = entries
+        .iter()
+        .map(|entry| (entry.name.clone(), entry.agent.clone()))
+        .collect();
+    let allowed = |entry: &Entry| named || (entry.name == entry.agent && entry.profile.is_none());
+    let mut bindings: HashMap<String, BindingChoice> = HashMap::new();
+    for entry in &entries {
+        let Some(spec) = worker(&entry.agent) else {
             continue;
         };
-        if config
-            .as_ref()
-            .is_some_and(|entries| !enabled_entry_names(entries, spec.name, binding.account()))
-        {
+        if !observable(&caps, spec) || skip.iter().any(|s| s == &entry.agent || s == &entry.name) {
             continue;
         }
-        if let Ok(automatic) = launch::automatic(spec) {
-            bindings.insert(spec.name, (binding, automatic));
+        let Ok(binding) =
+            Binding::discover_profile(spec.name, entry.profile.as_deref(), PROVIDER_KEYS)
+        else {
+            continue;
+        };
+        if config.as_ref().is_some_and(|entries| {
+            !enabled_for_binding(
+                entries,
+                &entry.name,
+                &entry.agent,
+                binding.account(),
+                binding.route().map(|route| route.profile.as_str()),
+            )
+        }) {
+            continue;
+        }
+        if let Ok(automatic) = launch::automatic_named(spec, entry.model.as_deref()) {
+            bindings.insert(entry.name.clone(), (binding, automatic));
         }
     }
-    let deliverable = |agent: &str| match bindings.get(agent) {
+    let deliverable = |id: &str| match bindings.get(id) {
         Some((binding, _)) => {
+            let agent = agents.get(id).map(String::as_str).unwrap_or(id);
             let advertised = overlord::delivers(&caps, agent);
             advertised != Some(false)
                 && (advertised.is_none()
@@ -209,8 +193,6 @@ pub(super) fn select_with(
         }
         None => false,
     };
-    // A free route's models are checked after the cursor commits and outside its lock. A failed check
-    // excludes it and chooses again from that cursor, which is the next CLI in ring order.
     let mut failed: Option<(String, String)> = None;
     let (choice, positive) = loop {
         let excluded = failed.as_ref().map(|(agent, _)| agent.as_str());
@@ -221,25 +203,33 @@ pub(super) fn select_with(
                 &snapshot,
                 skips,
                 |entry| {
-                    excluded != Some(entry.agent.as_str())
-                        && (!prefer || deliverable(&entry.agent))
-                        && bindings.get(entry.agent.as_str()).is_some_and(|(b, _)| {
+                    allowed(entry)
+                        && excluded != Some(entry.name.as_str())
+                        && (!prefer || deliverable(&entry.name))
+                        && bindings.get(&entry.name).is_some_and(|(b, _)| {
                             b.account() == entry.account && b.verify(PROVIDER_KEYS).is_ok()
                         })
                 },
-                |agent| {
-                    let bound = bindings.get(agent);
+                |id| {
+                    let bound = bindings.get(id);
+                    let agent = agents.get(id).map(String::as_str).unwrap_or(id);
                     UsageAdmitsInputs {
                         free: bound.is_some_and(|(_, (_, pair))| pair.is_some()),
                         unreadable: bound.is_some_and(|(b, _)| usage_unreadable(b)),
                         listed: config.as_ref().is_some_and(|entries| {
                             bound.is_some_and(|(b, _)| {
-                                enabled_entry_names(entries, agent, b.account())
+                                enabled_for_binding(
+                                    entries,
+                                    id,
+                                    agent,
+                                    b.account(),
+                                    b.route().map(|route| route.profile.as_str()),
+                                )
                             })
                         }),
                     }
                 },
-                |agent| bindings.get(agent).map(|(b, _)| b.account().to_string()),
+                |id| bindings.get(id).map(|(b, _)| b.account().to_string()),
             )
         };
         let (choice, positive) = choose(true, excluded)
@@ -260,16 +250,33 @@ pub(super) fn select_with(
             Err(reason) => failed = Some((choice, reason)),
         }
     };
-    let (binding, (model, pair)) = bindings
+    let agent = agents
+        .get(&choice)
+        .cloned()
+        .unwrap_or_else(|| choice.clone());
+    let entry_model = entries
+        .iter()
+        .find(|entry| entry.name == choice)
+        .and_then(|entry| entry.model.clone());
+    let (binding, (mut model, pair)) = bindings
         .remove(choice.as_str())
         .ok_or("The selected account could not be bound")?;
+    if agent != "opencode" && entry_model.is_some() {
+        model = entry_model;
+    }
     let fallback = rotation_generated::go_fallback(pair.is_some(), positive);
+    let profile = entries
+        .iter()
+        .find(|entry| entry.name == choice)
+        .and_then(|entry| entry.profile.clone());
     Ok(Selected {
-        agent: choice,
+        worker: choice,
+        agent,
         binding,
         model,
         pair,
         fallback,
+        profile,
     })
 }
 
@@ -379,18 +386,19 @@ fn choose_with(
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let skip = skip()?;
     let mut entries = configured(path)?.unwrap_or_else(|| {
-        WORKERS
-            .iter()
+        roster::defaults()
+            .into_iter()
             .map(|spec| Entry {
-                agent: spec.name.into(),
-                account: account(spec.name).unwrap_or_default(),
-                enabled: true,
+                account: account(&spec.name).unwrap_or_default(),
+                ..spec
             })
             .collect()
     });
     for entry in &mut entries {
-        entry.enabled =
-            rotation_generated::enabled_for_rotation(entry.enabled, skip.contains(&entry.agent));
+        entry.enabled = rotation_generated::enabled_for_rotation(
+            entry.enabled,
+            skip.contains(&entry.agent) || skip.contains(&entry.name),
+        );
     }
     let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as u64;
     let accounts = accounts(quotas);
@@ -410,13 +418,13 @@ fn choose_with(
                 .and_then(|account| observed(account, now))
                 .map(|q| q.positive);
             if quota == Some(true) {
-                positive.insert(entry.agent.clone());
+                positive.insert(entry.name.clone());
             }
             let UsageAdmitsInputs {
                 free,
                 unreadable,
                 listed,
-            } = route(&entry.agent);
+            } = route(&entry.name);
             let admits =
                 rotation_generated::usage_admits(free, unreadable, listed, quota == Some(true));
             if entry.enabled && !admits {
@@ -427,7 +435,7 @@ fn choose_with(
                 }
             }
             rotation_generated::Candidate {
-                id: entry.agent.clone(),
+                id: entry.name.clone(),
                 enabled: entry.enabled,
                 available: rotation_generated::eligible(
                     entry.enabled,
@@ -441,11 +449,11 @@ fn choose_with(
         .ok_or_else(|| format!("No enabled worker CLI has both a usable quota and a matching login: {exhausted} exhausted, {unknown} unknown (missing, stale, mismatched or erroneous observation); an OpenCode free route needs its configured model pair"))?;
     let entry = entries
         .iter()
-        .find(|entry| entry.agent == choice)
+        .find(|entry| entry.name == choice)
         .ok_or("Selected agent disappeared")?;
-    tx.execute("INSERT INTO cursor (id, agent, account) VALUES (1, ?1, ?2) ON CONFLICT(id) DO UPDATE SET agent = excluded.agent, account = excluded.account", params![entry.agent, entry.account])?;
+    tx.execute("INSERT INTO cursor (id, agent, account) VALUES (1, ?1, ?2) ON CONFLICT(id) DO UPDATE SET agent = excluded.agent, account = excluded.account", params![entry.name, entry.account])?;
     tx.commit()?;
-    Ok((entry.agent.clone(), positive.contains(&entry.agent)))
+    Ok((entry.name.clone(), positive.contains(&entry.name)))
 }
 
 #[cfg(test)]

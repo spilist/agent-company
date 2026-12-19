@@ -58,6 +58,7 @@ impl From<Box<dyn std::error::Error>> for StartFailure {
     }
 }
 
+mod binding;
 mod exit_summary;
 mod free_check;
 mod fresh;
@@ -78,6 +79,7 @@ mod pass;
 use pass::pass;
 pub(super) mod resume;
 mod resume_unreachable;
+mod roster;
 mod rotation;
 pub mod rotation_generated;
 pub(super) mod seat;
@@ -168,25 +170,50 @@ fn start(
     let (requested, explicit) = requested
         .split_once(':')
         .map_or((requested, None), |(a, m)| (a, Some(m)));
+    let chosen = if requested.is_empty() {
+        None
+    } else {
+        Some(rotation::requested(&seat::agents_path()?, requested)?)
+    };
     let (selected, model) = if requested.is_empty() && explicit.is_none() {
         (Some(rotation::select(&store, &base)?), None)
     } else {
-        let worker = ac_agents::worker::worker(requested).ok_or("AGENT is not a known agent")?;
-        let model = launch::model(worker, explicit)?;
-        if ac_agents::agent(requested).is_none()
+        let chosen = chosen.as_ref().ok_or("AGENT is not a known agent")?;
+        let worker =
+            ac_agents::worker::worker(&chosen.agent).ok_or("AGENT is not a known agent")?;
+        let model = launch::direct_model(
+            worker,
+            chosen.profile.is_some(),
+            explicit,
+            chosen.model.as_deref(),
+        )?;
+        if ac_agents::agent(&chosen.agent).is_none()
             && !overlord::capabilities(&base).is_ok_and(|caps| overlord::observes(&caps, worker))
         {
-            return Err(format!("Refused: this Overlord needs an enabled built-in {requested} observer; no slot was claimed").into());
+            return Err(format!(
+                "Refused: this Overlord needs an enabled built-in {} observer; no slot was claimed",
+                chosen.agent
+            )
+            .into());
         }
         (None, model)
     };
-    let named = match &selected {
-        None if ac_agents::account::start_binds_its_login(requested)? => {
-            Some(rotation::named_binding(requested)?)
-        }
-        _ => None,
-    };
-    let agent = selected.as_ref().map_or(requested, |s| s.agent.as_str());
+    let (requested_agent, requested_profile, requested_worker) = chosen
+        .as_ref()
+        .map_or(("", None, ""), |chosen| chosen.selectors());
+    let named = binding::direct_binding(
+        chosen.as_ref(),
+        selected.is_some(),
+        requested_agent,
+        requested_profile,
+        requested_worker,
+    )?;
+    let agent = selected
+        .as_ref()
+        .map_or(requested_agent, |s| s.agent.as_str());
+    let worker_kind = selected
+        .as_ref()
+        .map_or(requested_worker, |s| s.worker.as_str());
     let delivery = overlord::capabilities(&base)
         .ok()
         .and_then(|caps| overlord::delivers(&caps, agent));
@@ -229,7 +256,10 @@ fn start(
     if is_seat {
         seat::record_start(&store, name, task)?;
     }
-    let mut record = json!({"task":task,"agent":agent,"seat_start":is_seat});
+    let mut record = json!({"task":task,"agent":agent,"worker":worker_kind,"seat_start":is_seat});
+    if let Some(profile) = requested_profile {
+        record["worker_profile"] = json!(profile);
+    }
     if let Some((report, trigger, commit)) = resume {
         record["resume_report"] = json!(report);
         record["resume_trigger"] = json!(trigger);
@@ -405,7 +435,7 @@ pub fn check(args: &[String]) -> Option<Result<bool>> {
 pub fn run(args: &[String]) -> Result<()> {
     let args: Vec<_> = args.iter().map(String::as_str).collect();
     let standing = match args.as_slice() {
-        ["list"] => rotation::inventory(),
+        ["list"] => rotation::inventory()?,
         ["shortcut", host, cwd, session, intent @ ("queue" | "steer")] => {
             shortcut::run(host, cwd, session, intent)?
         }
