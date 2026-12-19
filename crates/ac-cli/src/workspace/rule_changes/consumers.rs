@@ -45,7 +45,7 @@ pub(super) fn changed(
     Ok(consumers)
 }
 
-type GeneratedAccesses = BTreeMap<Vec<String>, BTreeSet<String>>;
+pub(super) type GeneratedAccesses = BTreeMap<Vec<String>, BTreeSet<String>>;
 
 fn generated_accesses(
     repo: &Path,
@@ -133,10 +133,11 @@ fn generated_accesses(
             accesses.entry(module).or_default().extend(names);
         }
     }
+    super::reexports::propagate(repo, revision, &mut accesses)?;
     Ok(accesses)
 }
 
-fn module_path(path: &str) -> Option<Vec<String>> {
+pub(super) fn module_path(path: &str) -> Option<Vec<String>> {
     let relative = path
         .split_once("/src/")
         .map_or(path, |(_, relative)| relative);

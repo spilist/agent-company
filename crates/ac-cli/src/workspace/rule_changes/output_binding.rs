@@ -1,4 +1,5 @@
 use super::render::{Rules, assembly_fragment, generated_result};
+use super::scalar_binding::{ScalarChange, add_scalar, rendered_list};
 use serde_json::Value;
 use std::collections::BTreeSet;
 
@@ -194,14 +195,6 @@ fn assembly_skeleton(rules: &Rules, suite: &str, name: &str, assembled: &str) ->
     skeleton
 }
 
-#[derive(Clone, Eq, Ord, PartialEq, PartialOrd)]
-struct ScalarChange {
-    marker: String,
-    old: String,
-    new: String,
-    rule: Option<String>,
-}
-
 fn changed_scalars(
     before: &Rules,
     after: &Rules,
@@ -229,6 +222,7 @@ fn changed_scalars(
                             old,
                             new,
                             &format!("\u{1}rule:{name}:{case}"),
+                            None,
                             None,
                             &mut changes,
                         );
@@ -292,11 +286,11 @@ fn scalar_rewrite(
                 continue;
             }
             if scalar
-                .rule
+                .old_rule
                 .as_ref()
                 .is_some_and(|rule| !rule_context(before, old_at, rule, rule_ids, document))
                 || scalar
-                    .rule
+                    .new_rule
                     .as_ref()
                     .is_some_and(|rule| !rule_context(after, new_at, rule, rule_ids, document))
             {
@@ -315,12 +309,13 @@ fn changed_values(
     old: &Value,
     new: &Value,
     marker: &str,
-    rule: Option<&str>,
+    old_rule: Option<&str>,
+    new_rule: Option<&str>,
     changes: &mut Vec<ScalarChange>,
 ) {
     match (old, new) {
         (Value::String(old), Value::String(new)) if old != new => {
-            add_scalar(marker, old, new, rule, changes);
+            add_scalar(marker, old, new, old_rule, new_rule, changes);
             let old = serde_json::to_string(old).expect("a JSON string serializes");
             let new = serde_json::to_string(new).expect("a JSON string serializes");
             add_scalar(
@@ -331,17 +326,32 @@ fn changed_values(
                 new.strip_prefix('"')
                     .and_then(|text| text.strip_suffix('"'))
                     .unwrap_or(&new),
-                rule,
+                old_rule,
+                new_rule,
                 changes,
             );
         }
         (Value::Number(old), Value::Number(new)) if old != new => {
-            add_scalar(marker, &old.to_string(), &new.to_string(), rule, changes);
+            add_scalar(
+                marker,
+                &old.to_string(),
+                &new.to_string(),
+                old_rule,
+                new_rule,
+                changes,
+            );
         }
         (Value::Array(old), Value::Array(new)) => {
             if old.len() == new.len() {
                 for (index, (old, new)) in old.iter().zip(new).enumerate() {
-                    changed_values(old, new, &format!("{marker}:{index}"), rule, changes);
+                    changed_values(
+                        old,
+                        new,
+                        &format!("{marker}:{index}"),
+                        old_rule,
+                        new_rule,
+                        changes,
+                    );
                 }
             } else if let (Some((old_quoted, old_plain)), Some((new_quoted, new_plain))) =
                 (rendered_list(old), rendered_list(new))
@@ -350,78 +360,48 @@ fn changed_values(
                     &format!("{marker}:quoted"),
                     &old_quoted,
                     &new_quoted,
-                    rule,
+                    old_rule,
+                    new_rule,
                     changes,
                 );
                 add_scalar(
                     &format!("{marker}:plain"),
                     &old_plain,
                     &new_plain,
-                    rule,
+                    old_rule,
+                    new_rule,
                     changes,
                 );
             } else {
                 for (index, (old, new)) in old.iter().zip(new).enumerate() {
-                    changed_values(old, new, &format!("{marker}:{index}"), rule, changes);
+                    changed_values(
+                        old,
+                        new,
+                        &format!("{marker}:{index}"),
+                        old_rule,
+                        new_rule,
+                        changes,
+                    );
                 }
             }
         }
         (Value::Object(old), Value::Object(new)) => {
-            let rule = old
-                .get("id")
-                .and_then(Value::as_str)
-                .or_else(|| new.get("id").and_then(Value::as_str))
-                .or(rule);
+            let old_rule = old.get("id").and_then(Value::as_str).or(old_rule);
+            let new_rule = new.get("id").and_then(Value::as_str).or(new_rule);
             for (key, old) in old {
                 if let Some(new) = new.get(key) {
-                    changed_values(old, new, &format!("{marker}:{key}"), rule, changes);
+                    changed_values(
+                        old,
+                        new,
+                        &format!("{marker}:{key}"),
+                        old_rule,
+                        new_rule,
+                        changes,
+                    );
                 }
             }
         }
         _ => {}
-    }
-}
-
-fn rendered_list(values: &[Value]) -> Option<(String, String)> {
-    if values.is_empty() {
-        return None;
-    }
-    let mut quoted = Vec::with_capacity(values.len());
-    let mut plain = Vec::with_capacity(values.len());
-    for value in values {
-        match value {
-            Value::String(value) => {
-                quoted.push(serde_json::to_string(value).ok()?);
-                plain.push(value.clone());
-            }
-            Value::Number(value) => {
-                quoted.push(value.to_string());
-                plain.push(value.to_string());
-            }
-            Value::Bool(value) => {
-                quoted.push(value.to_string());
-                plain.push(value.to_string());
-            }
-            _ => return None,
-        }
-    }
-    Some((quoted.join(", "), plain.join(", ")))
-}
-
-fn add_scalar(
-    marker: &str,
-    old: &str,
-    new: &str,
-    rule: Option<&str>,
-    changes: &mut Vec<ScalarChange>,
-) {
-    if !old.is_empty() || !new.is_empty() {
-        changes.push(ScalarChange {
-            marker: format!("{marker}\u{1}"),
-            old: old.to_owned(),
-            new: new.to_owned(),
-            rule: rule.map(str::to_owned),
-        });
     }
 }
 

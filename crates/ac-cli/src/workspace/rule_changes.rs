@@ -13,9 +13,11 @@ mod consumers;
 mod generated_binding;
 mod output_binding;
 mod preparation;
+mod reexports;
 mod render;
 mod rust_outputs;
 mod sampling;
+mod scalar_binding;
 #[cfg(test)]
 mod tests;
 
@@ -303,7 +305,9 @@ fn implementation_digest() -> String {
     digest.update(include_bytes!("rule_changes/consumers.rs"));
     digest.update(include_bytes!("rule_changes/generated_binding.rs"));
     digest.update(include_bytes!("rule_changes/preparation.rs"));
+    digest.update(include_bytes!("rule_changes/reexports.rs"));
     digest.update(include_bytes!("rule_changes/sampling.rs"));
+    digest.update(include_bytes!("rule_changes/scalar_binding.rs"));
     digest.update(include_bytes!("rule_changes/render.rs"));
     digest.update(include_bytes!("rule_changes/rust_outputs.rs"));
     digest.update(include_bytes!("rule_changes/output_binding.rs"));

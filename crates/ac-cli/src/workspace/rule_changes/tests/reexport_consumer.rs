@@ -309,3 +309,63 @@ fn a_parent_module_alias_selects_a_nested_reexport_consumer() {
         vec!["crates/ac-cli/src/workspace/task_sources.rs"]
     );
 }
+
+#[test]
+fn a_public_reexport_chain_selects_a_super_path_consumer() {
+    let temp = tempfile::tempdir().unwrap();
+    let repo = temp.path().join("repo");
+    fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "--quiet"]).unwrap();
+    git(&repo, &["config", "user.name", "Rule check"]).unwrap();
+    git(&repo, &["config", "user.email", "rule-check"]).unwrap();
+    let generated = repo.join("crates/ac-cli/src/workspace/generated.rs");
+    let types = repo.join("crates/ac-cli/src/workspace/types.rs");
+    let reexport = repo.join("crates/ac-cli/src/workspace/mod.rs");
+    let consumer = repo.join("crates/ac-cli/src/workspace/server.rs");
+    fs::create_dir_all(generated.parent().unwrap()).unwrap();
+    fs::write(
+        &generated,
+        "pub enum Capability { Work }\npub enum Command { Wip { reason: String } }\n",
+    )
+    .unwrap();
+    fs::write(
+        &types,
+        "pub use super::generated::{Capability, Command};\npub struct Request;\n",
+    )
+    .unwrap();
+    fs::write(
+        &reexport,
+        "mod types;\npub use types::{Command, Request};\n",
+    )
+    .unwrap();
+    fs::write(
+        &consumer,
+        "fn change(command: super::Command) { let _ = command; }\n",
+    )
+    .unwrap();
+    git(&repo, &["add", "."]).unwrap();
+    git(&repo, &["commit", "--quiet", "-m", "Base"]).unwrap();
+    fs::write(
+        &consumer,
+        "fn change(command: super::Command) { if let super::Command::Wip { reason } = command { let _ = reason; } }\n",
+    )
+    .unwrap();
+    git(
+        &repo,
+        &[
+            "commit",
+            "--quiet",
+            "-am",
+            "Read the generated command through the parent",
+        ],
+    )
+    .unwrap();
+    let head = git(&repo, &["rev-parse", "HEAD"]).unwrap();
+    let found = inputs(&[format!("Install {}", head.trim())], &repo)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        found.consumers,
+        vec!["crates/ac-cli/src/workspace/server.rs"]
+    );
+}

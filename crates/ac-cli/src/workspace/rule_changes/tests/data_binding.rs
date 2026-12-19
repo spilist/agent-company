@@ -404,3 +404,37 @@ fn a_required_rule_diagnostic_binds_its_generated_change() {
         "{table}"
     );
 }
+
+#[test]
+fn a_renamed_rule_id_uses_the_old_and_new_names_on_their_own_sides() {
+    let render = |id: &str| {
+        json!([
+            [
+                "generated-output::docs::manual_profile_adr",
+                [[format!(
+                    "if !texts(read(doc, &[\"sources\"]), 0) {{ errors.push(Violation::new(\"{id}\", \"...\")); }}"
+                )]]
+            ],
+            [
+                "docs-manual::profile_source_adr",
+                [[
+                    "adr",
+                    [[{
+                        "check": {"op": "texts", "minimum": 0},
+                        "conditions": [],
+                        "id": id,
+                        "message": "sources must be a list",
+                        "path": ["sources"]
+                    }]]
+                ]]
+            ]
+        ])
+    };
+    let table = render_changes(&render("adr.sources"), &render("adr.source-list"))
+        .unwrap()
+        .unwrap();
+    assert!(
+        table.contains("| docs-manual::profile_source_adr |"),
+        "{table}"
+    );
+}
