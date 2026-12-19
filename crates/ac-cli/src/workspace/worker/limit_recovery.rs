@@ -117,11 +117,14 @@ pub(super) fn release_guard(
 }
 
 fn busy_refusal(refusal: &str) -> bool {
-    refusal.contains("agent is not idle")
-        || refusal.contains("agent state is unknown")
-        || refusal.contains("agent state is a guess")
-        || refusal.contains("agent waits for an answer")
-        || refusal.contains("pane is in a tmux mode")
+    matches!(
+        refusal,
+        "overlord: agent is not idle"
+            | "overlord: agent state is unknown"
+            | "overlord: agent state is a guess"
+            | "overlord: agent waits for an answer"
+            | "overlord: pane is in a tmux mode"
+    )
 }
 
 pub(super) fn note_says(

@@ -364,3 +364,44 @@ fn a_failed_entry_fallback_record_uses_terminal_cleanup() {
     permission.set_mode(0o644);
     fs::set_permissions(&record, permission).unwrap();
 }
+
+#[test]
+fn a_failed_restore_with_busy_detail_stops_an_uncertain_retry() {
+    for (reply, warning) in [
+        (
+            "switch succeeded; continuation refused; paid model may remain; stop for a decision; restoring opencode/custom-free was refused; OpenCode refused prompt (409): agent is not idle; OpenCode refused model switch (409)",
+            "paid model may remain; stop for a decision",
+        ),
+        (
+            "switch succeeded; continuation refused; paid model state uncertain; inspect before resuming; restoring opencode/custom-free has an unknown outcome; OpenCode refused prompt (409): agent state is unknown; OpenCode answered 500",
+            "paid model state uncertain; inspect before resuming",
+        ),
+    ] {
+        let f = setup();
+        f.register();
+        f.take();
+        f.stand.answers(Some((500, "maybe")));
+        f.limit("free_limit", now_ms());
+        f.stand.answers(Some((409, reply)));
+        let stopped = f.pass();
+        assert!(stopped["says"].as_str().unwrap().contains(warning), "{stopped}");
+        let condition = f.condition().unwrap();
+        let summary = condition["summary"].as_str().unwrap();
+        assert!(summary.contains("continuation refused") && summary.contains(warning), "{summary}");
+        let saved: Value =
+            serde_json::from_slice(&fs::read(f.files.join("free-limit.json")).unwrap()).unwrap();
+        assert_eq!(saved["state"], "failed");
+        f.stand.answers(None);
+        f.reset_quota(quota(ACCOUNT, "go", now_ms(), 70.0, None));
+        let next = f.pass();
+        assert!(next["says"].as_str().unwrap().contains(warning), "{next}");
+        assert_eq!(f.condition().unwrap()["summary"], condition["summary"]);
+        let posts = f.model_posts();
+        assert_eq!(posts.len(), 2, "{posts:?}");
+        assert_eq!(posts[0], posts[1]);
+        f.working();
+        f.pass();
+        assert!(f.condition().is_none());
+        assert_eq!(f.model_posts().len(), 2);
+    }
+}
