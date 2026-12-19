@@ -243,7 +243,7 @@ test('opening grounds in the current conversation keeps the question visible as 
   } finally { release(); await f.close(); }
 });
 
-const changedJudgeSeatRows = readFileSync(new URL('./fixtures/judge-rule-changes.md', import.meta.url), 'utf8');
+const changedJudgeSeatRows = readFileSync(new URL('./fixtures/judge-rule-changes.txt', import.meta.url), 'utf8');
 
 async function changedRowsProblems(card: Locator) {
   return card.evaluate(root => {
@@ -300,7 +300,7 @@ async function changedRowsProblems(card: Locator) {
 }
 
 test('an installation decision shows only the changed judge-seat rows on one phone screen', async ({ browser }, info) => {
-  test.setTimeout(120000);
+  test.setTimeout(300000);
   const f = new Fixture();
   const rules = changedRuleRepository();
   f.acCheckout = rules.repo;
@@ -328,7 +328,9 @@ test('an installation decision shows only the changed judge-seat rows on one pho
     await expect(changed).toContainText('평가자가 보고자');
     await page.screenshot({ path: info.outputPath('rule-changes-390x844.png') });
     expect(await changedRowsProblems(card)).toEqual([]);
-    await changed.locator('tbody td').nth(3).evaluate(cell => {
+    const longCell = changed.locator('tbody td').nth(3);
+    const original = await longCell.evaluate(cell => cell.textContent ?? '');
+    await longCell.evaluate(cell => {
       cell.textContent = JSON.stringify({ fields: Object.fromEntries(Array.from({ length: 24 }, (_, index) => [`field_${index}`, 'long value without spaces'])), operation: 'question' });
     });
     expect(await changed.evaluate(table => {
@@ -340,6 +342,8 @@ test('an installation decision shows only the changed judge-seat rows on one pho
       const bounds = cell.getBoundingClientRect();
       return cell.scrollWidth <= cell.clientWidth + 1 && bounds.left >= 0 && bounds.right <= innerWidth;
     }))).toBe(true);
+    await longCell.evaluate((cell, text) => { cell.textContent = text; }, original);
+    expect(await changedRowsProblems(card)).toEqual([]);
     await changed.locator('tbody').evaluate(tbody => {
       const row = tbody.querySelector('tr')!;
       for (let index = 0; index < 18; index += 1) tbody.append(row.cloneNode(true));

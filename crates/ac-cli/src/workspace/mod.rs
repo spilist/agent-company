@@ -16,23 +16,8 @@ mod drafts;
 pub(crate) mod duty;
 mod evidence;
 mod generated;
-pub(crate) fn return_rules(db: &rusqlite::Connection) -> Result<()> {
-    use rusqlite::functions::FunctionFlags;
-    db.create_scalar_function(
-        "recover_worker_route",
-        4,
-        FunctionFlags::SQLITE_DETERMINISTIC,
-        |c| {
-            Ok(generated::recover_worker_route(
-                c.get(0)?,
-                c.get(1)?,
-                c.get(2)?,
-                c.get(3)?,
-            ))
-        },
-    )?;
-    Ok(())
-}
+mod return_rules;
+pub(crate) use return_rules::return_rules;
 mod idle_offer;
 mod images;
 mod landing;
@@ -313,11 +298,12 @@ pub fn run(args: &[String]) -> Result<()> {
         }
         ["rule-changes", endpoint, credential, thread, tail @ ..] => {
             crate::journal::store::validate_key(thread)?;
-            if tail.len() % 2 != 0 || tail.chunks_exact(2).any(|pair| pair[0] != "--option") {
+            let (pairs, rest) = tail.as_chunks::<2>();
+            if !rest.is_empty() || pairs.iter().any(|pair| pair[0] != "--option") {
                 return Err("usage: ac workspace rule-changes ENDPOINT CREDENTIAL_FILE THREAD --option TEXT [--option TEXT]...".into());
             }
-            let options = tail
-                .chunks_exact(2)
+            let options = pairs
+                .iter()
                 .map(|pair| pair[1].to_owned())
                 .collect::<Vec<_>>();
             let response = ask_command::prepare(endpoint, Path::new(credential), thread, &options)?;
