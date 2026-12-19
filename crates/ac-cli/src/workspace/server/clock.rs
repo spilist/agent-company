@@ -9,36 +9,67 @@ pub(super) fn every(
     seconds: u64,
     app: Arc<App>,
     work: &'static str,
-    mut pass: impl FnMut(&Path) -> Result<Option<Duration>> + Send + 'static,
+    pass: impl FnMut(&Path) -> Result<Option<Duration>> + Send + 'static,
 ) {
-    std::thread::spawn(move || {
-        let mut rest: Option<(_, SystemTime, Option<SystemTime>)> = None;
-        let mut last_error = None;
-        loop {
-            let (revision, now) = (app.revision(), SystemTime::now());
-            if revision.is_none()
-                || rest.is_none_or(|(seen, since, until)| {
-                    seen != revision || now < since || until.is_some_and(|until| now >= until)
-                })
-            {
-                rest = match pass(&app.root) {
-                    Ok(wait) => {
-                        last_error = None;
-                        wait.map(|wait| (revision, now, now.checked_add(wait)))
-                    }
-                    Err(error) => {
-                        let message = error.to_string();
-                        if last_error.as_ref() != Some(&message) {
-                            eprintln!("Agent Company could not {work}: {message}");
-                            last_error = Some(message);
+    let root = app.root.clone();
+    let looped = Looped {
+        seconds,
+        report_after: super::health::REPORT_AFTER,
+        board: &super::health::BOARD,
+        work,
+    };
+    looped.spawn(root, move || app.revision(), pass);
+}
+
+/// One service loop: run `pass` when the journal moved or its wait is over, log a new error once,
+/// and show the loop on the board after `report_after` of failure, until its first success.
+pub(super) struct Looped {
+    pub seconds: u64,
+    pub report_after: Duration,
+    pub board: &'static super::health::Board,
+    pub work: &'static str,
+}
+
+impl Looped {
+    pub(super) fn spawn(
+        self,
+        root: std::path::PathBuf,
+        revision: impl Fn() -> Option<i64> + Send + 'static,
+        mut pass: impl FnMut(&Path) -> Result<Option<Duration>> + Send + 'static,
+    ) {
+        std::thread::spawn(move || {
+            let work = self.work;
+            let mut rest: Option<(_, SystemTime, Option<SystemTime>)> = None;
+            let mut last_error = None;
+            let mut failing = super::health::Failing::new(work, self.report_after);
+            loop {
+                let (revision, now) = (revision(), SystemTime::now());
+                if revision.is_none()
+                    || rest.is_none_or(|(seen, since, until)| {
+                        seen != revision || now < since || until.is_some_and(|until| now >= until)
+                    })
+                {
+                    rest = match pass(&root) {
+                        Ok(wait) => {
+                            last_error = None;
+                            failing.recovered(self.board, &root);
+                            wait.map(|wait| (revision, now, now.checked_add(wait)))
                         }
-                        None
-                    }
-                };
+                        Err(error) => {
+                            let message = error.to_string();
+                            if last_error.as_ref() != Some(&message) {
+                                eprintln!("Agent Company could not {work}: {message}");
+                                last_error = Some(message.clone());
+                            }
+                            failing.failed(self.board, &root, &message, std::time::Instant::now());
+                            None
+                        }
+                    };
+                }
+                std::thread::sleep(Duration::from_secs(self.seconds));
             }
-            std::thread::sleep(Duration::from_secs(seconds));
-        }
-    });
+        });
+    }
 }
 
 pub(super) fn landing(app: &Arc<App>) {
@@ -111,5 +142,63 @@ impl App {
             *saved = key;
         }
         Ok(answer)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    fn row(root: &Path) -> Option<String> {
+        super::super::health::conditions(root)
+            .into_iter()
+            .find(|c| c.subject == "service loop: resume waiting workers")
+            .map(|c| c.summary)
+    }
+
+    fn until(what: &str, mut ready: impl FnMut() -> bool) {
+        for _ in 0..80 {
+            if ready() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        panic!("{what}");
+    }
+
+    #[test]
+    fn a_service_loop_that_fails_is_shown_on_the_board_and_leaves_it_at_its_first_success() {
+        let root = tempfile::tempdir().unwrap();
+        let board: &'static super::super::health::Board =
+            Box::leak(Box::new(super::super::health::Board::new()));
+        let failing = std::sync::Arc::new(AtomicBool::new(true));
+        let flag = failing.clone();
+        Looped {
+            seconds: 1,
+            report_after: Duration::from_secs(1),
+            board,
+            work: "resume waiting workers",
+        }
+        .spawn(
+            root.path().to_owned(),
+            || None,
+            move |_| {
+                if flag.load(Ordering::SeqCst) {
+                    Err("Workspace response exceeds the 64 MiB limit for this read".into())
+                } else {
+                    Ok(None)
+                }
+            },
+        );
+        assert_eq!(row(root.path()), None);
+        until("the failing loop to be shown", || {
+            row(root.path()).is_some()
+        });
+        assert!(row(root.path()).unwrap().contains("64 MiB limit"));
+        failing.store(false, Ordering::SeqCst);
+        until("the recovered loop to leave the board", || {
+            row(root.path()).is_none()
+        });
     }
 }
