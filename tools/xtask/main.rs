@@ -140,11 +140,6 @@ fn docs() -> Result<String> {
     Ok(binary)
 }
 
-fn structural() -> Result {
-    pins::doctor()?;
-    structural_checks()
-}
-
 fn structural_checks() -> Result {
     run(command(pins::nose()?.as_deref().unwrap_or("nose")).args(["query", "crates", "all"]))?;
     cargo(&["shear", "--locked", "--deny-warnings", "."])?;
@@ -444,7 +439,7 @@ fn main() -> Result {
         ["workspace-view"] => web::workspace(),
         ["doctor"] => pins::doctor(),
         ["non-linux-build"] => platform::non_linux_build(),
-        ["structural"] => structural(),
+        ["structural"] => pins::doctor().and_then(|()| structural_checks()),
         ["formal"] => formal::build(),
         ["generate"] => {
             formal::build()?;
