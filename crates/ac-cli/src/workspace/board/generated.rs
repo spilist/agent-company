@@ -78,6 +78,21 @@ pub enum Effect {
     Stopped,
 }
 
+/// An improvement counts only when a retro was posted between the acceptance and the claim, so
+/// the first look at the day of acceptance never settles it; an unproven one reads as no chance yet.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn effect_seen(claimed: Effect, compared: bool) -> Effect {
+    if compared {
+        claimed
+    } else {
+        match claimed {
+            Effect::Improved => Effect::NotYet,
+            other => other,
+        }
+    }
+}
+
 /// Whether the effect still needs a comparison; an acceptance of the measure is not one.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
@@ -1366,6 +1381,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "goal_closed" => goal_closed(&<Vec<Phase>>::read(&args[0])).show(),
         "wip_room" => wip_room(Case::read(&args[0]), Case::read(&args[1])).show(),
         "retro_due" => retro_due(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "effect_seen" => effect_seen(Case::read(&args[0]), Case::read(&args[1])).show(),
         "effect_open" => effect_open(Case::read(&args[0])).show(),
         "retro_action" => retro_action(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "earlier" => earlier(Case::read(&args[0]), Case::read(&args[1])).show(),

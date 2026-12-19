@@ -305,7 +305,7 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
         "{third}"
     );
     // A claim of improvement made before the acceptance cannot speak for it.
-    w.apply("early-effect","worker-a",json!({"operation":"comment","thread":task,"body":format!("ac:effect:improved {task} claimed before the measure was accepted")}));
+    w.apply("early-effect","commander",json!({"operation":"comment","thread":task,"body":format!("ac:effect:improved {task} claimed before the measure was accepted")}));
     w.apply("approve-trial","commander",json!({"operation":"assess","task":task,"expected":w.basis_for(&task),"report":"ws-comparison-result","verdict":"accept","summary":"Baseline recorded","evidence":[{"reference":"run","observation":"Counterexample: missing baseline.\nRuled out by both timings."}]}));
     let snapshot = w.show();
     let thread = snapshot["retro"]["latest"]["thread"].as_str().unwrap();
@@ -322,6 +322,8 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
         .unwrap()
     };
     assert_eq!(counts(), 1);
+    // The first look at the day of acceptance cannot show improvement yet.
+    w.apply("premature-effect","commander",json!({"operation":"comment","thread":task,"body":format!("ac:effect:improved {task} looked fine right away")}));
     let fourth = next_retro(&mut w);
     assert!(
         follow_up(&fourth).contains("과제 수락")
@@ -333,7 +335,7 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
     let follow = follow_up(&fifth);
     assert!(
         follow.matches(&task).count() == 1
-            && follow.contains("과제 수락 · 효과 미확인")
+            && follow.contains("과제 수락 · 비교 기회 없음")
             && follow.matches(&open).count() == 1
             && assigned(follow, "worker-b"),
         "{fifth}"
@@ -350,7 +352,7 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
     // The measure was accepted, yet the effect is still unconfirmed: a recurrence keeps it,
     // a missing chance to compare keeps it, and only an improvement or an explicit stop ends it.
     let effect = |w: &Workspace, key: &str, kind: &str| {
-        w.apply(key,"worker-a",json!({"operation":"comment","thread":thread,"body":format!("ac:effect:{kind} {task} timing compared")}));
+        w.apply(key,"commander",json!({"operation":"comment","thread":thread,"body":format!("ac:effect:{kind} {task} timing compared")}));
     };
     effect(&w, "effect-recurred", "recurred");
     let sixth = next_retro(&mut w);
@@ -367,6 +369,15 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
             .lines()
             .any(|row| row.contains(&task) && row.contains("비교 기회 없음")),
         "{seventh}"
+    );
+    // A worker cannot close its own task's effect.
+    w.apply("self-certified","worker-a",json!({"operation":"comment","thread":thread,"body":format!("ac:effect:stopped {task} done by me")}));
+    let spoofed = next_retro(&mut w);
+    assert!(
+        follow_up(&spoofed)
+            .lines()
+            .any(|row| row.contains(&task) && row.contains("비교 기회 없음")),
+        "{spoofed}"
     );
     effect(&w, "effect-improved", "improved");
     let eighth = next_retro(&mut w);

@@ -39,6 +39,19 @@ inductive Effect where
   | unobserved | improved | recurred | notYet | stopped
   deriving Repr, DecidableEq
 
+/-- An improvement counts only when a retro was posted between the acceptance and the claim, so
+the first look at the day of acceptance never settles it; an unproven one reads as no chance yet. -/
+def effectSeen (claimed : Effect) (compared : Bool) : Effect :=
+  if compared then claimed else match claimed with | .improved => .notYet | other => other
+
+theorem an_improvement_needs_a_retro_between_acceptance_and_claim (claimed : Effect) :
+    effectSeen claimed false = .improved → False := by
+  cases claimed <;> simp [effectSeen]
+
+theorem a_compared_claim_is_read_as_made (claimed : Effect) :
+    effectSeen claimed true = claimed := by
+  cases claimed <;> simp [effectSeen]
+
 /-- Whether the effect still needs a comparison; an acceptance of the measure is not one. -/
 def effectOpen : Effect → Bool
   | .unobserved => true | .recurred => true | .notYet => true
@@ -441,6 +454,7 @@ rust_module rules where
   emit_fn wipRoom
   emit_fn retroDue
   emit_type Effect "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_fn effectSeen
   emit_fn effectOpen
   emit_fn retroAction
   emit_fn earlier
