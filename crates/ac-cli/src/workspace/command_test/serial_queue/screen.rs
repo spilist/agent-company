@@ -42,27 +42,67 @@ fn photos_and_link(root: &Path) {
     }
 }
 
-pub(super) fn web_trial_success(root: &Path, repo: &Path, merged: &str, mut ci: impl FnMut()) {
+pub(super) fn web_trial_success(
+    w: &Workspace,
+    root: &Path,
+    repo: &Path,
+    head: &str,
+    merged: &str,
+    mut ci: impl FnMut(),
+) {
     let log = || fs::read_to_string(root.join("server.stderr")).unwrap();
     let unsent = || {
         assert!(!repo.join(".git/ac-landing-pending").exists());
         assert!(!root.join("sent").exists());
     };
+    let missing = || {
+        log()
+            .matches(&format!("No Verify pull_request run found for {head}"))
+            .count()
+    };
+    let fenced = || {
+        rusqlite::Connection::open(w.store.join("journal.sqlite3"))
+            .unwrap()
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM landing_install_fence WHERE task='ws-second-task')",
+                [],
+                |row| row.get::<_, bool>(0),
+            )
+            .unwrap()
+    };
     unsent();
     assert!(!repo.join(".git/ac-screens").exists());
+    let main = run(repo, &["rev-parse", "main"]);
+    let absent = missing();
     let (captures, held) = held_captures(repo);
     photos_and_link(root);
     fs::write(root.join("paused"), r#"{"workflow_runs":[]}"#).unwrap();
+    fs::write(root.join("malformed-photo"), "").unwrap();
     run(
         repo,
         &["push", "origin", &format!("+{merged}:refs/pull/7/merge")],
     );
     ci();
+    let evidence = captures.join(merged).join("screens.json");
+    wait(root, "fatal malformed screen record", || {
+        log().contains(&format!("Screen comparison for {merged} failed"))
+    });
+    assert!(!evidence.exists());
+    assert!(!captures.join(merged).exists());
+    unsent();
+    assert!(!fenced());
+    assert_eq!(run(repo, &["rev-parse", "main"]), main);
+    fs::remove_file(root.join("malformed-photo")).unwrap();
     wait(root, "Verify changed during capture", || {
         !root.join("paused").exists()
     });
+    wait(root, "stale Verify observed after capture", || {
+        missing() > absent
+    });
     unsent();
-    let evidence = captures.join(merged).join("screens.json");
+    assert!(!fenced());
+    assert_eq!(run(repo, &["rev-parse", "main"]), main);
+    ci();
     wait(root, "successful screen record", || evidence.is_file());
     unsent();
     let saved: Value = serde_json::from_slice(&fs::read(evidence).unwrap()).unwrap();
@@ -77,7 +117,6 @@ pub(super) fn web_trial_success(root: &Path, repo: &Path, merged: &str, mut ci: 
             name.as_bytes()
         );
     }
-    ci();
 }
 
 pub(super) fn web_trial_failure(root: &Path, repo: &Path, merged: &str, ci: impl FnOnce()) {
@@ -105,6 +144,7 @@ pub(super) fn web_trial_failure(root: &Path, repo: &Path, merged: &str, ci: impl
     let reason = saved["reason"].as_str().unwrap();
     assert!(reason.contains("Screen browser failed"), "{saved}");
     assert!(reason.contains("fixture browser unavailable"), "{saved}");
+    assert!(reason.contains("cannot open shared object file"), "{saved}");
     unsent();
     assert!(!log().contains(&format!("Screen comparison for {merged} failed")));
     assert_eq!(fs::read_dir(&captures).unwrap().count(), before + 1);
@@ -152,6 +192,13 @@ pub(super) fn handoff(
             .contains("fixture browser unavailable"),
         "{row}"
     );
+    assert!(
+        row["standing"]
+            .as_str()
+            .unwrap()
+            .contains("cannot open shared object file"),
+        "{row}"
+    );
     let main = w.show()["main_brief"]["main_session"]
         .as_str()
         .unwrap()
@@ -197,6 +244,13 @@ pub(super) fn handoff(
             .contains("fixture browser unavailable"),
         "{row}"
     );
+    assert!(
+        row["standing"]
+            .as_str()
+            .unwrap()
+            .contains("cannot open shared object file"),
+        "{row}"
+    );
 }
 
 pub(super) fn assert_record(path: &Path, merged: &str, failed: bool) {
@@ -215,7 +269,7 @@ pub(super) fn assert_record(path: &Path, merged: &str, failed: bool) {
         screens["reason"]
             .as_str()
             .unwrap()
-            .contains("fixture browser unavailable")
+            .contains("cannot open shared object file")
     );
 }
 
@@ -241,6 +295,7 @@ pub(super) fn assert_installed(store: &Path, installed: Option<&str>) {
                 && body.contains("capture unavailable")
                 && body.contains("Screen browser failed")
                 && body.contains("fixture browser unavailable")
+                && body.contains("cannot open shared object file")
         }),
         "installed screen failure reason missing for {installed}: {details:?}"
     );

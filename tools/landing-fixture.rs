@@ -331,12 +331,18 @@ fn screen(root: &Path, program: &str, args: &[&str]) {
             let out = std::path::PathBuf::from(env::var_os("AC_LOOK_OUTDIR").unwrap());
             if root.join("pause-driver").exists() {
                 writeln!(append(&root.join("failed-drivers")), "driver").unwrap();
-                eprintln!("fixture browser unavailable");
+                eprintln!(
+                    "fixture browser unavailable: node: error while loading shared libraries: libnss3.so: cannot open shared object file"
+                );
                 exit(1);
             }
             fs::write(env::var_os("AC_LOOK_MEASUREMENTS").unwrap(), READING).unwrap();
             for file in fs::read_dir(root.join("photos")).unwrap().flatten() {
                 fs::copy(file.path(), out.join(file.file_name())).unwrap();
+            }
+            if root.join("malformed-photo").exists() {
+                fs::write(out.join("level0-1280x800.png"), "not a PNG").unwrap();
+                return;
             }
             if out.ends_with("after") {
                 fs::rename(root.join("paused"), root.join("ci")).unwrap();

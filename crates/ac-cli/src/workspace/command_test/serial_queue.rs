@@ -303,12 +303,12 @@ fn exercise_queue(close_first: bool) {
         };
         // One wrong snapshot, then a fresh verified merge on the replacement base.
         if turn == 6 {
-            pause(&w, task, "pause-merge", "worker-b");
             if close_first {
                 screen::web_trial_failure(&root, &repo, &merged, verified);
             } else {
-                screen::web_trial_success(&root, &repo, &merged, verified);
+                screen::web_trial_success(&w, &root, &repo, &head, &merged, verified);
             }
+            pause(&w, task, "pause-merge", "worker-b");
         } else {
             if turn == 3 {
                 git(&["push", "origin", &format!("+{head}:refs/pull/7/merge")]);

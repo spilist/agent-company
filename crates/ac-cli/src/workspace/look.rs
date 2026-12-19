@@ -10,7 +10,7 @@
 mod rules;
 use super::Result;
 use std::{
-    fs,
+    fmt, fs,
     io::{BufRead, BufReader},
     net::TcpListener,
     path::{Path, PathBuf},
@@ -18,6 +18,32 @@ use std::{
     sync::mpsc::Receiver,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
+
+#[derive(Debug)]
+pub(super) enum CaptureFailure {
+    Unavailable(String),
+    Invalid(String),
+}
+
+impl CaptureFailure {
+    pub(super) fn unavailable(error: impl fmt::Display) -> Self {
+        Self::Unavailable(error.to_string())
+    }
+
+    fn invalid(error: impl fmt::Display) -> Self {
+        Self::Invalid(error.to_string())
+    }
+}
+
+impl fmt::Display for CaptureFailure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unavailable(error) | Self::Invalid(error) => f.write_str(error),
+        }
+    }
+}
+
+impl std::error::Error for CaptureFailure {}
 
 pub const HELP: &str = "usage: ac workspace look STORE [OUTDIR]
 
@@ -243,13 +269,25 @@ pub(super) fn serve_and_capture(
     scratch: &Path,
     fixture: Option<Fixture<'_>>,
 ) -> Result<()> {
+    serve_and_capture_evidence(store, ac, assets, out, scratch, fixture)
+        .map_err(|error| Box::new(error) as Box<dyn std::error::Error>)
+}
+
+pub(super) fn serve_and_capture_evidence(
+    store: &Path,
+    ac: &Path,
+    assets: &Path,
+    out: &Path,
+    scratch: &Path,
+    fixture: Option<Fixture<'_>>,
+) -> std::result::Result<(), CaptureFailure> {
     let copy = scratch.join("store");
-    copy_store(store, &copy)?;
-    let port = free_port()?;
+    copy_store(store, &copy).map_err(CaptureFailure::unavailable)?;
+    let port = free_port().map_err(CaptureFailure::unavailable)?;
     let address = format!("127.0.0.1:{port}");
     let origin = format!("http://127.0.0.1:{port}");
-    let this = std::env::current_exe()?;
-    let direct = ac.canonicalize()? == this;
+    let this = std::env::current_exe().map_err(CaptureFailure::unavailable)?;
+    let direct = ac.canonicalize().map_err(CaptureFailure::unavailable)? == this;
     // An upgrade can replace the caller's PATH entry while we copy the store.
     // Reopen the running image even after its old name has been unlinked.
     let mut command = Command::new(if cfg!(target_os = "linux") {
@@ -290,8 +328,9 @@ pub(super) fn serve_and_capture(
         command.env("AC_REPOSITORIES", file);
     }
     // The parent death signal follows this thread, so it must outlive the child.
-    let mut child = command.spawn()?;
+    let mut child = command.spawn().map_err(CaptureFailure::unavailable)?;
     let stdout = child.stdout.take().expect("stdout is piped above");
+    let mut validating = false;
     let outcome = (|| -> Result<()> {
         let _lines = wait_listening(stdout)?;
         let token = key_text(ac, &copy)?;
@@ -306,24 +345,15 @@ pub(super) fn serve_and_capture(
             .env("AC_LOOK_OUTDIR", out)
             .env("AC_LOOK_TOKEN", &token)
             .env("AC_LOOK_MEASUREMENTS", &measurements);
-        if automatic {
-            super::landing::bounded_diagnostic_for(driver, &[], Duration::from_secs(300)).map_err(
-                |e| {
-                    format!(
-                        "Screen browser failed. {}",
-                        e.to_string().replace(&token, "[redacted]")
-                    )
-                },
-            )?;
-        } else if let status = driver.status()?
-            && !status.success()
-        {
-            return Err(format!(
-                "The capture script exited with {status}; the photographs in {} are incomplete",
-                out.display()
-            )
-            .into());
-        }
+        super::landing::bounded_diagnostic_for(driver, &[], Duration::from_secs(300)).map_err(
+            |e| {
+                format!(
+                    "Screen browser failed. {}",
+                    e.to_string().replace(&token, "[redacted]")
+                )
+            },
+        )?;
+        validating = true;
         if !measurements.is_file() {
             return Err(format!(
                 "{} exited without measurements. Update that checkout to a revision with the capture script, and run the Node version its package.json names",
@@ -346,8 +376,14 @@ pub(super) fn serve_and_capture(
     if cfg!(target_os = "linux") || direct {
         let _ = child.kill();
     }
-    child.wait()?;
-    outcome
+    let wait = child.wait();
+    match outcome {
+        Ok(()) => wait
+            .map_err(|error| CaptureFailure::invalid(error))
+            .map(|_| ()),
+        Err(error) if validating => Err(CaptureFailure::invalid(error)),
+        Err(error) => Err(CaptureFailure::unavailable(error)),
+    }
 }
 
 /// Protect an older build without an intermediate process that could itself die.
