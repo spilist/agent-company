@@ -123,7 +123,15 @@ pub(super) fn step(
             }
         }
         // An unknown outcome must resume this publication on the next pass.
-        observed = serial::advance(root, actor, work, &check)?;
+        observed = match serial::advance(root, actor, work, &check) {
+            Ok(value) => value,
+            Err(error) => {
+                let tx = journal::store::begin(&mut db)?;
+                super::block::block(&tx, work, &error.to_string())?;
+                tx.commit()?;
+                return Err(error);
+            }
+        };
         if let Some(reason) = observed["hold_reason"].as_str() {
             pass.reasons.push(reason.to_owned());
         }

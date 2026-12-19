@@ -225,6 +225,10 @@ pub(in crate::workspace) fn queue_steps(
             .as_deref()
             .and_then(|s| serde_json::from_str(s).ok())
             .unwrap_or_default();
+        if let Some(reason) = check["blocked"].as_str().filter(|s| !s.is_empty()) {
+            row.standing = format!("Queue blocked · {reason}");
+            continue;
+        }
         let base = check["base"].as_str().filter(|s| landing::oid(s));
         if let (Some(hints), Some(status)) = (evidence.as_deref_mut(), status.as_deref()) {
             let mut hint = serde_json::json!({"status":status});

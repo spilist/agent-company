@@ -52,6 +52,7 @@ mod provider;
 mod push;
 mod readings;
 mod reply_config;
+mod report_commit;
 mod repositories;
 mod retro;
 mod schedule;
