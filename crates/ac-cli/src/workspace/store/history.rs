@@ -11,6 +11,7 @@ use std::collections::HashMap;
 
 pub(super) fn read(
     tx: &Connection,
+    root: &std::path::Path,
     session: Option<&str>,
     threads: &[Thread],
     interpretations: &[Value],
@@ -20,12 +21,19 @@ pub(super) fn read(
     acknowledgements(tx, comments)?;
     let mut owed_replies = workspace::owed::all(tx)?;
     owed_replies.retain(|reply| session.is_none_or(|s| s == reply.session));
-    let message_outcomes = workspace::promises::outcomes(tx, threads)?;
+    let message_outcomes = workspace::promise_findings::outcomes(tx, threads)?;
+    let promise_findings = workspace::promise_findings::project(
+        tx,
+        root,
+        threads,
+        workspace::promise_screening::THRESHOLD,
+    )?;
     let message_partitions = workspace::partition::project(tx, threads)?;
     Ok(History {
         work_sources: workspace::work_sources::project(tx, interpretations)?,
         owed_replies,
         promises,
+        promise_findings,
         message_outcomes,
         message_partitions,
     })

@@ -8,7 +8,7 @@ namespace AcWorkspace
 inductive Action where
   | register | grant | revoke | open | discuss | context | comment | assign | returnThread | take
   | report | wait | assess | revise | cancel | acknowledge | propose | review | dispose | publish | dismiss
-  | commission | revokeCommission | bind | frame | question | answer | recognizeAnswer | withdrawQuestion | interpret | work | reconcile | attestSource | hold | observe | retract | endReporter | amend | repository | placeGoal | promise | resolvePromise | rebindPromise | messageOutcome | resolveReply | wip | partition | retro | seatLoop
+  | commission | revokeCommission | bind | frame | question | answer | recognizeAnswer | withdrawQuestion | interpret | work | reconcile | attestSource | hold | observe | retract | endReporter | amend | repository | placeGoal | promise | resolvePromise | rebindPromise | messageOutcome | dismissPromiseFinding | resolveReply | wip | partition | retro | seatLoop
   | releaseTarget | release | releaseClaim | releaseObservation
   deriving Repr, DecidableEq
 inductive Guard where
@@ -23,7 +23,7 @@ inductive Capability where
 
 def actions : List Action := [.register, .grant, .revoke, .open, .discuss, .context, .comment,
   .assign, .returnThread, .take, .report, .wait, .assess, .revise, .cancel, .acknowledge, .propose, .review, .dispose, .publish, .dismiss,
-  .commission, .revokeCommission, .bind, .frame, .question, .answer, .recognizeAnswer, .withdrawQuestion, .interpret, .work, .reconcile, .attestSource, .hold, .observe, .retract, .endReporter, .amend, .repository, .placeGoal, .promise, .resolvePromise, .rebindPromise, .messageOutcome, .resolveReply, .wip, .partition, .retro, .seatLoop,
+  .commission, .revokeCommission, .bind, .frame, .question, .answer, .recognizeAnswer, .withdrawQuestion, .interpret, .work, .reconcile, .attestSource, .hold, .observe, .retract, .endReporter, .amend, .repository, .placeGoal, .promise, .resolvePromise, .rebindPromise, .messageOutcome, .dismissPromiseFinding, .resolveReply, .wip, .partition, .retro, .seatLoop,
   .releaseTarget, .release, .releaseClaim, .releaseObservation]
 def guards : List Guard := [.authenticated, .commander, .administrator, .session, .participant, .create, .work,
   .manage, .assess, .publish, .routed, .basis, .covered, .previous, .proposal, .reviewed, .decisions,
@@ -41,7 +41,7 @@ def required : Action → List Guard
   | .reconcile | .withdrawQuestion => [.manage, .proposal]
   | .open | .discuss => [.create]
   | .context | .assign | .returnThread | .revise | .cancel | .hold | .repository | .placeGoal | .dismiss => [.manage]
-  | .comment | .acknowledge => [.participant]
+  | .dismissPromiseFinding | .comment | .acknowledge => [.participant]
   | .promise | .messageOutcome | .resolveReply | .partition => [.participant, .session]
   | .resolvePromise | .rebindPromise => [.participant, .session, .author]
   | .observe | .retract => [.session] | .endReporter => [.session, .manage]
@@ -188,7 +188,7 @@ def Action.name : Action → String
   | .commission => "Commission" | .revokeCommission => "RevokeCommission" | .bind => "Bind"
   | .frame => "Frame" | .question => "Question" | .answer => "Answer" | .recognizeAnswer => "RecognizeAnswer" | .withdrawQuestion => "WithdrawQuestion" | .interpret => "Interpret"
   | .work => "Work" | .reconcile => "Reconcile" | .attestSource => "AttestSource" | .hold => "Hold" | .repository => "Repository" | .placeGoal => "PlaceGoal" | .observe => "Observe" | .retract => "Retract" | .endReporter => "EndReporter"
-  | .partition => "Partition" | .amend => "Amend" | .promise => "Promise" | .resolvePromise => "ResolvePromise" | .rebindPromise => "RebindPromise" | .messageOutcome => "MessageOutcome" | .resolveReply => "ResolveReply" | .retro => "Retro" | .seatLoop => "SeatLoop"
+  | .partition => "Partition" | .amend => "Amend" | .promise => "Promise" | .resolvePromise => "ResolvePromise" | .rebindPromise => "RebindPromise" | .messageOutcome => "MessageOutcome" | .dismissPromiseFinding => "DismissPromiseFinding" | .resolveReply => "ResolveReply" | .retro => "Retro" | .seatLoop => "SeatLoop"
 
 def Guard.name : Guard → String
   | .authenticated => "authenticated" | .commander => "commander" | .administrator => "administrator" | .session => "session"
@@ -253,7 +253,8 @@ def Action.fields : Action → List (String × String)
   | .discuss => [("target", "super::types::Target"), ("body", "String"), ("follow_up", "Option<String>"), ("session", "Option<String>"), ("images", "Option<Vec<String>>"), ("image_releases", "Option<Vec<Option<String>>>")]
   | .context => [("thread", "String"), ("revision", "u64"), ("target", "super::types::Target"), ("reason", "String")]
   | .comment => [("thread", "String"), ("opinion_only", "Option<bool>"), ("landing_review", "Option<bool>"), ("request_reply", "Option<bool>"), ("reply_digest", "Option<String>"), ("body", "String"), ("images", "Option<Vec<String>>"), ("image_releases", "Option<Vec<Option<String>>>"), ("in_reply_to", "Option<String>"), ("outcome", "Option<String>"), ("reason", "Option<String>"), ("report", "Option<String>")]
-  | .promise => [("thread", "String"), ("body", "String"), ("source", "String"), ("deadline", "String"), ("outcome_kind", "Option<String>"), ("outcome_reference", "Option<String>"), ("outcome_phase", "Option<String>")]
+  | .promise => [("thread", "String"), ("body", "String"), ("source", "Option<String>"), ("source_observation", "Option<crate::journal::Source>"), ("utterance", "Option<String>"), ("deadline", "String"), ("outcome_kind", "Option<String>"), ("outcome_reference", "Option<String>"), ("outcome_phase", "Option<String>")]
+  | .dismissPromiseFinding => [("thread", "String"), ("finding", "String"), ("reason", "String")]
   | .resolvePromise => [("thread", "String"), ("promise", "String"), ("evidence", "Option<String>"), ("reason", "Option<String>")]
   | .rebindPromise => [("thread", "String"), ("promise", "String"), ("outcome_kind", "Option<String>"), ("outcome_reference", "Option<String>"), ("outcome_phase", "Option<String>")]
   | .messageOutcome => [("thread", "String"), ("source", "String"), ("kind", "String"), ("reference", "String"), ("reason", "Option<String>")]

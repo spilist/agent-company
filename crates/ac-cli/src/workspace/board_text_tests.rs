@@ -44,6 +44,7 @@ fn zero_decisions_with_open_questions_stays_visible_with_short_drills() {
     let lines = board_lines(&fixture(), "http://127.0.0.1:1/agent-company", "KEY");
     let all = lines.join("\n");
     assert!(all.contains("decisions 0 questions current 1"));
+    assert!(all.contains("promise findings 0"));
     assert!(all.contains("question q1 respondent commander state waiting waited 59m"));
     assert!(!all.contains("question q2"));
     assert!(all.contains("needs me also 1"));
@@ -303,4 +304,18 @@ fn gate_cap_drill_excludes_terminal_tasks() {
     assert!(all.contains(&format!(
         r#"... 2 more '{query} | select(.gate == "fail" or .gate == "not_run")'"#
     )));
+}
+
+#[test]
+fn open_promise_findings_show_source_command_and_exclude_closed_findings() {
+    let mut view = fixture();
+    view["promise_findings"] = json!([
+        {"id":"f1","status":"open","thread":"t1","probability":0.91,"evaluator":"eval-1","source_text":"Please fix it.","command":"ac workspace promise t1 'I will fix it' 2026-12-26T00:00:00Z --source c1","utterance_text":"I will fix it."},
+        {"id":"f2","status":"dismissed","thread":"t2","probability":0.9,"evaluator":"eval-1","source_text":"x","command":null,"utterance_text":"y"}
+    ]);
+    let lines = board_lines(&view, "E", "K");
+    let all = lines.join("\n");
+    assert!(all.contains("promise findings 1"));
+    assert!(all.contains("finding f1 thread t1 probability 0.91 evaluator eval-1 source Please fix it. command ac workspace promise"));
+    assert!(!all.contains("finding f2"));
 }

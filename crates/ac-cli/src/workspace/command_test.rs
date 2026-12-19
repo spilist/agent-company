@@ -846,7 +846,6 @@ fn a_source_keeps_its_own_standing_readings_and_silence_turns_them_unknown() {
     assert_eq!(w.show()["delivery"]["pending"], json!([]));
     assert_eq!(w.show()["comments"], json!([]));
 }
-
 #[test]
 fn watch_reports_each_check_by_its_exit_status_and_a_broken_check_as_unknown() {
     let w = Workspace::new();
@@ -926,6 +925,10 @@ fn watch_reports_each_check_by_its_exit_status_and_a_broken_check_as_unknown() {
     assert!(!refused.status.success());
     assert_eq!(w.show()["comments"], json!([]));
 }
+#[path = "command_test/look.rs"]
+mod look;
+#[path = "command_test/one_line_command.rs"]
+mod one_line_command;
 #[path = "command_test/releases.rs"]
 mod releases;
 mod reply_command;
@@ -935,6 +938,3 @@ mod terminal;
 mod upgrade_test;
 #[path = "command_test/wiki_completion.rs"]
 mod wiki_completion;
-
-#[path = "command_test/look.rs"]
-mod look;

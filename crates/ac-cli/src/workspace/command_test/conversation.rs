@@ -25,6 +25,8 @@ mod one_question;
 mod partition_tests;
 #[path = "premortem.rs"]
 mod premortem;
+#[path = "promise_outcome_tests.rs"]
+mod promise_outcome_tests;
 #[path = "promise_tests.rs"]
 mod promise_tests;
 #[path = "push_delivery.rs"]
@@ -488,13 +490,11 @@ fn a_session_inbox_reads_the_same_board_as_the_whole_workspace() {
 
 #[path = "derived_work_test.rs"]
 mod derived_work_test;
+#[path = "performance.rs"]
+mod performance;
+#[path = "resume_fence_test.rs"]
+mod resume_fence_test;
 #[path = "task_sources_test.rs"]
 mod task_sources_test;
 #[path = "work_sources_test.rs"]
 mod work_sources_test;
-
-#[path = "resume_fence_test.rs"]
-mod resume_fence_test;
-
-#[path = "performance.rs"]
-mod performance;

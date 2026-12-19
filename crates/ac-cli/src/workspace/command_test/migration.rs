@@ -34,13 +34,18 @@ fn schema16_upgrade_adds_promises_without_losing_main_tables() {
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        27
+        28
     );
     for table in [
         "workspace_returns",
         "workspace_repositories",
         "workspace_promises",
         "workspace_message_outcomes",
+        "workspace_promise_screenings",
+        "workspace_promise_finding_dispositions",
+        "workspace_promise_screen_cursors",
+        "workspace_promise_utterances",
+        "workspace_message_outcome_sources",
     ] {
         assert_eq!(
             db.query_row(
@@ -145,7 +150,7 @@ fn schema3_migration_and_restore_preserve_original_bytes_and_reconcile_pending_l
         assert_eq!(
             db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
                 .unwrap(),
-            27
+            28
         );
         for table in [
             "missions",
@@ -231,7 +236,7 @@ fn schema18_upgrade_creates_nudge_reservations() {
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        27
+        28
     );
     assert_eq!(
         db.query_row("SELECT count(*) FROM workspace_nudges", [], |r| r
@@ -250,7 +255,7 @@ fn schema19_upgrade_creates_partition_history() {
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        27
+        28
     );
     assert_eq!(
         db.query_row("SELECT count(*) FROM workspace_partitions", [], |r| r
@@ -269,7 +274,7 @@ fn schema20_upgrade_adds_terminal_opening_history() {
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        27
+        28
     );
     assert_eq!(
         db.query_row(
@@ -291,7 +296,7 @@ fn schema21_upgrade_anchors_comments_to_reports() {
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        27
+        28
     );
     for column in ["report", "report_commit"] {
         let found: i64 = db
@@ -315,7 +320,7 @@ fn schema24_upgrade_adds_wiki_dismissals() {
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        27
+        28
     );
     assert_eq!(
         db.query_row("SELECT count(*) FROM workspace_wiki_dismissals", [], |r| {
@@ -335,7 +340,7 @@ fn schema25_upgrade_adds_promise_outcomes() {
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        27
+        28
     );
     for column in [
         "outcome_kind",

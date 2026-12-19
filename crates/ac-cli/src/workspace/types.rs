@@ -390,7 +390,8 @@ pub struct History {
     pub work_sources: Vec<serde_json::Value>,
     pub owed_replies: Vec<super::owed::OwedReply>,
     pub promises: Vec<super::promises::Promise>,
-    pub message_outcomes: Vec<super::promises::MessageOutcome>,
+    pub promise_findings: Vec<super::promise_findings::PromiseFinding>,
+    pub message_outcomes: Vec<super::promise_findings::MessageOutcome>,
     pub message_partitions: Vec<super::partition::Partition>,
 }
 

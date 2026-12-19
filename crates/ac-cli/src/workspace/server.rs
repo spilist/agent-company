@@ -137,6 +137,12 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         },
     );
     every(5, state.clone(), "write daily retros", super::retro::tick);
+    every(
+        300,
+        state.clone(),
+        "screen unrecorded promises",
+        super::promise_screening::tick,
+    );
     if let Some((base, _)) = state.overlord.clone() {
         let app = state.clone();
         std::thread::spawn(move || {

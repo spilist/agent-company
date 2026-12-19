@@ -59,6 +59,7 @@ fn item_lines<T>(
     }
 }
 
+mod findings;
 mod questions;
 
 const TEXT_CAP: usize = 12;
@@ -93,6 +94,7 @@ pub(super) fn board_lines(view: &Value, endpoint: &str, credential: &str) -> Vec
     }
 
     questions::append(&mut lines, view);
+    findings::append(&mut lines, view);
     let number = |v: &Value| {
         v.as_u64()
             .map_or_else(|| "기록 없음".to_owned(), |n| n.to_string())

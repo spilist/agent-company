@@ -241,7 +241,8 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
         Command::Promise { .. }
         | Command::ResolvePromise { .. }
         | Command::RebindPromise { .. }
-        | Command::MessageOutcome { .. } => super::promises::execute(db, request, at),
+        | Command::MessageOutcome { .. }
+        | Command::DismissPromiseFinding { .. } => super::promises::execute(db, root, request, at),
         Command::ResolveReply {
             thread,
             source,
@@ -486,7 +487,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             Ok(json!({"thread":thread,"session":session,"generation": u64::try_from(current)? + 1}))
         }
     };
-    super::promises::mark_overdue(db, at)?;
+    super::promise_alerts::mark_overdue(db, at)?;
     let skip = match &request.command {
         Command::Promise { .. } => Some(request.key.as_str()),
         Command::RebindPromise { promise, .. } => Some(promise.as_str()),

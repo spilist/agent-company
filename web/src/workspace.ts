@@ -65,6 +65,7 @@ export interface Repository { release_targets?: Record<string, ReleaseTarget>; s
 export interface Interpretation { id: string; kind: 'mission' | 'work'; thread: string; basis: KnowledgeBasis; object: string; actor: string; recorded_at: string; revision?: number; mission?: string; source?: Source; reason?: string }
 export interface Board { key: string; target: Target; title: string; threads: Thread[] }
 export interface PromiseRecord { id: string; thread: string; actor: string; body: string; source: string; source_digest: string; deadline: string; recorded_at: string; status: 'open' | 'fulfilled' | 'withdrawn'; overdue: boolean; evidence: string | null; reason: string | null; outcome_kind: string | null; outcome_reference: string | null; outcome_phase: string | null; checkable: boolean; outcome_holds: boolean; notified_at: string | null; alert: boolean }
+export interface PromiseFinding { id: string; candidate: string; status: 'open' | 'recorded' | 'dismissed' | 'below_threshold' | 'suppressed' | 'stale' | 'superseded'; thread: string | null; source: Source; source_text: string; utterance_kind: string; utterance_ref: string; utterance_text: string; evaluator: string; probability: number; classification: string; recorded_at: string; command: string | null; disposition_reason: string | null }
 export interface MessageOutcome { thread: string; source: string; kind: 'answered' | 'work' | 'declined' | 'resolved'; reference: string; reason: string | null }
 export interface PartitionSpan { start: number; end: number; kind: 'unknown' | 'work' | 'answered' | 'declined' | 'promise'; reference: string | null; reason: string | null }
 export interface Partition { id: string; source: string; actor: string; current: boolean; spans: PartitionSpan[] }
@@ -123,6 +124,7 @@ export interface Workspace {
   threads: Thread[]; goals: Goal[]; boards: { list: Whiteboard[]; no_area: { goals: number; threads: number } }; links: { group: string; repository: string | null; title: string; text: string; board: string | null; page: string | null; path: string | null }[]; repositories: Repository[]; comments: Comment[]; wiki: { proposals: Proposal[]; publications: Publication[]; owed: OwedWiki[]; decisions_made: DecisionMade[]; report_reviews?: ReportReview[] };
   terminal_openings?: TerminalOpening[];
   promises?: PromiseRecord[];
+  promise_findings?: PromiseFinding[];
   owed_replies?: OwedReply[];
   message_outcomes?: MessageOutcome[];
   message_partitions?: Partition[];

@@ -263,6 +263,7 @@ pub(super) fn snapshot(
         let sources = task_view::history_sources(&interpretations, task);
         let mut history = history::read(
             &tx,
+            root,
             session,
             &threads,
             &sources,
@@ -433,7 +434,7 @@ pub fn tag(root: &Path, view: &str, revision: Option<i64>) -> Result<String> {
     let tx = db.transaction()?;
     let conditions = serde_json::to_string(&standing(&tx, root)?)?;
     let count = serde_json::to_string(&super::duty::count(&tx)?)?;
-    let overdue = super::promises::overdue_tag(&tx)?;
+    let overdue = super::promise_alerts::overdue_tag(&tx)?;
     let perf = serde_json::to_string(&super::perf::projection(root))?;
     let machines = super::worker::machines::tag(root);
     let devices = super::push::devices::counts_readonly(root);
