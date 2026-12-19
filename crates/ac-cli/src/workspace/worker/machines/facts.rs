@@ -39,6 +39,9 @@ pub(in crate::workspace::worker) struct Facts {
     /// Online CPU count used to normalize `load_per_mille`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cpus: Option<u32>,
+    /// Operating system family observed on this host; absent on older peers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub os: Option<String>,
 }
 
 impl Facts {
@@ -246,6 +249,7 @@ fn facts(hardware: Hardware, declared: (Intent, Option<bool>), at: u64) -> Facts
         server: declared.1,
         load_per_mille: None,
         cpus: None,
+        os: None,
     }
 }
 
@@ -259,6 +263,7 @@ pub(in crate::workspace::worker) fn observe(host: &str, at: u64) -> Facts {
     let (load_per_mille, cpus) = current_load();
     observed.load_per_mille = load_per_mille;
     observed.cpus = cpus;
+    observed.os = Some(std::env::consts::OS.to_owned());
     observed
 }
 

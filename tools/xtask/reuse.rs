@@ -147,7 +147,7 @@ pub(super) fn record(tree: &str, slot: bool, millis: u128) -> Result<()> {
 }
 
 /// On macOS run the documented local scope; Linux-only suites remain explicitly excluded.
-#[cfg(target_os = "macos")]
+#[allow(dead_code)]
 pub(super) fn verify_macos() -> Result {
     super::phase("Rust format", super::format_rust)?;
     super::verify_docs()?;

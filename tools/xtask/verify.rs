@@ -1,5 +1,7 @@
 //! Admission and timing for full local verification.
-use super::{Result, clean_tree, git, phase, verify_local};
+use super::{Result, clean_tree, git};
+#[cfg(not(target_os = "macos"))]
+use super::{phase, verify_local};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -17,15 +19,15 @@ fn record_duration(dir: &Path, tree: &str, millis: u128) -> Result {
     Ok(())
 }
 
-#[cfg(not(target_os = "linux"))]
+#[allow(dead_code)]
 struct Single {
     _file: fs::File,
 }
 
-#[cfg(not(target_os = "linux"))]
+#[allow(dead_code)]
 impl Single {
     fn acquire() -> Result<(Self, f64)> {
-        let dir = fs::temp_dir().join("agent-company-verify");
+        let dir = std::env::temp_dir().join("agent-company-verify");
         fs::create_dir_all(&dir)?;
         let file = fs::File::options()
             .create(true)

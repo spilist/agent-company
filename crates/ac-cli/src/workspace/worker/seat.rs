@@ -188,7 +188,6 @@ pub(crate) fn status(store: &Path, db: &Connection) -> Status {
         reason,
     }
 }
-
 /// `seat_idle` skips the board when this would select nothing; a new source of work here belongs there too.
 pub(crate) fn candidates(view: &Value, main: &str) -> Vec<String> {
     let tasks = view["journal"]["tasks"].as_array();
@@ -210,7 +209,10 @@ pub(crate) fn candidates(view: &Value, main: &str) -> Vec<String> {
         let id = task["id"].as_str().unwrap_or("");
         let ready = task["state"]["phase"] == "ready";
         let taken = !task["current_sortie"].is_null();
-        if id.is_empty() || !generated::seat_possible(ready, taken, false) {
+        if id.is_empty()
+            || !generated::seat_possible(ready, taken, false)
+            || !super::seat_policy::admissible(view, task)
+        {
             continue;
         }
         let target = serde_json::json!({"kind":"task","id":id});
@@ -248,7 +250,6 @@ pub(crate) fn candidates(view: &Value, main: &str) -> Vec<String> {
     super::seat_policy::sort_tasks(&mut out, tasks);
     out
 }
-
 pub(super) fn landing_full(db: &Connection) -> Result<bool> {
     Ok(generated::landing_full(
         crate::workspace::landing::checks::load(db)?,

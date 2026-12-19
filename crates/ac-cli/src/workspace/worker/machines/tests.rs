@@ -283,6 +283,7 @@ fn host_facts(mobility: Mobility, at: u64) -> facts::Facts {
         server: None,
         load_per_mille: None,
         cpus: None,
+        os: None,
     }
 }
 
@@ -325,6 +326,17 @@ fn normalized_load_is_admitted_only_when_fresh_and_within_twice_cpus() {
         .unwrap_or_else(|e| panic!("{e}"));
     assert!(survey.overloaded(1_010_000));
     assert!(survey.machine.is_some());
+    assert_eq!(survey.linux(), None);
+    let mac: Survey =
+        serde_json::from_value(json!({"host":"peer","checked_at":1_010_000,"agents":{},
+        "machine":{"observed_at":1_000_000,"mobility":"fixed","intent":"absent","os":"macos"}}))
+        .unwrap();
+    assert_eq!(mac.linux(), Some(false));
+    let linux: Survey =
+        serde_json::from_value(json!({"host":"peer","checked_at":1_010_000,"agents":{},
+        "machine":{"observed_at":1_000_000,"mobility":"fixed","intent":"absent","os":"linux"}}))
+        .unwrap();
+    assert_eq!(linux.linux(), Some(true));
 }
 
 #[test]

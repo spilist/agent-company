@@ -344,6 +344,7 @@ fn clean_tree() -> Option<String> {
     }
 }
 
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 fn verify_local() -> Result {
     phase("Isolation", || isolation(false))?;
     let slot = git(&["rev-parse", "--absolute-git-dir"])?
@@ -423,6 +424,20 @@ fn main() -> Result {
         ["journal-view", store, task @ ..] if task.len() <= 1 => web::journal(store, task),
         ["workspace-view"] => web::workspace(),
         ["doctor"] => pins::doctor(),
+        ["non-linux-build"] => {
+            run(command("rustup").args(["target", "add", "x86_64-apple-darwin"]))?;
+            run(command("cargo").args([
+                "check",
+                "--locked",
+                "--no-default-features",
+                "--manifest-path",
+                "tools/Cargo.toml",
+                "--target-dir",
+                "target/xtask-non-linux",
+                "--target",
+                "x86_64-apple-darwin",
+            ]))
+        }
         ["structural"] => structural(),
         ["formal"] => formal::build(),
         ["generate"] => {

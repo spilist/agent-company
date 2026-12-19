@@ -141,6 +141,12 @@ pub fn gate_retry_allowed(attempts: u64) -> bool {
 
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn platform_admits(needs_linux: bool, linux: bool, known: bool) -> bool {
+    !needs_linux || (known && linux)
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn task_priority(visible: bool) -> u64 {
     if visible {
         2
@@ -701,6 +707,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "load_admits" => load_admits(Case::read(&args[0])).show(),
         "load_fresh" => load_fresh(Case::read(&args[0]), Case::read(&args[1])).show(),
         "gate_retry_allowed" => gate_retry_allowed(Case::read(&args[0])).show(),
+        "platform_admits" => platform_admits(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "task_priority" => task_priority(Case::read(&args[0])).show(),
         "priority_before" => priority_before(Case::read(&args[0]), Case::read(&args[1])).show(),
         "restart_key" => restart_key(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),

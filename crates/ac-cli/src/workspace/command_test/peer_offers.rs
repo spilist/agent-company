@@ -205,3 +205,26 @@ fn fresh_overload_defers_a_peer_and_stale_or_low_load_stays_available() {
     assert_eq!(answer(&w, "fixture", cool)["act"], "offers");
     assert!(ledger(&w).is_empty());
 }
+
+
+#[test]
+fn a_linux_gate_task_is_not_offered_to_a_macos_host_but_other_work_is() {
+    let w = controller(&["fixture"], &["second"]);
+    switch(&w, "on", true, &[], 0);
+    w.apply(
+        "linux-task",
+        "commander",
+        json!({"operation":"open","title":"Linux gate","body":"Check Linux","requirements":"Run the Linux gate and Rust process tests","consumer":"commander","session":null}),
+    );
+    let with_os = |os: &str| {
+        let mut query = discover("fixture");
+        let at = query["survey"]["checked_at"].as_u64().unwrap();
+        query["survey"]["machine"] = json!({"observed_at":at,"mobility":"fixed","intent":"absent","os":os});
+        query
+    };
+    let mac = answer(&w, "fixture", with_os("macos"));
+    let offers = mac["offers"].as_array().unwrap();
+    assert!(!offers.iter().any(|row| row["task"] == "ws-linux-task-task"), "{mac}");
+    let linux = answer(&w, "fixture", with_os("linux"));
+    assert!(linux["offers"].as_array().unwrap().iter().any(|row| row["task"] == "ws-linux-task-task"), "{linux}");
+}

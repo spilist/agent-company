@@ -65,4 +65,19 @@ fn a_worker_ref_makes_another_machines_commit_available() {
     assert!(present(&primary, &commit));
     assert!(ensure_commit(&primary, "HEAD").is_ok());
     assert!(ensure_commit(&primary, &"3".repeat(40)).is_err());
+    let mapped = std::collections::BTreeMap::from([("ac".to_string(), primary.clone())]);
+    let row = |c: &str| serde_json::json!({"repository":"ac","commit":c});
+    assert!(crate::workspace::worker::seat_policy::peer_repository_ready(&row(&commit), &mapped));
+    assert!(
+        !crate::workspace::worker::seat_policy::peer_repository_ready(
+            &row(&"3".repeat(40)),
+            &mapped
+        )
+    );
+    assert!(
+        crate::workspace::worker::seat_policy::peer_repository_ready(
+            &serde_json::json!({"repository":"ac"}),
+            &mapped
+        )
+    );
 }

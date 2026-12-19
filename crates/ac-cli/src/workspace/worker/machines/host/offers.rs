@@ -143,6 +143,9 @@ impl Controller<'_> {
                 named(&self.view["threads"], "id", &json!(task)).ok_or("No task conversation")?;
             let entry =
                 named(&self.view["journal"]["tasks"], "id", &json!(task)).ok_or("No task")?;
+            if !survey.platform_fits(entry) {
+                continue;
+            }
             let basis = entry["latest_report"].as_str().unwrap_or_default();
             if resume::pending_deadline(self.root, &task, basis, TRIGGER)?.is_some() {
                 backoff = true;
@@ -155,7 +158,8 @@ impl Controller<'_> {
             let slug = repository(&self.view, &json!(task))?;
             let candidate = json!({"task":task,"goal":entry["mission"],"repository":slug,
                 "expected":thread["basis"]["task"]["expected"],"route":thread["generation"],
-                "seat":self.settings.version,"last":last});
+                "seat":self.settings.version,"last":last,
+                "commit":crate::workspace::worker::seat_policy::report_commit(entry)});
             let Some((choice, repositories)) = nomination else {
                 offers.push(candidate);
                 continue;

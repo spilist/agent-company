@@ -81,8 +81,10 @@ fn task_view(task: &journal::types::Task) -> Value {
         .iter()
         .map(|r| json!({"actor":r.actor}))
         .collect();
+    let revision = task.requirements();
     let mut row = json!({
         "id":task.id, "mission":task.mission, "repository":task.repository, "state":task.state,
+        "title":revision.title, "requirements":revision.requirements,
         "current_sortie":task.current_sortie, "latest_report":task.latest_report,
         "sorties":task.sorties, "reports":reports
     });

@@ -29,6 +29,13 @@ fn visible_screen_work_precedes_backend_work_and_boundary_words_do_not_match_ui(
     assert_eq!(out, ["b-screen", "d-web", "a-build", "c-backend"]);
     assert!(!visible_result("build require guide suite quick"));
     assert!(visible_result("사령관 화면에서 보이게 한다"));
+    assert!(requires_linux(&task("x", "Linux gate", "Run Linux tests")));
+    assert!(requires_linux(&task("x", "TLA model", "check TLA+")));
+    assert!(!requires_linux(&task(
+        "x",
+        "Docs",
+        "cargo xtask docs-verify"
+    )));
 }
 
 #[test]
@@ -37,4 +44,17 @@ fn task_priority_ties_keep_task_id_order() {
     let mut out = vec!["z".to_owned(), "a".to_owned()];
     sort_tasks(&mut out, &tasks);
     assert_eq!(out, ["a", "z"]);
+}
+
+#[test]
+fn flat_seat_view_metadata_drives_priority_and_linux_capability() {
+    let flat = |id: &str, title: &str, requirements: &str| json!({"id":id,"title":title,"requirements":requirements});
+    let tasks = vec![
+        flat("a", "Queue", "remove rows"),
+        flat("b", "Screen", "change the board page"),
+    ];
+    let mut out = vec!["a".to_owned(), "b".to_owned()];
+    sort_tasks(&mut out, &tasks);
+    assert_eq!(out, ["b", "a"]);
+    assert!(requires_linux(&flat("c", "Linux", "Run Linux gate")));
 }
