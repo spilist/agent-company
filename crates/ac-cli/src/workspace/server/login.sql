@@ -9,4 +9,4 @@ FROM workspace_questions
 WHERE id GLOB 'login-agy-*-*' AND json_type(document, '$.observed_at') = 'integer'
 GROUP BY rtrim(id, '0123456789');
 
-PRAGMA user_version = 28;
+PRAGMA user_version = 29;
