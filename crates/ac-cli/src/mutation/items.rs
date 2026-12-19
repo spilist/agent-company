@@ -41,6 +41,22 @@ fn file(module: &str) -> Result<String> {
     Ok(format!("crates/ac-cli/src/{path}.rs"))
 }
 
+const AUXILIARY: &[&str] = &[
+    "provider",
+    "delivery-manual",
+    "workspace-manual",
+    "board-source",
+    "repository-source",
+    "compose-source",
+    "docs-manual",
+    "generated-output",
+];
+
+pub(super) fn translated_rule(key: &str) -> Result<Option<(&str, &str)>> {
+    let (module, rule) = key.split_once("::").ok_or("malformed rule")?;
+    Ok((!AUXILIARY.contains(&module)).then_some((module, rule)))
+}
+
 pub(super) fn enumerate() -> Result<Vec<Rule>> {
     let mut rules = vec![];
     for spec in [
@@ -66,7 +82,9 @@ pub(super) fn enumerate() -> Result<Vec<Rule>> {
             return Err(format!("empty cases from {exe}").into());
         }
         for (key, _) in cases {
-            let (module, rule) = key.split_once("::").ok_or("malformed rule")?;
+            let Some((module, rule)) = translated_rule(&key)? else {
+                continue;
+            };
             rules.push(Rule {
                 spec,
                 module: module.into(),

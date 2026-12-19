@@ -440,7 +440,7 @@ fn collect_rule_ids(value: &Value, ids: &mut BTreeSet<String>) {
 fn rule_context(text: &str, at: usize, rule: &str, rule_ids: &BTreeSet<String>) -> bool {
     let mut nearest: Option<(usize, &str)> = None;
     for id in rule_ids {
-        for (position, _) in id.match_indices(text) {
+        for (position, _) in text.match_indices(id) {
             if !rule_boundary(text, position, id.len()) {
                 continue;
             }
@@ -448,8 +448,8 @@ fn rule_context(text: &str, at: usize, rule: &str, rule_ids: &BTreeSet<String>) 
             match nearest {
                 Some((best, _)) if best < distance => {}
                 Some((best, nearest)) if best == distance && nearest != id => return false,
-                Some(_) => {}
-                None => nearest = Some((distance, id)),
+                Some((best, _)) if best == distance => {}
+                _ => nearest = Some((distance, id)),
             }
         }
     }

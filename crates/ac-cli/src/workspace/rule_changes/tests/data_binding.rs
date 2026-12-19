@@ -345,4 +345,10 @@ fn a_profile_scalar_cannot_explain_another_rules_generated_change() {
         error.contains("changes outside its sampled rule values"),
         "{error}"
     );
+    let misplaced = render("sources", "references", "references", "sources");
+    let error = render_changes(&before, &misplaced).unwrap_err().to_string();
+    assert!(
+        error.contains("changes outside its sampled rule values"),
+        "{error}"
+    );
 }

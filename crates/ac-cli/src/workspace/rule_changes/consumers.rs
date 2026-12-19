@@ -98,7 +98,7 @@ fn generated_accesses(
             .filter_map(|capture| capture.get(1).map(|clause| clause.as_str()))
             .filter(|clause| mentions_identifier(clause, "generated"))
         {
-            if clause.contains("generated as") || clause.contains("generated::*") {
+            if clause.contains("generated::*") {
                 names.extend(exports.iter().cloned());
             }
             for (export, alias) in &export_aliases {
@@ -183,7 +183,7 @@ fn uses_reexport(
         {
             return true;
         }
-        if module_aliases(code, module)
+        if module_aliases(code, &consumer, module)
             .iter()
             .any(|alias| code.contains(&format!("{alias}::{name}")))
         {
@@ -223,6 +223,7 @@ fn imports_from_module(
     names: &BTreeSet<String>,
 ) -> bool {
     let uses = Regex::new(r"(?s)\buse\s+([^;]+);").expect("the Rust use pattern is valid");
+    let aliases = module_aliases(code, consumer, module);
     uses.captures_iter(code).any(|capture| {
         let Some(clause) = capture.get(1).map(|clause| clause.as_str()) else {
             return false;
@@ -232,7 +233,12 @@ fn imports_from_module(
         let mut at = 0;
         parse_use_tree(&tokens, &mut at, &mut Vec::new(), &mut paths);
         paths.into_iter().any(|(path, alias)| {
-            let Some(resolved) = resolve_use_path(&path, consumer) else {
+            let Some(resolved) = resolve_use_path(&path, consumer).or_else(|| {
+                let (first, tail) = path.split_first()?;
+                aliases
+                    .contains(first)
+                    .then(|| module.iter().chain(tail).cloned().collect())
+            }) else {
                 return false;
             };
             if resolved
@@ -368,6 +374,16 @@ fn parse_use_tree(
             *at += 1;
             continue;
         }
+        if tokens.get(*at).is_some_and(|token| token == "as") {
+            *at += 1;
+            let alias = tokens.get(*at).cloned();
+            if *at < tokens.len() {
+                *at += 1;
+            }
+            paths.push((prefix.clone(), alias));
+            prefix.pop();
+            return;
+        }
         paths.push((prefix.clone(), None));
         prefix.pop();
         return;
@@ -396,19 +412,27 @@ fn resolve_use_path(path: &[String], consumer: &[String]) -> Option<Vec<String>>
     }
 }
 
-fn module_aliases(code: &str, module: &[String]) -> BTreeSet<String> {
-    let module = module.join("::");
+fn module_aliases(code: &str, consumer: &[String], module: &[String]) -> BTreeSet<String> {
     let uses = Regex::new(r"(?s)\buse\s+([^;]+);").expect("the Rust use pattern is valid");
-    uses.captures_iter(code)
+    let mut aliases = BTreeSet::new();
+    for clause in uses
+        .captures_iter(code)
         .filter_map(|capture| capture.get(1).map(|clause| clause.as_str()))
-        .filter_map(|clause| clause.rsplit_once(" as "))
-        .filter(|(path, alias)| {
-            !module.is_empty()
-                && path.trim_end().ends_with(&module)
-                && mentions_identifier(alias, alias.trim())
-        })
-        .map(|(_, alias)| alias.trim().to_owned())
-        .collect()
+    {
+        let mut paths = Vec::new();
+        let tokens = use_tokens(clause);
+        let mut at = 0;
+        parse_use_tree(&tokens, &mut at, &mut Vec::new(), &mut paths);
+        for (path, alias) in paths {
+            let Some(alias) = alias else {
+                continue;
+            };
+            if resolve_use_path(&path, consumer).as_deref() == Some(module) {
+                aliases.insert(alias);
+            }
+        }
+    }
+    aliases
 }
 
 fn generated_exports(repo: &Path, revision: &str) -> super::super::Result<BTreeSet<String>> {

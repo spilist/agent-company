@@ -421,24 +421,24 @@ fn a_glob_import_does_not_select_a_file_that_never_uses_the_generated_export() {
     fs::create_dir_all(generated.parent().unwrap()).unwrap();
     fs::write(
         &generated,
-        "pub fn valid_count(count: usize) -> bool { count > 0 }\n",
+        "pub fn valid_count(count: usize) -> bool { count > 0 }\npub fn thread() {}\npub fn Thread() {}\n",
     )
     .unwrap();
     fs::write(
         &reexport,
-        "pub(crate) use source_inventory::generated as origin;\n",
+        "pub(crate) use source_inventory::{valid_count, generated as origin};\n",
     )
     .unwrap();
     fs::write(
         &unrelated,
-        "use super::*;\nfn ask() { eprintln!(\"Give --about only once\"); }\n",
+        "use super::*;\nfn ask() { thread(); Thread(); eprintln!(\"Give --about only once\"); }\n",
     )
     .unwrap();
     git(&repo, &["add", "."]).unwrap();
     git(&repo, &["commit", "--quiet", "-m", "Base"]).unwrap();
     fs::write(
         &unrelated,
-        "use super::*;\nfn ask() { eprintln!(\"Give the option only once\"); }\n",
+        "use super::*;\nfn ask() { thread(); Thread(); eprintln!(\"Give the option only once\"); }\n",
     )
     .unwrap();
     git(
