@@ -9,7 +9,10 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+mod close;
 mod incident;
+mod origin;
+mod shape;
 mod timing;
 pub(crate) use incident::{automatic, tick};
 pub(super) use timing::Phase;

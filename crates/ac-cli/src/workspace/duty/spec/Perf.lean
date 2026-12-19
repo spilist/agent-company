@@ -76,6 +76,23 @@ def sampleAction (configured active measured slow : Bool) : SampleAction :=
   else if active then if slow then .evidence else .recover
   else if slow then .openWork else .skip
 
+/-- Contention is a slow sample whose phases all grew alike. Count it only after it persists. -/
+def contentionLimit : Nat := 3
+
+def sampleAlarm (slow contention : Bool) (streak : Nat) : Bool :=
+  slow && (!contention || contentionLimit ≤ streak + 1)
+
+theorem quiet_without_slow (contention : Bool) (streak : Nat) :
+    sampleAlarm false contention streak = false := by
+  cases contention <;> simp [sampleAlarm]
+
+theorem first_contention_is_quiet : sampleAlarm true true 0 = false := by decide
+
+theorem persistent_contention_alarms : sampleAlarm true true 2 = true := by decide
+
+theorem regression_shape_alarms (streak : Nat) : sampleAlarm true false streak = true := by
+  simp [sampleAlarm]
+
 theorem repeated_delay (active : Bool) :
     sampleAction true active true true = (if active then .evidence else .openWork) := by
   cases active <;> decide

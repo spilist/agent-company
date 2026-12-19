@@ -24,6 +24,8 @@ pub(in crate::workspace) enum Phase {
 pub(super) struct Build {
     started_unix_ms: Option<u64>,
     run_queue_us: Option<u64>,
+    load1_milli: Option<u64>,
+    cpus: Option<usize>,
     threads: usize,
     comments: usize,
     proposals: usize,
@@ -59,7 +61,29 @@ fn run_queue_ns() -> Option<u64> {
     None
 }
 
+fn load1_milli() -> Option<u64> {
+    let text = std::fs::read_to_string("/proc/loadavg").ok()?;
+    let load: f64 = text.split_whitespace().next()?.parse().ok()?;
+    Some((load * 1000.0) as u64)
+}
+
+/// Repeated runs see the same data, so the fastest one is the one least disturbed by the host.
 pub(super) fn measure(root: &Path) -> Result<(f64, Build)> {
+    let mut best = measure_once(root)?;
+    for _ in 1..RUNS {
+        match measure_once(root) {
+            Ok(next) if next.0 < best.0 => best = next,
+            Ok(_) => (),
+            Err(_) => break,
+        }
+    }
+    Ok(best)
+}
+
+const RUNS: usize = 3;
+
+fn measure_once(root: &Path) -> Result<(f64, Build)> {
+    let load = load1_milli();
     let mut wall_us = BTreeMap::new();
     let mut thread_cpu_us = BTreeMap::new();
     let queued = run_queue_ns();
@@ -90,6 +114,8 @@ pub(super) fn measure(root: &Path) -> Result<(f64, Build)> {
         Build {
             started_unix_ms,
             run_queue_us,
+            load1_milli: load,
+            cpus: std::thread::available_parallelism().ok().map(|n| n.get()),
             threads: view.threads.len(),
             comments: view.comments.len(),
             proposals: view.wiki.proposals.len(),

@@ -1,5 +1,7 @@
 //! The last row carries the baseline and outstanding effects across history pruning.
 //! Acknowledging an effect never holds the series lock across a network call.
+use super::origin::valid_origin;
+pub(super) use super::origin::validate_origin;
 use super::*;
 use crate::{
     journal, storage,
@@ -10,10 +12,9 @@ use crate::{
             retry_frozen, retry_full, sample_action, sample_basis, sample_delivery, sample_paused,
         },
         lifecycle, threads,
-        types::{Capability, Target},
+        types::Capability,
     },
 };
-use rusqlite::OptionalExtension;
 use serde_json::json;
 
 const PREFIX: &str = "state-build-";
@@ -41,6 +42,8 @@ struct Event {
     ms: f64,
     baseline: Baseline,
     recovered: bool,
+    #[serde(default)]
+    clue: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -77,6 +80,8 @@ pub(super) struct State {
     overflow_origin: Option<String>,
     #[serde(default)]
     overflow_first: Option<(String, i64)>,
+    #[serde(default)]
+    slow_streak: u64,
     pending: Vec<Event>,
 }
 
@@ -270,12 +275,29 @@ impl State {
         {
             self.deferred = None;
         }
+        let measured = installed && ratio.is_some();
+        let (alarm, streak) = shape::judge(
+            previous,
+            current,
+            ratio,
+            self.slow_streak,
+            measured,
+            self.active.is_some(),
+        );
+        self.slow_streak = streak;
         let action = sample_action(
             !self.paused,
             self.active.is_some(),
-            installed && ratio.is_some(),
-            slow(ratio),
+            measured,
+            if self.active.is_some() {
+                slow(ratio)
+            } else {
+                alarm
+            },
         );
+        if !alarm && !self.paused && measured && slow(ratio) && self.active.is_none() {
+            self.deferred = Some(base.clone());
+        }
         match action {
             SampleAction::Skip => return,
             SampleAction::OpenWork => {
@@ -292,39 +314,9 @@ impl State {
             ms: current.ms,
             baseline: base,
             recovered: matches!(action, SampleAction::Recover),
+            clue: shape::clue(previous, current),
         });
     }
-}
-
-// Missing records and mismatched targets are configuration errors. A failed
-// database read is different: leave outstanding work intact and retry later.
-fn valid_origin(db: &rusqlite::Connection, origin: &str) -> Result<bool> {
-    let task: bool = db.query_row(
-        "SELECT EXISTS(SELECT 1 FROM tasks WHERE id=?1)",
-        [origin],
-        |r| r.get(0),
-    )?;
-    let target: Option<String> = db
-        .query_row(
-            "SELECT target FROM workspace_threads WHERE id=?1",
-            [origin],
-            |r| r.get(0),
-        )
-        .optional()?;
-    let Some(target) = target else {
-        return Ok(false);
-    };
-    let target: Target = serde_json::from_str(&target)?;
-    Ok(task
-        && target
-            == Target::Task {
-                id: origin.to_owned(),
-            })
-}
-
-pub(super) fn validate_origin(root: &Path, origin: &str) -> Result<bool> {
-    let db = storage::read_database(&root.join("journal.sqlite3"))?;
-    valid_origin(&db, origin)
 }
 
 impl Event {
@@ -383,7 +375,10 @@ impl Event {
             base.ms,
             self.ms / base.ms,
             self.id
-        );
+        ) + &self
+            .clue
+            .as_deref()
+            .map_or(String::new(), |c| format!(" {c}"));
         let command = if first {
             if authority::find(
                 &db,
@@ -424,6 +419,9 @@ impl Event {
             "commands",
             Some(&json!({"key":self.key(),"command":command})),
         )?;
+        if self.recovered {
+            close::finish(&db, endpoint, &credential, &task, &self.id, &evidence)?;
+        }
         Ok(SampleDelivery::Acknowledge)
     }
 }

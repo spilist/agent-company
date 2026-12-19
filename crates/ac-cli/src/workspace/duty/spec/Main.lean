@@ -15,6 +15,8 @@ rust_module rules where
   emit_fn retryFull
   emit_fn retryFrozen
   emit_type SampleAction
+  emit_fn contentionLimit
+  emit_fn sampleAlarm
   emit_fn sampleAction
   emit_fn defaultUnknownSeconds
   emit_fn maximumUnknownSeconds
