@@ -161,6 +161,14 @@ fn show_tolerates_a_missing_gate_table_and_enriches_a_present_one() {
         w.show()["journal"]["tasks"][0]["reports"][0]["gate"]["status"],
         "fail"
     );
+    let standing = w.show()["goals"][0]["work"][0]["standing"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    assert!(
+        standing.starts_with("Gate failed · not queued"),
+        "{standing}"
+    );
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
     db.execute("DROP TABLE workspace_report_gates", []).unwrap();
     drop(db);
