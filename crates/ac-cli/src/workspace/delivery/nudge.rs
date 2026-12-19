@@ -60,7 +60,10 @@ pub(super) fn tick(db: &mut Connection, base: &str, panes: &[overlord::Pane]) ->
         let mut line = String::new();
         for item in group {
             if item.actor == "commander" {
-                line.push_str(&format!("- Commander: ac workspace reply '{thread}' 'TEXT'; to ask a decision use ac workspace ask '{thread}' 'TEXT' (ask needs manage)\n"));
+                line.push_str(&format!(
+                    "- Commander: ac workspace reply --to '{thread}' '{}' '{}' 'TEXT'; to ask a decision use ac workspace ask '{thread}' 'TEXT' (ask needs manage)\n",
+                    item.comment, item.digest
+                ));
             } else {
                 line.push_str(&format!(
                     "- Peer request from {}: ac workspace reply --to '{thread}' '{}' '{}' 'TEXT'\n",
@@ -70,7 +73,7 @@ pub(super) fn tick(db: &mut Connection, base: &str, panes: &[overlord::Pane]) ->
         }
         if text.len() + line.len() > usize::try_from(generated::limit())? && group.len() > 1 {
             line = format!(
-                "- {thread}: read all owed_replies for this conversation. Answer each peer request with ac workspace reply --to '{thread}' COMMENT DIGEST 'TEXT' and the commander separately.\n"
+                "- {thread}: read all owed_replies for this conversation and answer each with ac workspace reply --to '{thread}' COMMENT DIGEST 'TEXT'.\n"
             );
         }
         if text.len() + line.len() > usize::try_from(generated::limit())? {

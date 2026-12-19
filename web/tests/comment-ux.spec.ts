@@ -207,6 +207,20 @@ test.describe(name, () => {
       await page.reload();
       await expect(own.locator('.prose').first()).toHaveText('Alpha plan, corrected');
       await expect(own.getByText('Edited', { exact: true })).toBeVisible();
+
+      await f.apply('fixture-codex', { operation: 'comment', thread: original.thread, body: 'Answer to the original text.', in_reply_to: original.id, reply_digest: original.source.snapshot });
+      await page.reload();
+      const stale = pane(page).getByRole('article', { name: 'Message from fixture-codex', exact: true }).filter({ hasText: 'Answer to the original text.' });
+      await expect(stale.getByText('Earlier text', { exact: true })).toBeVisible();
+      await expect(own.locator('.outcome-badge')).toHaveAttribute('data-outcome', 'none');
+      await expect(own.locator('.outcome-badge')).toHaveText('No outcome yet');
+      await expect(own.locator('[data-outcome-detail="answered"]')).toHaveAttribute('data-current', 'false');
+      await expect(own.locator('[data-outcome-detail="answered"]')).toContainText('Earlier text');
+      await page.getByRole('button', { name: 'Recent', exact: true }).click();
+      const recent = page.getByRole('region', { name: 'Recent conversations' });
+      await expect(recent.locator(`[data-recent="${original.thread}"]`)).toContainText('No outcome yet');
+      await expect(recent.locator(`[data-recent="${original.thread}"]`)).not.toContainText('Answer to the original text.');
+      await expect(recent.locator(`[data-recent="${original.thread}"]`)).toContainText('Alpha plan, corrected');
     } finally { await f.close(); }
   });
 });

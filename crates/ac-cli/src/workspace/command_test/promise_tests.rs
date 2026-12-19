@@ -286,10 +286,17 @@ fn owed_reply_follows_the_conversation_owner_and_requires_reason_to_resolve() {
         json!({"operation":"comment","thread":main,"body":"Please answer this."}),
     );
     assert!(debt(w.show()));
+    let owed = w.show()["owed_replies"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|o| o["thread"] == main)
+        .unwrap()
+        .clone();
     w.apply(
         "owner-reply",
         "worker-a",
-        json!({"operation":"comment","thread":main,"body":"Here is the answer."}),
+        json!({"operation":"comment","thread":main,"body":"Here is the answer.","in_reply_to":"another-human","reply_digest":owed["digest"]}),
     );
     assert!(!debt(w.show()));
 }
@@ -318,7 +325,7 @@ fn resolve_is_fenced_against_new_posts_and_corrections_restore_debt() {
     w.apply(
         "answer-second",
         "worker-a",
-        json!({"operation":"comment","thread":main,"body":"Answer."}),
+        json!({"operation":"comment","thread":main,"body":"Answer.","in_reply_to":"later-commander","reply_digest":second["digest"]}),
     );
     assert!(owed(w.show()).is_none());
     w.apply("correct-second", "commander", json!({"operation":"amend","thread":main,"comment":"later-commander","body":"A revised request."}));

@@ -281,34 +281,8 @@ fn visible<T>(rows: Vec<T>, threads: &[Thread], thread: impl Fn(&T) -> &String) 
         .collect()
 }
 
-#[derive(Serialize)]
-pub struct MessageOutcome {
-    thread: String,
-    source: String,
-    kind: String,
-    reference: String,
-    reason: Option<String>,
-}
-
-pub fn outcomes(db: &Connection, threads: &[Thread]) -> Result<Vec<MessageOutcome>> {
-    let mut stmt = db.prepare(
-        "SELECT thread,source,kind,reference,reason FROM workspace_message_outcomes ORDER BY rowid",
-    )?;
-    let rows = stmt.query_map([], |r| {
-        Ok(MessageOutcome {
-            thread: r.get(0)?,
-            source: r.get(1)?,
-            kind: r.get(2)?,
-            reference: r.get(3)?,
-            reason: r.get(4)?,
-        })
-    })?;
-    Ok(visible(
-        rows.collect::<rusqlite::Result<Vec<_>>>()?,
-        threads,
-        |p| &p.thread,
-    ))
-}
+mod outcomes;
+pub use outcomes::{MessageOutcome, outcomes};
 
 /// Link an explicit human source to a response already appended in this transaction.
 pub fn link_outcome(
@@ -445,8 +419,30 @@ pub fn comment(db: &Connection, request: &Request, at: &str) -> Result<Value> {
     if let Some(digest) = reply_digest {
         let source = in_reply_to
             .as_deref()
-            .ok_or("A peer reply needs the request comment")?;
-        super::owed::answer(db, request, thread, source, digest)?;
+            .ok_or("A reply needs the request comment")?;
+        let commander: bool = db.query_row(
+            "SELECT actor='commander' FROM workspace_comments WHERE id=?1 AND thread=?2",
+            params![source, thread],
+            |r| r.get(0),
+        )?;
+        if commander {
+            super::owed::validate_commander_reply(db, request, thread, source, digest)?;
+            if let Some(kind) = outcome {
+                link_outcome(
+                    db,
+                    &request.key,
+                    thread,
+                    source,
+                    kind,
+                    &request.key,
+                    reason.as_deref(),
+                )?;
+            } else {
+                super::owed::answer(db, request, thread, source, digest)?;
+            }
+        } else {
+            super::owed::answer(db, request, thread, source, digest)?;
+        }
     } else if let Some(source) = in_reply_to {
         link_outcome(
             db,

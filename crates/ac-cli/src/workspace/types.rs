@@ -333,6 +333,10 @@ pub struct Comment {
     /// The latest amendment, when the author corrected the message; `body` is then its text.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub amended: Option<super::amendments::Amended>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub in_reply_to: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reply_digest: Option<String>,
     /// How the message stands against the adopted knowledge and the latest interpretation.
     pub mark: super::board::generated::Mark,
     /// Present only when the server recorded the author as main when the original was written.

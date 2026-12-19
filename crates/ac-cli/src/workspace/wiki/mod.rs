@@ -166,12 +166,34 @@ pub fn dismissed(db: &Connection, thread: &str) -> Result<bool> {
 }
 
 pub fn resolved(db: &Connection, thread: &str) -> Result<bool> {
-    Ok(db.query_row(
-        "SELECT EXISTS(SELECT 1 FROM workspace_message_outcomes o JOIN workspace_comments c ON c.id=o.source
-         WHERE o.thread=?1 AND o.kind='resolved' AND c.actor='commander')",
-        [thread],
-        |row| row.get::<_, bool>(0),
-    )?)
+    let latest: Option<(String, String)> = db
+        .query_row(
+            "SELECT c.id,
+                    COALESCE((SELECT a.digest FROM workspace_amendments a WHERE a.comment=c.id
+                              ORDER BY a.sequence DESC LIMIT 1),c.digest)
+             FROM workspace_comments c
+             WHERE c.thread=?1 AND c.actor='commander'
+             ORDER BY (SELECT r.sequence FROM workspace_requests r WHERE r.key=c.id) DESC LIMIT 1",
+            [thread],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    let Some((source, digest)) = latest else {
+        return Ok(false);
+    };
+    let mut statement = db.prepare(
+        "SELECT COALESCE(json_extract(r.request,'$.command.digest'),'')
+         FROM workspace_message_outcomes o JOIN workspace_requests r ON r.key=o.id
+         WHERE o.thread=?1 AND o.source=?2 AND o.kind='resolved'
+           AND length(trim(COALESCE(o.reason,'')))>0",
+    )?;
+    let mut rows = statement.query(params![thread, source])?;
+    while let Some(row) = rows.next()? {
+        if super::generated::reply_matches(&source, &digest, &source, &row.get::<_, String>(0)?) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 fn task(db: &Connection, id: &str) -> Result<Task> {

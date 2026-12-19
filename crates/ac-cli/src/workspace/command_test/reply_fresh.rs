@@ -1,0 +1,218 @@
+use crate::{
+    Workspace, conversation::{binding, start}, success,
+};
+use serde_json::{json, Value};
+use std::process::Command;
+
+fn send(w: &Workspace, actor: &str, key: &str, args: &[&str]) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_ac"))
+        .arg("workspace")
+        .args(args)
+        .env("AC_WORKSPACE_ENDPOINT", &w.endpoint)
+        .env("AC_SESSION_CREDENTIAL", w.credential(actor))
+        .env("AC_REPLY_KEY", key)
+        .output()
+        .unwrap()
+}
+fn reply(w: &Workspace, actor: &str, key: &str, thread: &str, source: &str, digest: &str, text: &str) -> std::process::Output {
+    send(w, actor, key, &["reply", "--to", thread, source, digest, text])
+}
+fn owed(view: &Value, comment: &str) -> Option<Value> {
+    view["owed_replies"].as_array().unwrap().iter().find(|o| o["comment"] == comment).cloned()
+}
+fn instruction(view: &Value, id: &str) -> Value {
+    view["main_brief"]["instructions"].as_array().unwrap().iter().find(|i| i["id"] == id).unwrap().clone()
+}
+fn outcomes(view: &Value, source: &str) -> Vec<Value> {
+    view["message_outcomes"].as_array().unwrap().iter().filter(|o| o["source"] == source).cloned().collect()
+}
+
+#[test]
+fn a_stale_commander_reply_links_its_read_version_and_leaves_the_latest_text_owed() {
+    let w = Workspace::new();
+    let thread = start(&w);
+    let initial = w.show();
+    let first = owed(&initial, "intent").unwrap();
+    let d0 = first["digest"].as_str().unwrap().to_owned();
+    w.apply("phone-edit", "commander", json!({"operation":"amend","thread":thread,"comment":"intent","body":"Corrected request."}));
+    let amended = w.show();
+    let corrected = owed(&amended, "intent").unwrap();
+    let d1 = corrected["digest"].as_str().unwrap().to_owned();
+    assert_ne!(d0, d1);
+    assert_eq!(amended["comments"][0]["body"], "Corrected request.");
+    assert_eq!(amended["comments"][0]["amended"]["original"], first["body"]);
+    assert_eq!(corrected["body"], "Corrected request.");
+    let comments = amended["comments"].as_array().unwrap().len();
+    let stale = reply(&w, "worker-a", "stale-reply", &thread, "intent", &d0, "Answer for the original text.");
+    let receipt = success(stale);
+    let view = w.show();
+    assert_eq!(view["comments"].as_array().unwrap().len(), comments + 1);
+    let reply_row = view["comments"].as_array().unwrap().last().unwrap().clone();
+    assert_eq!(reply_row["id"], "stale-reply");
+    assert_eq!(reply_row["in_reply_to"], "intent");
+    assert_eq!(reply_row["reply_digest"], d0);
+    assert_eq!(owed(&view, "intent").unwrap()["digest"], d1);
+    let linked = outcomes(&view, "intent");
+    assert_eq!(linked.len(), 1);
+    assert_eq!(linked[0]["kind"], "answered");
+    assert_eq!(linked[0]["digest"], d0);
+    let replay = success(reply(&w, "worker-a", "stale-reply", &thread, "intent", &d0, "Answer for the original text."));
+    assert_eq!(replay, receipt, "same-key retry replays the identical receipt");
+    assert_eq!(w.show()["comments"].as_array().unwrap().len(), comments + 1);
+    assert_eq!(outcomes(&w.show(), "intent").len(), 1);
+    let bad = reply(&w, "worker-a", "bad-version", &thread, "intent", &"0".repeat(64), "Bogus version.");
+    assert_eq!(bad.status.code(), Some(2));
+    assert!(!String::from_utf8_lossy(&bad.stderr).contains("AC_REPLY_KEY"));
+    assert!(w.show()["comments"].as_array().unwrap().iter().all(|c| c["id"] != "bad-version"));
+    assert!(owed(&w.show(), "intent").is_some());
+    let current = success(reply(&w, "worker-a", "current-reply", &thread, "intent", &d1, "Answer for the corrected text."));
+    let view = w.show();
+    assert!(owed(&view, "intent").is_none());
+    assert_eq!(outcomes(&view, "intent").len(), 2);
+    assert_eq!(outcomes(&view, "intent")[1]["digest"], d1);
+    assert_eq!(success(reply(&w, "worker-a", "current-reply", &thread, "intent", &d1, "Answer for the corrected text.")), current);
+    assert_eq!(w.show()["comments"].as_array().unwrap().len(), comments + 2);
+    w.apply("phone-edit-2", "commander", json!({"operation":"amend","thread":thread,"comment":"intent","body":"Corrected again."}));
+    let reopened = w.show();
+    let d2 = owed(&reopened, "intent").unwrap()["digest"].as_str().unwrap().to_owned();
+    assert_ne!(d1, d2);
+    assert_eq!(success(reply(&w, "worker-a", "current-reply", &thread, "intent", &d1, "Answer for the corrected text.")), current);
+    assert_eq!(owed(&w.show(), "intent").unwrap()["digest"], d2);
+    assert_eq!(outcomes(&w.show(), "intent").len(), 2);
+}
+
+#[test]
+fn a_follow_up_and_a_later_amendment_of_an_older_message_both_keep_their_own_debt() {
+    let w = Workspace::new();
+    let thread = start(&w);
+    let first = owed(&w.show(), "intent").unwrap();
+    let d0 = first["digest"].as_str().unwrap().to_owned();
+    w.apply("follow-up", "commander", json!({"operation":"comment","thread":thread,"body":"Separate follow-up."}));
+    let view = w.show();
+    assert_eq!(view["owed_replies"].as_array().unwrap().len(), 1);
+    let second = owed(&view, "follow-up").unwrap();
+    let m2 = second["digest"].as_str().unwrap().to_owned();
+    success(reply(&w, "worker-a", "m2-answer", &thread, "follow-up", &m2, "Follow-up answered."));
+    assert!(w.show()["owed_replies"].as_array().unwrap().is_empty());
+    w.apply("late-m1-edit", "commander", json!({"operation":"amend","thread":thread,"comment":"intent","body":"Original request corrected after follow-up."}));
+    let view = w.show();
+    let amended = owed(&view, "intent").expect("an amendment after the latest message is owed");
+    let d1 = amended["digest"].as_str().unwrap().to_owned();
+    assert_ne!(d0, d1);
+    assert!(owed(&view, "follow-up").is_none());
+    success(reply(&w, "worker-a", "m1-old-answer", &thread, "intent", &d0, "Old original answer."));
+    let view = w.show();
+    assert_eq!(owed(&view, "intent").unwrap()["digest"], d1);
+    assert_eq!(outcomes(&view, "intent").last().unwrap()["digest"], d0);
+    success(reply(&w, "worker-a", "m1-current-answer", &thread, "intent", &d1, "Corrected original answered."));
+    assert!(owed(&w.show(), "intent").is_none());
+}
+
+#[test]
+fn plain_and_legacy_outcomes_cannot_settle_a_corrected_message_without_exact_evidence() {
+    let w = Workspace::new();
+    let thread = start(&w);
+    let d0 = w.show()["comments"][0]["source"]["snapshot"].as_str().unwrap().to_owned();
+    w.apply("legacy-plain", "worker-a", json!({"operation":"comment","thread":thread,"body":"Legacy plain answer."}));
+    assert!(w.show()["owed_replies"].as_array().unwrap().is_empty(), "single unamended commander message keeps legacy plain clearing");
+    w.apply("edit", "commander", json!({"operation":"amend","thread":thread,"comment":"intent","body":"Corrected once."}));
+    let d1 = owed(&w.show(), "intent").unwrap()["digest"].as_str().unwrap().to_owned();
+    w.apply("peer-plain", "worker-b", json!({"operation":"comment","thread":thread,"body":"Another session cannot answer for main."}));
+    assert_eq!(owed(&w.show(), "intent").unwrap()["digest"], d1);
+    w.apply("stale-plain", "worker-a", json!({"operation":"comment","thread":thread,"body":"Plain reply after the correction."}));
+    let view = w.show();
+    assert_eq!(owed(&view, "intent").unwrap()["digest"], d1);
+    assert_eq!(instruction(&view, "intent")["standing"], "valid");
+    w.apply("legacy-decline", "worker-a", json!({"operation":"message_outcome","thread":thread,"source":"intent","kind":"declined","reference":"stale-plain","reason":"Legacy digestless decline."}));
+    let view = w.show();
+    assert_eq!(owed(&view, "intent").unwrap()["digest"], d1);
+    assert_eq!(instruction(&view, "intent")["standing"], "valid", "a digestless decline does not supersede corrected text");
+    success(send(&w, "worker-a", "stale-decline", &["reply", "--decline", &thread, "intent", &d0, "Wrong version reason", "Declined the earlier text."]));
+    let stale_view = w.show();
+    assert_eq!(owed(&stale_view, "intent").unwrap()["digest"], d1, "a stale decline links only its read version");
+    assert_eq!(outcomes(&stale_view, "intent").last().unwrap()["digest"], d0);
+    assert_eq!(instruction(&stale_view, "intent")["standing"], "valid", "a stale decline does not supersede corrected text");
+    let bad_decline = send(&w, "worker-a", "bad-decline", &["reply", "--decline", &thread, "intent", &"0".repeat(64), "Bad.", "Wrong version."]);
+    assert_eq!(bad_decline.status.code(), Some(2));
+    assert!(w.show()["comments"].as_array().unwrap().iter().all(|c| c["id"] != "bad-decline"));
+    let declined = send(&w, "worker-a", "good-decline", &["reply", "--decline", &thread, "intent", &d1, "Scope unavailable.", "I cannot do this."]);
+    let receipt = success(declined);
+    let view = w.show();
+    assert!(owed(&view, "intent").is_none());
+    assert_eq!(instruction(&view, "intent")["standing"], "superseded");
+    assert_eq!(outcomes(&view, "intent").last().unwrap()["kind"], "declined");
+    assert_eq!(outcomes(&view, "intent").last().unwrap()["digest"], d1);
+    assert_eq!(outcomes(&view, "intent").len(), 3);
+    assert_eq!(success(send(&w, "worker-a", "good-decline", &["reply", "--decline", &thread, "intent", &d1, "Scope unavailable.", "I cannot do this."])), receipt);
+    w.apply("edit-2", "commander", json!({"operation":"amend","thread":thread,"comment":"intent","body":"Corrected twice."}));
+    let d2 = owed(&w.show(), "intent").unwrap()["digest"].as_str().unwrap().to_owned();
+    w.apply("stale-plain-2", "worker-a", json!({"operation":"comment","thread":thread,"body":"Plain reply before reading the second correction."}));
+    w.apply("read-d2", "worker-a", json!({"operation":"acknowledge","thread":thread,"comment":"intent","digest":d2}));
+    assert_eq!(owed(&w.show(), "intent").unwrap()["digest"], d2, "a later hand acknowledgement cannot retroactively clear an earlier plain reply");
+    w.apply("after-read", "worker-a", json!({"operation":"comment","thread":thread,"body":"Plain reply after reading the second correction."}));
+    assert!(owed(&w.show(), "intent").is_none());
+}
+
+#[test]
+fn relief_first_read_keeps_the_amended_original_and_reopens_only_the_exact_latest_debt() {
+    let w = Workspace::new();
+    let thread = start(&w);
+    let original = w.show()["comments"][0].clone();
+    let d0 = original["source"]["snapshot"].as_str().unwrap().to_owned();
+    w.apply("other-device", "commander", json!({"operation":"amend","thread":thread,"comment":"intent","body":"Relief corrected text."}));
+    let d1 = owed(&w.show(), "intent").unwrap()["digest"].as_str().unwrap().to_owned();
+    success(reply(&w, "worker-a", "old-main-answer", &thread, "intent", &d0, "Old main answered the original."));
+    w.apply("bind-b", "worker-b", binding(1, "worker-b"));
+    let view = w.show();
+    assert_eq!(view["main_brief"]["main_session"], "worker-b");
+    let message = &view["comments"][0];
+    assert_eq!(message["body"], "Relief corrected text.");
+    assert_eq!(message["amended"]["original"], original["body"]);
+    assert_eq!(message["amended"]["digest"], d1);
+    assert_eq!(message["source"]["snapshot"], d0);
+    let latest = owed(&view, "intent").unwrap();
+    assert_eq!(latest["session"], "worker-b");
+    assert_eq!(latest["digest"], d1);
+    assert_eq!(latest["body"], "Relief corrected text.");
+    let brief = instruction(&view, "intent");
+    assert_eq!(brief["body"], "Relief corrected text.");
+    assert_eq!(brief["digest"], d1);
+    assert_eq!(brief["standing"], "valid");
+    assert_eq!(outcomes(&view, "intent")[0]["digest"], d0, "old answer remains linked only to its read text");
+    let reply_row = view["comments"].as_array().unwrap().iter().find(|c| c["id"] == "old-main-answer").unwrap();
+    assert_eq!(reply_row["reply_digest"], d0);
+    assert_eq!(reply_row["in_reply_to"], "intent");
+    let resolved = w.apply("resolve-old", "worker-b", json!({"operation":"resolve_reply","thread":thread,"source":"intent","digest":d1,"reason":"Resolved for the corrected text."}));
+    assert_eq!(resolved["result"]["digest"], d1);
+    assert!(owed(&w.show(), "intent").is_none());
+    let wiki = w.show();
+    assert!(wiki["wiki"]["owed"].as_array().unwrap().iter().any(|o| o["thread"] == thread), "exact resolution makes the thread owe a conclusion");
+    w.apply("edit-again", "commander", json!({"operation":"amend","thread":thread,"comment":"intent","body":"Another corrected text."}));
+    let amended_again = w.show();
+    assert!(!amended_again["wiki"]["owed"].as_array().unwrap().iter().any(|o| o["thread"] == thread), "an amendment reopens the resolved text");
+    assert_eq!(outcomes(&amended_again, "intent").last().unwrap()["digest"], d1);
+    let d2 = owed(&amended_again, "intent").unwrap()["digest"].as_str().unwrap().to_owned();
+    w.apply("resolve-d2", "worker-b", json!({"operation":"resolve_reply","thread":thread,"source":"intent","digest":d2,"reason":"Resolved again."}));
+    assert!(w.show()["wiki"]["owed"].as_array().unwrap().iter().any(|o| o["thread"] == thread));
+    w.apply("follow-up", "commander", json!({"operation":"comment","thread":thread,"body":"A newer request after resolution."}));
+    let after = w.show();
+    assert!(!after["wiki"]["owed"].as_array().unwrap().iter().any(|o| o["thread"] == thread), "a newer follow-up reopens the unresolved state");
+    assert_eq!(owed(&after, "follow-up").unwrap()["session"], "worker-b");
+}
+
+#[test]
+fn another_author_cannot_amend_or_impersonate_the_commander_source() {
+    let w = Workspace::new();
+    let thread = start(&w);
+    let original = w.show()["comments"][0]["body"].clone();
+    w.reject("foreign-edit", "worker-b", json!({"operation":"amend","thread":thread,"comment":"intent","body":"Hijacked words."}));
+    let view = w.show();
+    assert_eq!(view["comments"][0]["body"], original);
+    assert!(!view["comments"].as_array().unwrap().iter().any(|c| c["body"] == "Hijacked words."));
+    let d0 = owed(&view, "intent").unwrap()["digest"].as_str().unwrap().to_owned();
+    w.apply("peer-echo", "worker-b", json!({"operation":"comment","thread":thread,"body":"Same words as the commander request."}));
+    assert_eq!(owed(&w.show(), "intent").unwrap()["digest"], d0);
+    let peer_reply = reply(&w, "worker-b", "peer-cannot-answer", &thread, "intent", &d0, "Peer answer.");
+    assert_eq!(peer_reply.status.code(), Some(2), "only the conversation's assigned session may answer");
+    assert!(owed(&w.show(), "intent").is_some());
+}
