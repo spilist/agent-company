@@ -41,7 +41,9 @@ pub struct HomeGoal {
     pub last: Option<HomeResult>,
     pub latest_known: bool,
     pub open: u64,
-    pub moving: u64,
+    pub working: u64,
+    pub ready: u64,
+    pub reported: u64,
     pub waiting: u64,
     pub held: u64,
     pub queued: u64,
@@ -168,8 +170,8 @@ pub fn home(
             .iter()
             .map(|turn| (turn.task.as_str(), turn))
             .collect();
-        let (mut open, mut moving, mut waiting, mut held, mut queued) =
-            (0u64, 0u64, 0u64, 0u64, 0u64);
+        let (mut open, mut working, mut ready, mut reported, mut waiting, mut held, mut queued) =
+            (0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64);
         for work in &goal.work {
             if matches!(work.phase, Phase::Accepted | Phase::Cancelled) {
                 continue;
@@ -179,10 +181,13 @@ pub fn home(
                 held += 1;
             } else if work.queued {
                 queued += 1;
-            } else if work.phase == Phase::Waiting {
-                waiting += 1;
             } else {
-                moving += 1;
+                match work.phase {
+                    Phase::Waiting => waiting += 1,
+                    Phase::Reported => reported += 1,
+                    Phase::Ready => ready += 1,
+                    _ => working += 1,
+                }
             }
             if work.undecided || !(work.held || work.queued || work.phase == Phase::Waiting) {
                 continue;
@@ -249,7 +254,9 @@ pub fn home(
             last,
             latest_known: goal.pulse.latest_known,
             open,
-            moving,
+            working,
+            ready,
+            reported,
             waiting,
             held,
             queued,
@@ -308,172 +315,5 @@ pub fn home(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::workspace::{brief::Brief, types::Wip};
-
-    fn pulse(last: Option<super::super::PulseResult>) -> super::super::Pulse {
-        super::super::Pulse {
-            pending_answers: vec![],
-            met: u64::from(last.is_some()),
-            total: u64::from(last.is_some()),
-            last,
-            latest_known: true,
-            turns: vec![],
-            more: 0,
-        }
-    }
-
-    fn accepted(mission: &str, title: &str, closed: bool, result_title: &str, at: &str) -> Goal {
-        Goal {
-            area: None,
-            mission: mission.to_owned(),
-            repository: "ac".to_owned(),
-            title: title.to_owned(),
-            closed,
-            met: 1,
-            dropped: 0,
-            untouched: false,
-            work: vec![],
-            pulse: pulse(Some(super::super::PulseResult {
-                task: format!("task-{mission}"),
-                title: result_title.to_owned(),
-                thread: Some(format!("thread-{mission}")),
-                at: Some(at.to_owned()),
-                by: Some("worker".to_owned()),
-            })),
-        }
-    }
-
-    fn work(
-        task: &str,
-        title: &str,
-        judge: &str,
-        phase: Phase,
-        held: bool,
-        queued: bool,
-    ) -> super::super::GoalWork {
-        super::super::GoalWork {
-            task: task.to_owned(),
-            repository: "ac".to_owned(),
-            title: title.to_owned(),
-            judge: judge.to_owned(),
-            phase,
-            label: String::new(),
-            standing: String::new(),
-            queued,
-            held,
-            undecided: false,
-            conditions: vec![],
-            accepted: None,
-            since: Some("2026-12-19T00:00:00Z".to_owned()),
-            why: None,
-            start: None,
-        }
-    }
-
-    fn context() -> (Boards, Brief, Wip) {
-        let boards = Boards {
-            list: vec![],
-            no_area: super::super::NoArea {
-                goals: 0,
-                threads: 0,
-            },
-        };
-        let brief = Brief {
-            possible_answers: vec![],
-            main_session: Some("main".into()),
-            instructions: vec![],
-            superseded_texts: vec![],
-            open_work: vec![],
-            open_promises: vec![],
-            waiting_delivery: vec![],
-            waiting_tasks: vec![],
-        };
-        let wip = Wip {
-            max_open_goals: 5,
-            open_goals: 1,
-            full: false,
-        };
-        (boards, brief, wip)
-    }
-
-    #[test]
-    fn recent_keeps_the_newest_accepted_result_after_its_goal_closes() {
-        let goals = vec![
-            accepted(
-                "closed-goal",
-                "Closed goal",
-                true,
-                "Closed goal accepted result",
-                "2026-12-19T01:00:00Z",
-            ),
-            accepted(
-                "open-goal",
-                "Open goal",
-                false,
-                "Older open accepted result",
-                "2026-12-18T20:00:00Z",
-            ),
-        ];
-        let (boards, brief, wip) = context();
-        let view = home(&goals, &[], &[], &[], &boards, &brief, &wip, None);
-        let recent = view.recent.as_ref().expect("newest accepted result");
-        assert_eq!(recent.mission, "closed-goal");
-        assert_eq!(recent.title, "Closed goal accepted result");
-        assert_eq!(recent.thread.as_deref(), Some("thread-closed-goal"));
-        assert_eq!(recent.at.as_deref(), Some("2026-12-19T01:00:00Z"));
-        assert_eq!(view.goals.len(), 1);
-        assert_eq!(view.goals[0].mission, "open-goal");
-    }
-
-    #[test]
-    fn blocked_rows_beyond_pulse_turns_still_name_the_holder_from_their_record() {
-        let goal = Goal {
-            area: None,
-            mission: "goal".into(),
-            repository: "ac".into(),
-            title: "Goal".into(),
-            closed: false,
-            met: 0,
-            dropped: 0,
-            untouched: false,
-            work: vec![
-                work(
-                    "queued",
-                    "Queued report",
-                    "judge-a",
-                    Phase::Reported,
-                    false,
-                    true,
-                ),
-                work(
-                    "held-report",
-                    "Held report",
-                    "judge-a",
-                    Phase::Reported,
-                    true,
-                    false,
-                ),
-                work(
-                    "held-ready",
-                    "Held ready work",
-                    "judge-a",
-                    Phase::Ready,
-                    true,
-                    false,
-                ),
-            ],
-            pulse: pulse(None),
-        };
-        let (boards, brief, wip) = context();
-        let view = home(&[goal], &[], &[], &[], &boards, &brief, &wip, None);
-        let row = |task: &str| view.blocked.iter().find(|row| row.task == task).unwrap();
-        assert_eq!(row("queued").state, "queued");
-        assert_eq!(row("queued").who.as_deref(), Some("judge-a"));
-        assert_eq!(row("held-report").state, "on_hold");
-        assert_eq!(row("held-report").who.as_deref(), Some("judge-a"));
-        assert_eq!(row("held-ready").state, "on_hold");
-        assert_eq!(row("held-ready").who, None);
-    }
-}
+#[path = "home_tests.rs"]
+mod tests;

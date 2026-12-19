@@ -14,11 +14,20 @@
   const holder = (t: Pulse['turns'][number]) => t.who === null ? 'Nobody yet' : t.main ? `main (${engine(t.who) || named(t.who)})` : t.former ? `${named(t.who)} (former main)` : named(t.who);
   type Turn = Pulse['turns'][number];
   const next = (t: Turn) => {
-    if (t.next === 'hold') return 'waiting for a worker';
+    if (t.next === 'hold') return t.turn === 'judge' ? 'on hold awaiting judgment' : 'waiting for a worker';
     if (t.next === 'queue') return 'in the publication queue';
     if (t.next === 'resume') return 'waiting on a condition';
     return t.next === 'assess' ? 'to assess the report' : t.next === 'work' ? 'working' : 'not taken yet';
   };
+  const whoLabel = (t: Turn) => t.next === 'hold' ? (t.turn === 'judge' ? holder(t) : 'On hold') : t.next === 'queue' ? (t.turn === 'judge' ? holder(t) : 'Queue') : holder(t);
+  const status = (goal: HomeGoal | null) => goal ? [
+    goal.working ? `${goal.working} working` : '',
+    goal.ready ? `${goal.ready} ready for pickup` : '',
+    goal.reported ? `${goal.reported} awaiting assessment` : '',
+    goal.waiting ? `${goal.waiting} waiting` : '',
+    goal.held ? `${goal.held} on hold` : '',
+    goal.queued ? `${goal.queued} queued` : '',
+  ].filter(Boolean).join(' · ') || 'No unfinished work' : '';
   const dated = (t: Turn) => {
     if (!t.since) return 'time not recorded';
     const age = elapsed(t.since, clock);
@@ -33,7 +42,7 @@
 <div class="pulse" data-pulse={mission}>
   {#if visible}
     <p class="last" data-last><span class="state">{visible.met} of {visible.total} accepted</span>{#if visible.last}{@const link = go(visible.last.thread)}{' · '}<a href={link.href} onclick={e => inside(e, link.run)}>{visible.latest_known ? 'last accepted' : 'accepted'} {#if visible.last.at}<time datetime={visible.last.at} title={new Date(visible.last.at).toLocaleString()}>{elapsed(visible.last.at, clock)} ago</time>{:else}(time not recorded){/if}{#if visible.last.by}{` by ${named(visible.last.by)}`}{/if} — {visible.last.title} ↗</a>{:else}{' · No accepted result yet'}{/if}</p>
-    <p class="status" data-status>{visible.moving} working{visible.waiting ? ` · ${visible.waiting} waiting` : ''}{visible.held ? ` · ${visible.held} on hold` : ''}{visible.queued ? ` · ${visible.queued} queued` : ''}</p>
+    <p class="status" data-status>{status(visible)}</p>
   {:else}
     <p class="last" data-last><span class="state">{pulse.met} of {pulse.total} accepted</span>{#if pulse.last}{@const link = go(pulse.last.thread)}{' · '}<a href={link.href} onclick={e => inside(e, link.run)}>{pulse.latest_known ? 'last accepted' : 'accepted'} {#if pulse.last.at}<time datetime={pulse.last.at} title={new Date(pulse.last.at).toLocaleString()}>{elapsed(pulse.last.at, clock)} ago</time>{:else}(time not recorded){/if}{#if pulse.last.by}{` by ${named(pulse.last.by)}`}{/if} — {pulse.last.title} ↗</a>{:else}{' · No accepted result yet'}{/if}</p>
   {/if}
@@ -45,7 +54,7 @@
     {/each}
     {#each pulse.turns as turn (turn.task)}
       {@const link = go(turn.thread)}
-      <p class="turn" data-turn={turn.task} data-who={turn.who} data-former={turn.former || null}><a href={link.href} onclick={e => inside(e, link.run)}><span class="who">{turn.next === 'hold' ? 'On hold' : turn.next === 'queue' ? 'Queue' : holder(turn)}</span> · {next(turn)} · {turn.title}{turn.repository !== repository ? ` · in\u00a0${turn.repository}` : ''} · {#if turn.since}<time datetime={turn.since} title={new Date(turn.since).toLocaleString()}>{dated(turn)}</time>{:else}{dated(turn)}{/if} ↗</a></p>
+      <p class="turn" data-turn={turn.task} data-who={turn.who} data-former={turn.former || null}><a href={link.href} onclick={e => inside(e, link.run)}><span class="who">{whoLabel(turn)}</span> · {next(turn)} · {turn.title}{turn.repository !== repository ? ` · in\u00a0${turn.repository}` : ''} · {#if turn.since}<time datetime={turn.since} title={new Date(turn.since).toLocaleString()}>{dated(turn)}</time>{:else}{dated(turn)}{/if} ↗</a></p>
     {/each}
     {#if pulse.more}<p class="turn more"><a href={addressOf(data, root, board)} onclick={e => inside(e, () => zoom(board))}>+{pulse.more} more on the goal board ↗</a></p>{/if}
   </details>

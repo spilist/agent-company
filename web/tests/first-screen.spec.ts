@@ -595,9 +595,9 @@ test('a goal pulse reads the same at 390 first read and 1280, names a former mai
     const views = recordState(page);
     await page.goto(`${f.origin}/agent-company/`);
     const goals = page.locator('main').getByRole('region', { name: 'Goals', exact: true });
-    await expect(goals.locator(`[data-goal="${goal}"] [data-status]`)).toHaveText('1 working');
+    await expect(goals.locator(`[data-goal="${goal}"] [data-status]`)).toHaveText('1 awaiting assessment');
     await expect(goals.locator(`[data-goal="${goal}"] [data-last]`)).toHaveText('0 of 1 accepted · No accepted result yet');
-    await expect(goals.locator(`[data-goal="${quiet}"] [data-status]`)).toHaveText('1 working');
+    await expect(goals.locator(`[data-goal="${quiet}"] [data-status]`)).toHaveText('1 ready for pickup');
     await expect(goals.locator(`[data-goal="${goal}"] [data-work-details]`)).not.toHaveAttribute('open');
     await goals.locator(`[data-goal="${goal}"] [data-work-details] summary`).click();
     const row = goals.locator(`[data-turn="${judged}"]`);
@@ -754,6 +754,27 @@ test('phone home shows decisions, promises, blocked work, recent change and goal
   } finally { await context.close(); await f.close(); }
 });
 
+test('home work details name the judge for a held report instead of waiting for a worker', async ({ browser }) => {
+  test.setTimeout(120000);
+  const f = new Fixture();
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  try {
+    const { tasks } = await homeFixture(f, page);
+    const reported = tasks[1]!;
+    const asked = await f.apply('fixture-codex', { operation: 'question', thread: reported, basis: f.thread(reported).basis, body: 'Install or hold this report?', options: ['Install 0123456789abcdef0123456789abcdef01234567', 'Hold'], respondent: 'commander', affects: [], supersedes: null });
+    await f.apply('commander', { operation: 'answer', thread: reported, question: asked.key, basis: asked.result.response_basis, body: 'Hold' });
+    await page.reload();
+    await expect(page.locator('main.workspace')).toBeVisible();
+    const mission = f.show().goals.find(g => g.work.some(w => w.task === reported))!.mission;
+    const card = page.locator(`main [data-goal="${mission}"]`);
+    await card.locator('[data-work-details] summary').click();
+    const row = card.locator(`[data-turn="${reported}"]`);
+    await expect(row).toContainText('on hold awaiting judgment');
+    await expect(row).not.toContainText('waiting for a worker');
+  } finally { await context.close(); await f.close(); }
+});
+
 test('phone home shows missing company lead, WIP limit and standing checks as visible status lines', async ({ page }, info) => {
   const at = '2026-12-18T00:00:00.000Z';
   const state = {
@@ -763,7 +784,7 @@ test('phone home shows missing company lead, WIP limit and standing checks as vi
     comments: [], wiki: { proposals: [], publications: [], owed: [], decisions_made: [] }, delivery: { attempts: [], receivers: [], pending: [] },
     wip: { max_open_goals: 5, open_goals: 5, full: true }, retro: { time_kst: '09:00', period_hours: 24, latest: null },
     journal: { schema: 'ac.journal.v1', store: 'test-only', observed_at: at, missions: [], tasks: [] },
-    home: { promises: [], recent: null, goals: [], blocked: [], stalled: { main_missing: true, wip_full: true, wip_open: 5, wip_limit: 5, conditions_attention: 2, conditions_unknown: 1, conditions_board: 'area:ac:company' }, installed: null },
+    home: { promises: [], recent: null, goals: [], blocked: [], stalled: { main_missing: true, wip_full: true, wip_open: 5, wip_limit: 5, conditions_attention: 2, conditions_unknown: 1, conditions_board: 'area:ac:company' }, installed: { rev: 'a'.repeat(40), confirmed: true } },
   };
   await page.route('**/api/state', route => route.request().headers()['ac-view'] === 'first' ? route.fulfill({ json: { view: 'first', written: 0, ...state } }) : route.fulfill({ json: state }));
   await page.route('**/api/identity', route => route.fulfill({ status: 404 }));
@@ -782,5 +803,6 @@ test('phone home shows missing company lead, WIP limit and standing checks as vi
   await expect(main.locator('[data-stall="wip"]')).toContainText('Goal limit reached (5 of 5).');
   await expect(main.locator('[data-stall="conditions"]')).toContainText('2 checks need attention · 1 checks unknown');
   await expect(main.locator('[data-stall="conditions"] a')).toHaveAttribute('href', /area%3Aac%3Acompany|area:ac:company/);
+  await expect(main.locator('[data-build-details]')).toHaveCount(0);
   await page.screenshot({ path: info.outputPath('home-stalled-390.png') });
 });

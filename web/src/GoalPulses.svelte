@@ -11,6 +11,7 @@
   const home = $derived(data.home);
   const cards = $derived(data.goals.filter(g => g.pulse));
   const built = $derived(cards.some(g => g.repository === 'ac') ? data.installed : null);
+  const install = $derived(cards.some(g => g.repository === 'ac') ? (home?.installed ?? built) : null);
   const threadOf = (id: string | null) => id ? data.threads.find(t => t.id === id) : undefined;
   const threadLink = (thread: Thread) => ({ href: addressOf(data, root, placeOf(data, thread), thread.id), run: () => open(thread.id) });
   const pulseOf = (row: HomeGoal): Pulse => cards.find(g => g.mission === row.mission)?.pulse ?? { met: row.met, total: row.total, last: row.last, latest_known: row.latest_known, turns: [], more: row.more };
@@ -73,10 +74,10 @@
       {/each}
     </section>
   {/if}
-  {#if home.installed || built}
+  {#if install}
     <details class="build-details board-section" data-build-details>
       <summary>Installed build</summary>
-      {#if home.installed || built}{@const install = (home.installed ?? built)!}<p class="installed" data-installed>Accepted does not mean installed. ac's installed build: {install.rev.slice(0, 8)}{install.confirmed ? ' (confirmed by its measured start)' : ' (start not confirmed)'}</p>{/if}
+      <p class="installed" data-installed>Accepted does not mean installed. ac's installed build: {install.rev.slice(0, 8)}{install.confirmed ? ' (confirmed by its measured start)' : ' (start not confirmed)'}</p>
     </details>
   {/if}
 {:else if cards.length}

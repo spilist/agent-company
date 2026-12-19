@@ -643,7 +643,7 @@ test('the company shows each product with its decisions, owners, linked work and
       await f.whole(page);
       await expect(overlord.locator('[data-next]')).toHaveText('Waiting on You 3');
       await expect(overlord).toContainText('In queue 1');
-      await expect(page.locator(`main [data-turn="${t.lag}"]`)).toContainText('Queue · in the publication queue · Measure overlord input lag');
+      await expect(page.locator(`main [data-turn="${t.lag}"]`)).toContainText('Claude worker · in the publication queue · Measure overlord input lag');
       await expect(kit.locator('.state')).toContainText(new RegExp(`^No open goal or work · Accepted ${earlier.work.title} \\S.* · for Find my turn on the phone in ac`));
       await expect(kit.locator('.state time')).toHaveAttribute('datetime', earlier.accepted!.at);
       await expect(kit.locator('.state a').first()).toHaveAttribute('href', new RegExp(`/${earlier.work.task}$`));
