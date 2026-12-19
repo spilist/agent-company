@@ -1,4 +1,4 @@
-The Linux [delivery test](../../../vendor/overlord/src/daemon/tests.rs#opencode_delivery_distinguishes_a_real_non_standalone_process_from_unknown) sometimes observed `unknown` where it expected `none`.
+The Linux [Overlord](<Native Worker Observations.md>) [delivery test](../../../vendor/overlord/src/daemon/tests.rs#opencode_delivery_distinguishes_a_real_non_standalone_process_from_unknown) sometimes observed `unknown` where it expected `none`.
 A live child can still have an empty command line when its parent returns from spawning it.
 
 ## Diagnosis
@@ -23,7 +23,7 @@ Waiting on the child closes its input and reaps it, including during unwinding.
 A forced panic under a catch boundary left no child process entry in 16 trials.
 Replacing the impossible PID with a readable one failed the unknown assertion.
 
-The [large argument test](../../../vendor/overlord/src/procs.rs#argv_survives_arguments_larger_than_the_usual_buffer) at line 209 independently handles startup by polling for its argument shape.
+The [large argument test](../../../vendor/overlord/src/procs.rs#tests::argv_survives_arguments_larger_than_the_usual_buffer) at line 209 independently handles startup by polling for its argument shape.
 That diagnostic precedent would obscure the one observation needed here.
 At the session layer, typed delivery and the default shell case bypass the OpenCode probe.
 The unreadable PID intentionally exercises the unknown branch.
