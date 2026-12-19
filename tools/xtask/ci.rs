@@ -180,6 +180,18 @@ fn reuse(
     let (run, old) = prior_base(head, number, current, get)
         .inspect_err(|e| eprintln!("No reusable pass ({e}). Running full CI."))
         .ok()?;
+    // The plan checkout is shallow; the old base and its history are needed
+    // for the ancestor and diff checks. Trees suffice, so skip blobs.
+    if old != base
+        && !git_ok(dir, &["cat-file", "-e", &format!("{old}^{{commit}}")])
+        && !git_ok(
+            dir,
+            &["fetch", "-q", "--no-tags", "--filter=blob:none", "--depth=2147483647", "origin", &old],
+        )
+    {
+        eprintln!("Cannot fetch the earlier base {old}. Running full CI.");
+        return None;
+    }
     base_move_reusable(dir, &old, base, checkout).then(|| {
         format!(
             "Reusing the passing run {run} of head {head}: base moved {old} -> {base} by review prose only"
