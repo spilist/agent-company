@@ -392,11 +392,15 @@ fn adjudicate_with(
                 None
             }
         };
-        if verdict.as_ref().is_some_and(judge::accepted) {
-            // The shown reason is rebuilt from a supplied fact the judge supports,
-            // never from model-written text.
-            let cited = judge::cited(&verdict.unwrap());
-            let fact = &proposal.candidate.facts[cited[0]];
+        let shown = verdict
+            .as_ref()
+            .filter(|verdict| judge::accepted(verdict))
+            .and_then(|verdict| {
+                judge::cited(verdict)
+                    .into_iter()
+                    .find_map(|index| proposal.candidate.facts.get(index))
+            });
+        if let Some(fact) = shown {
             accepted.push((
                 proposal.subject,
                 clean(&format!("{} · {}", proposal.summary, fact), 300),
@@ -437,6 +441,7 @@ fn publish(
         });
     }
     if let Some(error) = failure {
+        readings.truncate(SHOW_LIMIT - 1);
         readings.push(Reading {
             subject: "구조 냄새 분류기 상태".into(),
             level: Level::Unknown,
