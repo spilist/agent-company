@@ -94,6 +94,37 @@ pub(super) fn strip_workspace_constants(rules: &Rules, text: &mut String) {
     }
 }
 
+pub(super) fn validate_workspace_source(before: &Rules, after: &Rules) -> Result<()> {
+    let old = generated_result(before, "generated-output::workspace::source")
+        .ok_or("The workspace command source has no old value")?;
+    let new = generated_result(after, "generated-output::workspace::source")
+        .ok_or("The workspace command source has no new value")?;
+    if old == new {
+        return Ok(());
+    }
+    let signatures = |rules: &Rules| {
+        rules
+            .get("workspace-manual::command_descriptions")?
+            .values()
+            .map(|(_, result)| {
+                let mut result = result.clone();
+                result.as_object_mut()?.remove("required_facts");
+                serde_json::to_string(&result).ok()
+            })
+            .collect::<Option<Vec<_>>>()
+    };
+    let old_signatures = signatures(before);
+    let new_signatures = signatures(after);
+    let header = "#[serde(tag = \"operation\", rename_all = \"snake_case\", deny_unknown_fields)]";
+    if old_signatures == new_signatures || !new.contains(header) || !old.contains(header) {
+        return Err(
+            "Generated output generated-output::workspace::source changes without changed command fields"
+                .into(),
+        );
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -145,5 +176,34 @@ mod tests {
         before = after.clone();
         strip_workspace_constants(&rules, &mut before);
         assert_eq!(before, after);
+    }
+
+    #[test]
+    fn workspace_source_requires_a_changed_command_shape() {
+        let rules = |source: &str, fields: Value| {
+            Rules::from([
+                (
+                    "generated-output::workspace::source".to_owned(),
+                    BTreeMap::from([(String::new(), (Vec::new(), json!(source)))]),
+                ),
+                (
+                    "workspace-manual::command_descriptions".to_owned(),
+                    BTreeMap::from([(
+                        String::new(),
+                        (
+                            Vec::new(),
+                            json!({"operation":"wip", "fields":fields, "required_facts":["authenticated"]}),
+                        ),
+                    )]),
+                ),
+            ])
+        };
+        let header =
+            "#[serde(tag = \"operation\", rename_all = \"snake_case\", deny_unknown_fields)]\n";
+        let before = rules(header, json!({"reason":"String"}));
+        let concealed = rules(&format!("{header}extra\n"), json!({"reason":"String"}));
+        assert!(validate_workspace_source(&before, &concealed).is_err());
+        let fields = rules(&format!("{header}changed\n"), json!({"reason":"u64"}));
+        assert!(validate_workspace_source(&before, &fields).is_ok());
     }
 }

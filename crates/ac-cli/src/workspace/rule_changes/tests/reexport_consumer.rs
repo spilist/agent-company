@@ -74,14 +74,14 @@ fn a_grouped_import_through_a_module_alias_selects_the_consumer() {
     .unwrap();
     fs::write(
         &consumer,
-        "use crate::docs as policy;\nuse policy::{test_review_clear};\nfn verdict(ok: bool) -> bool { ok }\n",
+        "use crate::docs as policy;\nuse policy as checks;\nfn verdict(ok: bool) -> bool { ok }\n",
     )
     .unwrap();
     git(&repo, &["add", "."]).unwrap();
     git(&repo, &["commit", "--quiet", "-m", "Base"]).unwrap();
     fs::write(
         &consumer,
-        "use crate::docs as policy;\nuse policy::{test_review_clear};\nfn verdict(ok: bool) -> bool { test_review_clear(ok, 1) }\n",
+        "use crate::docs as policy;\nuse policy as checks;\nfn verdict(ok: bool) -> bool { checks::test_review_clear(ok, 1) }\n",
     )
     .unwrap();
     git(

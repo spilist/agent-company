@@ -7,6 +7,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+mod alias_binding;
 mod audit;
 mod consumers;
 mod generated_binding;
@@ -298,7 +299,9 @@ fn implementation_digest() -> String {
     digest.update(b"ac-rule-implementation-v1\0");
     digest.update(include_bytes!("rule_changes.rs"));
     digest.update(include_bytes!("rule_changes/audit.rs"));
+    digest.update(include_bytes!("rule_changes/alias_binding.rs"));
     digest.update(include_bytes!("rule_changes/consumers.rs"));
+    digest.update(include_bytes!("rule_changes/generated_binding.rs"));
     digest.update(include_bytes!("rule_changes/preparation.rs"));
     digest.update(include_bytes!("rule_changes/sampling.rs"));
     digest.update(include_bytes!("rule_changes/render.rs"));

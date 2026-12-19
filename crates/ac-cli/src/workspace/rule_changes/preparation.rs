@@ -109,6 +109,22 @@ mod tests {
     }
 
     #[test]
+    fn every_comparison_module_is_in_the_implementation_digest() {
+        let source = include_str!("../rule_changes.rs");
+        let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/workspace/rule_changes");
+        for entry in fs::read_dir(directory).unwrap() {
+            let path = entry.unwrap().path();
+            let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+                continue;
+            };
+            if name.ends_with(".rs") && name != "tests.rs" {
+                let included = format!("include_bytes!(\"rule_changes/{name}\")");
+                assert!(source.contains(&included), "{name} is not fingerprinted");
+            }
+        }
+    }
+
+    #[test]
     fn a_damaged_preparation_is_refused() {
         let root = tempfile::tempdir().unwrap();
         let prepared_key = key("thread", &[], Path::new("checkout"), "implementation");

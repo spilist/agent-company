@@ -70,8 +70,12 @@ fn rust_module(suite: &str, specific: &str) -> Option<&'static str> {
 
 fn manual_covered(changed_names: &[String], suite: &str, specific: &str) -> Option<bool> {
     let rules: &[&str] = match (suite, specific) {
-        ("duty", "manual_duty_key") => &["duty::duty_key"],
-        ("duty", "manual_key_allowed") => &["duty::key_allowed"],
+        ("duty", "manual_duty_key") => &["duty::duty_key", "duty::key_prefix"],
+        ("duty", "manual_key_allowed") => &[
+            "duty::key_allowed",
+            "duty::reserved_prefix",
+            "duty::key_prefix",
+        ],
         ("duty", "manual_hidden") => &["duty::hidden_ranges"],
         ("duty", "manual_bridge") => &[
             "duty::duty_key",
@@ -142,4 +146,29 @@ fn fragment_covered(changed_names: &[String], suite: &str, module: &str, specifi
 
 fn is_rust_fragment(specific: &str) -> bool {
     specific == "assembled" || specific.starts_with("rule_") || specific.starts_with("part_")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::covered;
+
+    #[test]
+    fn duty_helpers_accept_changes_to_every_value_they_render() {
+        for rule in [
+            "duty::key_allowed",
+            "duty::reserved_prefix",
+            "duty::key_prefix",
+        ] {
+            assert_eq!(
+                covered(&[rule.to_owned()], "duty", "manual_key_allowed"),
+                Some(true)
+            );
+        }
+        for rule in ["duty::duty_key", "duty::key_prefix"] {
+            assert_eq!(
+                covered(&[rule.to_owned()], "duty", "manual_duty_key"),
+                Some(true)
+            );
+        }
+    }
 }

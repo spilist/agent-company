@@ -74,6 +74,9 @@ pub(super) fn validate_data_fragments(
         } else if let Some(profile) = name.strip_prefix("generated-output::docs::manual_profile_") {
             let source = format!("docs-manual::profile_source_{profile}");
             changed_scalars(before, after, Some(&source))
+        } else if name == "generated-output::workspace::source" {
+            super::generated_binding::validate_workspace_source(before, after)?;
+            continue;
         } else {
             continue;
         };
