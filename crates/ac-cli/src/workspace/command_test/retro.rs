@@ -304,7 +304,6 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
         third.contains("마지막 보고 ws-comparison-result") && !third.contains("반려"),
         "{third}"
     );
-    // A claim of improvement made before the acceptance cannot speak for it.
     w.apply("early-effect","commander",json!({"operation":"comment","thread":task,"body":format!("ac:effect:improved {task} claimed before the measure was accepted")}));
     w.apply("approve-trial","commander",json!({"operation":"assess","task":task,"expected":w.basis_for(&task),"report":"ws-comparison-result","verdict":"accept","summary":"Baseline recorded","evidence":[{"reference":"run","observation":"Counterexample: missing baseline.\nRuled out by both timings."}]}));
     let snapshot = w.show();
@@ -322,7 +321,6 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
         .unwrap()
     };
     assert_eq!(counts(), 1);
-    // The first look at the day of acceptance cannot show improvement yet.
     w.apply("premature-effect","commander",json!({"operation":"comment","thread":task,"body":format!("ac:effect:improved {task} looked fine right away")}));
     let fourth = next_retro(&mut w);
     assert!(
@@ -349,8 +347,6 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
     w.apply("confirmed","commander",json!({"operation":"answer","thread":thread,"question":"follow-up","basis":revised["result"]["response_basis"],"body":"Keep"}));
     assert_eq!(w.show()["decisions"], json!([]));
 
-    // The measure was accepted, yet the effect is still unconfirmed: a recurrence keeps it,
-    // a missing chance to compare keeps it, and only an improvement or an explicit stop ends it.
     let effect = |w: &Workspace, key: &str, kind: &str| {
         w.apply(key,"commander",json!({"operation":"comment","thread":thread,"body":format!("ac:effect:{kind} {task} timing compared")}));
     };
@@ -370,7 +366,6 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
             .any(|row| row.contains(&task) && row.contains("비교 기회 없음")),
         "{seventh}"
     );
-    // A worker cannot close its own task's effect.
     w.apply("self-certified","worker-a",json!({"operation":"comment","thread":thread,"body":format!("ac:effect:stopped {task} done by me")}));
     let spoofed = next_retro(&mut w);
     assert!(

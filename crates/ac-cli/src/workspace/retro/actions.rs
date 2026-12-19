@@ -3,16 +3,12 @@ use crate::journal::{Verdict, generated::Phase};
 use crate::workspace::board::generated::{Effect, effect_seen, retro_action};
 use std::collections::HashMap;
 
-/// One `ac:effect:<kind> <task> <evidence>` comment (improved, recurred, not-yet, stopped), read
-/// as last amended: the effect, its time and its author.
 struct Record {
     effect: Effect,
     at: String,
     actor: String,
 }
 
-/// Every record by task, in the order made, from the task's own conversation or a retro one. A
-/// record on another task's conversation names nothing there and is not kept.
 fn effects(db: &Connection) -> Result<HashMap<String, Vec<Record>>> {
     let mut query = db.prepare(
         "SELECT COALESCE((SELECT body FROM workspace_amendments WHERE comment=c.id ORDER BY sequence DESC LIMIT 1),c.body),
@@ -78,9 +74,6 @@ pub(super) fn summary(db: &Connection, tasks: &[Task]) -> Result<String> {
         .iter()
         .filter(|t| routes.contains_key(&t.id))
         .collect();
-    // Fresh decisions have only one opportunity to appear, then unfinished work, then accepted
-    // work still awaiting its effect, so stale rows never crowd out the rest. IDs stay ordered
-    // within each group.
     let fresh_of = |t: &Task| {
         t.reports
             .last()
@@ -102,9 +95,6 @@ pub(super) fn summary(db: &Connection, tasks: &[Task]) -> Result<String> {
         let report = task.reports.last();
         let assessment = report.and_then(|r| task.assessment_for(r));
         let fresh = fresh_of(task);
-        // Only the commander or the one asked to compare can speak, and only a record made after
-        // the acceptance speaks for it; the latest such record counts. The first retro after the
-        // acceptance is only the first look, so an improvement needs a later one.
         let judge = mains.judge(task);
         let record = effects.get(&task.id).and_then(|all| {
             all.iter()
