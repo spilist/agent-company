@@ -47,22 +47,20 @@ fn fingerprint(slot: bool) -> String {
     add("os", env::consts::OS.to_owned());
     add("arch", env::consts::ARCH.to_owned());
     add("slot", slot.to_string());
-    add(
-        "RUST_TEST_THREADS",
-        format!("{:?}", env::var_os("RUST_TEST_THREADS")),
-    );
-    for name in [
-        "PATH",
-        "RUSTFLAGS",
-        "CARGO_ENCODED_RUSTFLAGS",
-        "CARGO_BUILD_TARGET",
-        "CARGO_TARGET_DIR",
-        "NODE_OPTIONS",
-        "PLAYWRIGHT_BROWSERS_PATH",
-        "PLAYWRIGHT_BROWSERS_PATH0",
-        "LD_LIBRARY_PATH",
-    ] {
-        add(name, format!("{:?}", env::var_os(name)));
+    let mut variables: Vec<_> = env::vars_os()
+        .filter(|(key, _)| {
+            !matches!(
+                key.to_str(),
+                Some("_" | "PWD" | "OLDPWD" | "SHLVL" | "AC_VERIFY_NO_REUSE")
+            )
+        })
+        .collect();
+    variables.sort_by(|a, b| a.0.cmp(&b.0));
+    for (key, value) in variables {
+        add(
+            &format!("env:{}", key.to_string_lossy()),
+            value.to_string_lossy().into_owned(),
+        );
     }
     for (name, program, args) in [
         ("rustc", "rustc", &["--version"][..]),
