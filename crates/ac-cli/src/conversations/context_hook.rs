@@ -1,3 +1,4 @@
+mod activity;
 mod output;
 mod recent;
 pub(super) use recent::read_recent;
@@ -155,9 +156,7 @@ fn handle_event(hook: &Hook, name: &str, env: &Env, event: &Value) -> Result<Str
     let db = || open_store(env.state);
     match hook.moment {
         Moment::Other => Ok("{}\n".into()),
-        Moment::Boundary | Moment::PreTool | Moment::Stop => {
-            Ok(crate::workspace::ask_hook(agent(name)?, hook, event))
-        }
+        Moment::Boundary | Moment::PreTool | Moment::Stop => activity::ask(name, env, hook, event),
         Moment::Prompt => {
             recent::capture(&db()?, env, name, hook)?;
             Ok("{}\n".into())
@@ -362,6 +361,7 @@ fn open_store(root: &Path) -> Result<Connection> {
     let mut db = Connection::open(path)?;
     db.busy_timeout(Duration::from_secs(5))?;
     db.execute_batch("CREATE TABLE IF NOT EXISTS input_event (id INTEGER PRIMARY KEY, session TEXT NOT NULL, turn TEXT NOT NULL, text TEXT NOT NULL); CREATE INDEX IF NOT EXISTS input_event_session ON input_event(session, id);")?;
+    activity::prepare(&db)?;
     // Earlier hook generations write only the original columns; their rows take the stored
     // default agent and have an unknown checkout, source and time.
     let columns = [
