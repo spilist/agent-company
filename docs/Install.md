@@ -171,7 +171,7 @@ ac workspace mcp-http 127.0.0.1:4819 TOKEN_FILE http://127.0.0.1:4817/agent-comp
 
    The client address is always `https://ac.TAILNET:10000/mcp` (`ac tailscale url svc:ac 10000 TAILNET` prints it). Changing the serving machine does not change this address.
 
-2. Apply the access rule through the board. The first `acl propose` with no vault credential opens an exact one-time OAuth setup decision: in Tailscale Trust credentials create an OAuth client with scopes `policy_file` (Write), `devices:posture_attributes` (Write) and `devices:core:read` (Read), then on the workspace host run `ac vault set ac tailscale TAILSCALE_OAUTH_CLIENT_ID TAILSCALE_OAUTH_CLIENT_SECRET` and enter each value at its hidden prompt (same in bash and zsh). Answering `했다` with the vault populated opens the ACL rule decision automatically.
+2. Apply the access rule through the board. The first `acl propose` with no vault credential opens an exact one-time OAuth setup decision: in Tailscale Trust credentials create an OAuth client with scopes `policy_file` (Write), `devices:posture_attributes` (Write) and `devices:core:read` (Read), then on the workspace host run `ac vault set ac tailscale TAILSCALE_OAUTH_CLIENT_ID TAILSCALE_OAUTH_CLIENT_SECRET` and enter each value at its hidden prompt (same in bash and zsh; over ssh use `ssh -t` so the prompt can hide input). Answering `했다` with the vault populated opens the ACL rule decision automatically.
 
    ```sh
    ac tailscale acl propose ENDPOINT KEY THREAD tag:grokbot svc:ac 10000
