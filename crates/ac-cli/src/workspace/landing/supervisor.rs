@@ -216,6 +216,7 @@ fn tick(
                         "Report {report} gate failed; automatic verification retry requested for commit {commit}"
                     ));
                 } else if serial::gate_passed(&tx, report)?
+                    && serial::mode(item).is_some()
                     && let Some(reason) = super::admission::receipt_reason(&tx, report)?
                 {
                     untold.push(format!("Report {report} not queued. {reason}"));
