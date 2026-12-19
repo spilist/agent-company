@@ -1,4 +1,6 @@
 pub use super::generated::{Capability, Command};
+
+mod question;
 use crate::journal::{Journal, Source};
 use serde::{Deserialize, Serialize};
 
