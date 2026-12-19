@@ -88,7 +88,9 @@ mod seat_skip;
 mod trust_alert;
 mod turn;
 mod turn_exec;
+mod turn_finish;
 mod turn_run;
+mod turn_wake;
 pub(super) mod usage;
 mod window;
 use window::{prompt_tail, window};
@@ -312,6 +314,10 @@ fn start(
         std::thread::sleep(std::time::Duration::from_millis(250));
     }
     Ok(record)
+}
+
+pub(crate) fn wake_turns(store: &Path, endpoint: &str) {
+    turn_wake::wake_all(store, endpoint);
 }
 
 fn enter(name: &str) -> Result<()> {

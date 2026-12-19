@@ -439,3 +439,32 @@ fn a_stale_or_wrong_close_intent_does_not_release_or_close() {
     assert!(worker.w.credential("w5").exists());
     assert!(!worker.files.join("exit").exists());
 }
+
+#[test]
+fn an_unmarked_dirty_intent_stays_left_work_and_a_wrong_pane_intent_is_ignored() {
+    let worker = Worker::reported();
+    worker.stand.draft("u");
+    let record: Value = serde_json::from_str(&fs::read_to_string(worker.files.join("worker.json")).unwrap()).unwrap();
+    let token = super::worker_roots_test::token_at(&worker.w.directory.path().join("slots"), "w5");
+    let intent = json!({"token":token,"worker":"w5","request":record["request"],"pane":record["pane"],"pid":record["pid"],"started":record["started"],"cwd":record["cwd"]});
+    fs::write(worker.files.join("close-intent"), intent.to_string()).unwrap();
+    worker.stand.set(vec![]);
+    fs::write(worker.home.join("tree/left.txt"), "").unwrap();
+    assert_eq!(worker.step("look")["standing"], "left_work");
+    assert!(worker.w.credential("w5").exists());
+
+    let worker = Worker::reported();
+    worker.stand.draft("u");
+    let record: Value = serde_json::from_str(&fs::read_to_string(worker.files.join("worker.json")).unwrap()).unwrap();
+    let token = super::worker_roots_test::token_at(&worker.w.directory.path().join("slots"), "w5");
+    let mut intent = json!({"token":token,"worker":"w5","request":record["request"],"pane":"%999","pid":record["pid"],"started":record["started"],"cwd":record["cwd"]});
+    fs::write(worker.files.join("close-intent"), intent.to_string()).unwrap();
+    worker.stand.set(vec![]);
+    assert_eq!(worker.step("look")["standing"], "vanished");
+    assert!(worker.w.credential("w5").exists());
+    intent["pane"] = record["pane"].clone();
+    intent["pid"] = json!(99999);
+    fs::write(worker.files.join("close-intent"), intent.to_string()).unwrap();
+    assert_eq!(worker.step("look")["standing"], "vanished");
+    assert!(worker.w.credential("w5").exists());
+}

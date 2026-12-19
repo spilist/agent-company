@@ -17,6 +17,7 @@ endpoint = rx(r'ENDPOINT is `([^`]+)`')
 ac = rx(r'AC is `([^`]+)`')
 files = rx(r'Write request files in ([^.\n]+)')
 store = os.path.dirname(os.path.dirname(key))
+open(os.path.join(store, 'turn-argv.txt'), 'a').write(json.dumps(sys.argv[1:]) + '\n')
 def apply(command):
     path = os.path.join(files, 'req-' + uuid.uuid4().hex + '.json')
     open(path, 'w').write(json.dumps({'key': 'turn-' + uuid.uuid4().hex, 'command': command}))
@@ -37,6 +38,8 @@ else: raise SystemExit('no credential')
 open(os.path.join(store, 'turn-pids.txt'), 'a').write(str(os.getpid()) + '\n')
 v = view()
 if '--- message ' not in prompt:
+    if 'DIRTY-SLOT' in json.dumps(v):
+        open('dirty.txt', 'w').write('uncommitted')
     t = v['journal']['tasks'][0]
     if t['state']['phase'] == 'ready':
         apply({'operation':'take','task':task,'expected':expected(v)})
@@ -153,6 +156,15 @@ fn a_real_ac_task_finishes_in_two_noninteractive_turns_with_a_correction() {
     assert!(comment["acknowledged_by"].as_array().unwrap().iter().any(|a| a == "w-turn"), "{comment}");
     assert!(view["grants"].as_array().unwrap().iter().filter(|g| g["id"] == "w-turn-grant").all(|g| g["revoked_at"].is_string()));
     assert!(!f.w.credential("w-turn").exists());
+    let argv: Vec<Value> = fs::read_to_string(f.w.store.join("turn-argv.txt"))
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(argv.len(), 2, "{argv:?}");
+    assert!(argv[0].as_array().unwrap().iter().any(|a| a == "--dangerously-bypass-approvals-and-sandbox"));
+    assert!(argv[1].as_array().unwrap().iter().any(|a| a == "resume"));
+    assert!(argv[1].as_array().unwrap().iter().any(|a| a == "thread-turn-1"));
     pids_dead(&f);
 }
 
@@ -278,4 +290,65 @@ fn launcher_records_pid_before_exec_and_closes_without_execing_when_parent_dies(
     second.stdin.take().unwrap().write_all(b"go\n").unwrap();
     assert!(second.wait().unwrap().success());
     super::until("the released command side effect", || side.exists().then_some(()));
+}
+
+const FAIL_BODY: &str = "/usr/bin/python3\nimport sys\nsys.exit(3)\n";
+
+#[test]
+fn a_failed_start_keeps_a_failed_record_and_releases_the_slot() {
+    let f = setup("Failed start.");
+    fs::write(f.root.join("bin/codex"), format!("#!{FAIL_BODY}")).unwrap();
+    let out = command(&f, &[]).output().unwrap();
+    assert!(!out.status.success());
+    let result: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(result["standing"], "failed");
+    assert_zero_slot(&f);
+    let record: Value = serde_json::from_slice(&fs::read(f.w.store.join("worker-turns/w-turn.json")).unwrap()).unwrap();
+    assert_eq!(record["status"], "failed");
+    assert!(record["error"].as_str().is_some_and(|e| !e.is_empty()));
+    assert_eq!(pids(&f).len(), 0);
+}
+
+#[test]
+fn an_expired_orphan_turn_is_killed_on_reconcile() {
+    let f = setup("Orphan timeout.");
+    let first = command(&f, &[]).output().unwrap();
+    assert!(first.status.success());
+    let mut sleeper = std::process::Command::new("/bin/sleep").arg("20").spawn().unwrap();
+    let record_path = f.w.store.join("worker-turns/w-turn.json");
+    let mut record: Value = serde_json::from_slice(&fs::read(&record_path).unwrap()).unwrap();
+    record["status"] = json!("running");
+    record["pid"] = json!(sleeper.id());
+    record["start_ticks"] = Value::Null;
+    record["owner_pid"] = Value::Null;
+    record["owner_start"] = Value::Null;
+    let old = (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64)
+        .saturating_sub(1_801_000);
+    record["started_ms"] = json!(old);
+    fs::write(&record_path, serde_json::to_string(&record).unwrap()).unwrap();
+    let out = pass_command(&f).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let after: Value = serde_json::from_slice(&fs::read(&record_path).unwrap()).unwrap();
+    assert_eq!(after["status"], "between");
+    assert!(after["error"].as_str().unwrap().contains("time limit"));
+    let _ = sleeper.wait();
+    assert!(!Path::new(&format!("/proc/{}", sleeper.id())).exists());
+}
+
+#[test]
+fn a_dirty_turn_slot_stays_held_until_the_tree_is_clean() {
+    let f = setup("DIRTY-SLOT");
+    let first = command(&f, &[]).output().unwrap();
+    assert!(first.status.success(), "{}", String::from_utf8_lossy(&first.stderr));
+    let result: Value = serde_json::from_slice(&first.stdout).unwrap();
+    assert_eq!(result["standing"], "between");
+    assert!(result["says"].as_str().unwrap().contains("slot kept"));
+    let slots = f.root.join("slots");
+    assert!(!super::worker_roots_test::token_at(&slots, "w-turn").is_empty());
+    let dirty = f.root.join("slots/1/tree/dirty.txt");
+    assert!(dirty.exists());
+    fs::remove_file(dirty).unwrap();
+    let second = pass_command(&f).output().unwrap();
+    assert!(second.status.success(), "{}", String::from_utf8_lossy(&second.stderr));
+    assert_zero_slot(&f);
 }

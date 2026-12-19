@@ -181,6 +181,7 @@ impl Workspace {
             server.env("AC_TAILSCALE_API", base.trim());
         }
         server.env("CODEX_HOME", root.join("codex-home"));
+        server.env("AC_TURN_WAKE", "off");
         server.env("AC_WORKER_AGENTS", root.join("agents.json"));
         if root.join("discovery").exists() {
             server.env_remove("AC_WORKER_AGENTS");

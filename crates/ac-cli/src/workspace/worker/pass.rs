@@ -109,18 +109,19 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
         Ok(())
     };
     let pending = files.join("restart-exit");
-    if facts.gone && facts.closing && !facts.marked {
-        window::write(&token, files.join("exit"), "")?;
-        if let Ok(now) = client::json_call(endpoint, starter, "state", None) {
-            let _ = super::reclaim::show_unsent_lost(
-                endpoint,
-                starter,
-                name,
-                acting,
-                &now,
-                record["pane"].as_str().unwrap_or_default(),
-                &token,
-            );
+    if facts.gone && facts.closing {
+        let now = client::json_call(endpoint, starter, "state", None)?;
+        super::reclaim::show_unsent_lost(
+            endpoint,
+            starter,
+            name,
+            acting,
+            &now,
+            record["pane"].as_str().unwrap_or_default(),
+            &token,
+        )?;
+        if !facts.marked {
+            window::write(&token, files.join("exit"), "")?;
         }
     }
     let standing = if displaced {
@@ -319,17 +320,16 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
                             intent.to_string(),
                         )?;
                         overlord::close(&base, pane)?;
-                        if let Ok(now) = client::json_call(endpoint, starter, "state", None) {
-                            let _ = super::reclaim::show_unsent_lost(
-                                endpoint,
-                                starter,
-                                name,
-                                acting,
-                                &now,
-                                record["pane"].as_str().unwrap_or_default(),
-                                &token,
-                            );
-                        }
+                        let now = client::json_call(endpoint, starter, "state", None)?;
+                        super::reclaim::show_unsent_lost(
+                            endpoint,
+                            starter,
+                            name,
+                            acting,
+                            &now,
+                            record["pane"].as_str().unwrap_or_default(),
+                            &token,
+                        )?;
                         typed = json!("closed the pane");
                         false
                     } else if let Some(reason) = refused {

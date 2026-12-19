@@ -44,14 +44,14 @@ fn lines<R: Read + Send + 'static>(pipe: R, tx: mpsc::Sender<String>) -> JoinHan
     })
 }
 
-fn proc_start(pid: u32) -> Option<String> {
+pub(super) fn process_start(pid: u32) -> Option<String> {
     let text = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
     let rest = text.rsplit_once(')')?.1.trim_start();
     rest.split_whitespace().nth(19).map(str::to_owned)
 }
 
 pub(super) fn pid_alive(pid: u32, start: Option<&str>) -> bool {
-    let Some(now) = proc_start(pid) else {
+    let Some(now) = process_start(pid) else {
         return false;
     };
     start.is_none_or(|expected| expected == now)
@@ -63,7 +63,7 @@ fn read_pid(path: &Path, child: &mut Child) -> Result<(u32, Option<String>)> {
         if let Ok(text) = fs::read_to_string(path)
             && let Ok(pid) = text.trim().parse::<u32>()
         {
-            return Ok((pid, proc_start(pid)));
+            return Ok((pid, process_start(pid)));
         }
         if child.try_wait()?.is_some() {
             return Err("The turn launcher exited before recording its pid".into());
@@ -191,10 +191,15 @@ pub(super) fn release(launch: &mut Launch) -> Result<()> {
     Ok(())
 }
 
-fn kill_group(child: &mut Child) {
-    if let Some(pid) = rustix::process::Pid::from_raw(child.id() as i32) {
+pub(super) fn kill_group_pid(pid: u32) {
+    if let Some(pid) = rustix::process::Pid::from_raw(pid as i32) {
         let _ = rustix::process::kill_process_group(pid, rustix::process::Signal::KILL);
+        let _ = rustix::process::kill_process(pid, rustix::process::Signal::KILL);
     }
+}
+
+fn kill_group(child: &mut Child) {
+    kill_group_pid(child.id());
     let _ = child.kill();
 }
 

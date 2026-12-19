@@ -18,7 +18,9 @@ pub(crate) fn held() -> Result<Vec<(String, Option<String>)>> {
 
 /// Local slots and open peer reservations: every starter on the controller must see both.
 pub(crate) fn held_all(store: &Path) -> Result<Vec<(String, Option<String>)>> {
-    Ok(holdings::locked(store)?.into_held())
+    let mut held = holdings::locked(store)?.into_held();
+    held.extend(super::turn_wake::held_tasks(store));
+    Ok(held)
 }
 
 pub(super) const AUTOMATIC: &str = "ar-";
@@ -266,6 +268,9 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
     let mut attempted_pass = false;
     // Follow resumed workers at every phase, and finish the waiting worker before replacement.
     for (owner, task) in &active {
+        if super::turn::exists(store, owner) {
+            continue;
+        }
         let Some(task) = task else { continue };
         let is_auto = owner.starts_with(&prefix(task));
         let waiting_owner = tasks

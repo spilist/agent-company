@@ -60,7 +60,7 @@ pub(super) fn exists(store: &Path, name: &str) -> bool {
     record_path(store, name).exists()
 }
 
-fn lock_worker(store: &Path, name: &str) -> Result<File> {
+pub(super) fn lock_worker(store: &Path, name: &str) -> Result<File> {
     fs::create_dir_all(turn_dir(store))?;
     let lock = File::create(turn_dir(store).join(format!("{name}.lock")))?;
     lock.lock()?;
@@ -343,7 +343,7 @@ fn parse_args(raw: &[&str]) -> Result<(PathBuf, String, PathBuf, String, String,
 pub(super) fn run(raw: &[&str]) -> Result<Value> {
     let (store, endpoint, key, name, task, agent_spec) = parse_args(raw)?;
     fs::create_dir_all(turn_dir(&store))?;
-    let _lock = lock_worker(&store, &name)?;
+    let lock = lock_worker(&store, &name)?;
     let admin = store.join("administration.key");
     let acting = fs::read_to_string(&key)?
         .split_once(':')
@@ -362,12 +362,12 @@ pub(super) fn run(raw: &[&str]) -> Result<Value> {
         if record["task"] != task {
             return Err("This turn worker belongs to another task".into());
         }
-        return turn_run::drive(&ctx, &mut record, false);
+        return turn_run::drive(&ctx, &mut record, false, lock);
     }
-    start_new(&ctx, &task, agent_spec.as_deref())
+    start_new(&ctx, &task, agent_spec.as_deref(), lock)
 }
 
-fn start_new(ctx: &Ctx<'_>, task: &str, agent_spec: Option<&str>) -> Result<Value> {
+fn start_new(ctx: &Ctx<'_>, task: &str, agent_spec: Option<&str>, lock: File) -> Result<Value> {
     if reclaim::held(ctx.name).is_ok() {
         return Err(format!("Worker {} already holds a slot", ctx.name).into());
     }
@@ -401,8 +401,10 @@ fn start_new(ctx: &Ctx<'_>, task: &str, agent_spec: Option<&str>) -> Result<Valu
         "model": model, "profile": profile,
         "account_binding": binding,
         "repository": checkout, "branch": branch,
+        "starter": ctx.acting,
         "provider_session": null, "turn": 0, "status": "starting",
-        "pid": null, "start_ticks": null, "in_flight": [],
+        "pid": null, "start_ticks": null, "owner_pid": null, "owner_start": null,
+        "in_flight": [],
         "seen": seed_seen(&view, task, ctx.name),
         "log": log_path(ctx.store, ctx.name),
         "created_at": now, "error": null,
@@ -414,11 +416,11 @@ fn start_new(ctx: &Ctx<'_>, task: &str, agent_spec: Option<&str>) -> Result<Valu
         "request": format!("turn-{}", ctx.name)
     });
     fs::write(files.join("worker.json"), worker_record.to_string())?;
-    turn_run::drive(ctx, &mut record, true)
+    turn_run::drive(ctx, &mut record, true, lock)
 }
 
 pub(super) fn pass(store: &Path, endpoint: &str, key: &Path, name: &str) -> Result<Value> {
-    let _lock = lock_worker(store, name)?;
+    let lock = lock_worker(store, name)?;
     let admin = store.join("administration.key");
     let acting = fs::read_to_string(key)?
         .split_once(':')
@@ -433,7 +435,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, key: &Path, name: &str) -> Resu
         name,
     };
     let mut record = load(store, name)?;
-    turn_run::drive(&ctx, &mut record, false)
+    turn_run::drive(&ctx, &mut record, false, lock)
 }
 
 pub(super) fn turn_seconds() -> u64 {
