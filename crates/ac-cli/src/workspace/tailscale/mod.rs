@@ -78,7 +78,8 @@ pub enum PlanStatus {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PlanRecord {
-    pub effect: Effect,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effect: Option<Effect>,
     pub status: PlanStatus,
     pub attempts: u32,
 }
@@ -104,16 +105,38 @@ pub(in crate::workspace) fn record_plan(
         "SELECT document FROM workspace_questions WHERE id=?1",
         question,
     )?;
+    if stored.tailscale.as_ref() != Some(effect) {
+        return Err("The Tailscale plan is not the effect carried by its question".into());
+    }
     policy::validate_question_effect(effect, &stored.respondent, &stored.options)?;
     policy::validate_presentation(effect, &stored.body, &stored.grounds)?;
     let plan = PlanRecord {
-        effect: effect.clone(),
+        effect: None,
         status: PlanStatus::Pending,
         attempts: 0,
     };
     db.execute(
         "INSERT INTO workspace_tailscale_plans(question, document) VALUES (?1, ?2)",
         rusqlite::params![question, serde_json::to_string(&plan)?],
+    )?;
+    Ok(())
+}
+
+pub(in crate::workspace) fn record_choice(db: &Connection, question: &str) -> Result<()> {
+    let stored: Question = journal::store::load(
+        db,
+        "SELECT document FROM workspace_questions WHERE id=?1",
+        question,
+    )?;
+    let Some(Effect::Acl(effect)) = &stored.tailscale else {
+        return Ok(());
+    };
+    let Some(preview) = &effect.preview else {
+        return Ok(());
+    };
+    db.execute(
+        "UPDATE workspace_questions SET document=json_set(document,'$.tailscale_approval_digest',?1) WHERE id=?2",
+        rusqlite::params![preview.digest, question],
     )?;
     Ok(())
 }

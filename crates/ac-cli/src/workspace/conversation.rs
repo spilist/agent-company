@@ -204,7 +204,8 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                     && stored.about == *about
                     && stored.grounds == grounds_text
                     && stored.images == image_ids
-                    && stored.evidence_html == evidence_text;
+                    && stored.evidence_html == evidence_text
+                    && stored.tailscale == *tailscale;
                 let replacement = board::replacement(
                     supersedes.is_some(),
                     supersedes.as_ref() == Some(&id),
@@ -252,6 +253,8 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 mend_reason: None,
                 withdrawal: None,
                 recognition: None,
+                tailscale: tailscale.clone(),
+                tailscale_approval_digest: None,
             };
             let doc = serde_json::to_value(q)?;
             db.execute("INSERT INTO workspace_questions(id,thread,supersedes,document) VALUES(?1,?2,?3,?4)",params![request.key,thread,replaces,doc.to_string()])?;
@@ -294,6 +297,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 "INSERT INTO workspace_answers(id,question) VALUES(?1,?2)",
                 params![request.key, question],
             )?;
+            super::tailscale::record_choice(db, question)?;
             Ok(json!({"thread":thread,"question":question,"answer":request.key}))
         }
         Command::RecognizeAnswer { .. } => recognition::record(db, request, at),

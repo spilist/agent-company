@@ -157,6 +157,14 @@ fn approval_preview_is_bound_to_the_policy_plan_and_displayed_lines() {
     let bound = policy::bind_preview(&base, effect(), &planned).unwrap();
     let preview = bound.preview.as_ref().unwrap();
     let shown = policy::grounds(&preview.diff);
+    assert!(policy::approval_matches_recorded_choice(
+        &Effect::Acl(bound.clone()),
+        Some(&preview.digest)
+    ));
+    assert!(!policy::approval_matches_recorded_choice(
+        &Effect::Acl(bound.clone()),
+        None
+    ));
     assert!(policy::validate_for_apply(&bound, &base, &planned, &preview.summary, &shown,).is_ok());
     assert!(
         policy::validate_for_apply(

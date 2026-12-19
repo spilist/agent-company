@@ -342,6 +342,16 @@ pub fn approved_choice(
             }
 }
 
+pub fn approval_matches_recorded_choice(effect: &Effect, recorded: Option<&str>) -> bool {
+    match effect {
+        Effect::Acl(effect) => effect
+            .preview
+            .as_ref()
+            .is_some_and(|preview| recorded == Some(preview.digest.as_str())),
+        Effect::Setup(_) => true,
+    }
+}
+
 pub fn validate_question_effect(
     effect: &Effect,
     respondent: &str,

@@ -188,6 +188,10 @@ pub struct Question {
     pub withdrawal: Option<Withdrawal>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recognition: Option<Recognition>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tailscale: Option<super::tailscale::Effect>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tailscale_approval_digest: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]

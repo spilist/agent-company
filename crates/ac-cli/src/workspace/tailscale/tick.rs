@@ -13,11 +13,13 @@ const IDLE_DELAY: Duration = Duration::from_secs(60);
 pub(super) struct Candidate {
     pub(super) question: String,
     pub(super) plan: PlanRecord,
+    effect: Option<Effect>,
     pub(super) thread: String,
     state: Asking,
     respondent: String,
     body: String,
     grounds: String,
+    approval: Option<String>,
     recognition: Option<String>,
     answer: Option<(String, String)>,
 }
@@ -67,6 +69,11 @@ fn candidates(root: &Path) -> Result<Vec<Candidate>> {
     for (question, document) in rows {
         let plan: PlanRecord = serde_json::from_str(&document)?;
         let view = conversation::question(&db, &question, None)?;
+        let effect = view
+            .question
+            .tailscale
+            .clone()
+            .or_else(|| plan.effect.clone());
         let answer = match &view.answer {
             Some(id) => db
                 .query_row(
@@ -80,11 +87,13 @@ fn candidates(root: &Path) -> Result<Vec<Candidate>> {
         found.push(Candidate {
             question,
             plan,
+            effect,
             thread: view.question.thread,
             state: view.state,
             respondent: view.question.respondent,
             body: view.question.body,
             grounds: view.question.grounds,
+            approval: view.question.tailscale_approval_digest,
             recognition: view
                 .question
                 .recognition
@@ -474,8 +483,17 @@ fn decide(candidate: &Candidate) -> Result<Option<Action>> {
                 comment: None,
             }));
         }
+        let Some(effect) = &candidate.effect else {
+            return Ok(Some(Action::Set {
+                status: PlanStatus::Failed,
+                attempts: candidate.plan.attempts,
+                comment: Some(
+                    "승인할 Tailscale 계획이 질문 문서에 없어 정책을 바꾸지 않았습니다.".into(),
+                ),
+            }));
+        };
         if !policy::approved_choice(
-            &candidate.plan.effect,
+            effect,
             &candidate.respondent,
             actor,
             candidate.recognition.as_deref(),
@@ -487,7 +505,17 @@ fn decide(candidate: &Candidate) -> Result<Option<Action>> {
                 comment: None,
             }));
         }
-        return Ok(Some(match &candidate.plan.effect {
+        if !policy::approval_matches_recorded_choice(effect, candidate.approval.as_deref()) {
+            return Ok(Some(Action::Set {
+                status: PlanStatus::Failed,
+                attempts: candidate.plan.attempts,
+                comment: Some(
+                    "선택 때 본 Tailscale 계획 판과 현재 계획 판이 달라 정책을 바꾸지 않았습니다."
+                        .into(),
+                ),
+            }));
+        }
+        return Ok(Some(match effect {
             Effect::Acl(effect) => acl_decision(candidate, effect)?,
             Effect::Setup(effect) => setup_decision(candidate, effect)?,
         }));

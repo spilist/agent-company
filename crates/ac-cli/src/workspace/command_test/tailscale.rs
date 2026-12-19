@@ -140,6 +140,95 @@ fn altered_visible_preview_never_writes_the_policy() {
 }
 
 #[test]
+fn replacing_the_plan_row_cannot_substitute_another_reviewed_plan() {
+    let initial = json!({"acls": [], "hosts": {"existing": "100.64.0.8"}});
+    let api = FakeApi::start(initial.clone());
+    let w = started(&api);
+    seed_vault(&w);
+    let cred = w.credential("commander");
+    let out = cli(
+        &w,
+        &api,
+        &[
+            "tailscale",
+            "acl",
+            "propose",
+            &w.endpoint,
+            cred.to_str().unwrap(),
+            "ws-request-task",
+            "tag:grokbot",
+            "svc:ac",
+            "10000",
+        ],
+    );
+    assert!(out.status.success());
+    let qid = serde_json::from_slice::<Value>(&out.stdout).unwrap()["question"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let other_api = FakeApi::start(initial.clone());
+    other_api.add_concurrent_change();
+    let other = started(&other_api);
+    seed_vault(&other);
+    let other_cred = other.credential("commander");
+    let out = cli(
+        &other,
+        &other_api,
+        &[
+            "tailscale",
+            "acl",
+            "propose",
+            &other.endpoint,
+            other_cred.to_str().unwrap(),
+            "ws-request-task",
+            "tag:grokbot",
+            "svc:ac",
+            "10000",
+        ],
+    );
+    assert!(out.status.success());
+    let other_qid = serde_json::from_slice::<Value>(&out.stdout).unwrap()["question"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let substituted = question(&other, &other_qid)["tailscale"].clone();
+    assert!(substituted.is_object());
+
+    api.add_concurrent_change();
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    let document: String = db
+        .query_row(
+            "SELECT document FROM workspace_tailscale_plans WHERE question=?1",
+            [&qid],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let mut plan: Value = serde_json::from_str(&document).unwrap();
+    plan["effect"] = substituted;
+    db.execute(
+        "UPDATE workspace_tailscale_plans SET document=?1 WHERE question=?2",
+        rusqlite::params![plan.to_string(), qid],
+    )
+    .unwrap();
+
+    answer(&w, &qid, "적용");
+    assert!(wait_until(|| {
+        w.show()["questions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|question| {
+                question["thread"] == "ws-request-task"
+                    && question["current"] == true
+                    && question["id"] != qid.as_str()
+            })
+    }));
+    assert_eq!(api.post_successes(), 0);
+    assert_eq!(api.policy(), other_api.policy());
+}
+
+#[test]
 fn tailscale_board_decision_applies_with_conflict_recovery_and_secret_boundary() {
     let initial = json!({
         "acls": [{"action":"accept","src":["tag:grokbot"],"dst":["100.64.0.1:10000"]}],
