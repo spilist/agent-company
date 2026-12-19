@@ -1,0 +1,210 @@
+use super::{Result, Screen, build};
+use serde_json::{Value, json};
+use std::path::Path;
+
+pub(in crate::workspace) fn screen_view(
+    root: &Path,
+    viewer: &str,
+    selected: Option<&str>,
+    after: Option<i64>,
+) -> Result<Value> {
+    let shown = build(
+        root,
+        None,
+        Some(viewer),
+        None,
+        false,
+        &mut |_| {},
+        Some(Screen { selected, after }),
+    )?;
+    let mut value = serde_json::to_value(&shown)?;
+    value["screen"] = serde_json::json!(true);
+    if let Some(brief) = value["main_brief"].as_object_mut() {
+        let possible = brief.remove("possible_answers");
+        let main = brief.remove("main_session");
+        brief.clear();
+        if let Some(possible) = possible {
+            brief.insert("possible_answers".into(), possible);
+        }
+        if let Some(main) = main {
+            brief.insert("main_session".into(), main);
+        }
+    }
+    if let Some(journal) = value["journal"].as_object_mut() {
+        journal.remove("entries");
+        if let Some(missions) = journal.get("missions").and_then(Value::as_array) {
+            journal.insert(
+                "missions".into(),
+                Value::Array(
+                    missions
+                        .iter()
+                        .map(|mission| {
+                            let revisions: Vec<Value> = mission["revisions"]
+                                .as_array()
+                                .into_iter()
+                                .flatten()
+                                .map(|revision| json!({"title": revision["title"]}))
+                                .collect();
+                            json!({"id": mission["id"], "revisions": revisions})
+                        })
+                        .collect(),
+                ),
+            );
+        }
+    }
+    let mut related: std::collections::BTreeSet<String> =
+        selected.map(str::to_owned).into_iter().collect();
+    if let Some(selected) = selected {
+        for row in value["interpretations"].as_array().into_iter().flatten() {
+            if row["thread"] == selected
+                && let Some(object) = row["object"].as_str()
+            {
+                related.insert(object.to_owned());
+            }
+            if row["object"] == selected
+                && let Some(thread) = row["thread"].as_str()
+            {
+                related.insert(thread.to_owned());
+            }
+        }
+        for frame in value["frames"].as_array().into_iter().flatten() {
+            if frame["thread"] == selected {
+                for link in frame["links"].as_array().into_iter().flatten() {
+                    if let Some(id) = link["id"].as_str() {
+                        related.insert(id.to_owned());
+                    }
+                }
+            }
+        }
+    }
+    if let Some(comments) = value["comments"].as_array_mut() {
+        for comment in comments {
+            let chosen = selected.is_some_and(|selected| comment["thread"] == selected);
+            if !chosen && let Some(row) = comment.as_object_mut() {
+                row.insert("preview".into(), Value::Bool(true));
+            }
+        }
+    }
+    if let Some(proposals) = value["wiki"]["proposals"].as_array_mut() {
+        for proposal in proposals {
+            if selected.is_some_and(|selected| proposal["thread"].as_str() == Some(selected)) {
+                continue;
+            }
+            if let Some(row) = proposal.as_object_mut() {
+                row.remove("content");
+                row.remove("html");
+                row.remove("reviews");
+                row.remove("decisions");
+                row.remove("raised");
+            }
+        }
+    }
+    if let Some(publications) = value["wiki"]["publications"].as_array_mut() {
+        for publication in publications {
+            if selected.is_some_and(|selected| publication["thread"].as_str() == Some(selected)) {
+                continue;
+            }
+            if let Some(row) = publication.as_object_mut() {
+                if row.get("html").is_some_and(Value::is_null) {
+                    row.remove("html");
+                }
+                if row
+                    .get("decisions")
+                    .and_then(Value::as_array)
+                    .is_some_and(Vec::is_empty)
+                {
+                    row.remove("decisions");
+                }
+                if row
+                    .get("raised")
+                    .and_then(Value::as_array)
+                    .is_some_and(Vec::is_empty)
+                {
+                    row.remove("raised");
+                }
+            }
+        }
+    }
+    if let Some(replies) = value["owed_replies"].as_array_mut() {
+        for reply in replies {
+            let thread = reply["thread"].as_str().unwrap_or_default();
+            if selected.is_some_and(|selected| selected == thread) {
+                continue;
+            }
+            if let Some(body) = reply.get("body").and_then(Value::as_str)
+                && body.chars().count() > 512
+            {
+                let short: String = body.chars().take(512).collect();
+                if let Some(row) = reply.as_object_mut() {
+                    row.insert("body".into(), Value::String(short));
+                    row.insert("body_preview".into(), Value::Bool(true));
+                }
+            }
+        }
+    }
+    if let Some(tasks) = value["journal"]["tasks"].as_array_mut() {
+        for task in tasks {
+            let id = task["id"].as_str().unwrap_or_default().to_owned();
+            let mission = task["mission"].as_str().unwrap_or_default().to_owned();
+            if selected.is_some_and(|selected| selected == id || selected == mission)
+                || related.contains(&id)
+            {
+                continue;
+            }
+            if let Some(row) = task.as_object_mut() {
+                row.remove("reference");
+                row.remove("sorties");
+                if let Some(revisions) = row.get_mut("revisions").and_then(Value::as_array_mut)
+                    && let Some(last) = revisions.last().cloned()
+                {
+                    let mut short = serde_json::Map::new();
+                    for key in ["revision", "mission_revision", "title"] {
+                        if let Some(value) = last.get(key) {
+                            short.insert(key.into(), value.clone());
+                        }
+                    }
+                    *revisions = vec![Value::Object(short)];
+                }
+                if let Some(reports) = row.get_mut("reports").and_then(Value::as_array_mut)
+                    && let Some(last) = reports.last().cloned()
+                {
+                    let mut short = serde_json::Map::new();
+                    for key in ["id", "outcome", "actor", "recorded_at", "commit"] {
+                        if let Some(value) = last.get(key) {
+                            short.insert(key.into(), value.clone());
+                        }
+                    }
+                    if let Some(summary) = last.get("summary").and_then(Value::as_str) {
+                        let truncated = summary.chars().count() > 200;
+                        let text: String = summary.chars().take(200).collect();
+                        short.insert("summary".into(), Value::String(text));
+                        if truncated {
+                            short.insert("summary_preview".into(), Value::Bool(true));
+                        }
+                    }
+                    *reports = vec![Value::Object(short)];
+                }
+                if let Some(assessments) = row.get_mut("assessments").and_then(Value::as_array_mut)
+                    && let Some(last) = assessments.last().cloned()
+                {
+                    let mut short = serde_json::Map::new();
+                    for key in ["id", "report", "verdict", "consumer", "recorded_at"] {
+                        if let Some(value) = last.get(key) {
+                            short.insert(key.into(), value.clone());
+                        }
+                    }
+                    if let Some(summary) = last.get("summary").and_then(Value::as_str) {
+                        let truncated = summary.chars().count() > 200;
+                        let text: String = summary.chars().take(200).collect();
+                        short.insert("summary".into(), Value::String(text));
+                        if truncated {
+                            short.insert("summary_preview".into(), Value::Bool(true));
+                        }
+                    }
+                    *assessments = vec![Value::Object(short)];
+                }
+            }
+        }
+    }
+    Ok(value)
+}

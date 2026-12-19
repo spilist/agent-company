@@ -118,12 +118,12 @@ pub fn markdown_grounds(body: &str) -> String {
         .to_string()
 }
 
-fn render(content: &str, published: bool) -> Result<String> {
+pub(super) fn render(content: &str, published: bool) -> Result<String> {
     let (_, body) = crate::frontmatter::parse::<serde_json::Value>(content)?;
     Ok(sanitized_markdown(body, published))
 }
 
-fn task_id(thread: &Thread) -> Option<&String> {
+pub(super) fn task_id(thread: &Thread) -> Option<&String> {
     match &thread.target {
         Target::Task { id } => Some(id),
         _ => None,
@@ -131,7 +131,7 @@ fn task_id(thread: &Thread) -> Option<&String> {
 }
 
 // Proposals must follow the observed head. An adopted page must itself be that head.
-fn current_and_covered(
+pub(super) fn current_and_covered(
     task: Option<&Task>,
     thread: &Thread,
     basis: Option<&Basis>,

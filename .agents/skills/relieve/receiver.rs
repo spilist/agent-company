@@ -200,10 +200,17 @@ pub fn operator(args: &[&str]) -> Result {
     }
     let store = Path::new(root);
     let read = || -> Result<Value> {
-        let output = Command::new(store.join("runtime/current/ac"))
-            .args(["workspace", "show", endpoint])
-            .arg(store.join("credentials").join(format!("{me}.key")))
-            .output()?;
+        let show = |omit: &[&str]| {
+            Command::new(store.join("runtime/current/ac"))
+                .args(["workspace", "show", endpoint])
+                .arg(store.join("credentials").join(format!("{me}.key")))
+                .args(omit)
+                .output()
+        };
+        let mut output = show(&["--omit", "comments,wiki"])?;
+        if !output.status.success() {
+            output = show(&[])?;
+        }
         if !output.status.success() {
             return Err("Authenticated workspace show failed".into());
         }

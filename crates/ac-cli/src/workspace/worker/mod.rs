@@ -125,7 +125,8 @@ fn start(
     if starter.is_none_or(super::generated::reserved) {
         return Err("Refused: KEY is the credential file of the registered session that starts the worker, not the commander's or the administration's".into());
     }
-    let view = client::json_call(endpoint, Path::new(by), "state", None)?;
+    let by_path = Path::new(by);
+    let view = client::json_call(endpoint, by_path, client::WORKERS, None)?;
     if named(&view["sessions"], "id", &json!(name)).is_some() {
         return Err(format!("Worker name {name} is already registered; choose a new name").into());
     }
@@ -289,15 +290,10 @@ fn start(
                     ac_agents::agent(agent).is_some_and(|a| a.trust_prompt(&screen))
                 });
                 if detected {
-                    let published = client::json_call(endpoint, Path::new(by), "state", None)
+                    let published = client::json_call(endpoint, by_path, client::WORKERS, None)
                         .and_then(|fresh| {
                             trust_alert::trust_question(
-                                endpoint,
-                                Path::new(by),
-                                name,
-                                &files,
-                                &record,
-                                &fresh,
+                                endpoint, by_path, name, &files, &record, &fresh,
                             )
                         });
                     if let Err(error) = published {
