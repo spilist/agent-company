@@ -339,7 +339,7 @@ test.describe('push notification open', () => {
     } finally { await f.close(); }
   });
 
-  test('a push click on the already open conversation replaces stale content with a skeleton', async ({ page }, info) => {
+  test('a push click on an open conversation hides it until refreshed without losing an unsaved edit', async ({ page }, info) => {
     const f = new Fixture();
     try {
       await f.start();
@@ -349,22 +349,55 @@ test.describe('push notification open', () => {
       const url = f.origin + path;
       await f.connect(page);
       await page.goto(url);
-      const pane = page.getByRole('complementary', { name: 'Selected conversation' });
+      const pane = page.locator('[aria-label="Selected conversation"]');
       await expect(pane).toContainText('Old message');
+      const composer = pane.locator('form[aria-label="Message composer"]');
+      await composer.getByLabel('Message', { exact: true }).fill('Keep this written message');
+      await composer.getByRole('button', { name: 'Write', exact: true }).click();
+      const written = composer.getByRole('group', { name: 'Written message', exact: true });
+      await written.getByRole('button', { name: 'Edit', exact: true }).click();
+      const edit = composer.getByLabel('Edit written message', { exact: true });
+      await edit.fill('Unsaved edit that must survive');
+      await expect(page).toHaveURL(url);
+      expect(await page.evaluate(() => typeof navigator.serviceWorker?.dispatchEvent)).toBe('function');
       await f.apply('fixture-codex', { operation: 'comment', thread, body: 'New message from push' });
       const held = Promise.withResolvers<void>();
       await page.route('**/api/state', async route => { await held.promise; await route.continue(); });
       await page.evaluate(target => navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { type: 'ac-push-open', url: target } })), url);
       const skeleton = page.locator('[data-notice="workspace-target-loading"]');
       await expect(skeleton).toBeVisible();
-      await expect(pane).toHaveCount(0);
-      await expect(page.getByText('Old message', { exact: true })).toHaveCount(0);
+      const frame = page.locator('.frame');
+      await expect(frame).toBeHidden();
+      await expect(frame).toHaveJSProperty('inert', true);
+      await expect(pane).toHaveCount(1);
+      await expect(edit).toHaveCount(1);
+      await expect(edit).toHaveValue('Unsaved edit that must survive');
+      await expect(page.getByText('Old message', { exact: true })).not.toBeVisible();
       await info.attach('push-focus-skeleton', { body: await shot(page, info, 'push-focus-skeleton-390'), contentType: 'image/png' });
       held.resolve();
       await expect(pane).toContainText('New message from push');
+      await expect(pane).toBeVisible();
       await expect(skeleton).toHaveCount(0);
+      await expect(frame).toHaveJSProperty('inert', false);
+      await expect(edit).toHaveValue('Unsaved edit that must survive');
       await expect(page).toHaveURL(url);
       await info.attach('push-focus-updated', { body: await shot(page, info, 'push-focus-updated-390'), contentType: 'image/png' });
+      await page.unroute('**/api/state');
+
+      const failed = Promise.withResolvers<void>();
+      await page.route('**/api/state', async route => { await failed.promise; await route.fulfill({ status: 503, json: { error: 'Temporarily unavailable' } }); });
+      await page.evaluate(target => navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { type: 'ac-push-open', url: target } })), url);
+      await expect(skeleton).toBeVisible();
+      await expect(frame).toBeHidden();
+      await expect(frame).toHaveJSProperty('inert', true);
+      await expect(edit).toHaveValue('Unsaved edit that must survive');
+      failed.resolve();
+      await expect(skeleton).toHaveCount(0);
+      await expect(pane).toBeVisible();
+      await expect(frame).toHaveJSProperty('inert', false);
+      await expect(edit).toHaveValue('Unsaved edit that must survive');
+      await expect(page).toHaveURL(url);
+      await page.unroute('**/api/state');
     } finally { await f.close(); }
   });
 });
