@@ -337,6 +337,20 @@ pub(super) fn structural_mismatch(open: &[QuestionView], text: &str) -> Option<V
     None
 }
 
+pub(super) fn uncovered(open: &[QuestionView], text: &str) -> Option<Value> {
+    segments(text).into_iter().find_map(|(kind, segment)| {
+        let covered = open
+            .iter()
+            .any(|view| matches(&segment, &question_text(view)) && valid_match(kind, view));
+        (!covered).then(|| {
+            json!({
+                "required": true, "matched": false, "kind": format!("{kind:?}").to_lowercase(),
+                "segment": segment.chars().take(160).collect::<String>()
+            })
+        })
+    })
+}
+
 pub(super) fn detail(text: &str, open: &[QuestionView]) -> (String, String) {
     let found = segments(text);
     for (kind, segment) in &found {

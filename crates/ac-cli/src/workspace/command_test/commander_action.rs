@@ -317,9 +317,22 @@ fn a_failing_decisions_service_still_runs_the_local_structural_check() {
 }
 
 #[test]
+fn an_empty_board_and_a_failing_decisions_service_still_block_an_uncovered_action() {
+    let (w, thread, mock) = setup("claude");
+    let transcript = claude_transcript(
+        &w,
+        "empty-board.jsonl",
+        &[("assistant", "Tailscale 접근 규칙에 한 줄을 추가해 주세요.")],
+    );
+    mock.fail_next(1);
+    let blocked = stop(&w, &transcript, "claude");
+    assert_eq!(blocked["decision"], "block", "{blocked}");
+    assert!(blocked["reason"].as_str().unwrap().contains(&thread));
+}
+
+#[test]
 fn a_vault_value_cut_in_half_by_truncation_is_never_sent() {
     let (w, thread, mock) = setup("claude");
-    // The tail cut of the turn leaves only `cret-key` of the vault key `test-secret-key`.
     let cue = "\nTailscale 접근 규칙에 한 줄을 추가해 주세요.";
     let turn = format!(
         "{}\ntest-secret-key{}{cue}",

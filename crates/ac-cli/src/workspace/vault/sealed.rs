@@ -171,6 +171,30 @@ impl Vault {
     }
 }
 
+pub fn secret_value_with_inventory_at(
+    home: &Path,
+    slug: &str,
+    destination: &str,
+    name: &str,
+) -> Result<(String, Vec<String>)> {
+    super::validate_target(slug, destination)?;
+    if !super::valid_name(name) {
+        return Err("Invalid .env name".into());
+    }
+    let vault = Vault::open_for_reading(home, slug, destination)?;
+    let bytes = vault.read()?;
+    let parsed = super::settings(&bytes)?;
+    let setting = parsed
+        .get(name)
+        .ok_or("Vault entry lacks the requested setting")?;
+    if !setting.ready {
+        return Err("Vault setting is empty".into());
+    }
+    let value = super::decode(&bytes, name)?.ok_or("Vault setting is not a readable value")?;
+    let inventory = all_values_under_shared_lock(home)?;
+    Ok((value, inventory))
+}
+
 pub(super) fn all_values_under_shared_lock(home: &Path) -> Result<Vec<String>> {
     let keys = home.join(".config/agent-company/vault");
     let data = home.join(".local/share/ac-vault");
@@ -179,7 +203,6 @@ pub(super) fn all_values_under_shared_lock(home: &Path) -> Result<Vec<String>> {
     }
     private(&keys, true)?;
     private(&data, true)?;
-    // Keep this handle open: the shared lock ends when it is dropped.
     let lock = File::open(&keys)?;
     lock.lock_shared()?;
 

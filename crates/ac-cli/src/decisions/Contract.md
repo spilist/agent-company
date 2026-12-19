@@ -27,7 +27,11 @@ A caller that shortens its input must call `screen` on the whole text first. A c
 a prefix or suffix of a vault value, which the check after encoding no longer recognises. The
 commander-action Stop check does so, and it treats every failure of the outside judge (withheld,
 timeout, HTTP error, refusal, malformed answer) the same way: no probability, so the local
-structural decision still runs and an outage never switches the check off.
+structural decision still runs and an outage never switches the check off. With no probability the
+check also treats any directed action or choice that no valid open question covers as a mismatch,
+so an outage on an empty board still blocks. The turn the hook sends is cut to its last 32000
+characters and the judge input to the last 16000 bytes, so a fragment left by the first cut is
+always dropped by the second; keep the second limit below the first.
 
 Known limits, stated so nobody assumes more: the guard matches a vault value as it is written,
 inside decoded strings and the encoded body. It does not match a value that the turn re-encoded

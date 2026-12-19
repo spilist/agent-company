@@ -1,6 +1,8 @@
+//! Local operator CLI and the worker start's key reader. No workspace route ever receives a value or a key.
 pub(in crate::workspace) mod question_secret;
 mod sealed;
 use super::Result;
+pub use sealed::secret_value_with_inventory_at;
 use serde_json::json;
 use std::{
     collections::BTreeMap,
@@ -247,30 +249,6 @@ pub fn secret_value_at(home: &Path, slug: &str, destination: &str, name: &str) -
         return Err("Vault setting is empty".into());
     }
     decode(&bytes, name)?.ok_or_else(|| "Vault setting is not a readable value".into())
-}
-
-pub fn secret_value_with_inventory_at(
-    home: &Path,
-    slug: &str,
-    destination: &str,
-    name: &str,
-) -> Result<(String, Vec<String>)> {
-    validate_target(slug, destination)?;
-    if !valid_name(name) {
-        return Err("Invalid .env name".into());
-    }
-    let vault = sealed::Vault::open_for_reading(home, slug, destination)?;
-    let bytes = vault.read()?;
-    let parsed = settings(&bytes)?;
-    let setting = parsed
-        .get(name)
-        .ok_or("Vault entry lacks the requested setting")?;
-    if !setting.ready {
-        return Err("Vault setting is empty".into());
-    }
-    let value = decode(&bytes, name)?.ok_or("Vault setting is not a readable value")?;
-    let inventory = sealed::all_values_under_shared_lock(home)?;
-    Ok((value, inventory))
 }
 
 #[cfg(test)]
