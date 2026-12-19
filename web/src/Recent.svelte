@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { actorName, addressOf, isControllerNotice, isLandingRecord, messageOutcomes, outcomeSummary, placeOf, threadTitle, type Comment, type Thread, type Workspace } from './workspace.ts';
+  import Notice from './Notice.svelte';
+  import { actorName, addressOf, isControllerNotice, isLandingRecord, messageOutcomes, outcomeSummary, placeOf, threadTitle, type Comment, type TerminalStatement, type Thread, type Workspace } from './workspace.ts';
   let { data, root, open }: { data: Workspace; root: string; open: (thread: string) => void } = $props();
   const when = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   const inside = (e: MouseEvent, go: () => void) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(); };
@@ -8,6 +9,8 @@
     const question = data.questions.find(q => q.answer === message.id || q.recognition?.reviewed?.includes(message.id) || (q.id === message.id && q.recognition));
     return question ? `Decision · ${firstLine(question.body, 90)}` : `Reply · ${threadTitle(data, thread)}`;
   };
+  const terminalRows = $derived((data.terminal?.statements ?? []).toSorted((a, b) => Date.parse(b.recorded_at) - Date.parse(a.recorded_at)));
+  const treated = (t: TerminalStatement) => t.treatment ? (t.treatment.kind === 'work' ? `Goal opened: ${t.treatment.title ?? t.treatment.reference}` : 'Main commissioned') : 'No goal linked';
   const groups = $derived.by(() => {
     const threads = new Map(data.threads.map(t => [t.id, t]));
     const byThread = new Map<string, Comment[]>();
@@ -73,7 +76,13 @@
 
 <section aria-label="Recent conversations" class="recent-view">
   <h2>Recent</h2>
-  {#if !groups.opened.length && !groups.replies.length && !groups.finished.length}<p class="muted">No messages from you yet.</p>{/if}
+  {#if !groups.opened.length && !groups.replies.length && !groups.finished.length && !terminalRows.length}<p class="muted">No messages from you yet.</p>{/if}
+  {#if terminalRows.length}
+    <section aria-label="Said in the terminal"><h3>Said in the terminal</h3>{#each terminalRows as t (`${t.session}:${t.event}`)}<div class="last terminal recent" data-recent-terminal={t.event}><b><i>Terminal</i> {firstLine(t.text)}</b><span>{when.format(new Date(t.recorded_at))} · {treated(t)}</span></div>{/each}</section>
+  {/if}
+  {#if data.terminal}
+    <Notice id="recent-terminal-freshness" class="muted" data-terminal-fresh>{data.terminal.read_through ? `Terminal words shown up to ${when.format(new Date(data.terminal.read_through))}.` : 'No terminal words loaded.'}{data.terminal.captured_later === null ? ' Newer ones could not be counted.' : data.terminal.captured_later ? ` ${data.terminal.captured_later} newer input${data.terminal.captured_later === 1 ? '' : 's'} not shown yet.` : ''}{data.terminal.unread.length ? ` Could not read ${data.terminal.unread.length} earlier main session${data.terminal.unread.length === 1 ? '' : 's'}.` : ''}</Notice>
+  {/if}
   {#if groups.opened.length}
     <section aria-label="Conversations started by you"><h3>Started by you</h3>{#each groups.opened as item (item.id)}{@render card(item, 'opened')}{/each}</section>
   {/if}
@@ -92,6 +101,9 @@
   .recent-view h2 { margin: var(--g3) 0 0; padding: var(--g2) var(--g4); background: var(--row); font-size: var(--fs-ui); letter-spacing: .05em; text-transform: uppercase; color: var(--dim); }
   h3 { margin: 0; padding: var(--g3) var(--g4) var(--g1); font-size: var(--fs-meta); font-weight: 700; letter-spacing: .04em; color: var(--dim); }
   .recent { padding: var(--g2) var(--g4); border-bottom: 1px solid var(--line); display: grid; gap: var(--g1); min-width: 0; }
+  .terminal { display: grid; gap: var(--g1); overflow-wrap: anywhere; }
+  .terminal i { font-style: normal; font-weight: 700; color: var(--dim); }
+  .terminal span { font-size: var(--fs-meta); color: var(--dim); }
   .recent[data-kind='reply'] { border-left: 3px solid var(--line-strong); padding-left: var(--g3); }
   .body { display: grid; gap: var(--g1); text-decoration: none; color: var(--fg); min-width: 0; }
   .title { display: flex; align-items: baseline; gap: var(--g2); justify-content: space-between; color: var(--fg); min-height: var(--tap); overflow-wrap: anywhere; }
