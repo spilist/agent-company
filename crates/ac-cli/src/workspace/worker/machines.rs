@@ -59,17 +59,9 @@ impl Survey {
             .is_some_and(|facts| facts.overloaded(at))
     }
 
+    #[cfg(test)]
     pub(in crate::workspace::worker) fn linux(&self) -> Option<bool> {
         self.machine.as_ref()?.os.as_deref().map(|os| os == "linux")
-    }
-
-    pub(in crate::workspace::worker) fn platform_fits(&self, task: &serde_json::Value) -> bool {
-        let linux = self.linux();
-        crate::workspace::worker::generated::platform_admits(
-            crate::workspace::worker::seat_policy::requires_linux(task),
-            linux == Some(true),
-            linux.is_some(),
-        )
     }
 }
 

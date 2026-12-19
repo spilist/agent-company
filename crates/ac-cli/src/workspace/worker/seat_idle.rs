@@ -117,19 +117,34 @@ pub(super) fn authenticate_main(store: &Path, key: &Path, main: &str) -> Result<
     Ok(())
 }
 
-/// What a tick records when the fetched board selects nothing: landing, nothing ready, or ready
-/// work that a question, route, goal or machine policy keeps from starting here.
 pub(super) fn board_reason(view: &serde_json::Value, landing: bool) -> String {
+    if landing {
+        return "landing".to_owned();
+    }
+    let rows = view["selection"].as_array();
+    let ready_rows: Vec<_> = rows
+        .into_iter()
+        .flatten()
+        .filter(|row| row["phase"] == "ready")
+        .collect();
+    let start_detail = |row: &&serde_json::Value| {
+        let blocked = row["blocked"].as_array()?;
+        (blocked.len() == 1 && blocked[0]["code"] == "start_held")
+            .then(|| blocked[0]["detail"].as_str().map(str::to_owned))
+            .flatten()
+    };
+    if !ready_rows.is_empty() && ready_rows.iter().all(|row| start_detail(row).is_some()) {
+        return start_detail(&ready_rows[0]).unwrap_or_else(|| "start_held".to_owned());
+    }
     let ready = view["journal"]["tasks"].as_array().map_or(0, |tasks| {
         tasks
             .iter()
             .filter(|t| t["state"]["phase"] == "ready")
             .count()
     });
-    match (landing, ready) {
-        (true, _) => "landing".to_owned(),
-        (false, 0) => "no_work".to_owned(),
-        (false, n) => format!("ready_blocked: {n} ready, none startable here"),
+    match ready {
+        0 => "no_work".to_owned(),
+        n => format!("ready_blocked: {n} ready, none startable here"),
     }
 }
 

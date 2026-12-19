@@ -142,9 +142,8 @@ fn local_holds_survive_unmapped_offers_in_either_order_and_keep_shared_evidence(
         w.apply("repo","commander",json!({"operation":"repository","slug":"other-repo","reason":"No checkout here"}));
         w.apply(key,"commander",json!({"operation":"open","title":"Missing checkout","body":"Other work","requirements":"Done","consumer":"commander","repository":"other-repo"}));
         let list = answer(&w,"fixture",discover("fixture"));
-        let index = usize::from(key=="third");
-        assert_eq!(list["offers"][index]["repository"],"other-repo");
-        assert_eq!(list["offers"][1-index]["task"],TASK);
+        assert_eq!(list["offers"][0]["task"],TASK);
+        assert_eq!(list["offers"][1]["repository"],"other-repo");
         let output=peer.tick(&w);
         assert!(!output.status.success());
         let tick:Value=serde_json::from_slice(&output.stdout).unwrap();
@@ -238,14 +237,15 @@ fn fresh_overload_defers_a_peer_and_stale_or_low_load_stays_available() {
 }
 
 #[test]
-fn a_linux_gate_task_is_not_offered_to_a_macos_host_but_other_work_is() {
+fn prose_about_linux_never_removes_macos_from_the_shared_offers() {
     let w = controller(&["fixture"], &["second"]);
     switch(&w, "on", true, &[], 0);
-    w.apply(
+    let opened = w.apply(
         "linux-task",
         "commander",
-        json!({"operation":"open","title":"Linux gate","body":"Check Linux","requirements":"Run the Linux gate and Rust process tests","consumer":"commander","session":null}),
+        json!({"operation":"open","title":"격리를 리눅스에 묶지 않고, macOS 대원도 보고할 수 있다","body":"Check the portability task","requirements":"리눅스 의존을 없애 macOS 대원도 보고한다","consumer":"commander","session":null}),
     );
+    let task = opened["result"]["object"].as_str().unwrap().to_owned();
     let with_os = |os: &str| {
         let mut query = discover("fixture");
         let at = query["survey"]["checked_at"].as_u64().unwrap();
@@ -254,7 +254,32 @@ fn a_linux_gate_task_is_not_offered_to_a_macos_host_but_other_work_is() {
     };
     let mac = answer(&w, "fixture", with_os("macos"));
     let offers = mac["offers"].as_array().unwrap();
-    assert!(!offers.iter().any(|row| row["task"] == "ws-linux-task-task"), "{mac}");
+    let row = offers.iter().find(|row| row["task"] == task.as_str()).unwrap();
+    assert_eq!(row["grounds"]["task"], task.as_str(), "{mac}");
+    assert!(row["grounds"]["goal"]["remaining_count"].is_u64(), "{mac}");
     let linux = answer(&w, "fixture", with_os("linux"));
-    assert!(linux["offers"].as_array().unwrap().iter().any(|row| row["task"] == "ws-linux-task-task"), "{linux}");
+    assert!(linux["offers"].as_array().unwrap().iter().any(|row| row["task"] == task.as_str()), "{linux}");
+    assert_eq!(mac["offers"], linux["offers"], "host os alone does not reorder or drop prose-only tasks");
+}
+
+#[test]
+fn a_reservation_after_cancel_sees_the_locked_journal_not_the_offer() {
+    let w = controller(&["fixture"], &["second"]);
+    switch(&w, "on", true, &[], 0);
+    let list = answer(&w, "fixture", discover("fixture"));
+    let offer = list["offers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["task"] == TASK)
+        .unwrap()
+        .clone();
+    w.apply(
+        "cancel-offered",
+        "commander",
+        json!({"operation":"cancel","task":TASK,"expected":w.basis_for(TASK),"reason":"Taken elsewhere"}),
+    );
+    let refused = answer(&w, "fixture", nominate(discover("fixture"), &offer));
+    assert_ne!(refused["act"], "reserved", "{refused}");
+    assert!(ledger(&w).is_empty(), "{refused}");
 }

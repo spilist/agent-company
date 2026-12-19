@@ -13,7 +13,7 @@ mod task_view;
 pub(super) use comments::{comments_for, read_comments};
 pub(super) use history::journal as read_journal;
 use replay::replay;
-pub(super) use seat_view::seat_view;
+pub(super) use seat_view::{seat_view, seat_view_in};
 
 #[derive(Debug)]
 pub struct ReceiptUncertain(pub(crate) String);
@@ -360,6 +360,19 @@ pub(super) fn snapshot(
     };
     let idle_offer =
         super::idle_offer::project(&tx, &journal, threads.iter().map(|t| &t.thread), &goals)?;
+    let selection = if first {
+        Vec::new()
+    } else {
+        super::worker::selection::board_rows(
+            &journal,
+            &goals,
+            &threads,
+            &questions,
+            &sessions,
+            mains.live.as_deref(),
+            super::worker::generated::landing_full(super::landing::checks::load(&tx)?),
+        )
+    };
     let links = super::links::all(&boards, &wiki, &repositories);
     let wip = super::wip::view(&tx)?;
     let home = super::board::home(
@@ -405,6 +418,7 @@ pub(super) fn snapshot(
         wip,
         home,
         idle_offer,
+        selection,
         retro: super::retro::view(&tx)?,
         seat,
         main_brief,

@@ -428,7 +428,8 @@ fn start(
             reason == rules::PeerPick::Select
         });
         let Some(choice) = choice else {
-            let mut wait = json!({"act":"idle","reason":reason,"held":reply["held"]});
+            let mut wait = json!({"act":"idle","reason":reason,"held":reply["held"],
+                "blocked":reply["blocked"]});
             if reason == rules::PeerPick::Held {
                 let task = blocked.ok_or("Missing held task")?;
                 wait["act"] = json!("look");

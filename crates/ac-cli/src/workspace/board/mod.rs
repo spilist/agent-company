@@ -1,7 +1,7 @@
 mod derived;
 pub(super) mod generated;
 mod waiting;
-pub use waiting::{Wait, pulse, waiting};
+pub use waiting::{Wait, pulse, selection_pulse, waiting};
 pub(super) use waiting::{queue_steps, recorded_wait};
 mod fold;
 mod home;
