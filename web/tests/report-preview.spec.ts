@@ -20,12 +20,12 @@ test.describe(name, () => {
     await f.enroll();
     // A report with a commit, and a report without one: each card draws only its own state.
     const withCommit = (await f.apply('fixture-codex', { operation: 'open', title: 'Report with a screen change', body: 'Report with a screen change.', requirements: 'Show the screen.', session: 'fixture-codex', consumer: 'commander' })).result.object as string;
-    const takeA = await f.apply('fixture-codex', { operation: 'take', task: withCommit, expected: f.thread(withCommit).basis.task!.expected });
-    await f.apply('fixture-codex', { operation: 'report', task: withCommit, expected: f.thread(withCommit).basis.task!.expected, sortie: takeA.result.key, summary: 'Changed the screen.', evidence: [{ reference: 'browser fixture', observation: 'Screen changed.' }], commit });
+    const takeA = await f.apply('fixture-codex', { operation: 'take', task: withCommit, expected: (await f.thread(withCommit)).basis.task!.expected });
+    await f.apply('fixture-codex', { operation: 'report', task: withCommit, expected: (await f.thread(withCommit)).basis.task!.expected, sortie: takeA.result.key, summary: 'Changed the screen.', evidence: [{ reference: 'browser fixture', observation: 'Screen changed.' }], commit });
     const withoutCommit = (await f.apply('fixture-codex', { operation: 'open', title: 'Report without a screen change', body: 'Report without a screen change.', requirements: 'Show the words.', session: 'fixture-codex', consumer: 'commander' })).result.object as string;
-    const takeB = await f.apply('fixture-codex', { operation: 'take', task: withoutCommit, expected: f.thread(withoutCommit).basis.task!.expected });
-    await f.apply('fixture-codex', { operation: 'report', task: withoutCommit, expected: f.thread(withoutCommit).basis.task!.expected, sortie: takeB.result.key, summary: 'Only words.', evidence: [{ reference: 'browser fixture', observation: 'No screen change.' }], commit: null });
-    const reportA = f.show().journal.tasks.find(t => t.id === withCommit)!.reports[0].id;
+    const takeB = await f.apply('fixture-codex', { operation: 'take', task: withoutCommit, expected: (await f.thread(withoutCommit)).basis.task!.expected });
+    await f.apply('fixture-codex', { operation: 'report', task: withoutCommit, expected: (await f.thread(withoutCommit)).basis.task!.expected, sortie: takeB.result.key, summary: 'Only words.', evidence: [{ reference: 'browser fixture', observation: 'No screen change.' }], commit: null });
+    const reportA = (await f.state()).journal.tasks.find(t => t.id === withCommit)!.reports[0].id;
 
     // The fixture serves without overlord, so the commit cannot be reached: the card
     // fails visibly instead of borrowing another screen or an earlier success.
@@ -40,7 +40,7 @@ test.describe(name, () => {
     await shot(page, info, `${name}-preview-failed`);
 
     // With the file screen available, the same commit opens its own preview address.
-    await page.route('**/api/state*', async route => { await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...f.show(), files: 'https://overlord.test/f/fixture' }) }); });
+    await page.route('**/api/state*', async route => { await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...(await f.state()), files: 'https://overlord.test/f/fixture' }) }); });
     const ready = pane(page).locator('.report-card');
     await expect(ready.getByRole('link', { name: 'Open preview' })).toHaveAttribute('href', `https://overlord.test/f/fixture?commit=${commit}`);
     await expect(ready.getByText('Preview failed', { exact: true })).toHaveCount(0);
@@ -57,8 +57,8 @@ test.describe(name, () => {
     await expect(ready.getByText('Looks right at this commit.')).toBeVisible();
     await expect(pane(page).locator('.report-card').getByText('Looks right at this commit.')).toHaveCount(1);
     await expect(pane(page).locator('section[aria-label="Conversation"]').getByText('Looks right at this commit.')).toHaveCount(0);
-    await expect.poll(() => f.show().comments.find(c => c.body === 'Looks right at this commit.'), { timeout: 30000 }).not.toBeUndefined();
-    const comment = f.show().comments.find(c => c.body === 'Looks right at this commit.')!;
+    await expect.poll(async () => (await f.state()).comments.find(c => c.body === 'Looks right at this commit.'), { timeout: 30000 }).not.toBeUndefined();
+    const comment = (await f.state()).comments.find(c => c.body === 'Looks right at this commit.')!;
     expect(comment.report).toBe(reportA);
     expect(comment.report_commit).toBe(commit);
     await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
@@ -73,13 +73,13 @@ test.describe(name, () => {
     await expect(pane(page).getByRole('link', { name: 'Open preview' })).toHaveCount(0);
     await shot(page, info, `${name}-no-preview`);
     // A reply on a commit-less card still binds, with no commit copied.
-    const plainReport = f.show().journal.tasks.find(t => t.id === withoutCommit)!.reports[0].id;
+    const plainReport = (await f.state()).journal.tasks.find(t => t.id === withoutCommit)!.reports[0].id;
     const plainReply = plain.getByRole('textbox', { name: `Reply on report ${plainReport}` });
     await plainReply.fill('Noted, no screen to check.');
     await plain.locator('form').getByRole('button', { name: 'Send reply', exact: true }).click();
     await expect(plain.getByText('Noted, no screen to check.')).toBeVisible();
-    await expect.poll(() => f.show().comments.find(c => c.body === 'Noted, no screen to check.'), { timeout: 30000 }).not.toBeUndefined();
-    const plainComment = f.show().comments.find(c => c.body === 'Noted, no screen to check.')!;
+    await expect.poll(async () => (await f.state()).comments.find(c => c.body === 'Noted, no screen to check.'), { timeout: 30000 }).not.toBeUndefined();
+    const plainComment = (await f.state()).comments.find(c => c.body === 'Noted, no screen to check.')!;
     expect(plainComment.report).toBe(plainReport);
     expect(plainComment.report_commit).toBeNull();
   });

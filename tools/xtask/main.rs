@@ -388,6 +388,9 @@ fn main() -> Result {
         return hook::guard();
     }
     let args: Vec<_> = argv[1..].iter().map(String::as_str).collect();
+    if let Some(result) = ci::meta(&args) {
+        return result;
+    }
     match args.as_slice() {
         [] | ["verify"] => verify::run(),
         ["test", domain] => formal::focused(domain.strip_prefix("D=").unwrap_or(domain)),
@@ -462,17 +465,12 @@ fn main() -> Result {
         ["format-docs"] => run(command("awiki").args(["format", "-root", ".", "-recursive"])),
         ["docs-verify"] => docs().map(drop),
         ["mutation"] => run(command(&ac()?).args(["mutation", "daily", ".worker"])),
-        ["ci-seed-request"] => ci::seed_request(),
-        ["ci-plan"] => ci::plan(),
-        ["ci-test"] => ci::cases().and_then(|()| verify::cases()),
         ["verify-lanes-test"] => verify::cases(),
         ["verify-reservation-probe", millis] => verify::reservation_probe(millis),
         ["verify-lock-probe", args @ ..] => verify::fixture(&[&["lock"][..], args].concat()),
         ["verify-affinity-probe", cpu] => verify::fixture(&["affinity", cpu]),
         ["verify-affinity-mask"] => verify::fixture(&["mask"]),
         ["ci-lean"] => pins::lean(),
-        ["ci-aggregate"] => ci::aggregate(),
-        ["ci-record"] => ci::record(),
         ["ci-prune"] => ci::prune(),
         ["ci-rust"] => {
             isolation(true)?;

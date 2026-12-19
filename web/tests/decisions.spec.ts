@@ -18,7 +18,7 @@ test('level 0 starts with the decisions waiting for the commander, answers and r
   const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   const touch = await phone.newPage();
   await touch.addInitScript(() => localStorage.setItem('overlord:vkb:lang', 'ko'));
-  const ask = async (thread: string, body: string, options: string[], respondent = 'commander', grounds?: string) => (await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body, options, respondent, grounds, affects: [], supersedes: null })).key as string;
+  const ask = async (thread: string, body: string, options: string[], respondent = 'commander', grounds?: string) => (await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body, options, respondent, grounds, affects: [], supersedes: null })).key as string;
   async function shots(name: string, count: number) {
     for (const view of [page, touch]) await expect(cards(view)).toHaveCount(count);
     for (const [width, height] of SIZES) {
@@ -40,10 +40,10 @@ test('level 0 starts with the decisions waiting for the commander, answers and r
     const first = await f.say(page, 'Make first use work without my help.');
     await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
     await f.enroll(); await f.frame(first);
-    const source = f.show().comments[0].source;
-    const goal = await f.apply('fixture-codex', { operation: 'interpret', thread: first, basis: f.thread(first).basis, mission: null, mission_revision: null, title: 'Original installation mission', intent: 'Own installation failures.', source, reason: 'Interpret the original request' });
+    const source = (await f.state()).comments[0].source;
+    const goal = await f.apply('fixture-codex', { operation: 'interpret', thread: first, basis: (await f.thread(first)).basis, mission: null, mission_revision: null, title: 'Original installation mission', intent: 'Own installation failures.', source, reason: 'Interpret the original request' });
     await f.apply('commander', { operation: 'place_goal', mission: goal.result.object, area: 'board', previous: null, reason: 'Short navigation label.', mission_revision: 1, display_title: 'First use works' });
-    const task = (await f.apply('fixture-codex', { operation: 'work', thread: first, basis: f.thread(first).basis, mission: goal.result.object, mission_revision: 1, title: 'Observe the installation journey', requirements: 'Retain the failed caller.', consumer: 'fixture-claude', session: 'fixture-codex' })).result.object as string;
+    const task = (await f.apply('fixture-codex', { operation: 'work', thread: first, basis: (await f.thread(first)).basis, mission: goal.result.object, mission_revision: 1, title: 'Observe the installation journey', requirements: 'Retain the failed caller.', consumer: 'fixture-claude', session: 'fixture-codex' })).result.object as string;
     await page.goto(`${f.origin}/agent-company/`);
     await expect(region(page)).toContainText('No decision is waiting for you.');
     await expect(page).toHaveTitle('Agent Company');
@@ -72,9 +72,9 @@ test('level 0 starts with the decisions waiting for the commander, answers and r
     const elsewhere = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'A matter for the other session', session: 'fixture-codex' })).result.thread as string;
     await ask(elsewhere, 'A question for another respondent', ['Yes', 'No'], 'fixture-claude');
     const judged = (await f.apply('fixture-codex', { operation: 'open', title: 'Human review result', body: 'Deliver the human review result', requirements: 'Inspect the actual result.', session: 'fixture-codex', consumer: 'commander' })).result.object as string;
-    const take = await f.apply('fixture-codex', { operation: 'take', task: judged, expected: f.thread(judged).basis.task!.expected });
-    await f.apply('fixture-codex', { operation: 'report', task: judged, expected: f.thread(judged).basis.task!.expected, sortie: take.result.key, summary: 'Ready for the commander.', evidence: [{ reference: 'browser fixture', observation: 'Delivered result awaiting assessment.' }] });
-    expect(f.show().decisions!).toEqual([{ question: one, thread: first, goal: null, repository: null }, { question: two, thread: task, goal: goal.result.object, repository: 'ac' }, { question: three, thread: other, goal: null, repository: null }]);
+    const take = await f.apply('fixture-codex', { operation: 'take', task: judged, expected: (await f.thread(judged)).basis.task!.expected });
+    await f.apply('fixture-codex', { operation: 'report', task: judged, expected: (await f.thread(judged)).basis.task!.expected, sortie: take.result.key, summary: 'Ready for the commander.', evidence: [{ reference: 'browser fixture', observation: 'Delivered result awaiting assessment.' }] });
+    expect((await f.state()).decisions!).toEqual([{ question: one, thread: first, goal: null, repository: null }, { question: two, thread: task, goal: goal.result.object, repository: 'ac' }, { question: three, thread: other, goal: null, repository: null }]);
     await expect(cards(page)).toHaveCount(3);
     expect(await cards(page).evaluateAll(all => all.map(card => card.getAttribute('data-decision')))).toEqual([one, two, three]);
     const written = region(page).locator(`[data-decision="${two}"]`);
@@ -101,7 +101,7 @@ test('level 0 starts with the decisions waiting for the commander, answers and r
     await expect(log).toHaveCount(0);
     await touch.getByRole('button', { name: 'Close conversation', exact: true }).tap();
     await expect(cards(page).filter({ hasText: 'Keep the installer log after a successful run?' })).toHaveCount(0);
-    const answered = f.show();
+    const answered = await f.state();
     const answer = answered.comments.find(c => c.id === answered.questions.find(q => q.id === three)!.answer)!;
     expect([answer.thread, answer.actor, answer.body]).toEqual([other, 'commander', 'Keep the last three']);
 
@@ -109,7 +109,7 @@ test('level 0 starts with the decisions waiting for the commander, answers and r
     await expect(page).toHaveURL(new RegExp(`/agent-company/ac/mission:${goal.result.object}$`));
     await page.getByRole('toolbar', { name: 'Views', exact: true }).getByRole('button', { name: 'Home', exact: true }).click();
 
-    const secondTask = (await f.apply('fixture-codex', { operation: 'work', thread: first, basis: f.thread(first).basis, mission: goal.result.object, mission_revision: 1, title: 'Second observation', requirements: 'Another caller to retain.', consumer: 'fixture-claude', session: 'fixture-codex' })).result.object as string;
+    const secondTask = (await f.apply('fixture-codex', { operation: 'work', thread: first, basis: (await f.thread(first)).basis, mission: goal.result.object, mission_revision: 1, title: 'Second observation', requirements: 'Another caller to retain.', consumer: 'fixture-claude', session: 'fixture-codex' })).result.object as string;
     const body = 'Should the release note include the refactor?\n' + 'A long explanation of the proposed change.\n'.repeat(20) + 'End of question.';
     const four = await ask(secondTask, body, ['Installation only', 'Whole first use'], 'commander', 'Read the release notes.');
     await f.apply('fixture-codex', { operation: 'comment', thread: secondTask, body: 'Follow-up details. '.repeat(120) });
@@ -139,12 +139,12 @@ test('level 0 starts with the decisions waiting for the commander, answers and r
     const detail = page.locator(`[data-decision-target="${four}"]`);
     const choice = detail.getByRole('button', { name: 'Installation only', exact: true });
     let held = false;
-    await page.route('**/api/commands', async route => { held = await choice.isDisabled(); await f.apply('fixture-codex', { operation: 'revise', task: secondTask, expected: f.thread(secondTask).basis.task!.expected, title: 'Second observation', requirements: 'Changed criteria after the question.', consumer: 'fixture-claude', reason: 'The requirements changed.' }); await route.continue(); }, { times: 1 });
+    await page.route('**/api/commands', async route => { held = await choice.isDisabled(); await f.apply('fixture-codex', { operation: 'revise', task: secondTask, expected: (await f.thread(secondTask)).basis.task!.expected, title: 'Second observation', requirements: 'Changed criteria after the question.', consumer: 'fixture-claude', reason: 'The requirements changed.' }); await route.continue(); }, { times: 1 });
     await choice.click();
     await expect(detail.getByRole('status')).toContainText('must be asked again');
     expect(held).toBe(true);
     await expect(cards(page)).toHaveCount(2);
-    expect(f.show().questions.find(q => q.id === four)!.answer).toBeNull();
+    expect((await f.state()).questions.find(q => q.id === four)!.answer).toBeNull();
     await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
     await cards(page).first().getByRole('link', { name: 'Open decision' }).click();
     await page.locator(`[data-decision-target="${one}"]`).getByRole('button', { name: 'Installation only', exact: true }).click();
@@ -165,7 +165,7 @@ test('level 0 starts with the decisions waiting for the commander, answers and r
     await touch.screenshot({ path: info.outputPath('answer-keyboard-390x664.png') });
     await pane.getByRole('button', { name: 'Send answer ↗', exact: true }).tap();
     await expect(cards(page)).toHaveCount(0);
-    expect([f.show().comments.at(-1)!.thread, f.show().comments.at(-1)!.body]).toEqual([task, '하']);
+    expect([(await f.state()).comments.at(-1)!.thread, (await f.state()).comments.at(-1)!.body]).toEqual([task, '하']);
     expect(await touch.evaluate(id => localStorage.getItem(`ac.answer.${id}`), two)).toBe('');
     await expect(region(page)).toContainText('1 conversation needs you');
     await expect(also).toHaveAttribute('data-also', judged);
@@ -185,7 +185,7 @@ test('a decision, a page name and a source question lead to the exact publicatio
       env: { ...process.env, AC_WORKSPACE_ENDPOINT: f.origin + '/agent-company', AC_SESSION_CREDENTIAL: join(f.store, 'credentials/fixture-codex.key') },
     });
     const answer = async (body: string) => {
-      const question = f.show().questions.at(-1)!;
+      const question = (await f.state()).questions.at(-1)!;
       await f.apply('commander', { operation: 'answer', thread, question: question.id, basis: question.response_basis, body });
       return question.id;
     };
@@ -193,7 +193,7 @@ test('a decision, a page name and a source question lead to the exact publicatio
     const source = await answer('Only after a trial.');
     const title = '설치 계획 (v1.2+)';
     const publish = async (markdown: string) => {
-      const proposal = await f.apply('fixture-codex', { operation: 'propose', thread, basis: f.thread(thread).basis, title, markdown, critique: { required: 0, reason: 'Routine fixture', exception: null } });
+      const proposal = await f.apply('fixture-codex', { operation: 'propose', thread, basis: (await f.thread(thread)).basis, title, markdown, critique: { required: 0, reason: 'Routine fixture', exception: null } });
       return (await f.apply('fixture-codex', { operation: 'publish', thread, proposal: proposal.key, digest: proposal.result.digest })).key as string;
     };
     const id = await publish('Reviewed instructions.\n\n' + 'Read this step.\n\n'.repeat(60));
@@ -204,7 +204,7 @@ test('a decision, a page name and a source question lead to the exact publicatio
     ask(other, '--grounds', `Read 「${title}」 first.`);
     const root = f.origin + '/agent-company/';
     const url = root + '?wiki=' + id;
-    const original = f.show().wiki.publications.find(p => p.id === id)!;
+    const original = (await f.state()).wiki.publications.find(p => p.id === id)!;
     const published = await readFile(join(f.store, original.path), 'utf8');
     const card = page.locator('[data-decision]');
     const link = card.getByRole('link', { name: 'Wiki · ' + title });
@@ -244,7 +244,7 @@ test('a decision, a page name and a source question lead to the exact publicatio
     await expect(fresh.locator('h1')).toHaveText(title);
     await fresh.close();
 
-    const conflict = f.show();
+    const conflict = await f.state();
     conflict.questions.at(-1)!.about = { kind: 'wiki', id: 'unavailable' };
     await page.route('**/api/state', route => route.fulfill({ json: conflict }));
     await page.goto(root);
@@ -271,7 +271,7 @@ test('a decision, a page name and a source question lead to the exact publicatio
     await page.goto(root);
     await card.getByRole('link', { name: /Conversation ·/ }).click();
     await expect(page.getByRole('region', { name: 'Conversation', exact: true })).toBeVisible();
-    const snapshot = f.show();
+    const snapshot = await f.state();
     snapshot.wiki.publications.find(p => p.id === id)!.state = 'pending';
     await page.route('**/api/state', route => route.fulfill({ json: snapshot }));
     await page.goto(url);
@@ -303,11 +303,11 @@ test('a phone first reads only its decisions and boards, and the rest when it is
     await f.start(); await f.connect(page);
     const thread = await f.say(page, 'Make first use work without my help.');
     await f.enroll(); await f.frame(thread);
-    const source = f.show().comments[0].source;
-    const goal = await f.apply('fixture-codex', { operation: 'interpret', thread, basis: f.thread(thread).basis, mission: null, mission_revision: null, title: 'Original installation mission', intent: 'Own installation failures.', source, reason: 'Interpret the original request' });
+    const source = (await f.state()).comments[0].source;
+    const goal = await f.apply('fixture-codex', { operation: 'interpret', thread, basis: (await f.thread(thread)).basis, mission: null, mission_revision: null, title: 'Original installation mission', intent: 'Own installation failures.', source, reason: 'Interpret the original request' });
     await f.apply('commander', { operation: 'place_goal', mission: goal.result.object, area: 'board', previous: null, reason: 'Short navigation label.', mission_revision: 1, display_title: 'First use works' });
-    await f.apply('fixture-codex', { operation: 'work', thread, basis: f.thread(thread).basis, mission: goal.result.object, mission_revision: 1, title: 'Observe the installation journey', requirements: 'Retain the failed caller.', consumer: 'fixture-claude', session: 'fixture-codex' });
-    const id = (await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: BODY, options: ['Installation only', 'Whole first use'], respondent: 'commander', grounds: GROUNDS, affects: [], supersedes: null })).key as string;
+    await f.apply('fixture-codex', { operation: 'work', thread, basis: (await f.thread(thread)).basis, mission: goal.result.object, mission_revision: 1, title: 'Observe the installation journey', requirements: 'Retain the failed caller.', consumer: 'fixture-claude', session: 'fixture-codex' });
+    const id = (await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: BODY, options: ['Installation only', 'Whole first use'], respondent: 'commander', grounds: GROUNDS, affects: [], supersedes: null })).key as string;
 
     // Finish the receiver write before measuring an unchanged first-view poll.
     await f.receiverRecorded();
@@ -408,13 +408,13 @@ test('a long decision list keeps the goals one open away from the phone first re
     await f.connect(setup);
     const thread = await f.say(setup, 'Make first use work without my help.');
     await f.enroll();
-    const source = f.show().comments[0].source;
-    const goal = (await f.apply('fixture-codex', { operation: 'interpret', thread, basis: f.thread(thread).basis, mission: null, mission_revision: null, title: 'First use works', intent: 'Own installation failures.', source, reason: 'Interpret the original request.' })).result.object as string;
-    await f.apply('fixture-codex', { operation: 'work', thread, basis: f.thread(thread).basis, mission: goal, mission_revision: 1, title: 'Observe the installation journey', requirements: 'Retain the failed caller.', consumer: 'fixture-claude', session: null });
+    const source = (await f.state()).comments[0].source;
+    const goal = (await f.apply('fixture-codex', { operation: 'interpret', thread, basis: (await f.thread(thread)).basis, mission: null, mission_revision: null, title: 'First use works', intent: 'Own installation failures.', source, reason: 'Interpret the original request.' })).result.object as string;
+    await f.apply('fixture-codex', { operation: 'work', thread, basis: (await f.thread(thread)).basis, mission: goal, mission_revision: 1, title: 'Observe the installation journey', requirements: 'Retain the failed caller.', consumer: 'fixture-claude', session: null });
     // Ten decisions, each on its own conversation, make the list longer than any first screen.
     for (let n = 1; n <= 10; n++) {
-      const own = (await f.apply('fixture-codex', { operation: 'work', thread, basis: f.thread(thread).basis, mission: goal, mission_revision: 1, title: `Choice ${n}`, requirements: 'Inspect the board.', consumer: 'commander', session: null })).result.object as string;
-      await f.apply('fixture-codex', { operation: 'question', thread: own, basis: f.thread(own).basis, body: `Decision ${n}: which of the two installation paths should the company keep once the failed caller is retained and the cause is named?`, options: ['Keep the first', 'Keep the second'], respondent: 'commander', affects: [], supersedes: null });
+      const own = (await f.apply('fixture-codex', { operation: 'work', thread, basis: (await f.thread(thread)).basis, mission: goal, mission_revision: 1, title: `Choice ${n}`, requirements: 'Inspect the board.', consumer: 'commander', session: null })).result.object as string;
+      await f.apply('fixture-codex', { operation: 'question', thread: own, basis: (await f.thread(own)).basis, body: `Decision ${n}: which of the two installation paths should the company keep once the failed caller is retained and the cause is named?`, options: ['Keep the first', 'Keep the second'], respondent: 'commander', affects: [], supersedes: null });
     }
 
     for (const context of [phone, desk]) {
@@ -483,7 +483,7 @@ test('a widened screen reads the full board, a failed read recovers, and a refus
     await f.whole(page);
     const thread = await f.say(page, 'Make first use work without my help.');
     await f.enroll();
-    const id = (await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Which scope is reserved?', options: ['A', 'B'], respondent: 'commander', affects: [], supersedes: null })).key as string;
+    const id = (await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Which scope is reserved?', options: ['A', 'B'], respondent: 'commander', affects: [], supersedes: null })).key as string;
 
     // A first view still on its way when the screen widens is not drawn; the full board is read next.
     const touch = await phone.newPage();
@@ -540,7 +540,7 @@ test('a widened screen reads the full board, a failed read recovers, and a refus
     const replayed = kept.waitForResponse(response => response.url().endsWith('/api/commands') && response.request().method() === 'POST');
     await kept.getByRole('button', { name: 'Retry saved submission', exact: true }).tap();
     expect((await replayed).ok()).toBe(true);
-    expect(f.show().comments.filter(c => c.body === 'A request whose receipt is lost').length).toBe(1);
+    expect((await f.state()).comments.filter(c => c.body === 'A request whose receipt is lost').length).toBe(1);
     await apart.close();
     // And so does one opened in place after a failed board read, once a later read brings the board.
     const third = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
@@ -606,7 +606,7 @@ test('a widened screen reads the full board, a failed read recovers, and a refus
     await fifth.close();
     // With two decisions read in place, closing the second keeps the first.
     const second = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Check the second machine too', session: 'fixture-codex' })).result.thread as string;
-    const next = (await f.apply('fixture-codex', { operation: 'question', thread: second, basis: f.thread(second).basis, body: 'Which machine goes first?', options: ['North', 'South'], respondent: 'commander', affects: [], supersedes: null })).key as string;
+    const next = (await f.apply('fixture-codex', { operation: 'question', thread: second, basis: (await f.thread(second)).basis, body: 'Which machine goes first?', options: ['North', 'South'], respondent: 'commander', affects: [], supersedes: null })).key as string;
     const sixth = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
     const both = await sixth.newPage();
     await login(both, f);
@@ -676,11 +676,11 @@ test('a decision card reads its wait, a long repository and its goal on one row 
     const first = await f.say(setup, 'Make first use work without my help.');
     await setup.close();
     await f.enroll(); await f.frame(first);
-    const source = f.show().comments[0].source;
-    const ask = async (thread: string, body: string) => (await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body, options: ['Installation only', 'Whole first use'], respondent: 'commander', affects: [], supersedes: null })).key as string;
+    const source = (await f.state()).comments[0].source;
+    const ask = async (thread: string, body: string) => (await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body, options: ['Installation only', 'Whole first use'], respondent: 'commander', affects: [], supersedes: null })).key as string;
     const goalTask = async (title: string, repository = slug) => {
-      const goal = (await f.apply('fixture-codex', { operation: 'interpret', thread: first, basis: f.thread(first).basis, mission: null, mission_revision: null, repository, title, intent: 'Own installation failures.', source, reason: 'Interpret the original request' })).result.object as string;
-      const task = (await f.apply('fixture-codex', { operation: 'work', thread: first, basis: f.thread(first).basis, mission: goal, mission_revision: 1, repository, title: `Observe ${title}`, requirements: 'Retain the failed caller.', consumer: 'fixture-claude', session: 'fixture-codex' })).result.object as string;
+      const goal = (await f.apply('fixture-codex', { operation: 'interpret', thread: first, basis: (await f.thread(first)).basis, mission: null, mission_revision: null, repository, title, intent: 'Own installation failures.', source, reason: 'Interpret the original request' })).result.object as string;
+      const task = (await f.apply('fixture-codex', { operation: 'work', thread: first, basis: (await f.thread(first)).basis, mission: goal, mission_revision: 1, repository, title: `Observe ${title}`, requirements: 'Retain the failed caller.', consumer: 'fixture-claude', session: 'fixture-codex' })).result.object as string;
       return { goal, task };
     };
     const short = await goalTask('First use works');

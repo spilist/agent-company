@@ -8,6 +8,10 @@ use std::{
     process::Command,
 };
 
+#[path = "../../../../tools/xtask/meta_command.rs"]
+mod meta_command;
+use meta_command::MetaCommand;
+
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 type Counts = BTreeMap<String, u64>;
 fn git(args: &[&str]) -> Result<Vec<u8>> {
@@ -119,20 +123,17 @@ fn workflow(text: &str) -> Result<u64> {
                     .get("run")
                     .and_then(Value::as_str)
                     .is_some_and(|command| {
-                        matches!(
-                            command.strip_prefix("cargo xtask-meta "),
-                            Some(
-                                "ci-plan"
-                                    | "ci-test"
-                                    | "ci-aggregate"
-                                    | "ci-record"
-                                    | "ci-seed-request"
-                            )
-                        ) || command.strip_prefix("cargo xtask ").is_some_and(|target| {
-                            target == "web-browser --with-deps"
-                                || (!target.is_empty()
-                                    && target.bytes().all(|b| b.is_ascii_lowercase() || b == b'-'))
-                        })
+                        command
+                            .strip_prefix("cargo xtask-meta ")
+                            .and_then(MetaCommand::parse)
+                            .is_some()
+                            || command.strip_prefix("cargo xtask ").is_some_and(|target| {
+                                target == "web-browser --with-deps"
+                                    || (!target.is_empty()
+                                        && target
+                                            .bytes()
+                                            .all(|b| b.is_ascii_lowercase() || b == b'-'))
+                            })
                     });
                 u64::from(!workflow_allowed(
                     entries.contains_key("run"),
@@ -398,6 +399,8 @@ fn workflow_only_accepts_direct_build_calls_and_the_install_exception_is_exact()
     assert_eq!(check("cargo xtask-meta ci-seed-request"), 0);
     for bad in [
         "cargo xtask-meta ci-rust",
+        "cargo xtask-meta ci-prune",
+        "cargo xtask-meta ci-plan extra",
         "cargo xtask-meta ci-plan && true",
         "cargo xtask verify && true",
         "|\n      cargo xtask verify\n      true",

@@ -1,12 +1,12 @@
 import type { Journal } from '../src/journal.ts';
-import { expect, type Page, type Request, type Route } from '@playwright/test';
+import { test as base, expect, type Page, type Request, type Route } from '@playwright/test';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawn, execFileSync } from 'node:child_process';
 import { createServer } from 'node:net';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import type { Comment, Draft, Workspace } from '../src/workspace.ts';
+import { workspaceAccessKey, type Comment, type Draft, type Workspace } from '../src/workspace.ts';
 
 const binary = resolve('../target/debug/ac');
 const assets = resolve('dist/workspace');
@@ -81,6 +81,10 @@ export const nextPoll = (page: Page) => page.clock.fastForward(3000);
 // Synthetic board changes use the same refresh as the three-second poll.
 export const wake = (page: Page) => page.evaluate(() => window.dispatchEvent(new Event('online')));
 
+const fixtureSessions = { 'fixture-codex': 'codex', 'fixture-claude': 'claude' } as const;
+export type FixtureSession = keyof typeof fixtureSessions;
+type Resolved<T> = T extends PromiseLike<unknown> ? never : T extends object ? { [K in keyof T]: Resolved<T[K]> } : T;
+
 export class Fixture {
   directory = '';
   store = '';
@@ -91,17 +95,22 @@ export class Fixture {
   commanderLogin: string | undefined;
   /** Overlord's daemon and page for the server; without them the server never reads Overlord and frames nothing. */
   overlord: { base: string; page: string } | undefined;
-  async start() {
+  async start(sessions: readonly FixtureSession[] = ['fixture-codex', 'fixture-claude']) {
     this.directory = await mkdtemp(join(tmpdir(), 'ac-workspace-browser-'));
     this.store = join(this.directory, 'store');
-    mkdirSync(this.store, { recursive: true });
-    writeFileSync(join(this.store, 'report-commit-fixture'), '');
-    for (const [session, engine] of [['fixture-codex', 'codex'], ['fixture-claude', 'claude']]) {
-      await this.apply('commander', { operation: 'register', session, engine, provider_session: `test-${session}`, label: session });
+    try {
+      mkdirSync(this.store, { recursive: true });
+      writeFileSync(join(this.store, 'report-commit-fixture'), '');
+      await this.restart(true);
+      this.token = readFileSync(this.credential('commander'), 'utf8').trim();
+      for (const session of sessions) {
+        await this.apply('commander', { operation: 'register', session, engine: fixtureSessions[session], provider_session: `test-${session}`, label: session });
+        execFileSync(binary, ['workspace', 'key', this.store, session]);
+      }
+    } catch (error) {
+      await this.close();
+      throw error;
     }
-    this.token = execFileSync(binary, ['workspace', 'key', this.store], { encoding: 'utf8' }).trim();
-    await this.restart(true);
-    for (const session of ['fixture-codex', 'fixture-claude']) execFileSync(binary, ['workspace', 'key', this.store, session]);
   }
   async restart(moving = false) {
     await this.stop();
@@ -159,20 +168,15 @@ export class Fixture {
     return join(this.store, actor === 'commander' ? 'commander.key' : `credentials/${actor}.key`);
   }
 
-  async apply(actor: string, command: Record<string, unknown>) {
+  async apply<T extends Record<string, unknown>>(actor: string, command: T & Resolved<T>) {
     const key = `fixture-${++this.serial}`;
     if (this.stopServer) {
       // The CLI forwards the same authorized request. Fixture setup does not
       // need a subprocess and a command file for every write.
-      const token = readFileSync(this.credential(actor), 'utf8').trim();
-      const response = await fetch(`${this.origin}/agent-company/api/commands`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      return this.request(actor, 'commands', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ key, command }),
-        signal: AbortSignal.timeout(30000),
       });
-      if (!response.ok) throw new Error(`Fixture command ${command.operation} failed (${response.status}): ${await response.text()}`);
-      return response.json();
     }
     const path = join(this.directory, `command-${this.serial}.json`);
     await writeFile(path, JSON.stringify({ key, actor, command }));
@@ -180,7 +184,20 @@ export class Fixture {
   }
   inbox(session: string): Workspace { return JSON.parse(execFileSync(binary, ['workspace', 'inbox', this.origin + '/agent-company', join(this.store, 'commander.key'), session], { encoding: 'utf8' })); }
   look(): string { return execFileSync(binary, ['workspace', 'look', this.origin + '/agent-company', join(this.store, 'commander.key')], { encoding: 'utf8' }); }
-  show(): Workspace & { journal: Journal } { return JSON.parse(execFileSync(binary, ['workspace', 'show', `${this.origin}/agent-company`, join(this.store, 'commander.key')], { encoding: 'utf8' })); }
+  async state(): Promise<Workspace & { journal: Journal }> {
+    return this.request('commander', 'state');
+  }
+  private async request(actor: string, route: string, init?: RequestInit) {
+    const token = readFileSync(this.credential(actor), 'utf8').trim();
+    const headers = new Headers(init?.headers);
+    headers.set('Authorization', `Bearer ${token}`);
+    const response = await fetch(`${this.origin}/agent-company/api/${route}`, {
+      ...init, headers,
+      signal: AbortSignal.timeout(30000),
+    });
+    if (!response.ok) throw new Error(`Fixture ${actor} ${route} failed (${response.status}): ${await response.text()}`);
+    return response.json();
+  }
   async documentPreview(page: Page) {
     // The checkout file endpoint requires Linux. Keep the real listing, URL and navigation on macOS.
     if (process.platform !== 'darwin') return;
@@ -193,6 +210,18 @@ export class Fixture {
     await page.getByLabel('Access key', { exact: true }).fill(this.token);
     await page.getByRole('button', { name: 'Connect', exact: true }).click();
     await this.whole(page);
+  }
+  async openAuthenticated(page: Page, path = '/agent-company/', local: Record<string, string> = {}) {
+    const destination = new URL(path, this.origin);
+    if (destination.origin !== this.origin) throw new Error('Workspace fixture navigation must stay on its own origin');
+    const setup = this.origin + '/__workspace_fixture__';
+    await page.route(setup, route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }), { times: 1 });
+    await page.goto(setup);
+    await page.evaluate(({ key, token, local }) => {
+      sessionStorage.setItem(key, token);
+      for (const [key, value] of Object.entries(local)) localStorage.setItem(key, value);
+    }, { key: workspaceAccessKey, token: this.token, local });
+    await page.goto(destination.href);
   }
   /** Opens the full board; a phone at the root first shows only its decisions and boards. */
   async whole(page: Page) {
@@ -217,7 +246,7 @@ export class Fixture {
     await form.getByRole('textbox', { name: 'New post-it', exact: true }).fill(body);
     await form.getByRole('button', { name: 'Send', exact: true }).click();
     await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true })).toBeVisible();
-    return this.show().comments.at(-1)!.thread;
+    return (await this.state()).comments.at(-1)!.thread;
   }
   /** Zooms into a whiteboard from level 0, and opens a conversation on it when one is named. */
   async zoom(page: Page, board = 'Everything else', thread?: string) {
@@ -243,29 +272,26 @@ export class Fixture {
     const pane = page.getByRole('complementary', { name: 'Selected conversation', exact: true });
     await pane.getByRole('textbox', { name: 'Message', exact: true }).fill(body);
     await pane.getByRole('button', { name: 'Send', exact: true }).click();
-    await expect.poll(() => this.show().comments.at(-1)?.body).toBe(body);
+    await expect.poll(async () => (await this.state()).comments.at(-1)?.body).toBe(body);
   }
-  thread(id: string) { return this.show().threads.find(t => t.id === id)!; }
+  async thread(id: string) { return (await this.state()).threads.find(t => t.id === id)!; }
   /** A receiver's acknowledgement by hand of the text of a message as it reads now. */
   read(actor: string, comment: Comment) { return this.apply(actor, { operation: 'acknowledge', thread: comment.thread, comment: comment.id, digest: comment.amended?.digest ?? comment.source.snapshot }); }
   /** Keeps a draft as `actor` through the draft route, as another browser of that identity would. */
   async keep(actor: string, id: string, revision: number, command: Record<string, unknown>): Promise<Draft> {
-    const token = readFileSync(this.credential(actor), 'utf8').trim();
-    const response = await fetch(`${this.origin}/agent-company/api/drafts/${id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ revision, command }) });
-    if (!response.ok) throw new Error(JSON.stringify(await response.json()));
-    return await response.json();
+    return this.request(actor, `drafts/${id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision, command }) });
   }
   /** Waits for the background receiver write that follows input owed to fixture-codex; it changes the state's ETag once. */
   async receiverRecorded() {
-    await expect.poll(() => this.show().delivery.receivers.some(r => r.session === 'fixture-codex' && r.receiver === 'unconfigured')).toBe(true);
+    await expect.poll(async () => (await this.state()).delivery.receivers.some(r => r.session === 'fixture-codex' && r.receiver === 'unconfigured')).toBe(true);
   }
   async enroll() {
-    await this.apply('commander', { operation: 'commission', role: 'main', sessions: ['fixture-codex','fixture-claude'], scope: { kind: 'company' }, capabilities: ['create','work','manage','assess','publish'], source: this.show().comments[0].source, reason: 'Fixture standing responsibility; not a real provider or human acceptance.' });
-    const commission = this.show().commissions[0];
+    await this.apply('commander', { operation: 'commission', role: 'main', sessions: ['fixture-codex','fixture-claude'], scope: { kind: 'company' }, capabilities: ['create','work','manage','assess','publish'], source: (await this.state()).comments[0].source, reason: 'Fixture standing responsibility; not a real provider or human acceptance.' });
+    const commission = (await this.state()).commissions[0];
     await this.apply('fixture-codex', { operation: 'bind', commission: commission.id, generation: 0, session: 'fixture-codex', reason: 'Initial enrolled owner', evidence: [{ reference: 'fixture', observation: 'Registered identity and current generation' }] });
   }
   async frame(thread: string, title = 'First use, without the friction') {
-    return this.apply('fixture-codex', { operation: 'frame', thread, basis: this.thread(thread).basis, title, summary: 'Own the installation journey and keep responding to new cases.', next: 'Inspect the real caller and verify the cause.', attention: 'owner', links: [], evidence: [] });
+    return this.apply('fixture-codex', { operation: 'frame', thread, basis: (await this.thread(thread)).basis, title, summary: 'Own the installation journey and keep responding to new cases.', next: 'Inspect the real caller and verify the cause.', attention: 'owner', links: [], evidence: [] });
   }
 }
 
@@ -321,3 +347,12 @@ export async function serveEmbed(page: Page, board: string, answer: (host: strin
   });
   return asked;
 }
+
+export const workspaceTest = base.extend<{ workspace: Fixture; workspaceSessions: readonly FixtureSession[] }>({
+  workspaceSessions: [[], { option: true }],
+  workspace: async ({ workspaceSessions }, use) => {
+    const fixture = new Fixture();
+    await fixture.start(workspaceSessions);
+    try { await use(fixture); } finally { await fixture.close(); }
+  },
+});
