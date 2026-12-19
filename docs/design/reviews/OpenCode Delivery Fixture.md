@@ -17,8 +17,8 @@ The assertion detected the wrong result but could not distinguish a premature re
 
 ## Prevention and scope
 
-The shell writes a byte after starting and waits for input on a private pipe.
-The parent consumes that byte before serializing one session for the live PID.
+The parent sends one byte to `/bin/cat` through a private pipe and keeps its input open.
+The parent reads the echoed byte before serializing one session for the live PID.
 Waiting on the child closes its input and reaps it, including during unwinding.
 A forced panic under a catch boundary left no child process entry in 16 trials.
 Replacing the impossible PID with a readable one failed the unknown assertion.

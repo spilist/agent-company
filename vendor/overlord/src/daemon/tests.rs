@@ -283,20 +283,20 @@ fn only_an_idle_agent_without_a_pending_question_takes_a_new_message() {
 #[cfg(target_os = "linux")]
 #[test]
 fn opencode_delivery_distinguishes_a_real_non_standalone_process_from_unknown() {
-    use std::io::Read;
+    use std::io::{Read, Write};
     use std::process::{Child, Command, Stdio};
 
-    struct LiveShell(Child);
-    impl Drop for LiveShell {
+    struct LiveChild(Child);
+    impl Drop for LiveChild {
         fn drop(&mut self) {
             let _ = self.0.wait();
         }
     }
 
-    let mut shell = Command::new("/bin/sh");
-    shell.args(["-c", "printf r; read hold"]);
-    shell.stdin(Stdio::piped()).stdout(Stdio::piped());
-    let mut child = LiveShell(shell.spawn().unwrap());
+    let mut cat = Command::new("/bin/cat");
+    cat.stdin(Stdio::piped()).stdout(Stdio::piped());
+    let mut child = LiveChild(cat.spawn().unwrap());
+    child.0.stdin.as_mut().unwrap().write_all(b"r").unwrap();
     child.0.stdout.as_mut().unwrap().read_exact(&mut [0]).unwrap();
 
     let row = |s: &Session| session_json(s, &HashMap::new(), &HashSet::new());
