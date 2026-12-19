@@ -87,13 +87,15 @@ private def bridgeRules : Translate.Module := {
   ]
 }
 
-private def outputCases : Translate.Module := {
+private def outputSource : String :=
+  "// Generated from workspace/duty/spec/Duty.lean.\n" ++
+    "pub const RULES: &str = " ++ (Lean.Json.str readable).compress ++ ";\n\n" ++
+    rustSource ++ bridge ++ rules.rust
+
+private def outputCases (generated : String) : Translate.Module := {
   source := ""
   tests := ""
-  cases := fun () => ("assembled", pure [[toJson
-    ("// Generated from workspace/duty/spec/Duty.lean.\n" ++
-      "pub const RULES: &str = " ++ (Lean.Json.str readable).compress ++ ";\n\n" ++
-      rustSource ++ bridge ++ rules.rust)]]) :: rules.rustCases ++ [
+  cases := fun () => ("assembled", pure [[toJson generated]]) :: rules.rustCases ++ [
     ("manual_duty_key", pure [[toJson dutyKeyRust]]),
     ("manual_key_allowed", pure [[toJson keyAllowedRust]]),
     ("manual_hidden", pure [[toJson hiddenRust]]),
@@ -106,8 +108,7 @@ private def outputCases : Translate.Module := {
 }
 
 def artifacts : List (String × String) := [
-  ("crates/ac-cli/src/workspace/duty/generated.rs", "// Generated from workspace/duty/spec/Duty.lean.\n" ++
-    "pub const RULES: &str = " ++ (Lean.Json.str readable).compress ++ ";\n\n" ++ rustSource ++ bridge ++ rules.rust),
+  ("crates/ac-cli/src/workspace/duty/generated.rs", outputSource),
   ("crates/ac-cli/src/workspace/duty/spec/generated/DutyRules.tla", tlaSource)]
 
 def main (args : List String) : IO UInt32 := do
@@ -116,7 +117,12 @@ def main (args : List String) : IO UInt32 := do
   | ["check-generated"] => Translate.checkGenerated artifacts
   | ["rules"] => (← IO.getStdout).putStr readable; return 0
   | ["cases"] =>
-    (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJson [("duty", rules), ("duty", bridgeRules), ("generated-output::duty", outputCases)])).compress
+    let cwd ← IO.currentDir
+    let here := cwd.toString
+    let path := if here.endsWith "/duty/spec" then "../generated.rs" else
+      if here.endsWith "/crates/ac-cli" then "src/workspace/duty/generated.rs" else "crates/ac-cli/src/workspace/duty/generated.rs"
+    let generated ← IO.FS.readFile path
+    (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJson [("duty", rules), ("duty", bridgeRules), ("generated-output::duty", outputCases generated)])).compress
     return 0
   | _ =>
     (← IO.getStderr).putStrLn "usage: dutyspec generate | check-generated | rules | cases"

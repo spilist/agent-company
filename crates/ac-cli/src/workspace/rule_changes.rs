@@ -330,7 +330,7 @@ fn valid_commit(commit: &str) -> bool {
 }
 
 fn specs(changed: &[String]) -> super::Result<Option<Vec<Spec>>> {
-    let changed = changed
+    let lean = changed
         .iter()
         .filter(|path| {
             path.ends_with(".lean")
@@ -338,17 +338,26 @@ fn specs(changed: &[String]) -> super::Result<Option<Vec<Spec>>> {
                 && (path.starts_with(&format!("{SHARED_SPEC}/")) || path.contains("/spec/"))
         })
         .collect::<Vec<_>>();
-    if changed.is_empty() {
+    let consumers = changed.iter().filter_map(|path| consumer_spec(path));
+    if lean.is_empty() && consumers.clone().next().is_none() {
         return Ok(None);
     }
-    if changed
+    if lean
         .iter()
         .any(|path| path.starts_with(&format!("{SHARED_SPEC}/")))
     {
         return Ok(Some(SPECS.to_vec()));
     }
     let mut selected: Vec<Spec> = Vec::new();
-    for path in changed {
+    for spec in consumers {
+        if !selected
+            .iter()
+            .any(|found| found.executable == spec.executable)
+        {
+            selected.push(spec);
+        }
+    }
+    for path in lean {
         let Some(spec) = SPECS.iter().find(|spec| {
             path.strip_prefix(spec.root)
                 .is_some_and(|rest| rest.starts_with('/'))
@@ -365,6 +374,10 @@ fn specs(changed: &[String]) -> super::Result<Option<Vec<Spec>>> {
         }
     }
     Ok(Some(selected))
+}
+
+fn consumer_spec(path: &str) -> Option<Spec> {
+    (path == "crates/ac-cli/src/company/mod.rs").then(|| SPECS[0])
 }
 
 fn compare(

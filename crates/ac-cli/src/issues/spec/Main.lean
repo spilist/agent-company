@@ -29,10 +29,12 @@ rust_module rules where
   emit_fn NoteRule.errors
   emit_fn checkNote
 
-private def outputCases : Translate.Module := {
+private def outputSource : String := rustSource ++ rules.rust
+
+private def outputCases (generated : String) : Translate.Module := {
   source := ""
   tests := ""
-  cases := fun () => ("assembled", pure [[Lean.toJson (rustSource ++ rules.rust)]]) :: rules.rustCases ++ [
+  cases := fun () => ("assembled", pure [[Lean.toJson generated]]) :: rules.rustCases ++ [
     ("minimum", pure [[Lean.toJson minimumAlternatives]]),
     ("note_encoded", pure [[Lean.toJson ((Lean.toJson noteTemplate).compress)]]),
     ("design", pure [[Lean.toJson designTemplate]]),
@@ -41,13 +43,18 @@ private def outputCases : Translate.Module := {
 }
 
 def main (args : List String) : IO UInt32 := do
-  let outputs := [("crates/ac-cli/src/issues/generated.rs", rustSource ++ rules.rust),
+  let outputs := [("crates/ac-cli/src/issues/generated.rs", outputSource),
     (".github/ISSUE_TEMPLATE/Design.md", designTemplate)]
   match args with
   | ["generate"] => Translate.generate outputs
   | ["check-generated"] => Translate.checkGenerated outputs
   | ["cases"] =>
-    (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJson [("issues", rules), ("generated-output::issues", outputCases)])).compress
+    let cwd ← IO.currentDir
+    let here := cwd.toString
+    let path := if here.endsWith "/issues/spec" then "../generated.rs" else
+      if here.endsWith "/crates/ac-cli" then "src/issues/generated.rs" else "crates/ac-cli/src/issues/generated.rs"
+    let generated ← IO.FS.readFile path
+    (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJson [("issues", rules), ("generated-output::issues", outputCases generated)])).compress
     return 0
   | _ =>
     (← IO.getStderr).putStrLn "usage: issuespec generate | check-generated | cases"

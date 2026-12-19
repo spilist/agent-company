@@ -18,19 +18,18 @@ rust_module rules where
   emit_type Action
   emit_fn act
 
-def artifacts : List (String × String) := [
-  ("crates/ac-cli/src/workspace/schedule/generated.rs", "// Generated from workspace/schedule/spec/Schedule.lean.\n" ++
-    "pub const RULES: &str = " ++ (Lean.Json.str readable).compress ++ ";\n\n" ++ rustSource ++ rules.rust),
-  ("crates/ac-cli/src/workspace/schedule/spec/generated/ScheduleRules.tla", tlaSource)]
-
 private def outputSource : String :=
   "// Generated from workspace/schedule/spec/Schedule.lean.\n" ++
   "pub const RULES: &str = " ++ (Lean.Json.str readable).compress ++ ";\n\n" ++ rustSource ++ rules.rust
 
-private def outputCases : Translate.Module := {
+def artifacts : List (String × String) := [
+  ("crates/ac-cli/src/workspace/schedule/generated.rs", outputSource),
+  ("crates/ac-cli/src/workspace/schedule/spec/generated/ScheduleRules.tla", tlaSource)]
+
+private def outputCases (generated : String) : Translate.Module := {
   source := ""
   tests := ""
-  cases := fun () => ("assembled", pure [[Lean.toJson outputSource]]) ::
+  cases := fun () => ("assembled", pure [[Lean.toJson generated]]) ::
     rules.rustCases ++ [
     ("tla", pure [[Lean.toJson tlaSource]]),
     ("tla_due", pure [[Lean.toJson tlaDue]]),
@@ -59,7 +58,12 @@ def main (args : List String) : IO UInt32 := do
     (← IO.getStdout).putStrLn (Json.arr results).compress
     return 0
   | ["cases"] =>
-    (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJson [("schedule", rules), ("generated-output::schedule", outputCases)])).compress
+    let cwd ← IO.currentDir
+    let here := cwd.toString
+    let path := if here.endsWith "/schedule/spec" then "../generated.rs" else
+      if here.endsWith "/crates/ac-cli" then "src/workspace/schedule/generated.rs" else "crates/ac-cli/src/workspace/schedule/generated.rs"
+    let generated ← IO.FS.readFile path
+    (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJson [("schedule", rules), ("generated-output::schedule", outputCases generated)])).compress
     return 0
   | _ =>
     (← IO.getStderr).putStrLn "usage: schedulespec generate | check-generated | rules | cases | schedule-eval"

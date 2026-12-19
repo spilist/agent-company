@@ -277,10 +277,10 @@ private def receiptModelCases : Translate.Module := {
   cases := fun () => [("tla", pure [[toJson AcCompose.tlaSource]])]
 }
 
-private def journalModelCases : Translate.Module := {
+private def journalModelCases (generated : String) : Translate.Module := {
   source := ""
   tests := ""
-  cases := fun () => ("assembled", pure [[toJson journalRustOutput]]) ::
+  cases := fun () => ("assembled", pure [[toJson generated]]) ::
     AcJournal.translated.rustCases ++ [("tla", pure [[toJson tlaSource]])]
 }
 
@@ -337,6 +337,11 @@ def main (args : List String) : IO UInt32 := do
   | ["check-generated"] => Translate.checkGenerated artifacts
   | ["rules"] => (← IO.getStdout).putStr readable; return 0
   | "cases" :: wanted =>
+    let cwd ← IO.currentDir
+    let here := cwd.toString
+    let generatedPath := if here.endsWith "/journal/spec" then "../generated.rs" else
+      if here.endsWith "/crates/ac-cli" then "src/journal/generated.rs" else "crates/ac-cli/src/journal/generated.rs"
+    let generated ← IO.FS.readFile generatedPath
     (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJsonFor wanted [
       ("journal", translated), ("origin", AcSourceOrigin.rules), ("board", AcBoard.rules),
       ("workspace", AcWorkspace.rules), ("promise", AcPromise.rules), ("delivery", AcDelivery.rules),
@@ -348,7 +353,7 @@ def main (args : List String) : IO UInt32 := do
       ("generated-output::repository", repositoryOutputCases), ("generated-output::board", boardOutputCases),
       ("generated-output::delivery", deliveryOutputCases), ("generated-output::workspace", workspaceOutputCases),
       ("generated-output::receipt", receiptModelCases), ("generated-output::publication", publicationModelCases),
-      ("generated-output::journal", journalModelCases), ("generated-output::origin", originOutputCases),
+      ("generated-output::journal", journalModelCases generated), ("generated-output::origin", originOutputCases),
       ("generated-output::promise", promiseOutputCases), ("generated-output::worker", workerOutputCases),
       ("generated-output::landing", landingOutputCases), ("generated-output::rotation", rotationOutputCases),
       ("generated-output::compose-rust", composeRustOutputCases), ("generated-output::repository-rust", repositoryRustOutputCases),

@@ -41,6 +41,8 @@ fn changed_formal_files_select_every_affected_suite() {
     assert_eq!(schedule.unwrap()[0].executable, "schedulespec");
     let shared = specs(&["crates/ac-cli/spec/Translate.lean".into()]).unwrap();
     assert_eq!(shared.unwrap().len(), SPECS.len());
+    let consumer = specs(&["crates/ac-cli/src/company/mod.rs".into()]).unwrap();
+    assert_eq!(consumer.unwrap()[0].executable, "companyspec");
     assert!(
         specs(&["crates/ac-cli/src/new/spec/Unknown.lean".into()])
             .unwrap_err()

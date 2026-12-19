@@ -80,25 +80,29 @@ private def manualCases : Translate.Module := {
   ]
 }
 
-private def outputCases : Translate.Module := {
+private def docsOutputSource : String := generatedSource ++ "\n" ++ translated.rust
+
+private def buildOutputSource : String := buildRules.rust
+
+private def outputCases (generated : String) : Translate.Module := {
   source := ""
   tests := ""
-  cases := fun () => ("assembled", pure [[toJson (generatedSource ++ "\n" ++ translated.rust)]]) ::
+  cases := fun () => ("assembled", pure [[toJson generated]]) ::
     ("document", pure [[toJson formatDocument]]) ::
     translated.rustCases ++ manualRustParts.map (fun (name, source) => (name, pure [[toJson source]]))
 }
 
-private def buildOutputCases : Translate.Module := {
+private def buildOutputCases (generated : String) : Translate.Module := {
   source := ""
   tests := ""
-  cases := fun () => ("assembled", pure [[toJson buildRules.rust]]) :: buildRules.rustCases
+  cases := fun () => ("assembled", pure [[toJson generated]]) :: buildRules.rustCases
 }
 
 def buildPath := "tools/xtask/generated.rs"
 
 def generatedPath := "crates/ac-cli/src/docs/generated.rs"
 
-def artifacts := [(buildPath, buildRules.rust), (generatedPath, generatedSource ++ "\n" ++ translated.rust)]
+def artifacts := [(buildPath, buildOutputSource), (generatedPath, docsOutputSource)]
 
 def main (args : List String) : IO UInt32 := do
   match args with
@@ -111,9 +115,18 @@ def main (args : List String) : IO UInt32 := do
     (← IO.getStdout).putStr ir
     return 0
   | ["cases"] =>
+    let cwd ← IO.currentDir
+    let here := cwd.toString
+    let generatedPath := if here.endsWith "/docs/spec" then "../generated.rs" else
+      if here.endsWith "/crates/ac-cli" then "src/docs/generated.rs" else "crates/ac-cli/src/docs/generated.rs"
+    let buildPath := if here.endsWith "/docs/spec" then "../../../../../tools/xtask/generated.rs" else
+      if here.endsWith "/crates/ac-cli" then "../../tools/xtask/generated.rs" else "tools/xtask/generated.rs"
+    let generated ← IO.FS.readFile generatedPath
+    let build ← IO.FS.readFile buildPath
     (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJson
       [("docs", translated), ("build", buildRules), ("docs-manual", manualCases),
-       ("generated-output::docs", outputCases), ("generated-output::docs-build", buildOutputCases)])).compress
+       ("generated-output::docs", outputCases generated),
+       ("generated-output::docs-build", buildOutputCases build)])).compress
     return 0
   | ["eval"] =>
     let input ← (← IO.getStdin).readToEnd
