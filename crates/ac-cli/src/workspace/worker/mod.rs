@@ -376,7 +376,14 @@ fn enter(name: &str) -> Result<()> {
     }
     let mut mark = slots::with_claim(&token, |_| fs::File::create_new(files.join("entered")))?
         .map_err(|error| format!("Refused: worker {name} was entered before ({error})"))?;
-    write!(mark, "{}", std::process::id())?;
+    let record_not_started = |error: String| -> Result<()> {
+        write("status", format!("not started: {error}"))?;
+        write("exit", String::new())
+    };
+    if let Err(error) = write!(mark, "{}", std::process::id()) {
+        record_not_started(error.to_string())?;
+        return Err(error.into());
+    }
     let kept =
         |name: &str| KEPT.contains(&name) || name.starts_with("LC_") || start.env.contains(&name);
     let configured = (|| -> Result<_> {
@@ -427,11 +434,18 @@ fn enter(name: &str) -> Result<()> {
     let (mut command, pi_credential) = match configured {
         Ok(configured) => configured,
         Err(error) => {
-            write("status", format!("not started: {error}"))?;
+            record_not_started(error.to_string())?;
             return Err(error);
         }
     };
-    if let Some(hold) = machines::network::before_start(&record)? {
+    let hold = match machines::network::before_start(&record) {
+        Ok(hold) => hold,
+        Err(error) => {
+            record_not_started(error.to_string())?;
+            return Err(error);
+        }
+    };
+    if let Some(hold) = hold {
         write("exit", hold.to_string())?;
         return Err(format!("Worker not started: {hold}").into());
     }

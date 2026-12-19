@@ -103,27 +103,33 @@ fn a_refused_pi_entry_records_status_and_releases_its_window_and_slot() {
         json!({"session_id":null,"pid":77,"started":5,"cwd":tree}),
     );
     stand.set(vec![shell]);
-    assert_eq!(pass(&w), "died");
+    assert_eq!(pass(&w), "ended");
     stand.set(vec![]);
-    let released = super::worker_roots_test::release_at(&root.join("slots"), "w5");
-    assert!(
-        released.status.success(),
-        "{}",
-        String::from_utf8_lossy(&released.stderr)
-    );
+    assert_eq!(pass(&w), "released");
     assert!(!Path::new(&files).exists());
 
+    std::fs::remove_file(root.join(".pi/agent/settings.json")).unwrap();
     stand.set(vec![pane(
         "%5",
         "shell",
         "thread-9",
         "running",
-        json!({"session_id":null,"pid":78,"started":6,"cwd":slot}),
+        json!({"session_id":null,"pid":78,"started":6,"cwd":tree}),
     )]);
-    let next = begin(&w, "w6", "codex", "%1").output().unwrap();
+    let next = begin(&w, "w6", "pi", "%1").output().unwrap();
     assert!(
         next.status.success(),
         "{}",
         String::from_utf8_lossy(&next.stderr)
+    );
+    let entered = worker(&w, "%5", &["enter", "w6"]).output().unwrap();
+    assert!(
+        entered.status.success(),
+        "{}",
+        String::from_utf8_lossy(&entered.stderr)
+    );
+    assert_eq!(
+        std::fs::read_to_string(Path::new(&files).join("status")).unwrap(),
+        "0"
     );
 }
