@@ -2,7 +2,6 @@ use super::{Result, client, credentials, delivery::overlord};
 use crate::slots;
 use serde_json::{Value, json};
 use std::{fs, io::Write, path::Path};
-
 #[derive(Debug)]
 pub(super) struct StartFailure {
     pub message: String,
