@@ -49,7 +49,8 @@ export interface Installed { rev: string; confirmed: boolean }
 export type Square = 'met' | 'unmet' | 'undecided' | 'dropped';
 /** A whiteboard of level 0 as the server draws it: its key is its address, and each conversation is on exactly one. */
 export interface Whiteboard { key: string; kind: 'goal' | 'area' | 'other'; repository: string | null; title: string; threads: string[]; goals: string[]; readings: string[] }
-export interface Question { recognition?: { key: string; actor: string; choice: string; rationale?: string; reviewed?: string[]; digest: string; recorded_at: string }; about?: { kind: 'wiki' | 'thread'; id: string }; id: string; thread: string; actor: string; basis: KnowledgeBasis; response_basis: KnowledgeBasis; body: string; body_html?: string; options: string[]; respondent: string; affects: Target[]; supersedes: string | null; recorded_at: string; grounds?: string; grounds_html?: string; images?: string[]; evidence_present?: boolean; answer: string | null; superseded_by: string | null; withdrawal?: { actor: string; reason: string; recorded_at: string }; current: boolean; state: 'withdrawn' | 'answered' | 'superseded' | 'stale' | 'waiting' | 'yours' }
+export interface QuestionSecret { slug: string; destination: string; name: string }
+export interface Question { recognition?: { key: string; actor: string; choice: string; rationale?: string; reviewed?: string[]; digest: string; recorded_at: string }; about?: { kind: 'wiki' | 'thread'; id: string }; id: string; thread: string; actor: string; basis: KnowledgeBasis; response_basis: KnowledgeBasis; body: string; body_html?: string; options: string[]; respondent: string; affects: Target[]; supersedes: string | null; recorded_at: string; grounds?: string; grounds_html?: string; images?: string[]; evidence_present?: boolean; steps?: string[]; secret?: QuestionSecret; secret_revealed?: boolean; answer: string | null; superseded_by: string | null; withdrawal?: { actor: string; reason: string; recorded_at: string }; current: boolean; state: 'withdrawn' | 'answered' | 'superseded' | 'stale' | 'waiting' | 'yours' }
 export function hasGrounds(question: Question) {
   return !!question.grounds_html || !!question.evidence_present || !!question.images?.length;
 }
@@ -117,7 +118,7 @@ export interface Workspace {
   waiting?: BoardWait[];
   push_decisions?: number | null;
   push_delivery?: import('./push').PushStatus['delivery'] | null;
-  schema: 'ac.workspace.v3'; actor: string; files?: string | null; overlord?: string | null; panes?: Record<string, { host: string; pane: string }>; journal: BoardJournal; sessions: Session[]; grants: Grant[]; commissions: Commission[]; frames: Frame[]; questions: Question[]; decisions?: Decision[]; interpretations: Interpretation[];
+  schema: 'ac.workspace.v3'; actor: string; files?: string | null; overlord?: string | null; panes?: Record<string, { host: string; pane: string }>; journal: BoardJournal; sessions: Session[]; grants: Grant[]; commissions: Commission[]; frames: Frame[]; questions: Question[]; decisions?: Decision[]; commander_pending?: number; interpretations: Interpretation[];
   stats?: Stats;
   perf?: { history?: InstallSample[]; level: 'ok' | 'attention' | 'unknown'; summary: string; rev: string | null; ms: number | null; prev_ms: number | null; ratio: number | null; stale: boolean };
   installed?: Installed | null;
@@ -144,7 +145,7 @@ export interface Listing {
   actor: string; overlord?: string | null;
   home?: Home;
   sessions: Pick<Session, 'id' | 'label' | 'engine'>[];
-  questions: Question[]; decisions?: Decision[]; threads: Thread[];
+  questions: Question[]; decisions?: Decision[]; commander_pending?: number; threads: Thread[];
   /** Every goal by name; a goal still on the goal overview also carries its pulse. */
   goals: (Pick<Goal, 'mission' | 'repository' | 'title' | 'closed'> & { pulse?: Pulse })[];
   installed?: Installed | null;

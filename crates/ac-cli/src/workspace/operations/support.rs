@@ -83,6 +83,7 @@ pub(crate) fn append_anchored(
     if images.is_empty() || !body.is_empty() {
         nonblank(body, "Message")?;
     }
+    crate::workspace::vault::question_secret::reject_known_leaks(db, body)?;
     let mut content = images::message_content(db, &request.command, images)?;
     if !body.is_empty() {
         content.insert(0, json!({"type":"text","text":body}));
