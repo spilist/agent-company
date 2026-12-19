@@ -15,14 +15,14 @@ pub(crate) fn bounded_for(
     input: &[u8],
     duration: std::time::Duration,
 ) -> Result<Vec<u8>> {
-    bounded_mode(command, input, duration, true, None)
+    bounded_mode(command, input, duration, true, None, None)
 }
 pub(crate) fn bounded_nested(
     command: Command,
     input: &[u8],
     duration: std::time::Duration,
 ) -> Result<Vec<u8>> {
-    bounded_mode(command, input, duration, false, None)
+    bounded_mode(command, input, duration, false, None, None)
 }
 
 pub(crate) fn bounded_diagnostic_for(
@@ -31,14 +31,23 @@ pub(crate) fn bounded_diagnostic_for(
     duration: std::time::Duration,
 ) -> Result<Vec<u8>> {
     let stderr = tempfile::tempfile()?;
-    match bounded_mode(command, input, duration, true, Some(&stderr)) {
+    let stdout = tempfile::tempfile()?;
+    match bounded_mode(command, input, duration, true, Some(&stderr), Some(&stdout)) {
         Ok(output) => Ok(output),
         Err(error) => {
-            let note = diagnostic(&stderr).unwrap_or_default();
-            if note.is_empty() {
+            let stderr = diagnostic(&stderr).unwrap_or_default();
+            let stdout = diagnostic(&stdout).unwrap_or_default();
+            let mut notes = Vec::new();
+            if !stdout.is_empty() {
+                notes.push(format!("stdout: {stdout}"));
+            }
+            if !stderr.is_empty() {
+                notes.push(format!("stderr: {stderr}"));
+            }
+            if notes.is_empty() {
                 Err(error)
             } else {
-                Err(format!("{error}; {note}").into())
+                Err(format!("{error}; {}", notes.join("; ")).into())
             }
         }
     }
@@ -46,7 +55,8 @@ pub(crate) fn bounded_diagnostic_for(
 
 fn diagnostic(file: &File) -> std::io::Result<String> {
     let mut file = file.try_clone()?;
-    file.seek(std::io::SeekFrom::Start(0))?;
+    let length = file.metadata()?.len();
+    file.seek(std::io::SeekFrom::Start(length.saturating_sub(4096)))?;
     let mut bytes = Vec::new();
     file.take(4096).read_to_end(&mut bytes)?;
     Ok(String::from_utf8_lossy(&bytes)
@@ -58,12 +68,24 @@ fn diagnostic(file: &File) -> std::io::Result<String> {
         .join(" "))
 }
 
+fn remember(file: Option<&File>, bytes: &[u8]) {
+    let Some(file) = file else { return };
+    let start = bytes.len().saturating_sub(4096);
+    let Ok(mut file) = file.try_clone() else {
+        return;
+    };
+    let _ = file.set_len(0);
+    let _ = file.seek(std::io::SeekFrom::Start(0));
+    let _ = file.write_all(&bytes[start..]);
+}
+
 pub(crate) fn bounded_mode(
     mut command: Command,
     input: &[u8],
     duration: std::time::Duration,
     group: bool,
     stderr: Option<&File>,
+    stdout_note: Option<&File>,
 ) -> Result<Vec<u8>> {
     if group {
         command.process_group(0);
@@ -115,12 +137,14 @@ pub(crate) fn bounded_mode(
             Ok(n) => bytes.extend_from_slice(&buf[..n]),
             Err(ref error) if error.kind() == std::io::ErrorKind::WouldBlock => (),
             Err(error) => {
+                remember(stdout_note, &bytes);
                 kill();
                 let _ = child.wait();
                 return Err(error.into());
             }
         }
         if bytes.len() > 65536 {
+            remember(stdout_note, &bytes);
             kill();
             let _ = child.wait();
             return Err("landing provider output exceeds limit".into());
@@ -133,19 +157,25 @@ pub(crate) fn bounded_mode(
                     Ok(n) => {
                         bytes.extend_from_slice(&buf[..n]);
                         if bytes.len() > 65536 {
+                            remember(stdout_note, &bytes);
                             return Err("landing provider output exceeds limit".into());
                         }
                     }
                     Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => break,
-                    Err(error) => return Err(error.into()),
+                    Err(error) => {
+                        remember(stdout_note, &bytes);
+                        return Err(error.into());
+                    }
                 }
             }
             if !status.success() {
+                remember(stdout_note, &bytes);
                 return Err("landing provider failed; re-observe before retry".into());
             }
             return Ok(bytes);
         }
         if std::time::Instant::now() >= until {
+            remember(stdout_note, &bytes);
             kill();
             let _ = child.wait();
             return Err("landing provider timed out; outcome unknown, re-observe".into());

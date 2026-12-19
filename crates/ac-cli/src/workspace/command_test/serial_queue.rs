@@ -11,15 +11,15 @@ mod screen;
 use helpers::{pause, twice, wait};
 #[test]
 fn automatic_queue_reviews_only_the_integration_and_waits_through_install() {
-    exercise_queue(false);
+    exercise_queue(false, false);
 }
 
 #[test]
 fn closing_the_exact_integration_before_verify_lets_the_next_report_publish() {
-    exercise_queue(true);
+    exercise_queue(true, false);
 }
 
-fn exercise_queue(close_first: bool) {
+fn exercise_queue(close_first: bool, failed_screen: bool) {
     let mut w = workspace();
     let root = w.directory.path().canonicalize().unwrap();
     let repo = root.join("builtin-checkout");
@@ -303,7 +303,7 @@ fn exercise_queue(close_first: bool) {
         };
         // One wrong snapshot, then a fresh verified merge on the replacement base.
         if turn == 6 {
-            if close_first {
+            if failed_screen {
                 screen::web_trial_failure(&root, &repo, &merged, verified);
             } else {
                 screen::web_trial_success(&w, &root, &repo, &head, &merged, verified);
@@ -364,13 +364,13 @@ fn exercise_queue(close_first: bool) {
                 current,
                 &head,
                 failed_screen_head.as_deref().unwrap(),
-                close_first,
+                failed_screen,
             );
         }
         wait(&root, "merge", || root.join("sent").exists());
         git(&["push", "origin", &format!("{merged}:refs/heads/main")]);
         if index == 1 {
-            screen::assert_record(&hold, &merged, close_first);
+            screen::assert_record(&hold, &merged, failed_screen);
         }
         if turn == 6 {
             reply(&mut comments);
@@ -468,7 +468,7 @@ fn exercise_queue(close_first: bool) {
             !hold.exists() && fs::read_to_string(&revision).ok() == Some(merged.clone())
         });
         assert_eq!(git(&["rev-parse", "main"]), merged);
-        if close_first && index == 1 {
+        if failed_screen && index == 1 {
             failed_screen_install = Some(merged.clone());
         }
         let requests = fs::read(root.join("sent")).unwrap();

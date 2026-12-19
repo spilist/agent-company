@@ -159,6 +159,19 @@ fn record(dir: &Path, pair: &Pair) -> Result<Value> {
     Ok(evidence)
 }
 
+pub(super) fn validate_side(dir: &Path) -> Result<()> {
+    for page in PAGES {
+        for (size, width, height) in SIZES {
+            let name = format!("{page}-{size}.png");
+            let bytes = fs::read(dir.join(&name))
+                .map_err(|error| format!("Missing captured photograph {name}: {error}"))?;
+            pixels(&bytes, width, height)
+                .map_err(|error| format!("Invalid captured photograph {name}: {error}"))?;
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn missing(git: &Path, pair: &Pair, web: bool) -> Result<bool> {
     Ok(!generated::screens_ready(web, false)
         && !git.join("ac-screens").join(pair.merge).try_exists()?)

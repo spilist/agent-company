@@ -228,9 +228,10 @@ fn compare(
             look::CaptureFailure::Unavailable(error) => CaptureFailure::Unavailable(error),
             look::CaptureFailure::Invalid(error) => CaptureFailure::invalid(error),
         })?;
+        super::validate_side(&out_path.join(side)).map_err(CaptureFailure::invalid)?;
     }
-    tmp.close().map_err(CaptureFailure::unavailable)?;
     let evidence = super::record(&out_path, pair).map_err(CaptureFailure::invalid)?;
+    let _ = tmp.close();
     fs::rename(out.path(), &dir).map_err(CaptureFailure::invalid)?;
     Ok(json!({
         "directory": dir.strip_prefix(repo).map_err(CaptureFailure::unavailable)?,

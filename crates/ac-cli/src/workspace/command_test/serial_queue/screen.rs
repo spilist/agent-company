@@ -3,6 +3,11 @@ use super::{Workspace, run};
 use serde_json::{Value, json};
 use std::{fs, path::Path};
 
+#[test]
+fn automatic_browser_failure_reaches_approval_and_install() {
+    super::exercise_queue(false, true);
+}
+
 fn held_captures(repo: &Path) -> (std::path::PathBuf, Vec<String>) {
     let captures = repo.join(".git/ac-screens");
     let held = [1, 2, 3, 4].map(|i| i.to_string().repeat(40));
@@ -77,22 +82,40 @@ pub(super) fn web_trial_success(
     let (captures, held) = held_captures(repo);
     photos_and_link(root);
     fs::write(root.join("paused"), r#"{"workflow_runs":[]}"#).unwrap();
-    fs::write(root.join("malformed-photo"), "").unwrap();
+    fs::write(root.join("product-observation"), "").unwrap();
+    fs::write(root.join("malformed-before"), "").unwrap();
     run(
         repo,
         &["push", "origin", &format!("+{merged}:refs/pull/7/merge")],
     );
     ci();
     let evidence = captures.join(merged).join("screens.json");
-    wait(root, "fatal malformed screen record", || {
+    wait(root, "product screen observation", || {
         log().contains(&format!("Screen comparison for {merged} failed"))
+            && log().contains("expected region missing")
     });
     assert!(!evidence.exists());
     assert!(!captures.join(merged).exists());
     unsent();
     assert!(!fenced());
     assert_eq!(run(repo, &["rev-parse", "main"]), main);
-    fs::remove_file(root.join("malformed-photo")).unwrap();
+    let failed = log()
+        .matches(&format!("Screen comparison for {merged} failed"))
+        .count();
+    fs::remove_file(root.join("product-observation")).unwrap();
+    wait(root, "fatal malformed screen record", || {
+        log()
+            .matches(&format!("Screen comparison for {merged} failed"))
+            .count()
+            > failed
+            && log().contains("Invalid captured photograph level0-1280x800.png")
+    });
+    assert!(!evidence.exists());
+    assert!(!captures.join(merged).exists());
+    unsent();
+    assert!(!fenced());
+    assert_eq!(run(repo, &["rev-parse", "main"]), main);
+    fs::remove_file(root.join("malformed-before")).unwrap();
     wait(root, "Verify changed during capture", || {
         !root.join("paused").exists()
     });
@@ -109,7 +132,9 @@ pub(super) fn web_trial_success(
     assert_eq!(saved["merge"], merged);
     assert_eq!(saved["outcome"], "no visible change");
     assert_eq!(saved["photos"].as_array().unwrap().len(), 12);
-    assert_eq!(log().matches("Screen browser failed").count(), 0);
+    assert_eq!(log().matches("Screen browser failed").count(), 1);
+    assert!(!root.join("failed-drivers").exists());
+    assert!(!log().contains("later browser unavailable"));
     assert_eq!(fs::read_dir(&captures).unwrap().count(), 5);
     for name in &held {
         assert_eq!(
@@ -147,7 +172,10 @@ pub(super) fn web_trial_failure(root: &Path, repo: &Path, merged: &str, ci: impl
     assert!(reason.contains("cannot open shared object file"), "{saved}");
     unsent();
     assert!(!log().contains(&format!("Screen comparison for {merged} failed")));
-    assert_eq!(fs::read_dir(&captures).unwrap().count(), before + 1);
+    assert_eq!(
+        fs::read_dir(&captures).unwrap().count(),
+        before + held.len() + 1
+    );
     for name in &held {
         assert_eq!(
             fs::read(captures.join(name).join("screens.json")).unwrap(),

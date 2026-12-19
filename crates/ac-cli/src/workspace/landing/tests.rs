@@ -473,6 +473,12 @@ fn provider_exit_and_pipe_eof_are_independent() {
             .to_string()
             .contains("missing browser")
     );
+    let diagnostic = run("diagnostic-tail").unwrap_err().to_string();
+    assert!(
+        diagnostic.contains("late dependency failure"),
+        "{diagnostic}"
+    );
+    assert!(diagnostic.contains("stdout-only cause"), "{diagnostic}");
     let output = |size: &str| {
         let mut command = Command::new("head");
         command.args(["-c", size, "/dev/zero"]);

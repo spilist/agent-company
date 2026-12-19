@@ -107,7 +107,7 @@ async function whole(page: Page) {
   await board.waitFor({ state: 'visible' });
 }
 
-async function openScreen(page: Page, screen: Screen, origin: string) {
+async function openScreen(page: Page, screen: Screen, origin: string, observation?: string) {
   await page.goto(`${origin}${screen.goto}`);
   if (screen.goto === root && !screen.open) await whole(page);
   const until = async (locate: Locator) => {
@@ -115,7 +115,9 @@ async function openScreen(page: Page, screen: Screen, origin: string) {
       await locate.waitFor({ state: 'visible' });
     } catch {
       const regions = await page.locator('[aria-label]').evaluateAll(all => all.map(el => el.getAttribute('aria-label')));
-      throw new Error(`screen ${screen.name} at ${page.url()}: expected region missing; page regions: ${regions.join(', ')}`);
+      const message = `screen ${screen.name} at ${page.url()}: expected region missing; page regions: ${regions.join(', ')}`;
+      if (observation) await writeFile(observation, message);
+      throw new Error(message);
     }
   };
   if (screen.open === 'files') {
@@ -131,7 +133,7 @@ async function openScreen(page: Page, screen: Screen, origin: string) {
 }
 
 if (import.meta.main) {
-  const { AC_LOOK_ORIGIN: origin, AC_LOOK_TOKEN: token, AC_LOOK_OUTDIR: outdir, AC_LOOK_MEASUREMENTS: output } = process.env;
+  const { AC_LOOK_ORIGIN: origin, AC_LOOK_TOKEN: token, AC_LOOK_OUTDIR: outdir, AC_LOOK_MEASUREMENTS: output, AC_LOOK_OBSERVATION: observation } = process.env;
   if (!origin || !token || !outdir || !output) throw new Error('Missing capture parameters');
   const response = await fetch(`${origin}/agent-company/api/state`, { headers: { Authorization: `Bearer ${token}` } });
   if (!response.ok) throw new Error(`Cannot read state: ${response.status}`);
@@ -151,7 +153,7 @@ if (import.meta.main) {
       await page.getByRole('button', { name: 'Connect', exact: true }).click();
       await whole(page);
       for (const screen of screensOf) {
-        await openScreen(page, screen, origin);
+        await openScreen(page, screen, origin, observation);
         const file = `${screen.name}-${size.name}.png`;
         await page.screenshot({ path: join(outdir, file) });
         report.push({ screen: screen.name, size: size.name, file, ...await measure(page) });

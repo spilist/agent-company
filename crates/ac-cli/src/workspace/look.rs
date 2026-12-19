@@ -337,6 +337,7 @@ pub(super) fn serve_and_capture_evidence(
         let web = web_dir(fixture.map(|f| f.checkout))?;
         fs::create_dir_all(out)?;
         let measurements = scratch.join("measurements.json");
+        let observation = scratch.join("observation");
         let mut driver = Command::new("node");
         driver
             .arg(web.join("playwright.config.ts"))
@@ -344,15 +345,21 @@ pub(super) fn serve_and_capture_evidence(
             .env("AC_LOOK_ORIGIN", &origin)
             .env("AC_LOOK_OUTDIR", out)
             .env("AC_LOOK_TOKEN", &token)
-            .env("AC_LOOK_MEASUREMENTS", &measurements);
-        super::landing::bounded_diagnostic_for(driver, &[], Duration::from_secs(300)).map_err(
-            |e| {
-                format!(
-                    "Screen browser failed. {}",
-                    e.to_string().replace(&token, "[redacted]")
-                )
-            },
-        )?;
+            .env("AC_LOOK_MEASUREMENTS", &measurements)
+            .env("AC_LOOK_OBSERVATION", &observation);
+        if let Err(error) =
+            super::landing::bounded_diagnostic_for(driver, &[], Duration::from_secs(300))
+        {
+            let mut message = format!(
+                "Screen browser failed. {}",
+                error.to_string().replace(&token, "[redacted]")
+            );
+            if let Ok(observed) = fs::read_to_string(&observation) {
+                validating = true;
+                message.push_str(&format!("; observed: {}", observed.trim()));
+            }
+            return Err(message.into());
+        }
         validating = true;
         if !measurements.is_file() {
             return Err(format!(
