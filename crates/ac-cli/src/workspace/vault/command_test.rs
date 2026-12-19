@@ -228,16 +228,7 @@ fn set_creates_a_missing_scope_and_encodes_awkward_values_for_the_reader() {
     );
     let read = Command::new(env!("CARGO_BIN_EXE_ac"))
         .env("HOME", home)
-        .args([
-            "vault",
-            "deliver",
-            "fixture",
-            "live",
-            "--",
-            "sh",
-            "-c",
-            "cat > got",
-        ])
+        .args(["vault", "deliver", "fixture", "live", "--", "tee", "got"])
         .current_dir(home)
         .status()
         .unwrap();
