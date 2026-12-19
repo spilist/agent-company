@@ -30,7 +30,10 @@ private def outputSource : String :=
 private def outputCases : Translate.Module := {
   source := ""
   tests := ""
-  cases := fun () => [("source", pure [[Lean.toJson outputSource]])]
+  cases := fun () => [
+    ("source", pure [[Lean.toJson outputSource]]),
+    ("tla", pure [[Lean.toJson tlaSource]])
+  ]
 }
 
 def main (args : List String) : IO UInt32 := do
