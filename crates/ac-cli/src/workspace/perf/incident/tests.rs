@@ -1,5 +1,4 @@
 use super::*;
-use serde_json::value::to_raw_value;
 
 fn valid_origins(root: &Path, ids: &[&str]) {
     let db = rusqlite::Connection::open(root.join("journal.sqlite3")).unwrap();
@@ -24,7 +23,16 @@ fn transient_validation_failure_does_not_pause_pending_work() {
     append(root, "same", 850., Some("valid")).unwrap();
     let before = read_rows(&series_file(root)).unwrap();
     let event = head(&before).unwrap().id.clone();
-    append_with_validation(root, "same", 850., Some("valid"), true, true, None).unwrap();
+    append_with_validation(
+        root,
+        "same",
+        850.,
+        Some("valid"),
+        true,
+        true,
+        Some(timing::Build::fixture(true)),
+    )
+    .unwrap();
     let after = read_rows(&series_file(root)).unwrap();
     assert_eq!(head(&after).unwrap().id, event);
     assert!(!after.last().unwrap().state.as_ref().unwrap().paused);
@@ -55,13 +63,58 @@ fn unreadable_active_opening_is_checked_before_replaying_the_correction() {
 }
 
 #[test]
+fn confirmed_phase_specific_cpu_regression_opens_with_its_phase() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::create_dir_all(root.join("runtime/current")).unwrap();
+    fs::write(root.join("runtime/current/revision"), "same").unwrap();
+    append_with_validation(
+        root,
+        "same",
+        300.,
+        Some("valid"),
+        false,
+        false,
+        Some(timing::Build::fixture_profile(false)),
+    )
+    .unwrap();
+    append_with_validation(
+        root,
+        "same",
+        850.,
+        Some("valid"),
+        false,
+        false,
+        Some(timing::Build::fixture_profile(true)),
+    )
+    .unwrap();
+    let rows = read_rows(&series_file(root)).unwrap();
+    let event = head(&rows).unwrap();
+    assert!(!event.recovered);
+    assert!(
+        event.diagnosis.contains("specific phase Wiki"),
+        "{}",
+        event.diagnosis
+    );
+}
+
+#[test]
 fn retries_preserve_sample_order_after_database_recovery() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     fs::create_dir_all(root.join("runtime/current")).unwrap();
     fs::write(root.join("runtime/current/revision"), "same").unwrap();
     append(root, "same", 300., None).unwrap();
-    append_with_validation(root, "same", 850., Some("valid"), true, true, None).unwrap();
+    append_with_validation(
+        root,
+        "same",
+        850.,
+        Some("valid"),
+        true,
+        true,
+        Some(timing::Build::fixture(true)),
+    )
+    .unwrap();
     append(root, "same", 300., None).unwrap();
     valid_origins(root, &["valid"]);
     tick(root, "unused", &mut None).unwrap();
@@ -145,7 +198,16 @@ fn corrected_origin_retains_slowdown_after_invalid_measurement() {
     fs::create_dir_all(root.join("runtime/current")).unwrap();
     fs::write(root.join("runtime/current/revision"), "same").unwrap();
     append(root, "same", 300., None).unwrap();
-    append_with_validation(root, "same", 850., None, true, false, None).unwrap();
+    append_with_validation(
+        root,
+        "same",
+        850.,
+        None,
+        true,
+        false,
+        Some(timing::Build::fixture(true)),
+    )
+    .unwrap();
     append(root, "same", 850., Some("valid")).unwrap();
     let rows = read_rows(&series_file(root)).unwrap();
     assert_eq!(
@@ -256,156 +318,25 @@ fn pruning_and_a_pending_retry_keep_the_first_incident_and_its_baseline() {
     assert_ne!(state.active.as_ref().unwrap().id, incident);
 }
 
-const PHASES: [&str; 5] = ["open", "journal", "conversations", "board", "history"];
-
-fn row(id: &str, ms: f64, cpu_ms: [u64; 5]) -> Row {
-    let cpu: serde_json::Map<String, serde_json::Value> = PHASES
-        .iter()
-        .zip(cpu_ms)
-        .map(|(name, ms)| (name.to_string(), json!(ms * 1000)))
-        .collect();
-    Row {
-        id: id.into(),
-        state: None,
-        local_ms: None,
-        ci: None,
-        build: Some(to_raw_value(&json!({"thread_cpu_us": cpu, "run_queue_us": 10500})).unwrap()),
-        rev: id.into(),
-        at: 0,
-        ms,
-    }
-}
-
-const CALM: [u64; 5] = [200, 600, 300, 400, 100];
-
-fn feed(state: &mut State, samples: &[(f64, [u64; 5])]) {
-    let mut previous = row("base", 1500.0, CALM);
-    for (i, (ms, cpu)) in samples.iter().enumerate() {
-        let current = row(&format!("s{i}"), *ms, *cpu);
-        state.record(
-            Some("origin"),
-            Some(&previous),
-            &current,
-            true,
-            false,
-            false,
-        );
-        previous = current;
-    }
-}
-
 #[test]
-fn even_growth_is_contention_and_opens_nothing() {
-    let mut state = State::default();
-    feed(&mut state, &[(2500.0, [330, 990, 500, 660, 160])]);
-    assert!(state.pending.is_empty() && state.active.is_none());
-}
-
-#[test]
-fn one_phase_growth_opens_with_its_clue() {
-    let mut state = State::default();
-    feed(&mut state, &[(2500.0, [200, 1600, 300, 400, 100])]);
-    let event = &state.pending[0];
-    assert!(state.active.is_some() && !event.recovered);
-    assert!(
-        event
-            .clue
-            .as_deref()
-            .unwrap()
-            .starts_with("Thread CPU vs baseline, largest first: journal 2.67x")
-    );
-}
-
-#[test]
-fn persistent_contention_opens_on_the_third_slow_install() {
-    let mut state = State::default();
-    let slow = (2500.0, [330, 990, 500, 660, 160]);
-    feed(&mut state, &[slow, slow]);
-    assert!(state.active.is_none());
-    feed(&mut state, &[slow]);
-    assert!(state.active.is_some());
-}
-
-#[test]
-fn rows_without_build_timings_keep_the_single_sample_rule() {
-    let mut state = State::default();
-    let (mut before, mut after) = (row("a", 1500.0, CALM), row("b", 2500.0, CALM));
-    (before.build, after.build) = (None, None);
-    state.record(Some("origin"), Some(&before), &after, true, false, false);
-    assert!(state.active.is_some());
-}
-
-#[test]
-fn recovery_after_noise_sets_the_close_event() {
-    let mut state = State::default();
-    feed(
-        &mut state,
-        &[(2500.0, [200, 1600, 300, 400, 100]), (1550.0, CALM)],
-    );
-    assert!(state.active.is_none());
-    assert!(state.pending.last().unwrap().recovered);
-}
-
-#[test]
-fn replayed_noise_episodes_were_five_slow_samples_and_now_open_nothing() {
-    let noisy = [330, 990, 500, 660, 160];
-    let (mut old_rule, mut new_rule) = (0, State::default());
-    let mut opened = 0;
-    for i in 0..5 {
-        let calm = row("calm", 1584.0, CALM);
-        let noise = row("noise", 2515.0, noisy);
-        old_rule += usize::from(slow(ratio(noise.ms, calm.ms)));
-        new_rule.record(Some("origin"), Some(&calm), &noise, true, false, false);
-        opened += usize::from(new_rule.active.is_some());
-        new_rule.record(
-            Some("origin"),
-            Some(&noise),
-            &row(&format!("c{i}"), 1584.0, CALM),
-            true,
-            false,
-            false,
+fn persisting_slowdown_without_a_pair_reproduction_does_not_recover_the_incident() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::create_dir_all(root.join("runtime/current")).unwrap();
+    fs::write(root.join("runtime/current/revision"), "same").unwrap();
+    valid_origins(root, &["valid"]);
+    for (ms, regressed) in [(300., false), (850., true), (850., false), (300., false)] {
+        let build = Some(timing::Build::fixture_profile(regressed));
+        append_with_validation(root, "same", ms, Some("valid"), false, false, build).unwrap();
+        let rows = read_rows(&series_file(root)).unwrap();
+        let state = rows.last().unwrap().state.as_ref().unwrap();
+        assert_eq!(
+            (
+                state.active.is_none(),
+                state.pending.last().is_some_and(|e| e.recovered)
+            ),
+            (ms == 300., ms == 300. && state.pending.len() > 1),
+            "{ms} {regressed}"
         );
     }
-    assert_eq!((old_rule, opened, new_rule.pending.len()), (5, 0, 0));
-}
-
-#[test]
-fn contention_that_recovers_leaves_nothing_pinned() {
-    let mut state = State::default();
-    feed(
-        &mut state,
-        &[(2500.0, [330, 990, 500, 660, 160]), (1550.0, CALM)],
-    );
-    assert!(state.deferred.is_none() && state.slow_streak == 0);
-}
-
-#[test]
-fn queue_wait_without_cpu_growth_is_contention_but_flat_wait_is_not() {
-    let mut waited = row("w", 2500.0, CALM);
-    waited.build = Some(
-        to_raw_value(&json!({"thread_cpu_us": waited_cpu(), "run_queue_us": 900_000})).unwrap(),
-    );
-    let calm = row("c", 1500.0, CALM);
-    assert!(shape::contention(Some(&calm), &waited));
-    let mut unwaited = waited.clone();
-    unwaited.build =
-        Some(to_raw_value(&json!({"thread_cpu_us": waited_cpu(), "run_queue_us": 1000})).unwrap());
-    assert!(!shape::contention(Some(&calm), &unwaited));
-}
-
-fn waited_cpu() -> serde_json::Value {
-    let cpu: serde_json::Map<String, serde_json::Value> = PHASES
-        .iter()
-        .zip(CALM)
-        .map(|(name, ms)| (name.to_string(), json!(ms * 1000)))
-        .collect();
-    cpu.into()
-}
-
-#[test]
-fn slow_fast_slow_does_not_count_as_persistent() {
-    let mut state = State::default();
-    let slow = (2500.0, [330, 990, 500, 660, 160]);
-    feed(&mut state, &[slow, (1500.0, CALM), slow, slow]);
-    assert!(state.active.is_none() && state.slow_streak == 2);
 }

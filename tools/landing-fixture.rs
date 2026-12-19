@@ -307,7 +307,7 @@ fn build(program: &str, args: &[&str]) {
     }
 }
 
-const READING: &str = r#"[{"screen":"level0","size":"1280x800","file":"level0-1280x800.png","overflow":0,"chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[],"shortcuts":[]}]"#;
+const READING: &str = r#"[{"screen":"level0","size":"1280x800","file":"level0-1280x800.png","overflow":0,"chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[]}]"#;
 fn screen(root: &Path, program: &str, args: &[&str]) {
     match (program, args) {
         ("cargo", ["build", ..]) => {

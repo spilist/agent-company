@@ -199,31 +199,24 @@ pub enum SampleAction {
     Recover,
 }
 
-/// Contention is a slow sample whose phases all grew alike. Count it only after it persists.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn contention_limit() -> u64 {
-    3
-}
-
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn sample_alarm(slow: bool, contention: bool, streak: u64) -> bool {
-    slow && (!contention || (contention_limit().saturating_sub(1) <= streak))
-}
-
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn sample_action(configured: bool, active: bool, measured: bool, slow: bool) -> SampleAction {
-    if !measured || (!configured && slow) {
+pub fn sample_action(configured: bool, active: bool, measured: bool, confirmed: bool, slow: bool) -> SampleAction {
+    if !measured {
         SampleAction::Skip
     } else if active {
-        if slow {
-            SampleAction::Evidence
+        if !confirmed {
+            SampleAction::Skip
+        } else if slow {
+            if configured {
+                SampleAction::Evidence
+            } else {
+                SampleAction::Skip
+            }
         } else {
             SampleAction::Recover
         }
-    } else if slow {
+    } else if (confirmed && slow) && configured {
         SampleAction::OpenWork
     } else {
         SampleAction::Skip
@@ -648,9 +641,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "sample_start" => sample_start(Case::read(&args[0])).show(),
         "retry_full" => retry_full(Case::read(&args[0])).show(),
         "retry_frozen" => retry_frozen(Case::read(&args[0]), Case::read(&args[1])).show(),
-        "contention_limit" => contention_limit().show(),
-        "sample_alarm" => sample_alarm(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
-        "sample_action" => sample_action(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "sample_action" => sample_action(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
         "default_unknown_seconds" => default_unknown_seconds().show(),
         "maximum_unknown_seconds" => maximum_unknown_seconds().show(),
         "default_settle_seconds" => default_settle_seconds().show(),

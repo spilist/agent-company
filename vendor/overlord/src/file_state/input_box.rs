@@ -20,7 +20,7 @@ use row::row_cells;
 
 /// Whether this built-in adapter has a screen-based composer check for guarded typing.
 pub(crate) fn typed_input(agent: Agent) -> bool {
-    prompt(agent).is_some() || agent == Agent::Pi
+    prompt(agent).is_some()
 }
 
 /// Whether `agent`'s input is clear on `screen`, an ANSI capture of its pane: the cursor
@@ -28,46 +28,6 @@ pub(crate) fn typed_input(agent: Agent) -> bool {
 /// dim placeholder. Anything else is not clear: text typed there joins an unsent draft
 /// or goes to a menu or a dialog. `None` when the agent's input row is not known.
 pub(crate) fn input_clear(agent: Agent, screen: &Screen) -> Option<bool> {
-    if agent == Agent::Pi {
-        if !screen.cursor.visible || !screen.mode.is_empty() || screen.cursor.x != 0 || screen.cursor.y == 0 {
-            return Some(false);
-        }
-        let current = row_cells(&screen.text, screen.cursor.y);
-        if !current.iter().all(|(c, _)| c.is_whitespace()) {
-            return Some(false);
-        }
-        let edge = |y: u32| -> Option<usize> {
-            let row = row_cells(&screen.text, y);
-            (row.len() >= 8 && row.iter().all(|(c, _)| *c == '─')).then_some(row.len())
-        };
-        let matches = edge(screen.cursor.y - 1)
-            .zip(edge(screen.cursor.y + 1))
-            .is_some_and(|(above, below)| above == below);
-        let footer: String = row_cells(&screen.text, screen.cursor.y + 3)
-            .into_iter()
-            .map(|(c, _)| c)
-            .collect();
-        let directory: String = row_cells(&screen.text, screen.cursor.y + 2)
-            .into_iter()
-            .map(|(c, _)| c)
-            .collect();
-        let fields: Vec<_> = footer.split_whitespace().collect();
-        let model = fields
-            .iter()
-            .position(|field| *field == "deepseek/deepseek-v4.1-flash-eco");
-        let context = fields
-            .iter()
-            .position(|field| field.contains("%/1.0M"));
-        let stats = context.zip(model).is_some_and(|(context, model)| {
-            model + 1 == fields.len()
-                && ((context + 1 == model) || (context + 2 == model && fields[context + 1] == "(auto)"))
-        });
-        return Some(
-            matches
-                && (directory.starts_with('~') || directory.starts_with('/'))
-                && stats,
-        );
-    }
     let prompt = prompt(agent)?;
     let cells = row_cells(&screen.text, screen.cursor.y);
     let [(marker, _), (gap, _), rest @ ..] = cells.as_slice() else {
@@ -149,44 +109,8 @@ mod tests {
 
     #[test]
     fn an_agent_whose_input_row_is_not_known_reports_nothing() {
-        for agent in [Agent::Agy] {
+        for agent in [Agent::Agy, Agent::Pi] {
             assert_eq!(input_clear(agent, &screen(&["", CODEX_EMPTY, ""], 2, 1)), None);
         }
-    }
-
-    #[test]
-    fn pi_requires_an_empty_composer_between_equal_rules() {
-        let directory = "~/.cache/agent-company/slots/3/tree (worker)";
-        let footer = "0.0%/1.0M (auto) deepseek/deepseek-v4.1-flash-eco";
-        let rows = [RULE, "", RULE, directory, footer];
-        assert_eq!(input_clear(Agent::Pi, &screen(&rows, 0, 1)), Some(true));
-        let used = "↑1.2k ↓300 2.1%/1.0M (auto) deepseek/deepseek-v4.1-flash-eco";
-        assert_eq!(input_clear(Agent::Pi, &screen(&[RULE, "", RULE, directory, used], 0, 1)), Some(true));
-        let provider = "2.1%/1.0M (auto) (other-provider) deepseek/deepseek-v4.1-flash-eco";
-        assert_eq!(input_clear(Agent::Pi, &screen(&[RULE, "", RULE, directory, provider], 0, 1)), Some(false));
-        let routed = "2.1%/1.0M (auto) deepseek/deepseek-v4.1-flash-eco → other/model";
-        assert_eq!(input_clear(Agent::Pi, &screen(&[RULE, "", RULE, directory, routed], 0, 1)), Some(false));
-        assert_eq!(input_clear(Agent::Pi, &screen(&rows, 1, 1)), Some(false));
-        assert_eq!(input_clear(Agent::Pi, &screen(&[RULE, "draft", RULE, directory, footer], 0, 1)), Some(false));
-        assert_eq!(input_clear(Agent::Pi, &screen(&["menu", "", RULE, directory, footer], 0, 1)), Some(false));
-        assert_eq!(input_clear(Agent::Pi, &screen(&[RULE, "draft", RULE, directory, footer], 5, 1)), Some(false));
-        assert_eq!(input_clear(Agent::Pi, &screen(&["───", "", "────", directory, footer], 0, 1)), Some(false));
-        assert_eq!(input_clear(Agent::Pi, &screen(&[RULE, "", RULE, "not a directory", footer], 0, 1)), Some(false));
-        let suffix = ["deepseek/deepseek-v4.1-flash-eco", "-other /1.0M"].concat();
-        assert_eq!(input_clear(Agent::Pi, &screen(&[RULE, "", RULE, directory, &suffix], 0, 1)), Some(false));
-        let truncated = "0.0%/1.0M (auto)   deepseek/deepseek-v4.1-flash-";
-        assert_eq!(input_clear(Agent::Pi, &screen(&[RULE, "", RULE, directory, truncated], 0, 1)), Some(false));
-        let mut narrow = screen(&[RULE, "", RULE, directory, truncated], 0, 1);
-        narrow.width = 40;
-        assert_eq!(input_clear(Agent::Pi, &narrow), Some(false));
-        let mut hidden = screen(&[RULE, "", RULE, directory, footer], 0, 1);
-        hidden.cursor.visible = false;
-        assert_eq!(input_clear(Agent::Pi, &hidden), Some(false));
-        let mut menu = screen(&[RULE, "", RULE, directory, footer], 0, 1);
-        menu.mode = "copy".into();
-        assert_eq!(input_clear(Agent::Pi, &menu), Some(false));
-        assert_eq!(input_clear(Agent::Pi, &screen(&[RULE, "", RULE, "dialog controls"], 0, 1)), Some(false));
-        let dim = [RULE, "draft", RULE, directory, footer];
-        assert_eq!(input_clear(Agent::Pi, &screen(&dim, 0, 1)), Some(false));
     }
 }

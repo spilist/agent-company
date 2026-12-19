@@ -1,5 +1,7 @@
 use super::*;
-use crate::{delivery::until, success, upgrade_test::fixture_link};
+#[path = "performance/contention.rs"]
+mod contention;
+use crate::{delivery::until, upgrade_test::fixture_link};
 use std::{
     fs,
     path::Path,
@@ -9,6 +11,16 @@ use std::{
 };
 
 fn install(w: &Workspace, delay_ms: u64, origin: &str) -> String {
+    install_confirmation(w, delay_ms, delay_ms, 0, origin)
+}
+
+fn install_confirmation(
+    w: &Workspace,
+    delay_ms: u64,
+    current_confirmation_ms: u64,
+    previous_confirmation_ms: u64,
+    origin: &str,
+) -> String {
     static NEXT_BUILD: AtomicU64 = AtomicU64::new(1);
     let build = NEXT_BUILD.fetch_add(1, Ordering::Relaxed);
     let root = w.directory.path();
@@ -32,8 +44,15 @@ fn install(w: &Workspace, delay_ms: u64, origin: &str) -> String {
     let mut process = Command::new(env!("CARGO_BIN_EXE_ac"))
         .env("AC_SYSTEMCTL", root.join("systemctl"))
         .env("AC_REPOSITORIES", root.join("repositories.json"))
-        .env("AC_PERF_RUNS", "1")
         .env("PATH", "/usr/bin:/bin")
+        .env(
+            "AC_PERF_CONFIRM_CURRENT_DELAY_MS",
+            current_confirmation_ms.to_string(),
+        )
+        .env(
+            "AC_PERF_CONFIRM_PREVIOUS_DELAY_MS",
+            previous_confirmation_ms.to_string(),
+        )
         .args(["workspace", "upgrade"])
         .arg(&w.store)
         .arg(settings)
@@ -228,61 +247,32 @@ fn check_installation(key: &str, legacy: bool) {
     };
     let repeated = followup(850, 1, false);
     let recovery = followup(0, 2, true);
-    let root = w.directory.path();
-    fs::write(root.join("agents.json"), "[]").unwrap();
-    fs::write(root.join("seat-enabled"), "").unwrap();
-    fs::write(root.join("resume-enabled"), "").unwrap();
+    let pending_recovery = latest(&series);
     w.start();
-    w.apply("automatic","commander",json!({"operation":"seat_loop","enabled":true,"skip":[],"reason":"Check automatic pickup","expected":0}));
     drained();
-    let checked = w.show()["seat"]["reason"].clone();
-    assert!(
-        checked
-            .as_str()
-            .is_some_and(|s| s.starts_with("ready_blocked: 1 ready")),
-        "{checked}"
-    );
-    let view = success(
-        Command::new(env!("CARGO_BIN_EXE_ac"))
-            .args(["workspace", "show", &w.endpoint])
-            .arg(w.credential("worker-b"))
-            .output()
-            .unwrap(),
-    );
+    let view = w.show();
     let tasks = view["journal"]["tasks"].as_array().unwrap();
     assert_eq!(tasks.len(), 2);
     let work = tasks.iter().find(|t| t["id"] == task).unwrap();
     assert_eq!(work["mission"], mission);
     assert_eq!(work["reference"], format!("ac:thread:{origin}"));
     assert_eq!(work["state"]["phase"], "cancelled");
-    assert_eq!(work["assessments"], json!([]));
-    assert_eq!(work["revisions"][0]["consumer"], "worker-a");
-    assert!(
-        work["revisions"][0]["requirements"]
-            .as_str()
-            .unwrap()
-            .contains("550.000 ms")
-    );
-    assert!(
-        view["threads"]
+    let comments = || {
+        view["comments"]
             .as_array()
             .unwrap()
             .iter()
-            .any(|t| t["id"] == task && t["session"] == "worker-b")
-    );
-    let comments: Vec<_> = view["comments"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|c| c["thread"] == task)
-        .collect();
-    assert_eq!(comments.len(), 3);
+            .filter(|c| c["thread"] == task)
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    let recorded = comments();
     for (label, id) in [
         ("Regression persists", repeated),
-        ("Recovery measurement", recovery),
+        ("Recovery confirmed", recovery.clone()),
     ] {
         assert_eq!(
-            comments
+            recorded
                 .iter()
                 .filter(|c| {
                     let body = c["body"].as_str().unwrap();
@@ -292,6 +282,36 @@ fn check_installation(key: &str, legacy: bool) {
             1
         );
     }
+    let close_key = format!("perf-close-{recovery}");
+    let count = |key: &str| {
+        rusqlite::Connection::open(w.store.join("journal.sqlite3"))
+            .unwrap()
+            .query_row(
+                "SELECT count(*) FROM workspace_requests WHERE key=?1",
+                [key],
+                |row| row.get::<_, i64>(0),
+            )
+            .unwrap()
+    };
+    assert_eq!(count(&close_key), 1);
+    fs::write(&series, pending_recovery.to_string()).unwrap();
+    drained();
+    assert_eq!(count(&close_key), 1);
+    let again = w.show();
+    assert_eq!(
+        again["comments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|c| {
+                c["thread"] == task
+                    && c["body"]
+                        .as_str()
+                        .is_some_and(|body| body.contains("Recovery confirmed"))
+            })
+            .count(),
+        1
+    );
 }
 
 fn prepare(key: &str) -> (Workspace, String, String, std::path::PathBuf) {
@@ -308,6 +328,11 @@ fn prepare(key: &str) -> (Workspace, String, String, std::path::PathBuf) {
     fs::write(root.join("units"), "controller").unwrap();
     let series = w.store.join("evidence/perf-series.jsonl");
     fs::create_dir_all(series.parent().unwrap()).unwrap();
+    let previous = w.store.join("runtime/releases/previous");
+    fs::create_dir_all(&previous).unwrap();
+    fs::copy(env!("CARGO_BIN_EXE_ac"), previous.join("ac")).unwrap();
+    fs::write(previous.join("revision"), "previous\n").unwrap();
+    std::os::unix::fs::symlink(&previous, w.store.join("runtime/current")).unwrap();
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()
@@ -461,7 +486,7 @@ fn check_bad_origin(legacy_first: bool, backlog: bool) {
             .as_array()
             .unwrap()
             .iter()
-            .filter(|c| c["body"].as_str().unwrap().contains("Recovery measurement"))
+            .filter(|c| c["body"].as_str().unwrap().contains("Recovery confirmed"))
             .collect();
         assert_eq!(recovered.len(), 1, "{recovered:?}");
         assert_eq!(recovered[0]["thread"], task);

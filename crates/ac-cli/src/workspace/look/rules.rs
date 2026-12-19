@@ -16,17 +16,7 @@ struct Screen {
     duplicate_thread: bool,
     board_counts: Vec<Count>,
     smallest_controls: Vec<Control>,
-    shortcuts: Vec<Shortcut>,
 }
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Shortcut {
-    to: String,
-    arrives: bool,
-    destination_on_screen: bool,
-}
-
 #[derive(Deserialize)]
 struct Count {
     count: Option<u64>,
@@ -78,27 +68,6 @@ pub(super) fn report(origin: &str, out: &Path, input: &Path) -> Result<Vec<Strin
             "no-horizontal-overflow",
             s.overflow <= 0,
             format!("scrollWidth - innerWidth = {}", s.overflow),
-        );
-        let stray: Vec<&str> = s
-            .shortcuts
-            .iter()
-            .filter(|shortcut| !shortcut.arrives || shortcut.destination_on_screen)
-            .map(|shortcut| shortcut.to.as_str())
-            .collect();
-        add(
-            "no-redundant-shortcut",
-            stray.is_empty(),
-            if stray.is_empty() {
-                format!(
-                    "{} shortcut(s) on screen, each leading off screen",
-                    s.shortcuts.len()
-                )
-            } else {
-                format!(
-                    "shortcut to {} has no destination or its destination is already on screen",
-                    stray.join(", ")
-                )
-            },
         );
         add(
             "squares-only",
@@ -234,7 +203,7 @@ fn each_rule_fails_on_its_own_reading_and_a_clean_screen_passes() {
     // A clean phone goal board; each case below changes exactly one field.
     let clean = json!({"screen":"goal-board","size":"390x844-touch","file":"f.png","overflow":0,
         "chrome":"74 reported · 18/74\nproof 3 met","squares":["■","□"],"duplicateThread":false,
-        "boardCounts":[{"count":2,"drawn":2}],"smallestControls":control(44.),"shortcuts":[]});
+        "boardCounts":[{"count":2,"drawn":2}],"smallestControls":control(44.)});
     let run = |field: &str, value: Value| {
         let mut reading = clean.clone();
         if !field.is_empty() {
@@ -256,13 +225,6 @@ fn each_rule_fails_on_its_own_reading_and_a_clean_screen_passes() {
             .collect::<Vec<_>>()
     };
     assert!(run("", json!(null)).is_empty());
-    assert!(
-        run(
-            "shortcuts",
-            json!([{"to":"anywhere","arrives":true,"destinationOnScreen":false}])
-        )
-        .is_empty()
-    );
     // The touch rule binds the phone only: a small desktop control fails nothing.
     let mut desktop = clean.clone();
     desktop["size"] = json!("1280x800");
@@ -271,16 +233,6 @@ fn each_rule_fails_on_its_own_reading_and_a_clean_screen_passes() {
     assert!(report("http://o", dir.path(), &input).unwrap().is_empty());
     for (field, value, rule) in [
         ("overflow", json!(3), "no-horizontal-overflow"),
-        (
-            "shortcuts",
-            json!([{"to":"anywhere","arrives":true,"destinationOnScreen":true}]),
-            "no-redundant-shortcut",
-        ),
-        (
-            "shortcuts",
-            json!([{"to":"anywhere","arrives":false,"destinationOnScreen":false}]),
-            "no-redundant-shortcut",
-        ),
         ("chrome", json!("◆"), "squares-only"),
         ("squares", json!(["◇"]), "squares-only"),
         (

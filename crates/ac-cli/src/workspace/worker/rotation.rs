@@ -1,5 +1,5 @@
 use super::Result;
-use super::{launch, overlord, pi_setup, rotation_generated, seat, seat_settings};
+use super::{launch, overlord, rotation_generated, seat, seat_settings};
 use ac_agents::{
     account::{Binding, GO_METERS},
     worker::{WORKERS, worker},
@@ -70,16 +70,8 @@ pub(super) fn enabled_entry_names(entries: &[Entry], agent: &str, account: &str)
 pub(super) const PROVIDER_KEYS: ac_agents::account::ProviderKeys =
     &crate::workspace::vault::worker_provider_key;
 
-pub(super) fn discovered_binding(agent: &str) -> Result<Binding> {
-    let binding = Binding::discover(agent, PROVIDER_KEYS)?;
-    if agent == "pi" {
-        pi_setup::verify(&binding.pi_root()?, &binding.executable("pi")?)?;
-    }
-    Ok(binding)
-}
-
 pub(super) fn named_binding(agent: &str) -> Result<Binding> {
-    let binding = discovered_binding(agent)?;
+    let binding = Binding::discover(agent, PROVIDER_KEYS)?;
     let unreadable = usage_unreadable(&binding);
     let listed = unreadable
         && configured(&seat::agents_path()?)?
@@ -106,7 +98,7 @@ pub(super) fn inventory() -> Value {
         WORKERS
             .iter()
             .map(|worker| {
-                let profile = discovered_binding(worker.name);
+                let profile = Binding::discover(worker.name, PROVIDER_KEYS);
                 let model = launch::automatic(worker);
                 let delivery = caps.as_ref().and_then(|c| overlord::delivers(c, worker.name));
                 let model_name = match &model {
@@ -193,7 +185,7 @@ pub(super) fn select_with(
         if !observable(&caps, spec) || skip.iter().any(|s| s == spec.name) {
             continue;
         }
-        let Ok(binding) = discovered_binding(spec.name) else {
+        let Ok(binding) = Binding::discover(spec.name, PROVIDER_KEYS) else {
             continue;
         };
         if config

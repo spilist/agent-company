@@ -35,7 +35,7 @@
         {#if target.revision}<p>Requested <code>{target.revision}</code></p>{/if}
         {#if target.observed}<p>Observed <code>{target.observed}</code></p>{/if}
         {#each Object.entries(target.settings) as [name, ready]}
-          <p data-label><code>{name}</code> · {ready ? 'ready' : 'missing'}</p>
+          <p><code>{name}</code> · {ready ? 'ready' : 'missing'}</p>
         {/each}
         {#if target.status === 'uncertain'}
           <p>Awaiting target readback by {target.executor}. Do not repeat the deployment.</p>

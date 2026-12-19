@@ -8,7 +8,6 @@
   import { clockedStats } from './statsView.svelte.ts';
   import { openLists, reopen } from './release.svelte.ts';
   import SNAPSHOT from './company-stats.json';
-  import Notice from './Notice.svelte';
   let { data, root, endpoint, token, zoom, read }: { read: (href: string, from: HTMLElement) => void; data: Workspace; root: string; endpoint: string; token: string; zoom: (key: string) => void } = $props();
   const clocked = clockedStats(() => ({ endpoint, token, actor: data.actor, board: data.stats }));
   onMount(() => clocked.start());
@@ -175,12 +174,12 @@
         {/each}
         {#if timings.unsupported}<p>Frame timing unsupported</p>{/if}
         {#if timings.skipped}<p>{timings.skipped}</p>{/if}
-        {#if timings.memoryOnly}<Notice id="links-storage-unavailable">Storage unavailable · this page only</Notice>{/if}
+        {#if timings.memoryOnly}<p>Storage unavailable · this page only</p>{/if}
         <p class="muted">Latest four, oldest first. Up to 20 per measure over 7 days, local to this account.</p>
         <p class="muted">First view starts at navigation and can end on the compact home before the full board loads. It excludes sign-in and Back or Forward visits. Comment edits start at native input or a virtual keyboard preview or edit. Nearby edits count once. Both estimates end at the second animation frame after the change and skip hidden intervals. Actual paint may differ.</p>
       </section>
     {/if}
-    <p class="muted">State build is flagged above 1.5× the previous install when the previous sample took at least 100 ms. Install timings come from <code>evidence/perf-series.jsonl</code>. Worker statistics come from the journal. Code growth, host timers and the pull request list use the {SNAPSHOT.date} snapshot from <code>company-stats.json</code>.</p>
+    <p class="muted">State build is flagged above 1.5× the retained baseline when that baseline took at least 100 ms and alternating previous/current executables reproduce the slowdown on the same host. Install timings and that comparison come from <code>evidence/perf-series.jsonl</code>. Worker statistics come from the journal. Code growth, host timers and the pull request list use the {SNAPSHOT.date} snapshot from <code>company-stats.json</code>.</p>
     {#if stats}
       <h3>Workers per task</h3>
       <p class="totals">{stats.totals.tasks} tasks · {stats.totals.sorties} workers · {stats.totals.delivered} reported · {stats.totals.waiting} waiting · {stats.totals.uncertain} uncertain · {stats.totals.without_report} without report · {stats.totals.wasted} wasted · partial completion unknown · {stats.totals.wait_gaps} waits with a next worker</p>
@@ -207,7 +206,7 @@
           </details>
         {/if}
       {:else}
-        <Notice id="links-storage-unavailable" class="muted">The observation time could not be read, so no weekly wait is shown.</Notice>
+        <p class="muted">The observation time could not be read, so no weekly wait is shown.</p>
       {/if}
       <h3>Tokens</h3>
       <p class="muted">The journal has no token record per worker session.</p>

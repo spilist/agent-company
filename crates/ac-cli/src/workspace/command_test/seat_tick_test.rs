@@ -106,12 +106,7 @@ fn pickup_through(
         json!({"operation":"take","task":TASK,"expected":w.basis()}),
     );
     let taken = w.show();
-    let row = taken["seat"]["machines"][0]["agents"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|agent| agent["name"] == "codex")
-        .unwrap();
+    let row = &taken["seat"]["machines"][0]["agents"][0];
     assert_eq!(row["pickup"], "unobserved");
     let task = taken["journal"]["tasks"]
         .as_array()
@@ -129,12 +124,7 @@ fn pickup_through(
         json!({"operation":"report","task":TASK,"expected":w.basis(),"sortie":sortie,"summary":"Seat loop started me and I reported.","evidence":[{"reference":"fixture","observation":"One loop start reported"}]}),
     );
     let reported = w.show();
-    let codex = reported["seat"]["machines"][0]["agents"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|agent| agent["name"] == "codex")
-        .unwrap();
+    let codex = &reported["seat"]["machines"][0]["agents"][0];
     assert_eq!(codex["pickup"], "in_use", "{codex}");
     assert_eq!(codex["last"]["task"], TASK);
     assert_eq!(
@@ -147,12 +137,7 @@ fn pickup_through(
         w.start();
         let paused = w.show();
         assert_eq!(paused["seat"]["enabled"], true);
-        let row = paused["seat"]["machines"][0]["agents"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|agent| agent["name"] == "codex")
-            .unwrap();
+        let row = &paused["seat"]["machines"][0]["agents"][0];
         assert_eq!(row["last"]["task"], TASK);
         assert_eq!(row["pickup"], "unobserved", "{missing}");
         w.stop();

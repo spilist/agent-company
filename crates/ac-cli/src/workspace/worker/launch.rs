@@ -1,17 +1,6 @@
 use super::{Result, overlord, rotation, rotation_generated};
 use serde_json::{Value, json};
-use std::{
-    io::Write,
-    os::unix::{
-        fs::PermissionsExt,
-        net::{UnixListener, UnixStream},
-    },
-    path::{Path, PathBuf},
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
-};
+use std::path::Path;
 
 pub(super) const KEPT: [&str; 11] = [
     "PATH",
@@ -27,144 +16,10 @@ pub(super) const KEPT: [&str; 11] = [
     "TMUX_PANE",
 ];
 
-pub(super) fn pi_concurrency() -> Result<Option<String>> {
-    std::env::var_os("AC_WORKER_CONCURRENCY_PI")
-        .map(|value| {
-            let value = value
-                .into_string()
-                .map_err(|_| "AC_WORKER_CONCURRENCY_PI must be UTF-8")?;
-            validate_pi_concurrency(&value)
-        })
-        .transpose()
-}
-
-pub(super) fn recorded_pi_concurrency(record: &Value) -> Result<Option<String>> {
-    let Some(value) = record.get("pi_concurrency") else {
-        return Ok(None);
-    };
-    value
-        .as_str()
-        .ok_or_else(|| "recorded AC_WORKER_CONCURRENCY_PI is not a string".into())
-        .and_then(validate_pi_concurrency)
-        .map(Some)
-}
-
-fn validate_pi_concurrency(value: &str) -> Result<String> {
-    let limit: u16 = value
-        .parse()
-        .map_err(|_| "AC_WORKER_CONCURRENCY_PI must be a whole number from 1 to 1024")?;
-    if !(1..=1024).contains(&limit) {
-        return Err("AC_WORKER_CONCURRENCY_PI must be a whole number from 1 to 1024".into());
-    }
-    Ok(value.into())
-}
-
-pub(super) fn configure_pi_environment(
-    command: &mut std::process::Command,
-    limit: Option<&str>,
-    root: &Path,
-    overlord_socket: Option<&std::ffi::OsStr>,
-) {
-    command.env("AC_WORKER_PI", "1");
-    command.env("PI_HARDWARE_CURSOR", "1");
-    command.env(
-        "NODE_OPTIONS",
-        format!(
-            "--import={:?}",
-            root.join("extensions/ac-credential.mjs").to_string_lossy()
-        ),
-    );
-    if let Some(limit) = limit {
-        command.env("AC_WORKER_CONCURRENCY_PI", limit);
-    }
-    if let Some(socket) = overlord_socket.filter(|socket| Path::new(socket).is_absolute()) {
-        command.env("OVERLORD_SOCK", socket);
-    }
-}
-
-pub(super) fn ensure_pi_hardware_cursor(root: &Path, cwd: &Path) -> Result<()> {
-    for path in [root.join("settings.json"), cwd.join(".pi/settings.json")] {
-        let bytes = match std::fs::read(&path) {
-            Ok(bytes) => bytes,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(error) => return Err(error.into()),
-        };
-        let settings: Value = serde_json::from_slice(&bytes)?;
-        if settings.get("showHardwareCursor") == Some(&Value::Bool(false)) {
-            return Err(format!(
-                "Pi setting showHardwareCursor=false in {} disables guarded worker input",
-                path.display()
-            )
-            .into());
-        }
-    }
-    Ok(())
-}
-
-pub(super) struct PiCredential {
-    _room: tempfile::TempDir,
-    path: PathBuf,
-    served: Arc<AtomicBool>,
-    server: Option<std::thread::JoinHandle<()>>,
-}
-
-impl Drop for PiCredential {
-    fn drop(&mut self) {
-        if !self.served.load(Ordering::Acquire) {
-            let _ = UnixStream::connect(&self.path);
-        }
-        if let Some(server) = self.server.take() {
-            let _ = server.join();
-        }
-    }
-}
-
-pub(super) fn configure_pi_credential(
-    command: &mut std::process::Command,
-    key: &str,
-) -> Result<PiCredential> {
-    let room = tempfile::Builder::new()
-        .prefix("ac-pi-credential-")
-        .tempdir()?;
-    std::fs::set_permissions(room.path(), std::fs::Permissions::from_mode(0o700))?;
-    let path = room.path().join("handoff");
-    let listener = UnixListener::bind(&path)?;
-    listener.set_nonblocking(true)?;
-    let served = Arc::new(AtomicBool::new(false));
-    let thread_served = served.clone();
-    let secret = key.to_owned();
-    let server = std::thread::Builder::new()
-        .name("ac-pi-credential".into())
-        .spawn(move || {
-            loop {
-                match listener.accept() {
-                    Ok((mut stream, _)) => {
-                        let _ = stream.write_all(secret.as_bytes());
-                        let _ = stream.shutdown(std::net::Shutdown::Write);
-                        thread_served.store(true, Ordering::Release);
-                        break;
-                    }
-                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                        std::thread::sleep(std::time::Duration::from_millis(5));
-                    }
-                    Err(_) => break,
-                }
-            }
-        })?;
-    command.env("AC_PI_CREDENTIAL_SOCKET", &path);
-    Ok(PiCredential {
-        _room: room,
-        path,
-        served,
-        server: Some(server),
-    })
-}
-
 /// The paid Go model of the installation's OpenCode pair.
 const GO_MODEL: &str = "AC_WORKER_MODEL_OPENCODE";
 /// The free model of the same pair, tried first.
 const FREE_MODEL: &str = "AC_WORKER_FREE_MODEL_OPENCODE";
-const PI_MODEL: &str = "deepseek/deepseek-v4.1-flash-eco";
 
 fn setting(key: &str) -> Result<Option<String>> {
     std::env::var_os(key)
@@ -193,10 +48,6 @@ pub(super) fn model(
         None => setting(&key)?,
     };
     match value {
-        Some(value) if worker.name == "pi" && value != PI_MODEL => {
-            Err(format!("Pi is pinned to {PI_MODEL}; refusing model {value}").into())
-        }
-        None if worker.name == "pi" => Ok(Some(PI_MODEL.into())),
         Some(value) if !plain(&value) => Err(format!("Invalid model for {}", worker.name).into()),
         value => Ok(value),
     }
@@ -292,9 +143,6 @@ pub(super) fn begin(
     let worker = ac_agents::worker::worker(record["agent"].as_str().unwrap_or_default())
         .ok_or("AGENT is not a known agent")?;
     let model = record["model"].as_str();
-    if worker.name == "pi" && model != Some(PI_MODEL) {
-        return Err(format!("Pi starts only the recorded {PI_MODEL} model").into());
-    }
     let profile = record["account_binding"]["route"]["profile"].as_str();
     let prompt = files.join("prompt.txt");
     if worker.name == "opencode" && !record["account_binding"].is_null() {
@@ -312,6 +160,63 @@ pub(super) fn begin(
     Ok((worker.start(tree, &prompt, model, profile), None))
 }
 
-#[cfg(test)]
-#[path = "launch_tests.rs"]
-mod tests;
+#[test]
+fn model_is_one_argument_even_when_the_cli_has_a_default() {
+    for worker in ac_agents::worker::WORKERS {
+        for value in ["first", "second model"] {
+            let chosen = model(worker, Some(value)).unwrap();
+            let (tree, prompt) = (Path::new("/tree"), Path::new("/prompt"));
+            let start = worker.start(tree, prompt, chosen.as_deref(), Some("named"));
+            assert_eq!(start.argv.iter().filter(|a| *a == "--model").count(), 1);
+            assert_eq!(start.argv[2], value);
+            let profile: Vec<_> = start.argv[3..5].iter().collect();
+            let declared = worker.profile_arg.is_some();
+            assert_eq!(profile == ["--profile", "named"], declared);
+            assert_eq!(start.argv.contains(&"named".into()), declared);
+        }
+    }
+    let opencode = ac_agents::worker::worker("opencode").unwrap();
+    let named = opencode.start(Path::new("/tree"), Path::new("/prompt"), None, None);
+    assert_eq!(&named.argv[1..4], ["--auto", "--standalone", "--prompt"]);
+    assert!(model(opencode, Some("-x")).is_err());
+}
+
+#[test]
+fn only_the_same_model_pair_opens_and_keeps_the_complete_free_name() {
+    let free = "opencode/deepseek-v4.1-flash-free";
+    let go = "opencode-go/deepseek-v4.1-flash";
+    let pair = Pair::parse(free, go).unwrap();
+    for (free, go) in [
+        ("opencode/kimi-k3-free", go),
+        (free, "opencode-go/kimi-k3"),
+        (free, "opencode/deepseek-v4.1-flash"),
+        ("opencode-go/deepseek-v4.1-flash-free", go),
+        (
+            "opencode/deepseek-v4.1-flash#high-free",
+            "opencode-go/deepseek-v4.1-flash#high",
+        ),
+        ("opencode/a/b-free", "opencode-go/a/b"),
+        ("opencode/-free", "opencode-go/"),
+    ] {
+        assert!(Pair::parse(free, go).is_err(), "{free} {go}");
+    }
+    // The child fixtures use custom-free, with no version or hyphen before the suffix.
+    for fallback in [false, true] {
+        let config = pair.config(fallback);
+        assert_eq!(config["model"], free);
+        assert_eq!(config["small_model"], free);
+    }
+    // A record from an older release names one Go model and no pair: it is refused, not guessed.
+    let old = json!({"agent":"opencode","model":"opencode-go/kimi-k3","account_binding":{"opencode_db":true}});
+    assert!(begin(&old, Path::new("/tree"), Path::new("/files")).is_err());
+    let mut record = json!({"agent":"opencode","model":free,"go_model":go,"go_fallback":false,
+                            "account_binding":{"opencode_db":true}});
+    let (start, parsed) = begin(&record, Path::new("/tree"), Path::new("/files")).unwrap();
+    assert!(!start.argv.contains(&"--model".into()));
+    assert_eq!(parsed.unwrap(), pair);
+    record["account_binding"]["opencode_db"] = json!(false);
+    record["go_fallback"] = json!(true);
+    let (start, parsed) = begin(&record, Path::new("/tree"), Path::new("/files")).unwrap();
+    assert_eq!(&start.argv[1..3], ["--model", free]);
+    assert_eq!(parsed.unwrap(), pair);
+}

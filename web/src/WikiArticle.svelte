@@ -6,7 +6,6 @@
   import WikiContents from './WikiContents.svelte';
   import { publicationLabel, rememberReading } from './publicationReading.ts';
   import ReviewEvidence from './ReviewEvidence.svelte';
-  import Notice from './Notice.svelte';
   import { conversation, publication, wikiAddress } from './wikiLinks.ts';
   import type { Workspace } from './workspace.ts';
   let { root, data, id, download, disabled, reader }: {
@@ -86,14 +85,7 @@
     for (const code of blocks) {
       const pre = code.parentElement!;
       void renderer.then(({ draw }) => draw(pre, signal)).catch(() => {
-        if (!signal.aborted) {
-          const notice = document.createElement('span');
-          notice.className = 'notice-item';
-          notice.setAttribute('data-notice', 'wiki-diagram-error');
-          notice.setAttribute('role', 'status');
-          notice.textContent = 'Could not draw this diagram. Showing the source.\n';
-          pre.prepend(notice);
-        }
+        if (!signal.aborted) pre.prepend('Could not draw this diagram. Showing the source.\n');
       });
     }
     return () => controller.abort();
@@ -136,8 +128,8 @@
       {#if file?.text !== undefined}<CopyMarkdown source={file.text} />{/if}
       {#if content && file?.text !== undefined}<button onclick={() => source = !source}>{source ? 'Preview' : 'Source'}</button>{/if}
       {#if reader.origin === 'Files' && data?.files}<a href={data.files}>변경사항 보기</a>{/if}
-      {#if !file}<Notice id="wiki-loading" class="wiki-status">Loading…</Notice>
-      {:else if file.error}<Notice id="wiki-file-error">{file.error}</Notice>
+      {#if !file}<p role="status">Loading…</p>
+      {:else if file.error}<p role="alert">{file.error}</p>
       {:else if content && !source}{@render markdown()}
       {:else}<pre>{file.text}</pre>{/if}
     </article>
@@ -146,9 +138,9 @@
   {:else if data && page}
     <article class="publication" aria-label="Published conclusion" tabindex="-1" {@attach reader?.ready}>
       {#if full && page.head}
-        {#if !page.current || page.progress}<Notice id="wiki-publication-warning" class={`wiki-status${page.current ? '' : ' wiki-warning'}`}>{publicationLabel(page)}</Notice>{/if}
+        {#if !page.current || page.progress}<p class="status" class:warning={!page.current}>{publicationLabel(page)}</p>{/if}
       {:else}
-        <Notice id="wiki-publication-warning" class={`wiki-status${page.current ? '' : ' wiki-warning'}`}>{#if !page.head}Earlier publication · {/if}{page.status}{#if page.progress}{" · the accepted task settles it"}{/if}</Notice>
+        <p class="status" class:warning={!page.current}>{#if !page.head}Earlier publication · {/if}{page.status}{#if page.progress}{" · the accepted task settles it"}{/if}</p>
       {/if}
       {#if full}<h1>{page.title}</h1>{:else}<h3><a data-sveltekit-reload href={wikiAddress(root, page.id)}>{page.title} ↗</a></h3>{/if}
       {#if page.observation === 'matching' && page.html != null}
@@ -166,14 +158,12 @@
           </section>
         {/if}
       {:else}<p>The file no longer matches the reviewed conclusion.</p>{/if}
-      {#if page.problem}<Notice id="wiki-page-problem">{page.problem}</Notice>{/if}
+      {#if page.problem}<p role="alert">{page.problem}</p>{/if}
       <details><summary>Adoption evidence</summary>{#if full && page.head}<p>{page.status}</p>{/if}<p>Published by {page.publisher} · {page.basis ? `covers ${page.basis.coverage.count} messages` : 'Coverage unknown'}</p><p>Original authority: {page.authority?.kind ?? 'Legacy record'} {page.authority?.id ?? ''}</p><code>{page.path}</code><code>{page.digest}</code><ReviewEvidence {data} proposal={data.wiki.proposals.find(p => p.id === page.proposal)} /></details>
       <button disabled={disabled || page.observation !== 'matching'} onclick={() => void download(page.id, page.title)}>Download Markdown ↗</button>
     </article>
-  {:else if data}
-    <Notice id="wiki-not-found" class="wiki-status">Published page not found.</Notice>
-  {:else if !reader?.boardFailed}
-    <Notice id="wiki-loading" class="wiki-status">Loading…</Notice>
+  {:else if data || !reader?.boardFailed}
+    <p role="status">{data ? 'Published page not found.' : 'Loading…'}</p>
   {/if}
   {#if incoming.length}
     <section aria-label="Linked from" class="incoming">
@@ -206,8 +196,7 @@
   h1 { font-size: calc(var(--fs-read) * 1.6); }
   h3 { font-size: var(--fs-read); }
   .status { color: var(--fg-muted); font-size: var(--fs-meta); }
-  :global(.wiki-status) { color: var(--fg-muted); font-size: var(--fs-meta); }
-  :global(.wiki-warning) { color: var(--need); }
+  .warning { color: var(--need); }
   .markdown, .answer { font: var(--fs-read)/1.8 var(--sans); color: var(--prose); }
   .markdown :global(pre) { white-space: pre-wrap; }
   .markdown :global(table) { overflow-wrap: normal; display: block; overflow-x: auto; border-collapse: collapse; }

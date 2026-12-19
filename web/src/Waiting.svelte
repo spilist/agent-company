@@ -1,5 +1,4 @@
 <script lang="ts">
-  import Notice from './Notice.svelte';
   import { onMount } from 'svelte';
   import { productOfThread, productOfWait } from './products.ts';
   import { actorName, addressOf, elapsed, isSettled, placeOf, threadTitle, type Workspace } from './workspace.ts';
@@ -52,7 +51,7 @@
 </script>
 
 {#if !data.waiting}
-  <section class="waiting board-section" aria-label="Waiting"><Notice id="waiting-unavailable">Waiting list unavailable on this server.</Notice></section>
+  <section class="waiting board-section" aria-label="Waiting"><p>Waiting list unavailable on this server.</p></section>
 {:else if rows.length}
   <section class="waiting board-section" aria-label="Waiting">
     <p class="head section-title"><strong>Waiting</strong><span class="count">{rows.length}{#if moved}{` · ${moved} more under their goals`}{/if}</span></p>

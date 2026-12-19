@@ -1,6 +1,5 @@
 pub(super) const HELP: &str = "usage: ac worker start STORE ENDPOINT KEY NAME TASK [AGENT[:MODEL]] TARGET
        ac worker list
-       ac worker install-pi
        ac worker shortcut HOST CWD PROVIDER_SESSION queue|steer
        ac worker pass STORE ENDPOINT KEY NAME
        ac worker enter NAME

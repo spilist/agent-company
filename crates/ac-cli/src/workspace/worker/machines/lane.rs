@@ -12,7 +12,7 @@ pub(super) struct Lane {
 }
 
 pub(super) fn profiled(agent: &str) -> bool {
-    ac_agents::worker::worker(agent).is_some_and(|w| w.profile_arg.is_some() || w.name == "pi")
+    ac_agents::worker::worker(agent).is_some_and(|w| w.profile_arg.is_some())
 }
 
 impl Lane {

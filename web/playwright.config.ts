@@ -87,19 +87,12 @@ function measure(page: Page) {
       // of float error, so 43.9999 must read as the 44px the layout produced.
       return { size: Math.round(Math.min(r.width, r.height) * 1000) / 1000, name: (el.getAttribute('aria-label') || el.textContent || el.tagName).trim().slice(0, 30), width: Math.round(r.width * 10) / 10, height: Math.round(r.height * 10) / 10, minHeight: style.minHeight, minWidth: style.minWidth, display: style.display };
     }).sort((a, b) => a.size - b.size);
-    const onScreen = (el: Element) => {
-      const r = el.getBoundingClientRect(), style = getComputedStyle(el);
-      return r.width > 0 && r.height > 0 && style.display !== 'none' && style.visibility !== 'hidden' && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth;
-    };
-    const destinations = [...document.querySelectorAll<HTMLElement>('[data-destination]')];
-    const shortcuts = [...document.querySelectorAll<HTMLElement>('[data-shortcut-for]')].filter(onScreen).map(el => ({ to: el.dataset.shortcutFor ?? '', arrives: destinations.some(d => d.dataset.destination === el.dataset.shortcutFor), destinationOnScreen: destinations.some(d => d.dataset.destination === el.dataset.shortcutFor && onScreen(d)) }));
     return {
       overflow: document.documentElement.scrollWidth - innerWidth,
       squares,
       duplicateThread,
       boardCounts,
       smallestControls: controls.slice(0, 6),
-      shortcuts,
       chrome,
     };
   });

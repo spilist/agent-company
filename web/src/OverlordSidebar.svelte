@@ -1,5 +1,4 @@
 <script lang="ts">
-  import Notice from './Notice.svelte';
   import { onMount } from 'svelte';
   import PaneTree from '../../vendor/overlord/web/src/PaneTree.svelte';
   import { isHostFailed, isHostOnline } from '../../vendor/overlord/web/src/host-state';
@@ -59,13 +58,13 @@
   }
 </script>
 <section aria-label="Overlord terminals">
-  {#if error && !hosts.length}<Notice id="overlord-sessions-error">{error}</Notice>{/if}
+  {#if error && !hosts.length}<p role="status">{error}</p>{/if}
   {#if peers.length}<PaneTree {rows} {peers} knownHosts={known} onlineHosts={online} now={Date.now()} selected={terminals.current ? terminals.current.host + terminals.current.pane : ''} busy={false} readonly={true} onopen={open} onmove={async () => false} oncreate={() => {}}>
     {#snippet machineStats(peer: Peer)}{@const label = status(peer.name)}{#if label}<span class="summary" title={label}>{label}</span>{/if}{/snippet}
   </PaneTree>{/if}
 </section>
 <style>
-  .summary { color: var(--dim); }
+  p, .summary { color: var(--dim); }
   section :global(.machine) { display: flex; flex-wrap: wrap; height: auto; min-height: 24px; }
   section :global(.machine h2) { mask-image: none; white-space: normal; overflow-wrap: anywhere; }
   section :global(.machine-stats) { display: block; margin-left: auto; }

@@ -1,5 +1,4 @@
 <script lang="ts">
-  import Notice from './Notice.svelte';
   import type { Publication, Workspace } from './workspace.ts';
   import { wikiAddress } from './wikiLinks.ts';
   import { excerpt, publicationLabel } from './publicationReading.ts';
@@ -20,7 +19,7 @@
     <strong>{page.title}</strong>
     <span class="description" id={`info-${page.id}`}>{excerpt(page)}</span>
     <span class="meta" id={`when-${page.id}`}>
-      {#if page.resolved_at}<time datetime={page.resolved_at}>{published.format(new Date(page.resolved_at))}</time>{:else}<Notice id="publication-date-unavailable" tag="span">Date unavailable</Notice>{/if}
+      {#if page.resolved_at}<time datetime={page.resolved_at}>{published.format(new Date(page.resolved_at))}</time>{:else}Date unavailable{/if}
       {#if latest && page.observation === 'matching' && page.html != null && !data.read_publications?.includes(page.id)}
         <b>Unread</b>
       {/if}

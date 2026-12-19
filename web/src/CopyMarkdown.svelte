@@ -1,8 +1,6 @@
 <script lang="ts">
-  import Notice from './Notice.svelte';
   let { source }: { source: string } = $props();
   let copied = $state(false), manual = $state(false), busy = $state(false);
-  let copiedRevision = $state(0);
 
   async function copy() {
     busy = true;
@@ -10,7 +8,6 @@
     try {
       await navigator.clipboard.writeText(source);
       copied = true;
-      copiedRevision++;
     } catch {
       manual = true;
     } finally {
@@ -25,9 +22,9 @@
 </script>
 
 <button disabled={busy} onclick={copy}>Copy Markdown</button>
-{#if copied}<Notice id="copy-markdown-copied" tag="span" revision={copiedRevision} onclear={() => copied = false}>Copied</Notice>{/if}
+{#if copied}<span role="status">Copied</span>{/if}
 {#if manual}
-  <Notice id="copy-markdown-failed">Copy failed. Copy the selected Markdown manually.</Notice>
+  <p role="status">Copy failed. Copy the selected Markdown manually.</p>
   <textarea aria-label="Markdown source" readonly value={source} {@attach select}></textarea>
 {/if}
 

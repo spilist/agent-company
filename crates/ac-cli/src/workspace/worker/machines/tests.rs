@@ -256,23 +256,6 @@ fn a_peer_with_a_free_route_is_fit_while_go_is_exhausted() {
     assert!(!routed("og", false, false).fit("codex", false, true, at));
     assert!(!routed("og", true, true).fit("codex", false, true, at));
     assert!(!routed("o g", false, true).fit("codex", false, true, at));
-    let pi = serde_json::from_value::<Reading>(json!({
-        "profile":"recognized","observer":true,"configured":true,"quota":null,
-        "route":{"profile":"pi","provider":"opengateway","readable":false,"listed":true}
-    }))
-    .unwrap();
-    assert!(pi.lane("pi").is_some());
-    assert!(pi.fit("pi", false, true, at));
-    assert_eq!(availability("pi", Some(&pi), false, true, at, true), "Fit");
-    assert!(!pi.fit("pi", true, true, at));
-    assert!(
-        !serde_json::from_value::<Reading>(json!({
-            "profile":"recognized","observer":true,"configured":true,"quota":null,
-            "route":{"profile":"pi","provider":"opengateway","readable":false,"listed":false}
-        }))
-        .unwrap()
-        .fit("pi", false, true, at)
-    );
     let survey = |agents: serde_json::Value| -> Survey {
         serde_json::from_value(json!({"host":"peer","checked_at":at,"agents":agents})).unwrap()
     };
