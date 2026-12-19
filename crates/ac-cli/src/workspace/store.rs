@@ -349,6 +349,7 @@ pub(super) fn snapshot(
         links,
         repositories,
         stats,
+        reviewers: super::worker::reviewer::snapshot_for(root, &comments, &threads),
         schedules: super::schedule::project(&tx)?,
         journal,
         sessions,
@@ -393,7 +394,7 @@ pub fn tag(root: &Path, view: &str, revision: Option<i64>) -> Result<String> {
     let count = serde_json::to_string(&super::duty::count(&tx)?)?;
     let overdue = super::promises::overdue_tag(&tx)?;
     let perf = serde_json::to_string(&super::perf::projection(root))?;
-    let machines = super::worker::machines::tag(root);
+    let machines = super::worker::reviewer::worker_tag(root);
     let devices = super::push::devices::counts_readonly(root);
     let checkouts = super::repositories::checkouts();
     let catalogs: Vec<_> = super::repositories::all(&tx)?

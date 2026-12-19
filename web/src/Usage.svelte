@@ -10,7 +10,8 @@
     used: number; delta: number | null; stale: boolean;
   };
   type Outcome = { task: string; product: string; at: number; counted: boolean; installed: boolean; reviewed: boolean; passed: boolean; rejections: number };
-  type Report = { refreshBlocked: boolean; outcomes: Outcome[]; since: number; at: number; groups: Group[]; weekly: Week[]; coverage: Record<string, [number, number, number]> };
+  type ReviewerRun = { id: string; at: number; agent?: string | null; profile?: string | null; model?: string | null; status: string; reason?: string | null; tokens?: { input?: number | null; output?: number | null }; verified?: boolean };
+  type Report = { refreshBlocked: boolean; outcomes: Outcome[]; since: number; at: number; groups: Group[]; weekly: Week[]; coverage: Record<string, [number, number, number]>; reviewers?: ReviewerRun[] };
   let hours = $state(24);
   let reload = $state(0);
   let report = $state<Report>();
@@ -84,6 +85,14 @@
         {/each}
       {/if}
     {/each}
+    <h3>Reviewer runs</h3>
+    <small>Non-interactive ac reviewer runs recorded in the local ledger. Failures and reasons are shown.</small>
+    {#if report.reviewers?.length}
+      {#each report.reviewers.slice(0, 20) as run (run.id)}
+        <div class:fail={run.status !== 'succeeded'}>{stamp(run.at)} · {run.agent ?? '?'}{run.profile ? ' (' + run.profile + ')' : ''} / {run.model ?? '?'} · {run.status}{#if run.reason}: {run.reason}{/if}</div>
+        <small>{run.id} · input {number(run.tokens?.input ?? null)} · output {number(run.tokens?.output ?? null)}</small>
+      {/each}
+    {:else}<div>No reviewer runs in this period.</div>{/if}
     <h3>Weekly account use</h3>
     Includes activity outside AC. Change since the first reading in the same reset window.
     {#each report.weekly as w}
@@ -102,6 +111,7 @@
   summary { cursor: pointer; font-weight: 600; margin-block: var(--g2); }
   section { font-size: var(--fs-body); line-height: 1.5; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
   h3 { font-size: inherit; margin: var(--g3) 0 var(--g1); }
+  .fail { color: var(--err); }
   small { display: block; color: var(--dim); margin-bottom: var(--g2); }
   .total, .controls { display: flex; align-items: center; justify-content: space-between; gap: var(--g1); border-top: 1px solid var(--line); padding-block: var(--g1); }
   .total strong { text-transform: capitalize; }

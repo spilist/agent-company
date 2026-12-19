@@ -211,6 +211,16 @@ fn effective(dir: &Path, profile: Option<&str>) -> Result<Effective> {
     })
 }
 
+/// The effective top-level `model` of the CLI configuration and selected profile, if readable.
+pub(super) fn model(dir: &Path, profile: Option<&str>) -> Option<String> {
+    let effective = effective(dir, profile).ok()?;
+    effective
+        .setting("model")
+        .and_then(|item| item.as_str())
+        .filter(|value| !value.trim().is_empty())
+        .map(str::to_owned)
+}
+
 pub(super) fn evaluate(
     dir: &Path,
     profile: Option<&str>,

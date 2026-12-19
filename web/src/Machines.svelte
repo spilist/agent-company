@@ -198,6 +198,14 @@
     {#each machines.filter(m => !hasEvidence(m)) as m (m.host)}
       <div class="unread">{@render machine(m)}</div>
     {/each}
+    {#if data.reviewers?.length}
+      <section aria-label="Reviewer runs">
+        <strong>Reviewer runs</strong>
+        {#each data.reviewers.slice(0, 8) as run (run.id)}
+          <p class:fail={run.status !== 'succeeded'}>{stamp(run.at)} · {run.agent ?? '?'}{run.profile ? ' (' + run.profile + ')' : ''} · {run.model ?? '?'} · {run.status}{#if run.reason}: {run.reason}{/if}{#if run.verified === false} · unverified comment{/if}</p>
+        {/each}
+      </section>
+    {/if}
     {#if selected === 'help'}
       <section aria-label="About readiness">
         <p><strong>Ready</strong> means the CLI passed its checks. Dates show the last report, excluding tests. <strong>↻</strong> marks a report from an automatic start.</p>
@@ -269,7 +277,7 @@
   th .host { padding-inline: var(--g0); }
   strong { color: var(--fg); }
   .ready { color: var(--fg-muted); }
-  .warn { color: var(--err); }
+  .warn, .fail { color: var(--err); }
   table:has(time) td button { min-height: var(--g11); }
   time, .meta { color: var(--dim); }
   time { font-size: var(--fs-tag); }

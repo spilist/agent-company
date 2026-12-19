@@ -70,8 +70,19 @@ pub(super) fn enabled_entry_names(entries: &[Entry], agent: &str, account: &str)
 pub(super) const PROVIDER_KEYS: ac_agents::account::ProviderKeys =
     &crate::workspace::vault::worker_provider_key;
 
+fn setting() -> ac_agents::account::Setting<'static> {
+    &crate::workspace::settings::worker_setting
+}
+
 pub(super) fn named_binding(agent: &str) -> Result<Binding> {
-    let binding = Binding::discover(agent, PROVIDER_KEYS)?;
+    named_binding_with(agent, setting())
+}
+
+pub(super) fn named_binding_with(
+    agent: &str,
+    values: ac_agents::account::Setting,
+) -> Result<Binding> {
+    let binding = Binding::discover_with(agent, PROVIDER_KEYS, values)?;
     let unreadable = usage_unreadable(&binding);
     let listed = unreadable
         && configured(&seat::agents_path()?)?
@@ -98,7 +109,7 @@ pub(super) fn inventory() -> Value {
         WORKERS
             .iter()
             .map(|worker| {
-                let profile = Binding::discover(worker.name, PROVIDER_KEYS);
+                let profile = Binding::discover_with(worker.name, PROVIDER_KEYS, setting());
                 let model = launch::automatic(worker);
                 let delivery = caps.as_ref().and_then(|c| overlord::delivers(c, worker.name));
                 let model_name = match &model {
@@ -144,9 +155,9 @@ struct UsageAdmitsInputs {
 pub(super) struct Selected {
     pub agent: String,
     pub binding: Binding,
-    model: Option<String>,
-    pair: Option<launch::Pair>,
-    fallback: bool,
+    pub(super) model: Option<String>,
+    pub(super) pair: Option<launch::Pair>,
+    pub(super) fallback: bool,
 }
 
 impl Selected {
@@ -175,6 +186,29 @@ pub(super) fn select_with(
     base: &str,
     skips: &dyn Fn() -> Result<Vec<String>>,
 ) -> Result<Selected> {
+    select_impl(store, base, skips, setting(), |_| true)
+}
+
+/// Selects a CLI that has a non-interactive reviewer recipe, using the same cursor,
+/// account, profile, quota and allowlist decisions as worker starts.
+pub(super) fn select_reviewer(store: &Path, base: &str) -> Result<Selected> {
+    let db = crate::storage::read_database(&store.join("journal.sqlite3"))?;
+    select_impl(
+        store,
+        base,
+        &|| seat_settings::settings(&db)?.skipped_here(|| seat_settings::here(base)),
+        setting(),
+        |agent| worker(agent).is_some_and(|spec| spec.reviewer()),
+    )
+}
+
+fn select_impl(
+    store: &Path,
+    base: &str,
+    skips: &dyn Fn() -> Result<Vec<String>>,
+    values: ac_agents::account::Setting,
+    capable: fn(&str) -> bool,
+) -> Result<Selected> {
     let path = seat::agents_path()?;
     let skip = skips()?;
     let config = configured(&path)?;
@@ -182,10 +216,10 @@ pub(super) fn select_with(
     let mut bindings = HashMap::new();
     let snapshot = overlord::quotas(base).unwrap_or_default();
     for spec in WORKERS {
-        if !observable(&caps, spec) || skip.iter().any(|s| s == spec.name) {
+        if !observable(&caps, spec) || skip.iter().any(|s| s == spec.name) || !capable(spec.name) {
             continue;
         }
-        let Ok(binding) = Binding::discover(spec.name, PROVIDER_KEYS) else {
+        let Ok(binding) = Binding::discover_with(spec.name, PROVIDER_KEYS, values) else {
             continue;
         };
         if config
@@ -194,7 +228,7 @@ pub(super) fn select_with(
         {
             continue;
         }
-        if let Ok(automatic) = launch::automatic(spec) {
+        if let Ok(automatic) = launch::automatic_with(spec, values) {
             bindings.insert(spec.name, (binding, automatic));
         }
     }
