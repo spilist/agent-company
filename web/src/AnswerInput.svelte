@@ -20,6 +20,7 @@
   // The composing syllable is shown inside the input at the caret, so it is never drawn away from where it will land.
   const shown = $derived(value.slice(0, start) + composing + value.slice(composing ? end : start));
   $effect(() => { if (composing) void tick().then(() => editor.setSelectionRange(start + composing.length, start + composing.length)); });
+  $effect(() => { if (!problem) return; void tick().then(() => editor?.closest('form')?.querySelector<HTMLElement>('[data-notice="answer-clipboard"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })); });
   function remember() { if (composing) return; start = editor.selectionStart; end = editor.selectionEnd; }
   function insert(text: string) {
     if (text.includes('\x1b')) return;
