@@ -111,6 +111,27 @@ fn publish_failed(
     Err(failed.reason.unwrap_or(detail).into())
 }
 
+/// After claim_resume, an unreadable read-back must leave a retryable row instead of
+/// holding a fresh posting lease that refuses the next retry until its deadline.
+#[allow(clippy::too_many_arguments)]
+fn release_unconfirmed(
+    args: &Args,
+    record: &RunRecord,
+    result: &str,
+    parts: u64,
+    posted: u64,
+    deadline: u64,
+    reason: String,
+) -> Result<()> {
+    let mut failed = record.clone();
+    failed.status = "failed".into();
+    failed.reason = Some(reason.clone());
+    failed.comment = None;
+    failed.verified = false;
+    ledger::save(&args.store, &failed, Some(result), parts, posted, deadline)?;
+    Err(reason.into())
+}
+
 fn resume_publish(
     args: &Args,
     stored: ledger::Stored,
@@ -192,11 +213,18 @@ fn resume_publish(
                     );
                 }
                 Seen::Unreadable => {
-                    return Err(format!(
-                        "댓글 조각 {part}/{parts}를 {}에서 읽지 못해 확인하지 못함; 기록은 바꾸지 않았으니 다시 시도",
-                        args.endpoint
-                    )
-                    .into());
+                    return release_unconfirmed(
+                        args,
+                        &saved,
+                        result,
+                        parts,
+                        posted,
+                        stored.deadline,
+                        format!(
+                            "댓글 조각 {part}/{parts}를 {}에서 읽지 못해 확인하지 못함",
+                            args.endpoint
+                        ),
+                    );
                 }
                 Seen::Absent => {}
             }
@@ -234,11 +262,18 @@ fn resume_publish(
                 );
             }
             Seen::Unreadable => {
-                return Err(format!(
-                    "댓글 조각 {part}/{parts} 게시 후 {}에서 읽지 못해 확인하지 못함; 기록은 바꾸지 않았으니 다시 시도",
-                    args.endpoint
-                )
-                .into());
+                return release_unconfirmed(
+                    args,
+                    &saved,
+                    result,
+                    parts,
+                    posted,
+                    stored.deadline,
+                    format!(
+                        "댓글 조각 {part}/{parts} 게시 후 {}에서 읽지 못해 확인하지 못함",
+                        args.endpoint
+                    ),
+                );
             }
         }
         posted = part;

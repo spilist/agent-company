@@ -269,6 +269,7 @@ pub(crate) fn merge_entries(
     let mut success_markers: HashMap<String, RunRecord> = HashMap::new();
     for (id, thread, actor, body) in entries {
         if let Some(mut parsed) = parse_marker(body) {
+            let raw = parsed.clone();
             parsed.comment = Some((*id).to_owned());
             parsed.thread = (*thread).to_owned();
             parsed.posted_by = Some((*actor).to_owned());
@@ -283,7 +284,7 @@ pub(crate) fn merge_entries(
                     by_id.insert(parsed.id.clone(), merged);
                 }
             } else if parsed.status == "succeeded" {
-                success_markers.insert(parsed.id.clone(), parsed.clone());
+                success_markers.insert(parsed.id.clone(), raw);
                 by_id.insert(parsed.id.clone(), parsed);
             } else {
                 by_id.insert(parsed.id.clone(), parsed);
@@ -320,10 +321,19 @@ pub(crate) fn merge_entries(
             }
         }
         let intact = complete
-            && success
-                .result_sha256
-                .as_deref()
-                .is_some_and(|sha| crate::storage::digest(rebuilt.as_bytes()) == sha);
+            && super::record::render_success(&success, &rebuilt)
+                .ok()
+                .is_some_and(|(_, expected)| {
+                    expected.len() == parts as usize
+                        && expected.iter().enumerate().all(|(index, body)| {
+                            let key = if index == 0 {
+                                main.clone()
+                            } else {
+                                format!("{main}-p{}", index + 1)
+                            };
+                            bodies.get(key.as_str()) == Some(&body.as_str())
+                        })
+                });
         let current = by_id.get(&id).cloned();
         if intact {
             if current
