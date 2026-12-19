@@ -138,7 +138,9 @@ fn a_single_digit_docs_value_binds_its_generated_change() {
         json!([
             [
                 "generated-output::docs::manual_profile_adr",
-                [[format!("if !texts(read(doc), {value}) {{ push_err() }}")]]
+                [[format!(
+                    "if !texts(read(doc), {value}) {{ push_err() }}; if texts(read(other), 1) {{ unchanged() }}"
+                )]]
             ],
             ["docs-manual::profile_source_adr", [[value]]]
         ])
@@ -149,6 +151,30 @@ fn a_single_digit_docs_value_binds_its_generated_change() {
     assert!(
         table.contains("| docs-manual::profile_source_adr |"),
         "{table}"
+    );
+}
+
+#[test]
+fn a_relation_diagnostic_cannot_hide_a_reversed_predicate() {
+    let render = |message: &str, negated: bool| {
+        json!([
+            [
+                "generated-output::docs::manual_relation",
+                [[format!(
+                    "if {}nonempty_text(target) {{ errors.push(\"{message}\"); }}",
+                    if negated { "!" } else { "" }
+                )]]
+            ],
+            ["docs-manual::relation_rule", [[message]]]
+        ])
+    };
+    let before = render("old relation message", true);
+    let after = render("new relation message", false);
+    assert!(
+        render_changes(&before, &after)
+            .unwrap_err()
+            .to_string()
+            .contains("outside its sampled rule values")
     );
 }
 

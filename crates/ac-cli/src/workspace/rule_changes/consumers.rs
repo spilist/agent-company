@@ -209,7 +209,7 @@ fn imports_from_module(
         let tokens = use_tokens(clause);
         let mut at = 0;
         parse_use_tree(&tokens, &mut at, &mut Vec::new(), &mut paths);
-        paths.into_iter().any(|path| {
+        paths.into_iter().any(|(path, alias)| {
             let Some(resolved) = resolve_use_path(&path, consumer) else {
                 return false;
             };
@@ -225,6 +225,12 @@ fn imports_from_module(
             resolved.len() == module.len() + 1
                 && resolved[..module.len()] == *module
                 && names.contains(&resolved[module.len()])
+                || resolved == *module
+                    && alias.as_ref().is_some_and(|alias| {
+                        names
+                            .iter()
+                            .any(|name| code.contains(&format!("{alias}::{name}")))
+                    })
         })
     })
 }
@@ -262,18 +268,18 @@ fn parse_use_tree(
     tokens: &[String],
     at: &mut usize,
     prefix: &mut Vec<String>,
-    paths: &mut Vec<Vec<String>>,
+    paths: &mut Vec<(Vec<String>, Option<String>)>,
 ) {
     loop {
         let Some(token) = tokens.get(*at) else {
             if !prefix.is_empty() {
-                paths.push(prefix.clone());
+                paths.push((prefix.clone(), None));
             }
             return;
         };
         if token == "," || token == "}" {
             if !prefix.is_empty() {
-                paths.push(prefix.clone());
+                paths.push((prefix.clone(), None));
             }
             return;
         }
@@ -292,17 +298,33 @@ fn parse_use_tree(
         }
         if token == "as" {
             *at += 1;
+            let alias = tokens.get(*at).cloned();
             if *at < tokens.len() {
                 *at += 1;
             }
             if !prefix.is_empty() {
-                paths.push(prefix.clone());
+                paths.push((prefix.clone(), alias));
             }
+            return;
+        }
+        if token == "self" && !prefix.is_empty() {
+            *at += 1;
+            let alias = if tokens.get(*at).is_some_and(|token| token == "as") {
+                *at += 1;
+                let alias = tokens.get(*at).cloned();
+                if *at < tokens.len() {
+                    *at += 1;
+                }
+                alias
+            } else {
+                None
+            };
+            paths.push((prefix.clone(), alias));
             return;
         }
         if token == "*" {
             prefix.push(token.clone());
-            paths.push(prefix.clone());
+            paths.push((prefix.clone(), None));
             prefix.pop();
             *at += 1;
             return;
@@ -313,7 +335,7 @@ fn parse_use_tree(
             *at += 1;
             continue;
         }
-        paths.push(prefix.clone());
+        paths.push((prefix.clone(), None));
         prefix.pop();
         return;
     }

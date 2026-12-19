@@ -1,5 +1,6 @@
 use super::render::{Rules, assembly_fragment, generated_result};
 use serde_json::Value;
+use std::collections::BTreeSet;
 
 type Result<T> = super::super::Result<T>;
 
@@ -49,9 +50,9 @@ pub(super) fn validate_assembly_changes(
         let new = generated_result(after, name)
             .ok_or_else(|| format!("Generated output {name} is not a string"))?;
         let scalars = changed_scalars(before, after);
-        if assembly_skeleton(before, suite, name, old, &scalars, false)
-            != assembly_skeleton(after, suite, name, new, &scalars, true)
-        {
+        let old = assembly_skeleton(before, suite, name, old);
+        let new = assembly_skeleton(after, suite, name, new);
+        if !scalar_rewrite(&old, &new, &scalars) {
             return Err(format!(
                 "Generated output {name} changes outside its sampled rule fragments"
             )
@@ -68,14 +69,16 @@ pub(super) fn validate_data_fragments(
 ) -> Result<()> {
     let scalars = changed_scalars(before, after);
     for name in changed_names {
-        if !name.starts_with("generated-output::docs::manual_profile_") {
+        if !name.starts_with("generated-output::docs::manual_profile_")
+            && name != "generated-output::docs::manual_relation"
+        {
             continue;
         }
         let old = generated_result(before, name)
             .ok_or_else(|| format!("Generated output {name} is not a string"))?;
         let new = generated_result(after, name)
             .ok_or_else(|| format!("Generated output {name} is not a string"))?;
-        if scalar_skeleton(old, &scalars, false) != scalar_skeleton(new, &scalars, true) {
+        if !scalar_rewrite(old, new, &scalars) {
             return Err(
                 format!("Generated output {name} changes outside its sampled rule values").into(),
             );
@@ -135,14 +138,7 @@ fn duty_fragment(fragment: &str) -> Result<(String, Vec<(u64, u64)>)> {
     Ok((format!("{prefix}{marker}){suffix}"), ranges))
 }
 
-fn assembly_skeleton(
-    rules: &Rules,
-    suite: &str,
-    name: &str,
-    assembled: &str,
-    scalars: &[(String, String, String)],
-    after: bool,
-) -> String {
+fn assembly_skeleton(rules: &Rules, suite: &str, name: &str, assembled: &str) -> String {
     let prefix = format!("generated-output::{suite}::");
     let mut fragments = rules
         .iter()
@@ -174,10 +170,6 @@ fn assembly_skeleton(
     let mut skeleton = assembled.to_owned();
     for (fragment, text) in fragments {
         skeleton = skeleton.replace(text, &format!("\u{1}fragment:{fragment}\u{1}"));
-    }
-    for (marker, old, new) in scalars {
-        let text = if after { new } else { old };
-        skeleton = replace_scalar(&skeleton, text, marker);
     }
     skeleton
 }
@@ -215,40 +207,33 @@ fn changed_scalars(before: &Rules, after: &Rules) -> Vec<(String, String, String
     changes
 }
 
-fn scalar_skeleton(text: &str, scalars: &[(String, String, String)], after: bool) -> String {
-    let mut skeleton = text.to_owned();
-    for (marker, old, new) in scalars {
-        skeleton = replace_scalar(&skeleton, if after { new } else { old }, marker);
-    }
-    skeleton
-}
-
-fn replace_scalar(text: &str, value: &str, marker: &str) -> String {
-    if value.is_empty() {
-        return text.to_owned();
-    }
-    let word_char = |char: char| char.is_alphanumeric() || char == '_';
-    let bounded = value.chars().next().is_some_and(word_char)
-        || value.chars().next_back().is_some_and(word_char);
-    let mut replaced = String::with_capacity(text.len());
-    let mut cursor = 0;
-    while let Some(offset) = text[cursor..].find(value) {
-        let start = cursor + offset;
-        let end = start + value.len();
-        let before = text[..start].chars().next_back();
-        let after = text[end..].chars().next();
-        let isolated =
-            !bounded || (!before.is_some_and(word_char) && !after.is_some_and(word_char));
-        replaced.push_str(&text[cursor..start]);
-        if isolated {
-            replaced.push_str(marker);
-        } else {
-            replaced.push_str(value);
+fn scalar_rewrite(before: &str, after: &str, scalars: &[(String, String, String)]) -> bool {
+    let mut pending = vec![(0, 0)];
+    let mut seen = BTreeSet::new();
+    while let Some((old_at, new_at)) = pending.pop() {
+        if !seen.insert((old_at, new_at)) {
+            continue;
         }
-        cursor = end;
+        if before[old_at..] == after[new_at..] {
+            return true;
+        }
+        if let (Some(old), Some(new)) = (
+            before[old_at..].chars().next(),
+            after[new_at..].chars().next(),
+        ) && old == new
+        {
+            pending.push((old_at + old.len_utf8(), new_at + new.len_utf8()));
+        }
+        for (_, old, new) in scalars {
+            if old.is_empty() {
+                continue;
+            }
+            if before[old_at..].starts_with(old) && after[new_at..].starts_with(new) {
+                pending.push((old_at + old.len(), new_at + new.len()));
+            }
+        }
     }
-    replaced.push_str(&text[cursor..]);
-    replaced
+    false
 }
 
 fn changed_values(

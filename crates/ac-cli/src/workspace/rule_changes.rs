@@ -10,6 +10,7 @@ use std::{
 mod audit;
 mod consumers;
 mod output_binding;
+mod preparation;
 mod render;
 mod rust_outputs;
 mod sampling;
@@ -202,9 +203,17 @@ pub(super) fn prepare(
     if table.len() > 65536 {
         return Err("Question rule changes must contain at most 65536 bytes".into());
     }
-    if inputs.specs.is_some() {
-        cache_store(root, &cache_key(&inputs), &table)?;
+    let cache = inputs.specs.as_ref().map(|_| cache_key(&inputs));
+    if let Some(cache) = &cache {
+        cache_store(root, cache, &table)?;
     }
+    let implementation = implementation_digest();
+    preparation::store(
+        root,
+        &preparation::key(thread, options, &checkout, &implementation),
+        &implementation,
+        cache.as_deref(),
+    )?;
     Ok(Some(table))
 }
 
@@ -221,15 +230,15 @@ pub(super) fn verify(
     let Some(checkout) = checkout(db, thread, options)? else {
         return question(supplied);
     };
-    let Some(inputs) = inputs(options, &checkout)? else {
-        return question(supplied);
-    };
-    let expected = if inputs.specs.is_some() {
-        cache_read(root, &cache_key(&inputs))?.ok_or(
+    let implementation = implementation_digest();
+    let key = preparation::key(thread, options, &checkout, &implementation);
+    let expected = match preparation::read(root, &key, &implementation)?.ok_or(
+        "The installation rule changes have not been prepared by the server; use workspace ask",
+    )? {
+        Some(cache) => cache_read(root, &cache)?.ok_or(
             "The installation rule changes have not been prepared by the server; use workspace ask",
-        )?
-    } else {
-        String::new()
+        )?,
+        None => String::new(),
     };
     if expected.len() > 65536 {
         return Err("Question rule changes must contain at most 65536 bytes".into());
@@ -264,13 +273,8 @@ fn checkout(
 
 fn cache_key(inputs: &Inputs) -> String {
     let mut digest = Sha256::new();
-    digest.update(b"ac-rule-changes-v2\0");
-    digest.update(include_bytes!("rule_changes.rs"));
-    digest.update(include_bytes!("rule_changes/audit.rs"));
-    digest.update(include_bytes!("rule_changes/sampling.rs"));
-    digest.update(include_bytes!("rule_changes/render.rs"));
-    digest.update(include_bytes!("rule_changes/rust_outputs.rs"));
-    digest.update(include_bytes!("rule_changes/output_binding.rs"));
+    digest.update(b"ac-rule-changes-v3\0");
+    digest.update(implementation_digest().as_bytes());
     digest.update(inputs.base.trim().as_bytes());
     digest.update(b"\0");
     digest.update(inputs.commit.as_bytes());
@@ -281,6 +285,24 @@ fn cache_key(inputs: &Inputs) -> String {
         digest.update(spec.executable.as_bytes());
         digest.update([u8::from(spec.receipts)]);
     }
+    digest
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+fn implementation_digest() -> String {
+    let mut digest = Sha256::new();
+    digest.update(b"ac-rule-implementation-v1\0");
+    digest.update(include_bytes!("rule_changes.rs"));
+    digest.update(include_bytes!("rule_changes/audit.rs"));
+    digest.update(include_bytes!("rule_changes/consumers.rs"));
+    digest.update(include_bytes!("rule_changes/preparation.rs"));
+    digest.update(include_bytes!("rule_changes/sampling.rs"));
+    digest.update(include_bytes!("rule_changes/render.rs"));
+    digest.update(include_bytes!("rule_changes/rust_outputs.rs"));
+    digest.update(include_bytes!("rule_changes/output_binding.rs"));
     digest
         .finalize()
         .iter()
