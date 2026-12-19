@@ -784,7 +784,17 @@ for (const width of [390, 1280]) {
     await matrix.getByRole('rowheader', { name: 'codex', exact: true }).getByRole('button').click();
     await expect(panel.locator('.quota[data-agent=codex]').first()).toBeFocused();
     await expect(panel.locator('.quota[data-agent=codex]').first()).toBeInViewport();
-    await panel.getByRole('button', { name: /desktop pi,/ }).click();
-    await expect(panel.getByRole('region', { name: 'CLI details' })).toBeVisible();
+    const details = panel.getByRole('region', { name: 'CLI details' });
+    const pi = panel.getByRole('button', { name: /desktop pi,/ });
+    await pi.click();
+    await expect(details.getByText(/Login, model/)).toBeInViewport({ ratio: 1 });
+    if (width === 390) await page.setViewportSize({ width, height: 664 });
+    const agy = panel.getByRole('button', { name: /desktop agy,/ });
+    await agy.focus();
+    await page.keyboard.press('Enter');
+    await expect(agy).toBeFocused();
+    await expect(details.getByText(/No quota reading/)).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press('Space');
+    await expect(details).toHaveCount(0);
   });
 }

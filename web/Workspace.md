@@ -150,6 +150,8 @@ The [commander response](../crates/ac-cli/src/workspace/worker/machines/limits.r
 An [unrecognized provider](<../docs/design/reviews/Quota Providers.md>) cannot replace a supported provider’s account with the same identifier.
 An account shows its weekly usage number when the local ledger has a matching record.
 An account without that record stays unnumbered.
+Conflicting local readings for one identity leave its allowance unknown in either input order.
+Selecting a status scrolls the explanation into view while keeping keyboard focus on the control.
 The display keeps collection failures visible alongside the best available reading and never assigns a shared account to a host by name.
 Each row shows the source, measurement time, remaining allowance and reset delay for each live window, including ties and banked reset expiries.
 Unrecognized bucket names receive numbered labels to keep private text off the wire.

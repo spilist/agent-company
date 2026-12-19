@@ -87,6 +87,9 @@
   $effect(() => { if (reading && reading.host !== reachHost) reading = undefined; });
 
   let panel: HTMLDivElement;
+  $effect(() => {
+    if (selected) panel.querySelector('section')?.scrollIntoView({ block: 'start' });
+  });
   $effect.pre(() => {
     const focused = panel?.querySelector<HTMLButtonElement>('[data-machine]:focus');
     const machine = machines.find(m => m.host === focused?.dataset.machine);

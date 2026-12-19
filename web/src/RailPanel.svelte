@@ -77,9 +77,9 @@
     {@const more = readings.slice(1)}
     <Notice id="account-reading" tag="span"><button class="brief" class:expired={!!issue || readings.some(a => a.error || condition(a, now, false))}
       onclick={() => showLimits(latest.index)} title="Latest account · lowest remaining window · see all limits">
-      {#if issue}{issue}{:else if low}{low.remaining}% ↻ {resetIn(low.resetsAt, now)}{/if}
+      {#if latest.error === 'Conflicting local readings'}Conflicting readings{:else if issue}{issue}{:else if low}{low.remaining}% ↻ {resetIn(low.resetsAt, now)}{/if}
       <span>{latest.shared ? 'Shared' : 'Local'} {latest.updatedAt && latest.updatedAt <= now ? Math.floor((now - latest.updatedAt) / 60000) + 'm ago' : '· check time'}</span>
-      {#if latest.error}<span>{latest.error.includes('login required') ? 'Login required' : 'Check failed'}</span>{/if}
+      {#if latest.error && latest.error !== 'Conflicting local readings'}<span>{latest.error.includes('login required') ? 'Login required' : 'Check failed'}</span>{/if}
       {#if more.length}<span>+{more.length} {more.some(a => a.error || condition(a, now, false)) ? '· check' : 'accounts'}</span>{/if}
     </button></Notice>
   {:else if quotas}

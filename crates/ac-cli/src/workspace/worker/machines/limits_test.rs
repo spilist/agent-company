@@ -36,3 +36,26 @@ fn display_keeps_unique_subscriptions_and_failure_without_private_fields() {
         [false, false, true, false, false]
     );
 }
+
+#[test]
+fn conflicting_local_limits_are_unknown_in_either_order() {
+    let at = 90_000_000;
+    let row = |value| {
+        json!({"id":"account","provider":"codex","updated_at":at,
+        "windows":[{"label":"7d","remaining":value}]})
+    };
+    let limits = |a, b| accounts(&json!({"accounts":[row(a),row(b)]}), at, None);
+    let unknown = limits(97, 0);
+    assert_eq!(unknown, limits(0, 97));
+    assert_eq!(unknown.len(), 1);
+    assert_eq!(unknown[0]["current"], false);
+    assert_eq!(unknown[0]["windows"], json!([]));
+    assert_eq!(unknown[0]["error"], "Conflicting local readings");
+    let same = accounts(
+        &json!({"accounts":[row(97)],"shared_accounts":[row(97)]}),
+        at,
+        None,
+    );
+    assert_eq!(same.len(), 1);
+    assert_eq!(same[0]["current"], true);
+}

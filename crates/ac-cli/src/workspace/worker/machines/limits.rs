@@ -54,6 +54,13 @@ fn accounts(snapshot: &Value, at: u64, ledger: Option<&rusqlite::Connection>) ->
         .into_iter()
         .enumerate()
         .map(|(index, ((provider, id, cli), rows))| {
+            if let Some((_, local)) = rows.iter().find(|(source, _)| *source == "Local")
+                && rotation::matching_account(rotation::accounts(snapshot), id, local["provider"].as_str().unwrap_or_default()).is_none()
+            {
+                return json!({"provider":provider,"cli":cli,"id":index.to_string(),
+                    "source":"Local","updated_at":0,"current":false,"windows":[],
+                    "error":"Conflicting local readings"});
+            }
             let mut failures = Vec::new();
             let mut best = None;
             for (source, a) in rows {
