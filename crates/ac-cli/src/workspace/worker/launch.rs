@@ -21,11 +21,8 @@ const GO_MODEL: &str = "AC_WORKER_MODEL_OPENCODE";
 /// The free model of the same pair, tried first.
 const FREE_MODEL: &str = "AC_WORKER_FREE_MODEL_OPENCODE";
 
-fn setting(key: &str) -> Result<Option<String>> {
-    std::env::var_os(key)
-        .map(|s| s.into_string().map_err(|_| format!("{key} must be UTF-8")))
-        .transpose()
-        .map_err(Into::into)
+fn values() -> ac_agents::account::Setting<'static> {
+    &crate::workspace::settings::worker_setting
 }
 
 fn plain(value: &str) -> bool {
@@ -41,6 +38,14 @@ fn plain(value: &str) -> bool {
 pub(super) fn model(
     worker: &ac_agents::worker::Worker,
     explicit: Option<&str>,
+) -> Result<Option<String>> {
+    model_with(worker, explicit, values())
+}
+
+pub(super) fn model_with(
+    worker: &ac_agents::worker::Worker,
+    explicit: Option<&str>,
+    setting: ac_agents::account::Setting,
 ) -> Result<Option<String>> {
     let key = format!("AC_WORKER_MODEL_{}", worker.name.to_ascii_uppercase());
     let value = match explicit {
@@ -125,8 +130,15 @@ pub(super) fn entry_quotas(record: &Value) -> Option<Value> {
 pub(super) fn automatic(
     worker: &ac_agents::worker::Worker,
 ) -> Result<(Option<String>, Option<Pair>)> {
+    automatic_with(worker, values())
+}
+
+pub(super) fn automatic_with(
+    worker: &ac_agents::worker::Worker,
+    setting: ac_agents::account::Setting,
+) -> Result<(Option<String>, Option<Pair>)> {
     if worker.name != "opencode" {
-        return Ok((model(worker, None)?, None));
+        return Ok((model_with(worker, None, setting)?, None));
     }
     let (Some(free), Some(go)) = (setting(FREE_MODEL)?, setting(GO_MODEL)?) else {
         return Err(format!("Automatic OpenCode needs {FREE_MODEL} and {GO_MODEL}").into());

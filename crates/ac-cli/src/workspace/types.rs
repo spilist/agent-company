@@ -427,6 +427,8 @@ pub struct View {
     pub repositories: Vec<super::repositories::Shown>,
     /// Worker statistics from the journal records, for the company index.
     pub stats: super::stats::Stats,
+    /// Recent reviewer runs projected from the local ledger and recorded comments.
+    pub(crate) reviewers: Vec<super::worker::reviewer::RunRecord>,
     pub schedules: Vec<super::schedule::ScheduleView>,
     pub comments: Vec<Comment>,
     pub wiki: super::wiki::Wiki,

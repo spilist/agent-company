@@ -283,8 +283,8 @@ pub(super) fn held(name: &str) -> Result<(String, PathBuf, PathBuf, Value)> {
 }
 
 pub(super) fn base() -> Result<String> {
-    Ok(std::env::var("AC_OVERLORD")
-        .map_err(|_| "Set AC_OVERLORD to the overlord daemon's address")?)
+    crate::workspace::settings::worker_setting("AC_OVERLORD")?
+        .ok_or_else(|| "Set AC_OVERLORD to the overlord daemon's address".into())
 }
 
 pub(super) fn named<'a>(list: &'a Value, key: &str, id: &Value) -> Option<&'a Value> {
