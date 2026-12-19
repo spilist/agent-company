@@ -179,6 +179,68 @@ fn lean(path: &str) -> bool {
                 || path.ends_with("/lake-manifest.json")))
 }
 
+// Which Playwright specs a change can touch. `all` is the answer for anything this rule
+// cannot show to be unrelated: web sources, shared fixtures and config, any Rust (the specs
+// drive the one `ac` binary), tools, workflows and unknown paths. Only Lean specs, plain
+// documents nothing else names, and edited spec files narrow it.
+fn spec(path: &str) -> bool {
+    path.strip_prefix("web/tests/")
+        .is_some_and(|n| n.ends_with(".spec.ts") && !n.contains('/'))
+}
+
+pub(super) fn playwright_scope(dir: &Path, head: &str, files: &[String]) -> String {
+    let (mut specs, mut docs) = (Vec::new(), Vec::new());
+    for path in files {
+        if lean(path) {
+            continue;
+        }
+        if plain(path) {
+            docs.push(path.clone());
+        } else if spec(path) && dir.join(path).is_file() {
+            specs.push(path.trim_start_matches("web/").to_string());
+        } else {
+            return "all".into();
+        }
+    }
+    if !docs.is_empty() && !independent(dir, head, &docs) {
+        return "all".into();
+    }
+    if files.is_empty() {
+        "all".into()
+    } else if specs.is_empty() {
+        "none".into()
+    } else {
+        specs.sort();
+        specs.join(" ")
+    }
+}
+
+// The same rule for a local run: from the merge base with origin/main through the working tree.
+pub(super) fn local_playwright_scope() -> String {
+    let go = || -> Result<String> {
+        let dir = Path::new(".");
+        let base = git(&["merge-base", "HEAD", "origin/main"])?;
+        let mut files: Vec<String> = output(command("git").args([
+            "diff",
+            "--name-only",
+            "-z",
+            "--no-renames",
+            &base,
+            "--",
+        ]))?
+        .split_terminator('\0')
+        .map(String::from)
+        .collect();
+        files.extend(
+            output(command("git").args(["ls-files", "-z", "--others", "--exclude-standard"]))?
+                .split_terminator('\0')
+                .map(String::from),
+        );
+        Ok(playwright_scope(dir, "HEAD", &files))
+    };
+    go().unwrap_or_else(|_| "all".into())
+}
+
 fn classify(dir: &Path, event: &str, draft: bool, base: &str, head: &str, verified: bool) -> Value {
     let pull = event == "pull_request";
     let skip = ci_skip(event == "push", verified);
@@ -195,7 +257,12 @@ fn classify(dir: &Path, event: &str, draft: bool, base: &str, head: &str, verifi
         run && independent(dir, head, files),
     );
     let seed = ci_seed(skip, paths.is_none() || files.iter().any(|p| lean(p)));
-    json!({"profile":if docs {"docs-only"} else {"full"}, "run":run, "skip":skip, "seed":seed})
+    // Only a pull request narrows; a main push keeps the whole suite as the proof of record.
+    let playwright = paths
+        .as_ref()
+        .filter(|_| pull)
+        .map_or("all".into(), |p| playwright_scope(dir, head, p));
+    json!({"profile":if docs {"docs-only"} else {"full"}, "run":run, "skip":skip, "seed":seed, "playwright":playwright})
 }
 
 pub fn plan() -> Result {

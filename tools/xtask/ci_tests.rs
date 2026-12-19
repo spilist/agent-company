@@ -52,7 +52,7 @@ pub fn cases() -> Result {
     let push = |a: &str, b: &str, verified| classify(dir, "push", false, a, b, verified);
     assert_eq!(
         push(&base, &code, true),
-        json!({"profile":"full","run":false,"skip":true,"seed":false})
+        json!({"profile":"full","run":false,"skip":true,"seed":false,"playwright":"all"})
     );
     assert_eq!(push(&base, &spec, true)["seed"], true);
     assert_eq!(push(&spec, &toolchain, true)["seed"], true);
@@ -60,9 +60,77 @@ pub fn cases() -> Result {
     assert_eq!(push(&base, &spec, false)["seed"], false);
     assert_eq!(
         push(&code, &docs, false),
-        json!({"profile":"full","run":true,"skip":false,"seed":false})
+        json!({"profile":"full","run":true,"skip":false,"seed":false,"playwright":"all"})
     );
     assert_eq!(push("unknown", &other, true)["seed"], true);
+    // Playwright scope: only a closed list narrows; every boundary runs the whole suite.
+    let scope = |files: &[&str]| {
+        let files: Vec<String> = files.iter().map(|f| f.to_string()).collect();
+        playwright_scope(dir, "HEAD", &files)
+    };
+    for path in ["web/tests/a.spec.ts", "web/tests/b.spec.ts"] {
+        commit(path, "spec")?;
+    }
+    assert_eq!(scope(&["docs/plain notes.md"]), "none");
+    assert_eq!(
+        scope(&["crates/ac-cli/src/docs/spec/Rules.lean", "lean-toolchain"]),
+        "none"
+    );
+    assert_eq!(
+        scope(&["web/tests/b.spec.ts", "web/tests/a.spec.ts"]),
+        "tests/a.spec.ts tests/b.spec.ts"
+    );
+    assert_eq!(
+        scope(&["web/tests/a.spec.ts", "docs/plain notes.md"]),
+        "tests/a.spec.ts"
+    );
+    for boundary in [
+        "web/src/Composer.svelte",
+        "web/src/app.css",
+        "web/static/x.png",
+        "web/tests/workspace-fixture.ts",
+        "web/tests/comment-fixture.ts",
+        "web/playwright.config.ts",
+        "web/package.json",
+        "web/package-lock.json",
+        "web/Workspace.md",
+        "crates/ac-cli/src/workspace/board.rs",
+        "crates/ac-cli/src/docs/mod.rs",
+        "Cargo.lock",
+        "tools/xtask/ci.rs",
+        ".github/workflows/verify.yml",
+        "web/tests/gone.spec.ts",
+        "web/tests/sub/deep.spec.ts",
+        "docs/input.md",
+        "unknown/file",
+    ] {
+        assert_eq!(
+            scope(&["docs/plain notes.md", boundary]),
+            "all",
+            "{boundary}"
+        );
+    }
+    assert_eq!(scope(&[]), "all");
+    assert_eq!(
+        classify(dir, "push", false, &code, &docs, false)["playwright"],
+        "all"
+    );
+    assert_eq!(pull(false, &code, &docs)["playwright"], "none");
+    assert_eq!(pull(false, "bad", &docs)["playwright"], "all");
+    // No spec reaches another spec, so one edited spec never needs a second.
+    for entry in std::fs::read_dir("web/tests")? {
+        let path = entry?.path();
+        if path.extension().is_some_and(|e| e == "ts") {
+            let text = std::fs::read_to_string(&path)?;
+            assert!(
+                !text
+                    .lines()
+                    .any(|l| l.contains("import") && l.contains(".spec.ts")),
+                "{}",
+                path.display()
+            );
+        }
+    }
     let step = |name: &str| json!({"name":name,"status":"completed","conclusion":"success"});
     let marked = step("Scope self-test (seed Lean)");
     let mut response = json!({"total_count":1,"jobs":[{"name":"plan","run_id":8,

@@ -91,8 +91,22 @@ pub fn verify(hosted: bool) -> Result {
 }
 
 pub fn playwright(hosted: bool) -> Result {
+    // CI plans the scope once from the pull request's paths; a local run derives it with the same rule.
+    let scope = if hosted {
+        env::var("AC_PLAYWRIGHT").unwrap_or_else(|_| "all".into())
+    } else {
+        super::ci::local_playwright_scope()
+    };
+    if scope == "none" {
+        eprintln!("Playwright skipped: no changed path can reach the screen (scope none)");
+        return Ok(());
+    }
     let mut cmd = suite("node_modules/.bin/playwright", hosted)?;
     cmd.current_dir("web").arg("test");
+    if scope != "all" {
+        eprintln!("Playwright scope: {scope}");
+        cmd.args(scope.split(' '));
+    }
     if !hosted {
         cmd.arg(format!("--workers={}", super::generated::browser_workers()))
             .arg("--output=../target/web-test-results/playwright");
