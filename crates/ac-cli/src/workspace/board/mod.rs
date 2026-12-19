@@ -3,6 +3,8 @@ pub(super) mod generated;
 mod waiting;
 pub use waiting::{Wait, pulse, waiting};
 pub(super) use waiting::{queue_steps, recorded_wait};
+mod home;
+pub use home::*;
 mod mark;
 pub use mark::mark;
 mod row;

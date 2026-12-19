@@ -137,32 +137,28 @@ The ratio includes carried work and does not attribute a particular task's cost 
 Neither table opens when you expand the sidebar or select Terminals.
 Terminals joins the machine survey to Overlord by exact host name. A fresh survey can show ready CLIs. Only Overlord supplies pane links. A surveyed host missing from the terminal list is unavailable, while a host that answered with an empty list has no panes.
 Choose the other button to switch tables.
-Desktop and the open phone menu use a popover.
-With the phone menu closed, the selected table opens above the board.
-It shares the board edges and has one divider below it.
-Opening and closing Tokens leaves the stage at its current scroll position, including any scrolling while the table was open.
+The selected table opens as one non-modal panel in the top area, above the frame and below the status bar, with the same width, position and shape on Home, Recent, Boards, the file reader and a conversation at phone and desktop widths.
+It pushes the frame down instead of covering another screen; on a phone conversation the conversation header carries quota and host controls for the same panel.
+Opening and closing it leaves the stage at its current scroll position, including any scrolling while the table was open, and it stays open when the viewport changes.
 A conversation has its own column beside the bar in landscape and sits below it when rotated to portrait.
 A [new provider](<../docs/design/reviews/Quota Providers.md>) or an additional field in a valid snapshot leaves the configured rows visible.
 Each account row shows remaining allowance as a pie beside the time until reset for each period, followed by banked reset expiries.
 A live limit outside the fixed columns appears below its account when it has the least allowance remaining, including ties.
 A stale reading marks its account, and a failed refresh marks the whole bar stale until the next successful read.
 Escape dismisses either table before closing the conversation.
-Goals are grouped under the area whiteboard each belongs to, in board order, with goals in no area last.
+Goals are grouped under the area whiteboard each belongs to, in board order, with goals in no area last. The area names in `docs/Areas.yaml` are the commander's plain words: 대화, 화이트보드, 중대, 규칙 and 개발.
 While another person owes a visible answer, the goal names the respondent and links to the question’s conversation once, even when that question holds several tasks. The respondent sees the decision card.
 
-Each goal shows its squares and its pulse, which the server derives once for every viewer and the phone's first read carries as it is: how many of its uncancelled tasks were accepted, as a state and never a rate; an accepted result, called the latest only when all acceptance dates are known, linked to its conversation, with how long ago and by whom, or that its time is not recorded, or that no result is accepted yet; and, oldest first, up to four unfinished tasks without an unsettled question (Lean `pulseShown`) with whose turn each is, what comes next and since which record, with the rest counted and linked to the goal's board.
-Whose turn it is follows Lean `pulseTurn`, which names the same judge or worker as the waiting list and adds running work and work no one has taken; a question about a task is drawn by its decision card and red square only.
-The age reads from the record that began the turn (Lean `turnSince`): the latest report for a judge or a wait, the take for running work, and for work waiting for pickup the later of its latest revision and its latest rejection; a missing record is named.
-A waiting task shows the resume condition its latest report names, a worker registered without a name is named by its engine, the current holder is named as main and a past holder as former main after handoff or revocation. Enrollment alone gives neither label.
-Accepted does not mean installed: one line beside the goals of the home repository names the installed build and whether its measured start confirms it, and nothing claims that a task's commit is in it.
+The server's bounded `home` projection feeds the phone's first home and `ac workspace look`: open promises in deadline order with overdue first, the newest accepted change including one that closed its goal, each unsettled goal's accepted/total and latest accepted result plus working/ready/awaiting-assessment/waiting/held/queued counts, named blocked or waiting tasks, and stalled facts (missing live main, goal limit reached, attention/unknown standing checks). Decisions and their cards come from the same snapshot; the `Go to goals` shortcut is gone.
+Each goal's default card shows its latest accepted result and working/ready-for-pickup/awaiting-assessment/waiting/on-hold/queued state; the remaining pulse turns (Lean `pulseShown`, `pulseTurn`, `turnSince`) are one open away under Work details, with raw resume prose (`why`) and step prose not rendered, a worker registered without a name named by its engine, the current holder named as main and a past holder as former main after handoff or revocation.
+Accepted does not mean installed: the installed build and whether its measured start confirms it sit in the closed Build details beside the goals of the home repository, and nothing claims that a task's commit is in it.
 A closed goal with undecided work keeps its card, marked closed and awaiting a decision, until its questions settle; the count beside Goals names such goals apart from the open ones.
 Squares beyond two rows stay folded, undecided ones first, until Conditions opens the condition lines, which wrap to their full text.
-The Waiting shortcut beside Goals scrolls to the first waiting list when present.
-The first screen and `ac workspace look` use the same viewer's `.waiting` list from `ac workspace show`; a row the pulse of a goal on the same screen draws (`pulsed`) is left out of Waiting, whose count says how many more are under their goals.
+`ac workspace look` leads with the same `home` facts, prints promise ids/threads/deadlines without promise body text so the MCP status board still holds no message text, and prints the state-build level as a drill to `.perf` without the installed hash. The remaining waiting, worker, pane, gate and machine summaries stay as drills; the first screen and look share the same viewer's `.waiting` list from `ac workspace show`, and a row the pulse of a goal on the same screen draws (`pulsed`) is left out of Waiting, whose count says how many more are under their goals.
 A report names its judge and a conditional wait names the session assigned to its conversation.
 A product counts queued reports separately from people. A recorded installation hold takes precedence over both. The goal and the waiting list retain the judge and show the hold, and the product counts it once under On hold.
-For queued reports the goal pulse on the phone and full board shows the next queue check and names the final judge separately.
-Waiting shows the same check and judge when the goal card does not show that report.
+For queued reports the goal pulse on the phone and full board names the final judge as the row's holder and shows the publication queue state without the raw check step; a held report names its judge and says it awaits judgment instead of waiting for a worker.
+Waiting names the judge or queue holder when the goal card does not show that report, without the raw check or resume prose.
 An independent request for a reply still counts. A question takes precedence, and installation returns the report to assessment.
 The narrower `main_brief.waiting_tasks` lists tasks in the journal's waiting phase.
 Waiting shows elapsed time from the record that began the turn (`since`) and identifies a missing time explicitly.
