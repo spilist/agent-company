@@ -14,7 +14,7 @@ const BOT: &str = "github-actions[bot]";
 
 type Clause = (&'static str, fn(&Value, &str) -> bool);
 
-const CLAUSES: [Clause; 5] = [
+const CLAUSES: [Clause; 6] = [
     ("ready", |pr, _| pr["draft"] == json!(false)),
     ("open", |pr, _| pr["state"] == "open"),
     ("commander", |pr, _| pr["user"]["login"] == COMMANDER),
@@ -23,6 +23,9 @@ const CLAUSES: [Clause; 5] = [
     }),
     ("same base repository", |pr, repo| {
         pr["base"]["repo"]["full_name"] == repo
+    }),
+    ("default branch", |pr, _| {
+        pr["base"]["ref"].is_string() && pr["base"]["ref"] == pr["base"]["repo"]["default_branch"]
     }),
 ];
 
@@ -117,7 +120,13 @@ pub fn review() -> Result {
         "Accept: application/vnd.github.diff",
         &format!("repos/{repo}/compare/{base}...{head}"),
     ]))
-    .unwrap_or_else(|_| "(the diff is too large for the API; review the intent only)".into());
+    .or_else(|error| {
+        if error.to_string().contains("too_large") {
+            Ok("(the diff is too large for the API; review the intent only)".into())
+        } else {
+            Err(error)
+        }
+    })?;
     let temp = tempfile::tempdir()?;
     let dir = temp.path();
     fs::write(
@@ -155,7 +164,7 @@ pub fn review() -> Result {
         return Err("Pi returned an empty review".into());
     }
     let now = live()?;
-    if !allowed(&json!({"pull_request": now}), &repo, None) || pair(&now) != Some((base, head)) {
+    if !allowed(&json!({"pull_request": now}), &repo, None) || pair(&now).map(|(_, now_head)| now_head) != Some(head) {
         println!("The pull request changed while it was reviewed; nothing was posted.");
         return Ok(());
     }
@@ -183,7 +192,7 @@ pub fn cases() -> Result {
     let repo = "spilist/agent-company";
     let event = |draft: Value, state: &str, user: &str, head: Value, base: &str| {
         json!({"pull_request":{"draft":draft,"state":state,"user":{"login":user},
-            "head":{"repo":head},"base":{"repo":{"full_name":base}}}})
+            "head":{"repo":head},"base":{"ref":"main","repo":{"full_name":base,"default_branch":"main"}}}})
     };
     let own = || json!({"full_name":repo});
     let owned = event(json!(false), "open", COMMANDER, own(), repo);
@@ -218,6 +227,14 @@ pub fn cases() -> Result {
         (
             "other base",
             event(json!(false), "open", COMMANDER, own(), "other/repo"),
+        ),
+        (
+            "other base branch",
+            {
+                let mut pr = event(json!(false), "open", COMMANDER, own(), repo);
+                pr["pull_request"]["base"]["ref"] = json!("topic");
+                pr
+            },
         ),
         ("no pull request", json!({})),
     ];
@@ -275,12 +292,26 @@ pub fn cases() -> Result {
             "must trigger on pull_request_target only, so the workflow file comes from the default branch",
         );
     }
-    if workflow.contains("\n  workflow_run:") || workflow.contains("\n  issue_comment:") {
-        return fail("must not add triggers that reach the key from another event");
+    let top = |name: &str| {
+        workflow
+            .lines()
+            .skip_while(|line| *line != format!("{name}:"))
+            .skip(1)
+            .take_while(|line| line.is_empty() || line.starts_with(' '))
+            .filter(|line| line.starts_with("  ") && !line.starts_with("   "))
+            .map(|line| line.trim().to_owned())
+            .collect::<Vec<_>>()
+    };
+    if top("on") != ["pull_request_target:"] || top("jobs") != ["review:"] {
+        return fail("must have the one trigger pull_request_target and the one job review");
+    }
+    if workflow.matches("actions/checkout").count() != 1 || workflow.contains("repository:") {
+        return fail("must check out once and only this repository");
     }
     if !workflow.contains("ref: ${{ github.event.pull_request.base.sha }}")
         || !workflow.contains("persist-credentials: false")
         || workflow.contains("head.sha")
+        || workflow.contains("head.ref")
         || workflow.contains("head_ref")
     {
         return fail("must check out the base commit only and keep no credentials");
@@ -295,7 +326,8 @@ pub fn cases() -> Result {
         .join(" ");
     let expected = format!(
         "github.event.pull_request.draft == false && github.event.pull_request.user.login == '{COMMANDER}' \
-         && github.event.pull_request.head.repo.full_name == github.repository"
+         && github.event.pull_request.head.repo.full_name == github.repository \
+         && github.event.pull_request.base.ref == github.event.repository.default_branch"
     );
     if condition != expected {
         return fail(

@@ -5,12 +5,13 @@ name: OG review
 # The commander allowed the OpenGateway key as an Actions secret on the
 # condition that only a ready pull request the commander opened can reach it:
 #   - the trigger is pull_request_target, so GitHub reads this workflow file from
-#     the default branch and a branch of this repository cannot edit the gate or
-#     the step that holds the key before it runs; a fork's run reaches the job
+#     the base branch, which the gate requires to be the default branch, and a
+#     branch of this repository cannot edit the gate or the step that holds the
+#     key before it runs; a fork's run reaches the job
 #     but the job condition and the Rust gate end it before the key is read;
 #   - the job `if` and the Rust gate in tools/xtask/og_review.rs both require a
-#     non-draft, open pull request whose head repository is this repository
-#     and whose author is spilist;
+#     non-draft, open pull request into the default branch whose head repository
+#     is this repository and whose author is spilist;
 #   - the checkout is the base commit, so no code from the pull request runs;
 #     the pull request is data read through the API, pinned to one base and head
 #     pair, and Pi runs without tools.
@@ -32,6 +33,7 @@ jobs:
       github.event.pull_request.draft == false
       && github.event.pull_request.user.login == 'spilist'
       && github.event.pull_request.head.repo.full_name == github.repository
+      && github.event.pull_request.base.ref == github.event.repository.default_branch
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
