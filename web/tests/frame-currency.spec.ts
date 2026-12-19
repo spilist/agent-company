@@ -128,7 +128,7 @@ test('quota rows keep their own windows and accounts through refresh failure and
     if (fail) return route.fulfill({ status: 500 });
     const now = Date.now();
     const account = (id: string, provider: string, remaining: number) => ({
-      id, provider, number: 1, current: true, updated_at: now, windows: [{ label: '7d', remaining, extra: true }],
+      id, provider, number: provider === 'codex' ? 1 : null, current: true, updated_at: now, windows: [{ label: '7d', remaining, extra: true }],
     });
     return route.fulfill({ json: {
       updated_at: now,

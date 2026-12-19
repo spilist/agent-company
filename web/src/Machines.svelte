@@ -31,7 +31,7 @@
   const rows = $derived([...new Map(columns.flatMap(m => m.agents
     .filter(a => a.last || a.test || serviceMissing(a) || (a.profile && a.profile !== 'missing'))
     .map(a => [a.name, a.label] as const)))]);
-  const priority = (cli: string) => cli === 'pi' ? 0 : cli === 'agy' ? 1 : cli === 'codex' ? 2 : 3;
+  const priority = (cli: string) => cli === 'pi' ? 0 : cli === 'agy' ? 1 : 2;
   const ordered = $derived(summary ? rows.toSorted(([a], [b]) => priority(a) - priority(b)) : rows);
   let selected = $state<{ host: string; cli?: string } | 'help'>();
   const selection = $derived(selected === 'help' ? undefined : selected);

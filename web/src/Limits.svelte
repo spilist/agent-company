@@ -14,7 +14,7 @@
   {#each snapshot.accounts as a}
     {@const stale = condition(a, now, failed)}
     <Notice id="account-reading" tag="div" tabindex="-1" data-agent={a.cli} class={stale ? 'quota stale' : 'quota'}>
-      <AgentLabel agent={a.cli} title={a.provider} account={a.provider === 'codex' ? a.ordinal : undefined} />
+      <AgentLabel agent={a.cli} title={a.provider} account={a.ordinal} />
       <span>{#if a.ordinal}#{a.ordinal} · {/if}{a.shared ? 'Shared' : 'Local'} · {stamp(a.updatedAt)}</span>
       {#if stale || a.error}
         <span class="issue">{[a.error, stale].filter(Boolean).join(' · ')}</span>
