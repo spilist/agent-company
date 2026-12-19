@@ -245,25 +245,20 @@ Neither operation erases previous interpretations or manufactures human acceptan
 An optional `about` on `question` holds `{"kind":"wiki","id":"PUBLICATION_ID"}` or `{"kind":"thread","id":"THREAD_ID"}`.
 The subject must exist when the question lands. A wiki subject must be published, including when it is an earlier revision.
 The subject participates in question reuse and keyed replay. It changes neither authority nor the work named in `affects`.
-`question` accepts Markdown `grounds`, a static HTML evidence page (`evidence_html`, at most 262144 bytes, stored and shown unchanged inside the decision in a sandbox with no scripts and no same-origin access), and up to eight preserved `images` as its evidence, refusing unknown images before the question lands; the reader sees Markdown with the same safe rendering as wiki conclusions, and a link in them opens apart from this page. The evidence page is deliberately static: it can paint text, pictures and canvas without scripts, but scripts never run. A question record carries only whether evidence is present; the page body is served for the one opened decision at `GET /api/evidence/{id}` as JSON, so accumulated evidence stays out of the state read. Within grounds text, authored HTML in prose stays literal (for example `Vec<T>`), while inline and fenced code keep their original text, and an answer refused because the question is being redone names that refusal from the answer command itself.
+`question` accepts Markdown `grounds`, a static HTML evidence page (`evidence_html`, at most 262144 bytes, stored and shown unchanged inside the decision in a sandbox with no scripts and no same-origin access), and up to eight preserved `images` as its evidence, refusing unknown images before the question lands; the reader sees Markdown with the same safe rendering as wiki conclusions, and a link in them opens apart from this page. The evidence page is deliberately static: it can paint text, pictures and canvas without scripts, but scripts never run. A question record carries only whether evidence is present; the page body is served for the one opened decision at `GET /api/evidence/{id}` as JSON, so accumulated evidence stays out of the state read. Within grounds text, authored HTML in prose stays literal (for example `Vec<T>`), while inline and fenced code keep their original text.
 The choice buttons send the chosen alternative first, then the opinion after a blank line.
 A written answer without an alternative is still accepted.
 **Comment** posts text for main to review. The question stays open until someone answers or main records its judgment.
 **Note only** sends a `comment` with `opinion_only: true` to exclude it from answer recognition.
-`request_mend` asks the asker, with a reason, to redo one open question.
-While it is redone the question holds its answers, stays on `decisions` with a redoing badge, and reads `mending`.
-A new question with `supersedes` for it ends the redo and is asked like any decision.
 A conversation holds at most one unsettled question across all respondents.
 Within the workspace write transaction a new question replaces the previous unsettled one, including a controller question, even when the request omits `supersedes`.
 An explicit `supersedes` names the last question in this conversation and can also correct its answer, preserving the original answer.
 On older stores the next question in the same conversation also closes an unanswered predecessor that lacks an explicit successor, even after the new question is answered.
 Explicit links between retro periods take precedence.
 The same projection checks old answer links, decision lists, push capture and goal conditions.
-If the premise changes while a question is redone, it also reads as stale with `question_stale`, `needs_me` true and `also_needs_me`.
-The redoing card reads `mending` while the thread carries that stale signal.
 Without an explicit replacement, identical text, respondent, ordered alternatives, affected targets, subject and evidence [reuse a current question still awaiting an answer](../journal/spec/Board/Questions.lean).
 `withdraw_question` requires `manage` on the conversation, its unsettled question ID and a nonblank reason.
-It ends any redo and keeps the actor, reason and time in `withdrawal` on the question.
+It keeps the actor, reason and time in `withdrawal` on the question.
 A withdrawn question stays closed across later asks and retro periods.
 It records no answer and triggers no new decision push.
 The current main sees `main_brief.possible_answers` in both `show` and `inbox`, including conversations assigned to workers.
@@ -342,7 +337,7 @@ One read transaction builds the complete thread list once. A session inbox shows
 No thread list or prepared unread query survives the read. A later request observes changes in assignment, acknowledgements and amendments.
 `workspace ask` reads `GET /api/question-context?thread=ID` before sending and to check the returned question for staleness.
 One authenticated read returns the thread basis and the latest question's ID and viewer state, both null before the first question.
-An earlier unanswered, unwithdrawn question has a successor, so only the latest can be stale or mending.
+An earlier unanswered, unwithdrawn question has a successor, so only the latest can be stale.
 The write checks the basis again.
 `GET /api/state` carries an `ETag` and answers `304` without the snapshot when `If-None-Match` names it; except for `AC-View: stats` below, the tag changes with any stored change, a reading turning stale, an occurrence leaving the seven-day count, a published file's or an area catalogue's size or modification time, the reader, the selected session, the requested view and a controller restart.
 The web board requests `AC-View: board` to omit audit entries and read only mission IDs and revision titles from the journal alongside complete tasks. Without that header the full journal remains available.
@@ -425,7 +420,7 @@ The [board](board/waiting.rs) projects `waiting` once for the page and the text 
 The projection joins visible conversations to their tasks by ID and keeps missing assignments explicit. The first read carries the bounded `home` projection and each goal’s latest accepted result and up to four of its oldest turns; the home card shows the summary by default and folds those turns behind Work details. Where that goal is visible, Waiting omits rows already shown there (`pulsed`).
 The brief's `waiting_tasks` retains its journal phase meaning.
 
-Each question carries its `state` for the viewer: `answered`, `superseded`, `mending`, `stale`, `waiting` or `yours`, where `mending` means the respondent asked for a redo and holds the question out of `decisions`.
+Each question carries its `state` for the viewer: `answered`, `superseded`, `stale`, `waiting` or `yours`.
 Each message carries its `mark`: `uncovered` when the adopted knowledge has not read it, else `recent` when the latest interpretation has not, else `covered`.
 Each delivery attempt carries its `label` and a `note` of `paused`, `unread`, `read`, `acknowledged` or `none`; [Delivery.lean](<../journal/spec/Delivery.lean>) holds the attempt's reading.
 Each proposal carries its `status` and `critique_status`, and each adopted conclusion its `status`; [Publication.lean](<../journal/spec/Publication.lean>) holds them.
