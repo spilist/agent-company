@@ -133,15 +133,20 @@ fn legacy_account(env: &Env) -> Option<String> {
 
 pub(super) fn google(env: &Env) -> Option<Value> {
     let bin = env.executable("agy");
-    let active = bin
-        .as_deref()
-        .and_then(|bin| status_account(bin, env))
-        .or_else(|| legacy_account(env))?;
-    let mut out = new_account("google", &active, env.now_ms);
+    let status_active = bin.as_deref().and_then(|bin| status_account(bin, env));
     let Some(bin) = bin else {
+        let active = legacy_account(env)?;
+        let mut out = new_account("google", &active, env.now_ms);
         out["error"] = super::missing_cli("agy");
         return Some(out);
     };
+    let Some(active) = status_active else {
+        let active = legacy_account(env)?;
+        let mut out = new_account("google", &active, env.now_ms);
+        out["error"] = json!("usage unavailable");
+        return Some(out);
+    };
+    let mut out = new_account("google", &active, env.now_ms);
     let mut cmd = Command::new(bin);
     cmd.args(["usage", "--json"])
         .current_dir(&env.home)
