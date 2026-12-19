@@ -116,7 +116,7 @@ fn google_normalizes_and_redacts_credentials() {
 }
 
 #[test]
-fn google_status_and_usage_pin_env_and_fall_back_to_legacy_active() {
+fn google_status_failure_never_runs_usage_under_a_different_legacy_account() {
     use std::os::unix::fs::PermissionsExt;
     let dir = std::env::temp_dir().join(format!("overlord-google-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -128,14 +128,22 @@ fn google_status_and_usage_pin_env_and_fall_back_to_legacy_active() {
         "/bin/sh\necho \"$HOME|$PATH|$AGY_CLI_FORCE_FILE_TOKEN_STORAGE\" >> \"$HOME/marks\"\n",
         "if [ \"$1 $2\" = \"login --status\" ]; then\n",
         "  if [ -f \"$HOME/signed\" ]; then printf 'Signed in as account-private (Google OAuth).\\n'; exit 0; fi\n",
+        "  if [ -f \"$HOME/garbled\" ]; then printf 'not a signed-in status\\n'; exit 0; fi\n",
+        "  if [ -f \"$HOME/status2\" ]; then exit 2; fi\n",
         "  exit 1\nfi\n",
         "if [ \"$1 $2\" = \"usage --json\" ]; then\n",
+        "  echo usage >> \"$HOME/usage-calls\"\n",
         "  echo '{\"command\":{\"name\":\"usage\",\"data\":{\"groups\":[{\"name\":\"Gemini Models\",\"buckets\":[{\"name\":\"Weekly Limit Remaining\",\"remaining_fraction\":0.9,\"reset_time\":1800000000},{\"name\":\"Five Hour Limit Remaining\",\"remaining_fraction\":0.8,\"reset_time\":1800000600}]},{\"name\":\"Claude and GPT models\",\"buckets\":[{\"name\":\"Weekly Limit Remaining\",\"remaining_fraction\":0.1}]}]}}}'\n",
         "  exit 0\nfi\nexit 2\n"
     );
     let agy = bin.join("agy");
     std::fs::write(&agy, script).unwrap();
     std::fs::set_permissions(&agy, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::write(
+        dir.join(".gemini/google_accounts.json"),
+        r#"{"active":"account-legacy"}"#,
+    )
+    .unwrap();
     std::fs::write(dir.join("signed"), "").unwrap();
     let env = Env {
         home: dir.clone(),
@@ -150,7 +158,10 @@ fn google_status_and_usage_pin_env_and_fall_back_to_legacy_active() {
     assert_eq!(out["windows"].as_array().unwrap().len(), 2);
     assert_eq!(out["windows"][0]["label"], "7d");
     assert_eq!(out["windows"][1]["label"], "5h");
+    assert!(out["error"].is_null());
     assert!(!out.to_string().contains("account-private"));
+    assert!(!out.to_string().contains("account-legacy"));
+    assert_eq!(std::fs::read_to_string(dir.join("usage-calls")).unwrap(), "usage\n");
     let marks = std::fs::read_to_string(dir.join("marks")).unwrap();
     assert!(marks.lines().all(|line| {
         let mut parts = line.split('|');
@@ -159,13 +170,23 @@ fn google_status_and_usage_pin_env_and_fall_back_to_legacy_active() {
             && parts.next() == Some("1")
     }));
     std::fs::remove_file(dir.join("signed")).unwrap();
-    std::fs::write(
-        dir.join(".gemini/google_accounts.json"),
-        r#"{"active":"account-private"}"#,
-    )
-    .unwrap();
-    let legacy = google(&env).unwrap();
-    assert_eq!(legacy["id"], "google:1a40d318853e04e906f7");
+    std::fs::remove_file(dir.join("usage-calls")).unwrap();
+    let legacy_id = new_account("google", "account-legacy", 1000)["id"].clone();
+    for trigger in ["", "garbled", "status2"] {
+        if !trigger.is_empty() {
+            std::fs::write(dir.join(trigger), "").unwrap();
+        }
+        let unreadable = google(&env).unwrap();
+        assert_eq!(unreadable["id"], legacy_id);
+        assert_eq!(unreadable["windows"], json!([]));
+        assert_eq!(unreadable["error"], "usage unavailable");
+        assert!(!unreadable.to_string().contains("account-legacy"));
+        assert!(!unreadable.to_string().contains("account-private"));
+        assert!(!dir.join("usage-calls").exists());
+        if !trigger.is_empty() {
+            std::fs::remove_file(dir.join(trigger)).unwrap();
+        }
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
 
