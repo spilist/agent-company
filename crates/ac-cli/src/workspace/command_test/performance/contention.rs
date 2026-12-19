@@ -47,7 +47,11 @@ fn recovery_without_manage_authority_says_so_instead_of_closing_silently() {
     assert!(revoked > 0);
     install(&w, 0, &origin);
     let queued = latest(&series);
-    assert_eq!(queued["state"]["pending"].as_array().unwrap().len(), 1, "{queued}");
+    assert_eq!(
+        queued["state"]["pending"].as_array().unwrap().len(),
+        1,
+        "{queued}"
+    );
     w.start();
     drain();
     let view = w.show();
