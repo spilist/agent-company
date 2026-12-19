@@ -70,7 +70,7 @@ impl Workspace {
             .http
             .post(format!("{}/api/commands", self.endpoint))
             .header("Authorization", &format!("Bearer {}", credential.trim()))
-            .send_json(&json!({"key": key, "command": command}))
+            .send_json(json!({"key": key, "command": command}))
             .unwrap();
         let status = response.status();
         let body = response.body_mut().read_to_string().unwrap();
