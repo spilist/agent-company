@@ -299,7 +299,7 @@ fn resume_publish(
         let key = format!("{}-recovered-{}", ready.id, now_ms());
         let body = format!(
             "{}\n검토자 실행 재개 확인 `{}`",
-            record::marker(&ready),
+            record::recovered_marker(&ready),
             ready.id
         );
         if let Err(error) = post_comment(&args.endpoint, &args.key, &args.thread, &key, &body) {

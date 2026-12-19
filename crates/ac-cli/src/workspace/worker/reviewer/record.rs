@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 pub(crate) const PREFIX: &str = "<!-- ac-reviewer-run ";
+pub(crate) const RECOVERED_PREFIX: &str = "<!-- ac-reviewer-recovered ";
 pub(crate) const SUFFIX: &str = " -->";
 pub(crate) const PART_PREFIX: &str = "<!-- ac-reviewer-part ";
 pub(crate) const MAX_COMMENT: usize = 65536;
@@ -76,18 +77,30 @@ fn value(v: &Option<String>) -> &str {
 fn number(v: Option<u64>) -> String {
     v.map_or_else(|| "-".into(), |n| n.to_string())
 }
-pub(crate) fn marker(record: &RunRecord) -> String {
+fn encoded(record: &RunRecord, prefix: &str) -> String {
     let json = serde_json::to_string(record)
         .unwrap_or_default()
         .replace("-->", "--\\u003e");
-    format!("{PREFIX}{json}{SUFFIX}")
+    format!("{prefix}{json}{SUFFIX}")
 }
-pub(crate) fn parse_marker(body: &str) -> Option<RunRecord> {
+fn parsed(body: &str, prefix: &str) -> Option<RunRecord> {
     let line = body.lines().next()?.trim_end();
-    let json = line.strip_prefix(PREFIX)?.strip_suffix(SUFFIX)?;
+    let json = line.strip_prefix(prefix)?.strip_suffix(SUFFIX)?;
     let mut record: RunRecord = serde_json::from_str(json).ok()?;
     record.verified = false;
     Some(record)
+}
+pub(crate) fn marker(record: &RunRecord) -> String {
+    encoded(record, PREFIX)
+}
+pub(crate) fn recovered_marker(record: &RunRecord) -> String {
+    encoded(record, RECOVERED_PREFIX)
+}
+pub(crate) fn parse_marker(body: &str) -> Option<RunRecord> {
+    parsed(body, PREFIX)
+}
+pub(crate) fn parse_recovered(body: &str) -> Option<RunRecord> {
+    parsed(body, RECOVERED_PREFIX)
 }
 pub(crate) fn header(record: &RunRecord) -> String {
     format!(
@@ -267,8 +280,15 @@ pub(crate) fn merge_entries(
         .collect();
     let present: HashSet<String> = entries.iter().map(|(id, ..)| (*id).to_owned()).collect();
     let mut marker_raw: HashMap<String, RunRecord> = HashMap::new();
+    let mut failed: HashSet<String> = HashSet::new();
     for (id, thread, actor, body) in entries {
-        if let Some(mut parsed) = parse_marker(body) {
+        let recovered = parse_recovered(body).is_some();
+        let marker = if recovered {
+            parse_recovered(body)
+        } else {
+            parse_marker(body)
+        };
+        if let Some(mut parsed) = marker {
             let raw = parsed.clone();
             if parsed.comment.is_none() {
                 parsed.comment = Some((*id).to_owned());
@@ -285,7 +305,16 @@ pub(crate) fn merge_entries(
                     }
                     by_id.insert(parsed.id.clone(), merged);
                 }
-            } else {
+                continue;
+            }
+            if parsed.status == "failed" {
+                failed.insert(parsed.id.clone());
+                marker_raw.insert(parsed.id.clone(), raw);
+                by_id.insert(parsed.id.clone(), parsed);
+            } else if parsed.status == "succeeded" && recovered && failed.contains(&parsed.id) {
+                marker_raw.insert(parsed.id.clone(), raw);
+                by_id.insert(parsed.id.clone(), parsed);
+            } else if parsed.status == "succeeded" && !failed.contains(&parsed.id) {
                 marker_raw.insert(parsed.id.clone(), raw);
                 by_id.insert(parsed.id.clone(), parsed);
             }
@@ -335,11 +364,11 @@ pub(crate) fn merge_entries(
                         })
                 });
         if !intact {
-            let mut failed = success;
-            failed.status = "failed".into();
-            failed.reason = Some("결과 조각 누락 또는 내용 다름".into());
-            failed.verified = false;
-            by_id.insert(id, failed);
+            let mut failed_record = success;
+            failed_record.status = "failed".into();
+            failed_record.reason = Some("결과 조각 누락 또는 내용 다름".into());
+            failed_record.verified = false;
+            by_id.insert(id, failed_record);
         }
     }
     let mut records: Vec<RunRecord> = by_id.into_values().collect();

@@ -1,6 +1,8 @@
 use super::check::{Args, now_ms};
 use super::prepare::add_argv;
-use super::record::{Tokens, marker, merge_entries, parse_marker, render_success};
+use super::record::{
+    Tokens, marker, merge_entries, parse_marker, recovered_marker, render_success,
+};
 use super::*;
 use crate::storage::digest;
 use ac_agents::account::Binding;
@@ -469,7 +471,7 @@ fn comment_only_reviewer_merge_shows_failure_and_recovers_only_with_intact_parts
     failed.status = "failed".into();
     failed.reason = Some("second failed".into());
     let failure_body = super::record::failure_body(&failed, "");
-    let recovered_body = format!("{}\nrecovered", marker(&ready));
+    let recovered_body = format!("{}\nrecovered", recovered_marker(&ready));
     let complete = [
         ("reviewer-x", "ws-task", "worker-a", success_body.as_str()),
         (
@@ -487,6 +489,39 @@ fn comment_only_reviewer_merge_shows_failure_and_recovers_only_with_intact_parts
         "an intact success body must not clear a later failure without a recovery observation"
     );
     assert!(!merged[0].verified);
+    let reversed = [
+        (
+            "reviewer-x-fail-0-1",
+            "ws-task",
+            "worker-a",
+            failure_body.as_str(),
+        ),
+        ("reviewer-x", "ws-task", "worker-a", success_body.as_str()),
+        ("reviewer-x-p2", "ws-task", "worker-a", part2.as_str()),
+    ];
+    let merged = merge_entries(vec![], &reversed, 50);
+    assert_eq!(
+        merged[0].status, "failed",
+        "a first result posted after a failure is not a recovery confirmation"
+    );
+    let recovery_after_failure = [
+        (
+            "reviewer-x-fail-0-1",
+            "ws-task",
+            "worker-a",
+            failure_body.as_str(),
+        ),
+        ("reviewer-x", "ws-task", "worker-a", success_body.as_str()),
+        ("reviewer-x-p2", "ws-task", "worker-a", part2.as_str()),
+        (
+            "reviewer-x-recovered-1",
+            "ws-task",
+            "worker-a",
+            recovered_body.as_str(),
+        ),
+    ];
+    let merged = merge_entries(vec![], &recovery_after_failure, 50);
+    assert_eq!(merged[0].status, "succeeded");
     let recovered = [
         ("reviewer-x", "ws-task", "worker-a", success_body.as_str()),
         (
@@ -508,6 +543,26 @@ fn comment_only_reviewer_merge_shows_failure_and_recovers_only_with_intact_parts
     assert_eq!(merged[0].status, "succeeded");
     assert!(!merged[0].verified);
     assert_eq!(merged[0].comment.as_deref(), Some("reviewer-x"));
+    let failed_again = [
+        ("reviewer-x", "ws-task", "worker-a", success_body.as_str()),
+        (
+            "reviewer-x-recovered-1",
+            "ws-task",
+            "worker-a",
+            recovered_body.as_str(),
+        ),
+        (
+            "reviewer-x-fail-replay-2",
+            "ws-task",
+            "worker-a",
+            failure_body.as_str(),
+        ),
+    ];
+    let merged = merge_entries(vec![], &failed_again, 50);
+    assert_eq!(
+        merged[0].status, "failed",
+        "a failure posted after recovery must win by sequence"
+    );
     let tampered = part2.replacen("가", "나", 1);
     let wrong = [
         ("reviewer-x", "ws-task", "worker-a", success_body.as_str()),
