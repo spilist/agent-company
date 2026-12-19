@@ -124,6 +124,11 @@ test('Recent groups conversations I started apart from context replies, shows ea
     await expect(page.getByLabel('Find a conversation')).toBeVisible();
     await page.getByLabel('Find a conversation').fill('Private agent');
     await expect(page.getByLabel('Matching conversations')).toContainText('Private agent preview');
+    await page.getByLabel('Find a conversation').fill('');
+    await opened.locator(`[data-recent="${first}"]`).getByRole('link').click();
+    const conversation = page.getByRole('complementary', { name: 'Selected conversation' });
+    const original = conversation.getByRole('article', { name: 'Message from You', exact: true }).filter({ hasText: 'First message' });
+    await expect(original.getByText('Answered', { exact: true })).toBeVisible();
   } finally { await f.close(); }
 });
 

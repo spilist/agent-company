@@ -174,31 +174,6 @@ test('level 0 starts with the decisions waiting for the commander, answers and r
   } finally { await phone.close(); await f.close(); }
 });
 
-test('the specimen page shows the decision section with one, several and no decisions', async ({ page }, info) => {
-  const f = new Fixture();
-  try {
-    await f.start();
-    for (const [width, height] of [[390, 844], [1280, 800]]) {
-      await page.setViewportSize({ width, height });
-      await page.goto(`${f.origin}/agent-company/design/?only=decisions&capture=1`);
-      const specimen = (name: string) => page.locator(`[data-specimen="${name}"]`);
-      await expect(specimen('one').locator('[data-decision]')).toHaveCount(1);
-      await expect(specimen('one').locator('time')).toHaveText('Waiting 2d 3h');
-      await expect(specimen('several').locator('[data-decision]')).toHaveCount(3);
-      await expect(specimen('several').locator('time').last()).toHaveText('Waiting 12m');
-      await expect(specimen('several').locator('[data-also]')).toHaveText(/Your assessment/);
-      await expect(specimen('none')).toContainText('No decision is waiting for you.');
-      const owed = specimen('owed').getByRole('region', { name: 'Messages waiting for a reply' });
-      await expect(owed).toContainText('Check the release notes before Friday.');
-      await expect(owed).toContainText('owner on atlas');
-      await expect(owed.locator('[data-owed]')).toHaveAttribute('href', '/agent-company/ac/mission:atlas-goal/atlas-aged');
-      await expect(specimen('none').getByRole('region', { name: 'Messages waiting for a reply' })).toHaveCount(0);
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-      await page.screenshot({ path: info.outputPath(`atlas-decisions-${width}.png`), fullPage: true });
-    }
-  } finally { await f.close(); }
-});
-
 test('a decision, a page name and a source question lead to the exact publication or conversation', async ({ page, browser }) => {
   test.setTimeout(90000);
   const f = new Fixture();

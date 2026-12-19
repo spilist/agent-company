@@ -160,7 +160,7 @@ fn a_remote_start_counts_only_after_its_peer_registration() {
 }
 
 #[test]
-fn reimport_does_not_renew_a_reading_or_extend_a_quota_past_reset() {
+fn reimport_does_not_renew_a_reading_and_quota_uses_the_earliest_reset() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     let survey = json!({"host":"local","checked_at":now(),"agents":{}});
@@ -180,7 +180,7 @@ fn reimport_does_not_renew_a_reading_or_extend_a_quota_past_reset() {
         {"remaining": 20, "resets_at": 9}, {"remaining": 10, "resets_at": 5}, {"remaining": 5, "resets_at": 8}
     ]});
     let q = rotation::observed(&account, 4999).unwrap();
-    assert!(!q.fresh(5000));
+    assert_eq!(q.reset_at, Some(5000));
 }
 
 #[test]

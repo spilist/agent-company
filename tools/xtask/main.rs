@@ -428,7 +428,6 @@ fn main() -> Result {
         ["web-browser", flags @ ..] => {
             web::browser(&[&["install"][..], flags, &["chromium"]].concat())
         }
-        ["web-browser-deps"] => web::browser(&["install-deps", "chromium"]),
         ["webkit-phone"] => web::webkit(),
         ["web-checks"] => web::checks(),
         ["web-verify"] => web::verify(false),

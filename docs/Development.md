@@ -145,6 +145,7 @@ This separate macOS probe runs directly outside the Linux test launcher.
 This refreshes the web dependencies, builds the local CLI and workspace, installs the matching Playwright WebKit and runs the `phone-*.spec.ts` suite against temporary stores.
 The [Find probe](../web/tests/phone-find.spec.ts) prints the engine, touch targets and focus events and saves 390×844 screenshots under `target/web-test-results`.
 Set `AC_SHOTS` to a different absolute directory per revision to keep those screenshots across runs.
+Named inspection captures are off by default in hosted CI; images used by assertions or attached to an explicit result are still captured.
 
 The WebKit run uses a fixture clipboard value for paste and skips the Chromium DevTools Protocol swipe step in the scroll test.
 It still checks scripted scrolling, focus and simulated keyboard occlusion.

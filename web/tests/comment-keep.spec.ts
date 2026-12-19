@@ -181,34 +181,6 @@ test('on a phone the link to the terminal is a 44px touch target that moves noth
 const png = { name: 'photo.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aOMsAAAAASUVORK5CYII=', 'base64') };
 
 
-test('a commander utterance shows its handling beside it in the conversation and Recent keeps the thread response', async ({ page }) => {
-  const f = new Fixture();
-  try {
-    await f.start();
-    const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Please answer this request', session: 'fixture-codex' })).result.thread as string;
-    await f.enroll();
-    const reply = await f.apply('fixture-codex', { operation: 'comment', thread, body: 'The reply arrives in the same conversation' });
-    void reply;
-    const show = f.show();
-    const asked = show.comments.find(c => c.body === 'Please answer this request')!;
-    const answered = show.comments.find(c => c.body === 'The reply arrives in the same conversation')!;
-    await f.apply('fixture-codex', { operation: 'message_outcome', thread, source: asked.id, kind: 'answered', reference: answered.id });
-    await page.setViewportSize({ width: 1280, height: 800 });
-    await f.connect(page);
-    await page.getByRole('button', { name: 'Recent', exact: true }).click();
-    const card = page.locator(`[data-recent="${thread}"]`);
-    await expect(card).toContainText('Please answer this request');
-    await expect(card).toContainText('Answered');
-    await expect(card).toContainText('The reply arrives in the same conversation');
-    await card.getByRole('link').click();
-    const pane = page.getByRole('complementary', { name: 'Selected conversation' });
-    const own = pane.getByRole('article', { name: 'Message from You', exact: true });
-    await expect(own.locator('.outcome-badge')).toHaveText('Answered');
-    await expect(own.locator('.outcome-badge')).toBeVisible();
-    await expect(pane.getByText('No outcome recorded yet')).toHaveCount(0);
-  } finally { await f.close(); }
-});
-
 test('a short disconnect is quiet while long failure, uncertain input and login need the visible notice', async ({ page }) => {
   test.setTimeout(60000);
   await page.clock.install();

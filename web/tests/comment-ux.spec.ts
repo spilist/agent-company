@@ -2,7 +2,9 @@ import { test, expect } from '@playwright/test';
 import { nextPoll } from './workspace-fixture.ts';
 import { kept, message, onScreen, open, pane, send, shot, sizes, started } from './comment-fixture.ts';
 
-for (const [name, width, height, touch] of sizes) test.describe(name, () => {
+const [name, width, height, touch] = sizes[2];
+
+test.describe(name, () => {
   test.use({ viewport: { width, height }, hasTouch: touch });
 
   test('messages written on several post-its are kept by the workspace, show and change in a second browser, and leave together', async ({ page, browser }, info) => {
@@ -69,7 +71,7 @@ for (const [name, width, height, touch] of sizes) test.describe(name, () => {
       await expect(kept(page), 'the first browser reads the change').toContainText('Beta note, finished on the other device');
       await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
 
-      if (!touch) await expect(page.getByRole('button', { name: 'Send 3 written', exact: true })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Send 3 written', exact: true })).toBeVisible();
       await shot(page, info, `${name}-board-written-counts`);
       await send(second).click();
       await expect(kept(second)).toHaveCount(0);

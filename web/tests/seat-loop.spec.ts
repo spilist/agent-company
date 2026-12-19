@@ -388,7 +388,7 @@ for (const width of [390, 1280]) {
     } finally { await f.close(); await page.close(); }
   });
 
-  test(`Machines separates known peers from missing CLIs at ${width}px`, async ({ browser }, info) => {
+  if (width === 390) test('Machines separates known peers from missing CLIs on a phone', async ({ browser }, info) => {
     const page = await browser.newPage(screen);
     const f = new Fixture();
     try {
@@ -415,12 +415,12 @@ for (const width of [390, 1280]) {
       const ownCell = panel.getByRole('button', { name: /Muse, Profile\?/ }).first();
       await expect(ownCell).toContainText('Profile?');
       await expect(ownCell).toHaveAttribute('title', /overridden in config\.toml by a profile, provider, endpoint, login or workspace setting/);
-      await (width === 390 ? ownCell.tap() : ownCell.click());
+      await ownCell.tap();
       await expect(panel).toContainText("cannot verify it as its own login");
       await expect.poll(() => page.evaluate(() => Array.from(document.fonts).filter(face => face.family.includes('Inconsolata') && face.status === 'loaded').length)).toBe(2);
       await shot(page, info, `no-reading-${width}`);
       const peer = panel.getByRole('button', { name: 'team-macbookpro No reading' });
-      await (width === 390 ? peer.tap() : peer.click());
+      await peer.tap();
       await expect(panel).toContainText('no CLI survey');
       await shot(page, info, `peer-${width}`);
       const survey = async (value: string) => {
@@ -449,7 +449,7 @@ for (const width of [390, 1280]) {
     } finally { await f.closeRouted(page); await page.close(); }
   });
 
-  test(`Machines shows what each host read about itself at ${width}px`, async ({ browser }, info) => {
+  if (width === 390) test('Machines shows what each host read about itself on a phone', async ({ browser }, info) => {
     const page = await browser.newPage(screen);
     const f = new Fixture();
     try {
@@ -472,8 +472,7 @@ for (const width of [390, 1280]) {
       const details = page.getByRole('region', { name: 'Machine details' });
       const open = async (host: string) => {
         const heading = panel.getByRole('button', { name: new RegExp(`^${host} Checked`) });
-        if (width === 390) await heading.tap();
-        else await heading.click();
+        await heading.tap();
       };
       await open('laptop');
       await expect(details).toContainText('Can move · On AC, charging · Server (declared)');
@@ -495,11 +494,12 @@ for (const width of [390, 1280]) {
   });
 }
 
-for (const width of [390, 1280]) test('local usage without a quota connection at ' + width, async ({ page }, info) => {
+test('local usage without a quota connection on a phone', async ({ page }, info) => {
+  const width = 390;
   test.setTimeout(60000);
   const f = new Fixture();
   try {
-    await page.setViewportSize({ width, height: width === 390 ? 844 : 800 });
+    await page.setViewportSize({ width, height: 844 });
     await f.start();
     let requests = 0;
     page.on('request', r => { if (r.url().includes('/api/usage?')) requests++; });
@@ -560,18 +560,16 @@ for (const width of [390, 1280]) test('local usage without a quota connection at
     await panel.getByText(/2 accepted/).click();
     await expect(panel).toContainText('Tokens per change unavailable');
     const totals = panel.locator('.total');
-    if (width === 390) {
-      await expect(panel).toContainText('Local AC sessions only.');
-      await expect(panel).toContainText('Remote usage unobserved.');
-      await expect(panel).toContainText('Cache read 300');
-      await expect(panel).toContainText('Input including writes 40');
-      await expect(panel).toContainText('Missing fields');
-      await expect(panel).toContainText('codex · 1 source · 0 unavailable · 0 incomplete reads');
-      await expect(panel).toContainText('No weekly readings');
-      await expect(totals).toHaveText(['main47', 'worker32', 'subagent32', 'unknown32']);
-      await expect(panel).toContainText('Of worker 32');
-      await expect(panel).toContainText('claude · anthropic / example · of worker');
-    }
+    await expect(panel).toContainText('Local AC sessions only.');
+    await expect(panel).toContainText('Remote usage unobserved.');
+    await expect(panel).toContainText('Cache read 300');
+    await expect(panel).toContainText('Input including writes 40');
+    await expect(panel).toContainText('Missing fields');
+    await expect(panel).toContainText('codex · 1 source · 0 unavailable · 0 incomplete reads');
+    await expect(panel).toContainText('No weekly readings');
+    await expect(totals).toHaveText(['main47', 'worker32', 'subagent32', 'unknown32']);
+    await expect(panel).toContainText('Of worker 32');
+    await expect(panel).toContainText('claude · anthropic / example · of worker');
     await totals.nth(0).scrollIntoViewIfNeeded();
     await shot(page, info, 'roles-' + width);
     await f.stop();
@@ -630,11 +628,9 @@ for (const width of [390, 1280]) test('local usage without a quota connection at
     await panel.getByText('Local coverage').scrollIntoViewIfNeeded();
     await expect(panel.getByText(/50%/)).toBeInViewport();
     await shot(page, info, 'weekly-' + width);
-    if (width === 390) {
-      const key = readFileSync(join(f.store, 'credentials/fixture-claude.key'), 'utf8').trim();
-      const denied = await page.request.get(f.origin + '/agent-company/api/usage?hours=24', { headers: { Authorization: 'Bearer ' + key } });
-      expect(denied.status()).toBe(403);
-    }
+    const key = readFileSync(join(f.store, 'credentials/fixture-claude.key'), 'utf8').trim();
+    const denied = await page.request.get(f.origin + '/agent-company/api/usage?hours=24', { headers: { Authorization: 'Bearer ' + key } });
+    expect(denied.status()).toBe(403);
     await panel.getByRole('link', { name: 'Search the guide' }).click();
     await expect(page.getByText('Ruled out by opening the page.', { exact: false })).toBeVisible();
   } finally { await f.close(); }

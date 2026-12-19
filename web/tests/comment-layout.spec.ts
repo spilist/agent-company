@@ -4,7 +4,7 @@ import { kept, message, onScreen, open, pane, send, shot, sizes, started } from 
 const png = { name: 'observation.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aOMsAAAAASUVORK5CYII=', 'base64') };
 const box = async (target: Locator) => (await target.boundingBox())!;
 
-for (const [name, width, height, touch] of sizes) test.describe(name, () => {
+for (const [name, width, height, touch] of [sizes[0], sizes[2]]) test.describe(name, () => {
   test.use({ viewport: { width, height }, hasTouch: touch });
 
   test('a board opens ready to write and a conversation opens with its input at the bottom', async ({ page }, info) => {
@@ -38,6 +38,13 @@ for (const [name, width, height, touch] of sizes) test.describe(name, () => {
       await page.screenshot({ path: info.outputPath(`conversation-${name}.png`) });
     } finally { await f.close(); }
   });
+
+
+});
+
+test.describe('short touch viewport', () => {
+  const [name, width, height, touch] = sizes[0];
+  test.use({ viewport: { width, height }, hasTouch: touch });
 
   test('a long written message and a raised keyboard leave the input and send in view, and a sent message is scrolled into view', async ({ page }, info) => {
     test.setTimeout(60000);

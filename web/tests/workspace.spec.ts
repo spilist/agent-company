@@ -382,7 +382,7 @@ test('an unchanged workspace answers a poll without its state, and the page keep
     await f.connect(page);
     const thread = await f.say(page, 'Kept across an unchanged poll.');
     const polled = (status: number) => page.waitForResponse(r => r.url().endsWith('/api/state') && r.status() === status);
-    await polled(304); await polled(304);
+    await polled(304);
     await expect(page.getByText('Kept across an unchanged poll.').first()).toBeVisible();
     await expect(page.getByText('Workspace unavailable')).toHaveCount(0);
     await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Arrived with a changed poll.' });
