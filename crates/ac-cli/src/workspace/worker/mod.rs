@@ -388,10 +388,12 @@ fn enter(name: &str) -> Result<()> {
     command.envs(std::env::vars_os().filter(|(name, _)| name.to_str().is_some_and(kept)));
     if record["agent"] == "pi" {
         let overlord_socket = std::env::var_os("OVERLORD_SOCK");
+        let root = pi_root.as_deref().ok_or("Pi start has no verified root")?;
+        launch::ensure_pi_hardware_cursor(root, &start.cwd)?;
         launch::configure_pi_environment(
             &mut command,
             pi_limit.as_deref(),
-            pi_root.as_deref().ok_or("Pi start has no verified root")?,
+            root,
             overlord_socket.as_deref(),
         );
     }

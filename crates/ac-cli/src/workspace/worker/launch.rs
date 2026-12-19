@@ -1,6 +1,17 @@
 use super::{Result, overlord, rotation, rotation_generated};
 use serde_json::{Value, json};
-use std::path::Path;
+use std::{
+    io::Write,
+    os::unix::{
+        fs::PermissionsExt,
+        net::{UnixListener, UnixStream},
+    },
+    path::{Path, PathBuf},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
 
 pub(super) const KEPT: [&str; 11] = [
     "PATH",
@@ -55,6 +66,7 @@ pub(super) fn configure_pi_environment(
     overlord_socket: Option<&std::ffi::OsStr>,
 ) {
     command.env("AC_WORKER_PI", "1");
+    command.env("PI_HARDWARE_CURSOR", "1");
     command.env(
         "NODE_OPTIONS",
         format!(
@@ -70,13 +82,40 @@ pub(super) fn configure_pi_environment(
     }
 }
 
+pub(super) fn ensure_pi_hardware_cursor(root: &Path, cwd: &Path) -> Result<()> {
+    for path in [root.join("settings.json"), cwd.join(".pi/settings.json")] {
+        let bytes = match std::fs::read(&path) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error.into()),
+        };
+        let settings: Value = serde_json::from_slice(&bytes)?;
+        if settings.get("showHardwareCursor") == Some(&Value::Bool(false)) {
+            return Err(format!(
+                "Pi setting showHardwareCursor=false in {} disables guarded worker input",
+                path.display()
+            )
+            .into());
+        }
+    }
+    Ok(())
+}
+
 pub(super) struct PiCredential {
-    path: std::path::PathBuf,
+    _room: tempfile::TempDir,
+    path: PathBuf,
+    served: Arc<AtomicBool>,
+    server: Option<std::thread::JoinHandle<()>>,
 }
 
 impl Drop for PiCredential {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.path);
+        if !self.served.load(Ordering::Acquire) {
+            let _ = UnixStream::connect(&self.path);
+        }
+        if let Some(server) = self.server.take() {
+            let _ = server.join();
+        }
     }
 }
 
@@ -84,17 +123,39 @@ pub(super) fn configure_pi_credential(
     command: &mut std::process::Command,
     key: &str,
 ) -> Result<PiCredential> {
-    use std::io::Write;
-
-    let mut file = tempfile::Builder::new()
+    let room = tempfile::Builder::new()
         .prefix("ac-pi-credential-")
-        .tempfile()?;
-    file.write_all(key.as_bytes())?;
-    file.flush()?;
-    let (file, path) = file.keep()?;
-    drop(file);
-    command.env("AC_PI_CREDENTIAL_FILE", &path);
-    Ok(PiCredential { path })
+        .tempdir()?;
+    std::fs::set_permissions(room.path(), std::fs::Permissions::from_mode(0o700))?;
+    let path = room.path().join("handoff");
+    let listener = UnixListener::bind(&path)?;
+    listener.set_nonblocking(true)?;
+    let served = Arc::new(AtomicBool::new(false));
+    let thread_served = served.clone();
+    let secret = key.to_owned();
+    let server = std::thread::spawn(move || {
+        loop {
+            match listener.accept() {
+                Ok((mut stream, _)) => {
+                    let _ = stream.write_all(secret.as_bytes());
+                    let _ = stream.shutdown(std::net::Shutdown::Write);
+                    thread_served.store(true, Ordering::Release);
+                    break;
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                }
+                Err(_) => break,
+            }
+        }
+    });
+    command.env("AC_PI_CREDENTIAL_SOCKET", &path);
+    Ok(PiCredential {
+        _room: room,
+        path,
+        served,
+        server: Some(server),
+    })
 }
 
 /// The paid Go model of the installation's OpenCode pair.
@@ -249,158 +310,6 @@ pub(super) fn begin(
     Ok((worker.start(tree, &prompt, model, profile), None))
 }
 
-#[test]
-fn model_is_one_argument_even_when_the_cli_has_a_default() {
-    for worker in ac_agents::worker::WORKERS {
-        if worker.name == "pi" {
-            continue;
-        }
-        for value in ["first", "second model"] {
-            let chosen = model(worker, Some(value)).unwrap();
-            let (tree, prompt) = (Path::new("/tree"), Path::new("/prompt"));
-            let start = worker.start(tree, prompt, chosen.as_deref(), Some("named"));
-            assert_eq!(start.argv.iter().filter(|a| *a == "--model").count(), 1);
-            assert_eq!(start.argv[2], value);
-            let profile: Vec<_> = start.argv[3..5].iter().collect();
-            let declared = worker.profile_arg.is_some();
-            assert_eq!(profile == ["--profile", "named"], declared);
-            assert_eq!(start.argv.contains(&"named".into()), declared);
-        }
-    }
-    let opencode = ac_agents::worker::worker("opencode").unwrap();
-    let named = opencode.start(Path::new("/tree"), Path::new("/prompt"), None, None);
-    assert_eq!(&named.argv[1..4], ["--auto", "--standalone", "--prompt"]);
-    assert!(model(opencode, Some("-x")).is_err());
-    let pi = ac_agents::worker::worker("pi").unwrap();
-    assert_eq!(model(pi, None).unwrap().as_deref(), Some(PI_MODEL));
-    assert_eq!(
-        model(pi, Some(PI_MODEL)).unwrap().as_deref(),
-        Some(PI_MODEL)
-    );
-    assert!(model(pi, Some("another/model")).is_err());
-    let start = pi.start(
-        Path::new("/tree"),
-        Path::new("/prompt"),
-        Some(PI_MODEL),
-        None,
-    );
-    assert_eq!(start.argv.iter().filter(|arg| *arg == "--model").count(), 1);
-    assert!(
-        start
-            .argv
-            .windows(2)
-            .any(|pair| pair == ["--provider", "opengateway"])
-    );
-}
-
-#[test]
-fn only_the_same_model_pair_opens_and_keeps_the_complete_free_name() {
-    let free = "opencode/deepseek-v4.1-flash-free";
-    let go = "opencode-go/deepseek-v4.1-flash";
-    let pair = Pair::parse(free, go).unwrap();
-    for (free, go) in [
-        ("opencode/kimi-k3-free", go),
-        (free, "opencode-go/kimi-k3"),
-        (free, "opencode/deepseek-v4.1-flash"),
-        ("opencode-go/deepseek-v4.1-flash-free", go),
-        (
-            "opencode/deepseek-v4.1-flash#high-free",
-            "opencode-go/deepseek-v4.1-flash#high",
-        ),
-        ("opencode/a/b-free", "opencode-go/a/b"),
-        ("opencode/-free", "opencode-go/"),
-    ] {
-        assert!(Pair::parse(free, go).is_err(), "{free} {go}");
-    }
-    // The child fixtures use custom-free, with no version or hyphen before the suffix.
-    for fallback in [false, true] {
-        let config = pair.config(fallback);
-        assert_eq!(config["model"], free);
-        assert_eq!(config["small_model"], free);
-    }
-    // A record from an older release names one Go model and no pair: it is refused, not guessed.
-    let old = json!({"agent":"opencode","model":"opencode-go/kimi-k3","account_binding":{"opencode_db":true}});
-    assert!(begin(&old, Path::new("/tree"), Path::new("/files")).is_err());
-    let mut record = json!({"agent":"opencode","model":free,"go_model":go,"go_fallback":false,
-                            "account_binding":{"opencode_db":true}});
-    let (start, parsed) = begin(&record, Path::new("/tree"), Path::new("/files")).unwrap();
-    assert!(!start.argv.contains(&"--model".into()));
-    assert_eq!(parsed.unwrap(), pair);
-    record["account_binding"]["opencode_db"] = json!(false);
-    record["go_fallback"] = json!(true);
-    let (start, parsed) = begin(&record, Path::new("/tree"), Path::new("/files")).unwrap();
-    assert_eq!(&start.argv[1..3], ["--model", free]);
-    assert_eq!(parsed.unwrap(), pair);
-}
-
-#[test]
-fn pi_concurrency_accepts_only_the_bounded_integer() {
-    assert_eq!(validate_pi_concurrency("1").unwrap(), "1");
-    assert_eq!(validate_pi_concurrency("1024").unwrap(), "1024");
-    for invalid in ["", "0", "1025", "-1", "2.0", "two"] {
-        assert!(validate_pi_concurrency(invalid).is_err(), "{invalid}");
-    }
-    assert_eq!(
-        recorded_pi_concurrency(&json!({"pi_concurrency": "7"})).unwrap(),
-        Some("7".into())
-    );
-    assert!(recorded_pi_concurrency(&json!({"pi_concurrency": 7})).is_err());
-    assert_eq!(recorded_pi_concurrency(&json!({})).unwrap(), None);
-}
-
-#[cfg(unix)]
-#[test]
-fn pi_worker_marker_and_concurrency_reach_the_spawned_environment() {
-    let mut command = std::process::Command::new("/usr/bin/env");
-    command.env_clear();
-    configure_pi_environment(
-        &mut command,
-        Some("2"),
-        Path::new("/managed/pi"),
-        Some(std::ffi::OsStr::new("/custom/overlord.sock")),
-    );
-    let output = command.output().unwrap();
-    assert!(output.status.success());
-    let environment = String::from_utf8(output.stdout).unwrap();
-    assert!(environment.lines().any(|line| line == "AC_WORKER_PI=1"));
-    assert!(
-        environment
-            .lines()
-            .any(|line| line == "AC_WORKER_CONCURRENCY_PI=2")
-    );
-    assert!(environment.lines().any(|line| {
-        line == "NODE_OPTIONS=--import=\"/managed/pi/extensions/ac-credential.mjs\""
-    }));
-    assert!(
-        environment
-            .lines()
-            .any(|line| line == "OVERLORD_SOCK=/custom/overlord.sock")
-    );
-}
-
-#[test]
-fn pi_credential_uses_a_private_file_instead_of_environment() {
-    use std::os::unix::fs::PermissionsExt;
-
-    let mut command = std::process::Command::new("/usr/bin/env");
-    command.env_clear();
-    let credential = configure_pi_credential(&mut command, "synthetic-key").unwrap();
-    let mode = std::fs::metadata(&credential.path)
-        .unwrap()
-        .permissions()
-        .mode();
-    assert_eq!(mode & 0o077, 0);
-    assert_eq!(std::fs::read(&credential.path).unwrap(), b"synthetic-key");
-    assert!(command.get_envs().any(|(name, value)| {
-        name == "AC_PI_CREDENTIAL_FILE"
-            && value.and_then(|value| value.to_str()) == credential.path.to_str()
-    }));
-    assert!(
-        command
-            .get_envs()
-            .all(|(name, _)| name != "OPENGATEWAY_API_KEY")
-    );
-    let path = credential.path.clone();
-    drop(credential);
-    assert!(!path.exists());
-}
+#[cfg(test)]
+#[path = "launch_tests.rs"]
+mod tests;

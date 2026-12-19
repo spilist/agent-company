@@ -57,18 +57,24 @@ fn pi_parent_and_child_usage_keep_distinct_identities() {
             "toolCallId": "call-review",
             "details": {"results": [{
                 "agent": "reviewer",
+                "step": 1,
+                "status": "completed",
+                "usageComplete": true,
                 "provider": "opengateway",
-                "model": "opengateway/deepseek/deepseek-v4.1-flash-eco",
-                "usage": {"input": 7, "cacheRead": 5, "cacheWrite": 1, "output": 6}
+                "model": "deepseek/deepseek-v4.1-flash-eco",
+                "usage": {"input": 7, "cacheRead": 5, "cacheWrite": 1, "output": 6, "turns": 1},
+                "usageEvents": [{"id": "response-child", "at": 123, "provider": "opengateway", "model": "deepseek/deepseek-v4.1-flash-eco", "input": 7, "cacheRead": 5, "cacheWrite": 1, "output": 6}]
             }]}
         }
     });
     match record("pi", "session", &child).unwrap() {
-        Record::Messages { rows, .. } => {
+        Record::Messages { rows, gap, .. } => {
+            assert!(!gap);
             assert_eq!(rows.len(), 1);
-            assert_eq!(rows[0].0, "call-review:0:0");
+            assert_eq!(rows[0].0, "call-review:1:0:response-child");
             assert_eq!(rows[0].1, "deepseek/deepseek-v4.1-flash-eco");
             assert_eq!(rows[0].3, [Some(7), Some(5), Some(1), Some(6)]);
+            assert_eq!(rows[0].4, Some(123));
         }
         _ => panic!("child usage was not a batch"),
     }
@@ -93,14 +99,20 @@ fn pi_interrupted_child_keeps_valid_siblings_and_marks_a_gap() {
             "toolName":"subagent",
             "toolCallId":"call-review",
             "details":{"results":[
-                {"status":"completed","provider":"opengateway","model":"deepseek/deepseek-v4.1-flash-eco","usage":{"input":7}},
-                {"status":"aborted","provider":"opengateway","model":"deepseek/deepseek-v4.1-flash-eco","usage":{"input":3}}
+                {"status":"completed","provider":"opengateway","model":"deepseek/deepseek-v4.1-flash-eco","step":1,"usageComplete":true,
+                 "usage":{"input":7,"cacheRead":0,"cacheWrite":0,"output":1,"turns":1},
+                 "usageEvents":[{"id":"one","at":100,"provider":"opengateway","model":"deepseek/deepseek-v4.1-flash-eco","input":7,"cacheRead":0,"cacheWrite":0,"output":1}]},
+                {"status":"aborted","provider":"opengateway","model":"deepseek/deepseek-v4.1-flash-eco","step":2,"usageComplete":true,
+                 "usage":{"input":3,"cacheRead":0,"cacheWrite":0,"output":1,"turns":1},
+                 "usageEvents":[{"id":"two","at":200,"provider":"opengateway","model":"deepseek/deepseek-v4.1-flash-eco","input":3,"cacheRead":0,"cacheWrite":0,"output":1}]}
             ]}
         }
     });
     match record("pi", "session", &child).unwrap() {
         Record::Messages { rows, gap, .. } => {
             assert_eq!(rows.len(), 2);
+            assert_eq!(rows[0].4, Some(100));
+            assert_eq!(rows[1].4, Some(200));
             assert!(gap);
         }
         _ => panic!("interrupted child did not preserve its usage"),
@@ -123,14 +135,10 @@ fn completed_pi_child_with_a_missing_counter_is_incomplete() {
             }]}
         }
     });
-    match record("pi", "session", &child).unwrap() {
-        Record::Messages { rows, gap, .. } => {
-            assert_eq!(rows.len(), 1);
-            assert_eq!(rows[0].3, [Some(10), None, None, None]);
-            assert!(gap);
-        }
-        _ => panic!("partial child usage was not retained with a gap"),
-    }
+    assert!(matches!(
+        record("pi", "session", &child).unwrap(),
+        Record::Gap
+    ));
 }
 
 #[test]

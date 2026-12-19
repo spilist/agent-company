@@ -5,10 +5,7 @@ use super::{
     seat,
 };
 use crate::{journal::Journal, storage, workspace::types::Session};
-use ac_agents::{
-    account::{Binding, RouteProblem},
-    worker::WORKERS,
-};
+use ac_agents::{account::RouteProblem, worker::WORKERS};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -112,7 +109,7 @@ pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
     let checked_at = now();
     let mut agents = BTreeMap::new();
     for spec in WORKERS {
-        let binding = Binding::discover(spec.name, rotation::PROVIDER_KEYS);
+        let binding = rotation::discovered_binding(spec.name);
         let observer = caps.as_ref().map(|caps| rotation::observable(caps, spec));
         let profile = match &binding {
             Ok(b) if b.verify(rotation::PROVIDER_KEYS).is_ok() => Profile::Recognized,

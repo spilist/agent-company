@@ -331,12 +331,12 @@ impl Reader<'_> {
                     self.cursor.open_calls.remove(&call);
                     self.cursor.open_expectations.remove(&call);
                 }
-                for (key, model, provider, counts) in rows {
+                for (key, model, provider, counts, row_at) in rows {
                     self.cursor.provider = provider;
                     self.cursor.model = model;
                     self.save(
                         &storage::digest(key.as_bytes()),
-                        at,
+                        row_at.unwrap_or(at),
                         counts,
                         subtotal(counts),
                     )?;

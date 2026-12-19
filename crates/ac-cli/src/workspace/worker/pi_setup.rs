@@ -157,7 +157,7 @@ fn publish_new(temp: &Path, path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn publish_replacement(temp: &Path, path: &Path, expected: &str) -> Result<()> {
+fn publish_replacement(temp: &Path, path: &Path, expected: &str) -> Result<PathBuf> {
     let parent = path.parent().ok_or("Pi install target has no parent")?;
     let directory = tempfile::Builder::new()
         .prefix(".ac-pi-displaced-")
@@ -188,9 +188,7 @@ fn publish_replacement(temp: &Path, path: &Path, expected: &str) -> Result<()> {
     match fs::hard_link(temp, path) {
         Ok(()) => {
             fs::remove_file(temp)?;
-            fs::remove_file(&displaced)?;
-            fs::remove_dir(&directory)?;
-            Ok(())
+            Ok(directory)
         }
         Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Err(format!(
             "Refused Pi file {} because it was recreated during installation; the displaced file is preserved at {}",
@@ -205,7 +203,7 @@ fn publish_replacement(temp: &Path, path: &Path, expected: &str) -> Result<()> {
     }
 }
 
-fn install_at(root: &Path) -> Result<BTreeMap<&'static str, &'static str>> {
+fn install_at(root: &Path) -> Result<(BTreeMap<&'static str, &'static str>, Vec<PathBuf>)> {
     fs::create_dir_all(root)?;
     let lock = fs::OpenOptions::new()
         .read(true)
@@ -258,6 +256,7 @@ fn install_at(root: &Path) -> Result<BTreeMap<&'static str, &'static str>> {
         }
     }
     let mut changed = BTreeMap::new();
+    let mut backups = Vec::new();
     for (relative, path, text, action, inspected) in pending {
         let current = match fs::read(&path) {
             Ok(bytes) => Some(digest(&bytes)),
@@ -273,13 +272,15 @@ fn install_at(root: &Path) -> Result<BTreeMap<&'static str, &'static str>> {
         }
         let temp = temporary(&path, text.as_bytes(), &TEMP)?;
         let outcome = match inspected {
-            Some(expected) => publish_replacement(&temp, &path, &expected),
-            None => publish_new(&temp, &path),
+            Some(expected) => publish_replacement(&temp, &path, &expected).map(Some),
+            None => publish_new(&temp, &path).map(|()| None),
         };
         if outcome.is_err() {
             let _ = fs::remove_file(&temp);
         }
-        outcome?;
+        if let Some(backup) = outcome? {
+            backups.push(backup);
+        }
         changed.insert(relative, action);
     }
     let manifest = Owned(
@@ -290,25 +291,35 @@ fn install_at(root: &Path) -> Result<BTreeMap<&'static str, &'static str>> {
     );
     let bytes = (serde_json::to_string_pretty(&manifest)? + "\n").into_bytes();
     let temp = temporary(&manifest_path, &bytes, &TEMP)?;
-    let outcome = match manifest_expected {
-        Some(expected) => publish_replacement(&temp, &manifest_path, &expected),
-        None => publish_new(&temp, &manifest_path),
-    };
-    if outcome.is_err() {
+    let manifest_digest = digest(&bytes);
+    let outcome = if manifest_expected.as_deref() == Some(manifest_digest.as_str()) {
         let _ = fs::remove_file(&temp);
+        None
+    } else {
+        let outcome = match manifest_expected {
+            Some(expected) => publish_replacement(&temp, &manifest_path, &expected).map(Some),
+            None => publish_new(&temp, &manifest_path).map(|()| None),
+        };
+        if outcome.is_err() {
+            let _ = fs::remove_file(&temp);
+        }
+        outcome?
+    };
+    if let Some(backup) = outcome {
+        backups.push(backup);
     }
-    outcome?;
-    Ok(changed)
+    Ok((changed, backups))
 }
 
 pub(super) fn install() -> Result<serde_json::Value> {
     require_version(Path::new("pi"))?;
     let root = root()?;
-    let changed = install_at(&root)?;
+    let (changed, backups) = install_at(&root)?;
     Ok(serde_json::json!({
         "root": root,
         "version": "1.10.0",
         "changed": changed,
+        "backups": backups,
         "files": FILES.len(),
     }))
 }
@@ -371,113 +382,5 @@ pub(super) fn add_session_dir(argv: &mut Vec<std::ffi::OsString>, root: &Path) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn repeat_is_unchanged_and_local_drift_is_preserved() {
-        let root = tempfile::tempdir().unwrap();
-        let first = install_at(root.path()).unwrap();
-        assert_eq!(first.len(), FILES.len());
-        assert!(install_at(root.path()).unwrap().is_empty());
-        let agents = root.path().join("extensions/subagent/agents.ts");
-        fs::write(&agents, "my local change").unwrap();
-        let error = install_at(root.path()).err().unwrap().to_string();
-        assert!(error.contains("Refused modified Pi file"));
-        assert_eq!(fs::read_to_string(&agents).unwrap(), "my local change");
-    }
-
-    #[test]
-    fn foreign_file_is_preserved() {
-        let root = tempfile::tempdir().unwrap();
-        fs::create_dir_all(root.path().join("agents")).unwrap();
-        fs::write(root.path().join("agents/worker.md"), "mine").unwrap();
-        let error = install_at(root.path()).err().unwrap().to_string();
-        assert!(error.contains("Refused modified Pi file"));
-        assert_eq!(
-            fs::read_to_string(root.path().join("agents/worker.md")).unwrap(),
-            "mine"
-        );
-        assert!(!root.path().join("models.json").exists());
-        assert!(!root.path().join(MANIFEST).exists());
-    }
-
-    #[test]
-    fn a_file_created_after_inspection_is_never_replaced() {
-        let root = tempfile::tempdir().unwrap();
-        let target = root.path().join("asset");
-        let temp = temporary(&target, b"reviewed", &TEMP).unwrap();
-        fs::write(&target, "someone else's file").unwrap();
-        assert!(publish_new(&temp, &target).is_err());
-        assert_eq!(fs::read_to_string(&target).unwrap(), "someone else's file");
-        fs::remove_file(temp).unwrap();
-    }
-
-    #[test]
-    fn a_replacement_edit_after_inspection_is_restored() {
-        let root = tempfile::tempdir().unwrap();
-        let target = root.path().join("asset");
-        fs::write(&target, "reviewed old file").unwrap();
-        let inspected = digest(b"reviewed old file");
-        fs::write(&target, "editor saved this").unwrap();
-        let temp = temporary(&target, b"reviewed new file", &TEMP).unwrap();
-
-        let error = publish_replacement(&temp, &target, &inspected)
-            .unwrap_err()
-            .to_string();
-        assert!(error.contains("changed during installation"));
-        assert_eq!(fs::read_to_string(&target).unwrap(), "editor saved this");
-        fs::remove_file(temp).unwrap();
-    }
-
-    #[test]
-    fn concurrent_installers_serialize_publication() {
-        let root = tempfile::tempdir().unwrap();
-        let first = root.path().to_owned();
-        let second = root.path().to_owned();
-        let left = std::thread::spawn(move || install_at(&first).unwrap());
-        let right = std::thread::spawn(move || install_at(&second).unwrap());
-        let changed = left.join().unwrap().len() + right.join().unwrap().len();
-        assert_eq!(changed, FILES.len());
-    }
-
-    #[test]
-    fn pi_session_directory_is_before_the_prompt() {
-        let root = tempfile::tempdir().unwrap();
-        let mut argv: Vec<std::ffi::OsString> = ["pi", "prompt"].map(Into::into).to_vec();
-        add_session_dir(&mut argv, root.path());
-        assert_eq!(argv[1], "--session-dir");
-        assert_eq!(argv[2], root.path().join("sessions"));
-        assert_eq!(argv[3], "prompt");
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn verification_uses_the_bound_executable() {
-        use std::os::unix::fs::PermissionsExt;
-
-        let root = tempfile::tempdir().unwrap();
-        install_at(root.path()).unwrap();
-        let executable = root.path().join("bound-pi");
-        let fixture = |version: &str| ["#!", "/bin/sh\nprintf '", version, "\\n'\n"].concat();
-        fs::write(&executable, fixture("1.10.0")).unwrap();
-        let mut permissions = fs::metadata(&executable).unwrap().permissions();
-        permissions.set_mode(0o755);
-        fs::set_permissions(&executable, permissions).unwrap();
-
-        verify(root.path(), &executable).unwrap();
-        fs::write(&executable, fixture("1.11.0")).unwrap();
-        assert!(
-            verify(root.path(), &executable)
-                .unwrap_err()
-                .to_string()
-                .contains("1.10.0")
-        );
-        assert!(
-            verify(root.path(), Path::new("/missing/pi"))
-                .unwrap_err()
-                .to_string()
-                .contains("Pi is not installed")
-        );
-    }
-}
+#[path = "pi_setup_tests.rs"]
+mod tests;

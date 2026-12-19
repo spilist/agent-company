@@ -16,6 +16,7 @@ import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import type { Writable } from "node:stream";
 import type { AgentToolResult, ThinkingLevel } from "@earendil-works/pi-agent-core";
 import type { Message } from "@earendil-works/pi-ai";
 import { StringEnum } from "@earendil-works/pi-ai";
@@ -153,6 +154,17 @@ interface UsageStats {
 	turns: number;
 }
 
+interface UsageEvent {
+	id: string;
+	at: number;
+	model: string;
+	provider: string;
+	input: number;
+	output: number;
+	cacheRead: number;
+	cacheWrite: number;
+}
+
 type ChildStatus = "pending" | "running" | "completed" | "failed" | "aborted";
 
 interface SingleResult {
@@ -170,6 +182,8 @@ interface SingleResult {
 	errorMessage?: string;
 	terminationSignal?: NodeJS.Signals;
 	step?: number;
+	usageComplete?: boolean;
+	usageEvents?: UsageEvent[];
 }
 
 interface SubagentDetails {
@@ -373,6 +387,7 @@ function createUnstartedResult(
 		messages: [],
 		stderr: "",
 		usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, contextTokens: 0, turns: 0 },
+		usageEvents: [],
 		errorMessage,
 		step,
 	};
@@ -439,6 +454,7 @@ async function runSingleAgent(
 		messages: [],
 		stderr: "",
 		usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, contextTokens: 0, turns: 0 },
+		usageEvents: [],
 		model,
 		step,
 	};
@@ -467,6 +483,7 @@ async function runSingleAgent(
 		args.push(`Task: ${task}`);
 		emitUpdate();
 		let wasAborted = false;
+		let usageComplete = true;
 		const outcome = await new Promise<ProcessOutcome>((resolve) => {
 			const invocation = getPiInvocation(args);
 			let settled = false;
@@ -481,6 +498,7 @@ async function runSingleAgent(
 				try {
 					event = JSON.parse(line) as JsonAgentSessionEvent;
 				} catch {
+					usageComplete = false;
 					return;
 				}
 				if (event.type !== "message_end") return;
@@ -495,6 +513,28 @@ async function runSingleAgent(
 				const message = eventMessage as Message;
 				currentResult.messages.push(message);
 				if (message.role === "assistant") {
+					const usage = message.usage as unknown as Record<string, unknown>;
+					const cost = usage?.cost as Record<string, unknown> | undefined;
+					const validUsage = ["input", "output", "cacheRead", "cacheWrite", "totalTokens"].every((field) => {
+						const value = usage?.[field];
+						return typeof value === "number" && Number.isFinite(value) && value >= 0;
+					});
+					const validTimestamp = typeof message.timestamp === "number" && Number.isFinite(message.timestamp) && message.timestamp > 0;
+					if (
+						!validUsage ||
+						!validTimestamp ||
+						typeof message.model !== "string" ||
+						!message.model ||
+						typeof message.provider !== "string" ||
+						!message.provider ||
+						typeof cost?.total !== "number" ||
+						!Number.isFinite(cost.total) ||
+						cost.total < 0
+					) {
+						usageComplete = false;
+						emitUpdate();
+						return;
+					}
 					currentResult.usage.turns++;
 					currentResult.usage.input += message.usage.input;
 					currentResult.usage.output += message.usage.output;
@@ -502,6 +542,16 @@ async function runSingleAgent(
 					currentResult.usage.cacheWrite += message.usage.cacheWrite;
 					currentResult.usage.cost += message.usage.cost.total;
 					currentResult.usage.contextTokens = message.usage.totalTokens;
+					currentResult.usageEvents!.push({
+						id: message.responseId || `${process.pid}:${currentResult.usage.turns}`,
+						at: message.timestamp,
+						model: message.model,
+						provider: message.provider,
+						input: message.usage.input,
+						output: message.usage.output,
+						cacheRead: message.usage.cacheRead,
+						cacheWrite: message.usage.cacheWrite,
+					});
 					if (!currentResult.model) currentResult.model = message.model;
 					if (!currentResult.provider) currentResult.provider = message.provider;
 					currentResult.stopReason = message.stopReason;
@@ -511,7 +561,6 @@ async function runSingleAgent(
 			};
 
 			let proc: ReturnType<typeof spawn>;
-			let credentialDirectory: string | undefined;
 			const finish = (result: ProcessOutcome) => {
 				if (settled) return;
 				settled = true;
@@ -537,19 +586,20 @@ async function runSingleAgent(
 				const environment = { ...process.env };
 				if (carriesCredential) {
 					delete environment.OPENGATEWAY_API_KEY;
-					credentialDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "ac-pi-child-"));
-					const credential = path.join(credentialDirectory, "credential");
-					fs.writeFileSync(credential, key, { mode: 0o600, flag: "wx" });
-					environment.AC_PI_CREDENTIAL_FILE = credential;
+					environment.AC_PI_CREDENTIAL_FD = "3";
 				}
 				proc = spawn(invocation.command, invocation.args, {
 					cwd: effectiveCwd,
 					shell: false,
-					stdio: ["ignore", "pipe", "pipe"],
+					stdio: ["ignore", "pipe", "pipe", "pipe"],
 					env: carriesCredential ? environment : process.env,
 				});
+				if (carriesCredential) {
+					const input = proc.stdio[3] as Writable | null;
+					input?.on("error", () => {});
+					input?.end(key);
+				}
 			} catch (error) {
-				if (credentialDirectory) fs.rmSync(credentialDirectory, { recursive: true, force: true });
 				finish({
 					code: null,
 					signal: null,
@@ -575,11 +625,9 @@ async function runSingleAgent(
 			});
 			proc.on("close", (code, terminationSignal) => {
 				if (buffer.trim()) processLine(buffer);
-				if (credentialDirectory) fs.rmSync(credentialDirectory, { recursive: true, force: true });
 				finish({ code, signal: terminationSignal });
 			});
 			proc.on("error", (error) => {
-				if (credentialDirectory) fs.rmSync(credentialDirectory, { recursive: true, force: true });
 				finish({ code: null, signal: null, spawnError: error });
 			});
 
@@ -588,6 +636,7 @@ async function runSingleAgent(
 				else signal.addEventListener("abort", abortProcess, { once: true });
 			}
 		});
+		currentResult.usageComplete = usageComplete;
 
 		currentResult.exitCode = outcome.code;
 		currentResult.terminationSignal = outcome.signal ?? undefined;

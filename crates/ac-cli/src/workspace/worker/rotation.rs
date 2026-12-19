@@ -70,7 +70,7 @@ pub(super) fn enabled_entry_names(entries: &[Entry], agent: &str, account: &str)
 pub(super) const PROVIDER_KEYS: ac_agents::account::ProviderKeys =
     &crate::workspace::vault::worker_provider_key;
 
-fn discovered_binding(agent: &str) -> Result<Binding> {
+pub(super) fn discovered_binding(agent: &str) -> Result<Binding> {
     let binding = Binding::discover(agent, PROVIDER_KEYS)?;
     if agent == "pi" {
         pi_setup::verify(&binding.pi_root()?, &binding.executable("pi")?)?;

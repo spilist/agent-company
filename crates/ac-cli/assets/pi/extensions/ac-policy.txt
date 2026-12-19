@@ -25,6 +25,22 @@ function alive(pid: number): boolean {
 	}
 }
 
+function birth(pid: number): string | null {
+	try {
+		const stat = fs.readFileSync(`/proc/${pid}/stat`, "utf8");
+		const fields = stat.slice(stat.lastIndexOf(") ") + 2).split(" ");
+		return fields[19] || null;
+	} catch {
+		return null;
+	}
+}
+
+function current(pid: number, recorded: string): boolean {
+	if (!alive(pid)) return false;
+	const observed = birth(pid);
+	return !observed || !recorded || observed === recorded;
+}
+
 function retryAfter(headers: Record<string, string>, now = Date.now()): number {
 	const entry = Object.entries(headers).find(([name]) => name.toLowerCase() === "retry-after");
 	if (!entry) return 0;
@@ -62,7 +78,11 @@ export default function (pi: ExtensionAPI) {
 	}
 	const db = new DatabaseSync(path.join(dir, "policy-v2.sqlite3"));
 	db.exec("PRAGMA busy_timeout = 5000");
-	db.exec("CREATE TABLE IF NOT EXISTS claims (token TEXT PRIMARY KEY, pid INTEGER NOT NULL, at INTEGER NOT NULL, configured_limit INTEGER NOT NULL)");
+	db.exec("CREATE TABLE IF NOT EXISTS claims (token TEXT PRIMARY KEY, pid INTEGER NOT NULL, at INTEGER NOT NULL, configured_limit INTEGER NOT NULL, birth TEXT NOT NULL DEFAULT '')");
+	const columns = db.prepare("PRAGMA table_info(claims)").all() as { name: string }[];
+	if (!columns.some((column) => column.name === "birth")) {
+		db.exec("ALTER TABLE claims ADD COLUMN birth TEXT NOT NULL DEFAULT ''");
+	}
 	db.exec("CREATE TABLE IF NOT EXISTS cooldowns (token TEXT PRIMARY KEY, until_ms INTEGER NOT NULL)");
 	let held: string | null = null;
 
@@ -102,13 +122,14 @@ export default function (pi: ExtensionAPI) {
 						.prepare("SELECT COALESCE(MAX(until_ms), 0) AS until_ms FROM cooldowns")
 						.get() as { until_ms: number };
 					const configured = limit();
-					const participants = db.prepare("SELECT token, pid, configured_limit FROM claims").all() as {
+					const participants = db.prepare("SELECT token, pid, configured_limit, birth FROM claims").all() as {
 						token: string;
 						pid: number;
 						configured_limit: number;
+						birth: string;
 					}[];
 					for (const claim of participants) {
-						if (!alive(claim.pid)) {
+						if (!current(claim.pid, claim.birth)) {
 							db.prepare("DELETE FROM claims WHERE token = ?").run(claim.token);
 						} else if (claim.configured_limit !== configured) {
 							fail("participating Pi workers have inconsistent concurrency limits");
@@ -120,11 +141,12 @@ export default function (pi: ExtensionAPI) {
 					}
 					const count = db.prepare("SELECT COUNT(*) AS count FROM claims").get() as { count: number };
 					if (count.count >= configured) return;
-					db.prepare("INSERT INTO claims (token, pid, at, configured_limit) VALUES (?, ?, ?, ?)").run(
+					db.prepare("INSERT INTO claims (token, pid, at, configured_limit, birth) VALUES (?, ?, ?, ?, ?)").run(
 						token,
 						process.pid,
 						now,
 						configured,
+						birth(process.pid) ?? "",
 					);
 					admitted = true;
 				});
@@ -169,5 +191,6 @@ export default function (pi: ExtensionAPI) {
 	pi.on("agent_end", release);
 	pi.on("cache_warming_decision", () => ({ action: "stop" }));
 	pi.on("session_before_compact", () => ({ cancel: true }));
+	pi.on("session_before_tree", () => ({ cancel: true }));
 	pi.on("session_shutdown", release);
 }

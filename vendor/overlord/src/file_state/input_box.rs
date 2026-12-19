@@ -55,9 +55,13 @@ pub(crate) fn input_clear(agent: Agent, screen: &Screen) -> Option<bool> {
         let model = fields
             .iter()
             .position(|field| *field == "deepseek/deepseek-v4.1-flash-eco");
-        let stats = model
-            .map(|model| &fields[..model])
-            .is_some_and(|stats| stats.iter().any(|field| field.contains("%/1.0M")));
+        let context = fields
+            .iter()
+            .position(|field| field.contains("%/1.0M"));
+        let stats = context.zip(model).is_some_and(|(context, model)| {
+            model + 1 == fields.len()
+                && ((context + 1 == model) || (context + 2 == model && fields[context + 1] == "(auto)"))
+        });
         return Some(
             matches
                 && (directory.starts_with('~') || directory.starts_with('/'))
@@ -158,6 +162,10 @@ mod tests {
         assert_eq!(input_clear(Agent::Pi, &screen(&rows, 0, 1)), Some(true));
         let used = "↑1.2k ↓300 2.1%/1.0M (auto) deepseek/deepseek-v4.1-flash-eco";
         assert_eq!(input_clear(Agent::Pi, &screen(&[RULE, "", RULE, directory, used], 0, 1)), Some(true));
+        let provider = "2.1%/1.0M (auto) (other-provider) deepseek/deepseek-v4.1-flash-eco";
+        assert_eq!(input_clear(Agent::Pi, &screen(&[RULE, "", RULE, directory, provider], 0, 1)), Some(false));
+        let routed = "2.1%/1.0M (auto) deepseek/deepseek-v4.1-flash-eco → other/model";
+        assert_eq!(input_clear(Agent::Pi, &screen(&[RULE, "", RULE, directory, routed], 0, 1)), Some(false));
         assert_eq!(input_clear(Agent::Pi, &screen(&rows, 1, 1)), Some(false));
         assert_eq!(input_clear(Agent::Pi, &screen(&[RULE, "draft", RULE, directory, footer], 0, 1)), Some(false));
         assert_eq!(input_clear(Agent::Pi, &screen(&["menu", "", RULE, directory, footer], 0, 1)), Some(false));

@@ -33,6 +33,7 @@ fn an_open_subagent_call_is_cleared_only_by_its_reported_result() -> Result<()> 
                 "model".into(),
                 "provider".into(),
                 [Some(1), Some(0), Some(0), Some(1)],
+                None,
             )],
             gap: false,
             result: Some(usage::SubagentResult {
@@ -143,7 +144,11 @@ fn a_persisted_assistant_call_is_open_until_its_persisted_result() -> Result<()>
                     "agent": "reviewer",
                     "model": "opengateway/deepseek/deepseek-v4.1-flash-eco",
                     "provider": "opengateway",
-                    "usage": {"input": 1, "cacheRead": 0, "cacheWrite": 0, "output": 1}
+                    "step": 1,
+                    "status": "completed",
+                    "usageComplete": true,
+                    "usage": {"input": 1, "cacheRead": 0, "cacheWrite": 0, "output": 1, "turns": 1},
+                    "usageEvents": [{"id": "response-child", "at": 100, "provider": "opengateway", "model": "deepseek/deepseek-v4.1-flash-eco", "input": 1, "cacheRead": 0, "cacheWrite": 0, "output": 1}]
                 }]}
             }
         })
@@ -217,5 +222,49 @@ fn missing_read_at_period_boundary_cannot_charge_old_input() -> Result<()> {
         r.get(0)
     })?;
     assert_eq!(sum, 3);
+    Ok(())
+}
+
+#[test]
+fn child_usage_uses_each_response_time_not_the_parent_result_time() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let db = database(dir.path())?;
+    db.execute("INSERT INTO sources VALUES('test','cli',NULL)", [])?;
+    let mut cursor = Cursor::default();
+    let mut reader = Reader {
+        db: &db,
+        source: "test",
+        since: 0,
+        cursor: &mut cursor,
+    };
+    reader.observe(
+        500,
+        Record::Messages {
+            call: None,
+            rows: vec![
+                (
+                    "before-boundary".into(),
+                    "model".into(),
+                    "provider".into(),
+                    [Some(10), Some(0), Some(0), Some(1)],
+                    Some(400),
+                ),
+                (
+                    "after-boundary".into(),
+                    "model".into(),
+                    "provider".into(),
+                    [Some(20), Some(0), Some(0), Some(2)],
+                    Some(600),
+                ),
+            ],
+            gap: false,
+            result: None,
+        },
+    )?;
+    let mut stmt = db.prepare("SELECT at, input FROM events ORDER BY at")?;
+    let rows = stmt
+        .query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    assert_eq!(rows, vec![(400, 10), (600, 20)]);
     Ok(())
 }

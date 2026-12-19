@@ -30,15 +30,17 @@ impl SubagentResult {
         {
             return false;
         }
+        let ordered_steps = self
+            .steps
+            .iter()
+            .enumerate()
+            .all(|(index, step)| *step == Some(u64::try_from(index + 1).unwrap_or(u64::MAX)));
+        if expected.mode == "chain" && !ordered_steps {
+            return false;
+        }
         match expected.mode.as_str() {
             "single" | "parallel" => count == expected.agents.len(),
-            "chain" => {
-                count == expected.agents.len()
-                    || (self.terminal_failure
-                        && self.steps.iter().enumerate().all(|(index, step)| {
-                            *step == Some(u64::try_from(index + 1).unwrap_or(u64::MAX))
-                        }))
-            }
+            "chain" => count == expected.agents.len() || self.terminal_failure,
             _ => false,
         }
     }
@@ -106,5 +108,51 @@ pub(super) fn pi_usage(v: &Value) -> Record {
         counts,
         gap: false,
         opens: Vec::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn result(steps: Vec<Option<u64>>, terminal_failure: bool) -> SubagentResult {
+        SubagentResult {
+            mode: "chain".into(),
+            agents: vec![Some("planner".into()), Some("reviewer".into())],
+            steps,
+            terminal_failure,
+        }
+    }
+
+    #[test]
+    fn every_chain_requires_consecutive_one_based_steps() {
+        let expected = SubagentExpected {
+            mode: "chain".into(),
+            agents: vec!["planner".into(), "reviewer".into()],
+        };
+        assert!(result(vec![Some(1), Some(2)], false).completes(&expected));
+        for invalid in [
+            vec![Some(1), Some(1)],
+            vec![None, Some(2)],
+            vec![Some(2), Some(1)],
+            vec![Some(1), Some(3)],
+        ] {
+            assert!(
+                !result(invalid.clone(), false).completes(&expected),
+                "{invalid:?}"
+            );
+            assert!(!result(invalid, true).completes(&expected));
+        }
+    }
+
+    #[test]
+    fn a_terminally_failed_short_chain_still_requires_ordered_steps() {
+        let expected = SubagentExpected {
+            mode: "chain".into(),
+            agents: vec!["planner".into(), "reviewer".into()],
+        };
+        let short = result(vec![Some(1)], true);
+        assert!(short.completes(&expected));
+        assert!(!result(vec![Some(2)], true).completes(&expected));
     }
 }
