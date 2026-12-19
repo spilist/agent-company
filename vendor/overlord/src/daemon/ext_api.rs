@@ -99,6 +99,7 @@ impl Http {
                 delivery.push("opencode");
             }
             obj.insert("delivery".into(), json!(delivery));
+            obj.insert("delivery_model".into(), Value::Bool(cfg!(target_os = "linux")));
         }
         json_resp(200, &caps)
     }

@@ -47,6 +47,15 @@ struct KeysReq {
     /// advertised prompt channel is sent through its HTTP API instead of the composer.
     #[serde(default)]
     delivery: bool,
+    #[serde(default)]
+    model: Option<ModelRef>,
+}
+
+#[derive(Deserialize)]
+struct ModelRef {
+    #[serde(rename = "providerID")]
+    provider_id: String,
+    id: String,
 }
 
 struct PromptTarget {
@@ -65,6 +74,26 @@ pub(super) fn runs_session(sessions: &[Session], pane: &str, expected: &str) -> 
             && s.state
                 .as_ref()
                 .is_some_and(|state| !state.approx && state.session_id.as_deref() == Some(expected))
+    })
+}
+
+/// Why a guarded session expectation fails: unknown or approximate pane state stays
+/// transient, while a genuine different session is a definite mismatch.
+pub(super) fn expected_session_refusal(
+    sessions: &[Session],
+    pane: &str,
+    expected: &str,
+) -> Option<&'static str> {
+    if runs_session(sessions, pane, expected) {
+        return None;
+    }
+    Some(match sessions.iter().find(|s| s.pane.id == pane && s.has_agent()) {
+        Some(session) => match session.state.as_ref() {
+            None => "agent state is unknown",
+            Some(state) if state.approx => "agent state is a guess",
+            Some(_) => "pane does not run the expected session",
+        },
+        None => "pane does not run the expected session",
     })
 }
 
@@ -210,9 +239,9 @@ impl Http {
         };
         let sessions = self.scan_for_guard(&k.pane, screen.as_ref());
         if let Some(expected) = k.expect_session_id.as_deref()
-            && !runs_session(&sessions, &k.pane, expected)
+            && let Some(why) = expected_session_refusal(&sessions, &k.pane, expected)
         {
-            return Err((409, "pane does not run the expected session".into()));
+            return Err((409, why.into()));
         }
         if let Some(screen) = &screen {
             if let Some(target) = prompt_target(k, &sessions, &k.pane) {
@@ -221,7 +250,13 @@ impl Http {
                 }
                 return Ok(Some(target));
             }
+            if k.model.is_some() {
+                return Err((409, "pane does not run the expected idle OpenCode session".into()));
+            }
             check_idle(&sessions, &k.pane, screen)?;
+        }
+        if k.model.is_some() {
+            return Err((409, "model switch requires an idle OpenCode session".into()));
         }
         Ok(None)
     }
@@ -242,6 +277,16 @@ impl Http {
             let mut recent = lock(&self.input);
             if id.is_some_and(|id| recent.iter().any(|seen| seen == id)) {
                 return Ok(());
+            }
+            if k.model.is_some()
+                && (!k.delivery
+                    || !k.expect_idle
+                    || k.expect_session_id.is_none()
+                    || !k.submit
+                    || k.key.is_some()
+                    || k.raw)
+            {
+                return Err((400, "model switch requires an OpenCode prompt delivery".into()));
             }
             let target = self.check_expectations(k)?;
             if target.is_none() {
@@ -288,7 +333,8 @@ impl Http {
         let Some(id) = k.id.as_deref().filter(|id| !id.is_empty() && id.len() <= 80) else {
             return (false, Err((400, "prompt delivery requires id".into())));
         };
-        match prompt::deliver(target.tui_pid, &target.session, id, text) {
+        let model = k.model.as_ref().map(|m| (m.provider_id.as_str(), m.id.as_str()));
+        match prompt::deliver(target.tui_pid, &target.session, id, text, model) {
             prompt::Outcome::Delivered => (true, Ok(())),
             prompt::Outcome::Refused(why) => (false, Err((409, why))),
             prompt::Outcome::Uncertain(why) => (false, Err((502, why))),

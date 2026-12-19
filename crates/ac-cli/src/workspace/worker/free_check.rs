@@ -8,9 +8,13 @@ use std::time::Duration;
 /// The legacy seat runner's bound on its pre-start OpenCode call.
 const LIMIT: Duration = Duration::from_secs(60);
 
-/// The models a start pins: the free model, and the Go model when the fallback opens.
-fn missing<'a>(listing: &str, pair: &'a Pair, fallback: bool) -> Option<&'a str> {
+/// The models a start pins: the free model (or only Go for a Go-first start), and the Go model
+/// when the fallback opens.
+fn missing<'a>(listing: &str, pair: &'a Pair, fallback: bool, go_first: bool) -> Option<&'a str> {
     let lines: Vec<_> = listing.lines().map(str::trim).collect();
+    if go_first {
+        return (!lines.contains(&pair.go.as_str())).then_some(pair.go.as_str());
+    }
     [
         Some(pair.free.as_str()),
         fallback.then_some(pair.go.as_str()),
@@ -20,17 +24,27 @@ fn missing<'a>(listing: &str, pair: &'a Pair, fallback: bool) -> Option<&'a str>
     .find(|model| !lines.contains(model))
 }
 
-pub(super) fn check(binding: &Binding, pair: &Pair, fallback: bool) -> Result<(), String> {
+pub(super) fn check(
+    binding: &Binding,
+    pair: &Pair,
+    fallback: bool,
+    go_first: bool,
+) -> Result<(), String> {
     let cwd = tempfile::tempdir().map_err(|e| e.to_string())?;
     let mut command = binding.command("opencode").map_err(|e| e.to_string())?;
+    let config = if go_first {
+        pair.go_config()
+    } else {
+        pair.config(fallback)
+    };
     command
         .current_dir(cwd.path())
         .arg("models")
         .args(binding.opencode_db().then_some("--standalone"))
-        .env("OPENCODE_CONFIG_CONTENT", pair.config(fallback).to_string());
+        .env("OPENCODE_CONFIG_CONTENT", config.to_string());
     let listing = crate::workspace::landing::bounded_for(command, &[], LIMIT)
         .map_err(|e| format!("model list unavailable: {e}"))?;
-    match missing(&String::from_utf8_lossy(&listing), pair, fallback) {
+    match missing(&String::from_utf8_lossy(&listing), pair, fallback, go_first) {
         Some(model) => Err(format!("model mismatch: {model} is not listed")),
         None => Ok(()),
     }
@@ -44,13 +58,21 @@ fn only_an_exact_line_for_each_pinned_model_passes() {
     )
     .unwrap();
     let both = "opencode/deepseek-v4.1-flash-free\nopencode-go/deepseek-v4.1-flash\n";
-    assert_eq!(missing(both, &pair, true), None);
+    assert_eq!(missing(both, &pair, true, false), None);
     assert_eq!(
-        missing("opencode/deepseek-v4.1-flash-free\n", &pair, false),
+        missing("opencode/deepseek-v4.1-flash-free\n", &pair, false, false),
         None
     );
     assert_eq!(
-        missing("opencode/deepseek-v4.1-flash-free\n", &pair, true),
+        missing("opencode/deepseek-v4.1-flash-free\n", &pair, true, false),
+        Some("opencode-go/deepseek-v4.1-flash")
+    );
+    assert_eq!(
+        missing("opencode-go/deepseek-v4.1-flash\n", &pair, true, true),
+        None
+    );
+    assert_eq!(
+        missing("opencode/deepseek-v4.1-flash-free\n", &pair, true, true),
         Some("opencode-go/deepseek-v4.1-flash")
     );
     for listing in [
@@ -60,7 +82,7 @@ fn only_an_exact_line_for_each_pinned_model_passes() {
         "x opencode/deepseek-v4.1-flash-free\n",
     ] {
         assert_eq!(
-            missing(listing, &pair, false),
+            missing(listing, &pair, false, false),
             Some("opencode/deepseek-v4.1-flash-free"),
             "{listing}"
         );

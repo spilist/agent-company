@@ -80,22 +80,29 @@ impl Pair {
         })
     }
 
+    pub(super) fn entry_fallback(
+        &self,
+        binding: &ac_agents::account::Binding,
+        listed: bool,
+        snapshot: Option<&Value>,
+    ) -> bool {
+        rotation_generated::go_fallback(listed, go_credit(binding, snapshot).positive)
+    }
+
     pub(super) fn entry_config(
         &self,
         binding: &ac_agents::account::Binding,
         listed: bool,
         snapshot: Option<&Value>,
     ) -> Value {
-        let positive = snapshot
-            .and_then(|feed| {
-                rotation::matching_account(rotation::accounts(feed), binding.account(), "go")
-            })
-            .and_then(|account| {
-                let now = std::time::UNIX_EPOCH.elapsed().ok()?.as_millis() as u64;
-                rotation::observed(account, now)
-            })
-            .is_some_and(|quota| quota.positive);
-        self.config(rotation_generated::go_fallback(listed, positive))
+        self.config(self.entry_fallback(binding, listed, snapshot))
+    }
+
+    pub(super) fn go_ref(&self) -> (&'static str, &str) {
+        (
+            "opencode-go",
+            self.go.strip_prefix("opencode-go/").unwrap_or(&self.go),
+        )
     }
 
     /// Pins the free model for the session and its small tasks, and enables the Go provider only
@@ -108,6 +115,111 @@ impl Pair {
             json!(["opencode"])
         };
         json!({"model": self.free, "small_model": self.free, "enabled_providers": providers})
+    }
+
+    /// A known-exhausted free day starts on the paired Go model with only its provider.
+    pub(super) fn go_config(&self) -> Value {
+        json!({"model": self.go, "small_model": self.go, "enabled_providers": ["opencode-go"]})
+    }
+}
+
+pub(super) struct Credit {
+    pub positive: bool,
+    pub at_ms: u64,
+    pub reset: Option<u64>,
+    pub now: u64,
+    pub reason: &'static str,
+}
+
+pub(super) fn go_credit(binding: &ac_agents::account::Binding, snapshot: Option<&Value>) -> Credit {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64);
+    let unavailable = |reason| Credit {
+        positive: false,
+        at_ms: 0,
+        reset: None,
+        now,
+        reason,
+    };
+    let Some(feed) = snapshot else {
+        return unavailable("Go quota feed is unavailable");
+    };
+    let accounts = rotation::accounts(feed);
+    let mut matching = accounts
+        .iter()
+        .filter(|account| account["id"].as_str() == Some(binding.account()));
+    let Some(account) = matching.next() else {
+        return unavailable("no matching Go account in the quota feed");
+    };
+    if matching.next().is_some() {
+        return unavailable("the Go account is ambiguous in the quota feed");
+    }
+    if account["provider"] != "go" {
+        return unavailable("the Go account provider does not match");
+    }
+    let Some(quota) = rotation::observed(account, now) else {
+        return unavailable(go_unavailable(account, now));
+    };
+    if !quota.positive {
+        return unavailable("Go balance is exhausted");
+    }
+    Credit {
+        positive: true,
+        at_ms: quota.updated_at,
+        reset: quota.reset_at,
+        now,
+        reason: "",
+    }
+}
+
+fn go_unavailable(account: &Value, now: u64) -> &'static str {
+    if !account["error"].is_null() {
+        return "the Go quota read failed";
+    }
+    let Some(updated) = account["updated_at"].as_u64() else {
+        return "the Go reading is incomplete";
+    };
+    let Some(windows) = account["windows"]
+        .as_array()
+        .filter(|rows| !rows.is_empty())
+    else {
+        return "the Go reading is incomplete";
+    };
+    if windows.len() != ac_agents::account::GO_METERS.len()
+        || !ac_agents::account::GO_METERS
+            .iter()
+            .all(|(_, label)| windows.iter().any(|window| window["label"] == *label))
+    {
+        return "the Go reading is incomplete";
+    }
+    let mut reset = None;
+    for window in windows {
+        let Some(remaining) = window["remaining"]
+            .as_f64()
+            .filter(|value| (0.0..=100.0).contains(value))
+        else {
+            return "the Go reading is incomplete";
+        };
+        let _ = remaining;
+        if let Some(at) = window.get("resets_at").filter(|at| !at.is_null()) {
+            let Some(seconds) = at.as_u64() else {
+                return "the Go reading is incomplete";
+            };
+            if seconds != 0 {
+                let Some(ms) = seconds.checked_mul(1000) else {
+                    return "the Go reading is incomplete";
+                };
+                reset = Some(reset.map_or(ms, |old: u64| old.min(ms)));
+            }
+        }
+    }
+    if reset.is_some_and(|at: u64| at <= now) {
+        "the Go quota reset has passed"
+    } else if now.saturating_sub(updated) > 1_200_000 || updated.saturating_sub(now) > 120_000 {
+        "the Go reading is stale"
+    } else {
+        "the Go reading is incomplete"
     }
 }
 
@@ -152,10 +264,18 @@ pub(super) fn begin(
             record["go_model"].as_str().unwrap_or_default(),
         )
         .map_err(|e| format!("This automatic OpenCode start has no valid model pair: {e}"))?;
-        // The v2 interactive command has no --model; the configuration names it.
-        let argument =
-            (record["account_binding"]["opencode_db"] != true).then_some(pair.free.as_str());
-        return Ok((worker.start(tree, &prompt, argument, None), Some(pair)));
+        // The v2 interactive command has no --model; the configuration names it. A legacy
+        // login still names the model explicitly, so a known-exhausted start passes Go.
+        let go_first = rotation_generated::go_first(
+            record["free_exhausted"] == true,
+            record["go_fallback"] == true,
+        );
+        let argument = (record["account_binding"]["opencode_db"] != true).then_some(if go_first {
+            pair.go.as_str()
+        } else {
+            pair.free.as_str()
+        });
+        return Ok((worker.start(tree, &prompt, argument, profile), Some(pair)));
     }
     Ok((worker.start(tree, &prompt, model, profile), None))
 }
@@ -218,5 +338,10 @@ fn only_the_same_model_pair_opens_and_keeps_the_complete_free_name() {
     record["go_fallback"] = json!(true);
     let (start, parsed) = begin(&record, Path::new("/tree"), Path::new("/files")).unwrap();
     assert_eq!(&start.argv[1..3], ["--model", free]);
+    assert_eq!(parsed.unwrap(), pair);
+    record["free_exhausted"] = json!(true);
+    let (start, parsed) = begin(&record, Path::new("/tree"), Path::new("/files")).unwrap();
+    assert_eq!(&start.argv[1..3], ["--model", go]);
+    assert!(!start.argv.iter().any(|argument| argument == free));
     assert_eq!(parsed.unwrap(), pair);
 }
