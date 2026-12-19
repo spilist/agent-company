@@ -654,7 +654,7 @@ test('omitted and skipped CLIs stay quiet beside other readiness states', async 
     writeFileSync(join(f.store, 'worker-peers.json'), JSON.stringify({
       peer: { host: 'peer', checked_at, agents: {
         pi: { profile: 'missing', observer: false, configured: false, off: true, quota: null },
-        codex: { profile: 'recognized', observer: false, configured: null, quota: null },
+        codex: { profile: 'unverified', observer: false, configured: null, quota: null },
         claude: { profile: 'recognized', observer: true, configured: true, off: false, quota: null },
       } },
       limit: { host: 'limit', checked_at, agents: {

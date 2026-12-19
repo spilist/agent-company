@@ -88,10 +88,21 @@ fn omission_skip_and_other_states_keep_their_precedence() {
         availability("claude", Some(&missing_service), false, true, at, false),
         "CLI not found by the service"
     );
+    let omitted_missing = read(
+        json!({"profile":"missing","observer":false,"configured":false,"off":true,"missing_cli_at":at,"quota":null}),
+    );
+    assert_eq!(
+        availability("claude", Some(&omitted_missing), false, true, at, false),
+        "Off"
+    );
     let contradictory = read(
         json!({"profile":"recognized","observer":true,"configured":true,"off":true,"quota":quota}),
     );
     assert!(!contradictory.fit("codex", false, true, at));
+    assert_eq!(
+        availability("codex", Some(&contradictory), false, true, at, false),
+        "Off"
+    );
     assert!(
         !serde_json::to_value(&old)
             .unwrap()

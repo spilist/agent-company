@@ -110,6 +110,7 @@
   function status(a: Agent): [string, string] {
     if (a.availability === 'Off') return reason.Off;
     if (a.availability === 'Skipped') return reason.Skipped;
+    if (a.availability === 'Unreadable configuration') return reason['Unreadable configuration'];
     if (serviceMissing(a)) return ['CLI error', 'The service could not find ' + a.name + '. Check the Overlord service PATH.'];
     if (a.profile === 'missing') return ['Missing', 'The worker could not find ' + a.name + ' on its PATH, nor through the login shell, which is asked only when SHELL names sh, bash, zsh, dash or ksh.'];
     if (a.profile === 'unresolved') return ['Profile?', 'The profile set for ' + a.name + ' on that machine cannot be read: it needs a NAME.config.toml or a [profiles] entry of that name. Nothing starts on the default sign-in instead.'];
