@@ -1,17 +1,157 @@
-use super::Workspace;
-use super::helpers::handoff_while_waiting;
+use super::helpers::{handoff_while_waiting, wait};
+use super::{Workspace, run};
 use serde_json::{Value, json};
 use std::{fs, path::Path};
 
-pub(super) fn handoff_and_approve(
+fn held_captures(repo: &Path) -> (std::path::PathBuf, Vec<String>) {
+    let captures = repo.join(".git/ac-screens");
+    let held = [1, 2, 3, 4].map(|i| i.to_string().repeat(40));
+    for name in &held {
+        fs::create_dir_all(captures.join(name)).unwrap();
+        fs::write(captures.join(name).join("screens.json"), name).unwrap();
+    }
+    (captures, held.into())
+}
+
+fn photos_and_link(root: &Path) {
+    let photos = root.join("photos");
+    fs::create_dir_all(&photos).unwrap();
+    for (size, w, h) in [("390x844-touch", 390, 844), ("1280x800", 1280, 800)] {
+        let mut data = Vec::new();
+        let mut encoder = png::Encoder::new(&mut data, w, h);
+        encoder.set_color(png::ColorType::Rgb);
+        encoder
+            .write_header()
+            .unwrap()
+            .write_image_data(&vec![0; (3 * w * h) as usize])
+            .unwrap();
+        for page in [
+            "level0",
+            "repository",
+            "goal-board",
+            "postit",
+            "files",
+            "links",
+        ] {
+            fs::write(photos.join(format!("{page}-{size}.png")), &data).unwrap();
+        }
+    }
+    let link = root.join("screen-ac");
+    if !link.exists() {
+        std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_ac"), link).unwrap();
+    }
+}
+
+pub(super) fn web_trial_success(root: &Path, repo: &Path, merged: &str, mut ci: impl FnMut()) {
+    let log = || fs::read_to_string(root.join("server.stderr")).unwrap();
+    let unsent = || {
+        assert!(!repo.join(".git/ac-landing-pending").exists());
+        assert!(!root.join("sent").exists());
+    };
+    unsent();
+    assert!(!repo.join(".git/ac-screens").exists());
+    let (captures, held) = held_captures(repo);
+    photos_and_link(root);
+    fs::write(root.join("paused"), r#"{"workflow_runs":[]}"#).unwrap();
+    run(
+        repo,
+        &["push", "origin", &format!("+{merged}:refs/pull/7/merge")],
+    );
+    ci();
+    wait(root, "Verify changed during capture", || {
+        !root.join("paused").exists()
+    });
+    unsent();
+    let evidence = captures.join(merged).join("screens.json");
+    wait(root, "successful screen record", || evidence.is_file());
+    unsent();
+    let saved: Value = serde_json::from_slice(&fs::read(evidence).unwrap()).unwrap();
+    assert_eq!(saved["merge"], merged);
+    assert_eq!(saved["outcome"], "no visible change");
+    assert_eq!(saved["photos"].as_array().unwrap().len(), 12);
+    assert_eq!(log().matches("Screen browser failed").count(), 0);
+    assert_eq!(fs::read_dir(&captures).unwrap().count(), 5);
+    for name in &held {
+        assert_eq!(
+            fs::read(captures.join(name).join("screens.json")).unwrap(),
+            name.as_bytes()
+        );
+    }
+    ci();
+}
+
+pub(super) fn web_trial_failure(root: &Path, repo: &Path, merged: &str, ci: impl FnOnce()) {
+    let log = || fs::read_to_string(root.join("server.stderr")).unwrap();
+    let unsent = || {
+        assert!(!repo.join(".git/ac-landing-pending").exists());
+        assert!(!root.join("sent").exists());
+    };
+    unsent();
+    let captures = repo.join(".git/ac-screens");
+    let before = fs::read_dir(&captures).map_or(0, |entries| entries.count());
+    let (captures, held) = held_captures(repo);
+    photos_and_link(root);
+    run(
+        repo,
+        &["push", "origin", &format!("+{merged}:refs/pull/7/merge")],
+    );
+    fs::write(root.join("pause-driver"), "").unwrap();
+    ci();
+    let evidence = captures.join(merged).join("screens.json");
+    wait(root, "unavailable screen record", || evidence.is_file());
+    let saved: Value = serde_json::from_slice(&fs::read(&evidence).unwrap()).unwrap();
+    assert_eq!(saved["merge"], merged);
+    assert_eq!(saved["outcome"], "capture unavailable");
+    let reason = saved["reason"].as_str().unwrap();
+    assert!(reason.contains("Screen browser failed"), "{saved}");
+    assert!(reason.contains("fixture browser unavailable"), "{saved}");
+    unsent();
+    assert!(!log().contains(&format!("Screen comparison for {merged} failed")));
+    assert_eq!(fs::read_dir(&captures).unwrap().count(), before + 1);
+    for name in &held {
+        assert_eq!(
+            fs::read(captures.join(name).join("screens.json")).unwrap(),
+            name.as_bytes()
+        );
+    }
+    fs::remove_file(root.join("pause-driver")).unwrap();
+}
+
+pub(super) fn handoff(
     w: &mut Workspace,
     root: &Path,
     task: &str,
     report: &str,
     head: &str,
     prior: &str,
+    failed: bool,
 ) {
     handoff_while_waiting(w, root, task, report, head, prior);
+    if !failed {
+        return;
+    }
+    let view = w.show();
+    let row = view["goals"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|goal| goal["work"].as_array().unwrap())
+        .find(|work| work["task"] == task)
+        .unwrap();
+    assert!(
+        row["standing"]
+            .as_str()
+            .unwrap()
+            .contains("screen unavailable: Screen browser failed"),
+        "{row}"
+    );
+    assert!(
+        row["standing"]
+            .as_str()
+            .unwrap()
+            .contains("fixture browser unavailable"),
+        "{row}"
+    );
     let main = w.show()["main_brief"]["main_session"]
         .as_str()
         .unwrap()
@@ -31,9 +171,42 @@ pub(super) fn handoff_and_approve(
         json!({"operation":"answer","question":"accept-without-screen","thread":task,
             "basis":asked["result"]["response_basis"],"body":format!("Install {head}")}),
     );
+    wait(root, "approved unavailable check", || {
+        let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+        db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM landing_checks WHERE report=?1
+             AND json_extract(snapshot,'$.ready')=1
+             AND json_extract(snapshot,'$.screens.outcome')='capture unavailable')",
+            [report],
+            |row| row.get::<_, bool>(0),
+        )
+        .unwrap_or(false)
+    });
+    let view = w.show();
+    let row = view["goals"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|goal| goal["work"].as_array().unwrap())
+        .find(|work| work["task"] == task)
+        .unwrap();
+    assert!(
+        row["standing"]
+            .as_str()
+            .unwrap()
+            .contains("fixture browser unavailable"),
+        "{row}"
+    );
 }
 
-pub(super) fn assert_record(path: &Path, merged: &str) {
+pub(super) fn assert_record(path: &Path, merged: &str, failed: bool) {
+    if !failed {
+        let saved: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+        assert_eq!(saved["screens"]["merge"], merged);
+        assert_eq!(saved["screens"]["outcome"], "no visible change");
+        assert_eq!(saved["screens"]["photos"].as_array().unwrap().len(), 12);
+        return;
+    }
     let saved: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
     let screens = &saved["screens"];
     assert_eq!(screens["merge"], merged);
@@ -42,11 +215,12 @@ pub(super) fn assert_record(path: &Path, merged: &str) {
         screens["reason"]
             .as_str()
             .unwrap()
-            .contains("Screen browser failed")
+            .contains("fixture browser unavailable")
     );
 }
 
-pub(super) fn assert_installed(store: &Path, installed: &str) {
+pub(super) fn assert_installed(store: &Path, installed: Option<&str>) {
+    let Some(installed) = installed else { return };
     let db = rusqlite::Connection::open(store.join("journal.sqlite3")).unwrap();
     let mut installed_detail = db
         .prepare(
@@ -66,6 +240,7 @@ pub(super) fn assert_installed(store: &Path, installed: &str) {
                 && body.contains(&format!("Installed {installed}"))
                 && body.contains("capture unavailable")
                 && body.contains("Screen browser failed")
+                && body.contains("fixture browser unavailable")
         }),
         "installed screen failure reason missing for {installed}: {details:?}"
     );

@@ -192,8 +192,18 @@ fn unavailable_capture_requires_its_reason_and_exact_integration() {
         run(dir, &workspace())
             .unwrap_err()
             .to_string()
-            .contains("has no failure reason")
+            .contains("Incomplete or mixed")
     );
+    let mut mixed = evidence.clone();
+    mixed["images"] = json!([]);
+    store(&root, "screens.json", mixed.clone());
+    assert!(
+        run(dir, &workspace())
+            .unwrap_err()
+            .to_string()
+            .contains("Incomplete or mixed")
+    );
+    assert!(screens::requires_decision(&mixed));
     let mut stale = evidence;
     stale["tree"] = json!(MERGED);
     store(&root, "screens.json", stale);

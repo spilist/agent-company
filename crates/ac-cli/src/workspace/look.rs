@@ -307,8 +307,14 @@ pub(super) fn serve_and_capture(
             .env("AC_LOOK_TOKEN", &token)
             .env("AC_LOOK_MEASUREMENTS", &measurements);
         if automatic {
-            super::landing::bounded_for(driver, &[], Duration::from_secs(300))
-                .map_err(|e| format!("Screen browser failed. {e}"))?;
+            super::landing::bounded_diagnostic_for(driver, &[], Duration::from_secs(300)).map_err(
+                |e| {
+                    format!(
+                        "Screen browser failed. {}",
+                        e.to_string().replace(&token, "[redacted]")
+                    )
+                },
+            )?;
         } else if let status = driver.status()?
             && !status.success()
         {

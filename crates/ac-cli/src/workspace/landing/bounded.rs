@@ -1,7 +1,8 @@
 //! Bounded child execution with process-group kill on timeout.
 use super::Result;
 use std::{
-    io::{Read, Write},
+    fs::File,
+    io::{Read, Seek, Write},
     os::unix::process::CommandExt,
     process::{Command, Stdio},
 };
@@ -14,20 +15,55 @@ pub(crate) fn bounded_for(
     input: &[u8],
     duration: std::time::Duration,
 ) -> Result<Vec<u8>> {
-    bounded_mode(command, input, duration, true)
+    bounded_mode(command, input, duration, true, None)
 }
 pub(crate) fn bounded_nested(
     command: Command,
     input: &[u8],
     duration: std::time::Duration,
 ) -> Result<Vec<u8>> {
-    bounded_mode(command, input, duration, false)
+    bounded_mode(command, input, duration, false, None)
 }
+
+pub(crate) fn bounded_diagnostic_for(
+    command: Command,
+    input: &[u8],
+    duration: std::time::Duration,
+) -> Result<Vec<u8>> {
+    let stderr = tempfile::tempfile()?;
+    match bounded_mode(command, input, duration, true, Some(&stderr)) {
+        Ok(output) => Ok(output),
+        Err(error) => {
+            let note = diagnostic(&stderr).unwrap_or_default();
+            if note.is_empty() {
+                Err(error)
+            } else {
+                Err(format!("{error}; {note}").into())
+            }
+        }
+    }
+}
+
+fn diagnostic(file: &File) -> std::io::Result<String> {
+    let mut file = file.try_clone()?;
+    file.seek(std::io::SeekFrom::Start(0))?;
+    let mut bytes = Vec::new();
+    file.take(4096).read_to_end(&mut bytes)?;
+    Ok(String::from_utf8_lossy(&bytes)
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" "))
+}
+
 pub(crate) fn bounded_mode(
     mut command: Command,
     input: &[u8],
     duration: std::time::Duration,
     group: bool,
+    stderr: Option<&File>,
 ) -> Result<Vec<u8>> {
     if group {
         command.process_group(0);
@@ -35,7 +71,10 @@ pub(crate) fn bounded_mode(
     command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null());
+        .stderr(match stderr {
+            Some(file) => Stdio::from(file.try_clone()?),
+            None => Stdio::null(),
+        });
     let mut child = match command.spawn() {
         Err(error) if error.raw_os_error() == Some(26) => {
             std::thread::sleep(std::time::Duration::from_millis(25));

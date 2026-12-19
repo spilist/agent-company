@@ -172,10 +172,19 @@ fn bound(evidence: &Value, pair: &Pair) -> bool {
 }
 
 fn unavailable(evidence: &Value) -> bool {
+    let Some(object) = evidence.as_object() else {
+        return false;
+    };
     evidence["outcome"] == "capture unavailable"
         && evidence["reason"]
             .as_str()
             .is_some_and(|reason| !reason.trim().is_empty())
+        && object.keys().all(|key| {
+            matches!(
+                key.as_str(),
+                "base" | "head" | "merge" | "tree" | "outcome" | "reason"
+            )
+        })
 }
 
 fn merge_lock(git: &Path, merge: &str) -> Result<fs::File> {
@@ -201,7 +210,7 @@ fn read_record(git: &Path, pair: &Pair, web: bool) -> Result<Value> {
                 );
             }
             if !unavailable(&saved) {
-                return Err("Unavailable screen record has no failure reason".into());
+                return Err("Incomplete or mixed unavailable screen record".into());
             }
             saved
         } else {
@@ -285,7 +294,7 @@ pub(super) fn changed(evidence: &Value) -> Option<bool> {
 }
 
 pub(super) fn requires_decision(evidence: &Value) -> bool {
-    changed(evidence).unwrap_or(evidence["outcome"] == "capture unavailable")
+    evidence["outcome"] == "capture unavailable" || changed(evidence).unwrap_or(false)
 }
 
 pub(super) fn illustrated(evidence: &Value, question: &Value) -> bool {

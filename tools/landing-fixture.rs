@@ -430,6 +430,10 @@ fn main() {
                 std::thread::sleep(std::time::Duration::from_millis(100));
                 exit(1);
             }
+            ["diagnostic"] => {
+                eprintln!("missing browser");
+                exit(1);
+            }
             _ => panic!("unexpected pipe fixture arguments"),
         },
         "slow-systemd" => {

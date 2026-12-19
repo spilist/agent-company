@@ -474,16 +474,22 @@ test "$(git rev-parse "$trial^2")" = "$head"
 test "$(git rev-parse "$trial^1")" = "$(gh api "repos/spilist/agent-company/pulls/$PR" --jq .base.sha)"
 "$AC" worker screens "$trial"
 dir=".git/ac-screens/$trial"
-jq '{outcome, changes: [.photos[] | select(.changed_pixels > 0)]}' "$dir/screens.json"
-while read -r file; do
-  pictures+=(--image-file "$dir/$file")
+if jq -e '.outcome == "capture unavailable"' "$dir/screens.json" >/dev/null; then
+  jq '{outcome, reason}' "$dir/screens.json"
   MODE=decision
-done < <(jq -r '.images[].file' "$dir/screens.json")
+else
+  jq '{outcome, changes: [.photos[] | select(.changed_pixels > 0)]}' "$dir/screens.json"
+  while read -r file; do
+    pictures+=(--image-file "$dir/$file")
+    MODE=decision
+  done < <(jq -r '.images[].file' "$dir/screens.json")
+fi
 ```
 
 The [comparison](<design/reviews/Manual Landing.md#screen-comparison>) uses a single sample workspace, a sample repository and still images with motion disabled.
 When the browser or build environment prevents capture, `worker screens` records `capture unavailable` and the error reason instead. A missing, damaged or differently bound record still stops because it establishes neither captured evidence nor why capture was unavailable.
-Inspect the photographs and both rule reports.
+For that outcome, explain the reason in `GROUNDS`, use `MODE=decision`, and do not add screenshot arguments; the ordinary choice below still decides whether installation continues.
+For a completed photographic comparison, inspect the photographs and both rule reports.
 For `no visible change` across all twelve pairs, skip the question unless a separate judgment is needed.
 A difference at either width requires a decision.
 In `GROUNDS`, identify the affected screens and explain the sheets in order.

@@ -2,15 +2,13 @@ use super::{Workspace, run, workspace};
 use crate::upgrade_test::{fixture_link, installer};
 use serde_json::{Value, json};
 use std::fs;
-
 #[path = "serial_queue/helpers.rs"]
 mod helpers;
 #[path = "serial_queue/retired.rs"]
 mod retired;
 #[path = "serial_queue/screen.rs"]
 mod screen;
-use helpers::{pause, twice, wait, web_trial};
-
+use helpers::{pause, twice, wait};
 #[test]
 fn automatic_queue_reviews_only_the_integration_and_waits_through_install() {
     exercise_queue(false);
@@ -122,8 +120,7 @@ fn exercise_queue(close_first: bool) {
     let hold = repo.join(".git/ac-landing-pending");
     // One publication lane: at most one recorded publisher, however many reports wait.
     let branches = || git(&["ls-remote", "--heads", "origin", "ac-report-*"]);
-    // Publications follow the lane: one new branch per turn. A report waiting for main's choice is
-    // rebuilt once main moves past its base; the commander's hold on decision-b keeps it parked.
+    // Publications follow the lane: one branch per turn; main's move rebuilds a waiting report.
 
     let store = w.store.clone();
     let lane = move || -> Vec<String> {
@@ -136,8 +133,7 @@ fn exercise_queue(close_first: bool) {
             .unwrap()
     };
     // The second integration cannot capture its screen. The third can land while it yields.
-    // Main has moved past decision-a's base, so it is integrated again and parks on the new base
-    // before the second needs a new publication there.
+    // Main has moved past decision-a's base, so it is rebuilt and parks before the second needs it.
     let mut failed_screen_head = None;
     let mut failed_screen_install = None;
     for (turn, position) in [0usize, 1, 2, 3, 4, 0, 3].into_iter().enumerate() {
@@ -308,7 +304,11 @@ fn exercise_queue(close_first: bool) {
         // One wrong snapshot, then a fresh verified merge on the replacement base.
         if turn == 6 {
             pause(&w, task, "pause-merge", "worker-b");
-            web_trial(&root, &repo, &merged, &head, verified);
+            if close_first {
+                screen::web_trial_failure(&root, &repo, &merged, verified);
+            } else {
+                screen::web_trial_success(&root, &repo, &merged, verified);
+            }
         } else {
             if turn == 3 {
                 git(&["push", "origin", &format!("+{head}:refs/pull/7/merge")]);
@@ -357,19 +357,20 @@ fn exercise_queue(close_first: bool) {
             continue;
         }
         if turn == 6 {
-            screen::handoff_and_approve(
+            screen::handoff(
                 &mut w,
                 &root,
                 task,
                 current,
                 &head,
                 failed_screen_head.as_deref().unwrap(),
+                close_first,
             );
         }
         wait(&root, "merge", || root.join("sent").exists());
         git(&["push", "origin", &format!("{merged}:refs/heads/main")]);
         if index == 1 {
-            screen::assert_record(&hold, &merged);
+            screen::assert_record(&hold, &merged, close_first);
         }
         if turn == 6 {
             reply(&mut comments);
@@ -467,7 +468,7 @@ fn exercise_queue(close_first: bool) {
             !hold.exists() && fs::read_to_string(&revision).ok() == Some(merged.clone())
         });
         assert_eq!(git(&["rev-parse", "main"]), merged);
-        if index == 1 {
+        if close_first && index == 1 {
             failed_screen_install = Some(merged.clone());
         }
         let requests = fs::read(root.join("sent")).unwrap();
@@ -486,8 +487,7 @@ fn exercise_queue(close_first: bool) {
     );
     assert!(!repo.join("manual").exists());
     retired::check(&root);
-    let installed = failed_screen_install.as_deref().unwrap();
-    screen::assert_installed(&w.store, installed);
+    screen::assert_installed(&w.store, failed_screen_install.as_deref());
     let view = w.show();
     helpers::check_wait(&view, "ws-first-task", "Awaiting judgement", false);
     helpers::check_repair(&w);
