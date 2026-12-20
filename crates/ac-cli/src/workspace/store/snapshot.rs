@@ -13,7 +13,6 @@ use crate::{journal, storage};
 use rusqlite::Connection;
 use serde_json::Value;
 use std::{fs, path::Path};
-
 /// The workspace as `viewer` sees it; `session` narrows it to that session's conversations.
 pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<View> {
     snapshot(
@@ -27,21 +26,18 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
         &mut |_| {},
     )
 }
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(in crate::workspace) enum SnapshotKind {
     Full,
     First,
     Look,
 }
-
 pub(in crate::workspace) struct Selection<'a> {
     pub session: Option<&'a str>,
     pub viewer: Option<&'a str>,
     pub task: Option<&'a str>,
     pub kind: SnapshotKind,
 }
-
 pub(in crate::workspace) fn snapshot(
     root: &Path,
     selection: Selection<'_>,
@@ -54,7 +50,6 @@ pub(in crate::workspace) fn snapshot(
         project(tx, root, selection, observed, measured)
     })
 }
-
 pub(in crate::workspace) fn conditional_snapshot(
     root: &Path,
     selection: Selection<'_>,

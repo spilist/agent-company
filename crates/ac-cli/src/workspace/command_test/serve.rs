@@ -6,7 +6,6 @@ use std::{
     sync::mpsc,
     time::Duration,
 };
-
 impl Workspace {
     // Keep background writes out of comparisons between otherwise identical reads.
     pub(super) fn hold_revision(&self) -> rusqlite::Connection {
@@ -15,7 +14,6 @@ impl Workspace {
         journal.execute_batch("BEGIN IMMEDIATE").unwrap();
         journal
     }
-
     pub(super) fn read_message(&self, actor: &str, id: &str, body: &str) {
         let view = self.show();
         let row = view["comments"]
@@ -27,7 +25,6 @@ impl Workspace {
         assert_eq!(row["body"], body);
         self.apply(&format!("read-{id}"), actor, json!({"operation":"acknowledge","thread":row["thread"],"comment":id,"digest":row["source"]["snapshot"]}));
     }
-
     pub(super) fn basis_for(&self, task: &str) -> serde_json::Value {
         let view = self.show();
         view["threads"]
@@ -38,7 +35,6 @@ impl Workspace {
             .unwrap()["basis"]["task"]["expected"]
             .clone()
     }
-
     pub(super) fn start(&mut self) {
         std::fs::create_dir_all(&self.store).unwrap();
         std::fs::write(self.store.join("report-commit-fixture"), "").unwrap();
@@ -278,7 +274,6 @@ impl Workspace {
         );
     }
 }
-
 #[test]
 fn each_repository_lists_its_documents_from_the_checkout_this_machine_maps_it_to() {
     let mut w = Workspace::empty();
