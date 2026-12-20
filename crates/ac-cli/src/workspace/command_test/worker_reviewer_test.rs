@@ -495,3 +495,4 @@ fn two_overlapping_calls_with_one_id_start_the_reviewer_once() {
 #[path = "worker_reviewer_remote_test.rs"] #[rustfmt::skip] mod remote;
 #[path = "worker_reviewer_thread_read_test.rs"] #[rustfmt::skip] mod thread_read;
 #[path = "worker_reviewer_helper_test.rs"] #[rustfmt::skip] mod helper;
+#[path = "worker_reviewer_unread_test.rs"] #[rustfmt::skip] mod unread;

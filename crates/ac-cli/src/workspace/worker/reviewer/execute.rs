@@ -444,7 +444,7 @@ pub(crate) fn run(raw: &[String]) -> Result<()> {
                 );
             }
             Seen::Unreadable => {
-                return super::release_unconfirmed(
+                return release_after_publication(
                     &args,
                     &posting,
                     &result,
@@ -467,4 +467,26 @@ pub(crate) fn run(raw: &[String]) -> Result<()> {
         proposal_info.as_ref(),
     )?;
     Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn release_after_publication(
+    args: &Args,
+    record: &RunRecord,
+    result: &str,
+    parts: u64,
+    posted: u64,
+    deadline: u64,
+    reason: String,
+) -> Result<()> {
+    let mut notice = record.clone();
+    notice.status = "failed".into();
+    notice.reason = Some(reason.clone());
+    let key = format!("{}-fail-{posted}-{}", notice.id, now_ms());
+    let body = record::failure_body(&notice, "");
+    let reason = match post_comment(&args.endpoint, &args.key, &args.thread, &key, &body) {
+        Ok(()) => reason,
+        Err(error) => format!("{reason}; 실패 댓글 기록 실패: {error}"),
+    };
+    super::release_unconfirmed(args, record, result, parts, posted, deadline, reason)
 }
