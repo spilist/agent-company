@@ -3,7 +3,7 @@ use serde_json::{Value, json};
 use std::path::Path;
 
 /// Task conversations still routed to the standing session whose task is not mid-sortie.
-/// A running task keeps its route so the next wake can continue the interrupted sortie.
+/// A running or waiting task keeps its route so the next wake can continue the interrupted sortie or answer the wait.
 pub(super) fn returnable(board: &Value) -> Vec<(String, u64)> {
     let Some(actor) = board["actor"].as_str() else {
         return Vec::new();
@@ -17,7 +17,9 @@ pub(super) fn returnable(board: &Value) -> Vec<(String, u64)> {
         .filter(|thread| {
             tasks.is_some_and(|tasks| {
                 tasks.iter().any(|task| {
-                    task["id"] == thread["target"]["id"] && task["state"]["phase"] != "running"
+                    task["id"] == thread["target"]["id"]
+                        && task["state"]["phase"] != "running"
+                        && task["state"]["phase"] != "waiting"
                 })
             })
         })
@@ -31,17 +33,21 @@ pub(super) fn returnable(board: &Value) -> Vec<(String, u64)> {
 }
 
 /// Gives the task conversations of finished turns back to the main role, so the seat loop and the
-/// reviewers find them where they expect them. Returns the number returned or the first refusal.
-pub(super) fn give_back(endpoint: &str, key: &Path, board: &Value) -> Result<usize> {
+/// reviewers find them where they expect them. One refused conversation never blocks the rest:
+/// it returns the number returned and each refusal.
+pub(super) fn give_back(endpoint: &str, key: &Path, board: &Value) -> Result<(usize, Vec<String>)> {
     let actor = board["actor"].as_str().ok_or("Board has no actor")?;
     let threads = returnable(board);
+    let mut refused = Vec::new();
     for (thread, generation) in &threads {
         let command = json!({"operation":"return_thread","thread":thread,"generation":generation,"session":actor});
         let digest = crate::storage::digest(thread.as_bytes());
         let request = json!({"key":format!("{actor}-return-{}-{generation}", &digest[..16]),"acting":null,"command":command});
-        client::acting_call(endpoint, key, None, "commands", Some(&request))?;
+        if let Err(error) = client::acting_call(endpoint, key, None, "commands", Some(&request)) {
+            refused.push(format!("{thread}: {error}"));
+        }
     }
-    Ok(threads.len())
+    Ok((threads.len() - refused.len(), refused))
 }
 
 pub(super) fn stopped(board: &Value) -> Vec<(String, String)> {
@@ -115,10 +121,7 @@ mod tests {
             {"id":"t5","generation":8,"session":"other","target":{"kind":"task","id":"done"}},
             {"id":"t6","generation":9,"session":"cron","target":{"kind":"session","id":"cron"}}
         ]});
-        assert_eq!(
-            returnable(&b),
-            [("t2".into(), 5), ("t3".into(), 6), ("t4".into(), 7)]
-        );
+        assert_eq!(returnable(&b), [("t2".into(), 5), ("t4".into(), 7)]);
     }
 
     #[test]

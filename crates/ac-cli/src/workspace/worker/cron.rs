@@ -130,25 +130,36 @@ pub(super) fn tick(
     let recovery = super::cron_recovery::recover()?;
     let board = client::json_call(endpoint, key, "state", None)?;
     // A crashed wake may have left finished conversations routed here; give them back first.
-    let early = super::cron_work::give_back(endpoint, key, &board).err();
+    let early = super::cron_work::give_back(endpoint, key, &board);
+    let early = match early {
+        Ok((_, refused)) => refused,
+        Err(error) => vec![error.to_string()],
+    };
     let tasks = ready(&board);
     let stopped = super::cron_work::stopped(&board);
     if tasks.is_empty() && stopped.is_empty() {
         return Ok(json!({
             "act": "idle", "ready": 0, "recovered": recovery.released, "held": recovery.held,
-            "route_return": early.map(|error| error.to_string()),
+            "route_return": early,
         }));
     }
     let cursor = read_cursor(state);
     let Some((index, cli)) = choose(clis, cursor, &on_path) else {
-        return Ok(json!({"act": "no_cli", "ready": tasks.len(), "wanted": clis}));
+        return Ok(
+            json!({"act": "no_cli", "ready": tasks.len(), "wanted": clis, "held": recovery.held, "route_return": early}),
+        );
     };
     let ac = std::env::current_exe()?;
     let key = fs::canonicalize(key)?;
     let owner = super::cron_recovery::owner(cli)?;
     let claim = match slots::claim(repository, &owner, "HEAD") {
         Ok(claim) => claim,
-        Err(error) if error.to_string().starts_with("No work slot is free") => {
+        Err(error)
+            if error.to_string().starts_with("No work slot is free")
+                || error
+                    .to_string()
+                    .contains("could not be prepared and stays free") =>
+        {
             return Ok(json!({
                 "act": "no_slot", "ready": tasks.len(), "recovered": recovery.released,
                 "held": recovery.held, "reason": error.to_string(),
@@ -197,8 +208,8 @@ pub(super) fn tick(
     Ok(json!({
         "act": "ran", "cli": cli, "ready": tasks.len(), "log": log,
         "held": released.as_ref().map_or_else(|_| recovery.held.clone(), |after| after.held.clone()),
-        "routes_returned": returned.as_ref().ok(),
-        "route_return": returned.as_ref().err().map(|error| error.to_string()),
+        "routes_returned": returned.as_ref().ok().map(|(count, _)| count),
+        "route_return": returned.as_ref().map_or_else(|error| vec![error.to_string()], |(_, refused)| early.iter().chain(refused).cloned().collect()),
         "ended": match &ended { Ok(Ended::Exit(code)) => json!({"exit": code}), Ok(other) => json!(format!("{other:?}")), Err(error) => json!(error.to_string()) },
         "released": released.is_ok(),
         "release": released.err().map(|error| error.to_string()),

@@ -323,7 +323,7 @@ fn a_held_slot_does_not_stop_the_next_wake_and_a_finished_turn_returns_its_route
         "{result}"
     );
     assert_eq!(fs::read_to_string(&held).unwrap(), "keep me");
-    assert!(result["route_return"].is_null(), "{result}");
+    assert_eq!(result["route_return"], json!([]), "{result}");
     let returned = thread(&w, &task);
     assert_eq!(
         (
