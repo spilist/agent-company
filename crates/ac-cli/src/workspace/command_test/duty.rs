@@ -118,7 +118,7 @@ pub(super) fn until(what: &str, seconds: u64, done: impl Fn() -> bool) {
     }
 }
 
-fn conversation(w: &Workspace, key: &str, session: &str) -> String {
+pub(super) fn conversation(w: &Workspace, key: &str, session: &str) -> String {
     w.apply(key,"commander",json!({"operation":"discuss","target":{"kind":"session","id":session},"body":"Standing conversation for this session's conditions","session":session}))["result"]["thread"].as_str().unwrap().to_owned()
 }
 
@@ -273,7 +273,7 @@ fn delivered_once(stand: &delivery::Overlord, subject: &str) {
 }
 
 // Move the fixture's initial report as a whole, without changing any timer.
-fn age_first_report(w: &Workspace, seconds: u32, timers: [u32; 3]) {
+pub(super) fn age_first_report(w: &Workspace, seconds: u32, timers: [u32; 3]) {
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
     db.busy_timeout(Duration::from_secs(10)).unwrap();
     let [valid, unknown, settle] = timers;

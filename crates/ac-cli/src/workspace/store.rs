@@ -15,6 +15,7 @@ pub(super) use snapshot::{Selection, SnapshotKind, conditional_snapshot, snapsho
 mod task_view;
 pub(super) use comments::{comments_for, read_comments};
 pub(super) use history::journal as read_journal;
+pub(super) use history::terminal;
 use replay::replay;
 pub(super) use seat_view::{seat_view, seat_view_in};
 
@@ -182,7 +183,6 @@ pub fn load_session(db: &Connection, id: &str) -> Result<Session> {
         id,
     )
 }
-
 fn sessions(tx: &Connection) -> Result<Vec<Session>> {
     journal::store::query(
         tx,
