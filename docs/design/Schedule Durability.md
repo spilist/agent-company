@@ -5,6 +5,7 @@ profile: design
 A periodic device (9시 회고, 당직, 감시 등) must survive a controller restart exactly once or show as uncertain, must not run twice for the same due time, and must show its next due and last result on the company index.
 The legacy runtime lost deploy wakes on ingest failure and scheduled ten timers for two deploys that needed manual stopping, as ranked in [Legacy Priorities](../<Legacy Priorities.md>).
 The end picture of periodic devices running separately without waking main is in [End Picture](<End Picture.md>), and the gap is tracked in [Operating Coverage](../<Operating Coverage.md>).
+The later [progress while main is closed](../Roadmap.md#progress-while-main-is-closed) section records the desired wake outcome alongside the non-waking choice below. Adopting scheduled waking requires a separate authorized decision and safe verification; the scheduler's once-only record remains valid.
 This design is the durable record and the once-only rule behind it, beside the [duty run](<Duty Run.md>) one-run rule.
 
 ## Existing practice
