@@ -149,6 +149,22 @@ mod tests {
 
     #[test]
     fn the_narrow_seat_view_and_the_board_share_the_same_selection_grounds() {
+        if std::env::var_os("AC_SEAT_VIEW_FIXTURE").is_none() {
+            let dir = tempfile::tempdir().unwrap();
+            let test = std::thread::current();
+            let child = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", test.name().unwrap(), "--nocapture"])
+                .env("AC_SEAT_VIEW_FIXTURE", "1")
+                .env("AC_REPOSITORIES", dir.path().join("repositories.json"))
+                .output()
+                .unwrap();
+            assert!(
+                child.status.success()
+                    && String::from_utf8_lossy(&child.stdout).contains("1 passed"),
+                "{child:?}"
+            );
+            return;
+        }
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         crate::workspace::store::initialize(root).unwrap();
