@@ -375,18 +375,27 @@ pub(super) fn drive(
     record["start_ticks"] = json!(launch.start);
     record["status"] = json!("running");
     if let Err(error) = turn::save(ctx.store, ctx.name, record) {
-        turn_exec::kill_group_pid(launch.pid);
+        turn_exec::terminate(&mut launch);
         record["status"] = json!("failed");
+        record["pid"] = Value::Null;
+        record["start_ticks"] = Value::Null;
         record["owner_pid"] = Value::Null;
         record["owner_start"] = Value::Null;
         record["error"] = json!(error.to_string());
         let _ = turn::save(ctx.store, ctx.name, record);
+        let _ = turn::release_clean_slot(ctx, record);
         return Err(error);
     }
     if let Err(error) = turn_exec::release(&mut launch) {
+        turn_exec::terminate(&mut launch);
+        record["status"] = json!("failed");
+        record["pid"] = Value::Null;
+        record["start_ticks"] = Value::Null;
         record["owner_pid"] = Value::Null;
         record["owner_start"] = Value::Null;
-        turn::save(ctx.store, ctx.name, record)?;
+        record["error"] = json!(error.to_string());
+        let _ = turn::save(ctx.store, ctx.name, record);
+        let _ = turn::release_clean_slot(ctx, record);
         return Err(error);
     }
     drop(lock);
@@ -414,9 +423,14 @@ pub(super) fn drive(
     ) {
         Ok(exec) => exec,
         Err(error) => {
+            record["status"] = json!("failed");
+            record["pid"] = Value::Null;
+            record["start_ticks"] = Value::Null;
             record["owner_pid"] = Value::Null;
             record["owner_start"] = Value::Null;
-            turn::save(ctx.store, ctx.name, record)?;
+            record["error"] = json!(error.to_string());
+            let _ = turn::save(ctx.store, ctx.name, record);
+            let _ = turn::release_clean_slot(ctx, record);
             return Err(error);
         }
     };
@@ -424,14 +438,29 @@ pub(super) fn drive(
     let _lock = match turn::lock_worker(ctx.store, ctx.name) {
         Ok(lock) => lock,
         Err(error) => {
+            record["status"] = json!("failed");
+            record["pid"] = Value::Null;
+            record["start_ticks"] = Value::Null;
             record["owner_pid"] = Value::Null;
             record["owner_start"] = Value::Null;
+            record["error"] = json!(error.to_string());
             let _ = turn::save(ctx.store, ctx.name, record);
+            let _ = turn::release_clean_slot(ctx, record);
             return Err(error);
         }
     };
     record["owner_pid"] = Value::Null;
     record["owner_start"] = Value::Null;
-    turn::save(ctx.store, ctx.name, record)?;
+    if let Err(error) = turn::save(ctx.store, ctx.name, record) {
+        record["status"] = json!("failed");
+        record["pid"] = Value::Null;
+        record["start_ticks"] = Value::Null;
+        record["owner_pid"] = Value::Null;
+        record["owner_start"] = Value::Null;
+        record["error"] = json!(error.to_string());
+        let _ = turn::save(ctx.store, ctx.name, record);
+        let _ = turn::release_clean_slot(ctx, record);
+        return Err(error);
+    }
     finish_turn(ctx, record, &task, turn_no, observed, exec)
 }
