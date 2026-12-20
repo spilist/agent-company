@@ -174,7 +174,12 @@ test('opening grounds in the current conversation keeps the question visible as 
     await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Is the quick start ready?', options: ['Yes', 'No'], respondent: 'commander', affects: [], supersedes: null, evidence_html: '<p>Quick start</p>' });
     await f.connect(page);
     await page.getByRole('button', { name: 'Recent', exact: true }).click();
-    await page.locator(`[data-recent="${thread}"]`).click();
+    const enter = async () => {
+      const row = page.locator(`[data-recent="${thread}"]`);
+      if (!(await row.locator('details').evaluate(e => (e as HTMLDetailsElement).open))) await row.locator('summary').click();
+      await row.getByRole('link', { name: 'Open in conversation' }).click();
+    };
+    await enter();
     const plain = page.url();
     const question = page.locator('[data-decision-target]');
     await expect(question).toBeVisible();
@@ -192,7 +197,7 @@ test('opening grounds in the current conversation keeps the question visible as 
     await expect(field).toHaveValue('Unfinished reply');
     const linked = page.url();
     expect(linked).toContain('?decision=');
-    await page.locator(`[data-recent="${thread}"]`).click();
+    await enter();
     await expect(page).toHaveURL(plain);
     const gap = () => page.locator('.pane-body').evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop);
     await expect.poll(gap).toBeLessThanOrEqual(1);

@@ -161,7 +161,7 @@
   .title time { flex: none; color: var(--dim); font-size: var(--fs-meta); white-space: nowrap; }
   .line { display: flex; align-items: baseline; gap: var(--g2); min-width: 0; font-size: var(--fs-ui); color: var(--fg-muted); }
   .lead { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .who { font-weight: 600; max-width: 12ch; display: inline-block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+  .who { font-weight: 600; }
   .count { flex: none; margin-left: auto; color: var(--dim); font-size: var(--fs-meta); }
   .chip { flex: none; padding: 0 var(--g2); border-radius: var(--r-l); background: var(--row); font-size: var(--fs-meta); font-weight: 700; color: var(--fg); white-space: nowrap; }
   .chip[data-standing='decision'] { color: var(--need); background: var(--need-bg); }
