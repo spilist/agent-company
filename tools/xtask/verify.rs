@@ -446,7 +446,7 @@ pub fn run() -> Result {
         return Ok(());
     }
     let start = Instant::now();
-    let before = tree.as_ref().map(|_| reuse::marker_fingerprint(slot));
+    let before = tree.as_ref().map(|_| super::reuse::marker_key(slot));
     #[cfg(target_os = "macos")]
     super::reuse::verify_macos()?;
     #[cfg(not(target_os = "macos"))]

@@ -192,7 +192,7 @@ pub(super) fn fingerprint(slot: bool) -> Option<String> {
     complete.then_some(key)
 }
 
-pub(super) fn marker_fingerprint(slot: bool) -> String {
+pub(super) fn marker_key(slot: bool) -> String {
     observation(slot).0
 }
 
@@ -212,14 +212,19 @@ fn reuse_ok(
     )
 }
 
-fn read_marker(dir: &Path, tree: &str) -> Option<(String, String, String)> {
-    let text = fs::read_to_string(dir.join(&tree[..2])).ok()?;
+fn read_marker(dir: &Path, name: &str) -> Option<(String, String, String)> {
+    let text = fs::read_to_string(dir.join(name)).ok()?;
     let mut lines = text.lines();
     Some((
         lines.next()?.to_owned(),
         lines.next()?.to_owned(),
         lines.next()?.to_owned(),
     ))
+}
+
+fn matching_receipt(dir: &Path, tree: &str, marker: &(String, String, String)) -> bool {
+    marker.2.parse::<u128>().is_ok_and(|millis| millis > 0)
+        && read_marker(dir, tree).as_ref() == Some(marker)
 }
 
 pub(super) fn skip_if_reused(tree: &Option<String>, slot: bool) -> Result<bool> {
@@ -230,9 +235,13 @@ pub(super) fn skip_if_reused(tree: &Option<String>, slot: bool) -> Result<bool> 
     if !not_forced {
         return Ok(false);
     }
-    let Some((saved_tree, saved_fingerprint, millis)) = read_marker(&directory()?, tree) else {
+    let Some(marker) = read_marker(&directory()?, &tree[..2]) else {
         return Ok(false);
     };
+    if !matching_receipt(&receipt_directory()?, tree, &marker) {
+        return Ok(false);
+    }
+    let (saved_tree, saved_fingerprint, millis) = marker;
     let Some(fingerprint) = fingerprint(slot) else {
         return Ok(false);
     };
@@ -255,13 +264,16 @@ pub(super) fn skip_if_reused(tree: &Option<String>, slot: bool) -> Result<bool> 
 
 pub(super) fn record(tree: &str, slot: bool, millis: u128, before: Option<String>) -> Result<()> {
     let Some(key) = before else { return Ok(()) };
-    if marker_fingerprint(slot) != key {
+    if marker_key(slot) != key {
         return Ok(());
     }
-    let dir = directory()?;
+    record_in(&directory()?, &receipt_directory()?, tree, &key, millis)
+}
+
+fn record_in(dir: &Path, receipts: &Path, tree: &str, key: &str, millis: u128) -> Result<()> {
     let text = format!("{tree}\n{key}\n{millis}\n");
-    write_marker(&dir, &tree[..2], &text)?;
-    write_marker(&receipt_directory()?, tree, &text)?;
+    write_marker(receipts, tree, &text)?;
+    write_marker(dir, &tree[..2], &text)?;
     Ok(())
 }
 
@@ -279,16 +291,31 @@ pub(super) fn verify_macos() -> Result {
 }
 
 pub(super) fn cases() -> Result {
+    use std::os::unix::fs::PermissionsExt;
+
     let tree = "a".repeat(40);
     let other = "b".repeat(40);
     let dir = tempfile::tempdir()?;
     let marker = dir.path().join(&tree[..2]);
     fs::write(&marker, format!("{tree}\nfp1\n123\n"))?;
-    let (saved, saved_fp, millis) = read_marker(dir.path(), &tree).ok_or("missing marker")?;
+    let (saved, saved_fp, millis) = read_marker(dir.path(), &tree[..2]).ok_or("missing marker")?;
     assert_eq!(
         (saved.as_str(), saved_fp.as_str(), millis.as_str()),
         (tree.as_str(), "fp1", "123")
     );
+    let receipt = dir.path().join("receipts");
+    fs::write(&receipt, "unavailable")?;
+    assert!(record_in(dir.path(), &receipt, &tree, "fp1", 123).is_err());
+    fs::remove_file(&receipt)?;
+    fs::create_dir(&receipt)?;
+    let marker_data = (saved.clone(), saved_fp.clone(), millis.clone());
+    assert!(!matching_receipt(&receipt, &tree, &marker_data));
+    fs::write(receipt.join(&tree), "corrupt")?;
+    assert!(!matching_receipt(&receipt, &tree, &marker_data));
+    fs::write(receipt.join(&tree), format!("{tree}\nother\n123\n"))?;
+    assert!(!matching_receipt(&receipt, &tree, &marker_data));
+    record_in(dir.path(), &receipt, &tree, "fp1", 123)?;
+    assert!(matching_receipt(&receipt, &tree, &marker_data));
     assert!(reuse_ok(&saved, &tree, &saved_fp, "fp1", true, true));
     assert!(
         !reuse_ok(&saved, &other, &saved_fp, "fp1", true, true),
@@ -311,9 +338,15 @@ pub(super) fn cases() -> Result {
     let cli = dir.path().join("playwright");
     let path = cli.to_str().ok_or("invalid fixture path")?;
     let parts = |linux| playwright_parts(path, linux, || Ok(shell.clone()));
-    let install = || std::os::unix::fs::symlink("/bin/echo", &cli);
+    let package = dir.path().join("playwright-cli");
+    let version = "Version 1.2.3".to_owned();
+    fs::write(
+        &package,
+        format!("#!/bin/sh\n[ \"$1\" = --version ] && printf '%s\\n' '{version}'\n"),
+    )?;
+    fs::set_permissions(&package, fs::Permissions::from_mode(0o700))?;
+    let install = || std::os::unix::fs::symlink(&package, &cli);
     install()?;
-    let version = output(command("/bin/echo").arg("--version"))?;
     assert_eq!(parts(true), (version.clone(), Some(observe()?), true));
     assert_eq!(parts(false), (version.clone(), None, true));
     fs::remove_file(&cli)?;
