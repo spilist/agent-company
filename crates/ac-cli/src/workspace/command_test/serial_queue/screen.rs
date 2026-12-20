@@ -111,7 +111,7 @@ pub(super) fn web_trial_success(
     photos_and_link(root);
     fs::write(root.join("paused"), r#"{"workflow_runs":[]}"#).unwrap();
     fs::write(root.join("product-observation"), "").unwrap();
-    fs::write(root.join("malformed-before"), "").unwrap();
+    fs::write(root.join("malformed-after"), "").unwrap();
     run(
         repo,
         &["push", "origin", &format!("+{merged}:refs/pull/7/merge")],
@@ -143,7 +143,7 @@ pub(super) fn web_trial_success(
     unsent();
     assert!(!fenced());
     assert_eq!(run(repo, &["rev-parse", "main"]), main);
-    fs::remove_file(root.join("malformed-before")).unwrap();
+    fs::remove_file(root.join("malformed-after")).unwrap();
     let failed = log()
         .matches(&format!("Screen comparison for {merged} failed"))
         .count();

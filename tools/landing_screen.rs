@@ -109,14 +109,9 @@ pub(super) fn run(root: &Path, program: &str, args: &[&str]) {
             for file in fs::read_dir(source).unwrap().flatten() {
                 fs::copy(file.path(), out.join(file.file_name())).unwrap();
             }
-            if root.join("malformed-before").exists() {
-                if out.ends_with("before") {
-                    fs::write(out.join("level0-1280x800.png"), "not a PNG").unwrap();
-                    return;
-                }
-                writeln!(append(&root.join("failed-drivers")), "later driver").unwrap();
-                eprintln!("later browser unavailable");
-                exit(1);
+            if root.join("malformed-after").exists() && out.ends_with("after") {
+                fs::write(out.join("level0-1280x800.png"), "not a PNG").unwrap();
+                return;
             }
             if root.join("cleanup-failure").exists() {
                 fs::write(env::var_os("AC_LOOK_COMPLETE").unwrap(), "complete").unwrap();
