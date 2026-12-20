@@ -26,7 +26,9 @@ To adopt this check in another repository with Rust and `web/src` TypeScript and
 A comment therefore moves with its code into another file when its text is unchanged, and a reworded or new line is refused even when another line is removed in the same change.
 The base is `--base REV` or the one the [source check](sources.rs#base) uses: the pull request base or the push predecessor in CI, locally the merge base with `origin/main`, and the first parent when that is `HEAD` itself.
 Without a base every comment line counts as new, so a checkout whose history cannot be read is refused while it holds any.
-The run prints the totals by kind and, for each compared file, how its count changed, so a reviewer can tick removed comments against the commit that says where their knowledge went.
+The run prints the totals by kind, the number of files still holding comments and how to list them, and for each compared file how its count changed, so a reviewer can tick removed comments against the commit that says where their knowledge went.
+With `--lengths --base REV` and `--comments`, the run also prints every remaining file and kind as `path<TAB>kind<TAB>count`, including files unchanged since the base, so the remaining scope is measured rather than hidden by the new-comment comparison.
+The [comment inventory](<../../../../docs/design/qualification/Comment Inventory.md>) records how to read that list and the next owned area to reduce.
 The tokenizers decide what is a comment: strings, regular expressions, templates and other literals are not comments, Svelte markup and script comments come from its compiler's parse, and CSS comments in a Svelte style come from the CSS Syntax tokenizer.
 Only Rust files and `web/src/` TypeScript and Svelte files are read; other languages, configuration files and extensions, including HTML, CSS and JSX TypeScript/JavaScript (`.tsx`, `.jsx`), are unread.
 Prose moved into a string constant, a test name or another attribute argument, such as `note = "..."` of `deprecated` or the text of `must_use`, is not a comment and is left to review.

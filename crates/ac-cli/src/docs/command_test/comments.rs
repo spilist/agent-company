@@ -1,7 +1,7 @@
 #[path = "comment_fixture.rs"]
 mod fixture;
 use fixture::Tree;
-use std::{fs, path::Path};
+use std::{fs, path::Path, process::Command};
 
 const RUST: &str = "// why\nfn a() {}\n/// what\nfn b() {}\n";
 const SCRIPT: &str = "// note\nexport const x = 1;\n";
@@ -432,4 +432,52 @@ fn a_new_web_comment_is_refused_through_typescript_and_svelte_tokenizers() {
     only_excluded.write("vendor/overlord/web/src/A.svelte", "<!-- vendor -->\n");
     let (passed, stdout) = only_excluded.run();
     assert!(passed, "generated and vendor files without git: {stdout}");
+}
+
+#[test]
+fn remaining_comment_list_shows_unchanged_files_and_shrinks() {
+    let dir = tempfile::tempdir().unwrap();
+    let tree = tree(dir.path());
+    let (passed, stdout) = tree.run();
+    assert!(passed, "{stdout}");
+    assert!(stdout.contains("comments: rust 1 lines, rust-doc 1 lines, web 1 lines in 2 files; remaining list: ac docs check --profile files --lengths --comments docs"));
+    let rows = |tree: &Tree<'_>| {
+        let (passed, stdout) = tree.run_options("", &["--comments"]);
+        assert!(passed, "{stdout}");
+        stdout
+    };
+    let stdout = rows(&tree);
+    for row in ["a.rs\trust\t1", "a.rs\trust-doc\t1", "web/src/x.ts\tweb\t1"] {
+        assert!(stdout.lines().any(|line| line == row), "{row}: {stdout}");
+    }
+    assert_eq!(
+        stdout.lines().filter(|line| line.contains('\t')).count(),
+        3,
+        "{stdout}"
+    );
+    tree.write("a.rs", "fn a() {}\n/// what\nfn b() {}\n");
+    let stdout = rows(&tree);
+    assert!(stdout.contains("comments: rust 0 lines, rust-doc 1 lines, web 1 lines in 2 files"));
+    assert!(!stdout.lines().any(|line| line == "a.rs\trust\t1"));
+    assert!(stdout.lines().any(|line| line == "a.rs\trust-doc\t1"));
+    tree.write("a.rs", "fn a() {}\nfn b() {}\n");
+    let stdout = rows(&tree);
+    assert!(stdout.contains("comments: rust 0 lines, rust-doc 0 lines, web 1 lines in 1 files"));
+    assert!(!stdout.lines().any(|line| line.starts_with("a.rs\t")));
+    tree.write("a.rs", "// again\nfn a() {}\nfn b() {}\n");
+    let (passed, stdout) = tree.run_options("", &["--comments"]);
+    assert!(!passed && stdout.contains("a.rs [comment.new]"), "{stdout}");
+    let output = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .current_dir(dir.path())
+        .env("GITHUB_EVENT_NAME", "")
+        .args(["docs", "graph", "--comments", "docs"])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(text.contains("--comments requires --lengths"), "{text}");
 }

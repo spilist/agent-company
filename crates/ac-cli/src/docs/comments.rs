@@ -158,7 +158,12 @@ fn listed(root: &Path, args: &[&str]) -> io::Result<BTreeSet<String>> {
         .ok_or_else(|| io::Error::other(format!("comment history is unreadable: git {}", args[0])))
 }
 
-pub fn check(root: &Path, base: Option<&str>, walked: &[PathBuf]) -> io::Result<Vec<Report>> {
+pub fn check(
+    root: &Path,
+    base: Option<&str>,
+    walked: &[PathBuf],
+    list: bool,
+) -> io::Result<Vec<Report>> {
     let prefix = length::git_output(root, &["rev-parse", "--show-prefix"])
         .map(|prefix| String::from_utf8_lossy(&prefix).trim().to_owned());
     let language = |name: &str| match &prefix {
@@ -220,8 +225,12 @@ pub fn check(root: &Path, base: Option<&str>, walked: &[PathBuf]) -> io::Result<
             totals[kind] += lines[kind].len();
         }
     }
+    let files_with_comments = now
+        .values()
+        .filter(|lines| lines.iter().any(|lines| !lines.is_empty()))
+        .count();
     println!(
-        "comments: {}",
+        "comments: {} in {files_with_comments} files; remaining list: ac docs check --profile files --lengths --comments docs",
         KINDS
             .iter()
             .zip(totals)
@@ -229,6 +238,15 @@ pub fn check(root: &Path, base: Option<&str>, walked: &[PathBuf]) -> io::Result<
             .collect::<Vec<_>>()
             .join(", ")
     );
+    if list {
+        for (name, lines) in &now {
+            for kind in 0..KINDS.len() {
+                if !lines[kind].is_empty() {
+                    println!("{name}\t{}\t{}", KINDS[kind], lines[kind].len());
+                }
+            }
+        }
+    }
     let mut record = Lines::default();
     let mut base_files = BTreeMap::new();
     let touched: Vec<String> = match base {
