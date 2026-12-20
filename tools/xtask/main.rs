@@ -141,8 +141,8 @@ fn docs() -> Result<String> {
     Ok(binary)
 }
 
-fn structural_checks() -> Result {
-    run(command(pins::nose()?.as_deref().unwrap_or("nose")).args(["query", "crates", "all"]))?;
+fn structural_checks(hosted: bool) -> Result {
+    pins::check_nose(hosted)?;
     cargo(&["shear", "--locked", "--deny-warnings", "."])?;
     cargo(&[
         "deny",
@@ -344,12 +344,12 @@ fn verify_suites(local_ac: Option<&str>) -> Result {
     phase("Native worker observers", || overlord::observers(hosted))
 }
 
-fn verify_docs() -> Result<String> {
+fn verify_docs(hosted: bool) -> Result<String> {
     let binary = phase("Documentation", docs)?;
     run(command(&binary)
         .args(["company", "describe", "--json"])
         .stdout(Stdio::null()))?;
-    phase("Structural checks", structural_checks)?;
+    phase("Structural checks", || structural_checks(hosted))?;
     Ok(binary)
 }
 
@@ -371,7 +371,7 @@ fn verify_local() -> Result {
     }
     phase("Rust format", format_rust)?;
     phase("Doctor", pins::doctor)?;
-    let binary = verify_docs()?;
+    let binary = verify_docs(false)?;
     phase("Lean", formal::build)?;
     phase("Generated freshness", || formal::each("check-generated"))?;
     verify_suites(Some(&binary))
@@ -445,7 +445,7 @@ fn dispatch(args: &[&str]) -> Result {
         ["workspace-view"] => web::workspace(),
         ["doctor"] => pins::doctor(),
         ["non-linux-build"] => phase("Non-Linux xtask build", platform::non_linux_build),
-        ["structural"] => pins::doctor().and_then(|()| structural_checks()),
+        ["structural"] => pins::doctor().and_then(|()| structural_checks(false)),
         ["formal"] => phase("Lean proofs", formal::build),
         ["generate"] => {
             formal::build()?;
@@ -482,7 +482,7 @@ fn dispatch(args: &[&str]) -> Result {
         ["ci-static"] => phase("Rust format", format_rust)
             .and_then(|()| phase("Context hook", context))
             .and_then(|()| phase("Clippy", clippy)),
-        ["ci-docs"] => pins::ci_docs().and_then(|()| verify_docs()).map(drop),
+        ["ci-docs"] => pins::ci_docs().and_then(|()| verify_docs(true)).map(drop),
         ["ci-web"] => web::verify(true),
         ["--help" | "-h"] => {
             println!(
