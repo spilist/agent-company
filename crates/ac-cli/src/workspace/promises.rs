@@ -307,9 +307,7 @@ pub fn link_outcome(
         );
     }
     let assigned: bool = db.query_row(
-        "SELECT EXISTS(SELECT 1 FROM workspace_threads WHERE id=?1 AND session=?2)
-            OR EXISTS(SELECT 1 FROM workspace_requests WHERE json_extract(request,'$.command.operation')='bind'
-                      AND json_extract(request,'$.command.session')=?2)",
+        "SELECT EXISTS(SELECT 1 FROM workspace_threads WHERE id=?1 AND session=?2)",
         params![thread, actor],
         |r| r.get(0),
     )?;

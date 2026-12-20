@@ -107,10 +107,10 @@ fn a_matching_outcome_event_closes_only_its_promise() {
     let w = Workspace::new();
     let main = start(&w);
     let (_, task) = create_work(&w, &main);
-    w.apply("bind-b", "worker-b", binding(1, "worker-b"));
     w.apply("promise-match", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"I will see the task accepted.","deadline":"2099-12-20T00:00:00Z","outcome_kind":"task","outcome_reference":task,"outcome_phase":"accepted"}));
     // A second promise bound elsewhere must not close with the first.
     w.apply("promise-other", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"I will wait for a comment.","deadline":"2099-12-20T00:00:00Z","outcome_kind":"comment","outcome_reference":"absent-comment"}));
+    w.apply("bind-b", "worker-b", binding(1, "worker-b"));
     let view = w.show();
     let bound = bound_promise(&view, "promise-match");
     assert_eq!(bound["checkable"], true);

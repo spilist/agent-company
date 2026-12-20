@@ -92,7 +92,7 @@ fn a_follow_up_and_a_later_amendment_of_an_older_message_both_keep_their_own_deb
     assert_eq!(view["owed_replies"].as_array().unwrap().len(), 1);
     let second = owed(&view, "follow-up").unwrap();
     let m2 = second["digest"].as_str().unwrap().to_owned();
-    success(reply(&w, "worker-a", "m2-answer", &thread, "follow-up", &m2, "Follow-up answered."));
+    w.apply("m2-resolve", "worker-a", json!({"operation":"resolve_reply","thread":thread,"source":"follow-up","digest":m2,"reason":"Follow-up resolved."}));
     assert!(w.show()["owed_replies"].as_array().unwrap().is_empty());
     w.apply("late-m1-edit", "commander", json!({"operation":"amend","thread":thread,"comment":"intent","body":"Original request corrected after follow-up."}));
     let view = w.show();
@@ -104,8 +104,13 @@ fn a_follow_up_and_a_later_amendment_of_an_older_message_both_keep_their_own_deb
     let view = w.show();
     assert_eq!(owed(&view, "intent").unwrap()["digest"], d1);
     assert_eq!(outcomes(&view, "intent").last().unwrap()["digest"], d0);
-    success(reply(&w, "worker-a", "m1-current-answer", &thread, "intent", &d1, "Corrected original answered."));
+    w.apply("resolve-m1", "worker-a", json!({"operation":"resolve_reply","thread":thread,"source":"intent","digest":d1,"reason":"Resolved corrected original."}));
     assert!(owed(&w.show(), "intent").is_none());
+    assert!(w.show()["wiki"]["owed"].as_array().unwrap().iter().any(|o| o["thread"] == thread));
+    w.apply("amend-after-follow", "commander", json!({"operation":"amend","thread":thread,"comment":"intent","body":"Amended again after follow-up."}));
+    let reopened = w.show();
+    assert!(!reopened["wiki"]["owed"].as_array().unwrap().iter().any(|o| o["thread"] == thread), "older amended after follow-up reopens wiki completion");
+    assert_ne!(owed(&reopened, "intent").unwrap()["digest"], d1);
 
     let w2 = Workspace::new();
     let t2 = start(&w2);
@@ -173,6 +178,7 @@ fn relief_first_read_keeps_the_amended_original_and_reopens_only_the_exact_lates
     let d1 = owed(&w.show(), "intent").unwrap()["digest"].as_str().unwrap().to_owned();
     success(reply(&w, "worker-a", "old-main-answer", &thread, "intent", &d0, "Old main answered the original."));
     w.apply("bind-b", "worker-b", binding(1, "worker-b"));
+    w.reject("former-main-outcome", "worker-a", json!({"operation":"message_outcome","thread":thread,"source":"intent","kind":"declined","reference":"old-main-answer","reason":"Former main cannot alter after relief."}));
     let view = w.show();
     assert_eq!(view["main_brief"]["main_session"], "worker-b");
     let message = &view["comments"][0];

@@ -26,8 +26,11 @@ export function outcomeSummary(data: Pick<Workspace, 'message_outcomes' | 'comme
   const outcomes = currentOutcomes(data, id);
   return outcomes.length ? [...new Set(outcomes.map(o => outcomeLabel(o.kind)))].join(' · ') : outcomeLabel('none');
 }
-export function replyApplies(reply: Pick<Comment, 'in_reply_to' | 'reply_digest'>, comments: Pick<Comment, 'id' | 'amended' | 'source'>[]) {
-  if (!reply.in_reply_to) return true;
+export function replyApplies(reply: Pick<Comment, 'in_reply_to' | 'reply_digest'>, comments: Pick<Comment, 'id' | 'amended' | 'source' | 'actor'>[]) {
+  if (!reply.in_reply_to) {
+    const latest = comments.filter(c => c.actor === 'commander').at(-1);
+    return !latest?.amended;
+  }
   const source = comments.find(c => c.id === reply.in_reply_to);
   if (!source) return true;
   const current = source.amended?.digest ?? source.source.snapshot;

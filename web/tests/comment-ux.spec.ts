@@ -210,11 +210,14 @@ test.describe(name, () => {
 
       await f.apply('fixture-codex', { operation: 'comment', thread: original.thread, body: 'Answer to the original text.', in_reply_to: original.id, reply_digest: original.source.snapshot });
       await f.apply('fixture-codex', { operation: 'comment', thread: original.thread, body: 'Legacy answer without a digest.', in_reply_to: original.id });
+      await f.apply('fixture-codex', { operation: 'comment', thread: original.thread, body: 'Untargeted legacy answer.' });
       await page.reload();
       const stale = pane(page).getByRole('article', { name: 'Message from fixture-codex', exact: true }).filter({ hasText: 'Answer to the original text.' });
       await expect(stale.getByText('Earlier text', { exact: true })).toBeVisible();
       const legacy = pane(page).getByRole('article', { name: 'Message from fixture-codex', exact: true }).filter({ hasText: 'Legacy answer without a digest.' });
       await expect(legacy.getByText('Earlier text', { exact: true })).toBeVisible();
+      const untargeted = pane(page).getByRole('article', { name: 'Message from fixture-codex', exact: true }).filter({ hasText: 'Untargeted legacy answer.' });
+      await expect(untargeted.getByText('Earlier text', { exact: true })).toBeVisible();
       await expect(own.locator('.outcome-badge')).toHaveAttribute('data-outcome', 'none');
       await expect(own.locator('.outcome-badge')).toHaveText('No outcome yet');
       const earlierOutcomes = own.locator('[data-outcome-detail="answered"]');
@@ -228,6 +231,7 @@ test.describe(name, () => {
       await expect(recent.locator(`[data-recent="${original.thread}"]`)).toContainText('No outcome yet');
       await expect(recent.locator(`[data-recent="${original.thread}"]`)).not.toContainText('Answer to the original text.');
       await expect(recent.locator(`[data-recent="${original.thread}"]`)).not.toContainText('Legacy answer without a digest.');
+      await expect(recent.locator(`[data-recent="${original.thread}"]`)).not.toContainText('Untargeted legacy answer.');
       await expect(recent.locator(`[data-recent="${original.thread}"]`)).toContainText('Alpha plan, corrected');
     } finally { await f.close(); }
   });
