@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 const LIMIT: usize = 120;
 const SPACING: i64 = 10;
 const STALE: i64 = 48 * 3600;
+const CURRENT: i64 = 24 * 3600;
 const DAILY_LIMIT: usize = 540;
 const TREND_LIMIT: usize = 180;
 
@@ -121,10 +122,15 @@ impl Report {
         latency_encodings.sort_unstable();
         latency_encodings.dedup();
         let mut latency = vec![latest_spaced_pair(&|s| s.view == "first")];
+        let newest_first = latency[0].first().map_or(0, |s| s.at);
         for encoding in latency_encodings {
-            latency.push(latest_spaced_pair(&|s| {
-                s.view == "first" && s.encoding == encoding
-            }));
+            let pair = latest_spaced_pair(&|s| s.view == "first" && s.encoding == encoding);
+            if pair
+                .first()
+                .is_some_and(|s| newest_first.saturating_sub(s.at) <= CURRENT)
+            {
+                latency.push(pair);
+            }
         }
         let size = vec![latest_spaced_pair(&|s| {
             s.view == "first" && s.encoding == "gzip"
@@ -346,6 +352,24 @@ mod tests {
         assert_eq!(report.latency_level, 3);
         report.add(sample(70, 100, 100_000, "gzip"));
         assert_eq!(report.latency_level, 1);
+    }
+
+    #[test]
+    fn an_encoding_no_longer_read_cannot_hold_a_latency_alarm() {
+        let mut report = Report::default();
+        report.add(sample(0, 500, 100_000, "zstd"));
+        report.add(sample(10, 500, 100_000, "zstd"));
+        assert_eq!(report.latency_level, 3);
+        let week = 7 * 86_400;
+        report.add(sample(week, 100, 100_000, "gzip"));
+        report.add(sample(week + 10, 100, 100_000, "gzip"));
+        assert_eq!(report.latency_level, 1, "a week of healthy gzip recovers");
+        report.add(sample(week + 20, 500, 100_000, "zstd"));
+        report.add(sample(week + 30, 500, 100_000, "zstd"));
+        assert_eq!(
+            report.latency_level, 3,
+            "a returning slow encoding still alarms"
+        );
     }
 
     #[test]
