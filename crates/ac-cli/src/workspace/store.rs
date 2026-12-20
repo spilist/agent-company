@@ -32,6 +32,18 @@ pub fn initialize(root: &Path) -> Result<()> {
     let mut db = storage::database(&root.join("journal.sqlite3"))?;
     let tx = journal::store::begin(&mut db)?;
     tx.execute_batch(super::push::outbox::SCHEMA)?;
+    tx.execute_batch(
+        "CREATE TABLE IF NOT EXISTS workspace_login_checks (
+             prefix TEXT PRIMARY KEY, checked_at INTEGER NOT NULL
+         ) STRICT;
+         INSERT INTO workspace_login_checks(prefix, checked_at)
+         SELECT rtrim(id, '0123456789'), max(json_extract(document, '$.observed_at'))
+         FROM workspace_questions
+         WHERE id GLOB 'login-agy-*-*' AND json_type(document, '$.observed_at') = 'integer'
+         GROUP BY rtrim(id, '0123456789')
+         ON CONFLICT(prefix) DO UPDATE SET checked_at=excluded.checked_at
+         WHERE excluded.checked_at > workspace_login_checks.checked_at;",
+    )?;
     tx.execute_batch(include_str!("conversation_fold.sql"))?;
     tx.execute_batch(
         "CREATE INDEX IF NOT EXISTS workspace_peer_requests ON workspace_requests(key)
