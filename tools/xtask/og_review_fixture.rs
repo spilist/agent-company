@@ -4,7 +4,7 @@ fn gh(args: &[&str]) -> Result {
     if env::var("OPENGATEWAY_API_KEY").is_ok() {
         return Err("gh received OPENGATEWAY_API_KEY".into());
     }
-    if args.iter().any(|arg| *arg == "--paginate") {
+    if args.contains(&"--paginate") {
         fs::write(home.join("listed"), "")?;
         print!("{}", fs::read_to_string(home.join("comments"))?);
         return Ok(());
