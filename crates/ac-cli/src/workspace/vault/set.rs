@@ -32,7 +32,7 @@ pub(super) fn run(slug: &str, destination: &str, wanted: &[String]) -> Result<bo
         }
         fresh.insert(name.as_str(), value);
     }
-    drop(prompt);
+    prompt.restore()?;
     let vault = sealed::Vault::open(slug, destination, true)?;
     let old = if vault.exists() {
         vault.read()?
