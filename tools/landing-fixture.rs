@@ -58,6 +58,22 @@ fn github(dir: &Path, args: &[&str]) {
         ("GET", "pulls/7/reviews?per_page=1", []) => "reviews",
         ("GET", "pulls/7/comments?per_page=1", []) => "inline",
         ("GET", query, []) if queue && query.starts_with("pulls?") => {
+            if let Ok(phase) = fs::read_to_string(dir.join("advance-on")) {
+                let git = |args: &[&str]| {
+                    let out = std::process::Command::new("/usr/bin/git")
+                        .current_dir(dir.join("builtin-checkout/.git/origin"))
+                        .args(args)
+                        .output()
+                        .unwrap();
+                    assert!(out.status.success());
+                    out.stdout
+                };
+                let pushed = !git(&["for-each-ref", "refs/heads/ac-report-*"]).is_empty();
+                if pushed == (phase == "create") {
+                    git(&["update-ref", "refs/heads/main", "refs/heads/next"]);
+                    fs::rename(dir.join("advance-on"), dir.join("advanced")).unwrap();
+                }
+            }
             let branch = query
                 .split_once("%3A")
                 .unwrap()
@@ -246,6 +262,7 @@ fn main() {
         };
     }
     match name {
+        "arrival" => landing_cases::arrival(&args),
         program @ ("cargo" | "npm" | "node")
             if env::var_os("SERIAL_FIXTURE").is_some() && !args.starts_with(&["xtask"]) =>
         {
