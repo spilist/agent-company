@@ -3,6 +3,8 @@ use std::{fs, path::Path, time::Duration};
 
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct HookRow {
+    pub id: i64,
+    pub source: Option<usize>,
     pub text: String,
     pub at: Option<i64>,
 }
@@ -63,9 +65,9 @@ fn open_hook(path: &Path) -> Result<(Connection, bool), String> {
 pub(super) fn read_hook(path: &Path, session: &str) -> Result<HookData, String> {
     let (db, has_at) = open_hook(path)?;
     let sql = if has_at {
-        "SELECT text, provider, source, at FROM input_event WHERE session=?1 ORDER BY id"
+        "SELECT text, provider, source, at, id FROM input_event WHERE session=?1 ORDER BY id"
     } else {
-        "SELECT text, provider, source, NULL FROM input_event WHERE session=?1 ORDER BY id"
+        "SELECT text, provider, source, NULL, id FROM input_event WHERE session=?1 ORDER BY id"
     };
     let mut stmt = db.prepare(sql).map_err(|e| e.to_string())?;
     let mapped = stmt
@@ -75,6 +77,7 @@ pub(super) fn read_hook(path: &Path, session: &str) -> Result<HookData, String> 
                 row.get::<_, Option<String>>(1)?.unwrap_or_default(),
                 row.get::<_, Option<String>>(2)?.unwrap_or_default(),
                 row.get::<_, Option<i64>>(3)?,
+                row.get::<_, i64>(4)?,
             ))
         })
         .map_err(|e| e.to_string())?;
@@ -82,15 +85,30 @@ pub(super) fn read_hook(path: &Path, session: &str) -> Result<HookData, String> 
     let mut source_pairs: Vec<(String, String)> = Vec::new();
     let mut null_source_rows = 0usize;
     for row in mapped {
-        let (text, provider, source, at) = row.map_err(|e| e.to_string())?;
+        let (text, provider, source, at, id) = row.map_err(|e| e.to_string())?;
         let provider = provider.trim().to_owned();
         let source = source.trim().to_owned();
-        if provider.is_empty() || source.is_empty() {
+        let source = if provider.is_empty() || source.is_empty() {
             null_source_rows += 1;
-        } else if !source_pairs.contains(&(provider.clone(), source.clone())) {
-            source_pairs.push((provider, source));
-        }
-        rows.push(HookRow { text, at });
+            None
+        } else {
+            let pair = (provider, source);
+            Some(
+                source_pairs
+                    .iter()
+                    .position(|item| *item == pair)
+                    .unwrap_or_else(|| {
+                        source_pairs.push(pair);
+                        source_pairs.len() - 1
+                    }),
+            )
+        };
+        rows.push(HookRow {
+            id,
+            source,
+            text,
+            at,
+        });
     }
     let gaps: i64 = db
         .query_row(

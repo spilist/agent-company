@@ -235,7 +235,7 @@ fn codex_log_from_hook_source_catches_up_through_the_same_path() {
 }
 
 #[test]
-fn reconcile_requires_forward_capture_window_and_dated_rows() {
+fn isolated_receipts_require_dates_and_overlapping_capture_evidence() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
     let store = root.join("store");

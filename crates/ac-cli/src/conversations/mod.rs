@@ -24,7 +24,7 @@ pub(crate) use launcher::retire_slot_hooks;
 pub(crate) use reader::{exact_index, snapshot_agent};
 pub use reader::{history, read};
 pub use sources::{Stored, open_snapshot};
-pub use statements::{Statement, statements};
+pub use statements::{Found, Statement, statements};
 pub use store::{import, select};
 pub use view::markdown;
 
@@ -36,6 +36,8 @@ pub struct Source {
     pub line: i64,
     #[serde(skip)]
     pub agent: Option<String>,
+    #[serde(skip)]
+    pub(super) path: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -127,9 +129,10 @@ Without a delivery table one line on stderr says so. The provider's record of a 
 proof of one: text another program types into a terminal is recorded as a person's and returned
 as a person's, which in sessions from before deliveries existed includes agent briefs.
 --status prints a JSON object with session, the same statements array, and freshness
-(read_through, captured_later, sources, deliveries_read, unread); without --status --json keeps
-printing the statement array. Plain and --json output keep their existing shape; a coverage
-warning goes to stderr when freshness cannot be verified as current. The read covers the archive
+(read_through, captured_later, captures, sources, deliveries_read, unread). The captures field
+counts matched receipts by sender and lists unmatched_ids for inspection with conversations input.
+Plain and --json output keep their existing shape. A coverage warning goes to stderr when
+freshness cannot be verified as current. The read covers the archive
 after catching up from the hook-recorded source logs; missing or unreadable hook, source,
 delivery or archive coverage is reported as unknown, never as no speech.
 

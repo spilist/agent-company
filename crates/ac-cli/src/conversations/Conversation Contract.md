@@ -176,7 +176,27 @@ Selection is a snapshot of that source, not a claim that it remains Codex's live
 ## Statements
 
 `ac conversations statements STORE SESSION` prints the messages of a session that a person sent, in archive order, each with its time, event identity and full original text.
-Before reading, it catches up the archive from every distinct non-empty `(provider, source)` log recorded for SESSION in the local prompt-hook store, calling the existing import path even when a log is rewritten to the same length or shorter; import failures are reported as unknown coverage while already-archived statements remain readable. It then makes a fresh hook observation after the archive read and verifies each source is unchanged and its snapshot agent matches the recorded provider, is complete (`consumed_bytes == source_bytes == length`) and is the current source head. `--status` prints a JSON envelope with `session`, the `statements` array and `freshness` (`read_through`, `captured_later`, `sources` with agent/log/import/error, `deliveries_read`, `unread`); default `--json` still prints only the statement array and plain output is unchanged. `captured_later` is 0 only when the hook store is current and readable, at least one row exists for SESSION with no null source, no `input_gap` row exists, the delivery table was read, every source is imported completely and unchanged, and every hook row including repeats is matched one-to-one to an archived user event by compatible text and capture time; any missing, partial, changed, failed or unmatched evidence yields `null` with a nonblank `unread` reason and a stderr coverage warning. No original text is put in warnings or status reasons. Older hook stores without the current source/gap schema, missing hook stores and sessions with no captured row therefore report unknown rather than no speech.
+Before reading, [read_verified](statements/fresh.rs#read_verified) imports each distinct provider and source log recorded by the local prompt hook for SESSION, even after a same-length or shorter rewrite.
+It reads the archive, observes the hook again and verifies the source stamp, snapshot agent, consumed length and current head.
+Earlier archived statements remain readable when catch-up fails.
+
+`--status` prints a JSON object with `session`, `statements` and `freshness`.
+Plain output and the `--json` statement array keep their existing shapes.
+Freshness includes `read_through`, `captured_later`, `captures`, `sources`, `deliveries_read` and `unread`.
+When hook observations are available, [captures](statements/fresh/reconcile.rs#Captures) counts uniquely matched receipts by sender (`person`, `sent_by_ac`, `automated`) and lists `unmatched_ids` for local inspection with `ac conversations input SESSION ID`.
+These counts describe correspondence with the archive even when a partial source or another coverage gap prevents a current reading.
+Diagnostics contain no prompt text.
+
+Hook invocation and provider timestamping can occur in either order.
+For each provider and source path, [alignment](statements/fresh/reconcile.rs#align) compares receipt order with archive order in both directions.
+Both scans must identify the same event with complete text and a known sender.
+A structured Claude command must reproduce the command name and arguments, including corrections.
+Each event can account for only one receipt across sources.
+Both sides must have dates and their matched time spans must overlap, since an entirely earlier or later sequence could be a separate use of the same words.
+A single isolated match therefore requires a common second.
+
+`captured_later` is zero only for a stable readable hook with at least one receipt, all sources present and verified, no recorded gaps, the delivery table read and every receipt accounted for.
+Otherwise it is null, `unread` gives the reason and stderr carries a coverage warning.
 The origin rule extends [SourceOrigin.lean](<../journal/spec/SourceOrigin.lean>) and its generated functions make every decision; [statements.rs](statements.rs) only asks the registry for each row's marks and calls them, while [fresh.rs](statements/fresh.rs) only catches up sources and reports freshness without deciding origin.
 A message is a person's when its provider row records a person, carries no provider mark and names no delivery.
 The provider marks are automated origin, meta, compaction summary, sidechain and headless; a marked row is automated, or unknown when it also records a person.
@@ -203,7 +223,9 @@ Until the shared reader of step two, `citable` in the adapter crate and this sen
 ## Views and limits
 
 The [reader](reader.rs) presents selected events in lineage order and reads the head and its membership from one SQLite transaction.
-The history view retains all imported events in timestamp order, using ingestion order for ties, and marks each event's membership in the selected snapshot.
+The history view orders all imported events by [RFC 3339 instant](reader.rs#instant), including fractional seconds and UTC offsets, using ingestion order for ties.
+Undated events precede dated events and cannot verify a receipt.
+Each event retains its membership in the selected snapshot.
 Before any head has been selected, the default view is explicitly marked `archive` and membership is unknown.
 Importing additional archives does not silently change a selected head.
 Existing message references remain `(session, event ID)`; use the history reader to inspect a message excluded from the selected view.

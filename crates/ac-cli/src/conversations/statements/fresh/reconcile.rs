@@ -1,57 +1,148 @@
 use super::super::ArchivedUser;
-use super::hook::HookRow;
-use crate::workspace::origin::Sender;
-use time::{OffsetDateTime, format_description::well_known::Rfc3339};
+use super::hook::HookData;
+use crate::{conversations::reader::instant, workspace::origin::Sender};
+use serde::Serialize;
+use std::{borrow::Cow, collections::HashMap, path::Path};
 
-fn epoch(timestamp: &str) -> Option<i64> {
-    OffsetDateTime::parse(timestamp, &Rfc3339)
-        .ok()
-        .map(|time| time.unix_timestamp())
+#[derive(Debug, Default, Serialize, PartialEq, Eq)]
+pub struct Captures {
+    person: usize,
+    sent_by_ac: usize,
+    automated: usize,
+    pub(super) unmatched_ids: Vec<i64>,
 }
 
-fn compatible_text(hook: &str, archived: &str) -> bool {
-    if hook == archived {
-        return true;
-    }
-    let Some(rest) = hook.strip_prefix('/') else {
-        return false;
+fn command(text: &str) -> Option<String> {
+    let (message, rest) = match text.strip_prefix("<command-message>") {
+        Some(tag) => {
+            let (message, rest) = tag.split_once("</command-message>")?;
+            (Some(message), rest.trim_start())
+        }
+        None => (None, text),
     };
-    let name = rest.split_whitespace().next().unwrap_or_default();
-    if name.is_empty() {
-        return false;
-    }
-    let trimmed = archived.trim_start();
-    let leading = format!("/{name}");
-    if let Some(tail) = trimmed.strip_prefix(&leading)
-        && (tail.is_empty() || tail.chars().next().is_some_and(char::is_whitespace))
+    let (name, rest) = rest
+        .strip_prefix("<command-name>/")?
+        .split_once("</command-name>")?;
+    if name.is_empty()
+        || name.contains(['<', '>'])
+        || name.contains(char::is_whitespace)
+        || message.is_some_and(|message| message != name)
     {
-        return true;
+        return None;
     }
-    let command = format!("<command-name>/{name}</command-name>");
-    let message = format!("<command-message>{name}</command-message>");
-    trimmed.starts_with("<command-") && (trimmed.contains(&command) || trimmed.contains(&message))
+    let rest = rest.trim();
+    let args = if rest.is_empty() {
+        ""
+    } else {
+        rest.strip_prefix("<command-args>")?
+            .strip_suffix("</command-args>")?
+    };
+    if args.contains("</command-args>") {
+        return None;
+    }
+    Some(if args.is_empty() {
+        format!("/{name}")
+    } else {
+        format!("/{name} {args}")
+    })
 }
 
-pub(super) fn reconcile(rows: &[HookRow], archived: &[ArchivedUser]) -> u64 {
-    let events: Vec<(i64, &str)> = archived
+fn align(
+    hooks: &HookData,
+    archived: &[ArchivedUser],
+    source: usize,
+    matches: &mut [Option<usize>],
+) {
+    let (agent, log) = &hooks.source_pairs[source];
+    let canon = Path::new(log).canonicalize().ok();
+    let path = canon.as_deref().and_then(Path::to_str).unwrap_or(log);
+    let rows: Vec<_> = hooks
+        .rows
         .iter()
-        .filter(|event| event.sender != Sender::Unknown)
-        .filter_map(|event| epoch(&event.time).map(|second| (second, event.text.as_str())))
+        .enumerate()
+        .filter(|(_, row)| row.source == Some(source) && row.at.is_some())
         .collect();
-    let mut used = vec![false; events.len()];
-    let mut unmatched = 0u64;
-    for row in rows {
-        let Some(at) = row.at else {
-            unmatched += 1;
+    let mut by_text: HashMap<Cow<'_, str>, Vec<usize>> = HashMap::new();
+    for (i, event) in archived.iter().enumerate() {
+        if !event
+            .sources
+            .iter()
+            .any(|(provider, origin)| provider == agent && origin == path)
+        {
             continue;
-        };
-        let found = events.iter().enumerate().find(|(index, (second, text))| {
-            !used[*index] && *second >= at && *second - at <= 5 && compatible_text(&row.text, text)
-        });
-        match found {
-            Some((index, _)) => used[index] = true,
-            None => unmatched += 1,
+        }
+        by_text
+            .entry(Cow::Borrowed(&event.text))
+            .or_default()
+            .push(i);
+        if agent == "claude"
+            && let Some(surface) = command(&event.text)
+        {
+            by_text.entry(Cow::Owned(surface)).or_default().push(i);
         }
     }
-    unmatched
+    let candidates = |text: &str| by_text.get(text).map_or(&[][..], Vec::as_slice);
+    let mut start = 0;
+    for &(index, row) in &rows {
+        let events = candidates(&row.text);
+        if let Some(&event) = events.get(events.partition_point(|&i| i < start)) {
+            matches[index] = Some(event);
+            start = event + 1;
+        }
+    }
+    let mut end = archived.len();
+    let (mut first_receipt, mut last_receipt) = (i64::MAX, i64::MIN);
+    let (mut first_message, mut last_message) = (i64::MAX, i64::MIN);
+    for &(index, row) in rows.iter().rev() {
+        let events = candidates(&row.text);
+        let before = events.partition_point(|&i| i < end);
+        let Some(&event) = events[..before].last() else {
+            matches[index] = None;
+            continue;
+        };
+        end = event;
+        let entry = &archived[event];
+        let Some((at, time)) = row.at.zip(instant(&entry.time)) else {
+            matches[index] = None;
+            continue;
+        };
+        if matches[index] != Some(event) || entry.sender == Sender::Unknown {
+            matches[index] = None;
+            continue;
+        }
+        let second = time.unix_timestamp();
+        first_receipt = first_receipt.min(at);
+        last_receipt = last_receipt.max(at);
+        first_message = first_message.min(second);
+        last_message = last_message.max(second);
+    }
+    if last_receipt < first_message || last_message < first_receipt {
+        for (index, _) in rows {
+            matches[index] = None;
+        }
+    }
+}
+
+pub(super) fn reconcile(hooks: &HookData, archived: &[ArchivedUser]) -> Captures {
+    let mut matches = vec![None; hooks.rows.len()];
+    for source in 0..hooks.source_pairs.len() {
+        align(hooks, archived, source, &mut matches);
+    }
+    let mut uses = vec![0; archived.len()];
+    for &event in matches.iter().flatten() {
+        uses[event] += 1;
+    }
+    let mut result = Captures::default();
+    for (row, matched) in hooks.rows.iter().zip(matches) {
+        let sender = matched
+            .filter(|&index| uses[index] == 1)
+            .map(|index| archived[index].sender);
+        match sender {
+            Some(Sender::Person) => result.person += 1,
+            Some(Sender::SentByAc) => result.sent_by_ac += 1,
+            Some(Sender::Automated) => result.automated += 1,
+            _ => result.unmatched_ids.push(row.id),
+        }
+    }
+    result
 }

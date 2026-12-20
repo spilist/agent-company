@@ -15,6 +15,7 @@ mod hook;
 mod reconcile;
 mod source;
 
+pub use reconcile::Captures;
 pub use source::SourceState;
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
@@ -23,6 +24,7 @@ pub struct Freshness {
     pub session: String,
     pub read_through: Option<String>,
     pub captured_later: Option<u64>,
+    pub captures: Option<Captures>,
     pub sources: Vec<SourceState>,
     pub deliveries_read: bool,
     pub unread: Vec<String>,
@@ -94,7 +96,7 @@ fn verify_sources(
     fresh: HookResult,
     found: &Found,
     unread: &mut Vec<String>,
-) -> bool {
+) -> Option<Captures> {
     match (initial, fresh) {
         (Ok(initial_hook), Ok(fresh)) => {
             check_hook(unread, &fresh, session);
@@ -107,7 +109,8 @@ fn verify_sources(
                     "prompt capture changed during the read; rerun to verify freshness".into(),
                 );
             }
-            let unmatched = reconcile(&fresh.rows, &found.archived_users);
+            let captures = reconcile(&fresh, &found.archived_users);
+            let unmatched = captures.unmatched_ids.len();
             if unmatched > 0 {
                 note(
                     unread,
@@ -116,7 +119,7 @@ fn verify_sources(
                     ),
                 );
             }
-            true
+            Some(captures)
         }
         (Ok(_), Err(reason)) => {
             note(
@@ -125,9 +128,9 @@ fn verify_sources(
                     "prompt capture store could not be re-read ({reason}); freshness is unknown"
                 ),
             );
-            false
+            None
         }
-        _ => false,
+        _ => None,
     }
 }
 
@@ -174,7 +177,7 @@ fn read_verified(
             "delivery table was not read; person attribution and freshness are unknown".into(),
         );
     }
-    let final_hook_ok = verify_sources(
+    let captures = verify_sources(
         session,
         &initial,
         read_hook(&hook_path, session),
@@ -194,7 +197,7 @@ fn read_verified(
     }
     let captured_later = (unread.is_empty()
         && deliveries_read
-        && final_hook_ok
+        && captures.is_some()
         && initial.is_ok()
         && !sources.is_empty()
         && sources.len() == verified.len())
@@ -203,6 +206,7 @@ fn read_verified(
         session: session.to_owned(),
         read_through: found.archived_through.clone(),
         captured_later,
+        captures,
         sources,
         deliveries_read,
         unread,

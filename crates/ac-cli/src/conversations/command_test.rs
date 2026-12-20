@@ -252,6 +252,8 @@ fn statements_prints_only_the_persons_messages_from_the_archive() {
 
 #[path = "command_test/fresh.rs"]
 mod fresh;
+#[path = "command_test/fresh_alignment.rs"]
+mod fresh_alignment;
 #[path = "command_test/fresh_edges.rs"]
 mod fresh_edges;
 #[path = "command_test/fresh_gaps.rs"]
