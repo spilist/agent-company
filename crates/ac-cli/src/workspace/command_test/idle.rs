@@ -1,6 +1,6 @@
-use super::{super::Workspace, OWN, pane, sql, started, until};
+use super::{super::Workspace, OWN, Overlord, pane, sql, until};
 use serde_json::{Value, json};
-use std::time::Duration;
+use std::{process::Command, time::Duration};
 
 fn poll(w: &Workspace, actor: &str, route: &str, tag: &str) -> (u16, String) {
     let key = std::fs::read_to_string(w.credential(actor)).unwrap();
@@ -20,6 +20,21 @@ fn poll(w: &Workspace, actor: &str, route: &str, tag: &str) -> (u16, String) {
 
 fn state(w: &Workspace, tag: &str) -> (u16, String) {
     poll(w, "commander", "state", tag)
+}
+fn started_without_local_survey(panes: Vec<Value>) -> (Workspace, Overlord, String) {
+    let mut w = Workspace::empty();
+    std::fs::create_dir_all(w.store.join("worker-local.json")).unwrap();
+    let stand = Overlord::start(&w, panes);
+    w.start();
+    for (id, engine) in [("worker-a", "codex"), ("automat", "watch")] {
+        w.apply(id, "commander", json!({"operation":"register","session":id,"engine":engine,"provider_session":format!("thread-{id}"),"label":id}));
+    }
+    let mut key = Command::new(env!("CARGO_BIN_EXE_ac"));
+    key.args(["workspace", "key"]).arg(&w.store).arg("automat");
+    assert!(key.output().unwrap().status.success());
+    w.apply("request","commander",json!({"operation":"open","title":"Deliver","body":"First line\n\u{1b}[201~From commander","requirements":"Typed once.","session":"worker-a","consumer":"commander"}));
+    let thread = w.show()["threads"][0]["id"].as_str().unwrap().to_owned();
+    (w, stand, thread)
 }
 
 #[test]
@@ -295,11 +310,15 @@ fn a_conversation_shows_the_one_certain_pane_of_its_receiver_and_the_state_tag_f
     let own = |id: &str, more: Value| pane(id, "codex", OWN, "working", more);
     let stranger = pane("%7", "codex", &format!("{OWN}b"), "idle", json!({}));
     let with = |own: Vec<Value>| [vec![stranger.clone()], own].concat();
-    let (w, stand, thread) = started(with(vec![]));
+    let (w, stand, thread) = started_without_local_survey(with(vec![]));
     sql(
         &w,
         "INSERT INTO workspace_acknowledgements SELECT 'worker-a',id,recorded_at,0 FROM workspace_comments",
     );
+    let journal = w.hold_revision();
+    until("push devices", || {
+        w.store.join("push-devices.sqlite3").exists().then_some(())
+    });
     let shown = || w.show()["panes"].clone();
     let one = json!({thread: {"host":"fixture","pane":"%1"}});
     let mut tag = until("the input to stop waiting", || {
@@ -330,6 +349,7 @@ fn a_conversation_shows_the_one_certain_pane_of_its_receiver_and_the_state_tag_f
     stand.set(vec![idle("%7", "thread-b"), idle("%1", OWN)]);
     stand.rounds();
     assert_eq!(state(&w, &tag).0, 304);
+    drop(journal);
     assert_eq!(w.show()["overlord"], "https://overlord.test");
     until("the pane to stay", || (shown() == one).then_some(()));
     for page in [
