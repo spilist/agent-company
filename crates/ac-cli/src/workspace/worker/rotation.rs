@@ -16,7 +16,6 @@ use std::{
 
 #[path = "rotation_blockers.rs"]
 mod rotation_blockers;
-
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Entry {
@@ -24,7 +23,6 @@ pub(super) struct Entry {
     pub account: String,
     pub enabled: bool,
 }
-
 pub(super) fn discovering(path: &Path) -> Result<bool> {
     if std::env::var_os("AC_WORKER_AGENTS").is_some_and(|v| !v.is_empty()) {
         return Ok(false);
@@ -35,7 +33,6 @@ pub(super) fn discovering(path: &Path) -> Result<bool> {
         Ok(_) => Ok(false),
     }
 }
-
 pub(super) fn configured(path: &Path) -> Result<Option<Vec<Entry>>> {
     if discovering(path)? {
         return Ok(None);
@@ -63,14 +60,11 @@ pub(super) fn configured(path: &Path) -> Result<Option<Vec<Entry>>> {
     }
     Ok(Some(entries))
 }
-
 pub(super) fn enabled_entry_names(entries: &[Entry], agent: &str, account: &str) -> bool {
     super::allowlist::flags(entries, agent, Some(account)).0
 }
-
 pub(super) const PROVIDER_KEYS: ac_agents::account::ProviderKeys =
     &crate::workspace::vault::worker_provider_key;
-
 pub(super) fn discovered_binding(agent: &str) -> Result<Binding> {
     let binding = Binding::discover(agent, PROVIDER_KEYS)?;
     if agent == "pi" {
@@ -78,7 +72,6 @@ pub(super) fn discovered_binding(agent: &str) -> Result<Binding> {
     }
     Ok(binding)
 }
-
 pub(super) fn named_binding(agent: &str) -> Result<Binding> {
     let binding = discovered_binding(agent)?;
     let unreadable = usage_unreadable(&binding);
@@ -86,14 +79,18 @@ pub(super) fn named_binding(agent: &str) -> Result<Binding> {
         && configured(&seat::agents_path()?)?
             .is_some_and(|entries| enabled_entry_names(&entries, agent, binding.account()));
     if !rotation_generated::named_admits(unreadable, listed) {
+        let why = if agent == "pi" {
+            "OpenGateway credits do not authorize a start from the pi profile"
+        } else {
+            "another provider bills the profile, so ac cannot read its usage"
+        };
         return Err(format!(
-            "Refused: another provider bills the {agent} profile, so ac cannot read its usage, and no enabled {agent} entry of this machine's worker-agents.json names the account `ac worker list` prints here; nothing was started"
+            "Refused: {why}, and no enabled {agent} entry of this machine's worker-agents.json names the account `ac worker list` prints here; nothing was started"
         )
         .into());
     }
     Ok(binding)
 }
-
 pub(super) fn observable(caps: &Value, spec: &ac_agents::worker::Worker) -> bool {
     overlord::observes(caps, spec)
         && (spec.provider != "muse" || overlord::builtin(caps, "muse-quota", "quota"))
