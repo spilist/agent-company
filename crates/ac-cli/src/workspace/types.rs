@@ -384,7 +384,6 @@ pub struct Wip {
     pub full: bool,
 }
 
-/// Message history. Look reads only the owed replies.
 #[derive(Default, Serialize)]
 pub struct History {
     pub work_sources: Vec<serde_json::Value>,

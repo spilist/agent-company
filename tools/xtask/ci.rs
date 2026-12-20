@@ -25,6 +25,11 @@ pub(super) fn meta(args: &[&str]) -> Option<Result> {
     })
 }
 
+pub(super) fn local_cases() -> Result {
+    let exe = env::current_exe()?;
+    run(super::suite(exe.to_str().ok_or("Invalid executable")?, false)?.arg("ci-test"))
+}
+
 fn api(path: &str) -> Result<Value> {
     let repo = env::var("GITHUB_REPOSITORY")?;
     Ok(serde_json::from_str(&output(

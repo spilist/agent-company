@@ -45,13 +45,7 @@ pub(super) fn binding(generation: u64, session: &str) -> Value {
     json!({"operation":"bind","commission":"commission","generation":generation,"session":session,"reason":"Reconstruct outstanding responsibilities within the enrolled set","evidence":[{"reference":"fixture provider enrollment","observation":"The named session is registered and the expected generation was read."}]})
 }
 pub(super) fn thread(w: &Workspace, id: &str) -> Value {
-    w.show()["threads"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|t| t["id"] == id)
-        .unwrap()
-        .clone()
+    found(&w.show(), "threads", "id", id).clone()
 }
 fn frame(w: &Workspace, id: &str) -> Value {
     json!({"operation":"frame","thread":id,"basis":thread(w,id)["basis"],"title":"First use","summary":"An agent interpretation, not the user's original words.","next":"Observe the actual journey and repair its cause.","attention":"owner","links":[],"evidence":[]})
@@ -373,9 +367,11 @@ fn the_board_reads_currency_goals_standing_and_questions_from_the_journal_for_it
     );
     assert_eq!(look(), false);
     let view = w.show();
-    assert_eq!(found(&view, "goals", "mission", &mission)["closed"], true);
-    assert_eq!(thread(&w, &task)["status"]["label"], "Cancelled");
+    let visible = |id: &str| found(&view, "threads", "id", id);
+    assert_eq!(visible(&side)["interpretation"]["current"], false);
     let goal = found(&view, "goals", "mission", &mission);
+    assert_eq!(goal["closed"], true);
+    assert_eq!(visible(&task)["status"]["label"], "Cancelled");
     assert_eq!((&goal["met"], &goal["dropped"]), (&json!(0), &json!(1)));
     assert_eq!(goal["work"][0]["label"], "Cancelled");
     assert_eq!(goal["work"][0]["undecided"], false);

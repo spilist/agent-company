@@ -87,7 +87,6 @@ pub(super) fn look_journal(tx: &Connection, root: &std::path::Path) -> Result<jo
     Ok(journal)
 }
 
-/// A frame compares only the affected object and observation time, not the command text.
 pub(super) fn frame_receipts(tx: &Connection) -> Result<Vec<journal::types::Receipt>> {
     journal::store::query(tx, "SELECT receipt FROM journal ORDER BY sequence", [])
 }

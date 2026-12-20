@@ -318,7 +318,7 @@ fn verify_suites(local_ac: Option<&str>) -> Result {
     let rust = || phase("Rust tests", || rust_tests(&[], hosted));
     let daemon = || phase("Native daemon", || overlord::prepare(hosted));
     if let Some(binary) = local_ac {
-        phase("CI plan self-test", ci::cases)?;
+        phase("CI plan self-test", ci::local_cases)?;
         let models = || phase("TLC models and broken variants", formal::models);
         let checks = || {
             hooks()?;

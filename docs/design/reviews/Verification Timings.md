@@ -1,3 +1,5 @@
+The [verification design](<../Verification Efficiency.md>) reduces repeated builds and state reads. The measurements below distinguish command counts, hosted job durations and local response times.
+
 ## Hosted baseline
 
 These are paired observations of the same job and phase names on two successful full runs, not measurements of a language port.
@@ -36,10 +38,12 @@ The two runs per revision interleaved and their distributions overlapped, so do 
 
 ## Shared reads and long histories
 
-The [state reader](../../../crates/ac-cli/src/workspace/store/snapshot.rs) builds the validator and any response body from one SQLite transaction.
+The [state reader](../../../crates/ac-cli/src/workspace/store/snapshot.rs) uses one SQLite read transaction for the journal data in the validator and the projected body.
+The revision monitor runs first. The HTTP handler separately reads pane routing, terminal openings and publication markers.
 On a cache miss it reuses observed conditions, occurrence counts, installed performance, device counts and repository registrations instead of collecting them twice.
 A matching validator still returns without building the body.
-The checkout mapping is read once per observation, and work-in-progress counts reuse the unfiltered goals instead of rereading tasks and missions.
+The catalog observation reuses its checkout mapping. The full link directory can still read that mapping independently.
+Work-in-progress counts reuse the unfiltered goals.
 
 Look loads current journal documents, not audit commands.
 A visible interpretation frame needs old receipt times, so when the workspace has frames Look reads the receipts but not the request bodies.
@@ -66,7 +70,7 @@ The comparisons use the earlier patch in this pull request as the baseline, not 
 ## Verification work removed after the baseline
 
 The scope self-test is already required by the Plan job.
-The hosted Rust hook test now checks hooks only; local full verification invokes both checks as distinct phases.
+The hosted Rust hook test now checks hooks only; local full verification invokes both checks as distinct phases inside the test isolation launcher.
 The workspace harness posts expected refusals and deliberate publication interruptions directly to its existing local HTTP server.
-It separates client refusals from uncertain publication responses, preserves the before/after state checks and keeps a separate CLI refusal parity case.
+It separates client refusals from uncertain publication responses, preserves the before/after state checks and retains CLI checks for both a refusal and an interrupted publication with an uncertain outcome.
 There were 202 shared refusal-helper call sites before this change, each launching one extra CLI; that count is not a CI duration measurement.
