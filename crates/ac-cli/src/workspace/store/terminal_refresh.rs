@@ -62,15 +62,39 @@ pub(super) fn changed(root: &Path) -> Vec<String> {
 
 pub struct Budget {
     remaining: u64,
+    read: u64,
     wait: Duration,
 }
 
 impl Default for Budget {
     fn default() -> Self {
+        Self::with(1024 * 1024, Duration::from_millis(250))
+    }
+}
+
+impl Budget {
+    pub fn with(bytes: u64, wait: Duration) -> Self {
         Self {
-            remaining: 1024 * 1024,
-            wait: Duration::from_millis(250),
+            remaining: bytes,
+            read: 0,
+            wait,
         }
+    }
+
+    /// Bytes of terminal log actually read so far against this budget.
+    #[cfg(test)]
+    pub fn read(&self) -> u64 {
+        self.read
+    }
+
+    /// Reserve `bytes` before reading them; refuses a read that does not fit.
+    pub(super) fn spend(&mut self, bytes: u64) -> bool {
+        let Some(left) = self.remaining.checked_sub(bytes) else {
+            return false;
+        };
+        self.remaining = left;
+        self.read += bytes;
+        true
     }
 }
 
@@ -81,16 +105,16 @@ pub(super) struct Watch {
     observed: Option<Stamp>,
     inline: bool,
     trusted: bool,
+    imported: bool,
     replaced: bool,
 }
 
 impl Watch {
     pub fn new(root: &Path, session: &str, path: &Path, budget: &mut Budget) -> Self {
         let observed = stamp(path);
-        let inline = observed.and_then(|(len, _)| {
-            budget.remaining = budget.remaining.checked_sub(len)?;
-            Some(len)
-        });
+        // Admission only: a log that fits may be read inline; every byte
+        // actually read is debited by `spend` at the read.
+        let inline = observed.filter(|(len, _)| *len <= budget.remaining);
         let key = (root.to_owned(), session.to_owned());
         let trusted = observed.is_some()
             && TRIED
@@ -104,11 +128,12 @@ impl Watch {
             observed,
             inline: inline.is_some(),
             trusted,
+            imported: false,
             replaced: false,
         }
     }
 
-    pub fn log(&mut self, head: Option<&Head>) -> Log {
+    pub fn log(&mut self, head: Option<&Head>, budget: &mut Budget) -> Log {
         let Some(length) = self.length() else {
             return Log::Unlocated;
         };
@@ -117,11 +142,19 @@ impl Watch {
         };
         let state = if length < head.source_bytes {
             Log::Changed
+        } else if self.imported {
+            // The import just archived this very log: reuse that evidence
+            // instead of hashing the prefix a second time.
+            Log::Matches
         } else if self.inline {
-            match prefix_digest(&self.path, head.source_bytes) {
-                Some(found) if found == head.digest => Log::Matches,
-                Some(_) => Log::Changed,
-                None => Log::Unverified,
+            if !budget.spend(head.source_bytes) {
+                Log::Unverified
+            } else {
+                match prefix_digest(&self.path, head.source_bytes) {
+                    Some(found) if found == head.digest => Log::Matches,
+                    Some(_) => Log::Changed,
+                    None => Log::Unverified,
+                }
             }
         } else if self.trusted {
             Log::Matches
@@ -130,6 +163,10 @@ impl Watch {
         };
         self.replaced = state == Log::Changed;
         state
+    }
+
+    pub fn imported(&mut self) {
+        self.imported = true;
     }
 
     pub fn length(&self) -> Option<u64> {

@@ -20,6 +20,9 @@ pub struct Reach {
     pub log: Log,
 }
 
+#[cfg(test)]
+#[path = "terminal_budget_test.rs"]
+mod budget_test;
 #[path = "terminal_refresh.rs"]
 mod refresh;
 pub(super) use refresh::Budget;
@@ -30,7 +33,16 @@ pub(super) fn load(
     provider_session: &str,
     budget: &mut Budget,
 ) -> (Option<Found>, Reach) {
-    let hook = input_db_path();
+    load_from(root, &input_db_path(), provider_session, budget)
+}
+
+fn load_from(
+    root: &Path,
+    hook: &Path,
+    provider_session: &str,
+    budget: &mut Budget,
+) -> (Option<Found>, Reach) {
+    let hook = hook.to_owned();
     let read = || {
         statements(root, root, provider_session, Sender::Person)
             .ok()
@@ -46,7 +58,7 @@ pub(super) fn load(
     if refreshed.imported {
         found = read();
         let fallback = hooks(&found);
-        (pending, log) = refreshed.settled(root, provider_session, fallback);
+        (pending, log) = refreshed.settled(root, provider_session, fallback, budget);
     }
     let reach = Reach {
         session: provider_session.to_owned(),
@@ -82,19 +94,26 @@ struct Refreshed {
 }
 
 impl Refreshed {
-    fn settled(mut self, root: &Path, session: &str, fallback: HookInputs) -> (Option<u64>, Log) {
+    fn settled(
+        mut self,
+        root: &Path,
+        session: &str,
+        fallback: HookInputs,
+        budget: &mut Budget,
+    ) -> (Option<u64>, Log) {
         let Some((agent, path, mut watch)) = self.located.take() else {
             return (self.pending, self.log);
         };
+        watch.imported();
         let head = archived_head(root, session, &path);
-        let log = watch.log(head.as_ref());
+        let log = watch.log(head.as_ref(), budget);
         let tail = TailRead {
             agent: &agent,
             root,
             session,
             log: &path,
         };
-        let (pending, _) = pending_for(&tail, head.as_ref(), &watch, log, fallback);
+        let (pending, _) = pending_for(&tail, head.as_ref(), &watch, log, fallback, budget);
         (pending, log)
     }
 }
@@ -116,14 +135,14 @@ fn refresh_log(
     };
     let mut watch = refresh::Watch::new(root, session, &path, budget);
     let head = archived_head(root, session, &path);
-    let log = watch.log(head.as_ref());
+    let log = watch.log(head.as_ref(), budget);
     let tail = TailRead {
         agent: &agent,
         root,
         session,
         log: &path,
     };
-    let (pending, needed) = pending_for(&tail, head.as_ref(), &watch, log, fallback);
+    let (pending, needed) = pending_for(&tail, head.as_ref(), &watch, log, fallback, budget);
     let imported = watch.refresh(&agent, needed, budget);
     Refreshed {
         imported,
@@ -139,6 +158,7 @@ fn pending_for(
     watch: &refresh::Watch,
     log: Log,
     fallback: HookInputs,
+    budget: &mut Budget,
 ) -> (Option<u64>, bool) {
     if matches!(log, Log::Changed | Log::Unverified) {
         return (None, true);
@@ -153,7 +173,7 @@ fn pending_for(
     if !watch.inline() {
         return (None, true);
     }
-    match tail_events(tail, archived, bytes) {
+    match tail_events(tail, archived, bytes, budget) {
         None => (None, true),
         Some(tail) if tail.partial => {
             let known = tail.person.max(fallback.count.unwrap_or(0));
@@ -226,7 +246,10 @@ fn archived_head(root: &Path, session: &str, log: &Path) -> Option<Head> {
     .ok()
 }
 
-fn tail_events(tail: &TailRead, archived: u64, current: u64) -> Option<Tail> {
+fn tail_events(tail: &TailRead, archived: u64, current: u64, budget: &mut Budget) -> Option<Tail> {
+    if !budget.spend(current - archived) {
+        return None;
+    }
     let mut file = std::fs::File::open(tail.log).ok()?;
     file.seek(SeekFrom::Start(archived)).ok()?;
     let mut bytes = Vec::new();
