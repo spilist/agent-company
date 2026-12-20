@@ -63,26 +63,8 @@ mod wip;
 mod work_sources;
 pub mod worker;
 
-#[test]
-fn every_translated_rule_matches_its_lean_definition_on_every_sample() {
-    crate::test_lean::compare(
-        "journal",
-        &[
-            ("journal", crate::journal::generated::rule),
-            ("origin", source_inventory::generated::rule),
-            ("board", board::generated::rule),
-            ("delivery", delivery::generated::rule),
-            ("wiki", wiki::generated::rule),
-            ("worker", worker::generated::rule),
-            ("landing", landing::generated::rule),
-            ("rotation", worker::rotation_generated::rule),
-            ("workspace", generated::rule),
-            ("promise", promise_generated::rule),
-            ("compose", drafts::generated::rule),
-            ("repository", repositories::generated::rule),
-        ],
-    );
-}
+#[cfg(test)]
+mod correspondence_test;
 
 #[cfg(test)]
 pub(crate) use delivery::NOTICE as DELIVERY_NOTICE;
@@ -105,6 +87,7 @@ const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN [--exi
        ac workspace key STORE [SESSION]
        ac workspace apply ENDPOINT CREDENTIAL_FILE REQUEST.json [ACTING_CREDENTIAL_FILE]
        ac workspace mcp ENDPOINT SESSION_CREDENTIAL THREAD
+       ac workspace mcp-check ADDRESS TOKEN_FILE THREAD
        ac workspace mcp-http ADDRESS TOKEN_FILE ENDPOINT SESSION_CREDENTIAL THREAD read|write
        ac workspace reply [--request] THREAD TEXT
        ac workspace reply --promise THREAD SOURCE UTC_DEADLINE TEXT
@@ -276,6 +259,15 @@ pub fn run(args: &[String]) -> Result<()> {
                 "commands",
                 Some(&request),
             )?)?;
+        }
+        ["mcp-check", address, token, thread] => {
+            if let Err(fault) = mcp::http::check::run(address, Path::new(token), thread) {
+                println!("{}", fault.message());
+                std::process::exit(fault.code());
+            }
+            println!(
+                "Local MCP initialize, tools/list and status confirmed on installed executable. Remote client unverified."
+            );
         }
         ["mcp", endpoint, credential, thread] => mcp::run(endpoint, Path::new(credential), thread)?,
         [

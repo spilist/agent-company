@@ -78,3 +78,5 @@ The delays that reproduce the drafts and landing failures need no second gate, s
 
 Nothing ran a test beside a delayed or busy sibling, so a dependence on the two-second clocks or on another thread's child processes surfaced only as a failed gate on an unrelated change.
 [Development](<../../Development.md#setup>) now says that such a failure shows a defect in the test, its fixture or the product and is recorded before the gate runs again.
+
+The later [duty timing origin](<Duty Timing Origin.md>) review records the remaining receipt timing mismatch.

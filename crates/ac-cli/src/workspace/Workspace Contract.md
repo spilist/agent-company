@@ -135,11 +135,25 @@ The entry starts only on a loopback address, with a session credential, an exist
   [run](mcp_http.rs#run) serves without a graceful shutdown, so stopping the process ends it at once, without waiting for open connections: nothing is held between requests, and a stalled caller must not delay a stop.
 - `read` offers and runs only the tools without arguments; `write` adds `record_statement`, `propose_goal` and `suggest_answer`.
 - `status` also carries `board`, the lines of `ac workspace look` for the connected session without the local endpoint and credential path.
+  The [controller](server/state.rs#snapshot) renders the board and selects the connected thread, frames and interpretations together on the authenticated look path.
+  An older controller returns ordinary look data, which the bridge rejects without retrying a full snapshot.
   The board names goals, tasks, sessions, panes, conversations, questions, standing conditions and reports across the company, with their states, counts, waiting reasons and build timing, and holds no message text.
 - Each admitted JSON-RPC message writes one line to standard error with its method, the tool name or the requested protocol version and client name, and the number of requests refused since the previous admitted message, not counting the refusals written as their own line.
   A request with the token that is refused for its `Origin` or protocol version writes one line with that value, quoted and cut to 80 characters, or `undecodable`.
   A request refused without the token writes nothing and is only counted.
   Arguments, results and the token are not written.
+
+The [local watch check](mcp_check.rs#run) uses the existing token on loopback without redirects or proxies.
+It validates initialization and tool discovery, then compares the authenticated initialization metadata with the local digest of the executable device and inode captured at startup.
+Run both through the same installed file. A separate copy counts as different even with identical bytes.
+A mismatch or missing identity leaves the read unverified and avoids polling a legacy full snapshot.
+Only a successful tool result with the expected thread and board confirms the local read.
+A refused connection on initialization leaves the check unknown while a listener may be starting.
+The existing unknown deadline covers persistent unavailability.
+Only the fixed no-listener message accompanies this exit through watch.
+Authentication, discovery, executable or read failures require attention immediately.
+A check response over 16 MiB leaves the read unverified and identifies the monitor limit separately from a workspace read limit.
+[Supervision](../../../../docs/Install.md#supervise-a-local-mcp-entry) routes a fixed diagnostic through watch and keeps external client confirmation separate.
 
 The entry carries the role of its session, so a holder of the token writes in the thread as that session whatever role it later receives.
 The [process test](command_test/mcp_http.rs) runs the entry on a real socket and checks near-miss tokens against real reads and writes, refusal before an unsent body, reconnection, origins and protocol versions with and without the token, work from another conversation on the board without its text, a reply read back, a token replaced or removed while an admitted request's body is awaited, token replacement, file access and links, what the entry writes about itself, read mode and the start refusals.
@@ -584,6 +598,8 @@ Until a worker's rows are retracted they follow the ordinary rule above and stay
 
 ### Occurrences
 
+The [connector cutover diagnosis](<../../../../docs/design/reviews/Connector Health Cutover.md>) records the MCP notification failure and recovery boundary.
+
 An occurrence is one stretch in which a standing condition needs someone; the [design](<../../../../docs/design/Duty Run.md>) records the choice, and this is its first step, without a provider run.
 [Duty.lean](duty/spec/Duty.lean) defines it: an occurrence begins when a condition without one is seen at attention, or has stayed unknown longer than the `unknown_seconds` its reporter stated, 900 when it stated none.
 It ends when the condition has been reported fine for the reporter's `settle_seconds`, 300 when it stated none and 0 to 86400, or is no longer reported.
@@ -603,13 +619,13 @@ Beginning an occurrence removes ended ones that the Lean rule does not keep: tho
 A summary loses Unicode format characters and line and paragraph separators where the reporter reads it and again where the controller stores it, and a subject that contains one is refused; Lean holds the list of ranges.
 
 For a condition's occurrence the controller tells nobody.
-The `observe` receipt lists the reporter's open occurrences under `occurrences.open` with each one's request key and whether it was told, and while one is untold also the registered sessions, the main session, main's conversation and each session's earliest conversation of its own.
+The `observe` receipt lists the reporter's open occurrences under `occurrences.open` with each one's request key and whether it was told. When an occurrence is untold or was told with the missing-listener diagnosis, it also gives registered sessions, the main session, main's conversation and each session's earliest conversation of its own.
 `ac workspace watch` decides from that and from its local checks file, where a check may name an `owner` session.
 The owner counts only if it is registered, is not main and has a conversation whose target is that session and that is still routed to it; a session without one is treated as gone, because the workspace records no end of a session.
 The reporter sends one ordinary `comment` under its own identity to the owner's conversation.
 Without an eligible owner the occurrence waits on the board by default.
 A check with `"notify_main_if_unowned": true` instead sends that comment to main's conversation if its current reading is at attention or unknown.
-Each report considers only open, untold occurrences, so enabling the option skips ended occurrences and never repeats a post to an owner.
+Each report considers open, untold occurrences, and a told MCP occurrence that began with a missing listener may receive one additional diagnostic for each distinct fixed MCP fault. A stable follow-up key and the persisted comment prevent repeating that follow-up across restarts.
 Main's conversation is the one whose target is main, that follows the main role and that the commander wrote to most recently, the later-created first among equals; nobody else's comment moves it.
 The snapshot names it as `main_conversation`, and a [hold](<delivery/Delivery Contract.md#delivery-class>) there batches outage posts because their author is an automated source.
 The comment says what the condition reads at that moment, that it is an observation and not an instruction, and then the check's summary line quoted as data.
@@ -630,7 +646,7 @@ Lean decides the placement from whether the post exists and whether it is in a c
 The ownerless count that gates the design's second step is `told_main` plus `untold`; an occurrence that ended before its reporter could post counts as untold whoever its check names, and one that began earlier than the seven days is not counted however long it stays open.
 
 [Duty.tla](duty/spec/Duty.tla) checks one condition against the [rule tables generated from Lean](duty/spec/generated/DutyRules.tla) with reports applied in any order or lost, requests delivered again, and the reporter and the controller restarted.
-There is at most one post per occurrence, no post without an occurrence, no new occurrence before the previous one was reported fine for the settle time or dropped, and nothing open once settled fine or absence was applied.
+The formal model covers at most one initial post per occurrence; the later fixed MCP diagnostics following a missing listener is outside that model and relies on the persistent follow-up key and integration tests. There is no post without an occurrence, no new occurrence before the previous one was reported fine for the settle time or dropped, and nothing open once settled fine or absence was applied.
 Each `Duty-FAULT.cfg` beside [Duty.cfg](duty/spec/Duty.cfg) sets `Fault`, and the gate requires the check it names to fail: `fresh_key`, a new request key for each attempt, and `volatile_keys`, a controller that forgets applied keys when it restarts, fail the first; `unknown_ends` and `flap_ends`, unknown or unsettled fine ending an occurrence, fail the third; `never_ends` fails the last.
 In this model the request key alone carries the once-only checks: a reporter that asks again for an occurrence already told still passes, and the Lean rule for telling is what forbids that.
 [Outage.tla](duty/spec/Outage.tla) checks one reporter that goes quiet, returns and settles, with the controller's clock before or after the return and every step taken from the generated table.

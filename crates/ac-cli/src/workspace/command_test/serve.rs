@@ -6,7 +6,6 @@ use std::{
     sync::mpsc,
     time::Duration,
 };
-
 impl Workspace {
     pub(super) fn install_repository(&self) -> Vec<String> {
         let root = self.directory.path().join("install-repository");
@@ -50,7 +49,6 @@ impl Workspace {
         journal.execute_batch("BEGIN IMMEDIATE").unwrap();
         journal
     }
-
     pub(super) fn read_message(&self, actor: &str, id: &str, body: &str) {
         let view = self.show();
         let row = view["comments"]
@@ -62,7 +60,6 @@ impl Workspace {
         assert_eq!(row["body"], body);
         self.apply(&format!("read-{id}"), actor, json!({"operation":"acknowledge","thread":row["thread"],"comment":id,"digest":row["source"]["snapshot"]}));
     }
-
     pub(super) fn basis_for(&self, task: &str) -> serde_json::Value {
         let view = self.show();
         view["threads"]
@@ -73,7 +70,6 @@ impl Workspace {
             .unwrap()["basis"]["task"]["expected"]
             .clone()
     }
-
     pub(super) fn start(&mut self) {
         std::fs::create_dir_all(&self.store).unwrap();
         std::fs::write(self.store.join("report-commit-fixture"), "").unwrap();
@@ -100,6 +96,9 @@ impl Workspace {
             std::fs::write(&hosted, json!({"ac": home}).to_string()).unwrap();
         }
         server.env("AC_REPOSITORIES", &hosted);
+        if let Ok(state) = std::fs::read_to_string(self.directory.path().join("state-home")) {
+            server.env("XDG_STATE_HOME", state.trim());
+        }
         server.env(
             "AC_WORKER_LOADAVG_FILE",
             self.directory.path().join("loadavg"),
@@ -314,6 +313,5 @@ impl Workspace {
 #[cfg(test)]
 #[path = "serve/tests.rs"]
 mod tests;
-
 #[path = "web_boundary.rs"]
 mod web_boundary;
