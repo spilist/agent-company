@@ -50,15 +50,27 @@ fn agent(seconds: u64) -> ureq::Agent {
         .into()
 }
 
-fn read<T: serde::de::DeserializeOwned>(base: &str, path: &str) -> Result<T> {
-    let mut response = agent(2)
+fn response(base: &str, path: &str) -> Result<ureq::http::Response<ureq::Body>> {
+    let response = agent(2)
         .get(format!("{base}/api/{path}"))
         .header("x-overlord", "ac")
         .call()?;
     if !response.status().is_success() {
         return Err(format!("overlord answered {}", response.status()).into());
     }
-    Ok(response.body_mut().read_json()?)
+    Ok(response)
+}
+
+fn read<T: serde::de::DeserializeOwned>(base: &str, path: &str) -> Result<T> {
+    Ok(response(base, path)?.body_mut().read_json()?)
+}
+
+pub fn metrics(base: &str) -> Result<Value> {
+    Ok(response(base, "metrics?since=0")?
+        .body_mut()
+        .with_config()
+        .limit(256 * 1024)
+        .read_json()?)
 }
 
 pub fn sessions(base: &str) -> Result<Vec<Pane>> {

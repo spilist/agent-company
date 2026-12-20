@@ -16,8 +16,7 @@
   import Zoom from '../Zoom.svelte';
   import { restoreMenuFocus } from '../menu-focus';
   import Notice from '../Notice.svelte';
-  import Sidebar, { type RailPanel } from '../Sidebar.svelte';
-  import RailPanelView from '../RailPanel.svelte';
+  import Sidebar from '../Sidebar.svelte';
   import { again, firstRead, keepsTag, readsAgain, received, recover, receiptTimeoutMs, takes, takesDrafts } from '../compose.generated';
   import QuestionCard from '../QuestionCard.svelte';
   import Composer from '../Composer.svelte';
@@ -203,12 +202,12 @@
         if (isFirst(answer) && (answer.written || needsRecovery(answer))) restoring = true;
         if (!isFirst(answer) || !firstWanted(answer)) asked = true;
         if (!isFirst(answer) || !takes(true, firstWanted(answer), !!data)) return;
-        if (answer.actor !== first?.actor) { ++connection; queued = undefined; carried = []; receipt = false; pending = null; written = []; failures = {}; }
+        if (answer.actor !== first?.actor) { dismissPanel(); ++connection; queued = undefined; carried = []; receipt = false; pending = null; written = []; failures = {}; }
         firstTag = response.headers.get('ETag') ?? ''; first = answer; restoring = false; connected = true; needsLogin = false; connectionError = ''; return;
       }
       if (isFirst(answer)) throw new Error('Expected the full board.');
       const snapshot = answer, current = drafted === draftEpoch; tag = keepsTag(current) ? response.headers.get('ETag') ?? '' : '';
-      if (needsLogin || snapshot.actor !== shown?.actor) { ++connection; departing = []; saved = []; failures = {}; pending = loadPending(snapshot.actor); }
+      if (needsLogin || snapshot.actor !== shown?.actor) { dismissPanel(); ++connection; departing = []; saved = []; failures = {}; pending = loadPending(snapshot.actor); }
       else if (first && !pending) pending = loadPending(snapshot.actor);
       saved = saved.filter(item => !snapshot.comments.some(c => c.id === item.key));
       if (readsAgain(current)) refreshAfterCommit = true; if (takesDrafts(current, !!unchanged)) written = snapshot.drafts ?? [];
@@ -222,7 +221,7 @@
       restoring = false; data = snapshot; connected = true; needsLogin = false; connectionError = ''; first = null; firstTag = '';
       if (pendingLanding) { landing = null; arrive(pendingLanding); }
       targetLoading = false;
-      const kept = carried.at(-1); carried = []; if (queued) { const { actor, run } = queued; queued = undefined; if (actor === snapshot.actor) void tick().then(run); } else if (kept?.actor === snapshot.actor && view === 'boards' && !(menu && !wide) && !inlinePanel && !terminals.current && !showCompany) void tick().then(() => open(kept.thread, kept.id));
+      const kept = carried.at(-1); carried = []; if (queued) { const { actor, run } = queued; queued = undefined; if (actor === snapshot.actor) void tick().then(run); } else if (kept?.actor === snapshot.actor && view === 'boards' && !(menu && !wide) && !machinesOpen && !terminals.current && !showCompany) void tick().then(() => open(kept.thread, kept.id));
     } catch (cause) {
       if (controller.signal.aborted) return; const network = cause instanceof TypeError && !answered;
       if (network && connected && !missed) { missed = true; if (targetLoading) refreshAfterCommit = true; return; }
@@ -327,10 +326,10 @@
   const gate = <A extends unknown[]>(action: (...args: A) => void) => (...args: A) => need(() => action(...args));
   $effect(() => { if ((wide || view !== 'boards') && first && !data) need(undefined, wide && view === 'boards'); });
   const readings = new Map<string, { id: string }>(), readingOf = (id: string) => readings.get(id) ?? readings.set(id, { id }).get(id)!; // A card read first opens once at its grounds, like a conversation opened at a decision.
-  let inlinePanel = $state<RailPanel>();
-  $effect(() => { if ((inlinePanel === 'Tokens' && !shown?.overlord && shown?.actor !== 'commander') || (inlinePanel === 'Machines' && !shown?.seat?.machines)) inlinePanel = undefined; });
-  function dismissPanel() { inlinePanel = undefined; }
-  function togglePanel(panel: RailPanel) { inlinePanel = inlinePanel === panel ? undefined : panel; }
+  const machinesAvailable = $derived(!needsLogin && (!!shown?.overlord || shown?.actor === 'commander' || !!shown?.seat?.machines));
+  let machinesOpen = $state(false);
+  function dismissPanel() { machinesOpen = false; }
+  $effect(() => { if (!machinesAvailable) dismissPanel(); });
   const toggleSide = () => { dismissPanel(); if (wide) collapsed = !collapsed; else menu = !menu; };
   function close() {
     const old = selected;
@@ -439,15 +438,15 @@
 {/snippet}
 <svelte:window onclickcapture={e => { const at = e.target instanceof Element ? e.target : null, card = at?.closest('[data-decision]')?.getAttribute('data-decision') ?? undefined; if (!card && (!at?.closest('a, button, input, textarea, select, summary, label, [role="button"]') || at.closest('.notice'))) return; if (queued?.from && queued.from !== card) queued = undefined; const hit = carried.find(c => c.id === card); carried = hit ? [...carried.filter(c => c !== hit), hit] : card ? carried : []; }} onkeydown={e => {
   if (e.defaultPrevented) return;
-  if (e.key === 'Escape' && inlinePanel) { e.preventDefault(); dismissPanel(); return; }
-  if (readingPage) return;
+  if (machinesOpen && pressed(e) === 'send') e.preventDefault();
+  if (machinesOpen || readingPage) return;
   if (e.key === 'Escape' && showCompany) { showCompany = false; return; }
   if (e.key === 'Escape' && terminals.current) { terminals.close(); return; }
   if (e.key === 'Escape') { close(); menu = false; }
   if (pressed(e) === 'send') { e.preventDefault(); void sendAll(); }
 }} />
-<div class="shell" class:withPanel={!!inlinePanel}>
-  <div class="top">{#if restoring}<Notice id="workspace-restoring" tag="div" class="notice update">Loading the full board to recover saved drafts or check delivery.</Notice>{/if}{#if release.ready && !terminals.current}<Notice id="workspace-new-version" tag="div" class="notice update">New version ready</Notice>{/if}{#if shown && !needsLogin && showNotice && !recovery}{@render statusNotice()}{/if}{#if shown && !needsLogin && !connected && !showNotice}<Notice id="workspace-stale" tag="p" class="stale-bar">Last updated {Math.max(0, Math.round((clockNow - (lastObservationAt || clockNow)) / 1000))}s ago · reconnecting…</Notice>{/if}{#if shown && !needsLogin}<RailPanelView data={shown} {root} {token} open={gate(open)} active={inlinePanel} whole={() => need()} />{/if}</div>
+<div class="shell">
+  <div class="top">{#if restoring}<Notice id="workspace-restoring" tag="div" class="notice update">Loading the full board to recover saved drafts or check delivery.</Notice>{/if}{#if release.ready && !terminals.current}<Notice id="workspace-new-version" tag="div" class="notice update">New version ready</Notice>{/if}{#if shown && !needsLogin && showNotice && !recovery}{@render statusNotice()}{/if}{#if shown && !needsLogin && !connected && !showNotice}<Notice id="workspace-stale" tag="p" class="stale-bar">Last updated {Math.max(0, Math.round((clockNow - (lastObservationAt || clockNow)) / 1000))}s ago · reconnecting…</Notice>{/if}</div>
   {#if loginVisible}
     <main class="welcome"><h1>Connect to the workspace</h1><p class="welcome-copy">Enter your access key to open the shared workspace.</p><form class="connect" onsubmit={e => { e.preventDefault(); token = accessKey; accessKey = ''; if (readingPage) needsLogin = false; void connect(); }}><label>Access key<input type="password" autocomplete="off" bind:value={accessKey} disabled={!loaded} required /></label><button class="primary" disabled={!loaded}>Connect</button></form></main>
   {/if}
@@ -459,8 +458,8 @@
     {/if}
   {/if}{#if shown && (!readingPage || readerNav.embedded)}
     {#key shown.actor}
-    <div hidden={needsLogin || readingPage || targetLoading} inert={targetLoading} class="frame" style:--board-dock={dock.boardHeight + 'px'} class:collapsed class:railVisible={!!shown.overlord || shown.actor === 'commander' || !!shown.seat?.machines}>
-    {#key sideKey}<Sidebar whole={() => need()} disclosure={{ active: inlinePanel, toggle: togglePanel }} data={shown} {root} {token} {wide} {zoomed} {view} {collapsed} {menu} {theme} {cycleTheme} companyInfo={gate(() => { dismissPanel(); showCompany = !showCompany; })} setView={v => { const go = () => { dismissPanel(); view = v; if (v === 'links') { selected = ''; scrollToStart(); } }; if (v === 'boards') go(); else need(go); }} toggle={toggleSide} zoomTo={gate(zoomTo)} open={gate(open)} {send} disabled={blocked} visit={gate(visit)} mode={sideMode} setMode={m => { dismissPanel(); sideMode = m; }} home={goHome} />{/key}
+    <div hidden={needsLogin || readingPage || targetLoading} inert={targetLoading} class="frame" style:--board-dock={dock.boardHeight + 'px'} class:collapsed class:railVisible={machinesAvailable}>
+    {#key sideKey}<Sidebar whole={() => need()} machines={machinesAvailable ? { active: machinesOpen, open: () => machinesOpen = true, dismiss: dismissPanel } : undefined} data={shown} {root} {token} {wide} {zoomed} {view} {collapsed} {menu} {theme} {cycleTheme} companyInfo={gate(() => { dismissPanel(); showCompany = !showCompany; })} setView={v => { const go = () => { dismissPanel(); view = v; if (v === 'links') { selected = ''; scrollToStart(); } }; if (v === 'boards') go(); else need(go); }} toggle={toggleSide} zoomTo={gate(zoomTo)} open={gate(open)} {send} disabled={blocked} visit={gate(visit)} mode={sideMode} setMode={m => { dismissPanel(); sideMode = m; }} home={goHome} />{/key}
     <main class="workspace stage board-stack" class:reading={!!selectedThread} inert={covered || !!terminals.current}>
       {#if view !== 'links' && !zoomedBoard}
         <Composer grouped context="board.main" thread={null} target={{ kind: 'main' }} {outbox} {upload} {loadImage} label="New request" placeholder="Request…" />

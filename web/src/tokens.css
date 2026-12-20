@@ -164,6 +164,9 @@
   --width-sidebar: 340px;
   --width-rail: 46px;
   --width-collapsed: 52px;
+  --width-overview: min(calc(var(--width-pane) * 2), 94vw);
+  --space-overview-start: max(var(--sl), var(--g7));
+  --space-overview-end: max(var(--sr), var(--g7));
   --width-pane: 560px;
   --width-split: 520px;
   --width-files: min(var(--width-pane), 100vw);

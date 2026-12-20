@@ -11,8 +11,15 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[path = "machine_resources.rs"]
+mod machine_resources;
+
 #[derive(Default)]
 struct State {
+    peers: Vec<Value>,
+    metrics: Option<Value>,
+    metric_reads: Vec<String>,
+    metrics_redirect: Option<String>,
     calls: Vec<Value>,
     response: u16,
     malformed: bool,
@@ -61,7 +68,20 @@ impl Fake {
                                 }
                                 let mut state = shared.lock().unwrap();
                                 let (status, body) = if headers.starts_with("get /api/peers ") {
-                                    (200, json!({"self":"fixture","peers":[]}))
+                                    (200, json!({"self":"fixture","peers":state.peers}))
+                                } else if headers.starts_with("get /api/metrics") {
+                                    state.metric_reads.push(headers);
+                                    if let Some(url) = &state.metrics_redirect {
+                                        let _ = write!(
+                                            stream,
+                                            "HTTP/1.1 302 Found\r\nLocation: {url}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                                        );
+                                        break;
+                                    }
+                                    match &state.metrics {
+                                        Some(m) => (200, m.clone()),
+                                        None => (404, json!({})),
+                                    }
                                 } else if headers.starts_with("get /api/sessions?") {
                                     (200, json!({"host":"fixture","sessions":[],"now":0}))
                                 } else if headers.starts_with("post /api/terminal-create ") {

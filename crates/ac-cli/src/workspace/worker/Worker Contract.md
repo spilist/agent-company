@@ -485,7 +485,7 @@ The [qualification record](<../../../../../docs/design/qualification/OpenCode Li
 
 ## Machine evidence
 
-Select **Machines** on the left rail below Tokens, or read `.seat.machines` in `ac workspace show`.
+Select **Machines** on the left rail, or read `.seat.machines` in `ac workspace show`.
 The controller samples its own CLI environment and the Overlord peer roster at startup and every five minutes when `AC_OVERLORD` is set.
 It replaces `STORE/worker-local.json` atomically on success.
 A failed roster read leaves the previous check time intact.
@@ -539,6 +539,26 @@ The board never invokes a coding CLI to obtain a quota.
 The survey and selector require both the built-in Muse observer and quota collector and use the same two daemon allowance windows.
 Ready describes rotation prerequisites at check time.
 A free slot, an enabled controller and actual work still have to be observed separately.
+
+### Machine resources
+
+While Machines is open and visible, the commander can request [GET /api/machine-resources](../server/resources.rs#snapshot) without parameters.
+The server uses the [current Overlord roster](../delivery/overlord.rs#roster) and reads [each host in parallel](../server/sidebar.rs#host_readings) with the same two-second timeout and redirect refusal as the terminal list.
+A missing dashboard configuration or unreadable roster fails the request.
+An individual [metrics](../delivery/overlord.rs#metrics) failure leaves that host’s `metrics` null and keeps the remaining observations.
+
+`read_at_ms` records when the controller finished reading the hosts.
+Each host’s `samples` keeps at most 181 readings over the last fifteen minutes and retains the latest sample with its original `at` even when older.
+Both clocks use Unix milliseconds.
+CPU, memory and GPU values are percentages with nulls for missing observations.
+`mem_total` and the home filesystem’s `disk.total` and `disk.available` are bytes.
+Disk space comes from the request, independently of sample age.
+
+The controller’s [local slots](../server/resources.rs#local_slots) count held slots in the currently configured range.
+For a remote host, [peer starts](machines/host.rs#peer_counts) count the controller’s open reservations and registrations separately.
+Only the remote host knows its physical slot occupancy.
+An unreadable inventory or ledger leaves that count null.
+The [route tests](../command_test/machine_resources.rs) exercise access, partial results, recovery and the separation of slot and registration counts.
 
 ### Every machine in one reading
 

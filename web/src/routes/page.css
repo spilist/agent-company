@@ -5,17 +5,12 @@ html:has(.shell), body:has(.shell) { overflow: hidden; overscroll-behavior: none
 .shell .top { flex: none; }
 .shell .frame { --rail: calc(var(--width-rail) + var(--sl)); display: grid; grid-template-columns: var(--rail) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); flex: 1; min-height: 0; contain: layout; overflow: hidden; }
 .shell .workspace > button { min-height: var(--tap); }
-.shell .rail-panel { flex: none; }
-.shell .top:has(+ .frame + .keyboard) .rail-panel { max-height: calc(var(--space-inset-top) + 4 * var(--tap) + var(--g1)); }
-@media (max-height: 740px) { .shell .top:has(+ .frame + .keyboard) .rail-panel { max-height: calc(var(--space-inset-top) + var(--tap)); } }
-@media (max-height: 500px) { .shell .top:has(+ .frame + .keyboard) .rail-panel { padding-top: 0; max-height: var(--tap); } }
 @media (max-width: 899px) {
   .shell > .keyboard { padding: 0 0 var(--space-dock); }
   .shell .frame:has(+ .keyboard) .pane > .composer { padding-bottom: var(--g2); }
   .shell > .keyboard .vkb { --kh-base: min(max(41px, 10.2cqi), max(26px, 5.4dvh)); --kf: clamp(14px, 3.6cqi, 18px); --khint: clamp(8px, 2.1cqi, 10px); }
   .shell .frame .reading { grid-area: 1 / 2 / -1 / -1; }
   .shell .frame.railVisible .pane { position: static; grid-area: -2 / 2; min-height: 0; min-width: 0; border-left: 0; }
-  .shell.withPanel .frame .pane > .owner { padding-top: var(--g1); }
 }
 .shell .frame[hidden] { display: none; } .shell .under { display: contents; }
 .shell .reading .board-keyboard { z-index: 4; }
@@ -24,11 +19,11 @@ html:has(.shell), body:has(.shell) { overflow: hidden; overscroll-behavior: none
 @media (max-width: 899px) {
   .shell .frame:not(:has(+ .keyboard)) .stage { --stage-inset: var(--space-inset); }
   .shell .top:has(.notice) { padding-top: var(--space-inset-top); }
-  .shell .top:has(.update) .rail-panel, .shell .top:has(.update) + .frame :is(.pane > .owner, .side .toolbar, .side .panel) { padding-top: var(--g1); }
+  .shell .top:has(.update) + .frame :is(.pane > .owner, .side .toolbar, .side .panel) { padding-top: var(--g1); }
   .shell .frame .stage { padding-top: var(--g3); }
   .shell .top:not(:has(.notice)) + .stage { margin-top: var(--space-inset-top); }
   .shell > .stage { margin-bottom: var(--space-inset); }
-  .shell .top:not(:has(.notice)) + .frame:not(.withPanel) .stage,
+  .shell .top:not(:has(.notice)) + .frame .stage,
   .shell .top:not(:has(.notice)) + .frame .reading { margin-top: var(--space-inset-top); height: calc(100% - var(--space-inset-top) - var(--board-dock) - var(--stage-inset, 0px)); }
 }
 @media (min-width: 900px) {

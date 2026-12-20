@@ -353,6 +353,12 @@
     "where": "ThreadPane.svelte: jump to new messages",
     "disappears": "Cause: the reader reaches the new messages or they clear"
   },
+  "machine-resource-failure": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "MachineResources.svelte: missing or stale resource readings",
+    "disappears": "Cause: a new reading succeeds or the Machines dialog closes"
+  },
   "machines-stale": {
     "role": "status",
     "lifetime": { "kind": "cause" },
@@ -428,8 +434,8 @@
   "sidebar-quota-error": {
     "role": "status",
     "lifetime": { "kind": "cause" },
-    "where": "RailPanel.svelte: tokens stale/refresh failed and usage unavailable",
-    "disappears": "Cause: the next quota poll succeeds and tokens are fresh"
+    "where": "RailPanel.svelte: account limits could not be refreshed",
+    "disappears": "Cause: the next quota poll succeeds or the Machines dialog closes"
   },
   "account-reading": {
     "role": "none",
@@ -440,8 +446,8 @@
   "sidebar-tokens": {
     "role": "status",
     "lifetime": { "kind": "cause" },
-    "where": "RailPanel.svelte: Tokens panel live region",
-    "disappears": "Cause: the shared machine and token panel closes"
+    "where": "RailPanel.svelte: account limits and usage in the Machines dialog",
+    "disappears": "Cause: the Machines dialog closes"
   },
   "workspace-condition-checks": {
     "role": "status",

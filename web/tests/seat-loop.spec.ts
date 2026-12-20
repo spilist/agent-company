@@ -546,7 +546,7 @@ test('local usage without a quota connection on a phone', async ({ page }, info)
     const search = await accept('Search the guide', 'guide-search', 'a'.repeat(40), 'opening the page.');
     const bookmark = await accept('Save the page', 'bookmark', 'b'.repeat(40), 'reopening the bookmark.');
     await page.goto(f.origin + '/agent-company/');
-    await page.getByRole('button', { name: 'Tokens', exact: true }).click();
+    await page.getByRole('button', { name: 'Machines', exact: true }).click();
     const summary = page.getByText('AC usage & weekly change', { exact: true });
     await expect(summary).toBeVisible();
     expect(requests).toBe(0);

@@ -126,6 +126,16 @@ test('sending stops and says so when an open edit cannot be saved', async ({ pag
     await revision.fill('Edited and never saved');
     const commands: unknown[] = [];
     page.on('request', request => { if (request.url().endsWith('/api/commands')) commands.push(request.postDataJSON()); });
+    await page.getByRole('button', { name: 'Machines', exact: true }).click();
+    const dialog = page.locator('#RailPanel');
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press('Control+Shift+Enter');
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(revision).toBeFocused();
+    await expect(revision).toHaveValue('Edited and never saved');
+    expect((await f.state()).drafts!.map(d => d.command.body)).toEqual(['Held as written']);
+    expect(commands, 'a shortcut inside Machines cannot submit a background edit').toEqual([]);
     await page.route('**/api/drafts/**', route => route.fulfill({ status: 503, json: { error: 'The store is busy.' } }));
     await send(page).click();
     await expect(said(page)).toHaveText('Nothing was sent: this edit could not be saved. The store is busy.');
@@ -154,20 +164,20 @@ test('on a phone the link to the terminal is a 44px touch target that moves noth
     const owner = pane(page).locator('.owner');
     const full = (await owner.boundingBox())!;
     const link = pane(page).getByRole('link', { name: 'Open the terminal', exact: true });
-    // Enabling the quota rail changes the pane width. Observe that change separately from the terminal arriving.
+    // Measure the pane with the Machines rail visible. Observe that change separately from the terminal arriving.
     let linked = false;
     await page.route('**/api/state*', async route => {
       const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '' } });
       const panes = linked ? { [thread]: { host: 'fixture', pane: '%1' } } : {};
       await route.fulfill({ response, json: { ...await response.json(), overlord: 'https://overlord.test', panes } });
     });
-    const tokens = page.getByRole('button', { name: 'Tokens', exact: true });
+    const machines = page.getByRole('button', { name: 'Machines', exact: true });
     await expect(page.getByRole('button', { name: 'Terminals', exact: true })).toBeVisible();
-    await expect(tokens).toBeVisible();
+    await expect(machines).toBeVisible();
     await expect(link).toHaveCount(0);
     await expect(pane(page).getByRole('button', { name: 'Open terminal' })).toHaveCount(0);
     const before = (await owner.boundingBox())!;
-    const rail = (await tokens.boundingBox())!;
+    const rail = (await machines.boundingBox())!;
     expect(before.x).toBeGreaterThanOrEqual(rail.x + rail.width);
     expect(before.x + before.width).toBe(full.x + full.width);
     expect([before.y, before.height]).toEqual([full.y, full.height]);
@@ -355,7 +365,7 @@ for (const width of [390, 1280]) {
         await route.fulfill({ response, json: { ...state, overlord: 'https://overlord.test', seat, panes } });
       });
       await page.evaluate(() => window.dispatchEvent(new Event('online')));
-      await expect(page.getByRole('button', { name: 'Tokens', exact: true })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Tokens', exact: true })).toHaveCount(0);
       await expect(page.getByRole('button', { name: 'Machines', exact: true })).toBeVisible();
       expect(await controls()).toEqual(['Close conversation']);
       await expect(owner.getByRole('link', { name: 'Open the terminal', exact: true })).toHaveCount(0);

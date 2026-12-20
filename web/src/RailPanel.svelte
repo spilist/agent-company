@@ -1,70 +1,66 @@
 <script lang="ts">
   import Machines from './Machines.svelte';
+  import MachineResources from './MachineResources.svelte';
   import Notice from './Notice.svelte';
   import Limits from './Limits.svelte';
   import { resetIn } from '../../vendor/overlord/web/src/quotas';
   import { condition, elapsed, limits } from './limits.ts';
   import { isFirst, type First, type Machine, type Workspace } from './workspace.ts';
-  export type RailPanelName = 'Tokens' | 'Machines';
-  let { data, root, token, open, active, whole }: {
+  import { poll } from './rail-poll.ts';
+  let { data, root, token, open, active, whole, dismiss }: {
     data: First | Workspace; root: string; token: string;
-    open: (thread: string) => void; active: RailPanelName | undefined; whole?: () => void;
+    open: (thread: string) => void; active: 'Machines' | undefined; whole?: () => void; dismiss: () => void;
   } = $props();
   const full = $derived(isFirst(data) ? undefined : data);
-  let quotas = $state<ReturnType<typeof limits>>();
+  const source = $derived(data.actor === 'commander' && data.overlord);
+  const agents = $derived(!!data.seat?.machines);
+  const accounts = $derived(!!data.overlord || data.actor === 'commander');
+  let quotas = $state.raw<ReturnType<typeof limits>>();
   let usage = $state(false);
   let quotaError = $state('');
   let now = $state(Date.now());
-  let panel: HTMLDivElement;
-  const source = $derived(data.actor === 'commander' && data.overlord);
+  let panel: HTMLDialogElement;
+  let header: HTMLElement;
+  let top = $state(0);
+  let current = $state('');
+  $effect(() => {
+    if (!active) return;
+    panel.showModal();
+    panel.scrollTop = 0;
+    const observer = new ResizeObserver(readSection);
+    observer.observe(panel);
+    observer.observe(header);
+    return () => { observer.disconnect(); panel.close(); };
+  });
   $effect(() => {
     quotas = undefined;
     quotaError = '';
-    if (!active) return;
-    panel.scrollTop = 0;
-    if (!source) return;
-    const url = root.replace(/\/$/, '') + '/api/quotas';
-    const headers = { Authorization: 'Bearer ' + token };
-    let timer: ReturnType<typeof setTimeout>;
-    let request: AbortController | undefined;
-    function stop() {
-      clearTimeout(timer);
-      request?.abort();
-    }
-    async function poll() {
-      stop();
+    usage = false;
+    if (!active || !source) return;
+    return poll(root, token, 'quotas', limits, next => {
       now = Date.now();
-      if (document.hidden) return;
-      const controller = request = new AbortController();
-      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]);
-      try {
-        const response = await fetch(url, { headers, signal, cache: 'no-store' });
-        if (controller.signal.aborted) return;
-        if (response.status === 401 || response.status === 403) {
-          quotas = undefined;
-          quotaError = 'Commander access required';
-        } else {
-          if (!response.ok) throw Error();
-          const next = limits(await response.json());
-          if (controller.signal.aborted) return;
-          quotas = next;
-          quotaError = '';
-        }
-      } catch {
-        if (controller.signal.aborted) return;
-        quotaError = 'Tokens stale · refresh failed';
-      }
+      quotas = next;
+      quotaError = '';
+    }, denied => {
       now = Date.now();
-      timer = setTimeout(poll, 15000);
-    }
-    document.addEventListener('visibilitychange', poll);
-    void poll();
-    return () => { stop(); document.removeEventListener('visibilitychange', poll); };
+      if (denied) quotas = undefined;
+      quotaError = denied ? 'Commander access required' : 'Tokens stale · refresh failed';
+    }, () => { now = Date.now(); });
   });
+  function readSection() {
+    const edge = header.getBoundingClientRect();
+    top = Math.ceil(edge.height);
+    const sections = [...panel.querySelectorAll<HTMLElement>('[data-navigation]')];
+    const end = panel.scrollTop && panel.scrollHeight - panel.clientHeight <= panel.scrollTop + 1;
+    current = (end ? sections.at(-1) : sections.findLast(s => s.getBoundingClientRect().top <= edge.bottom + 2) ?? sections[0])?.dataset.navigation ?? '';
+  }
+  function jump(row?: HTMLElement | null) {
+    if (!row) return;
+    row.focus({ preventScroll: true });
+    row.scrollIntoView({ block: 'start' });
+  }
   function showLimits(index: number) {
-    const row = panel.querySelectorAll<HTMLElement>('.quota')[index];
-    row?.focus({ preventScroll: true });
-    row?.scrollIntoView({ block: 'start' });
+    jump(panel.querySelectorAll<HTMLElement>('.quota')[index]);
   }
 </script>
 
@@ -75,12 +71,12 @@
     {@const issue = condition(latest, now, !!quotaError)}
     {@const low = latest.windows.toSorted((a, b) => a.remaining - b.remaining)[0]}
     {@const more = readings.slice(1)}
-    <Notice id="account-reading" tag="span"><button class="brief" class:expired={!!issue || readings.some(a => a.error || condition(a, now, false))}
+    <Notice id="account-reading" tag="span"><button class="brief" class:expired={!!issue || !!latest.error}
       onclick={() => showLimits(latest.index)} title="Latest account · lowest remaining window · see all limits">
       {#if latest.error === 'Conflicting local readings'}Conflicting readings{:else if issue}{issue}{:else if low}{low.remaining}% ↻ {resetIn(low.resetsAt, now)}{/if}
       <span>{latest.shared ? 'Shared' : 'Local'} {latest.updatedAt && latest.updatedAt <= now ? Math.floor((now - latest.updatedAt) / 60000) + 'm ago' : '· check time'}</span>
       {#if latest.error && latest.error !== 'Conflicting local readings'}<span>{latest.error}</span>{/if}
-      {#if more.length}<span>+{more.length} {more.some(a => a.error || condition(a, now, false)) ? '· check' : 'accounts'}</span>{/if}
+      {#if more.length}<span class:expired={more.some(a => a.error || condition(a, now, false))}>+{more.length} {more.some(a => a.error || condition(a, now, false)) ? '· check' : 'accounts'}</span>{/if}
     </button></Notice>
   {:else if quotas}
     <span class="sample">{cli === 'pi' ? 'OpenGateway · ' : ''}No reading</span>
@@ -120,32 +116,90 @@
   {/if}
 {/snippet}
 
-<div bind:this={panel} id="RailPanel" class="rail-row rail-panel" class:inventory={active === 'Machines' || data.seat?.machines?.some(m => m.agents.some(a => a.last || a.test || (m.fresh && a.profile)))} hidden={!active}>
-  {#if data.overlord || data.actor === 'commander'}
-    <div class="display tokens"><Notice id="sidebar-tokens" tag="div">{@render tokens()}</Notice></div>
+{#snippet link(label: string)}
+  <button type="button" aria-current={current === label ? 'location' : undefined}
+    onclick={() => jump(panel.querySelector<HTMLElement>('[data-navigation="' + label + '"]'))}>{label}</button>
+{/snippet}
+
+<dialog bind:this={panel} id="RailPanel" class="rail-panel" aria-labelledby="machines-title"
+  style:scroll-padding-top={top + 'px'} oncancel={dismiss} onscroll={readSection}>
+  <header bind:this={header}>
+    <h1 id="machines-title">Machines</h1>
+    <nav aria-label="Machine sections">
+      {#if source}{@render link('Resources')}{/if}
+      {#if agents}{@render link('Agents')}{/if}
+      {#if accounts}{@render link('Account limits')}{/if}
+    </nav>
+    <button class="close" type="button" aria-label="Close machines" onclick={dismiss}>
+      <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path fill="none" d="M4 4L16 16M16 4L4 16" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /></svg>
+    </button>
+  </header>
+  {#if active}
+    {#if source}
+      <section data-navigation="Resources" tabindex="-1">
+        <MachineResources {root} {token} seat={data.seat} />
+      </section>
+    {/if}
+    {#if agents}
+      <section data-navigation="Agents" tabindex="-1">
+        <h2>Agents</h2>
+        <Machines summary={source ? summary : undefined} evidence={source ? evidence : undefined} {data} {open} reach={root.replace(/\/$/, '') + '/api/reach'} {token} />
+      </section>
+    {/if}
+    {#if accounts}
+      <section data-navigation="Account limits" class="tokens" tabindex="-1">
+        <h2>Account limits</h2>
+        <Notice id="sidebar-tokens" tag="div">{@render tokens()}</Notice>
+      </section>
+    {/if}
   {/if}
-  {#if data.seat?.machines}
-    <div class="display">{#if quotas && data.seat.machines.length}<p class="legend">Latest account · machine survey by host</p>{/if}
-      <Machines summary={source ? summary : undefined} evidence={source ? evidence : undefined} {data} {open} reach={`${root.replace(/\/$/, '')}/api/reach`} {token} /></div>
-  {/if}
-</div>
+</dialog>
 
 <style>
-  .rail-panel { display: flex; flex-direction: column; flex: none; min-width: 0; background: var(--bg); border-bottom: 1px solid var(--line-strong); padding-top: var(--space-inset-top); max-height: min(40dvh, 420px); overflow: auto; }
-  .rail-panel[hidden] { display: none; }
-  .display { flex: none; min-width: 0; margin: 0; padding: 0; border-bottom: 1px solid var(--line); }
-  .tokens details { padding: var(--g2) var(--g3); }
-  .tokens summary { cursor: pointer; line-height: 20px; }
-  .tokens p { margin: 0; padding: var(--g2) var(--g4); font: var(--fs-meta)/1.5 var(--mono); color: var(--dim); }
-  .tokens :global(.tokens-line) { margin: 0; padding: var(--g2) var(--g4); font: var(--fs-meta)/1.5 var(--mono); color: var(--dim); }
-  .inventory .tokens { order: 1; }
+  .rail-panel {
+    display: block; margin: auto; padding: 0 0 var(--space-dock);
+    width: var(--width-overview); max-width: 100vw;
+    height: min(90dvh, 100%); max-height: 100dvh; overflow: auto; overscroll-behavior: contain;
+    background: var(--bg); color: var(--fg); border: 1px solid var(--line-strong);
+    border-radius: var(--r-l); box-shadow: var(--popover-shadow);
+  }
+  .rail-panel:not([open]) { display: none; }
+  .rail-panel::backdrop { background: var(--page); opacity: .75; }
+  header, section { padding-inline: var(--g9); }
+  header {
+    position: sticky; top: 0; z-index: 3;
+    display: grid; grid-template-columns: auto 1fr auto; align-items: center;
+    column-gap: var(--g11); background: var(--bg); border-bottom: 1px solid var(--line-strong);
+  }
+  h1 { margin: 0; font: 700 var(--fs-title)/1.35 var(--sans); }
+  .close { display: grid; place-content: center; padding: 0; width: var(--tap); min-height: var(--tap); margin-right: calc(-1 * var(--g4)); background: transparent; }
+  nav { display: flex; flex-wrap: wrap; min-width: 0; gap: 0 var(--g8); }
+  nav button { background: transparent; color: var(--fg-muted); font-weight: 550; min-height: var(--tap); padding: var(--g6) 0; border-radius: 0; }
+  nav button[aria-current] { color: var(--fg); box-shadow: inset 0 -2px var(--work); }
+  @media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
+    .close:hover { background: var(--surface); }
+    nav button:hover { color: var(--fg); }
+  }
+  section { padding-block: var(--g9); }
+  section + section { border-top: 1px solid var(--line); }
+  section:focus { outline: none; }
+  h2 { margin: 0 0 var(--g5); font: 650 var(--fs-title)/1.4 var(--sans); }
+  .tokens details { margin-top: var(--g5); }
+  .tokens summary { cursor: pointer; min-height: var(--tap); padding-block: var(--g5); }
+  .tokens p, .tokens :global(.tokens-line) { margin: 0; padding-block: var(--g2); font-size: var(--fs-body); color: var(--fg-muted); }
   .tokens :global(.refresh), .expired, .brief.expired { color: var(--err); }
   .brief { display: grid; width: 100%; overflow-wrap: anywhere; min-height: var(--tap); align-content: center; background: transparent; color: var(--fg); padding: 0; text-align: left; cursor: pointer; }
-  .brief, .sample { font-size: var(--fs-tag); }
-  .legend { margin: 0; padding: var(--g1) var(--g4); font: var(--fs-meta)/1.5 var(--mono); color: var(--dim); }
-  .rail-panel :global(.quotas), .rail-panel :global(.machines) { padding-inline: var(--g4); }
-  @media (max-width: 650px) {
-    .rail-panel { max-height: min(50dvh, 400px); }
+  .brief, .sample { font-size: var(--fs-ui); font-variant-numeric: tabular-nums; }
+  @media (max-width: 920px), (max-height: 540px) {
+    header, section { padding-inline: var(--space-overview-start) var(--space-overview-end); }
+    .rail-panel { width: 100vw; height: 100dvh; border: 0; border-radius: 0; }
+    header { padding-top: var(--space-inset-top); }
+    section { padding-block: var(--g7); }
   }
-
+  @media (max-width: 650px) {
+    header { grid-template-columns: 1fr auto; column-gap: var(--g3); }
+    .close { grid-area: 1 / 2; }
+    nav { grid-column: 1 / -1; justify-content: space-between; gap: 0 var(--g3); }
+    nav button { padding-block: var(--g2); }
+  }
 </style>

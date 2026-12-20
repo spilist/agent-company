@@ -37,6 +37,7 @@ mod push;
 use clock::every;
 mod reading;
 mod repo_files;
+mod resources;
 mod sidebar;
 mod state;
 mod terminal;
@@ -196,6 +197,10 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
             get(state::snapshot).layer(CompressionLayer::new()),
         )
         .route("/sidebar", get(sidebar::snapshot))
+        .route(
+            "/machine-resources",
+            get(resources::snapshot).layer(CompressionLayer::new()),
+        )
         .route("/reach", get(sidebar::reach))
         .route("/quotas", get(sidebar::quotas))
         .route("/usage", get(sidebar::usage))

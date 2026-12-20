@@ -102,6 +102,20 @@ fn read_ledger(store: &Path, wait: bool) -> Result<Option<Connection>> {
     Ok(table.map(|_| db))
 }
 
+pub(in crate::workspace) fn peer_counts(
+    store: &Path,
+) -> Result<std::collections::BTreeMap<String, (i64, i64)>> {
+    let Some(db) = read_ledger(store, false)? else {
+        return Ok(Default::default());
+    };
+    let mut query = db.prepare(
+        "SELECT host, sum(state='reserved'), sum(state='registered') FROM peer_starts
+         WHERE state!='finished' GROUP BY host",
+    )?;
+    let rows = query.query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 /// Reservations not yet finished. A ledger that exists but cannot be read stops every starter.
 pub(in crate::workspace::worker) fn open(store: &Path) -> Result<Vec<Reservation>> {
     let Some(db) = read_ledger(store, true)? else {
