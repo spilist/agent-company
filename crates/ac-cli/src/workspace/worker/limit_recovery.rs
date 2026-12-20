@@ -63,16 +63,23 @@ fn lock(files: &Path) -> Option<fs::File> {
     Some(file)
 }
 
-fn show_condition(ctx: &Context<'_>, state: &mut Saved, reason: &str) -> bool {
+fn show_condition(
+    ctx: &Context<'_>,
+    state: &mut Saved,
+    reason: &str,
+    pending: Option<(&str, Option<&str>)>,
+) -> std::result::Result<(), &'static str> {
     state.reason = reason.to_owned();
     state.condition = true;
     state.clean = true;
     if !save(ctx, state) {
-        return false;
+        return Err("the recovery state could not be saved");
     }
-    let Ok(view) = client::json_call(ctx.endpoint, ctx.key, client::WORKERS, None) else {
-        return true;
-    };
+    let view = client::json_call(ctx.endpoint, ctx.key, client::WORKERS, None)
+        .map_err(|_| "the workspace state could not be read before recovery")?;
+    if let Some((task, sortie)) = pending {
+        authorize(&view, task, sortie, ctx.name)?;
+    }
     let summary = format!("Worker {}: OpenCode free limit (429); {reason}", ctx.name);
     let _ = reclaim::show_limit_stop(
         ctx.endpoint,
@@ -82,7 +89,7 @@ fn show_condition(ctx: &Context<'_>, state: &mut Saved, reason: &str) -> bool {
         &clean(&summary),
         ctx.token,
     );
-    true
+    Ok(())
 }
 
 fn clear_board(ctx: &Context<'_>) -> bool {
@@ -267,15 +274,14 @@ fn free_limit(
     sortie: &Value,
     state: &mut Saved,
 ) -> String {
-    let episode = match sortie["id"].as_str() {
+    let task = record["task"].as_str().unwrap_or_default();
+    let take = sortie["id"].as_str();
+    let episode = match take {
         Some(id) => limit.notice_key(id),
         None => {
             let seed = format!(
                 "pretake:{}:{}:{}:{}",
-                record["task"].as_str().unwrap_or_default(),
-                limit.provider_session,
-                limit.kind,
-                limit.after_seq
+                task, limit.provider_session, limit.kind, limit.after_seq
             );
             format!("worker-limit-{}", crate::storage::digest(seed.as_bytes()))
         }
@@ -295,17 +301,18 @@ fn free_limit(
         return state.reason.clone();
     }
     if state.state == "failed" {
-        show_condition(ctx, state, &state.reason.clone());
+        let _ = show_condition(ctx, state, &state.reason.clone(), None);
         return state.reason.clone();
     }
+    let blocked = |state: &mut Saved, reason: &str| {
+        state.state = "blocked".into();
+        let detail = format!("Go fallback unavailable: {reason}");
+        let _ = show_condition(ctx, state, &detail, None);
+        detail
+    };
     let (pair, credit) = match ready(ctx, record, pane, limit, sortie) {
         Ok(values) => values,
-        Err(reason) => {
-            state.state = "blocked".into();
-            state.reason = format!("Go fallback unavailable: {reason}");
-            show_condition(ctx, state, &state.reason.clone());
-            return state.reason.clone();
-        }
+        Err(reason) => return blocked(state, reason),
     };
     if !rotation_generated::free_limit_fallback(
         true,
@@ -320,18 +327,15 @@ fn free_limit(
         } else {
             credit.reason
         };
-        state.state = "blocked".into();
-        state.reason = format!("Go fallback unavailable: {reason}");
-        show_condition(ctx, state, &state.reason.clone());
-        return state.reason.clone();
+        return blocked(state, reason);
     }
     let retrying = state.had_uncertain;
     state.state = "uncertain".into();
     state.had_uncertain = true;
     let pending = "Go fallback outcome is unknown; the same request will be retried".to_owned();
-    if !show_condition(ctx, state, &pending) {
-        return "Go fallback unavailable: the recovery state could not be saved; no request was sent"
-            .to_owned();
+    if let Err(reason) = show_condition(ctx, state, &pending, Some((task, take))) {
+        state.had_uncertain = retrying;
+        return blocked(state, &format!("{reason}; no request was sent"));
     }
     let (provider, model) = pair.go_ref();
     let free = pair.free_ref();
@@ -359,20 +363,20 @@ fn free_limit(
             state.reason =
                 "Go fallback outcome is unknown; the agent is busy and the same request will be retried"
                     .to_owned();
-            let _ = show_condition(ctx, state, &state.reason.clone());
+            let _ = show_condition(ctx, state, &state.reason.clone(), None);
             state.reason.clone()
         }
         Ok(Some(refusal)) => {
             state.state = "failed".into();
             state.reason = format!("Go fallback refused: {}", clean(&refusal));
-            let _ = show_condition(ctx, state, &state.reason.clone());
+            let _ = show_condition(ctx, state, &state.reason.clone(), None);
             state.reason.clone()
         }
         Err(_) => {
             state.state = "uncertain".into();
             state.had_uncertain = true;
             state.reason = pending;
-            let _ = show_condition(ctx, state, &state.reason.clone());
+            let _ = show_condition(ctx, state, &state.reason.clone(), None);
             state.reason.clone()
         }
     }

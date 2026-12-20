@@ -337,7 +337,12 @@ impl Controller<'_> {
         if !rules::peer_finish(owned, gone) {
             return Err("Only the reserving host finishes, and only after its pane is gone".into());
         }
+        let journal = storage::read_database(&self.root.join("journal.sqlite3"))?;
+        if retire::active_except(&journal, name, Some(&row.task))? {
+            return Err("The worker is running another task. Keeping the slot.".into());
+        }
         reclaim::return_threads(self.endpoint, &self.key, name)?;
+        retire::check_unrouted(&journal, name)?;
         let grant = named(&self.view["grants"], "id", &json!(format!("{name}-grant")));
         if grant.is_some_and(|grant| grant["revoked_at"].is_null()) {
             self.administer(
@@ -346,6 +351,10 @@ impl Controller<'_> {
             )?;
         }
         reclaim::return_to_ready(self.endpoint, &self.key, name, &json!(row.task))?;
+        retire::check_unrouted(&journal, name)?;
+        if retire::active(&journal, name)? {
+            return Err("The worker is still running a task. Keeping the slot.".into());
+        }
         let path = credentials::path(self.root, Some(name))?;
         if path.exists() {
             fs::remove_file(path)?;

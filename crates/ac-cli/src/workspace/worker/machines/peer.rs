@@ -113,8 +113,12 @@ fn own_facts(root: &Path, session: &str, task: &str, release: bool) -> Result<Va
         "phase": task.as_ref().map(|t| &t.state.phase),
         "provider_session": registered.as_ref().map(|s| &s.provider_session),
     });
+    let own_unreported = task
+        .as_ref()
+        .filter(|_| facts["reported"] != true)
+        .map(|t| t.id.as_str());
     if rules::peer_silent(cancelled, authority == Some(true))
-        || (facts["reported"] == true && retire::active(&tx, session)?)
+        || retire::active_except(&tx, session, own_unreported)?
     {
         facts["retiring"] = json!(true);
     }

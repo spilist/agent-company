@@ -358,6 +358,13 @@ fn a_pane_whose_composer_cannot_be_read_is_closed_after_the_report_not_typed_int
 fn a_never_taken_rested_worker_closes_without_a_report() {
     let mut worker = Worker::registered();
     worker.agent_state("idle");
+    worker.stand.draft("u");
+    let mut bad = worker.w.show_as(STARTER);
+    bad["journal"]["tasks"][0]["reports"] = json!([{"id":"fake","sortie":"missing","actor":"w5"}]);
+    worker_opencode_test::refuse_stale_pass(&worker.w, bad, "worker task changed before exit");
+    worker.step("exit");
+    worker.assert_no_exit();
+    worker.stand.draft("");
     worker.exit();
     worker.close();
     worker.release();

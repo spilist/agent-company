@@ -87,6 +87,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
                 || seen["current_sortie"] != json!(current.current_sortie)
                 || seen["sorties"] != json!(current.sorties)
                 || seen["latest_report"] != json!(current.latest_report)
+                || did("reports", "actor") != retire::reported(Some(&current), name)
         }) {
             return Err(
                 format!("The worker task changed before {action}. Keeping the slot.").into(),
@@ -354,9 +355,8 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
                         overlord::keys(&base, pane, Some(session), &request, exit)?
                     };
                     typed = json!(refused.as_deref().unwrap_or(exit));
-                    // An agent that cannot report a clear composer is never asked to exit;
-                    // its report or wait is recorded, so the pane is closed instead.
-                    if refused.as_deref() == Some(UNREADABLE_COMPOSER) && !displaced {
+                    let can_close = facts.reported && !displaced;
+                    if can_close && refused.as_deref() == Some(UNREADABLE_COMPOSER) {
                         if !overlord::sessions(&base)?.iter().any(|p| here(&p)) {
                             return Err("The pane changed; nothing was closed".into());
                         }

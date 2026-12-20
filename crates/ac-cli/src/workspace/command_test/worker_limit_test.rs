@@ -293,6 +293,33 @@ impl Fixture {
 }
 
 #[test]
+fn a_revocation_seen_in_the_pending_read_blocks_the_model_switch() {
+    let f = setup();
+    f.register();
+    f.take();
+    f.stand.set(vec![f.limit_pane("free_limit", now_ms())]);
+    let earlier = f.w.show_as(&f.name);
+    f.w.apply("stop", "commander", json!({"operation":"revoke","grant":format!("{}-grant",f.name),"reason":"The worker lost authority"}));
+    let later = f.w.show_as(&f.name);
+    let path = f.files.join("free-limit.json");
+    let state = move || {
+        let saved = fs::read(&path).unwrap_or_default();
+        if serde_json::from_slice::<Value>(&saved).unwrap_or_default()["state"] == "uncertain" {
+            later.clone()
+        } else {
+            earlier.clone()
+        }
+    };
+    worker_opencode_test::with_state(&f.w, state, |mut cmd| {
+        let _ = cmd.env("HOME", &f.root).output().unwrap();
+    });
+    let saved: Value = serde_json::from_slice(&fs::read(f.files.join("free-limit.json")).unwrap()).unwrap();
+    assert_eq!(saved["state"], "blocked");
+    assert!(saved["reason"].as_str().unwrap().contains("grant was revoked"));
+    assert!(f.model_posts().is_empty());
+}
+
+#[test]
 fn a_free_limit_switches_once_to_the_verified_go_model_and_shows_no_board_reason() {
     let f = setup();
     f.register();

@@ -24,7 +24,7 @@ pub(in crate::workspace::worker) fn task_document(
 
 /// Whether SESSION reported TASK. The peer's `follow` and the controller's `reserve` read this one
 /// fact, so they cannot disagree on whether a worker only retires.
-pub(in crate::workspace::worker::machines) fn reported(task: Option<&Task>, session: &str) -> bool {
+pub(in crate::workspace::worker) fn reported(task: Option<&Task>, session: &str) -> bool {
     task.is_some_and(|t| t.reports.iter().any(|r| r.actor == session))
 }
 
