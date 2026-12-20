@@ -35,6 +35,10 @@ export const mergeDecisions = (before: unknown, after: unknown) => {
 };
 export const mergeWikiRow = (before: Record<string, unknown>, row: Record<string, unknown>, incoming: Record<string, unknown>) => {
   const out = { ...before, ...row };
+  if (before.digest !== incoming.digest) {
+    if (incoming.content_omitted === true) delete out.content;
+    if (incoming.html_omitted === true) delete out.html;
+  }
   if (before.digest === incoming.digest) {
     if (incoming.content_omitted === true && typeof before.content === 'string') {
       out.content = before.content;

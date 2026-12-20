@@ -381,6 +381,18 @@ pub fn download(root: &Path, id: &str) -> Result<String> {
     files::observe(root,&publication.path,&publication.digest)?.content.ok_or_else(|| "The published file is missing or changed; inspect it before using it as verified knowledge".into())
 }
 
+pub(in crate::workspace) async fn read_proposal(
+    State(app): State<Arc<App>>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+) -> ApiResult {
+    blocking(move || {
+        let db = crate::storage::read_database(&app.root.join("journal.sqlite3"))?;
+        let proposal = super::load(&db, &id)?;
+        let html = render(&proposal.content, false)?;
+        Ok(serde_json::json!({"id": proposal.id, "thread": proposal.thread, "digest": proposal.digest, "content": proposal.content, "html": html}))
+    }).await
+}
+
 /// GET handler: one published page's text as JSON.
 pub(in crate::workspace) async fn read(
     State(app): State<Arc<App>>,

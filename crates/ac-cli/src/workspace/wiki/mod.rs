@@ -26,8 +26,8 @@ use serde_json::{Value, json};
 pub use types::{Basis, Coverage, Critique, Disposition, Review, TaskBasis, Wiki};
 use types::{Proposal, Publication};
 pub(super) use view::published;
-pub(in crate::workspace) use view::read;
 pub use view::{markdown, markdown_grounds, project, verbatim};
+pub(in crate::workspace) use view::{read, read_proposal};
 
 pub(super) fn check_follow_up(
     db: &Connection,

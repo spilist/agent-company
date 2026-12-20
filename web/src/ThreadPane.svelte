@@ -132,7 +132,7 @@
       <Conversation {root} {receipt} {reading} {data} {thread} {outgoing} arrived={() => unread = !live} {send} {disabled} {upload} {loadImage} {loadEvidence} {visit} />
       {#if local}<InputStatus {data} {thread} {connected} {pending} {busy} />{/if}
       </div>
-    {:else if mode === 'knowledge'}<WikiPanel {root} {data} {thread} {disabled} {download} {send} {open} />
+    {:else if mode === 'knowledge'}<WikiPanel {root} {token} {data} {thread} {disabled} {download} {send} {open} />
     {/if}
   </div>
   {#if mode === 'conversation' && !live && (unread || outgoing.length)}

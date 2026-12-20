@@ -122,6 +122,30 @@ test('bound inline choices remain current across new input between display and a
   } finally { await f.close(); }
 });
 
+test('a large proposal posted after the board loads opens in both views', async ({ page }) => {
+  test.setTimeout(60000);
+  const f = new Fixture();
+  try {
+    await f.start(); await f.connect(page); const thread = await f.say(page); await f.enroll();
+    const basis = (await f.thread(thread)).basis;
+    const finalLine = 'Distinctive proposal final line 9217';
+    const markdown = 'Proposal content.\n\n' + '**bold** '.repeat(7250) + '\n\n' + finalLine;
+    const proposal = await f.apply('fixture-codex', { operation: 'propose', thread, basis, title: 'Late large proposal', markdown, critique: { required: 0, reason: 'Fixture', exception: null } });
+    expect((await page.request.get(`${f.origin}/agent-company/api/proposals/${proposal.key}`)).status()).toBe(401);
+    expect((await page.request.get(`${f.origin}/agent-company/api/proposals/missing`, { headers: { Authorization: `Bearer ${f.token}` } })).ok()).toBe(false);
+    expect((await f.state()).wiki.proposals.find(p => p.title === 'Late large proposal')!.content.length).toBeGreaterThan(65536);
+    await wake(page);
+    await page.getByRole('button', { name: 'Knowledge', exact: true }).click();
+    await page.route('**/api/proposals/*', route => route.fulfill({ status: 503 }), { times: 1 });
+    await page.locator('.proposal > summary').filter({ hasText: 'Late large proposal' }).click();
+    await expect(page.getByText('Could not load the proposal.', { exact: false })).toBeVisible();
+    await page.getByRole('button', { name: 'Retry', exact: true }).click();
+    await expect(page.locator('.proposal .markdown')).toContainText(finalLine);
+    await page.getByText('Exact Markdown & provenance', { exact: true }).click();
+    await expect(page.locator('.proposal pre')).toContainText(finalLine);
+  } finally { await f.close(); }
+});
+
 test('knowledge mode shows live review changes, adopted evidence and uncovered input without publication forms', async ({ page }, info) => {
   test.setTimeout(60000);
   const f = new Fixture();
@@ -649,4 +673,14 @@ test('screen previews keep held full question, proposal content and decisions', 
   expect(merged.wiki.proposals[0]!.html).toBe(`<p>${longBody}</p>`);
   expect(merged.wiki.proposals[0]!.decisions[0]!.answer_body).toBe(longAnswer);
   expect(merged.wiki.publications[0]!.decisions[0]!.answer_body).toBe(longAnswer);
+});
+
+
+test('screen discards a held proposal body when an omitted version changes digest', () => {
+  const base = { comment_cursors: {}, journal: { tasks: [], missions: [] }, wiki: { proposals: [], publications: [], owed: [], decisions_made: [] }, questions: [], threads: [], comments: [] } as unknown as Workspace;
+  const before = { ...base, wiki: { ...base.wiki, proposals: [{ id: 'p', digest: 'old', content: 'old content', html: '<p>old content</p>' }] } } as unknown as Workspace;
+  const after = { ...base, screen: true, wiki: { ...base.wiki, proposals: [{ id: 'p', digest: 'new', content_omitted: true, html_omitted: true }] } } as unknown as Workspace & { screen: true };
+  const proposal = mergeScreen(before, after).wiki.proposals[0]!;
+  expect(proposal.content).toBeUndefined();
+  expect(proposal.html).toBeUndefined();
 });

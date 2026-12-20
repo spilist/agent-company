@@ -220,6 +220,10 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         .route("/drafts/{id}", put(drafts::keep).delete(drafts::remove))
         .route("/source-observations/{id}", get(source_observation))
         .route("/evidence/{id}", get(super::evidence::read))
+        .route(
+            "/proposals/{id}",
+            get(super::wiki::read_proposal).layer(CompressionLayer::new()),
+        )
         .route("/wiki/{id}", get(super::wiki::read))
         .route("/wiki/{id}/read", put(reading::record))
         .route(
