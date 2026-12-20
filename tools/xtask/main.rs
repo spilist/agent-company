@@ -390,6 +390,9 @@ fn main() -> Result {
     {
         return hook::guard();
     }
+    if reuse::fixture(&argv) {
+        return Ok(());
+    }
     let args: Vec<_> = argv[1..].iter().map(String::as_str).collect();
     phase::report(|| dispatch(&args))
 }

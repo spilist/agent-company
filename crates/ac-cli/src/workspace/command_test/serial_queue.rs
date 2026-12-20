@@ -8,7 +8,8 @@ mod helpers;
 #[path = "serial_queue/retired.rs"]
 mod retired;
 use helpers::{handoff_while_waiting, pause, twice, wait, web_trial};
-
+#[path = "serial_queue/receipt_admission.rs"]
+mod receipt_admission;
 #[test]
 fn automatic_queue_reviews_only_the_integration_and_waits_through_install() {
     exercise_queue(false);
@@ -72,6 +73,9 @@ fn exercise_queue(close_first: bool) {
         git(&["add", file]);
         git(&["commit", "-qm", name]);
         let commit = git(&["rev-parse", "HEAD"]);
+        if name != "manual" {
+            receipt_admission::mark_verified(&repo, &commit);
+        }
         let task = if name == "manual" {
             "ws-request-task".to_owned()
         } else {

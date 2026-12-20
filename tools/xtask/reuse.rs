@@ -6,9 +6,34 @@ use std::{
     path::{Path, PathBuf},
 };
 
+pub(super) fn fixture(argv: &[String]) -> bool {
+    if Path::new(&argv[0])
+        .file_name()
+        .is_some_and(|n| n == "ac-test-playwright")
+        && argv.get(1).is_some_and(|arg| arg == "--version")
+    {
+        println!("Version 1.2.3");
+        return true;
+    }
+    false
+}
+
 fn directory() -> Result<PathBuf> {
     let common = PathBuf::from(git(&["rev-parse", "--git-common-dir"])?);
     Ok(common.join("ac-verify").join("reuse"))
+}
+
+fn receipt_directory() -> Result<PathBuf> {
+    let common = PathBuf::from(git(&["rev-parse", "--git-common-dir"])?);
+    Ok(common.join("ac-verify").join("receipts"))
+}
+
+fn write_marker(dir: &Path, name: &str, text: &str) -> Result<()> {
+    fs::create_dir_all(dir)?;
+    let file = tempfile::NamedTempFile::new_in(dir)?;
+    fs::write(file.path(), text)?;
+    file.persist(dir.join(name))?;
+    Ok(())
 }
 
 fn tool_version(program: &str, args: &[&str]) -> String {
@@ -98,7 +123,27 @@ fn installed(hash: &mut Sha256, path: &Path) -> Result {
     Ok(())
 }
 
-pub(super) fn fingerprint(slot: bool) -> Option<String> {
+fn playwright_parts(
+    cli: &str,
+    linux: bool,
+    shell: impl FnOnce() -> Result<PathBuf>,
+) -> (String, Option<String>, bool) {
+    let (version, package_ok) = match output(command(cli).arg("--version")) {
+        Ok(version) if !version.trim().is_empty() => (version, true),
+        _ => ("missing".into(), false),
+    };
+    let (browser, shell_ok) = if linux {
+        match shell().ok().and_then(|path| browser_key(&path).ok()) {
+            Some(key) => (Some(key), true),
+            None => (None, false),
+        }
+    } else {
+        (None, true)
+    };
+    (version, browser, package_ok && shell_ok)
+}
+
+fn observation(slot: bool) -> (String, bool) {
     let mut hash = Sha256::new();
     let mut add = |name: &str, value: String| {
         hash.update(name.as_bytes());
@@ -142,17 +187,25 @@ pub(super) fn fingerprint(slot: bool) -> Option<String> {
     ] {
         add(name, tool_version(program, args));
     }
-    if !cfg!(target_os = "macos") {
-        add(
-            "playwright",
-            output(command("web/node_modules/.bin/playwright").arg("--version")).ok()?,
-        );
-        add(
-            "chromium-headless-shell",
-            browser_key(&browser_install().ok()?).ok()?,
-        );
+    let (version, browser, complete) = playwright_parts(
+        "web/node_modules/.bin/playwright",
+        cfg!(target_os = "linux"),
+        browser_install,
+    );
+    add("playwright", version);
+    if let Some(key) = browser {
+        add("chromium-headless-shell", key);
     }
-    Some(format!("{:x}", hash.finalize()))
+    (format!("{:x}", hash.finalize()), complete)
+}
+
+pub(super) fn fingerprint(slot: bool) -> Option<String> {
+    let (key, complete) = observation(slot);
+    complete.then_some(key)
+}
+
+pub(super) fn marker_key(slot: bool) -> String {
+    observation(slot).0
 }
 
 fn reuse_ok(
@@ -171,14 +224,20 @@ fn reuse_ok(
     )
 }
 
-fn read_marker(dir: &Path, tree: &str) -> Option<(String, String, String)> {
-    let text = fs::read_to_string(dir.join(&tree[..2])).ok()?;
+fn read_marker(dir: &Path, name: &str) -> Option<(String, String, String)> {
+    let text = fs::read_to_string(dir.join(name)).ok()?;
     let mut lines = text.lines();
-    Some((
+    let marker = (
         lines.next()?.to_owned(),
         lines.next()?.to_owned(),
         lines.next()?.to_owned(),
-    ))
+    );
+    lines.next().is_none().then_some(marker)
+}
+
+fn matching_receipt(dir: &Path, tree: &str, marker: &(String, String, String)) -> bool {
+    marker.2.parse::<i64>().is_ok_and(|millis| millis > 0)
+        && read_marker(dir, tree).as_ref() == Some(marker)
 }
 
 pub(super) fn skip_if_reused(tree: &Option<String>, slot: bool) -> Result<bool> {
@@ -189,9 +248,13 @@ pub(super) fn skip_if_reused(tree: &Option<String>, slot: bool) -> Result<bool> 
     if !not_forced {
         return Ok(false);
     }
-    let Some((saved_tree, saved_fingerprint, millis)) = read_marker(&directory()?, tree) else {
+    let Some(marker) = read_marker(&directory()?, &tree[..2]) else {
         return Ok(false);
     };
+    if !matching_receipt(&receipt_directory()?, tree, &marker) {
+        return Ok(false);
+    }
+    let (saved_tree, saved_fingerprint, millis) = marker;
     let Some(fingerprint) = fingerprint(slot) else {
         return Ok(false);
     };
@@ -214,14 +277,16 @@ pub(super) fn skip_if_reused(tree: &Option<String>, slot: bool) -> Result<bool> 
 
 pub(super) fn record(tree: &str, slot: bool, millis: u128, before: Option<String>) -> Result<()> {
     let Some(key) = before else { return Ok(()) };
-    if fingerprint(slot).as_ref() != Some(&key) {
+    if marker_key(slot) != key {
         return Ok(());
     }
-    let dir = directory()?;
-    fs::create_dir_all(&dir)?;
-    let file = tempfile::NamedTempFile::new_in(&dir)?;
-    fs::write(file.path(), format!("{tree}\n{key}\n{millis}\n"))?;
-    file.persist(dir.join(&tree[..2]))?;
+    record_in(&directory()?, &receipt_directory()?, tree, &key, millis)
+}
+
+fn record_in(dir: &Path, receipts: &Path, tree: &str, key: &str, millis: u128) -> Result<()> {
+    let text = format!("{tree}\n{key}\n{millis}\n");
+    write_marker(receipts, tree, &text)?;
+    write_marker(dir, &tree[..2], &text)?;
     Ok(())
 }
 
@@ -244,11 +309,36 @@ pub(super) fn cases() -> Result {
     let dir = tempfile::tempdir()?;
     let marker = dir.path().join(&tree[..2]);
     fs::write(&marker, format!("{tree}\nfp1\n123\n"))?;
-    let (saved, saved_fp, millis) = read_marker(dir.path(), &tree).ok_or("missing marker")?;
+    let (saved, saved_fp, millis) = read_marker(dir.path(), &tree[..2]).ok_or("missing marker")?;
     assert_eq!(
         (saved.as_str(), saved_fp.as_str(), millis.as_str()),
         (tree.as_str(), "fp1", "123")
     );
+    let receipt = dir.path().join("receipts");
+    fs::write(&receipt, "unavailable")?;
+    assert!(record_in(dir.path(), &receipt, &tree, "fp1", 123).is_err());
+    fs::remove_file(&receipt)?;
+    fs::create_dir(&receipt)?;
+    let marker_data = (saved.clone(), saved_fp.clone(), millis.clone());
+    assert!(!matching_receipt(&receipt, &tree, &marker_data));
+    fs::write(receipt.join(&tree), "corrupt")?;
+    assert!(!matching_receipt(&receipt, &tree, &marker_data));
+    fs::write(receipt.join(&tree), format!("{tree}\nother\n123\n"))?;
+    assert!(!matching_receipt(&receipt, &tree, &marker_data));
+    fs::write(receipt.join(&tree), format!("{tree}\nfp1\n123\nextra\n"))?;
+    assert!(!matching_receipt(&receipt, &tree, &marker_data));
+    let oversized = (
+        saved.clone(),
+        saved_fp.clone(),
+        "9223372036854775808".into(),
+    );
+    fs::write(
+        receipt.join(&tree),
+        format!("{tree}\nfp1\n{}\n", oversized.2),
+    )?;
+    assert!(!matching_receipt(&receipt, &tree, &oversized));
+    record_in(dir.path(), &receipt, &tree, "fp1", 123)?;
+    assert!(matching_receipt(&receipt, &tree, &marker_data));
     assert!(reuse_ok(&saved, &tree, &saved_fp, "fp1", true, true));
     assert!(
         !reuse_ok(&saved, &other, &saved_fp, "fp1", true, true),
@@ -268,9 +358,29 @@ pub(super) fn cases() -> Result {
     let original = observe()?;
     fs::write(&executable, "new")?;
     assert!(!reuse_ok(&saved, &tree, &original, &observe()?, true, true));
-    fs::remove_file(executable)?;
+    let cli = dir.path().join("ac-test-playwright");
+    let path = cli.to_str().ok_or("invalid fixture path")?;
+    let parts = |linux| playwright_parts(path, linux, || Ok(shell.clone()));
+    let version = "Version 1.2.3".to_owned();
+    let fixture_program = std::env::current_exe()?;
+    let install = || std::os::unix::fs::symlink(&fixture_program, &cli);
+    install()?;
+    assert_eq!(parts(true), (version.clone(), Some(observe()?), true));
+    assert_eq!(parts(false), (version.clone(), None, true));
+    fs::remove_file(&cli)?;
+    let package_absent = parts(true);
+    assert_eq!(package_absent.0, "missing");
+    assert!(package_absent.1.is_some() && !package_absent.2);
+    assert_eq!(parts(false), ("missing".into(), None, false));
+    fs::write(&cli, "unusable package")?;
+    assert!(!parts(false).2);
+    fs::remove_file(&cli)?;
+    install()?;
+    fs::remove_file(&executable)?;
     assert!(!reuse_ok(&saved, &tree, &original, &observe()?, true, true));
     fs::remove_dir(&shell)?;
-    assert!(observe().is_err());
+    let browser_absent = parts(true);
+    assert_eq!(browser_absent, (version.clone(), None, false));
+    assert_eq!(parts(false), (version, None, true));
     Ok(())
 }
