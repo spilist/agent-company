@@ -1,9 +1,9 @@
 //! Admission and timing for full local verification.
 #[cfg(target_os = "linux")]
 mod cancel;
-use super::{Result, clean_tree, git};
 #[cfg(not(target_os = "macos"))]
-use super::{phase, verify_local};
+use super::verify_local;
+use super::{Result, clean_tree, git, phase};
 use std::{
     fs,
     path::{Path, PathBuf},
