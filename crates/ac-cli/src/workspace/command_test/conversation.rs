@@ -359,7 +359,7 @@ fn the_board_reads_currency_goals_standing_and_questions_from_the_journal_for_it
 
     let before = thread(&w, &main);
     cancel(&w, "cancel", &task);
-    w.apply("conclude-goal", "commander", json!({"operation":"conclude_goal","mission":mission,"mission_revision":1,"outcome":"stopped","reason":"The work was intentionally stopped.","evidence":[{"reference":"fixture","observation":"No further work is needed."}]}));
+    w.apply("conclude-goal", "commander", json!({"operation":"conclude_goal","mission":mission,"mission_revision":1,"work_key":found(&w.show(),"goals","mission",&mission)["work_key"].clone(),"outcome":"stopped","reason":"The work was intentionally stopped.","evidence":[{"reference":"fixture","observation":"No further work is needed."}]}));
     let after = thread(&w, &main);
     assert_eq!(after["basis"], before["basis"]);
     assert_eq!(
