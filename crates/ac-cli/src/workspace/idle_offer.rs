@@ -1,18 +1,3 @@
-//! Idle workers and empty slots offered independent work.
-//!
-//! Definitions, so every number on the situation board can be checked against a record:
-//! a goal has an idle worker when one of its tasks has a latest delivered or waiting
-//! report and its phase is reported or waiting; the idle time is the journal snapshot
-//! time minus that report's time. A task is a candidate exactly when the Lean
-//! `offerable` rule holds with an idle worker and a free slot: ready, untaken, unheld
-//! and with no open predecessor question. ac has no task dependency field, so an
-//! incomplete predecessor includes stale questions awaiting replacement on the board. Held work is a waiting
-//! report, a thread hold, or ready work a new start would refuse (`kind` `slot`, `peer` or
-//! `unread`, read once with the goal rows from the slot and peer ledgers); its grounds and
-//! releaser come from the report, the hold record or that start hold, and offering never
-//! clears it. A slot count is not in the journal;
-//! `ac workspace look` reads it locally and shows no number without a source.
-
 use super::board::{Goal, generated};
 use super::task_time;
 use super::types::Thread;
@@ -38,16 +23,12 @@ pub struct GoalOffer {
 
 #[derive(Serialize)]
 pub struct HeldWork {
-    /// `waiting`, `hold`, `slot`, `peer` or `unread`.
     pub kind: &'static str,
     pub task: String,
     pub title: String,
     pub goal: String,
-    /// The hold grounds: the waiting report summary or the hold reason.
     pub grounds: String,
-    /// Who holds the release: the report actor or the hold actor.
     pub by: String,
-    /// The observable change that resumes it, when the report names one.
     pub resume_when: Option<String>,
     pub report: String,
 }
@@ -66,15 +47,12 @@ fn title_of(task: &Task) -> String {
         .unwrap_or_else(|| task.id.clone())
 }
 
-/// The latest report of a task, earliest first by recorded time.
 fn latest_report(task: &Task) -> Option<&crate::journal::types::Report> {
     let mut reports: Vec<_> = task.reports.iter().collect();
     reports.sort_by(|a, b| a.recorded_at.cmp(&b.recorded_at));
     reports.last().copied()
 }
 
-/// Idle since: the latest delivered or waiting report of a reported or waiting
-/// task in this mission, as the observer's snapshot time minus that report.
 fn idle_since(journal: &Journal, mission: &str) -> Option<(String, Option<u64>)> {
     let mut best: Option<&crate::journal::types::Report> = None;
     for task in &journal.tasks {

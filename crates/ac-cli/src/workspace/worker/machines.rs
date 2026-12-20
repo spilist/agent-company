@@ -20,6 +20,7 @@ mod history;
 pub(super) mod host;
 mod reading;
 pub(in crate::workspace) use host::retire;
+pub(crate) mod limits;
 pub(super) mod network;
 mod settings;
 pub(crate) use settings::{settings, unknown_skip};

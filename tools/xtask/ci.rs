@@ -169,6 +169,61 @@ fn lean(path: &str) -> bool {
                 || path.ends_with("/lake-manifest.json")))
 }
 
+fn spec(path: &str) -> bool {
+    path.strip_prefix("web/tests/").is_some_and(|n| {
+        n.ends_with(".spec.ts")
+            && n.chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+    })
+}
+
+pub(super) fn playwright_scope(dir: &Path, files: &[String]) -> String {
+    let mut specs = Vec::new();
+    for path in files {
+        if lean(path) || review_prose_only(std::slice::from_ref(path)) {
+            continue;
+        }
+        if spec(path) && dir.join(path).is_file() {
+            specs.push(path.trim_start_matches("web/").to_string());
+        } else {
+            return "all".into();
+        }
+    }
+    if files.is_empty() {
+        "all".into()
+    } else if specs.is_empty() {
+        "none".into()
+    } else {
+        specs.sort();
+        specs.join(" ")
+    }
+}
+
+pub(super) fn local_playwright_scope() -> String {
+    let go = || -> Result<String> {
+        let dir = Path::new(".");
+        let base = git(&["merge-base", "HEAD", "origin/main"])?;
+        let mut files: Vec<String> = output(command("git").args([
+            "diff",
+            "--name-only",
+            "-z",
+            "--no-renames",
+            &base,
+            "--",
+        ]))?
+        .split_terminator('\0')
+        .map(String::from)
+        .collect();
+        files.extend(
+            output(command("git").args(["ls-files", "-z", "--others", "--exclude-standard"]))?
+                .split_terminator('\0')
+                .map(String::from),
+        );
+        Ok(playwright_scope(dir, &files))
+    };
+    go().unwrap_or_else(|_| "all".into())
+}
+
 fn require_pull_snapshot(dir: &Path, base: &str, head: &str, merge: &str) -> Result {
     if !oid(base) || !oid(head) || !oid(merge) {
         return Err("Missing or invalid pull request merge identity".into());
@@ -233,7 +288,13 @@ fn classify(
         run && review_prose_only(files),
     );
     let seed = ci_seed(skip, paths.is_none() || files.iter().any(|p| lean(p)));
-    Ok(json!({"profile":if docs {"docs-only"} else {"full"}, "run":run, "skip":skip, "seed":seed}))
+    let playwright = paths
+        .as_ref()
+        .filter(|_| pull)
+        .map_or_else(|| "all".into(), |p| playwright_scope(dir, p));
+    Ok(
+        json!({"profile":if docs {"docs-only"} else {"full"}, "run":run, "skip":skip, "seed":seed,"playwright":playwright}),
+    )
 }
 
 pub fn plan() -> Result {

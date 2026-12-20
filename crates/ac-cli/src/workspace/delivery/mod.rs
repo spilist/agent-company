@@ -20,7 +20,7 @@ pub use hook::{ask, hand, replies};
 #[cfg(test)]
 pub(crate) use mention::NOTICE;
 pub(crate) use mention::mentions;
-pub use overlord::{host, quotas};
+pub use overlord::host;
 pub(super) use panes::facts;
 pub use panes::{Watch, chosen};
 pub(super) use store::{check_report, hosts::reach::reach, main_history};
