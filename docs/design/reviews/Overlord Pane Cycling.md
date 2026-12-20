@@ -1,4 +1,4 @@
-Cycling from a remote terminal must select the next pane of the viewed window even while the desktop is looking at another window.
+Cycling from [an embedded terminal](<../Overlord Inside.md>) must select the next pane of the viewed window even while the desktop is looking at another window.
 
 ## Reproduction
 

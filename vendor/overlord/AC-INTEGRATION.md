@@ -65,7 +65,7 @@ The reverse comparison covers 18 paths since the previous marker.
 Keep process discovery, channel publication and prompt recovery together in the local daemon, process adapters and OpenCode observer.
 Revisit independent request observation after [PR 36](https://github.com/corca-ai/overlord/pull/36) and Pi input detection after the input guards in [PR 16](https://github.com/corca-ai/overlord/pull/16) and [PR 20](https://github.com/corca-ai/overlord/pull/20) settle.
 Retain local account matching, quota labels and telemetry fixtures until upstream uses the same account groups.
-The established socket filter and the pane cycling correction can travel independently.
+[PR 41](https://github.com/corca-ai/overlord/pull/41) offers the established socket filter and [PR 42](https://github.com/corca-ai/overlord/pull/42) offers the pane cycling correction independently.
 
 ### Previous review
 
