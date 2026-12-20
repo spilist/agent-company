@@ -130,34 +130,42 @@ pub(super) fn tick(
     limits: &Limits,
 ) -> Result<Value> {
     fs::create_dir_all(state)?;
-    let mut guard = Some(super::cron_recovery::lock()?);
+    let mut guard = match super::cron_recovery::lock() {
+        Ok(guard) => Some(guard),
+        Err(error) if error.is::<super::cron_recovery::LockBusy>() => {
+            return Ok(json!({"act": "lock_busy", "reason": error.to_string()}));
+        }
+        Err(error) => return Err(error),
+    };
     if fs::canonicalize(state)?.starts_with(fs::canonicalize(slots::root()?)?) {
         return Err("Cron STATE must be outside the slot root so logs survive release".into());
     }
-    let recovery = super::cron_recovery::recover()?;
     let board = client::json_call(endpoint, key, "state", None)?;
+    let tasks = ready(&board);
+    let recovery = super::cron_recovery::recover(&tasks)?;
     let early = super::cron_work::give_back(endpoint, key, &board);
     let early = match early {
         Ok((_, refused)) => refused,
         Err(error) => vec![error.to_string()],
     };
-    let tasks = ready(&board);
+    let waiting = super::cron_work::stopped(&board);
+    // A stopped task is told apart from a live member's running task only when no member is live.
     let stopped = if recovery.live == 0 {
-        super::cron_work::stopped(&board)
+        waiting.clone()
     } else {
         Vec::new()
     };
     if tasks.len() + stopped.len() <= recovery.pending {
         return Ok(json!({
-            "act": if tasks.is_empty() { "idle" } else { "covered" }, "ready": tasks.len(),
-            "live": recovery.live, "pending": recovery.pending, "recovered": recovery.released, "held": recovery.held,
-            "route_return": early,
+            "act": if tasks.is_empty() && waiting.is_empty() { "idle" } else { "covered" }, "ready": tasks.len(),
+            "stopped": waiting.len(), "live": recovery.live, "pending": recovery.pending,
+            "recovered": recovery.released, "held": recovery.held, "route_return": early,
         }));
     }
     let cursor = read_cursor(state);
     let Some((index, cli)) = choose(clis, cursor, &on_path) else {
         return Ok(
-            json!({"act": "no_cli", "ready": tasks.len(), "wanted": clis, "held": recovery.held, "route_return": early}),
+            json!({"act": "no_cli", "ready": tasks.len(), "stopped": waiting.len(), "wanted": clis, "held": recovery.held, "route_return": early}),
         );
     };
     let ac = std::env::current_exe()?;
@@ -172,8 +180,8 @@ pub(super) fn tick(
                     .contains("could not be prepared and stays free") =>
         {
             return Ok(json!({
-                "act": "no_slot", "ready": tasks.len(), "recovered": recovery.released,
-                "held": recovery.held, "reason": error.to_string(),
+                "act": "no_slot", "ready": tasks.len(), "stopped": waiting.len(), "live": recovery.live,
+                "recovered": recovery.released, "held": recovery.held, "reason": error.to_string(),
             }));
         }
         Err(error) => return Err(error),
@@ -190,7 +198,12 @@ pub(super) fn tick(
         .as_str()
         .ok_or("claim has no scratch")?
         .to_owned();
-    super::cron_recovery::starting(Path::new(&tree), &token, &owner)?;
+    super::cron_recovery::starting(
+        Path::new(&tree),
+        &token,
+        &owner,
+        &tasks.iter().take(8).cloned().collect::<Vec<_>>(),
+    )?;
     let _ = fs::write(cursor_path(state), ((index + 1) % clis.len()).to_string());
     let prompt = format!(
         "{LINE}\nAC is `{}`, ENDPOINT is `{endpoint}` and KEY is {}. Write all workspace request files and other temporary files in `{scratch}`, not in the checkout. Continue your existing task and sortie first if listed: {stopped:?}. Read its full task conversation and acknowledge each incoming current digest before reporting with that existing sortie; do not take it again. Ready now (first {} of {}): {}.",
@@ -225,8 +238,8 @@ pub(super) fn tick(
     let returned = client::json_call(endpoint, &key, "state", None)
         .and_then(|board| super::cron_work::give_back(endpoint, &key, &board));
     Ok(json!({
-        "act": "ran", "cli": cli, "ready": tasks.len(), "log": log,
-        "held": recovery.held,
+        "act": "ran", "cli": cli, "ready": tasks.len(), "stopped": waiting.len(), "log": log,
+        "others": {"live": recovery.live, "pending": recovery.pending}, "held": recovery.held,
         "routes_returned": returned.as_ref().ok().map(|(count, _)| count),
         "route_return": returned.as_ref().map_or_else(|error| vec![error.to_string()], |(_, refused)| early.iter().chain(refused).cloned().collect()),
         "ended": match &ended { Ok(Ended::Exit(code)) => json!({"exit": code}), Ok(other) => json!(format!("{other:?}")), Err(error) => json!(error.to_string()) },

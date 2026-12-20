@@ -84,10 +84,7 @@ fn await_starts(events: &Path, count: usize, what: &str) {
     }
 }
 
-#[test]
-fn wakes_run_members_at_once_until_ready_work_is_covered_and_a_busy_member_hides_nothing() {
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path();
+fn fixture(root: &Path) -> (std::path::PathBuf, std::path::PathBuf, std::path::PathBuf) {
     let (repo, bin, events) = (root.join("repo"), root.join("bin"), root.join("events"));
     fs::create_dir_all(&repo).unwrap();
     fs::create_dir(&bin).unwrap();
@@ -116,6 +113,21 @@ fn wakes_run_members_at_once_until_ready_work_is_covered_and_a_busy_member_hides
                 .success()
         );
     }
+    (repo, bin, events)
+}
+
+fn script(bin: &Path, body: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    let fake = bin.join("codex");
+    fs::write(&fake, format!("#!/bin/sh\n{body}\n")).unwrap();
+    fs::set_permissions(&fake, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+#[test]
+fn wakes_run_members_at_once_until_ready_work_is_covered_and_a_busy_member_hides_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let (_repo, bin, events) = fixture(root);
     let fake = bin.join("codex");
     fs::write(
         &fake,
@@ -145,7 +157,9 @@ fn wakes_run_members_at_once_until_ready_work_is_covered_and_a_busy_member_hides
                 .unwrap();
         }
     }
-    ready.store(3, Ordering::SeqCst);
+    assert_eq!(third["pending"], 2, "{third}");
+    // Backdated, the same two members are live but no longer starting, so the same ready
+    // work is not covered by them.
     let fourth = wake(root, port);
     await_starts(&events, 3, "busy members hid new ready work");
     fs::write(root.join("go"), "").unwrap();
@@ -168,4 +182,25 @@ fn wakes_run_members_at_once_until_ready_work_is_covered_and_a_busy_member_hides
         assert_eq!(result["act"], "ran", "{result}");
         assert_eq!(result["released"], true, "{result}");
     }
+}
+
+#[test]
+fn a_turn_that_leaves_an_edit_ends_but_its_slot_is_kept_and_said_so() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let (_repo, bin, _events) = fixture(root);
+    script(&bin, "echo stray > left-by-the-turn");
+    let port = serve(Arc::new(AtomicUsize::new(1)));
+    let result = answer(wake(root, port));
+    assert_eq!(result["act"], "ran", "{result}");
+    assert_eq!(result["ended"]["exit"], 0, "{result}");
+    assert_eq!(result["released"], false, "{result}");
+    assert!(
+        result["release"]
+            .as_str()
+            .unwrap()
+            .contains("left-by-the-turn"),
+        "{result}"
+    );
+    assert_eq!(result["others"]["live"], 0, "{result}");
 }

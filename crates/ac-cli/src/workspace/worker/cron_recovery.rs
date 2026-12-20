@@ -7,7 +7,29 @@ fn disappeared(error: &std::io::Error) -> bool {
         || error.raw_os_error() == Some(rustix::io::Errno::SRCH.raw_os_error())
 }
 
+const LOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
+
+pub(super) struct LockBusy;
+
+impl std::fmt::Display for LockBusy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Cron lock stayed busy for {}s", LOCK_WAIT.as_secs())
+    }
+}
+
+impl std::fmt::Debug for LockBusy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Display::fmt(self, f)
+    }
+}
+
+impl std::error::Error for LockBusy {}
+
 pub(super) fn lock() -> Result<fs::File> {
+    lock_within(LOCK_WAIT)
+}
+
+fn lock_within(wait: std::time::Duration) -> Result<fs::File> {
     let root = slots::root()?;
     fs::create_dir_all(&root)?;
     let file = fs::OpenOptions::new()
@@ -16,8 +38,17 @@ pub(super) fn lock() -> Result<fs::File> {
         .create(true)
         .truncate(false)
         .open(root.join("cron.lock"))?;
-    file.lock()?;
-    Ok(file)
+    let began = std::time::Instant::now();
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(file),
+            Err(std::fs::TryLockError::WouldBlock) if began.elapsed() < wait => {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            Err(std::fs::TryLockError::WouldBlock) => return Err(Box::new(LockBusy)),
+            Err(std::fs::TryLockError::Error(error)) => return Err(error.into()),
+        }
+    }
 }
 
 fn marker(tree: &Path) -> Result<std::path::PathBuf> {
@@ -57,7 +88,7 @@ pub(super) fn owner(cli: &str) -> Result<String> {
     Ok(format!("cron2-{}:{start}:{cli}", boot.trim()))
 }
 
-pub(super) fn starting(tree: &Path, token: &str, owner: &str) -> Result<()> {
+pub(super) fn starting(tree: &Path, token: &str, owner: &str, ready: &[String]) -> Result<()> {
     let boot = fs::read_to_string("/proc/sys/kernel/random/boot_id")?;
     let start = start_ticks(&fs::read_to_string("/proc/self/stat")?)?;
     let path = marker(tree)?;
@@ -71,7 +102,7 @@ pub(super) fn starting(tree: &Path, token: &str, owner: &str) -> Result<()> {
     write!(
         file,
         "{}",
-        json!({"token":token,"owner":owner,"boot":boot.trim(),"start":start,"phase":"starting"})
+        json!({"token":token,"owner":owner,"boot":boot.trim(),"start":start,"phase":"starting","ready":ready})
     )?;
     file.sync_all()?;
     fs::rename(staged, path)?;
@@ -175,6 +206,7 @@ fn tree_idle(tree: &Path, record: &Value) -> Result<bool> {
 
 pub(super) struct Recovery {
     pub released: Vec<String>,
+    /// Slots kept for a reason that needs attention; live members are counted in `live`.
     pub held: Vec<Value>,
     pub live: usize,
     pub pending: usize,
@@ -189,8 +221,8 @@ pub(super) enum Disposition {
     Kept(String),
 }
 
-fn dispose(slot: &Value, owner: &str) -> Disposition {
-    match recover_slot(slot, owner) {
+fn dispose(slot: &Value, owner: &str, ready: &[String]) -> Disposition {
+    match recover_slot(slot, owner, ready) {
         Ok(disposition) => disposition,
         Err(reason) => Disposition::Kept(reason.to_string()),
     }
@@ -205,13 +237,13 @@ pub(super) fn settle(token: &str) -> Result<Disposition> {
         .find(|slot| slot["token"] == token);
     Ok(
         match slot.and_then(|slot| Some((slot, slot["owner"].as_str()?))) {
-            Some((slot, owner)) if owner.starts_with("cron2-") => dispose(slot, owner),
+            Some((slot, owner)) if owner.starts_with("cron2-") => dispose(slot, owner, &[]),
             _ => Disposition::Released,
         },
     )
 }
 
-pub(super) fn recover() -> Result<Recovery> {
+pub(super) fn recover(ready: &[String]) -> Result<Recovery> {
     let inventory = slots::list()?;
     let mut recovery = Recovery {
         released: Vec::new(),
@@ -227,14 +259,11 @@ pub(super) fn recover() -> Result<Recovery> {
             continue;
         };
         let token = slot["token"].as_str().unwrap_or("unknown");
-        match dispose(slot, owner) {
+        match dispose(slot, owner, ready) {
             Disposition::Released => recovery.released.push(token.to_owned()),
             Disposition::Live { pending } => {
                 recovery.live += 1;
                 recovery.pending += usize::from(pending);
-                recovery
-                    .held
-                    .push(json!({"token": token, "reason": "still has a live process"}));
             }
             Disposition::Kept(reason) => recovery
                 .held
@@ -244,7 +273,7 @@ pub(super) fn recover() -> Result<Recovery> {
     Ok(recovery)
 }
 
-fn recover_slot(slot: &Value, owner: &str) -> Result<Disposition> {
+fn recover_slot(slot: &Value, owner: &str, ready: &[String]) -> Result<Disposition> {
     let token = slot["token"].as_str().ok_or("Cron slot has no token")?;
     let tree = Path::new(slot["tree"].as_str().ok_or("Cron slot has no tree")?);
     let path = marker(tree)?;
@@ -277,11 +306,19 @@ fn recover_slot(slot: &Value, owner: &str) -> Result<Disposition> {
         Err(e) => return Err(e.into()),
     };
     if (has_group && !group_absent(&record)?) || !tree_idle(tree, &record)? {
-        let pending = fs::metadata(&path)
+        let young = fs::metadata(&path)
             .and_then(|meta| meta.modified())
             .ok()
             .and_then(|written| written.elapsed().ok())
             .is_some_and(|age| age < PENDING);
+        // A member that took one of the tasks it was woken for is no longer starting.
+        let listed: Vec<&str> = record["ready"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        let pending = young && listed.iter().all(|id| ready.iter().any(|r| r == id));
         return Ok(Disposition::Live { pending });
     }
     slots::release(token, false)?;
@@ -313,7 +350,8 @@ mod tests {
             let owner = owner(ac_agents::worker::TURNS[0].0).unwrap();
             let claim = slots::claim(&root.join("repo"), &owner, "HEAD").unwrap();
             let tree = Path::new(claim["tree"].as_str().unwrap());
-            starting(tree, claim["token"].as_str().unwrap(), &owner).unwrap();
+            let ready = ["a".to_owned(), "b".to_owned()];
+            starting(tree, claim["token"].as_str().unwrap(), &owner, &ready).unwrap();
             let child = Command::new("sleep")
                 .arg("3")
                 .current_dir("/")
@@ -332,7 +370,7 @@ mod tests {
             let claim = slots::claim(&root.join("repo"), &owner, "HEAD").unwrap();
             let token = claim["token"].as_str().unwrap();
             let tree = Path::new(claim["tree"].as_str().unwrap());
-            starting(tree, token, &owner).unwrap();
+            starting(tree, token, &owner, &[]).unwrap();
             spawned(tree, i32::MAX as u32).unwrap();
             fs::write(tree.join("left-by-the-turn"), "edit").unwrap();
             let Disposition::Kept(reason) = settle(token).unwrap() else {
@@ -353,8 +391,40 @@ mod tests {
         }
         if mode == "live-group" {
             let _guard = lock().unwrap();
-            let held = recover().unwrap().held;
-            assert_eq!(held.len(), 1, "{held:?}");
+            let both = ["a".to_owned(), "b".to_owned()];
+            let recovered = recover(&both).unwrap();
+            assert_eq!(
+                (recovered.live, recovered.pending, recovered.held.len()),
+                (1, 1, 0)
+            );
+            // The member took "b" off the ready list, so it is live but no longer starting.
+            let taken = recover(&both[..1]).unwrap();
+            assert_eq!((taken.live, taken.pending), (1, 0));
+            let more = ["a".to_owned(), "b".to_owned(), "c".to_owned()];
+            assert_eq!(recover(&more).unwrap().pending, 1);
+            let marker = marker(Path::new(
+                slots::list().unwrap()["slots"][0]["tree"].as_str().unwrap(),
+            ))
+            .unwrap();
+            let hour = std::time::Duration::from_secs(3600);
+            fs::File::options()
+                .write(true)
+                .open(&marker)
+                .unwrap()
+                .set_modified(std::time::SystemTime::now() - hour)
+                .unwrap();
+            let old = recover(&both).unwrap();
+            assert_eq!(
+                (old.live, old.pending),
+                (1, 0),
+                "an old marker is live, not starting"
+            );
+            fs::File::options()
+                .write(true)
+                .open(&marker)
+                .unwrap()
+                .set_modified(std::time::SystemTime::now())
+                .unwrap();
             assert!(
                 slots::list().unwrap()["slots"][0]["owner"]
                     .as_str()
@@ -368,15 +438,15 @@ mod tests {
             let owner = owner(ac_agents::worker::TURNS[0].0).unwrap();
             let claim = slots::claim(&root.join("repo"), &owner, "HEAD").unwrap();
             let tree = Path::new(claim["tree"].as_str().unwrap());
-            starting(tree, claim["token"].as_str().unwrap(), &owner).unwrap();
+            starting(tree, claim["token"].as_str().unwrap(), &owner, &[]).unwrap();
             spawned(tree, i32::MAX as u32).unwrap();
             fs::write(tree.join("uncommitted"), "keep me").unwrap();
-            let held = recover().unwrap().held;
+            let held = recover(&[]).unwrap().held;
             assert_eq!(held.len(), 1, "{held:?}");
             assert!(held[0]["reason"].as_str().unwrap().contains("uncommitted"));
             assert!(tree.join("uncommitted").exists());
             fs::remove_file(tree.join("uncommitted")).unwrap();
-            assert_eq!(recover().unwrap().released.len(), 1);
+            assert_eq!(recover(&[]).unwrap().released.len(), 1);
             return;
         }
         if mode == "starting" || mode == "unmarked" {
@@ -385,17 +455,51 @@ mod tests {
             let claim = slots::claim(&root.join("repo"), &owner, "HEAD").unwrap();
             let tree = Path::new(claim["tree"].as_str().unwrap());
             if mode == "starting" {
-                starting(tree, claim["token"].as_str().unwrap(), &owner).unwrap();
+                starting(tree, claim["token"].as_str().unwrap(), &owner, &[]).unwrap();
             }
-            assert_eq!(recover().unwrap().released.len(), 1);
+            assert_eq!(recover(&[]).unwrap().released.len(), 1);
             assert!(slots::list().unwrap()["slots"][0]["owner"].is_null());
             return;
         }
         if mode == "recover" {
             let _guard = lock().unwrap();
-            assert_eq!(recover().unwrap().released.len(), 1);
+            assert_eq!(recover(&[]).unwrap().released.len(), 1);
             assert!(slots::list().unwrap()["slots"][0]["owner"].is_null());
         }
+    }
+
+    #[test]
+    fn a_busy_cron_lock_is_reported_after_a_bounded_wait() {
+        let dir = tempfile::tempdir().unwrap();
+        let out = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "workspace::worker::cron_recovery::tests::busy_helper",
+                "--nocapture",
+            ])
+            .env("AC_CRON_BUSY_TEST", "1")
+            .env("AC_SLOTS", dir.path())
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    #[test]
+    fn busy_helper() {
+        if std::env::var_os("AC_CRON_BUSY_TEST").is_none() {
+            return;
+        }
+        let held = lock().unwrap();
+        let began = std::time::Instant::now();
+        let error = lock_within(std::time::Duration::from_millis(300)).unwrap_err();
+        assert!(error.is::<LockBusy>(), "{error}");
+        assert!(began.elapsed() >= std::time::Duration::from_millis(300));
+        drop(held);
+        lock_within(std::time::Duration::from_millis(300)).unwrap();
     }
 
     #[test]

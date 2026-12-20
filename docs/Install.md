@@ -262,7 +262,21 @@ Use [machine evidence](<../crates/ac-cli/src/workspace/worker/Worker Contract.md
 Install the [member service](../deploy/agent-company-member@.service) and [member timer](../deploy/agent-company-member@.timer) in `~/.config/systemd/user/`, then run `systemctl --user daemon-reload`.
 Each instance is one wake that starts at most one member; enable one instance per work slot, for example `systemctl --user enable --now agent-company-member@{1..16}.timer` with `AC_SLOT_COUNT=16`.
 An instance starts a member only while a slot is free and the ready tasks outnumber the members still starting (a started member has taken its task off the ready list), so a machine runs as many members at once as it has slots and ready work.
-Set `AC_SLOT_COUNT` in the service when the machine's slot count differs, and remove the old single `agent-company-member.timer` when switching.
+A started member counts as starting only until it takes one of the tasks it was woken for or five minutes pass, so a new ready task never waits a full cycle behind a member that already has its own.
+A wake that cannot get the cron lock within a minute prints `act: lock_busy` and ends; every wake prints how many ready and stopped tasks it saw and how many members are live or still starting.
+Stopped work is resumed only while no member is live, so the output's `stopped` count above zero for many wakes means a live member is hiding it.
+Set `AC_SLOT_COUNT` in `~/.config/agent-company/member.env` (the service reads it) when the machine's slot count differs.
+
+To move a machine from the old single timer to the instances, in this order:
+
+```sh
+systemctl --user disable --now agent-company-member.timer
+rm ~/.config/systemd/user/agent-company-member.service ~/.config/systemd/user/agent-company-member.timer
+cp deploy/agent-company-member@.service deploy/agent-company-member@.timer ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now agent-company-member@{1..16}.timer
+systemctl --user list-timers 'agent-company-member@*'
+```
 
 ## Let NEW start workers itself
 
