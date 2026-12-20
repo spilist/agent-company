@@ -1,6 +1,7 @@
+use super::agy_status::signed_in;
 use super::claude::claude_with;
 use super::codex::parse_codex_result;
-use super::google::{google, parse_google_payload, signed_in_email};
+use super::google::{google, parse_google_payload};
 use super::*;
 
 #[test]
@@ -59,10 +60,22 @@ fn codex_normalizes_and_redacts_credentials() {
 #[test]
 fn google_status_identity_vector_matches_ac() {
     assert_eq!(
-        signed_in_email("noise\nSigned in as account-private (Google OAuth).\n").as_deref(),
+        signed_in("noise\nSigned in as account-private (Google OAuth).\n", "").as_deref(),
         Some("account-private")
     );
-    assert_eq!(signed_in_email("Error: not signed in\n"), None);
+    assert_eq!(signed_in("Error: not signed in\n", ""), None);
+    let a = "Signed in as account-alpha (Google OAuth).";
+    let b = "Signed in as account-beta (Google OAuth).";
+    assert_eq!(signed_in(&format!("{a}\n{a}"), "").as_deref(), Some("account-alpha"));
+    for line in [
+        b,
+        "Error: not signed in",
+        "Signed out",
+        "Signed in as account-beta (Google",
+    ] {
+        assert!(signed_in(&format!("{a}\n{line}"), "").is_none());
+        assert!(signed_in(&format!("{line}\n{a}"), "").is_none());
+    }
     let account = new_account("google", "account-private", 1000);
     assert_eq!(account["id"], "google:1a40d318853e04e906f7");
 }

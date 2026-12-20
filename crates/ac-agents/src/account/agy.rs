@@ -1,18 +1,11 @@
 use super::{Identity, Result, identity as account_identity, shell};
 use sha2::{Digest, Sha256};
-use std::{
-    fmt,
-    io::Read,
-    path::Path,
-    process::{Command, Stdio},
-    sync::mpsc,
-    thread,
-    time::{Duration, Instant},
-};
+use std::{fmt, path::Path};
 
-pub(super) const FORCE_FILE: &str = "AGY_CLI_FORCE_FILE_TOKEN_STORAGE";
-const LIMIT: Duration = Duration::from_secs(5);
-const OUTPUT_LIMIT: usize = 64 * 1024;
+#[path = "../../../../vendor/overlord/src/quota_collect/agy_status.rs"]
+mod agy_status;
+pub(super) use agy_status::FORCE_FILE;
+use agy_status::Status;
 
 #[derive(Debug)]
 pub struct LoginRequired;
@@ -24,12 +17,6 @@ impl fmt::Display for LoginRequired {
 }
 
 impl std::error::Error for LoginRequired {}
-
-enum Status {
-    SignedIn(String),
-    NotSignedIn,
-    Unreadable,
-}
 
 pub(super) fn identity(
     home: &Path,
@@ -43,7 +30,7 @@ pub(super) fn identity(
         Some(executable) => executable.to_path_buf(),
         None => shell::executable(&env_path, "agy").ok_or("Worker CLI is not installed")?,
     };
-    let email = match status(&executable, home, &env_path)? {
+    let email = match agy_status::read(&executable, home, &env_path) {
         Status::SignedIn(email) => email,
         Status::NotSignedIn => return Err(Box::new(LoginRequired)),
         Status::Unreadable => return Err("Cannot read the CLI account configuration".into()),
@@ -52,102 +39,14 @@ pub(super) fn identity(
     Ok(Identity::plain(account_identity("google", &digest)?, false))
 }
 
-fn status(executable: &Path, home: &Path, env_path: &str) -> Result<Status> {
-    let path = if env_path.is_empty() {
-        "/usr/bin:/bin".to_owned()
-    } else {
-        env_path.to_owned()
-    };
-    let mut command = Command::new(executable);
-    command
-        .args(["login", "--status"])
-        .env_clear()
-        .env("HOME", home)
-        .env("PATH", path)
-        .env(FORCE_FILE, "1")
-        .current_dir(home)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-    let mut child = match command.spawn() {
-        Ok(child) => child,
-        Err(_) => return Ok(Status::Unreadable),
-    };
-    let Some(mut output) = child.stdout.take() else {
-        let _ = child.kill();
-        let _ = child.wait();
-        return Ok(Status::Unreadable);
-    };
-    let (send, receive) = mpsc::channel();
-    thread::spawn(move || {
-        let mut bytes = Vec::new();
-        let mut chunk = [0u8; 4096];
-        while bytes.len() < OUTPUT_LIMIT {
-            match output.read(&mut chunk) {
-                Ok(0) | Err(_) => break,
-                Ok(n) => {
-                    let keep = n.min(OUTPUT_LIMIT - bytes.len());
-                    bytes.extend_from_slice(&chunk[..keep]);
-                }
-            }
-        }
-        let _ = send.send(bytes);
-    });
-    let deadline = Instant::now() + LIMIT;
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break Some(status),
-            Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(25)),
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                break None;
-            }
-        }
-    };
-    let bytes = receive
-        .recv_timeout(Duration::from_millis(500))
-        .unwrap_or_default();
-    let Some(status) = status else {
-        return Ok(Status::Unreadable);
-    };
-    if !status.success() {
-        return Ok(if status.code() == Some(1) {
-            Status::NotSignedIn
-        } else {
-            Status::Unreadable
-        });
-    }
-    let stdout = String::from_utf8_lossy(&bytes);
-    Ok(signed_in(&stdout).map_or(Status::Unreadable, Status::SignedIn))
-}
-
-pub(super) fn signed_in(stdout: &str) -> Option<String> {
-    for line in stdout.lines() {
-        let line = line.trim_start();
-        let Some(rest) = line.strip_prefix("Signed in as ") else {
-            continue;
-        };
-        let Some((email, _)) = rest.split_once(" (Google OAuth)") else {
-            continue;
-        };
-        let email = email.trim();
-        if !email.is_empty()
-            && email.len() <= 320
-            && email.chars().all(|c| !c.is_whitespace() && !c.is_control())
-        {
-            return Some(email.to_owned());
-        }
-    }
-    None
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::Binding;
     use super::*;
+    use agy_status::{OUTPUT_LIMIT, signed_in};
     use std::fs;
     use std::path::PathBuf;
+    use std::process::Command;
 
     const SECRET: &str = "TOKEN_SECRET_DO_NOT_LEAK";
 
@@ -262,9 +161,41 @@ exit 2
         };
         assert!(error.downcast_ref::<LoginRequired>().is_none());
         assert_eq!(
-            signed_in("Signed in as account-private (Google OAuth).\n").as_deref(),
+            signed_in("Signed in as account-private (Google OAuth).\n", "").as_deref(),
             Some("account-private")
         );
-        assert_eq!(signed_in("Error: not signed in\n"), None);
+        assert_eq!(signed_in("Error: not signed in\n", ""), None);
+    }
+
+    #[test]
+    fn conflicting_or_incomplete_status_is_unverified_until_the_next_good_reading() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        let exe = fake(home);
+        fs::write(home.join("login"), "cat out; cat err >&2; exit $(cat code)").unwrap();
+        let a = "Signed in as account-alpha (Google OAuth).";
+        let b = "Signed in as account-beta (Google OAuth).";
+        let failed = "Error: not signed in";
+        let check = |out: &str, err: &str, code: &str| {
+            fs::write(home.join("out"), out).unwrap();
+            fs::write(home.join("err"), err).unwrap();
+            fs::write(home.join("code"), code).unwrap();
+            agy_status::read(&exe, home, "/usr/bin:/bin")
+        };
+        for (out, err, code) in [
+            (format!("{a}\n{b}"), "", "0"),
+            (format!("{b}\n{a}"), "", "0"),
+            (format!("{failed}\n{a}"), "", "0"),
+            (format!("{a}\nSigned in as account-beta (Google"), "", "0"),
+            (format!("{a}\n{}", "x".repeat(OUTPUT_LIMIT)), "", "0"),
+            (a.to_string(), failed, "0"),
+            (a.to_string(), "", "1"),
+        ] {
+            assert!(matches!(check(&out, err, code), Status::Unreadable));
+        }
+        fs::write(home.join("login"), "cat out; sleep 2 & exit 0").unwrap();
+        assert!(matches!(check(a, "", "0"), Status::Unreadable));
+        fs::write(home.join("login"), "cat out").unwrap();
+        assert!(matches!(check(a, "", "0"), Status::SignedIn(id) if id == "account-alpha"));
     }
 }
