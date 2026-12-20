@@ -287,6 +287,7 @@ mod outcomes;
 pub use outcomes::{MessageOutcome, outcomes};
 
 /// Link an explicit human source to a response already appended in this transaction.
+#[allow(clippy::too_many_arguments)]
 pub fn link_outcome(
     db: &Connection,
     id: &str,
