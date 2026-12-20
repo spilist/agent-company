@@ -24,7 +24,7 @@ pub(crate) use launcher::retire_slot_hooks;
 pub(crate) use reader::{exact_index, snapshot_agent};
 pub use reader::{history, read};
 pub use sources::{Stored, open_snapshot};
-pub use statements::{Statement, statements};
+pub use statements::{Found, Statement, statements};
 pub use store::{import, select};
 pub use view::markdown;
 
