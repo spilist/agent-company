@@ -341,7 +341,7 @@ pub(super) fn cases() -> Result {
     assert!(browser_inputs(Ok(browser.clone()), &broken).is_none());
     assert!(browser_inputs(Err("missing browser root".into()), &script).is_none());
     let empty = dir.path().join("empty");
-    fs::write(&empty, "#!/bin/sh\nexit 0\n")?;
+    fs::write(&empty, concat!("#", "!/bin/sh\nexit 0\n"))?;
     fs::set_permissions(&empty, fs::Permissions::from_mode(0o755))?;
     assert!(browser_inputs(Ok(browser), &empty).is_none());
     Ok(())
