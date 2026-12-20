@@ -146,6 +146,7 @@ pub fn review() -> Result {
     let prefix = dir.join("npm");
     output(
         without_key("npm")
+            .env_remove("GH_TOKEN")
             .args(["install", "--global", "--ignore-scripts", "--prefix"])
             .arg(&prefix)
             .arg(PI),
@@ -363,9 +364,10 @@ pub fn cases() -> Result {
     let step = "        env:\n          GH_TOKEN: ${{ github.token }}\n          OPENGATEWAY_API_KEY: ${{ secrets.OPENGATEWAY_API_KEY }}\n        run: cargo xtask-meta ci-og-review";
     if workflow.matches("secrets").count() != 1
         || workflow.matches("env:").count() != 1
+        || !workflow.contains("\n    environment: og-review\n")
         || !workflow.contains(step)
     {
-        return fail("the key must be given once, to the one review step");
+        return fail("the key must be given once, to the one review step in the og-review environment");
     }
     assert!(fs::read_to_string(MODELS)?.contains(MODEL));
     call_cases()?;
@@ -373,55 +375,13 @@ pub fn cases() -> Result {
 }
 
 fn call_cases() -> Result {
-    use std::os::unix::fs::PermissionsExt;
     let repo = "spilist/agent-company";
     let base = "a".repeat(40);
     let head = "b".repeat(40);
     let dir = tempfile::tempdir()?;
-    let exe = |name: &str, body: &str| -> Result<std::path::PathBuf> {
-        let path = dir.path().join(name);
-        fs::write(&path, body)?;
-        let mut mode = fs::metadata(&path)?.permissions();
-        mode.set_mode(0o755);
-        fs::set_permissions(&path, mode)?;
-        Ok(path)
-    };
-    exe("gh", r#"#!/bin/sh
-a="$*"
-case "$a" in
-  *"--paginate"*)
-    : > "$HOME/listed"
-    cat "$HOME/comments";;
-  *"application/vnd.github.diff"*)
-    printf '%s\n' "synthetic diff";;
-  *" -X POST "*|*" -X PATCH "*)
-    method="${a#* -X }"; method="${method%% *}"
-    for last; do :; done
-    path="${last#body=@}"
-    printf '%s %s\n' "$method" "$4" > "$HOME/method"
-    cp "$path" "$HOME/posted";;
-  *)
-    if [ ! -f "$HOME/read" ]; then
-      : > "$HOME/read"
-      cat "$HOME/first"
-    elif [ "$CASE" = "during-list" ] && [ ! -f "$HOME/listed" ]; then
-      cat "$HOME/first"
-    else
-      cat "$HOME/now"
-    fi;;
-esac
-"#)?;
-    exe("npm", r#"#!/bin/sh
-prefix=""
-prev=""
-for arg in "$@"; do
-  if [ "$prev" = "--prefix" ]; then prefix="$arg"; fi
-  prev="$arg"
-done
-mkdir -p "$prefix/bin"
-cp "$HOME/pi" "$prefix/bin/pi"
-chmod 700 "$prefix/bin/pi"
-"#)?;
+    for name in ["gh", "npm"] {
+        std::os::unix::fs::symlink(env::current_exe()?, dir.path().join(name))?;
+    }
     let path = format!("{}:/usr/bin:/bin", dir.path().display());
     for case in ["current", "base", "head", "missing", "draft", "during-list"] {
         for prior in [false, true] {
@@ -455,16 +415,17 @@ chmod 700 "$prefix/bin/pi"
             fs::write(home.join("first"), initial.to_string())?;
             fs::write(home.join("now"), now.to_string())?;
             fs::write(home.join("comments"), comments.to_string())?;
-            fs::write(home.join("pi"), "#!/bin/sh\necho 'synthetic verdict'\n")?;
             let run = std::process::Command::new(env::current_exe()?)
                 .arg("ci-og-review")
                 .current_dir(env::current_dir()?)
                 .env_clear()
+                .env("OG_REVIEW_FIXTURE", "1")
                 .env("PATH", &path)
                 .env("HOME", home)
                 .env("GITHUB_REPOSITORY", repo)
                 .env("GITHUB_EVENT_PATH", home.join("event"))
                 .env("OPENGATEWAY_API_KEY", "offline-sentinel")
+                .env("GH_TOKEN", "test-token")
                 .env("CASE", case)
                 .output()?;
             assert!(
@@ -481,7 +442,7 @@ chmod 700 "$prefix/bin/pi"
             };
             if case == "current" {
                 assert_eq!(method.trim(), expected, "{case} prior={prior}");
-                for text in [MARKER, &base, &head, "synthetic"] {
+                for text in [MARKER, &base, &head, "synthetic verdict"] {
                     assert!(body.contains(text), "{case} prior={prior} lacks {text}");
                 }
             } else {

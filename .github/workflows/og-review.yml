@@ -15,6 +15,9 @@ name: OG review
 #   - the checkout is the base commit, so no code from the pull request runs;
 #     the pull request is data read through the API, pinned to one base and head
 #     pair, and Pi runs without tools.
+#   - the job uses the og-review environment, whose secret must be restricted
+#     to the default branch, so an edited workflow on another base branch gets
+#     no secret even if it removes the conditions above.
 # `cargo xtask-meta ci-test` runs the gate against event payloads and checks
 # this structure.
 on:
@@ -36,6 +39,7 @@ jobs:
       && github.event.pull_request.base.ref == github.event.repository.default_branch
     runs-on: ubuntu-26.04
     timeout-minutes: 10
+    environment: og-review
     permissions:
       contents: read
       pull-requests: write

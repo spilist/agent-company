@@ -286,7 +286,7 @@ The separate public disclosure check still requires its exact exceptions.
 The scanner reads tracked and nonignored untracked files, including executable modes, shebangs and unknown file types.
 It counts whole scripts, Make files and SQL files by path, and recognizes workflow steps, package scripts, hook and unit commands, literal interpreter calls and script fixtures embedded in Rust.
 Repository workflows and composite actions invoke the Rust runner directly through `cargo xtask`.
-Only `ci-plan`, `ci-test`, `ci-aggregate` and `ci-record` may use `cargo xtask-meta`, which builds the same runner without its TLS client feature or debug information.
+Only `ci-plan`, `ci-test`, `ci-aggregate`, `ci-record`, `ci-seed-request` and `ci-og-review` may use `cargo xtask-meta`, which builds the same runner without its TLS client feature or debug information.
 GitHub requests in those commands still use `gh`.
 The two executable Git hooks dispatch directly to Cargo.
 Formal specifications and their checked outputs feed the existing generation checks.

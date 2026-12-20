@@ -80,7 +80,7 @@ The run reads the live PR to bind the diff to that exact base and head, rechecks
 A change after that final read and before the remote write is not ruled out; the two API calls have no shared transaction.
 The workflow and `ci-og-review` merge in the same PR, so the default branch never holds one without the other.
 The comment is non-authoritative: it cannot approve or merge, and it adds a provider to review without replacing the queue's external review.
-A repository admin sets the secret once; without it the job ends green with a warning annotation and no comment.
+A repository admin creates the `og-review` environment restricted to the default branch, stores `OPENGATEWAY_API_KEY` as an environment secret there, and without it the job ends green with a warning annotation and no comment.
 The PR that adds the workflow cannot be reviewed by it, because the base checkout lacks the command.
 
 ## PR friction
