@@ -101,13 +101,8 @@ impl Overlord {
             });
         }
         let mut stand = self.0.lock().unwrap();
-        let (status, answer) = if head.starts_with("get /api/sessions?watcher=1 ") {
-            stand.observations += 1;
-            let listed = json!({"host":"fixture","now":0,"sessions":stand.panes});
-            if let Some(next) = stand.then.take() {
-                stand.panes = next;
-            }
-            (200, listed)
+        let (status, answer) = if let Some(sessions) = stand.sessions(&head) {
+            (200, sessions)
         } else if head.starts_with("get /api/screen?") {
             (200, json!({"text":stand.screen,"cursor":{"x":2,"y":1}}))
         } else if head.starts_with("get /api/capabilities ") {

@@ -394,23 +394,21 @@ theorem restart_cleanup_needs_exit (gone exited rested pending : Bool) :
     (act = .exit ↔ gone = false ∧ exited = false ∧ rested = true ∧ pending = false) := by
   cases gone <;> cases exited <;> cases rested <;> cases pending <;> decide
 
-def Standing.says : Standing → String
-  | .released => "Ended: the pane is gone and the slot is released"
-  | .leftWork => "Look: the session ended and its slot holds uncommitted work"
-  | .vanished => "Look: the pane is gone and no exit was typed"
-  | .foreign => "Look: the pane is no longer in the recorded directory"
-  | .owing => "Look: the exit was typed while taken work is unreported"
-  | .ended => "Ended: closing the pane"
-  | .died => "Look: the agent exited before it was registered"
-  | .seen => "Registering the session overlord reports"
-  | .unseen => "Waiting: overlord reports no exact session id yet; a dialog in the pane looks the same"
-  | .finished => "Typing the exit text: the work is reported or nothing was taken"
-  | .retiring => "Waiting: the peer keeps its slot until its agent exits"
-  | .finishing => "Waiting: the work is reported and the agent is still in its turn"
-  | .exitPending => "Look: exit reserved, child exit unconfirmed. Check the worker before acting."
-  | .quit => "Look: the agent exited without a report"
-  | .stalled => "Look: CLI state is idle and taken work has no report"
-  | .working => "Waiting: the agent is working"
+/-- A managed Pi entry uses exec. A sent key is neither a child status nor permission to close. -/
+def naturalExit (f : Facts) (pi : Bool) : Bool := pi && (f.registered || f.taken || f.reported)
+
+def afterEntry (f : Facts) (pi : Bool) (s : Standing) : Standing :=
+  if naturalExit f pi then
+    match s with
+    | .ended => .retiring
+    | .released => if f.exited && f.gone then .released else .retiring
+    | _ => s
+  else s
+
+theorem natural_exit_never_closes (f : Facts) (pi : Bool) (s : Standing) (h : naturalExit f pi = true) :
+    (afterEntry f pi s).act ≠ .close ∧
+    ((afterEntry f pi s).act = .release ↔ s = .released ∧ f.exited ∧ f.gone) := by
+  cases s <;> cases ex : f.exited <;> cases g : f.gone <;> simp [afterEntry, h, ex, g, Standing.act]
 
 local macro "facts" : tactic => `(tactic| (intro f; unfold stand; grind [Standing.act]))
 
@@ -478,6 +476,8 @@ rust_module rules where
   emit_type ExitRefusal
   emit_fn exitRefusal
   emit_fn peerStand
+  emit_fn naturalExit
+  emit_fn afterEntry
   emit_fn restartStanding
   emit_type Idle "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn advance

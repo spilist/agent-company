@@ -43,29 +43,23 @@ pub(crate) fn input_clear(agent: Agent, screen: &Screen) -> Option<bool> {
         let matches = edge(screen.cursor.y - 1)
             .zip(edge(screen.cursor.y + 1))
             .is_some_and(|(above, below)| above == below);
-        let footer: String = row_cells(&screen.text, screen.cursor.y + 3)
+        let status: String = row_cells(&screen.text, screen.cursor.y + 2)
             .into_iter()
             .map(|(c, _)| c)
             .collect();
-        let directory: String = row_cells(&screen.text, screen.cursor.y + 2)
+        let directory: String = row_cells(&screen.text, screen.cursor.y + 3)
             .into_iter()
             .map(|(c, _)| c)
             .collect();
-        let fields: Vec<_> = footer.split_whitespace().collect();
-        let model = fields
-            .iter()
-            .position(|field| *field == "deepseek/deepseek-v4.1-flash-eco");
-        let context = fields
-            .iter()
-            .position(|field| field.contains("%/1.0M"));
-        let stats = context.zip(model).is_some_and(|(context, model)| {
-            model + 1 == fields.len()
-                && ((context + 1 == model) || (context + 2 == model && fields[context + 1] == "(auto)"))
-        });
+        const EMPTY: &str = "AC Pi empty (opengateway) deepseek/deepseek-v4.1-flash-eco";
         return Some(
             matches
+                && screen.width as usize >= EMPTY.len()
+                && status.trim_end_matches(' ') == EMPTY
                 && (directory.starts_with('~') || directory.starts_with('/'))
-                && stats,
+                && row_cells(&screen.text, screen.cursor.y + 4)
+                    .iter()
+                    .any(|(c, _)| !c.is_whitespace()),
         );
     }
     let prompt = prompt(agent)?;
@@ -157,36 +151,55 @@ mod tests {
     #[test]
     fn pi_requires_an_empty_composer_between_equal_rules() {
         let directory = "~/.cache/agent-company/slots/3/tree (worker)";
+        let empty = "AC Pi empty (opengateway) deepseek/deepseek-v4.1-flash-eco";
         let footer = "0.0%/1.0M (auto) deepseek/deepseek-v4.1-flash-eco";
-        let rows = [RULE, "", RULE, directory, footer];
-        assert_eq!(input_clear(Agent::Pi, &screen(&rows, 0, 1)), Some(true));
-        let used = "↑1.2k ↓300 2.1%/1.0M (auto) deepseek/deepseek-v4.1-flash-eco";
-        assert_eq!(input_clear(Agent::Pi, &screen(&[RULE, "", RULE, directory, used], 0, 1)), Some(true));
-        let provider = "2.1%/1.0M (auto) (other-provider) deepseek/deepseek-v4.1-flash-eco";
-        assert_eq!(input_clear(Agent::Pi, &screen(&[RULE, "", RULE, directory, provider], 0, 1)), Some(false));
-        let routed = "2.1%/1.0M (auto) deepseek/deepseek-v4.1-flash-eco → other/model";
-        assert_eq!(input_clear(Agent::Pi, &screen(&[RULE, "", RULE, directory, routed], 0, 1)), Some(false));
-        assert_eq!(input_clear(Agent::Pi, &screen(&rows, 1, 1)), Some(false));
-        assert_eq!(input_clear(Agent::Pi, &screen(&[RULE, "draft", RULE, directory, footer], 0, 1)), Some(false));
-        assert_eq!(input_clear(Agent::Pi, &screen(&["menu", "", RULE, directory, footer], 0, 1)), Some(false));
-        assert_eq!(input_clear(Agent::Pi, &screen(&[RULE, "draft", RULE, directory, footer], 5, 1)), Some(false));
-        assert_eq!(input_clear(Agent::Pi, &screen(&["───", "", "────", directory, footer], 0, 1)), Some(false));
-        assert_eq!(input_clear(Agent::Pi, &screen(&[RULE, "", RULE, "not a directory", footer], 0, 1)), Some(false));
-        let suffix = ["deepseek/deepseek-v4.1-flash-eco", "-other /1.0M"].concat();
-        assert_eq!(input_clear(Agent::Pi, &screen(&[RULE, "", RULE, directory, &suffix], 0, 1)), Some(false));
-        let truncated = "0.0%/1.0M (auto)   deepseek/deepseek-v4.1-flash-";
-        assert_eq!(input_clear(Agent::Pi, &screen(&[RULE, "", RULE, directory, truncated], 0, 1)), Some(false));
-        let mut narrow = screen(&[RULE, "", RULE, directory, truncated], 0, 1);
-        narrow.width = 40;
-        assert_eq!(input_clear(Agent::Pi, &narrow), Some(false));
-        let mut hidden = screen(&[RULE, "", RULE, directory, footer], 0, 1);
+        let used = "↑88M ↓2.4M R861M W10M $13.254 0.0%/1.0M (auto)  deepseek/deepseek";
+        let rows = [RULE, "", RULE, empty, directory, footer];
+        let check = |rows: &[&str], x| input_clear(Agent::Pi, &screen(rows, x, 1));
+        assert_eq!(check(&rows, 0), Some(true));
+        let mut managed = screen(&[RULE, "", RULE, empty, directory, used], 0, 1);
+        managed.width = 65;
+        assert_eq!(input_clear(Agent::Pi, &managed), Some(true));
+        for status in [
+            empty.replace("empty", "draft"),
+            empty.replace("empty", "busy"),
+            empty.replace("opengateway", "other-provider"),
+            format!("{empty} → other/model"),
+            format!("{empty}-other"),
+            empty.trim_end_matches("eco").to_string(),
+        ] {
+            assert_eq!(check(&[RULE, "", RULE, &status, directory, footer], 0), Some(false));
+        }
+        // A legacy footer, even one with a complete model, cannot rule out a hidden draft.
+        for old in [
+            footer,
+            used,
+            "2.1%/1.0M (auto) (opengateway) deepseek/deepseek-v4.1-flash-eco",
+        ] {
+            assert_eq!(check(&[RULE, "", RULE, directory, old], 0), Some(false));
+        }
+        assert_eq!(check(&rows, 1), Some(false));
+        for x in [0, 5] {
+            assert_eq!(check(&[RULE, "draft", RULE, empty, directory, footer], x), Some(false));
+        }
+        assert_eq!(check(&["menu", "", RULE, empty, directory, footer], 0), Some(false));
+        assert_eq!(check(&["───", "", "────", empty, directory, footer], 0), Some(false));
+        assert_eq!(
+            check(&[RULE, "", RULE, empty, "dialog controls", footer], 0),
+            Some(false)
+        );
+        assert_eq!(check(&[RULE, "", RULE, empty, directory], 0), Some(false));
+        managed.width = 40;
+        assert_eq!(input_clear(Agent::Pi, &managed), Some(false));
+        let mut hidden = screen(&rows, 0, 1);
         hidden.cursor.visible = false;
         assert_eq!(input_clear(Agent::Pi, &hidden), Some(false));
-        let mut menu = screen(&[RULE, "", RULE, directory, footer], 0, 1);
+        let mut menu = screen(&rows, 0, 1);
         menu.mode = "copy".into();
         assert_eq!(input_clear(Agent::Pi, &menu), Some(false));
-        assert_eq!(input_clear(Agent::Pi, &screen(&[RULE, "", RULE, "dialog controls"], 0, 1)), Some(false));
-        let dim = [RULE, "draft", RULE, directory, footer];
-        assert_eq!(input_clear(Agent::Pi, &screen(&dim, 0, 1)), Some(false));
+        assert_eq!(
+            check(&[RULE, "\x1b[2mdraft\x1b[0m", RULE, empty, directory, footer], 0),
+            Some(false)
+        );
     }
 }

@@ -2,8 +2,29 @@ use super::*;
 use sha2::{Digest, Sha256};
 use std::{io::Write, process::Stdio};
 
-#[test]
-fn a_refused_pi_entry_records_status_and_releases_its_window_and_slot() {
+fn install_pi(bin: &Path) {
+    let pi_path = bin.join("pi");
+    std::fs::write(&pi_path, AGENT).unwrap();
+    std::fs::set_permissions(&pi_path, PermissionsExt::from_mode(0o755)).unwrap();
+}
+
+fn import_key(root: &Path) {
+    let mut vault = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .args(["vault", "import", "ac", "worker-codex"])
+        .env("HOME", root)
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    vault
+        .stdin
+        .as_mut()
+        .unwrap()
+        .write_all(b"OPENGATEWAY_API_KEY=fixture-opengateway-value\n")
+        .unwrap();
+    assert!(vault.wait().unwrap().success());
+}
+
+fn managed_pi() -> (Workspace, Overlord, PathBuf) {
     let (w, stand, root) = fixture();
     let (project, bin) = (root.join("project"), root.join("bin"));
     std::fs::create_dir_all(&project).unwrap();
@@ -16,13 +37,7 @@ fn a_refused_pi_entry_records_status_and_releases_its_window_and_slot() {
     let codex = bin.join("codex");
     std::fs::write(&codex, AGENT).unwrap();
     std::fs::set_permissions(&codex, PermissionsExt::from_mode(0o755)).unwrap();
-    let pi_path = bin.join("pi");
-    let delete_pi = bin.join("pi.delete");
-    let install_pi = || {
-        std::fs::write(&pi_path, AGENT).unwrap();
-        std::fs::set_permissions(&pi_path, PermissionsExt::from_mode(0o755)).unwrap();
-    };
-    install_pi();
+    install_pi(&bin);
     w.apply(
         "request",
         "commander",
@@ -44,22 +59,7 @@ fn a_refused_pi_entry_records_status_and_releases_its_window_and_slot() {
         "{}",
         String::from_utf8_lossy(&installed.stderr)
     );
-    let import_key = || {
-        let mut vault = Command::new(env!("CARGO_BIN_EXE_ac"))
-            .args(["vault", "import", "ac", "worker-codex"])
-            .env("HOME", &root)
-            .stdin(Stdio::piped())
-            .spawn()
-            .unwrap();
-        vault
-            .stdin
-            .as_mut()
-            .unwrap()
-            .write_all(b"OPENGATEWAY_API_KEY=fixture-opengateway-value\n")
-            .unwrap();
-        assert!(vault.wait().unwrap().success());
-    };
-    import_key();
+    import_key(&root);
     let account: String = Sha256::digest(b"worker-codex")
         .iter()
         .map(|byte| format!("{byte:02x}"))
@@ -72,13 +72,20 @@ fn a_refused_pi_entry_records_status_and_releases_its_window_and_slot() {
             .to_string(),
     )
     .unwrap();
-
-    let slot = format!("{}/slots/1", root.display());
-    let tree = format!("{slot}/tree");
-    let files = format!("{tree}/.worker/.ac");
     stand.extensions(vec![
         json!({"id":"pi","kind":"agent","builtin":true,"enabled":true,"missing_requires":[]}),
     ]);
+    (w, stand, root)
+}
+
+#[test]
+fn a_refused_pi_entry_records_status_and_releases_its_window_and_slot() {
+    let (w, stand, root) = managed_pi();
+    let bin = root.join("bin");
+    let delete_pi = bin.join("pi.delete");
+    let slot = format!("{}/slots/1", root.display());
+    let tree = format!("{slot}/tree");
+    let files = format!("{tree}/.worker/.ac");
     stand.set(vec![pane(
         "%5",
         "shell",
@@ -183,7 +190,7 @@ fn a_refused_pi_entry_records_status_and_releases_its_window_and_slot() {
     assert!(!Path::new(&files).exists());
 
     std::fs::remove_file(&delete_pi).unwrap();
-    install_pi();
+    install_pi(&bin);
     stand.set(vec![shell.clone()]);
     let next = begin(&w, "w7", "pi", "%1").output().unwrap();
     assert!(
@@ -224,7 +231,7 @@ fn a_refused_pi_entry_records_status_and_releases_its_window_and_slot() {
     assert_eq!(pass_named(&w, "w7"), "released");
     assert!(!Path::new(&files).exists());
 
-    import_key();
+    import_key(&root);
     stand.set(vec![pane(
         "%5",
         "shell",
@@ -318,4 +325,93 @@ fn pass_named(w: &Workspace, name: &str) -> Value {
     let args = ["pass", store, &w.endpoint, key.to_str().unwrap(), name];
     let output = worker(w, "", &args).output().unwrap();
     super::super::worker_helpers::pass_standing(output)
+}
+
+#[test]
+fn a_reported_pi_waits_for_child_exit_and_a_fresh_vacancy() {
+    let (w, stand, root) = managed_pi();
+    let tree = root.join("slots/1/tree");
+    let files = tree.join(".worker/.ac");
+    let shell = pane(
+        "%5",
+        "shell",
+        "",
+        "running",
+        json!({"session_id":null,"pid":77,"started":5,"cwd":tree}),
+    );
+    stand.set(vec![shell.clone()]);
+    let source = w.show()["comments"][0]["source"].clone();
+    w.apply("z-manage", "commander", json!({"operation":"grant","session":STARTER,"scope":{"kind":"company"},"capabilities":["manage","work"],"source":source,"reason":"The starter manages this task"}));
+    w.apply("main-commission", "commander", json!({"operation":"commission","role":"main","sessions":[STARTER],"scope":{"kind":"company"},"capabilities":["manage","work"],"source":source,"reason":"Main owns returned conversations"}));
+    w.apply("main-bind", STARTER, json!({"operation":"bind","commission":"main-commission","generation":0,"session":STARTER,"reason":"Main is active","evidence":[{"reference":"fixture","observation":"Main is registered"}]}));
+    assert!(
+        begin(&w, "w5", "pi", "%1")
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    let wait = root.join("bin/pi.wait");
+    std::fs::write(&wait, "").unwrap();
+    let mut child = worker(&w, "%5", &["enter", "w5"]).spawn().unwrap();
+    let pid = until("managed Pi", || {
+        assert!(child.try_wait().unwrap().is_none());
+        std::fs::read_to_string(files.join("agent"))
+            .ok()?
+            .parse::<u32>()
+            .ok()
+    });
+    let session = |id: &str, state: &str| {
+        pane(
+            "%5",
+            "pi",
+            id,
+            state,
+            json!({"pid":pid,"started":5,"cwd":tree,"task":{"finished_at":9}}),
+        )
+    };
+    stand.set(vec![session("native", "working")]);
+    assert_eq!(pass(&w), "seen");
+    w.apply(
+        "take",
+        "w5",
+        json!({"operation":"take","task":TASK,"expected":w.basis()}),
+    );
+    w.apply("report","w5",json!({"operation":"report","task":TASK,"expected":w.basis(),"sortie":"ws-take","summary":"Done.","evidence":[{"reference":"fixture","observation":"Seen."}]}));
+    stand.set(vec![session("native", "idle")]);
+    let before = stand.posts(200).len();
+    stand.draft("u");
+    let _ = pass_command(&w).output().unwrap();
+    assert!(!files.join("exit").exists());
+    stand.draft("");
+    assert_eq!(pass(&w), "finished");
+    stand.set(vec![session("replacement", "working")]);
+    assert_eq!(pass(&w), "retiring");
+    stand.set(vec![]);
+    assert_eq!(pass(&w), "retiring");
+    assert!(w.credential("w5").exists());
+    std::fs::remove_file(wait).unwrap();
+    assert!(child.wait().unwrap().success());
+    stand.set(vec![shell]);
+    assert_eq!(pass(&w), "retiring");
+    for live in [
+        json!({"pane":"%5","cwd":"/other"}),
+        json!({"pane":"%6","cwd":tree.join("src")}),
+        json!({}),
+    ] {
+        stand.set(vec![]);
+        stand.then(vec![live]);
+        let refused = pass_command(&w).output().unwrap();
+        assert!(!refused.status.success());
+        assert!(files.exists() && w.credential("w5").exists());
+    }
+    stand.set(vec![]);
+    assert_eq!(pass(&w), "released");
+    assert!(!files.exists() && !w.credential("w5").exists());
+    let posts = stand.posts(200);
+    let keys = &posts[before..];
+    assert_eq!(keys.len(), 1, "{keys:?}");
+    assert_eq!(keys[0]["key"], "C-d");
+    assert_eq!(keys[0]["expect_idle"], true);
+    assert_eq!(keys[0]["expect_session_id"], "native");
 }

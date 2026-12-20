@@ -115,6 +115,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
     } else {
         super::generated::stand(&facts)
     };
+    let standing = super::generated::after_entry(&facts, record["agent"] == "pi", standing);
     let worker_key = credentials::path(store, Some(name))?;
     let registered = named(&view["sessions"], "id", &json!(name))
         .filter(|s| s["engine"] == record["agent"])
@@ -338,7 +339,10 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
                     typed = json!(refused.as_deref().unwrap_or(exit));
                     // An agent that cannot report a clear composer is never asked to exit;
                     // its report or wait is recorded, so the pane is closed instead.
-                    if refused.as_deref() == Some(UNREADABLE_COMPOSER) && !displaced {
+                    if refused.as_deref() == Some(UNREADABLE_COMPOSER)
+                        && !displaced
+                        && agent != "pi"
+                    {
                         if !overlord::sessions(&base)?.iter().any(|p| here(&p)) {
                             return Err("The pane changed; nothing was closed".into());
                         }
@@ -386,11 +390,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
             overlord::close(&base, pane)?;
         }
         (Act::Release, ..) => {
-            let live = super::reclaim::live_in_slot(
-                &base,
-                record["cwd"].as_str().unwrap_or_default(),
-                &tree,
-            )?;
+            let live = super::reclaim::live_in_slot(&base, &record, &facts, &tree)?;
             if let Some((pane_id, agent_name)) = live {
                 let _ = super::reclaim::show_live_agent(
                     endpoint,

@@ -386,6 +386,33 @@ pub fn peer_stand(f: &Facts, retiring: bool) -> Standing {
     }
 }
 
+/// A managed Pi entry uses exec. A sent key is neither a child status nor permission to close.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn natural_exit(f: &Facts, pi: bool) -> bool {
+    pi && ((f.registered || f.taken) || f.reported)
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn after_entry(f: &Facts, pi: bool, s: Standing) -> Standing {
+    if natural_exit(f, pi) {
+        match s {
+            Standing::Ended => Standing::Retiring,
+            Standing::Released => {
+                if f.exited && f.gone {
+                    Standing::Released
+                } else {
+                    Standing::Retiring
+                }
+            }
+            _ => s,
+        }
+    } else {
+        s
+    }
+}
+
 /// Losing an assignment says nothing about a draft in the running CLI.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
@@ -524,7 +551,7 @@ pub fn standing_says(x: Standing) -> String {
         Standing::Seen => "Registering the session overlord reports".to_owned(),
         Standing::Unseen => "Waiting: overlord reports no exact session id yet; a dialog in the pane looks the same".to_owned(),
         Standing::Finished => "Typing the exit text: the work is reported or nothing was taken".to_owned(),
-        Standing::Retiring => "Waiting: the peer keeps its slot until its agent exits".to_owned(),
+        Standing::Retiring => "Waiting: keeping the slot until the agent exits and its pane disappears".to_owned(),
         Standing::Finishing => "Waiting: the work is reported and the agent is still in its turn".to_owned(),
         Standing::ExitPending => "Look: exit reserved, child exit unconfirmed. Check the worker before acting.".to_owned(),
         Standing::Quit => "Look: the agent exited without a report".to_owned(),
@@ -722,6 +749,8 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "claim_ended" => claim_ended(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "exit_refusal" => exit_refusal(&<Option<String>>::read(&args[0]), Case::read(&args[1]), &<String>::read(&args[2])).show(),
         "peer_stand" => peer_stand(&<Facts>::read(&args[0]), Case::read(&args[1])).show(),
+        "natural_exit" => natural_exit(&<Facts>::read(&args[0]), Case::read(&args[1])).show(),
+        "after_entry" => after_entry(&<Facts>::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "restart_standing" => restart_standing(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "advance" => advance(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "first_stage" => first_stage(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),

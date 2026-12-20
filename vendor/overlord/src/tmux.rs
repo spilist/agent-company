@@ -67,6 +67,26 @@ fn ensure_bell_hook(server_pid: u64) {
     }
 }
 
+/// Releasing a checkout needs a fresh, complete answer. A failed scan is not vacancy.
+pub(crate) fn occupancy() -> Result<Vec<(String, String)>, String> {
+    parse_occupancy(&run(&["list-panes", "-a", "-F", "#{pane_id}\t#{pane_current_path}"])?)
+}
+
+fn parse_occupancy(raw: &str) -> Result<Vec<(String, String)>, String> {
+    raw.split_terminator('\n')
+        .map(|line| {
+            line.split_once('\t')
+                .filter(|(id, cwd)| {
+                    crate::live::valid_id(id, '%')
+                        && std::path::Path::new(cwd).is_absolute()
+                        && !cwd.contains(['\t', '\r', char::REPLACEMENT_CHARACTER])
+                })
+                .map(|(id, cwd)| (id.to_owned(), cwd.to_owned()))
+                .ok_or_else(|| "incomplete pane occupancy".to_string())
+        })
+        .collect()
+}
+
 pub fn list_panes() -> Vec<Pane> {
     let fmt = "#{pane_id}\t#{session_name}\t#{window_index}\t#{pane_index}\t#{pane_pid}\t#{pane_current_path}\t#{window_name}\t#{session_id}\t#{pane_top}\t#{pane_left}\t#{@overlord_bell}\t#{pid}\t#{pane_title}";
     // Polled every two seconds per dashboard: report a failure (e.g. no server
@@ -326,6 +346,15 @@ pub fn run_prefix_command(pane: &str, cmd: &str) -> Option<Result<(), String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn occupancy_keeps_spaces_and_rejects_partial_lists() {
+        let panes = parse_occupancy("%2\t/a b\n%5\t/한 글\n").unwrap();
+        assert_eq!(panes[1], ("%5".to_string(), "/한 글".to_string()));
+        for last in ["%3\t", "%3\trel", "%\t/b", "broken", "%3\t/x\t/y", "%4\t/\u{fffd}"] {
+            assert!(parse_occupancy(&format!("%2\t/a b\n{last}\n")).is_err());
+        }
+    }
+
     #[test]
     fn panes_parse_titles_with_tabs_and_list_grouped_sessions_once() {
         let out = "%0\ta\t0\t0\t100\t/x\tzsh\t$0\t0\t0\t3\t4200\tReady | one\ttwo\n\

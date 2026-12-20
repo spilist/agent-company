@@ -4,6 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { truncateToWidth } from "@earendil-works/pi-tui";
 
 const PROVIDER = "opengateway";
 const MODEL = "deepseek/deepseek-v4.1-flash-eco";
@@ -161,8 +162,45 @@ export default function (pi: ExtensionAPI) {
 		}
 	};
 
+	// User commands outlive extension reloads and run separately from agent turns.
+	const slot = Symbol.for("ac.pi.bashObserver");
+	const runtime = globalThis as typeof globalThis & { [slot]?: Set<() => boolean> };
+	pi.on("user_bash", ({ command, excludeFromContext }, ctx) => {
+		const history = ctx.sessionManager;
+		const start = history.getEntries().length;
+		let leaf = history.getLeafId();
+		runtime[slot]?.add(() => {
+			const current = history.getLeafId();
+			if (leaf === current) return false;
+			leaf = current;
+			return history.getEntries().slice(start).some(entry => entry.type === "message" &&
+				entry.message.role === "bashExecution" && entry.message.command === command &&
+				entry.message.excludeFromContext === excludeFromContext);
+		});
+	});
+
+	pi.on("session_start", ({ reason }, ctx) => {
+		if (ctx.mode !== "tui") return;
+		if (reason === "startup") runtime[slot] ??= new Set();
+		const pending = runtime[slot];
+		ctx.ui.setWidget("ac-input", (tui, theme) => ({
+			invalidate() {},
+			render(width) {
+				if (!pending) return [truncateToWidth(theme.fg("warning", "AC Pi startup unverified"), width)];
+				for (const finished of pending) if (finished()) pending.delete(finished);
+				const model = ctx.model;
+				const verified = model?.provider === PROVIDER && model.id === MODEL &&
+					model.api === "openai-completions" && model.reasoning === false && model.contextWindow === 1_000_000;
+				const input = ctx.ui.getEditorText() !== "" ? "draft"
+					: pending.size || !ctx.isIdle() || ctx.hasPendingMessages() || tui.hasOverlay() ? "busy" : "empty";
+				const text = verified ? `AC Pi ${input} (${model.provider}) ${model.id}` : "AC Pi model unverified";
+				return [truncateToWidth(theme.fg("dim", text), width)];
+			},
+		}), { placement: "belowEditor" });
+	});
+
 	pi.on("before_provider_request", async (_event, ctx) => {
-		if (ctx.model.provider !== PROVIDER || ctx.model.id !== MODEL) {
+		if (ctx.model?.provider !== PROVIDER || ctx.model.id !== MODEL) {
 			fail(`Pi worker is pinned to ${PROVIDER}/${MODEL}`);
 		}
 		const retry = (pi.getSettings() as { retry?: { provider?: { maxRetries?: number } } }).retry;

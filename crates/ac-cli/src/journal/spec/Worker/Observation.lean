@@ -8,6 +8,24 @@ inductive Standing where
   | finishing | retiring | quit | stalled | working | exitPending
   deriving Repr, DecidableEq
 
+def Standing.says : Standing → String
+  | .released => "Ended: the pane is gone and the slot is released"
+  | .leftWork => "Look: the session ended and its slot holds uncommitted work"
+  | .vanished => "Look: the pane is gone and no exit was typed"
+  | .foreign => "Look: the pane is no longer in the recorded directory"
+  | .owing => "Look: the exit was typed while taken work is unreported"
+  | .ended => "Ended: closing the pane"
+  | .died => "Look: the agent exited before it was registered"
+  | .seen => "Registering the session overlord reports"
+  | .unseen => "Waiting: overlord reports no exact session id yet; a dialog in the pane looks the same"
+  | .finished => "Typing the exit text: the work is reported or nothing was taken"
+  | .retiring => "Waiting: keeping the slot until the agent exits and its pane disappears"
+  | .finishing => "Waiting: the work is reported and the agent is still in its turn"
+  | .exitPending => "Look: exit reserved, child exit unconfirmed. Check the worker before acting."
+  | .quit => "Look: the agent exited without a report"
+  | .stalled => "Look: CLI state is idle and taken work has no report"
+  | .working => "Waiting: the agent is working"
+
 /-- Each exact completion can age into one alert. Resumption or a limit closes it. -/
 inductive Idle where
   | observed | alert | closed

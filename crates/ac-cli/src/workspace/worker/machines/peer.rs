@@ -211,6 +211,7 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
         alive: agent.is_some(),
     };
     let standing = generated::peer_stand(&facts, seen["retiring"] == true);
+    let standing = generated::after_entry(&facts, record["agent"] == "pi", standing);
     let (pre_take, pre_limit) =
         super::super::limit_peer::peer_pre_take(&seen, key.exists(), facts.rested, agent);
     let mut act = generated::standing_act(standing);
@@ -315,8 +316,7 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
             overlord::close(base, pane_id)?;
         }
         (generated::Act::Release, ..) => {
-            let cwd = record["cwd"].as_str().unwrap_or_default();
-            if let Some((live, program)) = reclaim::live_in_slot(base, cwd, &tree)? {
+            if let Some((live, program)) = reclaim::live_in_slot(base, &record, &facts, &tree)? {
                 act = generated::Act::Look;
                 says = format!("Look: pane {live} still runs {program} in the slot of {name}");
             } else {
