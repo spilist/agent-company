@@ -114,6 +114,7 @@ fn github(dir: &Path, args: &[&str]) {
             "main"
         }
         ("GET", "actions/runs/9/jobs?per_page=100", []) => "jobs",
+        ("GET", "actions/jobs/5/logs", []) => "job-log",
         ("GET", "actions/runs/8/attempts/1", []) => "original",
         ("GET", "actions/runs/8/attempts/1/jobs?per_page=100", []) => "original-jobs",
         ("GET", "actions/runs/8/jobs?per_page=100", []) => "push",

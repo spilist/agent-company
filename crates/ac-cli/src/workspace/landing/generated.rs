@@ -272,6 +272,42 @@ pub fn serial_load(active: bool, ready: bool, fenced: bool) -> bool {
     active && (ready || fenced)
 }
 
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn repair_offer(count: u64, fresh: bool, exact: bool) -> bool {
+    ((count >= 2) && fresh) && exact
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn repair_resume(matched: bool, installed: bool, fenced: bool, changed: bool) -> bool {
+    ((matched && installed) && fenced) && changed
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn repair_trigger(diagnosed: bool, retry: bool, reserved: bool) -> bool {
+    !diagnosed || (retry && !reserved)
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn serial_standing(repair: bool, shared: bool, fenced: bool, waiting: bool) -> Option<String> {
+    if repair {
+        Some(if shared {
+            "Waiting for shared repair".to_owned()
+        } else {
+            "Repair needed".to_owned()
+        })
+    } else if fenced {
+        Some("Check merge and installation".to_owned())
+    } else if waiting {
+        Some("Waiting for publication".to_owned())
+    } else {
+        None
+    }
+}
+
 /// An installation reservation admits only its owner and must be unique.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
@@ -748,6 +784,10 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "review_replay" => review_replay(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "serial_entry" => serial_entry(Case::read(&args[0]), Case::read(&args[1]), &<Option<String>>::read(&args[2])).show(),
         "serial_load" => serial_load(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "repair_offer" => repair_offer(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "repair_resume" => repair_resume(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "repair_trigger" => repair_trigger(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "serial_standing" => serial_standing(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "serial_turn" => serial_turn(Case::read(&args[0]), Case::read(&args[1])).show(),
         "serial_priority" => serial_priority(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "serial_rescan" => serial_rescan(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),

@@ -24,10 +24,20 @@ pub(crate) fn bounded_nested(
     bounded_mode(command, input, duration, false)
 }
 pub(crate) fn bounded_mode(
+    command: Command,
+    input: &[u8],
+    duration: std::time::Duration,
+    group: bool,
+) -> Result<Vec<u8>> {
+    limited(command, input, duration, group, 65536)
+}
+
+pub(super) fn limited(
     mut command: Command,
     input: &[u8],
     duration: std::time::Duration,
     group: bool,
+    limit: usize,
 ) -> Result<Vec<u8>> {
     if group {
         command.process_group(0);
@@ -81,7 +91,7 @@ pub(crate) fn bounded_mode(
                 return Err(error.into());
             }
         }
-        if bytes.len() > 65536 {
+        if bytes.len() > limit {
             kill();
             let _ = child.wait();
             return Err("landing provider output exceeds limit".into());
@@ -93,7 +103,7 @@ pub(crate) fn bounded_mode(
                     Ok(0) => break,
                     Ok(n) => {
                         bytes.extend_from_slice(&buf[..n]);
-                        if bytes.len() > 65536 {
+                        if bytes.len() > limit {
                             return Err("landing provider output exceeds limit".into());
                         }
                     }

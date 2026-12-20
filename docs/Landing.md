@@ -182,6 +182,9 @@ Main opening its own grounded question for that report and head preserves the or
 The queue reuses the original notice time across restarts. A missing, invalid or future timestamp grants no wait.
 This gives main time to inspect the comparison without starting another Verify that can invalidate it. No approval is inferred.
 Within each group a new or replacement report joins in journal order.
+A fresh repair can use the oldest affected position once when two distinct Verify runs show the [same failing assertion](../crates/ac-cli/src/workspace/landing/Provider.md#shared-repairs).
+An active publication, decision grace period or installation keeps its turn.
+Only after confirmed installation do matching current retries return for fresh integration and all checks.
 A claim moves that report behind all current waiters and ahead of later arrivals.
 Resuming a publication after restart keeps its position. Reports without a saved position start at their original delivery.
 Claiming the recheck consumes the saved decision snapshot.
@@ -230,7 +233,8 @@ The queue never replaces an existing comparison.
 When a decision clears, the queue checks the current base before proceeding.
 A fresh main before reservation produces a fresh integration and invalidates old review and approval.
 Use the new head for any required decision.
-Only a Git conflict or outstanding review blocker before reservation uses the existing bounded repair path.
+Before reservation the queue requests bounded repair for a Git conflict, outstanding review blocker or failed check.
+A shared failure needs only one active repair worker.
 A conflict can precede creation of a PR.
 When automatic worker resume is enabled, watch for the repair comment and restart from the reported commit.
 Otherwise main rejects with the evidence and full local checkpoint, then starts the replacement worker with the exported queue settings.

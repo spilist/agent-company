@@ -180,12 +180,22 @@ pub(in crate::workspace) fn queue_steps(
     }
     let installed = installed.filter(|s| landing::oid(s));
     let checks = db.table_exists(None, "landing_checks")?;
-    let mut query = db.prepare(if checks {
-        "SELECT p.status, c.snapshot FROM landing_progress p
+    let mut query = db.prepare(
+        if checks
+            && db.column_exists(None, "landing_progress", "remedy")?
+            && db.table_exists(None, "landing_install_fence")?
+        {
+            "SELECT p.status, c.snapshot, coalesce(p.remedy,'')<>'', f.report IS NOT NULL
+         FROM landing_progress p LEFT JOIN landing_checks c ON c.report=p.report
+         LEFT JOIN landing_install_fence f ON f.task=p.task AND f.report=p.report
+         WHERE p.task=?1 AND p.report=?2"
+        } else if checks {
+            "SELECT p.status, c.snapshot, 0, 0 FROM landing_progress p
          LEFT JOIN landing_checks c ON c.report=p.report WHERE p.task=?1 AND p.report=?2"
-    } else {
-        "SELECT status, NULL FROM landing_progress WHERE task=?1 AND report=?2"
-    })?;
+        } else {
+            "SELECT status, NULL, 0, 0 FROM landing_progress WHERE task=?1 AND report=?2"
+        },
+    )?;
     for row in goals
         .iter_mut()
         .flat_map(|g| &mut g.work)
@@ -212,11 +222,13 @@ pub(in crate::workspace) fn queue_steps(
             .as_ref()
             .is_some_and(|g| g.status == crate::journal::GateStatus::Pass);
         let eligible = landing::generated::serial_entry(pass, mode.is_some(), &mode);
-        let (status, snapshot) = query
+        let (status, snapshot, shared, fenced) = query
             .query_row([&row.task, &report.id], |r| {
                 Ok((
                     r.get::<_, Option<String>>(0)?,
                     r.get::<_, Option<String>>(1)?,
+                    r.get::<_, bool>(2)?,
+                    r.get::<_, bool>(3)?,
                 ))
             })
             .optional()?
@@ -245,17 +257,21 @@ pub(in crate::workspace) fn queue_steps(
             }
             hints[&report.id] = hint;
         }
+        let retry = status.as_deref() == Some("retry");
+        let pending = landing::supervisor::pending(status.as_deref());
         if let Some(step) = super::generated::queue_step(
             row.undecided,
             enabled && checks && eligible,
-            !landing::supervisor::pending(status.as_deref()),
+            !pending && !retry,
             check["publishing"] == true,
             check["ready"] == true,
             base.is_some() && installed.is_some(),
             base != installed,
         ) {
-            row.queued = true;
-            row.standing = step;
+            row.queued = pending || shared;
+            row.standing =
+                landing::generated::serial_standing(retry, shared, fenced, snapshot.is_none())
+                    .unwrap_or(step);
         }
     }
     Ok(())

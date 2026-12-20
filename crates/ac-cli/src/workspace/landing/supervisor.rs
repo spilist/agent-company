@@ -281,13 +281,21 @@ fn tick(
                 })
                 .collect(),
         );
+        let offers = super::common::Offers::prepare(
+            &tx,
+            root,
+            &actor,
+            &checkout,
+            &candidates,
+            &mut pass.reasons,
+        )?;
         let holds =
             checks::select(
                 &tx,
                 &mut candidates,
                 held || installing,
                 |work, check| match pass.priority(Some(&tx), root, &actor, work, check) {
-                    Ok(rank) => rank,
+                    Ok(rank) => offers.priority(work, rank),
                     Err(error) => {
                         pass.reasons
                             .push(format!("Queue report {} held. {error}", work.report));
@@ -295,6 +303,9 @@ fn tick(
                     }
                 },
             )?;
+        if let Some((_, chosen)) = candidates.first() {
+            offers.claim(&tx, chosen)?;
+        }
         pass.reasons.extend(holds);
     }
     tx.commit()?;

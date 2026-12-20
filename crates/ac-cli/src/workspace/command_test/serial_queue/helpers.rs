@@ -465,7 +465,7 @@ pub(super) fn check_repair(w: &Workspace) {
         .unwrap(),
         1
     );
-    check_wait(&w.show(), "ws-first-task", "Awaiting judgement", false);
+    check_wait(&w.show(), "ws-first-task", "Repair needed", false);
 }
 
 pub(super) fn green(save: impl Fn(&str, Value), sha: &str) {

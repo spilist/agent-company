@@ -10,6 +10,16 @@ The [handoff test](<../../../../../docs/design/reviews/Landing Review Replay.md>
 The [queue review](<../../../../../docs/design/reviews/Serial Landing.md>) covers ordering and recovery.
 The queue [closes](retire.rs) an integration it superseded once the report's commit is on main.
 
+## Shared repairs
+
+For a single failing Rust step the [diagnosis](failure.rs#diagnose) reads at most 4 MiB from the matching job log.
+It keeps the run, attempt, job, integration, test, source location, base file identity and a digest of the assertion output.
+Missing evidence, another failed job besides the aggregate, or a source change in the failing integration keeps the ordinary repair path.
+The [supervisor](common.rs#Offers::prepare) uses only current queue reports and an authenticated assignment for the same repair.
+It can nominate an untried report that changes the failing assertion on the unchanged base file and retains its expected value in the enabled test.
+Nomination grants one scheduling turn and carries no approval.
+The [installation check](common.rs#installed) requires the matching report and fenced commit before releasing affected reports for another Verify.
+
 ## Other repositories and external providers
 
 The following protocol describes the generic adapters.
