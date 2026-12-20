@@ -5,10 +5,11 @@
   import VirtualKeyboard from '../../vendor/overlord/web/src/VirtualKeyboard.svelte';
   import Notice from './Notice.svelte';
   import { noticeInput } from './noticeInput.ts';
-  let { value = $bindable(''), composing = $bindable(''), draft = $bindable(''), label = 'Your answer', placeholder = 'Or explain it in your own words, or paste an image…', rows = 2, onpaste, onkeydown, children }: { value: string; composing?: string; draft?: string; label?: string; placeholder?: string; rows?: number; onpaste?: (event: ClipboardEvent) => void; onkeydown?: (event: KeyboardEvent) => void; children?: Snippet } = $props();
+  let { value = $bindable(''), composing = $bindable(''), draft = $bindable(''), open: opened = $bindable(false), label = 'Your answer', placeholder = 'Or explain it in your own words, or paste an image…', rows = 2, controls = true, editorClass = undefined, fieldClass = undefined, onpaste, onkeydown, children }: { value: string; composing?: string; draft?: string; open?: boolean; label?: string; placeholder?: string; rows?: number; controls?: boolean; editorClass?: string; fieldClass?: string; onpaste?: (event: ClipboardEvent) => void; onkeydown?: (event: KeyboardEvent) => void; children?: Snippet } = $props();
   const id = $props.id();
   const dock = keyboardDock();
   const open = $derived(dock.current?.flush === flush);
+  $effect(() => { opened = open; });
   let touch = false;
   let editor: HTMLTextAreaElement;
   let keyboard: VirtualKeyboard | undefined = $state();
@@ -72,12 +73,12 @@
   export function flush() { keyboard?.flush(); }
   onDestroy(() => { flush(); dock.release(flush); });
 </script>
-<div class:keyboard-open={open}>
+<div class={fieldClass} class:keyboard-open={open}>
   <div class="field-head">
     <label for={id}>{label}</label>
-    {#if open}<HideKeyboard onclick={hide} />{/if}
+    {#if open && controls}<HideKeyboard onclick={hide} />{/if}
   </div>
-  <textarea {id} bind:this={editor!} value={shown} oninput={e => { value = e.currentTarget.value; remember(); }} {rows} maxlength="65536" inputmode={open ? 'none' : 'text'} {placeholder} onpaste={e => { onpaste?.(e); if (!e.defaultPrevented && !(e.clipboardData?.files?.length) && !(e.clipboardData?.getData('text') ?? '')) clipboardEmpty(); }} onpointerdown={e => { flush(); touch = e.pointerType === 'touch'; if (touch) editor.inputMode = 'none'; }} onselect={remember} onclick={() => { remember(); if (touch && !open) void show(); }} onkeyup={remember} onkeydown={e => { flush(); onkeydown?.(e); }}></textarea>
+  <textarea {id} class={editorClass} bind:this={editor!} value={shown} oninput={e => { value = e.currentTarget.value; remember(); }} {rows} maxlength="65536" inputmode={open ? 'none' : 'text'} {placeholder} onpaste={e => { onpaste?.(e); if (!e.defaultPrevented && !(e.clipboardData?.files?.length) && !(e.clipboardData?.getData('text') ?? '')) clipboardEmpty(); }} onpointerdown={e => { flush(); touch = e.pointerType === 'touch'; if (touch) editor.inputMode = 'none'; }} onselect={remember} onclick={() => { remember(); if (touch && !open) void show(); }} onkeyup={remember} onkeydown={e => { flush(); onkeydown?.(e); }}></textarea>
 </div>
 {@render children?.()}
 {#if problem}<Notice id="answer-clipboard" revision={problemRevision} onclear={() => problem = ''}>{problem}</Notice>{/if}

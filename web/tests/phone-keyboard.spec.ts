@@ -274,14 +274,17 @@ test.describe('standalone keyboard', () => {
       await capture('opinion', opinion);
       await page.getByRole('button', { name: 'ㅎ', exact: true }).tap();
       await expect(opinion).toHaveValue('ㅎ');
-      const actions = pane(page).locator('.question .actions button');
-      await expect(actions).toHaveCount(4);
+      const actions = pane(page).locator('[data-decision-composer] .row button');
+      await expect(actions).toHaveCount(5);
       for (const action of await actions.all()) await reachable(action);
       expect(await actions.evaluateAll(items => new Set(items.map(el => el.getBoundingClientRect().top)).size)).toBe(1);
       await tokens.tap();
       await close(pane(page).getByRole('button', { name: 'Hide keyboard' }));
       await expect(opinion).toHaveValue('ㅎ');
 
+      // Answering gives the bottom slot back to the conversation's own input.
+      await pane(page).getByRole('button', { name: 'Later', exact: true }).tap();
+      await expect(message(page)).toBeVisible();
       await capture('conversation', message(page));
       await message(page).fill('Check the board before the next review.');
       await pane(page).locator('.write').tap();
@@ -372,7 +375,7 @@ test.describe('standalone keyboard', () => {
     try {
       await standalone(page, f, 'light');
       await page.locator('.decision .grounds').first().tap();
-      const field = message(page);
+      const field = pane(page).getByLabel('Your answer', { exact: true });
       await field.tap();
       const keys = page.getByRole('group', { name: 'Virtual keyboard' });
       await keys.getByRole('button', { name: 'ㅎ', exact: true }).tap();
@@ -401,6 +404,7 @@ test.describe('standalone keyboard', () => {
       await reachable(answer);
       await tokens.tap();
       await pane(page).getByRole('button', { name: 'Hide keyboard' }).tap();
+      await pane(page).getByRole('button', { name: 'Later', exact: true }).tap();
       const field = message(page);
       await field.fill('Earlier line\n'.repeat(14));
       await pane(page).getByLabel('Attach images', { exact: true }).setInputFiles(png);
@@ -428,4 +432,98 @@ test.describe('standalone keyboard', () => {
       await shot(page, info, 'landscape-keyboard-tokens');
     } finally { await page.unrouteAll({ behavior: 'wait' }); await f.close(); }
   });
+});
+
+test('a decision arriving while the touch keyboard is open takes the draft slot without editing the hidden Message', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  await page.addInitScript(() => localStorage.setItem('overlord:vkb:lang', 'ko'));
+  const f = await started(page);
+  try {
+    const thread = (await f.state()).comments[0].thread;
+    await f.enroll();
+    await open(page, 'Alpha plan');
+    const field = pane(page).locator('textarea[aria-label="Message"]');
+    const keys = page.getByRole('group', { name: 'Virtual keyboard' });
+    await field.tap();
+    await expect(keys).toBeVisible();
+    await keys.getByRole('button', { name: 'ㅎ', exact: true }).tap();
+    await keys.getByRole('button', { name: 'ㅏ', exact: true }).tap();
+    await expect(field).toHaveValue('하');
+
+    await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Ship the change?', options: ['Ship', 'Hold'], respondent: 'commander', affects: [], supersedes: null });
+    const answering = pane(page).getByRole('form', { name: 'Decision answer composer', exact: true });
+    await expect(answering).toBeVisible();
+    await expect(field).toBeHidden();
+    await expect(keys, 'the hidden Message no longer owns the touch keyboard').toHaveCount(0);
+    await expect(field, 'the pending syllable was flushed into the preserved draft').toHaveValue('하');
+
+    const opinion = answering.getByLabel('Your answer', { exact: true });
+    await opinion.tap();
+    await expect(keys).toBeVisible();
+    await expect(opinion).toBeFocused();
+    await keys.getByRole('button', { name: 'ㄴ', exact: true }).tap();
+    await expect(opinion).toHaveValue('ㄴ');
+    await expect(field, 'keys for the decision never edit the hidden Message').toHaveValue('하');
+
+    await pane(page).getByRole('button', { name: 'Hold', exact: true }).tap();
+    await expect(answering).toHaveCount(0);
+    await expect(field).toBeVisible();
+    await expect(field).toHaveValue('하');
+    await field.tap();
+    await expect(keys).toBeVisible();
+    await keys.getByRole('button', { name: 'ㄴ', exact: true }).tap();
+    await expect(field, 'the recovered draft takes new touch input').toHaveValue('하ㄴ');
+  } finally { await context.close(); await f.close(); }
+});
+
+test('a decision arriving while the saved-message edit keyboard is open takes the slot without editing the hidden revision', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  await page.addInitScript(() => localStorage.setItem('overlord:vkb:lang', 'ko'));
+  const f = await started(page);
+  try {
+    const thread = (await f.state()).comments[0].thread;
+    await f.enroll();
+    await open(page, 'Alpha plan');
+    const field = pane(page).locator('textarea[aria-label="Message"]');
+    await field.fill('Draft to edit');
+    await pane(page).locator('.write').tap();
+    const written = pane(page).getByRole('group', { name: 'Written message', exact: true });
+    await expect(written).toHaveCount(1);
+    await written.getByRole('button', { name: 'Edit', exact: true }).tap();
+    const edit = pane(page).getByLabel('Edit written message', { exact: true });
+    await edit.fill('Edited draft');
+    const keys = page.getByRole('group', { name: 'Virtual keyboard' });
+    await edit.tap();
+    await expect(keys).toBeVisible();
+    await expect(edit).toBeFocused();
+    await keys.getByRole('button', { name: 'ㅎ', exact: true }).tap();
+    await keys.getByRole('button', { name: 'ㅏ', exact: true }).tap();
+    await expect(edit).toHaveValue('Edited draft하');
+
+    await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Keep the edit?', options: ['Keep', 'Drop'], respondent: 'commander', affects: [], supersedes: null });
+    const answering = pane(page).getByRole('form', { name: 'Decision answer composer', exact: true });
+    await expect(answering).toBeVisible();
+    await expect(edit).toBeHidden();
+    await expect(keys, 'the hidden edit no longer owns the touch keyboard').toHaveCount(0);
+    await expect(edit, 'the pending syllable was flushed into the preserved revision').toHaveValue('Edited draft하');
+
+    const opinion = answering.getByLabel('Your answer', { exact: true });
+    await opinion.tap();
+    await expect(keys).toBeVisible();
+    await expect(opinion).toBeFocused();
+    await keys.getByRole('button', { name: 'ㄴ', exact: true }).tap();
+    await expect(opinion).toHaveValue('ㄴ');
+    await expect(edit, 'keys for the decision never edit the hidden revision').toHaveValue('Edited draft하');
+
+    await pane(page).getByRole('button', { name: 'Keep', exact: true }).tap();
+    await expect(answering).toHaveCount(0);
+    await expect(edit).toBeVisible();
+    await expect(edit, 'the saved-message edit draft survives the decision').toHaveValue('Edited draft하');
+    await edit.tap();
+    await expect(keys).toBeVisible();
+    await keys.getByRole('button', { name: 'ㄴ', exact: true }).tap();
+    await expect(edit, 'the recovered edit takes new touch input').toHaveValue('Edited draft하ㄴ');
+  } finally { await context.close(); await f.close(); }
 });

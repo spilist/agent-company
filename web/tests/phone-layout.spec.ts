@@ -1,5 +1,5 @@
 import { test, expect, type Page, type Locator } from '@playwright/test';
-import { started, open, pane, message, send, kept, shot, longBoard, readingPosition } from './comment-fixture.ts';
+import { started, open, pane, message, kept, shot, longBoard, readingPosition } from './comment-fixture.ts';
 import { Fixture, OVERLORD, listed, nextPoll, pauseClock, serveEmbed, type Answer } from './workspace-fixture.ts';
 
 /** iOS Safari zooms into any focused field under 16px, which offsets every later tap (the typos). */
@@ -283,6 +283,7 @@ test.describe('phone workspace', () => {
       expect(await keys.boundingBox()).toEqual(top);
       expect(await scroll(page.locator('.stage'))).toBe(behind);
       expect(await page.evaluate(() => scrollY)).toBe(0);
+      await pane(page).getByRole('button', { name: 'Move now' }).scrollIntoViewIfNeeded();
       await expect(pane(page).getByRole('button', { name: 'Move now' })).toBeInViewport({ ratio: 1 });
       await expect(answer).toBeFocused();
       await page.locator('.vkb-letters button').first().tap();
@@ -290,13 +291,14 @@ test.describe('phone workspace', () => {
       await pane(page).getByRole('button', { name: 'Hide keyboard', exact: true }).tap();
       await expect(keys).toHaveCount(0);
       await expect(controls).toHaveCount(0);
-      await expect(message(page)).toBeVisible();
+      // The open decision takes the one bottom slot; the conversation's own input waits, hidden.
+      await expect(message(page)).toBeHidden();
       await expect(answer).toHaveValue('q');
 
       // A lost receipt must still be recoverable when the ordinary composer is hidden.
       await page.route('**/api/commands', route => route.abort('failed'), { times: 1 });
-      await message(page).fill('Unconfirmed');
-      await send(page).tap();
+      await answer.fill('Unconfirmed');
+      await pane(page).getByRole('button', { name: 'Comment', exact: true }).tap();
       const retry = page.getByRole('button', { name: 'Retry saved submission' });
       await expect(retry).toBeEnabled();
       await answer.tap();
