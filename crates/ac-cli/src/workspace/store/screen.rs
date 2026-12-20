@@ -146,10 +146,10 @@ pub(in crate::workspace) fn screen_value(shown: View, selected: Option<&str>) ->
             if selected.is_some_and(|selected| publication["thread"].as_str() == Some(selected)) {
                 continue;
             }
-            if let Some(row) = publication.as_object_mut() {
-                if row.get("html").is_some_and(Value::is_null) {
-                    row.remove("html");
-                }
+            if let Some(row) = publication.as_object_mut()
+                && row.get("html").is_some_and(Value::is_null)
+            {
+                row.remove("html");
             }
         }
     }
