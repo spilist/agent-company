@@ -1,10 +1,11 @@
+use super::independent_inbox_test::inbox_tasks;
 use super::*;
 use std::process::Command;
 
 const AUTHORITY: &str = "lacks authority";
 const CONSUMER: &str = "must be the consumer";
 
-fn session(w: &Workspace, id: &str) {
+pub(super) fn session(w: &Workspace, id: &str) {
     w.apply(&format!("register-{id}"),"commander",json!({"operation":"register","session":id,"engine":"codex","provider_session":format!("fixture-{id}"),"label":id}));
     assert!(
         Command::new(env!("CARGO_BIN_EXE_ac"))
@@ -18,17 +19,17 @@ fn session(w: &Workspace, id: &str) {
     );
 }
 
-fn grant(w: &Workspace, key: &str, who: &str, task: &str, capabilities: Value) {
+pub(super) fn grant(w: &Workspace, key: &str, who: &str, task: &str, capabilities: Value) {
     let source = w.show()["comments"][0]["source"].clone();
     w.apply(key,"commander",json!({"operation":"grant","session":who,"scope":{"kind":"target","key":format!("task:{task}")},"capabilities":capabilities,"source":source,"reason":"Approved for this one goal."}));
 }
 
-fn open(w: &Workspace, key: &str, worker: &str, consumer: &str) -> String {
+pub(super) fn open(w: &Workspace, key: &str, worker: &str, consumer: &str) -> String {
     w.apply(key,"commander",json!({"operation":"open","title":key,"body":"Deliver the result.","requirements":"The delivered result is correct.","session":worker,"consumer":consumer}));
     format!("ws-{key}-task")
 }
 
-fn task(w: &Workspace, id: &str) -> Value {
+pub(super) fn task(w: &Workspace, id: &str) -> Value {
     w.show()["journal"]["tasks"]
         .as_array()
         .unwrap()
@@ -38,12 +39,12 @@ fn task(w: &Workspace, id: &str) -> Value {
         .clone()
 }
 
-fn basis(w: &Workspace, id: &str) -> Value {
+pub(super) fn basis(w: &Workspace, id: &str) -> Value {
     let t = task(w, id);
     json!({"mission_revision":1,"revision":t["state"]["revision"],"generation":t["state"]["generation"]})
 }
 
-fn take(w: &Workspace, key: &str, who: &str, id: &str) -> Value {
+pub(super) fn take(w: &Workspace, key: &str, who: &str, id: &str) -> Value {
     w.apply(
         key,
         who,
@@ -52,11 +53,11 @@ fn take(w: &Workspace, key: &str, who: &str, id: &str) -> Value {
         .clone()
 }
 
-fn report(w: &Workspace, key: &str, who: &str, id: &str, sortie: &Value, summary: &str) {
+pub(super) fn report(w: &Workspace, key: &str, who: &str, id: &str, sortie: &Value, summary: &str) {
     w.apply(key,who,json!({"operation":"report","task":id,"expected":basis(w,id),"sortie":sortie,"summary":summary,"evidence":[{"reference":"fixture","observation":summary}]}));
 }
 
-fn assess(w: &Workspace, id: &str, report: &str, verdict: &str) -> Value {
+pub(super) fn assess(w: &Workspace, id: &str, report: &str, verdict: &str) -> Value {
     json!({"operation":"assess","task":id,"expected":basis(w,id),"report":report,"verdict":verdict,"summary":format!("{verdict} by the designated reviewer"),"evidence":[{"reference":"fixture","observation":"Counterexample: The first report claims a result it does not hold.\nRuled out by reading the corrected report."}]})
 }
 
@@ -72,23 +73,6 @@ fn refuse(w: &Workspace, key: &str, actor: &str, command: Value, reason: &str) {
         (entries(w).len(), w.show()["journal"]["tasks"].clone()),
         "{key} changed the journal"
     );
-}
-
-fn inbox_tasks(w: &Workspace, who: &str) -> Vec<String> {
-    let out = Command::new(env!("CARGO_BIN_EXE_ac"))
-        .args(["workspace", "inbox"])
-        .arg(&w.endpoint)
-        .arg(w.credential(who))
-        .arg(who)
-        .output()
-        .unwrap();
-    let view: Value = serde_json::from_slice(&out.stdout).unwrap();
-    view["journal"]["tasks"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|t| t["id"].as_str().unwrap().to_owned())
-        .collect()
 }
 
 fn entries(w: &Workspace) -> Vec<Value> {
@@ -420,108 +404,4 @@ fn a_role_designation_waits_for_its_seat_while_a_personal_designation_finishes()
         assess(&w, &by_role, "ws-role-report", "accept"),
     );
     assert_eq!(task(&w, &by_role)["state"]["phase"], "accepted");
-}
-
-#[test]
-fn a_reviewer_finds_the_report_to_judge_in_its_inbox_only_while_designation_and_grant_hold() {
-    let w = Workspace::new();
-    session(&w, "reviewer-1");
-    session(&w, "reviewer-2");
-    let id = open(&w, "found", "worker-a", "reviewer-1");
-    grant(&w, "worker-a-work", "worker-a", &id, json!(["work"]));
-    grant(
-        &w,
-        "reviewer-1-assess",
-        "reviewer-1",
-        &id,
-        json!(["assess"]),
-    );
-    grant(
-        &w,
-        "reviewer-2-assess",
-        "reviewer-2",
-        &id,
-        json!(["assess"]),
-    );
-    let none = Vec::<String>::new();
-    let first = take(&w, "first-take", "worker-a", &id);
-    assert_eq!(
-        inbox_tasks(&w, "reviewer-1"),
-        none,
-        "nothing to judge before a report"
-    );
-    report(
-        &w,
-        "first-report",
-        "worker-a",
-        &id,
-        &first["key"],
-        "Wrong result.",
-    );
-    assert_eq!(inbox_tasks(&w, "reviewer-1"), [id.clone()]);
-    assert_eq!(
-        inbox_tasks(&w, "reviewer-2"),
-        none,
-        "a granted session that is not the designee"
-    );
-    assert_eq!(
-        inbox_tasks(&w, "worker-a"),
-        [id.clone()],
-        "the author's own route is unchanged"
-    );
-    w.apply(
-        "revoke",
-        "commander",
-        json!({"operation":"revoke","grant":"reviewer-1-assess","reason":"Designation cancelled."}),
-    );
-    assert_eq!(
-        inbox_tasks(&w, "reviewer-1"),
-        none,
-        "a revoked grant hides it"
-    );
-    grant(&w, "reviewer-1-again", "reviewer-1", &id, json!(["assess"]));
-    assert_eq!(inbox_tasks(&w, "reviewer-1"), [id.clone()]);
-    w.apply(
-        "reject",
-        "reviewer-1",
-        assess(&w, &id, "ws-first-report", "reject"),
-    );
-    assert_eq!(
-        inbox_tasks(&w, "reviewer-1"),
-        none,
-        "a rejected report is no longer waiting on the judge"
-    );
-    let second = take(&w, "second-take", "worker-a", &id);
-    report(
-        &w,
-        "second-report",
-        "worker-a",
-        &id,
-        &second["key"],
-        "Corrected.",
-    );
-    assert_eq!(inbox_tasks(&w, "reviewer-1"), [id.clone()]);
-    w.apply("correct","commander",json!({"operation":"revise","task":id,"expected":basis(&w,&id),"title":"found","requirements":"The delivered result is correct.","consumer":"reviewer-2","reason":"The reviewer is reassigned."}));
-    assert_eq!(
-        inbox_tasks(&w, "reviewer-1"),
-        none,
-        "a corrected designation moves it away"
-    );
-    let third = take(&w, "third-take", "worker-a", &id);
-    report(
-        &w,
-        "third-report",
-        "worker-a",
-        &id,
-        &third["key"],
-        "Corrected again.",
-    );
-    assert_eq!(inbox_tasks(&w, "reviewer-2"), [id.clone()]);
-    assert_eq!(inbox_tasks(&w, "reviewer-1"), none);
-    w.apply(
-        "accept",
-        "reviewer-2",
-        assess(&w, &id, "ws-third-report", "accept"),
-    );
-    assert_eq!(inbox_tasks(&w, "reviewer-2"), none);
 }

@@ -90,7 +90,6 @@ impl Mains {
         generated::seated(judge == named, self.held(named), self.held(judge))
     }
 
-    /// Whether `session` is the judge of a task's latest report now (Lean `judges`).
     pub fn may_judge(&self, session: &str, task: &journal::types::Task) -> bool {
         let latest = |r: &&journal::types::Report| Some(&r.id) == task.latest_report.as_ref();
         let reporter = task.reports.iter().rev().find(latest);

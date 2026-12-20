@@ -39,8 +39,6 @@ pub(super) fn thread_ids<C>(
     ids
 }
 
-/// Task conversations whose delivered report the session may assess right now: its designation is
-/// current (`Mains::may_judge`) and a live grant or commission covers assessing that task.
 pub(super) fn judged_threads<C>(
     db: &Connection,
     every: &[Thread<C>],

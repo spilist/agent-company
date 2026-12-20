@@ -1,5 +1,7 @@
 use super::*;
 
+#[path = "independent_inbox_test.rs"]
+mod independent_inbox_test;
 #[path = "independent_result_test.rs"]
 mod independent_result_test;
 
