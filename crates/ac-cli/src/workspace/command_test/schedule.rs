@@ -182,3 +182,6 @@ fn an_unowned_follow_up_wakes_main_once_without_another_write() {
     assert_eq!(output.matches("Promise due is overdue").count(), 1);
     assert_eq!(count(&w, notices), 3);
 }
+
+#[path = "terminal_reach_test.rs"]
+mod terminal_reach_test;

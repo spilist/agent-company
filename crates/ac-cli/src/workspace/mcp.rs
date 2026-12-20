@@ -16,6 +16,7 @@ struct Bridge<'a> {
     read: bool,
     /// Add the first-screen board to `status`.
     board: bool,
+    incompatible: bool,
 }
 
 struct Tool {
@@ -78,6 +79,18 @@ impl Tool {
     }
 }
 
+fn valid_status(status: &Value, thread: &str) -> bool {
+    status["thread"]["id"] == thread
+        && ["frames", "interpretations"].iter().all(|key| {
+            status[*key]
+                .as_array()
+                .is_some_and(|rows| rows.iter().all(|row| row["thread"] == thread))
+        })
+        && status["board"]
+            .as_array()
+            .is_some_and(|lines| !lines.is_empty() && lines.iter().all(Value::is_string))
+}
+
 impl Bridge<'_> {
     fn offers(&self, tool: &Tool) -> bool {
         !self.read || tool.reads()
@@ -97,6 +110,22 @@ impl Bridge<'_> {
         {
             return Err("Expected exactly the declared nonblank string arguments".into());
         }
+        if self.board && tool.name == "status" && self.incompatible {
+            return Err("Compact status unavailable; upgrade the workspace controller".into());
+        }
+        if self.board && tool.name == "status" {
+            crate::journal::store::validate_key(self.thread)?;
+            let route = format!("state?status={}", self.thread);
+            let mut response = client::session_call(self.endpoint, self.credential, &route, None)?;
+            let status = response["status"].take();
+            if !valid_status(&status, self.thread) {
+                if status.get("thread").is_some_and(Value::is_null) {
+                    return Err("Connected thread unavailable".into());
+                }
+                return Err("Compact status unavailable; upgrade the workspace controller".into());
+            }
+            return Ok(status);
+        }
         let state = client::session_call(self.endpoint, self.credential, "state", None)?;
         let thread = state["threads"]
             .as_array()
@@ -111,16 +140,9 @@ impl Bridge<'_> {
         };
         let (identity, label) = match tool.name {
             "status" => {
-                let mut status = json!({"thread":thread,"frames":related("frames").collect::<Vec<_>>(),"interpretations":related("interpretations").collect::<Vec<_>>()});
-                if self.board {
-                    // The board names how to read more; a remote reader gets no local address or path.
-                    status["board"] = json!(super::board_text::board_lines(
-                        &state,
-                        "ENDPOINT",
-                        "SESSION_CREDENTIAL"
-                    ));
-                }
-                return Ok(status);
+                return Ok(
+                    json!({"thread":thread,"frames":related("frames").collect::<Vec<_>>(),"interpretations":related("interpretations").collect::<Vec<_>>() }),
+                );
             }
             "evidence" => return Ok(json!(related("comments").collect::<Vec<_>>())),
             "decisions" => {
@@ -227,6 +249,7 @@ pub(super) fn run(endpoint: &str, credential: &Path, thread: &str) -> Result<()>
         thread,
         read: false,
         board: false,
+        incompatible: false,
     };
     let mut input = io::stdin().lock();
     let mut output = io::stdout().lock();

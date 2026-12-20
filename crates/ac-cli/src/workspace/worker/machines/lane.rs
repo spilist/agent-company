@@ -53,6 +53,7 @@ pub(super) fn availability(
     }
     match r.profile {
         Profile::Recognized => (),
+        Profile::LoginRequired => return "Login required",
         Profile::Missing => return "CLI not found",
         Profile::Unverified => return "Login unverified",
         Profile::GoLogin => return "Go login",

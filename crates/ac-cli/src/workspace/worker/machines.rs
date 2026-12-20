@@ -15,11 +15,14 @@ use std::{
 
 mod facts;
 mod lane;
+mod login;
 use lane::{Lane, availability, profiled};
+pub(in crate::workspace) use login::{LoginState, LoginWatch, watch as watch_login};
 mod history;
 pub(super) mod host;
 mod reading;
 pub(in crate::workspace) use host::retire;
+pub(crate) mod limits;
 pub(super) mod network;
 mod settings;
 pub(crate) use settings::{settings, unknown_skip};
@@ -110,6 +113,7 @@ struct Reading {
 #[serde(rename_all = "snake_case")]
 enum Profile {
     Recognized,
+    LoginRequired,
     Missing,
     Unverified,
     GoLogin,
@@ -139,6 +143,7 @@ pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
         let observer = caps.as_ref().map(|caps| rotation::observable(caps, spec));
         let profile = match &binding {
             Ok(b) if b.verify(rotation::PROVIDER_KEYS).is_ok() => Profile::Recognized,
+            Err(e) if e.is::<ac_agents::account::LoginRequired>() => Profile::LoginRequired,
             Err(e) if e.to_string() == "Worker CLI is not installed" => Profile::Missing,
             Err(e) if e.is::<ac_agents::account::GoLogin>() => Profile::GoLogin,
             Err(e) => match e.downcast_ref::<RouteProblem>() {
@@ -315,18 +320,23 @@ fn readings(root: &Path) -> (Option<Survey>, BTreeMap<String, Option<Survey>>) {
     let mut remote = BTreeMap::new();
     if let Some((here, peers)) = &local {
         for name in peers {
-            if name != &here.host {
+            if !name.is_empty() && name != &here.host {
                 remote.insert(name.clone(), None);
             }
         }
     }
-    let imported: BTreeMap<String, Survey> = load(root, PEERS).unwrap_or_default();
-    for (name, survey) in imported {
-        if let Some(slot) = remote.get_mut(&name)
-            && name == survey.host
-        {
-            *slot = Some(survey);
+    let here = local
+        .as_ref()
+        .map_or("This machine", |(s, _)| s.host.as_str());
+    let imported: BTreeMap<String, serde_json::Value> = load(root, PEERS).unwrap_or_default();
+    for (name, raw) in imported {
+        if name.is_empty() || name == here {
+            continue;
         }
+        let survey = serde_json::from_value::<Survey>(raw)
+            .ok()
+            .filter(|s| s.host == name);
+        remote.insert(name, survey);
     }
     (local.map(|v| v.0), remote)
 }
