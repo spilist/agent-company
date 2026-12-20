@@ -36,6 +36,9 @@ const FIXED_FAILURE: &str = "MCP fixed address did not answer or returned an unu
 const EXECUTABLE_IDENTITY: &str = "MCP did not identify its executable. Upgrade the entry from runtime/current and recheck. Read unverified";
 const LOCAL_SUCCESS: &str = "Local MCP initialize, tools/list and status confirmed on installed executable. Remote client unverified.";
 const FIXED_SUCCESS: &str = "Fixed-address MCP initialize, tools/list and status confirmed. URL executable identity and remote client unverified.";
+const FIXED_LOCAL_SUCCESS: &str = "Fixed-address MCP initialize, tools/list and status confirmed on installed executable. Remote client unverified.";
+const VIEWER_MISMATCH: &str =
+    "MCP status viewer differs from the expected session. Check the session credential and entry";
 
 struct Target {
     url: String,
@@ -73,11 +76,31 @@ fn target(value: &str) -> Check<Target> {
     })
 }
 
+pub(in crate::workspace) fn run_args(
+    target: &str,
+    token: &str,
+    thread: &str,
+    tail: &[&str],
+) -> Check<&'static str> {
+    let (mode, session) = match tail {
+        [] => (None, None),
+        [mode] => (Some(*mode), None),
+        [mode, session] => (Some(*mode), Some(*session)),
+        _ => {
+            return Err(Fault::Attention(
+                "Name at most the mode and expected session",
+            ));
+        }
+    };
+    run(target, Path::new(token), thread, mode, session)
+}
+
 pub(in crate::workspace) fn run(
     address: &str,
     path: &Path,
     thread: &str,
     mode: Option<&str>,
+    session: Option<&str>,
 ) -> Check<&'static str> {
     let target = target(address)?;
     if let Some(mode) = mode
@@ -225,17 +248,24 @@ pub(in crate::workspace) fn run(
             }
         }));
     }
+    let status: Value = serde_json::from_str(text).unwrap_or(Value::Null);
     if result["isError"] != false
         || content["type"] != "text"
-        || !serde_json::from_str::<Value>(text)
-            .is_ok_and(|value| super::super::valid_status(&value, thread))
+        || !super::super::valid_status(&status, thread)
     {
         return Err(Fault::Attention(
             "MCP status did not confirm the expected thread and board. Check the bridge configuration",
         ));
     }
+    if let Some(expected) = session
+        && status["viewer"].as_str() != Some(expected)
+    {
+        return Err(Fault::Attention(VIEWER_MISMATCH));
+    }
     Ok(if target.direct {
         LOCAL_SUCCESS
+    } else if target.local_identity {
+        FIXED_LOCAL_SUCCESS
     } else {
         FIXED_SUCCESS
     })
@@ -265,6 +295,7 @@ pub(in crate::workspace) fn known_diagnostic(message: &str) -> bool {
             | "MCP status failed. Check the connected thread"
             | "MCP lists status but status returned a tool error. Check the workspace service and session credential, then recheck"
             | "MCP status did not confirm the expected thread and board. Check the bridge configuration"
+            | VIEWER_MISMATCH
             | FIXED_FAILURE
     )
 }

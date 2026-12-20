@@ -105,7 +105,7 @@ const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN [--exi
        ac workspace key STORE [SESSION]
        ac workspace apply ENDPOINT CREDENTIAL_FILE REQUEST.json [ACTING_CREDENTIAL_FILE]
        ac workspace mcp ENDPOINT SESSION_CREDENTIAL THREAD
-       ac workspace mcp-check TARGET TOKEN_FILE THREAD [read|write]
+       ac workspace mcp-check TARGET TOKEN_FILE THREAD [read|write [SESSION]]
        ac workspace mcp-http ADDRESS TOKEN_FILE ENDPOINT SESSION_CREDENTIAL THREAD read|write
        ac workspace reply [--request] THREAD TEXT
        ac workspace reply --promise THREAD SOURCE UTC_DEADLINE TEXT
@@ -277,8 +277,8 @@ pub fn run(args: &[String]) -> Result<()> {
                 Some(&request),
             )?)?;
         }
-        ["mcp-check", target, token, thread, mode @ ..] if mode.len() <= 1 => {
-            match mcp::http::check::run(target, Path::new(token), thread, mode.first().copied()) {
+        ["mcp-check", target, token, thread, tail @ ..] => {
+            match mcp::http::check::run_args(target, token, thread, tail) {
                 Ok(message) => println!("{message}"),
                 Err(fault) => {
                     println!("{}", fault.message());

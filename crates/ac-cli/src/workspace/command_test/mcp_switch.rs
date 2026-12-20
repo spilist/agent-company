@@ -1,198 +1,17 @@
+use super::switch_support::*;
 use super::*;
+use sha2::{Digest, Sha256};
 use std::{
     fs,
-    io::{Read, Write},
-    net::{SocketAddr, TcpListener, TcpStream},
-    os::unix::fs::PermissionsExt,
+    net::{TcpListener, TcpStream},
     process::Command,
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
-    },
-    thread::JoinHandle,
     time::{Duration, Instant},
 };
-
-fn address_of(url: &str) -> SocketAddr {
-    url.trim_start_matches("http://")
-        .trim_end_matches("/mcp")
-        .parse()
-        .unwrap()
-}
-
-fn check(target: &str, token: &Path, thread: &str, mode: Option<&str>) -> (bool, String) {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_ac"));
-    command
-        .args(["workspace", "mcp-check", target])
-        .arg(token)
-        .arg(thread);
-    if let Some(mode) = mode {
-        command.arg(mode);
-    }
-    let output = command.output().unwrap();
-    (
-        output.status.success(),
-        format!(
-            "{}{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        ),
-    )
-}
-
-fn comments(w: &Workspace) -> usize {
-    w.show()["comments"].as_array().unwrap().len()
-}
-
-fn copy_token(path: &Path, token: &str) {
-    fs::write(path, token).unwrap();
-    fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
-}
-
-fn raw_post(url: &str, token: &str, body: &str) {
-    let mut stream = TcpStream::connect(address_of(url)).unwrap();
-    let request = format!(
-        "POST /mcp HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-        body.len()
-    );
-    stream.write_all(request.as_bytes()).unwrap();
-}
-
-fn read_head(stream: &mut TcpStream) -> std::io::Result<(Vec<u8>, usize)> {
-    let mut head = Vec::new();
-    let mut byte = [0u8; 1];
-    while !head.ends_with(b"\r\n\r\n") {
-        if stream.read(&mut byte)? == 0 {
-            break;
-        }
-        head.push(byte[0]);
-    }
-    let text = String::from_utf8_lossy(&head).to_ascii_lowercase();
-    let length = text
-        .lines()
-        .find_map(|line| line.strip_prefix("content-length:"))
-        .and_then(|value| value.trim().parse().ok())
-        .unwrap_or(0);
-    Ok((head, length))
-}
-
-fn force_close(head: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    for line in head.split(|byte| *byte == b'\n') {
-        let lower = String::from_utf8_lossy(line).to_ascii_lowercase();
-        if line == b"\r" || line.is_empty() || lower.starts_with("connection:") {
-            continue;
-        }
-        out.extend_from_slice(line);
-        out.push(b'\n');
-    }
-    out.extend_from_slice(b"Connection: close\r\n\r\n");
-    out
-}
-
-fn proxy(mut client: TcpStream, backend: Option<SocketAddr>) {
-    let _ = client.set_read_timeout(Some(Duration::from_secs(15)));
-    let refuse = |client: &mut TcpStream| {
-        let _ = client.write_all(
-            b"HTTP/1.1 502 Bad Gateway\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",
-        );
-    };
-    let Some(backend) = backend else {
-        refuse(&mut client);
-        return;
-    };
-    let Ok((head, length)) = read_head(&mut client) else {
-        return;
-    };
-    let mut body = vec![0; length];
-    if length > 0 && client.read_exact(&mut body).is_err() {
-        return;
-    }
-    let Ok(mut server) = TcpStream::connect_timeout(&backend, Duration::from_secs(2)) else {
-        refuse(&mut client);
-        return;
-    };
-    let _ = server.set_read_timeout(Some(Duration::from_secs(15)));
-    if server.write_all(&force_close(&head)).is_err()
-        || (length > 0 && server.write_all(&body).is_err())
-    {
-        refuse(&mut client);
-        return;
-    }
-    let Ok((rhead, rlength)) = read_head(&mut server) else {
-        refuse(&mut client);
-        return;
-    };
-    let mut rbody = vec![0; rlength];
-    if rlength > 0 && server.read_exact(&mut rbody).is_err() {
-        return;
-    }
-    let _ = client.write_all(&force_close(&rhead));
-    if rlength > 0 {
-        let _ = client.write_all(&rbody);
-    }
-}
-
-struct Router {
-    address: SocketAddr,
-    target: Arc<Mutex<Option<SocketAddr>>>,
-    stop: Arc<AtomicBool>,
-    handle: Option<JoinHandle<()>>,
-}
-
-impl Router {
-    fn start() -> Self {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        listener.set_nonblocking(true).unwrap();
-        let address = listener.local_addr().unwrap();
-        let target = Arc::new(Mutex::new(None));
-        let stop = Arc::new(AtomicBool::new(false));
-        let (shared, stopped) = (target.clone(), stop.clone());
-        let handle = std::thread::spawn(move || {
-            while !stopped.load(Ordering::Relaxed) {
-                match listener.accept() {
-                    Ok((client, _)) => {
-                        let backend = *shared.lock().unwrap();
-                        std::thread::spawn(move || proxy(client, backend));
-                    }
-                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                        std::thread::sleep(Duration::from_millis(2));
-                    }
-                    Err(_) => break,
-                }
-            }
-        });
-        Self {
-            address,
-            target,
-            stop,
-            handle: Some(handle),
-        }
-    }
-
-    fn url(&self) -> String {
-        format!("http://{}/mcp", self.address)
-    }
-
-    fn set(&self, backend: Option<SocketAddr>) {
-        *self.target.lock().unwrap() = backend;
-    }
-}
-
-impl Drop for Router {
-    fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
-        if let Some(handle) = self.handle.take() {
-            let _ = handle.join();
-        }
-    }
-}
 
 #[test]
 fn fixed_address_switch_keeps_thread_results_and_retires_the_old_host() {
     let w = Workspace::new();
     let main = start(&w);
-    super::super::super::create_work(&w, &main);
     let other = w.apply(
         "other",
         "commander",
@@ -201,6 +20,56 @@ fn fixed_address_switch_keeps_thread_results_and_retires_the_old_host() {
         .as_str()
         .unwrap()
         .to_owned();
+    w.apply(
+        "main-frame",
+        "worker-a",
+        super::super::super::frame(&w, &main),
+    );
+    w.apply(
+        "other-frame",
+        "worker-a",
+        super::super::super::frame(&w, &other),
+    );
+    super::super::super::create_work(&w, &main);
+    let other_basis = super::super::super::thread(&w, &other)["basis"].clone();
+    let other_q = w.apply(
+        "other-question",
+        "worker-a",
+        json!({"operation":"question","thread":other,"basis":other_basis,"body":"Separate question?","options":["Separate option"],"respondent":"worker-b","affects":[],"supersedes":null}),
+    )["result"]
+        .clone();
+    let other_qid = other_q["id"].as_str().unwrap().to_owned();
+    w.apply(
+        "other-answer",
+        "worker-b",
+        json!({"operation":"answer","thread":other,"question":other_qid,"basis":other_q["response_basis"],"body":"Separate answer"}),
+    );
+    let main_q = w.apply(
+        "main-question",
+        "worker-a",
+        super::super::super::question(&w, &main, "worker-b"),
+    )["result"]
+        .clone();
+    let main_qid = main_q["id"].as_str().unwrap().to_owned();
+    w.apply(
+        "main-answer",
+        "worker-b",
+        json!({"operation":"answer","thread":main,"question":main_qid,"basis":main_q["response_basis"],"body":"Whole first use"}),
+    );
+    let show = w.show();
+    let answer_of = |id: &str| {
+        show["questions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|q| q["id"] == id)
+            .unwrap()["answer"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let main_answer_id = answer_of(&main_qid);
+    let other_answer_id = answer_of(&other_qid);
     let token_a = w.directory.path().join("host-a.token");
     let mut a = launch(entry(
         &w,
@@ -224,64 +93,132 @@ fn fixed_address_switch_keeps_thread_results_and_retires_the_old_host() {
     let router = Router::start();
     router.set(Some(address_of(&a.url)));
     let fixed = router.url();
-    let (ok, said) = check(&fixed, &token_a, &main, Some("write"));
+    let (ok, said) = check_session(&fixed, &token_a, &main, "write", "worker-b");
     assert!(
         ok && said.contains("Fixed-address MCP initialize"),
         "{said}"
     );
     let local_a = address_of(&a.url).to_string();
-    let (ok, said) = check(&local_a, &token_a, &main, Some("write"));
+    let (ok, said) = check_session(&local_a, &token_a, &main, "write", "worker-b");
     assert!(ok && said.contains("Local MCP initialize"), "{said}");
+    let (failed, decisions_before) = call(&fixed, &token, "decisions", json!({}));
+    assert!(!failed, "{decisions_before}");
+    assert!(
+        decisions_before.contains(&main_qid)
+            && decisions_before.contains(&main_answer_id)
+            && decisions_before.contains("Whole first use")
+            && decisions_before.contains("worker-b")
+            && !decisions_before.contains(&other_qid)
+            && !decisions_before.contains(&other_answer_id)
+            && !decisions_before.contains("Separate answer"),
+        "{decisions_before}"
+    );
+    let (failed, status_before) = call(&fixed, &token, "status", json!({}));
+    assert!(!failed, "{status_before}");
+    let before: Value = serde_json::from_str(&status_before).unwrap();
+    assert_eq!(before["thread"]["id"], main);
+    assert_eq!(before["viewer"], "worker-b");
+    assert!(
+        !before["interpretations"].as_array().unwrap().is_empty(),
+        "{before}"
+    );
+
+    let local_b = address_of(&b.url).to_string();
+    let (ok, said) = check_session(&local_b, &token_a, &main, "write", "worker-b");
+    assert!(ok, "{said}");
 
     let quote = json!({"conversation":"provider/example","event":"u1","revision":"1","text":"Before switch"});
     let (failed, first) = call(&fixed, &token, "record_statement", quote.clone());
     assert!(!failed, "{first}");
-    let once = comments(&w);
+    let once = comment_count(&w);
     let quote_lost =
         json!({"conversation":"provider/example","event":"u2","revision":"1","text":"Lost reply"});
-    let before_lost = comments(&w);
+    let before_lost = comment_count(&w);
     raw_post(
         &fixed,
         &token,
         &tool("record_statement", quote_lost.clone()),
     );
     let waiting = Instant::now();
-    while comments(&w) == before_lost {
+    while comment_count(&w) == before_lost {
         assert!(waiting.elapsed() < Duration::from_secs(5));
         std::thread::sleep(Duration::from_millis(20));
     }
-    assert_eq!(comments(&w), once + 1);
+    assert_eq!(comment_count(&w), once + 1);
+    let lost_identity = json!([
+        quote_lost["conversation"],
+        quote_lost["event"],
+        quote_lost["revision"]
+    ]);
+    let lost_digest: String = Sha256::digest(
+        serde_json::to_vec(&json!([main, "record_statement", lost_identity])).unwrap(),
+    )
+    .iter()
+    .map(|byte| format!("{byte:02x}"))
+    .collect();
+    let lost_key = format!("mcp-{lost_digest}");
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    let stored: String = db
+        .query_row(
+            "SELECT receipt FROM workspace_requests WHERE key=?1",
+            [&lost_key],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let stored: Value = serde_json::from_str(&stored).unwrap();
     let a_said = a.said();
     assert!(
         a_said.contains("mcp tools/call status") && a_said.contains("record_statement"),
         "{a_said}"
     );
+    assert!(TcpStream::connect(address_of(&a.url)).is_err());
     router.set(Some(address_of(&b.url)));
+    let (ok, said) = check_session(&fixed, &token_a, &main, "write", "worker-b");
+    assert!(
+        ok && said.contains("Fixed-address MCP initialize"),
+        "{said}"
+    );
     let (failed, replayed) = call(&fixed, &token, "record_statement", quote.clone());
     assert!(!failed && replayed == first, "{replayed}");
-    assert_eq!(comments(&w), once + 1);
+    assert_eq!(comment_count(&w), once + 1);
     let (failed, lost_receipt) = call(&fixed, &token, "record_statement", quote_lost.clone());
     assert!(!failed, "{lost_receipt}");
     let receipt: Value = serde_json::from_str(&lost_receipt).unwrap();
+    assert_eq!(receipt, stored);
+    assert_eq!(receipt["key"], lost_key);
     assert_eq!(receipt["actor"], "worker-b");
-    assert_eq!(comments(&w), once + 1);
-    let (failed, _) = call(&fixed, &token, "record_statement", quote_lost);
+    let lost_comment = receipt["result"]["comment"].as_str().unwrap();
+    assert_eq!(
+        w.show()["comments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|comment| comment["id"] == lost_comment)
+            .count(),
+        1
+    );
+    assert_eq!(comment_count(&w), once + 1);
+    let (failed, lost_again) = call(&fixed, &token, "record_statement", quote_lost);
     assert!(!failed);
-    assert_eq!(comments(&w), once + 1);
+    assert_eq!(serde_json::from_str::<Value>(&lost_again).unwrap(), stored);
+    assert_eq!(comment_count(&w), once + 1);
     let changed =
         json!({"conversation":"provider/example","event":"u2","revision":"1","text":"Different"});
     let (failed, refused) = call(&fixed, &token, "record_statement", changed);
     assert!(failed && refused.contains("different input"), "{refused}");
-    assert_eq!(comments(&w), once + 1);
+    assert_eq!(comment_count(&w), once + 1);
 
-    let (failed, status) = call(&fixed, &token, "status", json!({}));
-    assert!(!failed, "{status}");
-    let status: Value = serde_json::from_str(&status).unwrap();
-    assert_eq!(status["thread"]["id"], main);
-    assert!(
-        !status.to_string().contains("Separate conversation"),
-        "{status}"
-    );
+    let (failed, decisions_after) = call(&fixed, &token, "decisions", json!({}));
+    assert!(!failed, "{decisions_after}");
+    assert_eq!(decisions_after, decisions_before);
+    let (failed, status_after) = call(&fixed, &token, "status", json!({}));
+    assert!(!failed, "{status_after}");
+    let after: Value = serde_json::from_str(&status_after).unwrap();
+    assert_eq!(after["thread"]["id"], main);
+    assert_eq!(after["viewer"], before["viewer"]);
+    assert_eq!(after["interpretations"], before["interpretations"]);
+    assert_eq!(after["frames"], before["frames"]);
+    assert!(!after.to_string().contains("Separate conversation"));
     let (failed, evidence) = call(&fixed, &token, "evidence", json!({}));
     assert!(!failed, "{evidence}");
     assert!(
@@ -425,9 +362,34 @@ fn candidate_preflight_rejects_wrong_mode_thread_token_and_bad_targets() {
         Some("write"),
     );
     assert!(!ok && said.contains("owner-only MCP token file"), "{said}");
+    let token_d = w.directory.path().join("d.token");
+    copy_token(&token_d, &token);
+    let mut d = launch(entry(
+        &w,
+        "127.0.0.1:0",
+        &token_d,
+        "worker-a",
+        &main,
+        "write",
+    ));
+    let d_addr = address_of(&d.url).to_string();
+    let (ok, said) = check_session(&d_addr, &token_d, &main, "write", "worker-a");
+    assert!(ok, "{said}");
+    let (ok, said) = check_session(&d_addr, &token_d, &main, "write", "worker-b");
+    assert!(
+        !ok && said.contains("viewer differs from the expected session"),
+        "{said}"
+    );
+    let (ok, said) = check(&d_addr, &token_d, &main, Some("write"));
+    assert!(ok, "{said}");
+    let (ok, said) = check_session(&a_addr, &token_a, &main, "write", "worker-a");
+    assert!(
+        !ok && said.contains("viewer differs from the expected session"),
+        "{said}"
+    );
     let (ok, said) = check(&a_addr, &token_a, &main, Some("all"));
     assert!(!ok && said.contains("read or write"), "{said}");
-    let _ = (a.said(), b.said(), c.said());
+    let _ = (a.said(), b.said(), c.said(), d.said());
 }
 
 #[test]
