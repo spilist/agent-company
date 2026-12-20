@@ -63,6 +63,12 @@ Local verification checks Rust formatting for the workspace and tools after isol
 It runs the documentation and structural checks right after the tool doctor, so a document, source language or file length error fails before the Lean build, models and test suites.
 On Linux with at least ten available CPUs and no explicit `RUST_TEST_THREADS`, local verification overlaps the model checks with hook tests, Clippy and web preparation after Lean and generated freshness pass.
 Both sides must finish successfully before Rust tests and Playwright run concurrently.
+Local verification and [the CI plan](../tools/xtask/ci.rs) share a handwritten rule for Playwright.
+Changes confined to Lean specifications, their toolchain or Markdown under `docs/design/reviews/` skip the browser suite.
+Editing existing or adding new top-level `web/tests/*.spec.ts` files with simple names runs those specs, even alongside the exempt paths.
+Other changes, including Rust, shared styles, fixtures, most documentation and unknown paths, run the full suite. An empty or unavailable diff also selects the full suite.
+Local verification includes untracked files and changes since the merge base with `origin/main` and records the selection in its reuse fingerprint.
+The CI web job skips browser setup and execution for an empty selection while retaining its other checks. A main push that needs verification selects the full suite.
 Local verification reserves four browser workers and uses [six to twelve Rust test threads](<design/Verification Efficiency.md#local-verification>) according to the available CPUs.
 An explicit thread setting keeps both pairs serial.
 A successful local run starting and ending on the same clean Git tree records the full tree ID and elapsed milliseconds in the shared Git directory under `ac-verify/`.
