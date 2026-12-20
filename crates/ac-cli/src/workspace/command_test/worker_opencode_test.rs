@@ -1,7 +1,15 @@
 use super::*;
 
 // Replay the actual response from before a retake, independent of HTTP timing.
-fn refuse_stale_exit(w: &Workspace, reported: Value) {
+pub(super) fn refuse_stale_pass(w: &Workspace, reported: Value, reason: &str) {
+    with_state(w, move || reported.clone(), |cmd| refused(cmd, reason));
+}
+
+pub(super) fn with_state(
+    w: &Workspace,
+    state: impl Fn() -> Value + Clone + Send + Sync + 'static,
+    run: impl FnOnce(Command),
+) {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(1)
         .enable_all()
@@ -13,18 +21,11 @@ fn refuse_stale_exit(w: &Workspace, reported: Value) {
     let endpoint = format!("http://{}/agent-company", listener.local_addr().unwrap());
     let app = axum::Router::new().route(
         "/agent-company/api/state",
-        axum::routing::get(move || async move { axum::Json(reported) }),
+        axum::routing::get(move || async move { axum::Json(state()) }),
     );
     runtime.spawn(async move { axum::serve(listener, app).await.unwrap() });
     let (store, key) = (w.store.to_str().unwrap(), w.credential(STARTER));
-    refused(
-        worker(
-            w,
-            "",
-            &["pass", store, &endpoint, key.to_str().unwrap(), "w5"],
-        ),
-        "worker task changed before exit",
-    );
+    run(worker(w, "", &["pass", store, &endpoint, key.to_str().unwrap(), "w5"]));
 }
 
 #[test]
@@ -216,7 +217,7 @@ fn an_opencode_worker_is_started_followed_and_closed() {
         json!({"operation":"take","task":TASK,"expected":w.basis()}),
     );
     stand.set(vec![agent("idle", json!({}))]);
-    refuse_stale_exit(&w, reported);
+    refuse_stale_pass(&w, reported, "worker task changed before exit");
     assert!(!Path::new(&format!("{files}/exit")).exists());
     stands(vec![], "vanished");
     stands(vec![agent("idle", json!({}))], "stalled");

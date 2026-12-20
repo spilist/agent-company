@@ -9,6 +9,7 @@ use serde::Deserialize;
 pub(super) struct Selection {
     session: Option<String>,
     seat: Option<bool>,
+    workers: Option<bool>,
     task: Option<String>,
 }
 
@@ -31,6 +32,11 @@ pub(super) async fn snapshot(
 ) -> std::result::Result<Response, (StatusCode, Json<Value>)> {
     if selection.seat == Some(true) {
         return blocking(move || store::seat_view(&app.root, &actor.0))
+            .await
+            .map(IntoResponse::into_response);
+    }
+    if selection.workers == Some(true) && selection.task.is_none() && selection.session.is_none() {
+        return blocking(move || store::workers_view(&app.root, &actor.0))
             .await
             .map(IntoResponse::into_response);
     }

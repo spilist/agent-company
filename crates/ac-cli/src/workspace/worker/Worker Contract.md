@@ -22,6 +22,7 @@ For up to eight seconds after launch, `start` checks the recorded live agent pan
 `enter` starts the CLI with only `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TERM`, `COLORTERM`, `TERM_PROGRAM`, `LANG`, `LC_*`, `TMUX`, `TMUX_PANE` and the names its adapter lists, `CODEX_HOME` or `CLAUDE_CONFIG_DIR`. For `agy` it also sets `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` so the file login is readable without SSH variables and without a hand-edited shell profile.
 A pane is the recorded one while overlord lists its id with the recorded shell's pid and start time or, until the exit status is written, with the pid in the `agent` mark; overlord lists the agent's own pid and start time while one runs.
 The exit mark is written only when overlord accepted the typed exit, the agent had already exited, or `pass` closed a pane whose composer overlord cannot read after the report, and a pane is closed only after a second reading still shows it as recorded.
+A local worker that has yet to report keeps its pane and slot when the guarded exit cannot confirm clear input. This includes a rested worker before its first take.
 
 ## Exit warnings
 
@@ -30,6 +31,9 @@ A different reason or an unreadable counter starts at one. Below three refusals 
 From the third refusal onward the pass returns `look` and asks for an actionable board warning.
 A successful exit or a return to work clears the counter and asks to remove the warning. Later working passes check for a surviving warning even when the counter has gone.
 Before releasing a slot, the pass reads the pane list again and keeps the slot and credential while another live agent occupies it.
+Before ordinary local exit or cleanup, [pass](pass.rs#pass) checks the recorded task, its sorties and the starting grant against the current journal. An [independent take](machines/host/retire.rs#active_except) on another task keeps the slot.
+After returning the observed conversations it checks for any route still held by the worker before closing the pane or revoking the grant. It checks again for held routes and running work after returning an abandoned task to ready and before removing the worker key.
+These checks observe the journal at each boundary. The pane, slot and journal do not share a transaction.
 
 The [publisher](reclaim.rs) skips an unchanged [fresh reading](fresh.rs) for the same starter and renews it at half its validity. It sends one subject and the report identity from the pass snapshot. A competing report or removal of that subject makes the edit stale. A later pass can try from its own snapshot. Upgrade the controller before the workers and drain old passes, which can still replace the entire set.
 The theorem `exit_refusal_exact` covers the count after a change of reason and the warning threshold for decoded values, with the count capped at the largest stored integer.
@@ -470,6 +474,7 @@ It checks that this process's local Overlord base (`AC_OVERLORD`) advertises `de
 It requires the recorded automatic pair, `go_fallback` and the `entry_go_fallback` written by `enter`, and the [Lean rule](../../journal/spec/Rotation/Usage.lean) `freeLimitFallback`: the free limit is observed, Go was enabled at entry, the Go reading is fresh and positive before the switch, and its account still matches the login.
 An older daemon without either the model-switch or automatic model-restoration capability is blocked with a board reason and no request. Overlord preserves the switch outcome separately from the continuation and restoration outcomes. If the switch succeeds and the continuation is definitely refused, Overlord restores the recorded free model; the episode is failed with both outcomes visible. If restoration is refused or uncertain, the board says that the paid model may remain active and recovery stops for a decision before resuming instead of retrying the recovery request.
 It also requires the task to be running with the same current sortie owner, worker route and live grant; any change leaves the reason on the board without calling Overlord.
+The [pending reading](limit_recovery.rs#show_condition) rechecks the task, take, route and grant after saving intent. A changed authority or unreadable response blocks the model switch.
 Before `take`, a rested idle `free_limit` on a ready task whose primary route is this registered worker with a live grant uses the same capability, login, Go-reading and Lean checks; its episode key is a `worker-limit-<digest>` seeded by the task, provider session, kind and `after_seq`, its authority requires phase `ready` with no current sortie, route and live grant, and the pass acts `look` instead of typing exit so a successful switch queues the fixed continuation and a blocked attempt keeps the board reason.
 Historical database events do not establish the current login's exhaustion, so selection starts free and the runtime recovery path handles an observed 429.
 The worker-owned `.worker/.ac/free-limit.lock` serializes one transition at a time and `.worker/.ac/free-limit.json` records the episode `worker-limit-<digest>`, state, reason, board condition and whether the board row has been reconciled.
@@ -755,6 +760,7 @@ A tick follows every worker the peer started, then reserves:
   A failure every worker shares, Overlord's session list, stops the tick before anything is reserved.
   The tick prints `{"act","reserve","workers"}` and fails after the reserve step when any worker or the reservation needs a person, so a held worker stays visible on every tick.
   For the current owned sortie the peer receives its engine, sortie, original route match and latest observation time and status.
+  A running take on a different task keeps the peer from sending exit even before it takes its reserved task. The controller checks again before returning conversations and completing the reservation.
   OpenCode also receives up to two recent limit notice IDs.
   The response size stays bounded independently of task and comment counts; the [process tests](../command_test/peer_start.rs) check that another task’s comments leave the response unchanged.
 - With a free slot, the peer checks `peerNetwork` before discovery, again before nominating a task, before launching any fresh or replayed reply, before claiming a slot, creating a window, sending the entry command and spawning the CLI and around registration before delivering the key. Any entry at `$STORE/network-hold` or failure to check it blocks starts on that peer. On macOS each check also waits up to three seconds for a new Network.framework default path. A missing, unsatisfied, expensive or constrained path blocks work. The peer reads a single Network.framework snapshot via macstate-sys.

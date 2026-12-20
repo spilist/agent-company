@@ -4,6 +4,7 @@ use std::{fs, io::Write, path::Path};
 
 // The same request is persisted before transmission so an uncertain send can be replayed.
 pub(super) fn trust_question(
+    store: &Path,
     endpoint: &str,
     starter: &Path,
     name: &str,
@@ -11,32 +12,28 @@ pub(super) fn trust_question(
     record: &Value,
     view: &Value,
 ) -> Result<()> {
-    trust_question_impl(endpoint, starter, name, files, record, view, true)
+    trust_question_impl(store, endpoint, starter, (name, files), record, view, true)
 }
 
 fn trust_question_impl(
+    store: &Path,
     endpoint: &str,
     starter: &Path,
-    name: &str,
-    files: &Path,
+    worker: (&str, &Path),
     record: &Value,
     view: &Value,
     rebase: bool,
 ) -> Result<()> {
+    let (name, files) = worker;
     let start = record["request"]
         .as_str()
         .ok_or("Worker has no start identity")?;
     let identity = crate::storage::digest(start.as_bytes());
     let prefix = format!("trust-{}-", &identity[..24]);
-    if view["questions"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .any(|question| {
-            question["id"]
-                .as_str()
-                .is_some_and(|id| id.starts_with(&prefix))
-        })
+    let db = crate::storage::read_database(&store.join("journal.sqlite3"))?;
+    if db
+        .prepare("SELECT 1 FROM workspace_questions WHERE id GLOB ?1")?
+        .exists([format!("{prefix}*")])?
     {
         return Ok(());
     }
@@ -73,13 +70,13 @@ fn trust_question_impl(
             // A 4xx is an authoritative refusal. Only discard a refused request after a fresh
             // read proves its basis changed; uncertain outcomes keep their exact key and body.
             if rebase && error.is::<client::Refused>() {
-                let fresh = client::json_call(endpoint, starter, "state", None)?;
+                let fresh = client::json_call(endpoint, starter, client::WORKERS, None)?;
                 let current = named(&fresh["threads"], "id", &record["task"])
                     .ok_or("The task has no conversation")?;
                 if current["basis"] != request["command"]["basis"] {
                     fs::remove_file(&path)?;
                     return trust_question_impl(
-                        endpoint, starter, name, files, record, &fresh, false,
+                        store, endpoint, starter, worker, record, &fresh, false,
                     );
                 }
             }

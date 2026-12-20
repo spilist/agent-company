@@ -125,6 +125,35 @@ fn a_reported_worker_held_on_unreadable_input_blocks_neither_its_peer_nor_new_wo
 }
 
 #[test]
+fn another_take_protects_a_peer_before_it_claims_the_reserved_task() {
+    let w = controller(&["fixture"], &[]);
+    let peer = Peer::new(&w);
+    peer.stand.set(vec![peer.shell()]);
+    switch(&w, "on", true, &[], 0);
+    let started = peer.step(&w)["reserve"].clone();
+    assert_eq!(started["agent"], "codex");
+    let name = started["name"].as_str().unwrap();
+    let files = peer.slot().join("tree/.worker/.ac");
+    fs::write(files.join("agent"), "123").unwrap();
+    let agent = |state: &str| pane("%5", "codex", "native-a", state, json!({"pid":123,"started":6,"cwd":peer.slot(),"task":{"finished_at":1}}));
+    peer.stand.set(vec![agent("running")]);
+    assert_eq!(peer.follow(&w)["act"], "register");
+    w.apply("second", "commander", json!({"operation":"open","title":"Independent","body":"More.","requirements":"Finish.","consumer":"commander","session":name}));
+    let source = w.show()["comments"][0]["source"].clone();
+    w.apply("extra","commander",json!({"operation":"grant","session":name,"scope":{"kind":"target","key":format!("task:{SECOND}")},"capabilities":["work"],"source":source,"reason":"Independent work"}));
+    w.apply("take", name, json!({"operation":"take","task":SECOND,"expected":w.basis_for(SECOND)}));
+    peer.stand.set(vec![agent("idle")]);
+    assert_eq!(peer.follow(&w)["act"], "wait");
+    assert!(!files.join("exit").exists());
+    let refusal = refused(&w, "fixture", json!({"op":"finish","name":name,"gone":true}));
+    assert!(refusal.contains("running another task"));
+    assert!(files.exists() && w.credential(name).exists());
+    assert_eq!(thread(&w.show(), SECOND)["session"], name);
+    report(&w, name, SECOND);
+    assert_eq!(peer.follow(&w)["act"], "exit");
+}
+
+#[test]
 fn cancellation_returns_authority_but_keeps_the_live_slot() {
     let mut w = controller(&["fixture"], &["second", "third"]);
     let peer = Peer::new(&w);

@@ -2,6 +2,8 @@ use super::{Result, types::ClientRequest};
 use serde_json::Value;
 use std::{fs, path::Path, time::Duration};
 
+mod workers;
+
 /// Only a refusal permits abandoning a pending request. Response text is diagnostic.
 #[derive(Debug)]
 pub(super) struct Refused(String);
@@ -15,7 +17,6 @@ impl std::fmt::Display for Refused {
 impl std::error::Error for Refused {}
 
 /// Every response is read whole, so each has a finite bound after decoding.
-/// Only the full snapshot may exceed the general one; image, vault and request-body limits are separate.
 const RESPONSE_LIMIT: u64 = 16 << 20;
 const STATE_LIMIT: u64 = 256 << 20;
 
@@ -80,6 +81,8 @@ pub fn json_call_timed(
 ) -> Result<Value> {
     acting_call_timed(endpoint, credential, None, route, request, seconds)
 }
+
+pub const WORKERS: &str = "state?workers=true";
 
 pub fn task_call(endpoint: &str, credential: &Path, task: &str) -> Result<Value> {
     crate::journal::store::validate_key(task)?;
@@ -279,13 +282,13 @@ fn send(
             Refused(detail).into()
         });
     }
-    match parsed {
-        Ok(value) => Ok(value),
-        Err(_) => Err(
-            "Workspace response could not be read; outcome unknown, retry the identical request"
-                .into(),
-        ),
+    let value = parsed.map_err(
+        |_| "Workspace response could not be read; outcome unknown, retry the identical request",
+    )?;
+    if route == WORKERS {
+        workers::validate(&value)?;
     }
+    Ok(value)
 }
 
 pub(super) fn validate_endpoint(endpoint: &str) -> Result<()> {

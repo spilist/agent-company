@@ -314,7 +314,15 @@ impl Controller<'_> {
         let files = self.root.join("peer-trust").join(name);
         fs::create_dir_all(&files)?;
         let record = json!({"task":row.task,"agent":agent,"request":request});
-        trust_alert::trust_question(self.endpoint, &self.key, name, &files, &record, &self.view)?;
+        trust_alert::trust_question(
+            self.root,
+            self.endpoint,
+            &self.key,
+            name,
+            &files,
+            &record,
+            &self.view,
+        )?;
         Ok(json!({"act":"asked","name":name}))
     }
 
@@ -329,7 +337,12 @@ impl Controller<'_> {
         if !rules::peer_finish(owned, gone) {
             return Err("Only the reserving host finishes, and only after its pane is gone".into());
         }
+        let journal = storage::read_database(&self.root.join("journal.sqlite3"))?;
+        if retire::active_except(&journal, name, Some(&row.task))? {
+            return Err("The worker is running another task. Keeping the slot.".into());
+        }
         reclaim::return_threads(self.endpoint, &self.key, name)?;
+        retire::check_unrouted(&journal, name)?;
         let grant = named(&self.view["grants"], "id", &json!(format!("{name}-grant")));
         if grant.is_some_and(|grant| grant["revoked_at"].is_null()) {
             self.administer(
@@ -338,6 +351,10 @@ impl Controller<'_> {
             )?;
         }
         reclaim::return_to_ready(self.endpoint, &self.key, name, &json!(row.task))?;
+        retire::check_unrouted(&journal, name)?;
+        if retire::active(&journal, name)? {
+            return Err("The worker is still running a task. Keeping the slot.".into());
+        }
         let path = credentials::path(self.root, Some(name))?;
         if path.exists() {
             fs::remove_file(path)?;
@@ -414,9 +431,10 @@ fn answer(root: &Path, endpoint: &str, key: &Path, host: &str) -> Result<Value> 
     let main = lifecycle::main_session(&db)?.ok_or("No current main")?;
     let key = seat::seat_credential(root, key, &main)
         .ok_or("Use the current main credential on the controller")?;
-    // Only selection reads the narrow board. Registration and recovery need full authority records.
     let route = match &request {
-        Request::Register { .. } | Request::Trust { .. } | Request::Finish { .. } => "state",
+        Request::Register { .. } | Request::Trust { .. } | Request::Finish { .. } => {
+            client::WORKERS
+        }
         _ => seat::STATE,
     };
     let controller = Controller {

@@ -488,6 +488,8 @@ mod derived_work_test;
 mod task_sources_test;
 #[path = "work_sources_test.rs"]
 mod work_sources_test;
+#[path = "worker_view.rs"]
+mod worker_view;
 
 #[path = "resume_fence_test.rs"]
 mod resume_fence_test;

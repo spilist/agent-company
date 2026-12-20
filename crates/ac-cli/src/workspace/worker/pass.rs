@@ -5,6 +5,7 @@ use std::{fs, path::Path};
 
 use super::generated::{Act, Facts};
 use super::lost_seat::{lost_to_other, route_left};
+use super::machines::retire;
 use super::reclaim::{base, conversation, held, named, source};
 
 /// The refusal of an agent whose composer overlord cannot read, such as OpenCode.
@@ -22,7 +23,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
     };
     let here = |p: &&overlord::Pane| ours(p) && json!(p.cwd) == record["cwd"];
     let panes = overlord::sessions(&base)?;
-    let view = client::json_call(endpoint, starter, "state", None)?;
+    let view = client::json_call(endpoint, starter, client::WORKERS, None)?;
     let grant = named(&view["grants"], "id", &json!(format!("{name}-grant")));
     let task_id = &record["task"];
     let task = named(&view["journal"]["tasks"], "id", task_id);
@@ -75,25 +76,36 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
     let displaced = restart.displaced(&tree, &view, &facts, &panes)?;
     // A take can commit while the state response or a pane lookup is in flight.
     // Check the recorded task before ordinary exit, close or release effects.
-    let check_task = |action: &str| -> Result<()> {
-        let db = crate::storage::read_database(&store.join("journal.sqlite3"))?;
-        let current = super::machines::retire::task_document(
-            &db,
-            task_id.as_str().ok_or("Missing worker task")?,
-        )?
-        .ok_or("Missing worker task before cleanup")?;
+    let check_task = |action: &str, returned: bool| -> Result<()> {
+        let mut db = crate::storage::read_database(&store.join("journal.sqlite3"))?;
+        let tx = db.transaction()?;
+        let id = task_id.as_str().ok_or("Missing worker task")?;
+        let current =
+            retire::task_document(&tx, id)?.ok_or("Missing worker task before cleanup")?;
         if task.is_none_or(|seen| {
             seen["state"] != json!(current.state)
                 || seen["current_sortie"] != json!(current.current_sortie)
+                || seen["sorties"] != json!(current.sorties)
+                || seen["latest_report"] != json!(current.latest_report)
+                || did("reports", "actor") != retire::reported(Some(&current), name)
         }) {
             return Err(
                 format!("The worker task changed before {action}. Keeping the slot.").into(),
             );
         }
+        if retire::active_except(&tx, name, Some(id))? {
+            return Err("The worker is running another task. Keeping the slot.".into());
+        }
+        if retire::revoked(&tx, name, id)? != grant.map(|g| !g["revoked_at"].is_null()) {
+            return Err("Worker authority changed. Keeping the slot.".into());
+        }
+        if returned {
+            retire::check_unrouted(&tx, name)?;
+        }
         Ok(())
     };
     let recheck = || -> Result<()> {
-        let now = client::json_call(endpoint, starter, "state", None)?;
+        let now = client::json_call(endpoint, starter, client::WORKERS, None)?;
         let current = overlord::sessions(&base)?;
         if !restart.displaced(&tree, &now, &facts, &current)?
             || (!facts.gone && !current.iter().any(|p| here(&p)))
@@ -132,6 +144,12 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
             .and_then(super::outcome::limit)
             .is_some_and(|limit| limit.kind == "free_limit");
     let no_sortie = Value::Null;
+    let notice_seen = |id: &str| -> Result<bool> {
+        let db = crate::storage::read_database(&store.join("journal.sqlite3"))?;
+        Ok(db
+            .prepare("SELECT 1 FROM workspace_comments WHERE id=?1")?
+            .exists([id])?)
+    };
     let mut act = super::generated::standing_act(standing);
     let limit_note = if act == Act::Release {
         None
@@ -144,7 +162,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
             last: Some(last),
             registered,
             sortie,
-            comments: &view["comments"],
+            notice_seen: &notice_seen,
             name,
             token: &token,
             files: &files,
@@ -159,7 +177,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
             last: None,
             registered,
             sortie: &no_sortie,
-            comments: &view["comments"],
+            notice_seen: &notice_seen,
             name,
             token: &token,
             files: &files,
@@ -195,7 +213,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
         if displaced {
             return recheck();
         }
-        check_task("cleanup")?;
+        check_task("cleanup", false)?;
         for thread in view["threads"]
             .as_array()
             .into_iter()
@@ -218,14 +236,14 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
             );
             // A moved route releases the slot; a route still ours, or one that cannot be read, keeps it.
             if let Err(error) = sent {
-                let current = client::json_call(endpoint, starter, "state", None);
+                let current = client::json_call(endpoint, starter, client::WORKERS, None);
                 if current.is_ok_and(|now| route_left(&now, thread_id, name)) {
                     continue;
                 }
                 return Err(error);
             }
         }
-        Ok(())
+        check_task("cleanup", true)
     };
     if super::generated::trust_alert(&facts, child.is_some(), true) {
         let agent = record["agent"].as_str().and_then(ac_agents::agent);
@@ -234,7 +252,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
             .and_then(|p| overlord::screen(&base, p).ok())
             .is_some_and(|screen| agent.is_some_and(|a| a.trust_prompt(&screen)));
         if super::generated::trust_alert(&facts, child.is_some(), detected) {
-            trust_alert::trust_question(endpoint, starter, name, &files, &record, &view)?;
+            trust_alert::trust_question(store, endpoint, starter, name, &files, &record, &view)?;
         }
     }
     if act != Act::Exit {
@@ -264,8 +282,9 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
         && lost_to_other(&view, task_id, name)
     {
         // Decide again on fresh state: one that registered, took or changed hands in between stays.
-        let now = client::json_call(endpoint, starter, "state", None)?;
+        let now = client::json_call(endpoint, starter, client::WORKERS, None)?;
         if lost_to_other(&now, task_id, name) && slots::uncommitted(&tree)?.is_empty() {
+            check_task("cleanup", true)?;
             window::write(&token, files.join("exit"), "")?;
             act = Act::Close;
             says = format!(
@@ -300,7 +319,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
                 send(starter, "assign", None, assign)?;
             }
             if record["resume_report"].is_string() {
-                let now = client::json_call(endpoint, starter, "state", None)?;
+                let now = client::json_call(endpoint, starter, client::WORKERS, None)?;
                 if !restart.assigned(&now)? {
                     return Err("Restart assignment changed before credential delivery".into());
                 }
@@ -314,7 +333,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
             if displaced {
                 recheck()?;
             } else {
-                check_task("exit")?;
+                check_task("exit", false)?;
             }
             let agent = record["agent"].as_str().unwrap_or_default();
             let worker = ac_agents::worker::worker(agent).ok_or("AGENT is not a known agent")?;
@@ -336,12 +355,12 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
                         overlord::keys(&base, pane, Some(session), &request, exit)?
                     };
                     typed = json!(refused.as_deref().unwrap_or(exit));
-                    // An agent that cannot report a clear composer is never asked to exit;
-                    // its report or wait is recorded, so the pane is closed instead.
-                    if refused.as_deref() == Some(UNREADABLE_COMPOSER) && !displaced {
+                    let can_close = facts.reported && !displaced;
+                    if can_close && refused.as_deref() == Some(UNREADABLE_COMPOSER) {
                         if !overlord::sessions(&base)?.iter().any(|p| here(&p)) {
                             return Err("The pane changed; nothing was closed".into());
                         }
+                        check_task("exit", false)?;
                         overlord::close(&base, pane)?;
                         typed = json!("closed the pane");
                         false
@@ -450,6 +469,15 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
                         recheck()?;
                     } else {
                         super::reclaim::return_to_ready(endpoint, starter, name, &record["task"])?;
+                        let mut db = crate::storage::read_database(&store.join("journal.sqlite3"))?;
+                        let tx = db.transaction()?;
+                        retire::check_unrouted(&tx, name)?;
+                        if retire::active(&tx, name)? {
+                            return Err(
+                                "The worker is still running a task. Keeping the slot.".into()
+                            );
+                        }
+                        drop(tx);
                         if let Some(pane_id) = record["pane"].as_str()
                             && overlord::sessions(&base)?.iter().any(|p| here(&p))
                         {
