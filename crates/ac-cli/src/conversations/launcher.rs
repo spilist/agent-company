@@ -226,14 +226,45 @@ fn run(provider: &str, pending: bool, event: Option<&str>, warning: impl Fn(&str
     Ok(())
 }
 
+/// Is this warning new for this provider and checkout? A stale or failing context hook stays so
+/// for every input; the first notice is enough until the hook recovers, and then it is forgotten.
+fn first_notice(provider: &str, message: &str, record: bool) -> bool {
+    let Some(runtime) = env::var_os("XDG_RUNTIME_DIR").filter(|dir| !dir.is_empty()) else {
+        return record;
+    };
+    let Ok(cwd) = env::current_dir() else {
+        return record;
+    };
+    let name = format!(
+        "{:x}",
+        Sha256::digest(format!("{provider}\n{}", cwd.display()))
+    );
+    let dir = PathBuf::from(runtime).join("agent-company/context-fault");
+    let path = dir.join(name);
+    if !record {
+        let _ = fs::remove_file(path);
+        return false;
+    }
+    if fs::read_to_string(&path).is_ok_and(|saved| saved == message) {
+        return false;
+    }
+    let _ = fs::create_dir_all(&dir).and_then(|()| fs::write(&path, message));
+    true
+}
+
 pub(super) fn launch(provider: &str, pending: bool) {
     let input = if pending { pending_event() } else { Ok(None) };
     if pending && matches!(input, Ok(None)) {
         return;
     }
     let event = input.as_ref().ok().and_then(|v| v.as_deref());
+    let warned = std::cell::Cell::new(false);
     let warning = |message: &str| {
+        warned.set(true);
         let reason = format!("{message} Run cargo xtask context-hook-build.");
+        if !first_notice(provider, &reason, true) {
+            return;
+        }
         if let Some(agent) = ac_agents::agent(provider)
             && let Some(raw) = event
             && let Ok(value) = serde_json::from_str(raw)
@@ -244,10 +275,13 @@ pub(super) fn launch(provider: &str, pending: bool) {
             println!("{}", serde_json::json!({"systemMessage":reason}));
         }
     };
-    if input.is_err() || run(provider, pending, event, warning).is_err() {
+    if input.is_err() || run(provider, pending, event, &warning).is_err() {
         warning(
             "Agent Company context hook is unavailable or its executable failed verification; this input may not be captured.",
         )
+    }
+    if !warned.get() {
+        first_notice(provider, "", false);
     }
 }
 
