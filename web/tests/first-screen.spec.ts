@@ -115,6 +115,9 @@ test('goals show squares and counts with no tap and list work on one tap; decisi
       await page.goto(`${f.origin}/agent-company/`);
       const row = goals.locator(`[data-turn="${ready}"]`);
       await expect(row).toContainText(/^On hold · no worker named · Observe the journey · unclaimed for/);
+      // No premortem sample names this goal, so it reads as not checked, never as healthy.
+      await expect(goals.locator('[data-check]')).toHaveText(/^Not checked yet · no sample$/);
+      await expect(goals.locator('[data-check]')).toHaveAttribute('data-check', 'unobserved');
     }
     await f.apply('fixture-codex', { operation: 'hold', thread: ready, seconds: 0, reason: 'The gate passed' });
     await page.goto(`${f.origin}/agent-company/`);
@@ -729,4 +732,54 @@ test('phone home shows missing company lead, WIP limit and standing checks as vi
   await expect(main.locator('[data-stall="conditions"] a')).toHaveAttribute('href', /area%3Aac%3Acompany|area:ac:company/);
   await expect(main.locator('[data-build-details]')).toHaveCount(0);
   await page.screenshot({ path: info.outputPath('home-stalled-390.png') });
+});
+
+test('a goal whose checked work changed shows both states and the sampled hold reason on phone and desktop', async ({ browser }) => {
+  test.setTimeout(90000);
+  const f = new Fixture();
+  try {
+    await f.start();
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Show progress and say who can release a blocked shipment.', session: 'fixture-codex' })).result.thread as string;
+    await f.enroll();
+    const source = (await f.state()).comments.find(c => c.thread === thread && c.actor === 'commander')!.source;
+    const mission = (await f.apply('fixture-codex', { operation: 'interpret', thread, basis: (await f.thread(thread)).basis, mission: null, mission_revision: null, title: 'Restore service', intent: 'Track readiness and the person who can act.', source, reason: 'Readiness check.' })).result.object as string;
+    const task = (await f.apply('fixture-codex', { operation: 'work', thread, basis: (await f.thread(thread)).basis, mission, mission_revision: 1, title: 'Restore the checkout service', requirements: '1. The board shows the blocker and its evidence.', consumer: 'commander', session: null })).result.object as string;
+    await f.stop();
+    const db = new DatabaseSync(join(f.store, 'journal.sqlite3'));
+    try {
+      const now = Math.floor(Date.now() / 1000);
+      const at = new Date(now * 1000).toISOString();
+      db.exec("DELETE FROM workspace_schedule_runs WHERE device='goal-premortem'; DELETE FROM workspace_schedules WHERE device='goal-premortem'");
+      db.prepare("INSERT INTO workspace_schedules VALUES ('goal-premortem',10800,?,?,?,?)").run(now + 10800, now, now, 'Sampled goals');
+      const sample = {
+        at,
+        goals: { [mission]: { open: {} } },
+        checks: { s1: { goal: mission, task, state: 'paused', since: new Date((now - 14400) * 1000).toISOString(), next: 'Respect the recorded wait and check its release', pause: { hold: 'Awaiting finance approval', by: 'fixture-codex' }, latest_main_comment: null } },
+        reports: {},
+        departures: {},
+      };
+      db.prepare("INSERT INTO workspace_schedule_runs VALUES('goal-premortem',?,?,?,?)").run(now, now, now, JSON.stringify(sample));
+    } finally { db.close(); }
+    await f.restart();
+    await f.connect(page);
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: width === 390 ? 844 : 800 });
+      await page.goto(`${f.origin}/agent-company/`);
+      const goals = page.locator('main').getByRole('region', { name: 'Goals', exact: true });
+      const card = goals.locator(`[data-goal="${mission}"]`);
+      const check = card.locator('[data-check]');
+      await expect(check).toHaveAttribute('data-check', 'changed');
+      await expect(check).toContainText('Work changed since check');
+      await expect(check).toContainText('1 current task not covered');
+      await expect(check).toContainText('1 paused on a recorded wait');
+      await expect(check).toContainText('sampled');
+      await card.locator('details summary').first().click();
+      const item = card.locator(`[data-check-item="${task}"]`);
+      await expect(item).toContainText('last check: paused');
+      await expect(item).toContainText('held by Codex worker: Awaiting finance approval');
+      await expect(item).toContainText('next: Respect the recorded wait and check its release');
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    }
+  } finally { await f.close(); }
 });
