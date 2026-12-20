@@ -215,14 +215,7 @@ pub(super) fn step(
         "UPDATE landing_progress SET review_commit=?1, review_receipt=?2 WHERE task=?3 AND report=?4",
         params![result["review_commit"].as_str(), result["review_receipt"].as_str(), work.task, work.report],
     )?;
-    let mut rerun_after = match result["rerun_resend"].as_str() {
-        Some(run)
-            if serial && super::generated::rerun_resend(true, super::rerun::sent(&tx, work)?) =>
-        {
-            Some(run.to_owned())
-        }
-        _ => None,
-    };
+    let mut rerun_after = None;
     match result["action"].as_str() {
         Some("fence_install") => {
             let commit = result["merged_commit"]
@@ -305,14 +298,16 @@ pub(super) fn step(
         _ => (),
     }
     tx.commit()?;
-    if let Some(id) = rerun_after {
-        match super::rerun::request(&id) {
-            Ok(()) => super::rerun::confirm(&db, work)?,
-            Err(error) => pass.reasons.push(format!(
-                "Queue report {} rerun of run {id} not confirmed. {error}",
-                work.report
-            )),
+    if let Some(id) = rerun_after
+        && let Err(error) = super::rerun::request(&id)
+    {
+        if !error.to_string().contains("outcome unknown") {
+            super::rerun::refused(&db, work)?;
         }
+        pass.reasons.push(format!(
+            "Queue report {} rerun of run {id} not confirmed. {error}",
+            work.report
+        ));
     }
     if serial {
         let done = result["action"] == "done";

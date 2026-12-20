@@ -429,20 +429,13 @@ pub fn rerun_asked(recorded: bool, same_run: bool) -> bool {
 
 /// Whether CI still shows the failure the recorded rerun was asked from: the asked attempt or an
 /// earlier one, within half an hour of asking. A later attempt is the rerun's own result, and a rerun
-/// still unseen after half an hour counts as spent, so an uncertain request can neither repeat the
-/// rerun nor hold the report forever.
+/// still unseen after half an hour counts as spent. A request whose outcome is unknown is never sent
+/// again, so it can neither repeat the rerun nor hold the report forever; a request GitHub refused is
+/// recorded as not asked.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn rerun_waits(observed: u64, asked: u64, age_s: u64) -> bool {
     (observed <= asked) && (age_s < 1800)
-}
-
-/// While CI still shows the asked attempt, the queue asks GitHub again only when no earlier request
-/// was confirmed sent, so an accepted rerun is never asked twice.
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn rerun_resend(pending: bool, sent: bool) -> bool {
-    pending && !sent
 }
 
 /// A Verify failure as the ac queue acts on it: none, or a failure whose single same-tree rerun
@@ -872,7 +865,6 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "alternative_review" => alternative_review(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "rerun_asked" => rerun_asked(Case::read(&args[0]), Case::read(&args[1])).show(),
         "rerun_waits" => rerun_waits(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
-        "rerun_resend" => rerun_resend(Case::read(&args[0]), Case::read(&args[1])).show(),
         "failure" => failure(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "serial_action" => serial_action(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5]), Case::read(&args[6])).show(),
         "sha_action" => sha_action(&<ShaFacts>::read(&args[0])).show(),

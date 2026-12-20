@@ -22,23 +22,15 @@ pub(super) fn record(db: &Connection, work: &Work, result: &Value) -> Result<Opt
         .map(|(id, attempt)| format!("{id}:{attempt}"));
     db.execute(
         "INSERT INTO landing_rerun(task,report,head,run,asked) VALUES(?1,?2,?3,?4,unixepoch('now'))
-         ON CONFLICT(task) DO UPDATE SET report=excluded.report,head=excluded.head,run=excluded.run,asked=excluded.asked,sent=NULL",
+         ON CONFLICT(task) DO UPDATE SET report=excluded.report,head=excluded.head,run=excluded.run,asked=excluded.asked",
         params![work.task, work.report, work.commit, run],
     )?;
     Ok(run.and(id.map(str::to_owned)))
 }
 
-pub(super) fn sent(db: &Connection, work: &Work) -> Result<bool> {
-    Ok(db.query_row(
-        "SELECT EXISTS(SELECT 1 FROM landing_rerun WHERE task=?1 AND report=?2 AND head=?3 AND sent=1)",
-        params![work.task, work.report, work.commit],
-        |r| r.get(0),
-    )?)
-}
-
-pub(super) fn confirm(db: &Connection, work: &Work) -> Result<()> {
+pub(super) fn refused(db: &Connection, work: &Work) -> Result<()> {
     db.execute(
-        "UPDATE landing_rerun SET sent=1 WHERE task=?1 AND report=?2 AND head=?3",
+        "UPDATE landing_rerun SET run=NULL WHERE task=?1 AND report=?2 AND head=?3",
         params![work.task, work.report, work.commit],
     )?;
     Ok(())
@@ -131,7 +123,7 @@ mod tests {
     #[test]
     fn the_recorded_rerun_round_trips_and_an_unknown_attempt_is_no_request() {
         let db = Connection::open_in_memory().unwrap();
-        db.execute_batch("CREATE TABLE landing_rerun(task TEXT PRIMARY KEY, report TEXT NOT NULL, head TEXT NOT NULL, run TEXT, asked INTEGER, sent INTEGER) STRICT;").unwrap();
+        db.execute_batch("CREATE TABLE landing_rerun(task TEXT PRIMARY KEY, report TEXT NOT NULL, head TEXT NOT NULL, run TEXT, asked INTEGER) STRICT;").unwrap();
         let work = Work {
             task: "t".into(),
             report: "r".into(),
@@ -163,10 +155,19 @@ mod tests {
             None,
             "another report has asked nothing"
         );
-        assert!(!sent(&db, &work).unwrap());
-        confirm(&db, &work).unwrap();
-        assert!(sent(&db, &work).unwrap());
-        assert!(!sent(&db, &other).unwrap());
+        refused(&db, &other).unwrap();
+        assert_eq!(
+            recorded(&db, &work).unwrap().unwrap().0.as_deref(),
+            Some("9:1")
+        );
+        refused(&db, &work).unwrap();
+        let row = recorded(&db, &work).unwrap().unwrap();
+        assert_eq!(
+            action(view(&row), &failed(Some("9"), Some(1))),
+            (Action::Retry, "failed".into()),
+            "a refused request repairs at once and says so"
+        );
+        record(&db, &work, &failed(Some("9"), Some(1))).unwrap();
         assert_eq!(record(&db, &work, &failed(Some("9"), None)).unwrap(), None);
         let row = recorded(&db, &work).unwrap().unwrap();
         assert_eq!(row.0, None);

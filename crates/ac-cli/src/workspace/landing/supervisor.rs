@@ -180,7 +180,6 @@ fn tick(
     tx.execute_batch("CREATE TABLE IF NOT EXISTS landing_rerun(task TEXT PRIMARY KEY, report TEXT NOT NULL, head TEXT NOT NULL) STRICT;")?;
     let _ = tx.execute_batch("ALTER TABLE landing_rerun ADD COLUMN run TEXT;");
     let _ = tx.execute_batch("ALTER TABLE landing_rerun ADD COLUMN asked INTEGER;");
-    let _ = tx.execute_batch("ALTER TABLE landing_rerun ADD COLUMN sent INTEGER;");
     tx.execute_batch("CREATE TABLE IF NOT EXISTS landing_conflict_rounds(task TEXT PRIMARY KEY, rounds INTEGER NOT NULL) STRICT;")?;
     tx.execute_batch("CREATE TABLE IF NOT EXISTS landing_review_rounds(task TEXT PRIMARY KEY, rounds INTEGER NOT NULL) STRICT;")?;
     tx.execute_batch("CREATE TABLE IF NOT EXISTS landing_gate_retry(task TEXT NOT NULL, commit_oid TEXT NOT NULL, attempts INTEGER NOT NULL, PRIMARY KEY(task,commit_oid)) STRICT;")?;

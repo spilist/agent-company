@@ -12,8 +12,9 @@ theorem another_run_gets_its_own_rerun (recorded : Bool) :
 
 /-- Whether CI still shows the failure the recorded rerun was asked from: the asked attempt or an
 earlier one, within half an hour of asking. A later attempt is the rerun's own result, and a rerun
-still unseen after half an hour counts as spent, so an uncertain request can neither repeat the
-rerun nor hold the report forever. -/
+still unseen after half an hour counts as spent. A request whose outcome is unknown is never sent
+again, so it can neither repeat the rerun nor hold the report forever; a request GitHub refused is
+recorded as not asked. -/
 def rerunWaits (observed asked ageS : Nat) : Bool := observed ≤ asked && ageS < 1800
 
 theorem stale_attempt_waits (attempt : Nat) : rerunWaits attempt attempt 0 = true := by
@@ -25,13 +26,6 @@ theorem later_attempt_is_the_rerun (observed asked ageS : Nat) (h : asked < obse
 
 theorem unseen_rerun_expires (observed asked : Nat) : rerunWaits observed asked 1800 = false := by
   simp [rerunWaits]
-
-/-- While CI still shows the asked attempt, the queue asks GitHub again only when no earlier request
-was confirmed sent, so an accepted rerun is never asked twice. -/
-def rerunResend (pending sent : Bool) : Bool := pending && !sent
-
-theorem a_confirmed_rerun_is_not_asked_again (pending : Bool) :
-    rerunResend pending true = false := by simp [rerunResend]
 
 /-- A Verify failure as the ac queue acts on it: none, or a failure whose single same-tree rerun
 is not asked yet (`fresh`), asked but not yet visible (`pending`), or already spent. -/
