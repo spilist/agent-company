@@ -102,6 +102,12 @@ When uncertain use `decision`.
 `decision` asks for a recorded choice. Main makes it or asks the commander, as under [Who decides](#who-decides). Report and stop; do not wait for the commander.
 Never include the row for private work or when publication is forbidden.
 A report without this handoff stays outside the queue, including PRs opened before activation.
+While the queue is enabled, the server refuses an ac report with a passing gate and a full commit that has neither a valid row nor exactly one `{"reference":"ac:outside-queue","observation":"<why>"}` row; nothing is recorded, the take stays open and the corrected request can reuse its key.
+Use the `ac:outside-queue` row for intended manual, private or unapproved delivery, never both rows.
+The receipt's `result.handoff.status` says `handoff_recorded`, `outside_queue`, `not_queued` (an `ac:queue` row without a passing gate or commit) or `not_applicable`, and main's report notice names the same state before the summary.
+A recorded handoff is not yet a queue result; follow the task for it.
+If an authorized handoff was missed, the consumer can return the current report with the specific gap and request fresh verification from its checkpoint.
+A later comment cannot enroll an existing report.
 
 ### Enable for the first run
 

@@ -109,6 +109,11 @@ A report needs your explicit acknowledgement of each selected main or commander 
    Run executable claims. Remove covered checks, replay the same fault before and after, restore lost detection and report handwritten and runtime costs.
 3. What slowed this PR down and how did you reproduce it? For manual and automatic publication, use the optional [private friction comment](../../../docs/Landing.md#pr-friction) once before reporting. Skip repeats on repair.
 4. `report` with `commit` set only for repository changes to the full Git object ID of the committed result, one `evidence` entry for each completion condition, the command or file and what you observed there, `gate` with `status` `pass`/`fail`/`not_run` and its `observation`, and a `summary` that names any condition left unmet.
-5. End the turn and take no other work; the pass that follows closes the session and releases the slot.
+   For a passing ac report with a commit while the automatic queue is on, add exactly one extra evidence row: `ac:queue` only for verified public work authorized for that queue (`decision`, or `routine` only as [Landing](../../../docs/Landing.md#automatic-queue-handoff) allows), otherwise `ac:outside-queue` with the reason.
+5. Check `result.handoff` in the receipt before ending.
+   A “Report not sent” refusal keeps the take open: correct the evidence and resend with the same key.
+   If the receipt says `outside_queue` or `not_queued` unexpectedly, tell main on the task so the consumer can return the current report.
+   End the turn and take no other work.
+   The pass that follows closes the session and releases the slot.
 
 With nothing produced, do not report: after a take send `wait`, before one a `comment` (show-only), stating plainly that nothing was produced, why, and what was tried.

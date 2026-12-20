@@ -71,7 +71,7 @@ pub(in crate::workspace) fn seat_view(root: &Path, viewer: &str) -> Result<Value
     Ok(json!({
         "journal":{"tasks":tasks,"missions":missions}, "sessions":sessions,
         "threads":threads, "questions":questions, "goals":goals,
-        "seat":{"machines":machines}, "idle_offer":{"held":offers.held}
+        "seat":{"machines":machines,"automatic_queue":crate::workspace::landing::serial::enabled()}, "idle_offer":{"held":offers.held}
     }))
 }
 

@@ -367,6 +367,7 @@ pub struct Retro {
 
 #[derive(Debug, Serialize)]
 pub struct SeatStatus {
+    pub automatic_queue: bool,
     pub(crate) machines: Vec<super::worker::machines::Machine>,
     pub enabled: bool,
     pub skip: Vec<String>,

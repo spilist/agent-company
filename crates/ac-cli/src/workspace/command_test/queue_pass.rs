@@ -1,0 +1,287 @@
+use super::*;
+use std::{fs, process::Output};
+
+const TASK: &str = "ws-request-task";
+const DECLARED: &str = "private fixture, no publication";
+struct Case {
+    w: Workspace,
+    report: Value,
+}
+fn queue(w: &mut Workspace, on: bool) {
+    w.stop();
+    for file in ["builtin-landing", "serial-queue"] {
+        let path = w.directory.path().join(file);
+        if on {
+            fs::write(path, "").unwrap();
+        } else {
+            let _ = fs::remove_file(path);
+        }
+    }
+    w.start();
+}
+fn open(automatic: bool, foreign: bool) -> Case {
+    let mut w = Workspace::new();
+    if automatic {
+        queue(&mut w, true);
+    }
+    if foreign {
+        w.apply("foreign-repo","commander",json!({"operation":"repository","slug":"foreign","remote":"https://example.test/unit.git","reason":"Different repository"}));
+        w.apply("request","commander",json!({"operation":"open","title":"Other","body":"Other","requirements":"Other","session":"worker-a","consumer":"commander","repository":"foreign"}));
+        let source = w.show()["comments"][0]["source"].clone();
+        w.apply("grant-a","commander",json!({"operation":"grant","session":"worker-a","scope":{"kind":"company"},"capabilities":["work"],"source":source,"reason":"Fixture"}));
+    } else {
+        w.open();
+    }
+    let take = w.apply(
+        "take",
+        "worker-a",
+        json!({"operation":"take","task":TASK,"expected":w.basis()}),
+    );
+    let report = json!({"operation":"report","task":TASK,"expected":w.basis(),"sortie":take["result"]["key"],"summary":"Deliver fixture","commit":"1".repeat(40),"gate":{"status":"pass","observation":"Verification passed"},"evidence":[{"reference":"test","observation":"Independent result"}]});
+    Case { w, report }
+}
+impl Case {
+    fn with(&self, rows: &[(&str, &str)]) -> Value {
+        let mut r = self.report.clone();
+        for (reference, observation) in rows {
+            r["evidence"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!({"reference":reference,"observation":observation}));
+        }
+        r
+    }
+    fn report(&self, modes: &[&str]) -> Value {
+        self.with(&modes.iter().map(|m| ("ac:queue", *m)).collect::<Vec<_>>())
+    }
+    fn outside(&self) -> Value {
+        self.with(&[("ac:outside-queue", DECLARED)])
+    }
+    fn submit_as(&self, actor: &str, req: Value) -> Output {
+        self.w.command("report", actor, req).output().unwrap()
+    }
+    fn submit(&self, req: Value) -> Output {
+        self.submit_as("worker-a", req)
+    }
+    fn count(&self) -> i64 {
+        rusqlite::Connection::open(self.w.store.join("journal.sqlite3"))
+            .unwrap()
+            .query_row(
+                "SELECT count(*) FROM workspace_requests WHERE key='report'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap()
+    }
+    fn note(&self) -> String {
+        self.w.show()["comments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["id"] == "report")
+            .unwrap()["body"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    }
+    fn refused(&self, out: &Output) -> String {
+        assert!(!out.status.success(), "accepted");
+        assert_eq!(self.count(), 0);
+        let view = self.w.show();
+        assert_eq!(view["journal"]["tasks"][0]["state"]["phase"], "running");
+        String::from_utf8_lossy(&out.stderr).into_owned()
+    }
+    fn delivered(&self, modes: &[&str]) {
+        let v = self.w.show();
+        let t = &v["journal"]["tasks"][0];
+        assert_eq!(t["state"]["phase"], "reported");
+        let reports = t["reports"].as_array().unwrap();
+        assert_eq!(reports.len(), 1);
+        let rows = reports[0]["evidence"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|e| e["reference"] == "ac:queue")
+            .map(|e| e["observation"].as_str().unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(rows, modes);
+        assert_eq!(self.count(), 1);
+    }
+}
+fn handoff(out: Output) -> Value {
+    success(out)["result"]["handoff"].clone()
+}
+#[test]
+fn omission_leaves_take_open_then_corrected_report_replays() {
+    let c = open(true, false);
+    let err = c.refused(&c.submit(c.report(&[])));
+    for word in [
+        "Report not sent",
+        "ac:outside-queue",
+        "ac:queue",
+        "decision",
+        "routine",
+        "Never add ac:queue or publish",
+    ] {
+        assert!(err.contains(word), "{word}: {err}");
+    }
+    assert!(
+        !c.w.show()["comments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["id"] == "report")
+    );
+    let fixed = c.report(&["decision"]);
+    let first = success(c.submit(fixed.clone()));
+    assert_eq!(first["result"]["handoff"]["status"], "handoff_recorded");
+    assert_eq!(first["result"]["handoff"]["mode"], "decision");
+    assert_eq!(first, success(c.submit(fixed)));
+    assert!(!c.submit(c.report(&["routine"])).status.success());
+    assert!(
+        c.note()
+            .contains("Automatic queue handoff recorded (decision)")
+    );
+    assert!(!c.note().contains("Main must read the external review"));
+    c.delivered(&["decision"]);
+}
+#[test]
+fn duplicated_unknown_or_conflicting_rows_are_refused() {
+    let outside = ("ac:outside-queue", DECLARED);
+    for rows in [
+        vec![("ac:queue", "routine"), ("ac:queue", "routine")],
+        vec![("ac:queue", "routine"), ("ac:queue", "decision")],
+        vec![("ac:queue", "decsion")],
+        vec![("ac:queue", "routine ")],
+        vec![("ac:queue", "routine"), outside],
+        vec![outside, outside],
+        vec![("ac:outside-queue", "  ")],
+    ] {
+        let c = open(true, false);
+        c.refused(&c.submit(c.with(&rows)));
+    }
+}
+#[test]
+fn declared_outside_delivery_is_recorded_and_named_to_main() {
+    let c = open(true, false);
+    let first = success(c.submit(c.outside()));
+    assert_eq!(first["result"]["handoff"]["status"], "outside_queue");
+    assert_eq!(first["result"]["handoff"]["reason"], DECLARED);
+    assert_eq!(first, success(c.submit(c.outside())));
+    assert!(
+        c.note()
+            .contains(&format!("Outside automatic queue (declared: {DECLARED})"))
+    );
+    assert!(!c.note().contains("Main must read the external review"));
+    c.delivered(&[]);
+}
+#[test]
+fn nonqueue_submissions_remain_ordinary_reports() {
+    for (automatic, foreign, reason) in [
+        (false, false, "the automatic queue is not enabled"),
+        (
+            true,
+            true,
+            "the automatic queue serves only the ac repository",
+        ),
+    ] {
+        let c = open(automatic, foreign);
+        let h = handoff(c.submit(c.report(&[])));
+        assert_eq!(h, json!({"status":"not_applicable","reason":reason}));
+        assert!(!c.note().contains("Outside automatic queue"));
+        c.delivered(&[]);
+    }
+}
+#[test]
+fn unpassed_reports_are_accepted_and_a_queue_row_is_named_not_queued() {
+    for (status, reason) in [
+        ("fail", "gate failed"),
+        ("not_run", "gate not run"),
+        ("omitted", "gate not supplied"),
+        ("no-commit", "no commit"),
+    ] {
+        for row in [false, true] {
+            let c = open(true, false);
+            let mut r = c.report(if row { &["routine"] } else { &[] });
+            match status {
+                "omitted" => {
+                    r.as_object_mut().unwrap().remove("gate");
+                }
+                "no-commit" => {
+                    r.as_object_mut().unwrap().remove("commit");
+                }
+                _ => r["gate"]["status"] = json!(status),
+            }
+            let h = handoff(c.submit(r));
+            if row {
+                assert_eq!(h, json!({"status":"not_queued","reason":reason}));
+                assert!(c.note().contains(&format!("not queued ({reason})")));
+            } else {
+                assert!(h.is_null(), "{status}: {h}");
+            }
+        }
+    }
+}
+#[test]
+fn ownership_and_basis_refusals_come_before_the_handoff_check() {
+    let c = open(true, false);
+    let mut stale = c.report(&[]);
+    stale["expected"]["revision"] = json!(22);
+    let other = c.submit_as("worker-b", c.report(&[]));
+    for out in [c.submit(stale), other] {
+        let err = c.refused(&out);
+        assert!(!err.contains("Report not sent"), "{err}");
+    }
+    assert!(c.submit(c.outside()).status.success());
+}
+#[test]
+fn replay_after_a_lost_response_returns_the_stored_receipt() {
+    let mut c = open(true, false);
+    let first = success(c.submit(c.report(&["routine"])));
+    queue(&mut c.w, false);
+    assert_eq!(first, success(c.submit(c.report(&["routine"]))));
+    c.delivered(&["routine"]);
+}
+#[test]
+fn verify_and_commit_shape_errors_are_not_handoff_requests() {
+    for shape in ["blank-observation", "abbreviated-commit"] {
+        let c = open(true, false);
+        let mut r = c.report(&[]);
+        if shape == "blank-observation" {
+            r["gate"]["observation"] = json!("  ");
+        } else {
+            r["commit"] = json!("1234567");
+        }
+        let err = c.refused(&c.submit(r));
+        assert!(!err.contains("ac:outside-queue"), "{shape}: {err}");
+    }
+}
+#[test]
+fn old_delivery_can_be_returned_and_resubmitted_without_editing_the_old_report() {
+    let c = open(true, false);
+    let first = c.w.apply("report", "worker-a", c.outside());
+    let previous = c.w.show()["journal"]["tasks"][0]["reports"][0].clone();
+    c.w.apply("manual-return","commander",json!({"operation":"assess","task":TASK,"expected":c.w.basis(),"report":"ws-report","verdict":"reject","summary":"Confirm an authorized public handoff and verify again","evidence":[{"reference":"consumer","observation":"Outside the queue"}]}));
+    assert!(
+        !c.w.command("stale", "worker-a", c.report(&["decision"]))
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    let picked = c.w.apply(
+        "retake",
+        "worker-a",
+        json!({"operation":"take","task":TASK,"expected":c.w.basis()}),
+    );
+    let mut next = c.report(&["decision"]);
+    next["expected"] = c.w.basis();
+    next["sortie"] = picked["result"]["key"].clone();
+    let second = c.w.apply("corrected", "worker-a", next);
+    let reports = c.w.show()["journal"]["tasks"][0]["reports"].clone();
+    assert_eq!(reports.as_array().unwrap().len(), 2);
+    assert_eq!(reports[0], previous);
+    assert_eq!(reports[0]["commit"], reports[1]["commit"]);
+    assert_eq!(first["result"]["handoff"]["status"], "outside_queue");
+    assert_eq!(second["result"]["handoff"]["status"], "handoff_recorded");
+}

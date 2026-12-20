@@ -36,6 +36,7 @@ mod push;
 mod readings;
 mod reply_config;
 mod report_commit;
+mod report_handoff;
 mod repository_rules;
 pub(crate) use repository_rules::return_rules;
 mod repositories;
