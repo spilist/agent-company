@@ -258,3 +258,86 @@ fn a_partial_tail_without_a_positive_hook_is_unknown_not_zero() {
     );
     assert_eq!(reach_of(&shown, A)["log"], "matches", "{shown}");
 }
+
+fn marked(uuid: &str, second: u8, text: &str) -> Value {
+    serde_json::json!({
+        "parentUuid": "00000000-0000-4000-8000-0000000000aa", "isSidechain": false,
+        "promptId": "00000000-0000-4000-8000-0000000000bb", "type": "user",
+        "message": {"role": "user", "content": text}, "origin": {"kind": "human"},
+        "promptSource": "sdk", "turnOrigin": "human", "uuid": uuid,
+        "timestamp": format!("2026-12-08T00:00:{second:02}.000Z"), "userType": "external",
+        "entrypoint": "cli", "cwd": "/work/project", "sessionId": A,
+        "version": "2.1.337", "gitBranch": "main"
+    })
+}
+
+#[test]
+fn completing_a_partial_marked_line_clears_confirmed_pending_on_a_conditional_poll() {
+    let (w, home) = setup();
+    let _journal = w.hold_revision();
+    let path = home.join("a.jsonl");
+    log(&path, &[typed(A, "first", 1, "First archived word.")]);
+    import(&w, &path);
+    let mut file = fs::OpenOptions::new().append(true).open(&path).unwrap();
+    write!(file, "{}", marked("m-1", 6, "Headless SDK row.")).unwrap();
+    hook(&home, &[(A, &path, at(6))]);
+    let (status, tag, body) = state(&w, None);
+    assert_eq!(status, 200, "{body}");
+    let tag = tag.unwrap();
+    assert_eq!(events(&body), ["first"], "{body}");
+    assert_eq!(body["terminal"]["captured_later"], 1, "{body}");
+    assert_eq!(state(&w, Some(&tag)).0, 304);
+    writeln!(file).unwrap();
+    let (status, next, body) = state(&w, Some(&tag));
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(events(&body), ["first"], "{body}");
+    assert_eq!(body["terminal"]["captured_later"], 0, "{body}");
+    assert_eq!(
+        reach_of(&body["terminal"], A)["captured_later"],
+        0,
+        "{body}"
+    );
+    assert_eq!(state(&w, next.as_deref()).0, 304);
+}
+
+#[test]
+fn a_complete_marked_row_does_not_hide_a_later_hook_observation_as_zero() {
+    let (w, home) = setup();
+    let _journal = w.hold_revision();
+    let path = home.join("a.jsonl");
+    log(&path, &[typed(A, "first", 1, "First archived word.")]);
+    import(&w, &path);
+    log(
+        &path,
+        &[
+            typed(A, "first", 1, "First archived word."),
+            marked("m-1", 5, "Headless SDK row."),
+        ],
+    );
+    hook(&home, &[(A, &path, at(6))]);
+    let snapshots = || -> i64 {
+        rusqlite::Connection::open(w.store.join("conversations.sqlite3"))
+            .unwrap()
+            .query_row("SELECT count(*) FROM snapshots", [], |r| r.get(0))
+            .unwrap()
+    };
+    let before = snapshots();
+    let shown = w.show()["terminal"].clone();
+    assert_eq!(
+        shown["statements"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["event"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["first"],
+        "{shown}"
+    );
+    assert_eq!(shown["captured_later"], Value::Null, "{shown}");
+    assert_eq!(
+        reach_of(&shown, A)["captured_later"],
+        Value::Null,
+        "{shown}"
+    );
+    assert_eq!(snapshots(), before, "{shown}");
+}

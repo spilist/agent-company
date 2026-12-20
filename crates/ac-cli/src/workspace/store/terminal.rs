@@ -5,7 +5,10 @@ use crate::{
 };
 use rusqlite::{Connection, OpenFlags};
 use serde::Serialize;
-use std::{collections::HashMap, path::Path};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+};
 
 #[path = "terminal_reach.rs"]
 mod reach;
@@ -149,11 +152,11 @@ pub(in crate::workspace) fn stamps(
     root: &Path,
 ) -> Vec<Option<(u64, Option<std::time::SystemTime>)>> {
     let hook = input_db_path();
-    [
+    let mut stamps: Vec<_> = [
         root.join("conversations.sqlite3"),
         root.join("conversations.sqlite3-wal"),
         hook.with_extension("sqlite3-wal"),
-        hook,
+        hook.clone(),
     ]
     .into_iter()
     .map(|path| {
@@ -161,5 +164,35 @@ pub(in crate::workspace) fn stamps(
             .ok()
             .map(|m| (m.len(), m.modified().ok()))
     })
-    .collect()
+    .collect();
+    for stamp in source_stamps(&hook) {
+        stamps.push(stamp);
+    }
+    stamps
+}
+
+fn source_stamps(hook: &Path) -> Vec<Option<(u64, Option<std::time::SystemTime>)>> {
+    let Ok(db) = Connection::open_with_flags(hook, OpenFlags::SQLITE_OPEN_READ_ONLY) else {
+        return Vec::new();
+    };
+    let Ok(mut statement) = db
+        .prepare("SELECT DISTINCT source FROM input_event WHERE source IS NOT NULL AND source<>''")
+    else {
+        return Vec::new();
+    };
+    let Ok(rows) = statement.query_map([], |row| row.get::<_, String>(0)) else {
+        return Vec::new();
+    };
+    let mut paths: Vec<PathBuf> = rows.filter_map(|row| row.ok()).map(PathBuf::from).collect();
+    paths.sort();
+    paths.dedup();
+    paths
+        .into_iter()
+        .map(|path| {
+            std::fs::metadata(path)
+                .ok()
+                .filter(|m| m.is_file())
+                .map(|m| (m.len(), m.modified().ok()))
+        })
+        .collect()
 }

@@ -61,7 +61,16 @@ pub(super) fn catch_up(root: &Path) {
     let mut budget = Budget::default();
     let hook = input_db_path();
     for session in refresh::changed(root) {
-        let _ = refresh_log(root, &session, &hook, &mut budget, Some(0));
+        let _ = refresh_log(
+            root,
+            &session,
+            &hook,
+            &mut budget,
+            HookInputs {
+                count: Some(0),
+                latest_at: None,
+            },
+        );
     }
 }
 
@@ -73,7 +82,7 @@ struct Refreshed {
 }
 
 impl Refreshed {
-    fn settled(mut self, root: &Path, session: &str, fallback: Option<u64>) -> (Option<u64>, Log) {
+    fn settled(mut self, root: &Path, session: &str, fallback: HookInputs) -> (Option<u64>, Log) {
         let Some((agent, path, mut watch)) = self.located.take() else {
             return (self.pending, self.log);
         };
@@ -98,12 +107,12 @@ fn refresh_log(
     session: &str,
     hook: &Path,
     budget: &mut Budget,
-    fallback: Option<u64>,
+    fallback: HookInputs,
 ) -> Refreshed {
     let Some((agent, path)) = log_of(hook, session) else {
         return Refreshed {
             imported: false,
-            pending: fallback,
+            pending: fallback.count,
             log: Log::Unlocated,
             located: None,
         };
@@ -138,17 +147,17 @@ fn pending_for(
     head: Option<&Head>,
     watch: &refresh::Watch,
     log: Log,
-    fallback: Option<u64>,
+    fallback: HookInputs,
 ) -> (Option<u64>, bool) {
     if matches!(log, Log::Changed | Log::Unverified) {
         return (None, true);
     }
     let Some(bytes) = watch.length() else {
-        return (fallback, fallback != Some(0));
+        return (fallback.count, fallback.count != Some(0));
     };
     let archived = head.map_or(0, |head| head.consumed);
     if bytes <= archived {
-        return (fallback, fallback != Some(0));
+        return (fallback.count, fallback.count != Some(0));
     }
     if !watch.inline() {
         return (None, true);
@@ -156,16 +165,34 @@ fn pending_for(
     match tail_events(agent, root, session, log_path, archived, bytes) {
         None => (None, true),
         Some(tail) if tail.partial => {
-            let known = tail.person.max(fallback.unwrap_or(0));
+            let known = tail.person.max(fallback.count.unwrap_or(0));
             ((known > 0).then_some(known), tail.person > 0)
         }
-        Some(tail) => (Some(tail.person), tail.person > 0),
+        Some(tail) => {
+            let unaccounted = fallback.count.unwrap_or(0) > tail.person
+                && match (fallback.latest_at, tail.latest_at) {
+                    (Some(hook), Some(tail)) => hook > tail,
+                    _ => true,
+                };
+            if unaccounted {
+                (None, tail.person > 0)
+            } else {
+                (Some(tail.person), tail.person > 0)
+            }
+        }
     }
 }
 
 struct Tail {
     person: u64,
     partial: bool,
+    latest_at: Option<i64>,
+}
+
+#[derive(Clone, Copy)]
+struct HookInputs {
+    count: Option<u64>,
+    latest_at: Option<i64>,
 }
 
 fn log_of(store: &Path, session: &str) -> Option<(String, PathBuf)> {
@@ -218,11 +245,16 @@ fn tail_events(
     }
     let partial = !bytes.is_empty() && !bytes.ends_with(b"\n");
     let Some(last) = bytes.iter().rposition(|byte| *byte == b'\n') else {
-        return Some(Tail { person: 0, partial });
+        return Some(Tail {
+            person: 0,
+            partial,
+            latest_at: None,
+        });
     };
     let adapter = ac_agents::agent(agent)?;
     let mut events = Vec::new();
     let mut texts = Vec::new();
+    let mut latest_at = None;
     for line in bytes[..=last].split_inclusive(|byte| *byte == b'\n') {
         let record: serde_json::Value = serde_json::from_slice(line).ok()?;
         let Some(event) = adapter
@@ -234,6 +266,14 @@ fn tail_events(
         };
         if event.role != "user" || event.kind != "message" {
             continue;
+        }
+        if let Ok(at) = time::OffsetDateTime::parse(
+            &event.timestamp,
+            &time::format_description::well_known::Rfc3339,
+        ) {
+            latest_at = Some(latest_at.map_or(at.unix_timestamp(), |latest: i64| {
+                latest.max(at.unix_timestamp())
+            }));
         }
         let text = event
             .content
@@ -272,27 +312,38 @@ fn tail_events(
             .filter(|sender| *sender == Sender::Person)
             .count() as u64,
         partial,
+        latest_at,
     })
 }
 
-fn captured_after(store: &Path, session: &str, through: Option<&str>) -> Option<u64> {
-    let db = Connection::open_with_flags(store, OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
+fn captured_after(store: &Path, session: &str, through: Option<&str>) -> HookInputs {
+    let unknown = HookInputs {
+        count: None,
+        latest_at: None,
+    };
+    let Ok(db) = Connection::open_with_flags(store, OpenFlags::SQLITE_OPEN_READ_ONLY) else {
+        return unknown;
+    };
     let at = match through {
-        Some(through) => db
-            .query_row(
-                "SELECT CAST(strftime('%s', ?1) AS INTEGER)",
-                [through],
-                |r| r.get::<_, Option<i64>>(0),
-            )
-            .ok()??,
+        Some(through) => match db.query_row(
+            "SELECT CAST(strftime('%s', ?1) AS INTEGER)",
+            [through],
+            |r| r.get::<_, Option<i64>>(0),
+        ) {
+            Ok(Some(at)) => at,
+            _ => return unknown,
+        },
         None => 0,
     };
-    let n: i64 = db
-        .query_row(
-            "SELECT COUNT(*) FROM input_event WHERE session=?1 AND at>?2 AND text NOT LIKE '%Agent Company delivery %'",
-            params![session, at],
-            |r| r.get(0),
-        )
-        .ok()?;
-    Some(n.max(0) as u64)
+    let Ok((n, latest)) = db.query_row(
+        "SELECT COUNT(*), MAX(at) FROM input_event WHERE session=?1 AND at>?2 AND text NOT LIKE '%Agent Company delivery %'",
+        params![session, at],
+        |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Option<i64>>(1)?)),
+    ) else {
+        return unknown;
+    };
+    HookInputs {
+        count: Some(n.max(0) as u64),
+        latest_at: latest,
+    }
 }
