@@ -100,6 +100,10 @@ impl Vault {
         Ok((*slot, plain))
     }
 
+    pub fn exists(&self) -> bool {
+        self.data.join(&self.id).symlink_metadata().is_ok()
+    }
+
     pub fn read(&self) -> Result<Vec<u8>> {
         Ok(self.current()?.1)
     }

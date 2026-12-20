@@ -257,7 +257,7 @@ fn setup_grounds(service: &str, port: u16, intro: &str) -> String {
          1. https://console.tailscale.com/admin/settings/trust-credentials 에서 **Credential → OAuth** 를 엽니다.\n\
          2. scopes: `policy_file`(Write), `devices:posture_attributes`(Write), `devices:core:read`(Read)를 고릅니다.\n\
          3. **Generate credential** 후 Client ID와 Client secret을 복사합니다.\n\
-         4. 작업공간 호스트에서 아래를 실행해 붙여 넣습니다. 비밀은 볼트에만 남고 보드·저널·셸 기록에는 남지 않습니다.\n\n\
+         4. 작업공간 호스트에서 아래 한 줄만 실행하세요(bash·zsh 모두 동일). 이름별로 값을 물으면 화면에 보이지 않게 입력하고, 비밀은 볼트에만 남고 보드·저널·셸 기록에는 남지 않습니다.\n\n\
          ```sh\n\
          {VAULT_RECIPE}\n\
          ```\n\n\
