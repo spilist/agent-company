@@ -288,13 +288,13 @@ fn an_edited_request_with_no_new_comment_returns_to_the_threads_to_check() {
     let main = start(&w);
     let mission = create_mission(&w, &main);
     let other = w.apply("request","commander",json!({"operation":"discuss","target":{"kind":"mission","id":mission},"session":null,"body":"Show why work stalls."}))["result"]["thread"].as_str().unwrap().to_owned();
-    assert_eq!(flagged(&w, &other), true, "unworked request");
+    assert!(flagged(&w, &other), "unworked request");
     made(&w, "first", (&other, &mission), "Show why work stalls");
-    assert_eq!(flagged(&w, &other), false, "worked request");
+    assert!(!flagged(&w, &other), "worked request");
     let before = messages(&w, &other);
     w.apply("edit","commander",json!({"operation":"amend","thread":other,"comment":"request","body":"Show why work stalls and who is idle."}));
     assert_eq!(messages(&w, &other), before);
-    assert_eq!(flagged(&w, &other), true, "edited after the work");
+    assert!(flagged(&w, &other), "edited after the work");
     made(&w, "second", (&other, &mission), "Show who is idle");
-    assert_eq!(flagged(&w, &other), false, "re-read after the edit");
+    assert!(!flagged(&w, &other), "re-read after the edit");
 }
