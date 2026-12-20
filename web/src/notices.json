@@ -455,6 +455,12 @@
     "where": "RailPanel.svelte: Tokens panel live region",
     "disappears": "Cause: the shared machine and token panel closes"
   },
+  "workspace-work-flow": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "GoalPulses.svelte shows a worker or task needing attention",
+    "disappears": "Cause: a new board snapshot clears the work delay or replaces the assignment"
+  },
   "workspace-condition-checks": {
     "role": "status",
     "lifetime": { "kind": "cause" },

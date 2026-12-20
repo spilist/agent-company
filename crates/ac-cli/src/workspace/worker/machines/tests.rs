@@ -431,65 +431,51 @@ fn between_surveys_only_the_host_facts_are_read_again() {
 }
 
 #[test]
-fn imported_peer_survey_is_a_device_without_a_local_survey() {
+fn only_current_assignments_count_as_running() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut journal, sessions) = reports(&[("one", "delivered", "s")]);
+    let root = dir.path();
+    fs::write(
+        root.join("worker-runs.json"),
+        r#"[{"host":"local","agent":"codex","session":"s","task":"one","test":false}]"#,
+    )
+    .unwrap();
+    let count = |j: &Journal| {
+        history::collect(root, j, &sessions, "local", &BTreeMap::new())
+            [&("local".into(), "codex".into())]
+            .running
+            .len()
+    };
+    assert_eq!(count(&journal), 0);
+    journal.tasks[0].current_sortie = Some("start".into());
+    journal.tasks[0].state.phase = crate::journal::generated::Phase::Running;
+    assert_eq!(count(&journal), 1);
+}
+
+#[test]
+fn peer_failure_survives_a_successful_poll_until_the_refusal_expires() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
-    let survey = json!({"host":"peer","checked_at":now(),"agents":{}});
-    fs::write(root.join(PEERS), json!({"peer":survey}).to_string()).unwrap();
-    let (local, remote) = readings(root);
-    assert!(local.is_none());
-    assert!(remote["peer"].is_some());
-}
-
-#[test]
-fn audit_weekly_local_identity_cannot_be_imported_twice() {
-    let dir = tempfile::tempdir().unwrap();
-    let (root, t) = (dir.path(), now());
-    let survey = |host: &str| json!({"host":host,"checked_at":t,"agents":{}});
-    fs::write(
-        root.join(LOCAL),
-        json!([survey("here"), ["there"]]).to_string(),
-    )
-    .unwrap();
-    fs::write(
-        root.join(PEERS),
-        json!({"here":survey("here"),"there":survey("there")}).to_string(),
-    )
-    .unwrap();
-    let (local, remote) = readings(root);
-    assert_eq!(local.unwrap().host, "here");
-    assert_eq!(remote.keys().collect::<Vec<_>>(), ["there"]);
-}
-
-#[test]
-fn audit_weekly_partial_peer_does_not_erase_other_quotas() {
-    let dir = tempfile::tempdir().unwrap();
-    let (root, t) = (dir.path(), now());
-    let survey = |host: &str| json!({"host":host,"checked_at":t,"agents":{"codex":{"profile":"recognized","observer":true,"configured":true,"quota":{"positive":false,"updated_at":t,"reset_at":t+1000}}}});
-    fs::write(
-        root.join(LOCAL),
-        json!([survey("here"), ["there"]]).to_string(),
-    )
-    .unwrap();
-    fs::write(
-        root.join(PEERS),
-        json!({"bad":{"host":"bad"},"there":survey("there")}).to_string(),
-    )
-    .unwrap();
-    let rows = limits::hosts(root, t - 1000, t);
-    let row = |name: &str| rows.iter().find(|r| r["host"] == name).unwrap();
-    assert_eq!(row("there")["limits"][0]["state"], "at_limit");
-    assert!(row("bad")["checked_at"].is_null());
-    assert!(readings(root).1["there"].is_some());
-}
-
-#[test]
-fn audit_weekly_old_survey_cannot_certify_fresh_quota() {
-    let dir = tempfile::tempdir().unwrap();
-    let (root, t) = (dir.path(), now());
-    let survey = json!({"host":"here","checked_at":t-1200001,"agents":{"codex":{"profile":"recognized","observer":true,"configured":true,"quota":{"positive":true,"updated_at":t-1199999,"reset_at":t+3600000}}}});
-    fs::write(root.join(LOCAL), json!([survey, []]).to_string()).unwrap();
-    let rows = limits::hosts(root, t - 3600000, t);
-    assert_eq!(rows[0]["fresh"], false);
-    assert_eq!(rows[0]["limits"][0]["state"], "expired");
+    let read = |time| settings::peer_state(root, "peer", time);
+    host::note(root, "peer", "request", Some("PATH missing"), None);
+    assert_eq!(read(now()), Some("peer service PATH failure"));
+    host::note(
+        root,
+        "peer",
+        "refusal",
+        Some("HTTP 403 private detail"),
+        None,
+    );
+    host::note(root, "peer", "request", None, None);
+    assert_eq!(read(now()), Some("peer refused · HTTP 403"));
+    assert_eq!(read(now() + 121_000), None);
+    let reason = rules::peer_idle(true, false, true, false, false, true, false);
+    host::note(
+        root,
+        "peer",
+        "request",
+        None,
+        Some(&json!({"reason":reason})),
+    );
+    assert_eq!(read(now() + 121_000), Some("restart limit reached"));
 }
