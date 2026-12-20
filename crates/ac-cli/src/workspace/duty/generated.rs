@@ -201,19 +201,42 @@ pub enum SampleAction {
 
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn sample_action(configured: bool, active: bool, measured: bool, slow: bool) -> SampleAction {
-    if !measured || (!configured && slow) {
+pub fn sample_action(configured: bool, active: bool, measured: bool, confirmed: bool, slow: bool) -> SampleAction {
+    if !measured {
         SampleAction::Skip
     } else if active {
-        if slow {
-            SampleAction::Evidence
+        if !confirmed {
+            SampleAction::Skip
+        } else if slow {
+            if configured {
+                SampleAction::Evidence
+            } else {
+                SampleAction::Skip
+            }
         } else {
             SampleAction::Recover
         }
-    } else if slow {
+    } else if (confirmed && slow) && configured {
         SampleAction::OpenWork
     } else {
         SampleAction::Skip
+    }
+}
+
+/// A budget state is unknown (0), healthy (1), warning (2) or abnormal (3).
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn budget_step(level: u64, valid: bool, over: bool, warning: bool, healthy: bool) -> u64 {
+    if !valid {
+        level
+    } else if over {
+        3
+    } else if healthy {
+        1
+    } else if warning && !(level == 3) {
+        2
+    } else {
+        level
     }
 }
 
@@ -635,7 +658,8 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "sample_start" => sample_start(Case::read(&args[0])).show(),
         "retry_full" => retry_full(Case::read(&args[0])).show(),
         "retry_frozen" => retry_frozen(Case::read(&args[0]), Case::read(&args[1])).show(),
-        "sample_action" => sample_action(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "sample_action" => sample_action(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
+        "budget_step" => budget_step(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
         "default_unknown_seconds" => default_unknown_seconds().show(),
         "maximum_unknown_seconds" => maximum_unknown_seconds().show(),
         "default_settle_seconds" => default_settle_seconds().show(),

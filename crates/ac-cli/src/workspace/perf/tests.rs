@@ -39,7 +39,31 @@ fn old_revision_is_unknown_not_current() {
     fs::write(file, format!("{first}\n{current}\n")).unwrap();
     let now = status(store);
     assert!(now.history[0].ci.is_none());
-    assert_eq!(now.level, Level::Attention, "{now:?}");
+    assert_eq!(now.level, Level::Unknown, "{now:?}");
+    assert!(now.summary.contains("unconfirmed slowdown"), "{now:?}");
+}
+
+#[test]
+fn unconfirmed_slowdown_is_unknown_and_opens_no_work() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = dir.path();
+    append(store, "a", 640.0, None).unwrap();
+    append_with_validation(
+        store,
+        "b",
+        7700.0,
+        None,
+        false,
+        false,
+        Some(timing::Build::fixture(false)),
+    )
+    .unwrap();
+    let result = status(store);
+    assert_eq!(result.level, Level::Unknown, "{result:?}");
+    assert!(
+        result.summary.contains("unconfirmed slowdown"),
+        "{result:?}"
+    );
 }
 
 #[test]

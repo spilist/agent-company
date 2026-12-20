@@ -97,6 +97,7 @@ pub(super) fn apply(root: &Path, request: &Request, boundary: &str) -> Result<Va
     }
     journal::store::validate_key(&request.key)?;
     storage::create_directory(root)?;
+    let _recovery_guard = super::perf::recovery_guard(root, request)?;
     let mut db = storage::database(&root.join("journal.sqlite3"))?;
     if let Command::Report {
         task,
@@ -128,6 +129,7 @@ pub(super) fn apply(root: &Path, request: &Request, boundary: &str) -> Result<Va
         }
         return Ok(receipt);
     }
+    super::perf::check_recovery(root, request)?;
     let at: String = tx.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')", [], |row| {
         row.get(0)
     })?;

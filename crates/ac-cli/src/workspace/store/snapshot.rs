@@ -1,4 +1,5 @@
 use super::{load_session, read_comments, sessions, task_view};
+use crate::workspace::server::response_perf;
 use crate::workspace::{
     Result, authority, board, brief, conversation, delivery, drafts, duty, idle_offer, lifecycle,
     links,
@@ -389,6 +390,7 @@ fn standing(db: &Connection, root: &Path) -> Result<Vec<Condition>> {
         }
     }
     conditions.extend(upgrade::pending(root));
+    conditions.extend(response_perf::condition(root));
     Ok(conditions)
 }
 

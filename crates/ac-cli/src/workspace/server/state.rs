@@ -30,6 +30,7 @@ pub(super) async fn snapshot(
     Query(selection): Query<Selection>,
     headers: axum::http::HeaderMap,
 ) -> std::result::Result<Response, (StatusCode, Json<Value>)> {
+    let build_started = std::time::Instant::now();
     if selection.seat == Some(true) {
         return blocking(move || store::seat_view(&app.root, &actor.0))
             .await
@@ -217,8 +218,14 @@ pub(super) async fn snapshot(
     .await?;
     let etag = answer["tag"].as_str().unwrap_or_default().to_owned();
     let tag = [("etag", etag), ("vary", "AC-View".into())];
-    Ok(match answer.get_mut("view") {
+    let mut response = match answer.get_mut("view") {
         Some(view) => (tag, Json(view.take())).into_response(),
         None => (StatusCode::NOT_MODIFIED, tag).into_response(),
-    })
+    };
+    response
+        .extensions_mut()
+        .insert(super::response_perf::BuildTime(
+            u64::try_from(build_started.elapsed().as_millis()).unwrap_or(u64::MAX),
+        ));
+    Ok(response)
 }
