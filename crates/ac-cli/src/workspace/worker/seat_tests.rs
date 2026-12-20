@@ -168,8 +168,10 @@ fn a_task_sent_back_by_a_verdict_is_started_again_after_every_rejection() {
         let assessments: Vec<_> = (0..round)
             .map(|n| json!({"id": format!("verdict-{n}")}))
             .collect();
-        let task = json!({"latest_report": null, "assessments": assessments});
+        let task =
+            json!({"latest_report": null, "assessments": assessments, "state": {"revision": 1}});
         let basis = crate::workspace::worker::seat_policy::attempt_basis(&task);
+        let basis = basis.as_str();
         for _ in 0..2 {
             let name = crate::workspace::worker::resume::reserve(
                 store.path(),
@@ -197,4 +199,16 @@ fn a_task_sent_back_by_a_verdict_is_started_again_after_every_rejection() {
             "two attempts per verdict stay bounded"
         );
     }
+}
+
+#[test]
+fn a_revision_after_a_verdict_reopens_the_restart_allowance() {
+    use serde_json::json;
+    let at = |revision| {
+        crate::workspace::worker::seat_policy::attempt_basis(
+            &json!({"latest_report": null, "assessments": [{"id": "v"}], "state": {"revision": revision}}),
+        )
+    };
+    assert_ne!(at(1), at(2));
+    assert_eq!(at(2), at(2));
 }
