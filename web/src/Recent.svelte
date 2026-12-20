@@ -1,6 +1,6 @@
 <script lang="ts">
   import { actorName, addressOf, isControllerNotice, isLandingRecord, placeOf, threadTitle, type Comment, type Thread, type Workspace } from './workspace.ts';
-  import { decisionOf, firstLine, handlingForTreatment, messageHandling, type HandlingView } from './outcomes.ts';
+  import { decisionOf, firstLine, handlingForTreatment, messageHandling, shortActor, type HandlingView } from './outcomes.ts';
   let { data, root, open }: { data: Workspace; root: string; open: (thread: string) => void } = $props();
   const when = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   const inside = (e: MouseEvent, go: () => void) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(); };
@@ -8,7 +8,23 @@
     const question = decisionOf(data, message);
     return question ? `Decision · ${firstLine(question.body, 90)}` : `Reply · ${threadTitle(data, thread)}`;
   };
+  /** Long session identifiers never reach a row: keep the name before the first hexadecimal run. */
+  const shortName = (actor: string | null) => shortActor(actorName(data, actor));
+  const same = (a: string, b: string) => { const [x, y] = [a, b].map(t => t.toLowerCase().replace(/[\s.。!?]+/g, '')); return !x || !y || x === y || y.startsWith(x) || x.startsWith(y); };
+  const rank = { decision: 0, waiting: 1, work: 2, done: 3 } as const;
+  type Standing = keyof typeof rank;
+  const stands = (item: Item) => {
+    const views = item.said.map(m => ({ m, h: messageHandling(data, m) }));
+    const open = views.filter(v => !v.h.handled && !v.h.current.some(c => c.kind === 'work'));
+    const working = views.filter(v => !v.h.handled && v.h.current.some(c => c.kind === 'work'));
+    const standing: Standing = item.thread.status.needs_me ? 'decision' : open.length ? 'waiting' : working.length ? 'work' : 'done';
+    const label = standing === 'decision' ? 'Needs your decision' : standing === 'waiting' ? (open.length > 1 ? `Awaiting reply · ${open.length}` : 'Awaiting reply') : standing === 'work' ? 'Work in progress' : 'Handled';
+    const lead = (open[0] ?? working[0])?.m.body ?? '';
+    const latest = views[0]?.h.current[0];
+    return { standing, label, lead, latest, count: item.said.length };
+  };
   const terminalRows = $derived((data.terminal?.statements ?? []).toSorted((a, b) => Date.parse(b.recorded_at) - Date.parse(a.recorded_at)));
+  type Item = { id: string; thread: Thread; said: Comment[]; opened: boolean; latest?: Comment; latestAt: string; finished: boolean };
   const groups = $derived.by(() => {
     const threads = new Map(data.threads.map(t => [t.id, t]));
     const byThread = new Map<string, Comment[]>();
@@ -34,9 +50,10 @@
         finished: thread.done === true && !thread.status.needs_me && thread.commander_share !== true,
       }];
     }).sort((a, b) => b.latestAt.localeCompare(a.latestAt));
+    const order = (list: Item[]) => list.toSorted((a, b) => rank[stands(a).standing] - rank[stands(b).standing]);
     return {
-      opened: items.filter(item => !item.finished && item.opened),
-      replies: items.filter(item => !item.finished && !item.opened),
+      opened: order(items.filter(item => !item.finished && item.opened)),
+      replies: order(items.filter(item => !item.finished && !item.opened)),
       finished: items.filter(item => item.finished),
     };
   });
@@ -45,7 +62,7 @@
 {#snippet handlingRow(view: HandlingView, compact = false)}
   <p class="handling" data-handling={view.kind} data-tone={view.tone} data-handled={view.handled}>
     <span class="outcome-badge" data-outcome={view.kind} data-tone={view.tone}>{view.label}</span>
-    {#if view.detail}<span class="handling-text">{#if view.actor}<strong>{actorName(data, view.actor)}</strong> · {/if}{firstLine(view.detail, compact ? 90 : 140)}</span>{/if}
+    {#if view.detail}<span class="handling-text">{#if view.actor}<strong class="who">{shortName(view.actor)}</strong> · {/if}{firstLine(view.detail, compact ? 90 : 140)}</span>{/if}
   </p>
 {/snippet}
 
@@ -67,20 +84,29 @@
 {/snippet}
 
 {#snippet card(item: (typeof groups.opened)[number], kind: 'opened' | 'reply' | 'finished', compact = false)}
-  <article class="recent" data-recent={item.thread.id} data-kind={kind}>
-    <a class="body" href={addressOf(data, root, placeOf(data, item.thread), item.thread.id)} onclick={e => inside(e, () => open(item.thread.id))}>
-      <span class="title">
-        {#if kind === 'reply'}<span class="context">{contextOf(item.thread, item.said[0])}</span>{:else}<b>{threadTitle(data, item.thread)}</b>{/if}
-        <time datetime={item.latestAt}>{when.format(new Date(item.latestAt))}</time>
-      </span>
-      {#if !compact}
-        {#if item.thread.status.label && item.thread.status.label !== 'Conversation'}<span class="standing" data-standing={item.thread.status.state}>{item.thread.status.label}</span>{/if}
+  {@const st = stands(item)}
+  {@const title = kind === 'reply' ? contextOf(item.thread, item.said[0]) : threadTitle(data, item.thread)}
+  <article class="recent" data-recent={item.thread.id} data-kind={kind} data-standing={st.standing}>
+    <details>
+      <summary>
+        <span class="title">
+          <b class:context={kind === 'reply'}>{title}</b>
+          <time datetime={item.latestAt}>{when.format(new Date(item.latestAt))}</time>
+        </span>
+        <span class="line">
+          <span class="chip" data-standing={st.standing}>{st.label}</span>
+          {#if st.lead && !same(st.lead, title)}<span class="lead">{firstLine(st.lead, 90)}</span>
+          {:else if st.latest?.detail}<span class="lead">{#if st.latest.actor}<strong class="who">{shortName(st.latest.actor)}</strong> · {/if}{firstLine(st.latest.detail, 90)}</span>{/if}
+          <span class="count" title="Your messages in this conversation">{st.count} said</span>
+        </span>
+      </summary>
+      <div class="more">
         {#if kind === 'reply'}<span class="parent">{threadTitle(data, item.thread)}</span>{/if}
-        {@render said(item)}
-      {:else}
-        {@render said(item, true)}
-      {/if}
-    </a>
+        {#if item.thread.status.label && item.thread.status.label !== 'Conversation'}<span class="standing" data-standing={item.thread.status.state}>{item.thread.status.label}</span>{/if}
+        {@render said(item, compact)}
+        <a class="open" href={addressOf(data, root, placeOf(data, item.thread), item.thread.id)} onclick={e => inside(e, () => open(item.thread.id))}>Open in conversation</a>
+      </div>
+    </details>
   </article>
 {/snippet}
 
@@ -116,15 +142,30 @@
 <style>
   .recent-view h2 { margin: var(--g3) 0 0; padding: var(--g2) var(--g4); background: var(--row); font-size: var(--fs-ui); letter-spacing: .05em; text-transform: uppercase; color: var(--dim); }
   h3 { margin: 0; padding: var(--g3) var(--g4) var(--g1); font-size: var(--fs-meta); font-weight: 700; letter-spacing: .04em; color: var(--dim); }
-  .recent { padding: var(--g2) var(--g4); border-bottom: 1px solid var(--line); display: grid; gap: var(--g1); min-width: 0; }
-  .terminal { display: grid; gap: var(--g1); overflow-wrap: anywhere; }
+  .recent { border-bottom: 1px solid var(--line); min-width: 0; }
+  .recent[data-kind='reply'] { border-left: 3px solid var(--line-strong); }
+  .recent[data-standing='decision'] { border-left: 3px solid var(--need); }
+  .terminal { padding: var(--g2) var(--g4); display: grid; gap: var(--g1); overflow-wrap: anywhere; }
   .terminal i { font-style: normal; font-weight: 700; color: var(--dim); }
-  .recent[data-kind='reply'] { border-left: 3px solid var(--line-strong); padding-left: var(--g3); }
-  .body { display: grid; gap: var(--g1); text-decoration: none; color: var(--fg); min-width: 0; }
-  .title { display: flex; align-items: baseline; gap: var(--g2); justify-content: space-between; color: var(--fg); min-height: var(--tap); overflow-wrap: anywhere; }
-  .title b { min-width: 0; font-family: var(--sans); font-weight: 700; }
-  .title time { order: 0; flex: none; color: var(--dim); font-size: var(--fs-meta); white-space: nowrap; }
-  .context { font-size: var(--fs-ui); color: var(--fg-muted); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; }
+  details summary { list-style: none; cursor: pointer; display: grid; gap: var(--g1); padding: var(--g2) var(--g4); min-height: var(--tap); min-width: 0; }
+  details summary::-webkit-details-marker { display: none; }
+  details summary::marker { content: ''; }
+  .recent details > summary::before { content: none; }
+  .recent details > summary .count::after { content: ' ▾'; }
+  .recent details[open] > summary .count::after { content: ' ▴'; }
+  .more { display: grid; gap: var(--g2); padding: 0 var(--g4) var(--g3); min-width: 0; }
+  .open { color: var(--fg); font-size: var(--fs-ui); text-decoration: underline; min-height: var(--tap); display: flex; align-items: center; }
+  .title { display: flex; align-items: baseline; gap: var(--g2); justify-content: space-between; color: var(--fg); overflow-wrap: anywhere; }
+  .title b { min-width: 0; font-family: var(--sans); font-weight: 700; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; }
+  .title b.context { font-weight: 600; }
+  .title time { flex: none; color: var(--dim); font-size: var(--fs-meta); white-space: nowrap; }
+  .line { display: flex; align-items: baseline; gap: var(--g2); min-width: 0; font-size: var(--fs-ui); color: var(--fg-muted); }
+  .lead { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .who { font-weight: 600; max-width: 12ch; display: inline-block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+  .count { flex: none; margin-left: auto; color: var(--dim); font-size: var(--fs-meta); }
+  .chip { flex: none; padding: 0 var(--g2); border-radius: var(--r-l); background: var(--row); font-size: var(--fs-meta); font-weight: 700; color: var(--fg); white-space: nowrap; }
+  .chip[data-standing='decision'] { color: var(--need); background: var(--need-bg); }
+  .chip[data-standing='done'] { color: var(--dim); background: transparent; font-weight: 400; padding-left: 0; }
   .parent { font-size: var(--fs-meta); color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .standing { font-size: var(--fs-meta); color: var(--fg-muted); overflow-wrap: anywhere; }
   .said { display: grid; gap: var(--g1); min-width: 0; }
@@ -140,7 +181,7 @@
   .outcome-badge[data-tone='decision'] { background: var(--row); color: var(--fg); }
   .handling[data-tone='earlier'] { color: var(--dim); }
   details.finished { margin: 0; }
-  details.finished summary { padding: var(--g2) var(--g4); min-height: var(--tap); display: flex; align-items: center; cursor: pointer; color: var(--dim); font-size: var(--fs-ui); }
-  details.finished .recent { padding-top: 0; }
+  details.finished > summary { display: flex; padding: var(--g2) var(--g4); }
+  details.finished > summary { align-items: center; color: var(--dim); font-size: var(--fs-ui); }
   .muted { margin: 0; padding: var(--g3) var(--g4); color: var(--dim); font-size: var(--fs-ui); }
 </style>

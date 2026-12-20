@@ -127,7 +127,8 @@ test('Recent groups conversations I started apart from context replies, shows ea
     await page.getByLabel('Find a conversation').fill('Private agent');
     await expect(page.getByLabel('Matching conversations')).toContainText('Private agent preview');
     await page.getByLabel('Find a conversation').fill('');
-    await opened.locator(`[data-recent="${first}"]`).getByRole('link').click();
+    await opened.locator(`[data-recent="${first}"] summary`).click();
+    await opened.locator(`[data-recent="${first}"]`).getByRole('link', { name: 'Open in conversation' }).click();
     const conversation = page.getByRole('complementary', { name: 'Selected conversation' });
     const original = conversation.getByRole('article', { name: 'Message from You', exact: true }).filter({ hasText: 'First message' });
     await expect(original.getByText('Answered', { exact: true })).toBeVisible();
@@ -184,11 +185,11 @@ test('Recent pairs each answer with its remark, distinguishes work and declined,
     await recent();
     const opened = page.getByRole('region', { name: 'Conversations started by you' });
     await expect(opened.locator(`[data-recent="${first}"]`)).toHaveCount(0);
-    await page.locator('details.finished summary').click();
+    await page.locator('details.finished > summary').click();
     card = page.locator(`[data-recent="${first}"]`);
     await expect(card).toContainText('Second ask');
     await expect(card).toContainText('Second answer');
-    await page.locator('details.finished summary').click();
+    await page.locator('details.finished > summary').click();
     await page.getByLabel('Find a conversation').fill('Second answer');
     await expect(page.getByLabel('Matching conversations')).toContainText('First ask');
     await page.getByLabel('Find a conversation').fill('');
@@ -219,28 +220,28 @@ test('Recent pairs each answer with its remark, distinguishes work and declined,
     await f.apply('fixture-codex', { operation: 'assess', task, expected: (await f.thread(task)).basis.task!.expected, report: report.result.key, verdict: 'accept', summary: 'Accepted.', evidence: [{ reference: 'fixture', observation: 'Counterexample: Running work hidden.\nRuled out by reading the task phase.' }] });
     await recent();
     await expect(opened.locator(`[data-recent="${workThread}"]`)).toHaveCount(0);
-    await page.locator('details.finished summary').click();
+    await page.locator('details.finished > summary').click();
     card = page.locator(`[data-recent="${workThread}"]`);
     await expect(card).toContainText('Work · Complete');
-    await page.locator('details.finished summary').click();
+    await page.locator('details.finished > summary').click();
 
     const openedTask = (await f.apply('commander', { operation: 'open', title: 'Opened task', body: 'Opening request', requirements: 'Complete it.', session: 'fixture-codex', consumer: 'fixture-codex' })).result.object as string;
     const openTake = await f.apply('fixture-codex', { operation: 'take', task: openedTask, expected: (await f.thread(openedTask)).basis.task!.expected });
     const openReport = await f.apply('fixture-codex', { operation: 'report', task: openedTask, expected: (await f.thread(openedTask)).basis.task!.expected, sortie: openTake.result.key, summary: 'Ready.', evidence: [{ reference: 'fixture', observation: 'Delivered.' }] });
     await f.apply('fixture-codex', { operation: 'assess', task: openedTask, expected: (await f.thread(openedTask)).basis.task!.expected, report: openReport.result.key, verdict: 'accept', summary: 'Accepted.', evidence: [{ reference: 'fixture', observation: 'Counterexample: Opening shows no outcome.\nRuled out by reading the task phase.' }] });
     await recent();
-    await page.locator('details.finished summary').click();
+    await page.locator('details.finished > summary').click();
     card = page.locator(`[data-recent="${openedTask}"]`);
     await expect(card).toContainText('Work · Complete');
     await expect(card).not.toContainText('No outcome yet');
     const legacyThread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'task', id: openedTask }, body: 'Legacy opening request', session: 'fixture-codex' })).result.thread as string;
     expect(legacyThread).not.toBe(openedTask);
     await recent();
-    await page.locator('details.finished summary').click();
+    await page.locator('details.finished > summary').click();
     card = page.locator(`[data-recent="${legacyThread}"]`);
     await expect(card).toContainText('Work · Complete');
     await expect(card).not.toContainText('No outcome yet');
-    await page.locator('details.finished summary').click();
+    await page.locator('details.finished > summary').click();
 
     const declinedThread = await start('commander', 'Decline ask');
     const declinedRequest = (await f.state()).comments.find(c => c.thread === declinedThread && c.body === 'Decline ask')!;
@@ -265,7 +266,7 @@ test('Recent pairs each answer with its remark, distinguishes work and declined,
     await expect(editedRow).toContainText('Answer before edit');
     await expect(editedRow).toContainText('No outcome yet');
     await expect(editedRow.locator('.outcome-badge[data-tone="earlier"]')).toHaveCount(1);
-    await page.locator('details.finished summary').click();
+    await page.locator('details.finished > summary').click();
     card = page.locator(`[data-recent="${decisionThread}"]`);
     await expect(card).toContainText('Decision');
     await expect(card).not.toContainText('No outcome yet');

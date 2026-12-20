@@ -41,7 +41,9 @@ export function outcomeView(data: Workspace, comment: Comment, outcome: MessageO
   const taskFinished = !!task && phaseFinished(task.state.phase);
   const reasoned = !!(outcome.reason ?? '').trim();
   const handled = outcomeHandled(outcome.kind, applies, present, taskFinished, reasoned);
+  const unreadable = !present && (outcome.kind === 'answered' || outcome.kind === 'declined');
   const label = !applies ? `Earlier text · ${outcomeLabel(outcome.kind)}`
+    : unreadable ? `${outcomeLabel(outcome.kind)} · source unreadable`
     : outcome.kind === 'work' ? `Work · ${task ? phaseLabel(task.state.phase) : 'Unknown'}`
     : outcomeLabel(outcome.kind);
   const detail = outcome.kind === 'work' ? task?.revisions.at(-1)?.title ?? outcome.reference
@@ -135,3 +137,6 @@ export function handlingForTreatment(data: Workspace, treatment: TerminalTreatme
   }
   return { key: `treatment:commissioned:${treatment.reference}`, kind: 'resolved', label: 'Commissioned', detail: 'Main commissioned', actor: null, applies: true, handled: true, tone: 'resolved' };
 }
+
+/** A session name without its long identifier: the part before the first hexadecimal run. */
+export const shortActor = (name: string) => name.replace(/-[0-9a-f]{8,}.*$/i, '') || name;
