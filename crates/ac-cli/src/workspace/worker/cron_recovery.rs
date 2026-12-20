@@ -177,12 +177,15 @@ pub(super) struct Recovery {
     pub released: Vec<String>,
     pub held: Vec<Value>,
     pub live: usize,
+    pub pending: usize,
 }
+
+const PENDING: std::time::Duration = std::time::Duration::from_secs(300);
 
 #[derive(Debug, PartialEq)]
 pub(super) enum Disposition {
     Released,
-    Live,
+    Live { pending: bool },
     Kept(String),
 }
 
@@ -214,6 +217,7 @@ pub(super) fn recover() -> Result<Recovery> {
         released: Vec::new(),
         held: Vec::new(),
         live: 0,
+        pending: 0,
     };
     for slot in inventory["slots"]
         .as_array()
@@ -225,8 +229,9 @@ pub(super) fn recover() -> Result<Recovery> {
         let token = slot["token"].as_str().unwrap_or("unknown");
         match dispose(slot, owner) {
             Disposition::Released => recovery.released.push(token.to_owned()),
-            Disposition::Live => {
+            Disposition::Live { pending } => {
                 recovery.live += 1;
+                recovery.pending += usize::from(pending);
                 recovery
                     .held
                     .push(json!({"token": token, "reason": "still has a live process"}));
@@ -272,7 +277,12 @@ fn recover_slot(slot: &Value, owner: &str) -> Result<Disposition> {
         Err(e) => return Err(e.into()),
     };
     if (has_group && !group_absent(&record)?) || !tree_idle(tree, &record)? {
-        return Ok(Disposition::Live);
+        let pending = fs::metadata(&path)
+            .and_then(|meta| meta.modified())
+            .ok()
+            .and_then(|written| written.elapsed().ok())
+            .is_some_and(|age| age < PENDING);
+        return Ok(Disposition::Live { pending });
     }
     slots::release(token, false)?;
     if path.exists() {

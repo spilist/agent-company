@@ -147,10 +147,10 @@ pub(super) fn tick(
     } else {
         Vec::new()
     };
-    if tasks.len() + stopped.len() <= recovery.live {
+    if tasks.len() + stopped.len() <= recovery.pending {
         return Ok(json!({
             "act": if tasks.is_empty() { "idle" } else { "covered" }, "ready": tasks.len(),
-            "live": recovery.live, "recovered": recovery.released, "held": recovery.held,
+            "live": recovery.live, "pending": recovery.pending, "recovered": recovery.released, "held": recovery.held,
             "route_return": early,
         }));
     }
@@ -219,6 +219,7 @@ pub(super) fn tick(
         }
         guard.take();
     });
+    guard.take();
     let disposition =
         super::cron_recovery::lock().and_then(|_guard| super::cron_recovery::settle(&token));
     let returned = client::json_call(endpoint, &key, "state", None)
@@ -232,7 +233,7 @@ pub(super) fn tick(
         "released": matches!(disposition, Ok(Disposition::Released)),
         "release": match disposition {
             Ok(Disposition::Released) => None,
-            Ok(Disposition::Live) => Some("the turn's slot still has a live process".to_owned()),
+            Ok(Disposition::Live { .. }) => Some("the turn's slot still has a live process".to_owned()),
             Ok(Disposition::Kept(reason)) => Some(reason),
             Err(error) => Some(error.to_string()),
         },
