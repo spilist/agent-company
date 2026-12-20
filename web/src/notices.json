@@ -443,6 +443,12 @@
     "where": "Limits.svelte account measurement and collection failure inside the panel live region",
     "disappears": "Cause: a fresh reading replaces the failure or the account leaves the feed"
   },
+  "pi-credit-issue": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "RailPanel.svelte: Pi OpenGateway credit failure in selected CLI details",
+    "disappears": "Cause: a later successful survey replaces the reading or the selection closes"
+  },
   "sidebar-tokens": {
     "role": "status",
     "lifetime": { "kind": "cause" },

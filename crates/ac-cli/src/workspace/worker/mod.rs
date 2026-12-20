@@ -6,6 +6,7 @@ use std::{fs, io::Write, path::Path};
 mod start_failure;
 pub(super) use start_failure::StartFailure;
 
+mod allowlist;
 mod commands;
 mod exit_summary;
 pub use commands::{check, run};

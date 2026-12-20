@@ -16,7 +16,6 @@ use std::{
 
 #[path = "rotation_blockers.rs"]
 mod rotation_blockers;
-
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Entry {
@@ -24,7 +23,6 @@ pub(super) struct Entry {
     pub account: String,
     pub enabled: bool,
 }
-
 pub(super) fn discovering(path: &Path) -> Result<bool> {
     if std::env::var_os("AC_WORKER_AGENTS").is_some_and(|v| !v.is_empty()) {
         return Ok(false);
@@ -35,7 +33,6 @@ pub(super) fn discovering(path: &Path) -> Result<bool> {
         Ok(_) => Ok(false),
     }
 }
-
 pub(super) fn configured(path: &Path) -> Result<Option<Vec<Entry>>> {
     if discovering(path)? {
         return Ok(None);
@@ -63,16 +60,11 @@ pub(super) fn configured(path: &Path) -> Result<Option<Vec<Entry>>> {
     }
     Ok(Some(entries))
 }
-
 pub(super) fn enabled_entry_names(entries: &[Entry], agent: &str, account: &str) -> bool {
-    entries
-        .iter()
-        .any(|e| e.agent == agent && e.enabled && e.account == account)
+    super::allowlist::flags(entries, agent, Some(account)).0
 }
-
 pub(super) const PROVIDER_KEYS: ac_agents::account::ProviderKeys =
     &crate::workspace::vault::worker_provider_key;
-
 pub(super) fn discovered_binding(agent: &str) -> Result<Binding> {
     let binding = Binding::discover(agent, PROVIDER_KEYS)?;
     if agent == "pi" {
@@ -80,7 +72,6 @@ pub(super) fn discovered_binding(agent: &str) -> Result<Binding> {
     }
     Ok(binding)
 }
-
 pub(super) fn named_binding(agent: &str) -> Result<Binding> {
     let binding = discovered_binding(agent)?;
     let unreadable = usage_unreadable(&binding);
@@ -88,14 +79,18 @@ pub(super) fn named_binding(agent: &str) -> Result<Binding> {
         && configured(&seat::agents_path()?)?
             .is_some_and(|entries| enabled_entry_names(&entries, agent, binding.account()));
     if !rotation_generated::named_admits(unreadable, listed) {
+        let why = if agent == "pi" {
+            "OpenGateway credits do not authorize a start from the pi profile"
+        } else {
+            "another provider bills the profile, so ac cannot read its usage"
+        };
         return Err(format!(
-            "Refused: another provider bills the {agent} profile, so ac cannot read its usage, and no enabled {agent} entry of this machine's worker-agents.json names the account `ac worker list` prints here; nothing was started"
+            "Refused: {why}, and no enabled {agent} entry of this machine's worker-agents.json names the account `ac worker list` prints here; nothing was started"
         )
         .into());
     }
     Ok(binding)
 }
-
 pub(super) fn observable(caps: &Value, spec: &ac_agents::worker::Worker) -> bool {
     overlord::observes(caps, spec)
         && (spec.provider != "muse" || overlord::builtin(caps, "muse-quota", "quota"))
@@ -105,6 +100,7 @@ pub(super) fn inventory() -> Value {
     let caps = super::base()
         .ok()
         .and_then(|base| overlord::capabilities(&base).ok());
+    let config = seat::agents_path().and_then(|path| configured(&path)).ok();
     Value::Array(
         WORKERS
             .iter()
@@ -122,9 +118,12 @@ pub(super) fn inventory() -> Value {
                     model_name,
                 );
                 let delivery = delivery.map(|advertised| advertised && supported);
+                let (listed, off) = super::allowlist::state(&config, worker.name, profile.as_ref().ok().map(|b| b.account()));
                 serde_json::json!({
                     "agent": worker.name,
                     "account": profile.as_ref().ok().map(|b| b.account()),
+                    "listed": listed,
+                    "off": off,
                     "route": profile.as_ref().ok().and_then(|b| b.route()),
                     "working_shortcuts": ac_agents::worker::bindings::shortcuts(worker.name),
                     "delivery": delivery,
@@ -143,7 +142,6 @@ pub(super) fn inventory() -> Value {
 pub(super) fn usage_unreadable(binding: &Binding) -> bool {
     binding.route().is_some_and(|route| !route.readable)
 }
-
 #[derive(Default, Clone, Copy)]
 struct UsageAdmitsInputs {
     free: bool,
@@ -151,7 +149,6 @@ struct UsageAdmitsInputs {
     listed: bool,
 }
 
-/// One automatic choice: the CLI, its bound login and what it may run.
 pub(super) struct Selected {
     pub agent: String,
     pub binding: Binding,

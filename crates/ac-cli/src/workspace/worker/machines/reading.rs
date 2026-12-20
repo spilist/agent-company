@@ -1,4 +1,7 @@
 use super::{Lane, Profile, Reading, profiled, routed, rules};
+pub(super) fn skip_off_unless_true(off: &Option<bool>) -> bool {
+    *off != Some(true)
+}
 
 impl Reading {
     fn positive(&self, time: u64) -> bool {
@@ -19,7 +22,9 @@ impl Reading {
     pub(super) fn fit(&self, agent: &str, skipped: bool, current: bool, time: u64) -> bool {
         rules::eligible(
             rules::enabled_for_rotation(
-                self.configured == Some(true) && rules::route_ready(routed(agent), self.free),
+                self.configured == Some(true)
+                    && self.off != Some(true)
+                    && rules::route_ready(routed(agent), self.free),
                 skipped,
             ),
             rules::usage_admits(

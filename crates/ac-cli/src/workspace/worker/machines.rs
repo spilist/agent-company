@@ -12,7 +12,7 @@ use std::{
     path::Path,
     time::{Duration, Instant, UNIX_EPOCH},
 };
-
+mod credit;
 mod facts;
 mod lane;
 mod login;
@@ -30,7 +30,6 @@ pub(super) mod peer;
 pub(super) mod pull;
 pub(super) use history::registered;
 pub(in crate::workspace) use peer::serve_facts;
-
 const LOCAL: &str = "worker-local.json";
 const PEERS: &str = "worker-peers.json";
 
@@ -39,7 +38,6 @@ const PEERS: &str = "worker-peers.json";
 fn routed(agent: &str) -> bool {
     agent == "opencode"
 }
-
 impl Survey {
     /// The CLIs this survey cannot start on their route. A reservation adds them to the peer's
     /// skip list, because the peer chooses its CLI itself and an older one ignores the route.
@@ -54,7 +52,6 @@ impl Survey {
             .collect()
     }
 }
-
 impl Survey {
     pub(in crate::workspace::worker) fn overloaded(&self, at: u64) -> bool {
         self.machine
@@ -97,6 +94,8 @@ struct Reading {
     profile: Profile,
     observer: Option<bool>,
     configured: Option<bool>,
+    #[serde(default, skip_serializing_if = "reading::skip_off_unless_true")]
+    off: Option<bool>,
     quota: Option<rotation::Quota>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     missing_cli_at: Option<u64>,
@@ -107,6 +106,8 @@ struct Reading {
     free_exhausted: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     route: Option<Lane>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    credits: Option<credit::Reading>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
@@ -128,7 +129,11 @@ pub(super) fn now() -> u64 {
     UNIX_EPOCH.elapsed().unwrap_or_default().as_millis() as u64
 }
 
-pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
+pub(super) fn survey_credits(base: &str) -> Result<(Survey, Vec<String>)> {
+    survey_with(base, true)
+}
+
+fn survey_with(base: &str, collect_credits: bool) -> Result<(Survey, Vec<String>)> {
     let roster = overlord::roster(base)?;
     let caps = overlord::capabilities(base).ok();
     let quotas = overlord::quotas(base).unwrap_or_default();
@@ -169,8 +174,7 @@ pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
                 .as_ref()
                 .ok()
                 .is_some_and(|b| b.free_exhausted_today(checked_at));
-        let listed = matches!((&config, account), (Some(Some(entries)), Some(account))
-            if rotation::enabled_entry_names(entries, spec.name, account));
+        let (listed, off) = super::allowlist::state(&config, spec.name, account);
         let configured = config
             .as_ref()
             .map(|entries| automatic.is_ok() && (entries.is_none() || listed));
@@ -179,6 +183,16 @@ pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
             .ok()
             .filter(|_| profile == Profile::Recognized)
             .and_then(|b| Lane::read(b, listed));
+        let credits = (collect_credits && spec.name == "pi" && profile == Profile::Recognized)
+            .then(|| {
+                let key = binding
+                    .as_ref()
+                    .ok()
+                    .and_then(|b| b.verified_provider_key(rotation::PROVIDER_KEYS).ok())
+                    .flatten()
+                    .map(|(_, value)| value);
+                credit::collect(key.as_deref())
+            });
         // A profile alone can explain a failed probe, never authorize a start.
         let missing = format!("{} CLI not found by the service", spec.name);
         let profile_only = if account.is_none() && accounts.iter().any(|a| a["error"] == missing) {
@@ -202,11 +216,13 @@ pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
                 profile,
                 observer,
                 configured,
+                off,
                 quota,
                 missing_cli_at,
                 free,
                 free_exhausted,
                 route,
+                credits,
             },
         );
     }
@@ -232,7 +248,7 @@ pub(crate) fn start(root: &Path, base: Option<&str>) {
             let due = last.as_ref().is_none_or(|(_, at): &(Local, Instant)| {
                 rules::refresh_due(at.elapsed().as_secs())
             });
-            let fresh = due.then(|| survey(&base).ok()).flatten();
+            let fresh = due.then(|| survey_credits(&base).ok()).flatten();
             let mut after = 300;
             if let Some(next) = step(&mut last, fresh, |host| facts::observe(host, now())) {
                 after = next;
@@ -307,6 +323,7 @@ struct Agent {
     /// Whether the machine's own worker configuration enables this CLI, as its current survey
     /// read it; absent without a current survey, never a default.
     configured: Option<bool>,
+    off: bool,
     /// Whether the central seat switch skips this CLI on this machine.
     skipped: bool,
     availability: &'static str,
@@ -340,7 +357,6 @@ fn readings(root: &Path) -> (Option<Survey>, BTreeMap<String, Option<Survey>>) {
     }
     (local.map(|v| v.0), remote)
 }
-
 pub(crate) fn tag(root: &Path) -> String {
     let (local, remote) = readings(root);
     let time = now();
@@ -433,7 +449,9 @@ pub(crate) fn project(
                     // reading that expires; a stored one never authorizes or refuses a
                     // peer start, which checks the survey sent with its request. It
                     // stays in readiness instead of turning automatic pickup off.
-                    let configured = local && read.is_some_and(|r| r.configured == Some(false));
+                    let fresh_read = read.filter(|_| fresh);
+                    let off = fresh_read.and_then(|r| r.off).unwrap_or(false);
+                    let configured = local && off;
                     let enabled =
                         rules::enabled_for_rotation(status.enabled && !configured, skipped);
                     let fit = read.is_some_and(|r| r.fit(name, skipped, fresh, time));
@@ -450,9 +468,10 @@ pub(crate) fn project(
                     Agent {
                         name,
                         label: spec.label,
-                        profile: read.filter(|_| fresh).map(|r| r.profile),
-                        route: read.filter(|_| fresh).and_then(|r| r.lane(name)).cloned(),
-                        configured: read.filter(|_| fresh).and_then(|r| r.configured),
+                        profile: fresh_read.map(|r| r.profile),
+                        route: fresh_read.and_then(|r| r.lane(name)).cloned(),
+                        configured: fresh_read.and_then(|r| r.configured),
+                        off,
                         skipped,
                         availability: availability(name, read, skipped, fresh, time, fit),
                         pickup,
@@ -473,5 +492,7 @@ pub(crate) fn project(
         .collect()
 }
 
+#[cfg(test)]
+mod state_tests;
 #[cfg(test)]
 mod tests;

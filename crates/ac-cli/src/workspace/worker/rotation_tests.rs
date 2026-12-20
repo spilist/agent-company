@@ -224,6 +224,46 @@ fn enabled_unreadable_pi_rotates_without_quota_but_a_mismatched_account_does_not
 }
 
 #[test]
+fn allowlist_predicate_distinguishes_omission_from_enabled_identity() {
+    let entries: Vec<Entry> = serde_json::from_value(json!([
+        {"agent":"codex","account":"codex:a","enabled":true},
+        {"agent":"claude","account":"claude:a","enabled":false}
+    ]))
+    .unwrap();
+    assert_eq!(
+        super::super::allowlist::flags(&entries, "codex", Some("codex:a")),
+        (true, false)
+    );
+    assert_eq!(
+        super::super::allowlist::flags(&entries, "codex", Some("codex:b")),
+        (false, false)
+    );
+    assert_eq!(
+        super::super::allowlist::flags(&entries, "codex", None),
+        (false, false)
+    );
+    assert_eq!(
+        super::super::allowlist::flags(&entries, "claude", Some("claude:a")),
+        (false, true)
+    );
+    assert_eq!(
+        super::super::allowlist::flags(&entries, "muse", None),
+        (false, true)
+    );
+    assert_eq!(
+        super::super::allowlist::state(&Some(None), "codex", Some("codex:a")),
+        (false, None)
+    );
+    assert_eq!(
+        super::super::allowlist::state(&None, "codex", Some("codex:a")),
+        (false, None)
+    );
+    assert_eq!(
+        super::super::allowlist::state(&Some(Some(entries)), "codex", Some("codex:a")),
+        (true, Some(false))
+    );
+}
+#[test]
 fn google_usage_is_assignable_only_with_matching_account_windows() {
     let dir = tempfile::tempdir().unwrap();
     let config = dir.path().join("config.json");

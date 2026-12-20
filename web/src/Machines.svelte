@@ -3,11 +3,12 @@
   import AgentLabel from '../../vendor/overlord/web/src/AgentLabel.svelte';
   import type { Listing, Machine, MachineWork } from './workspace.ts';
   import Notice from './Notice.svelte';
-  let { data, open, summary, evidence, reach = '', token = '' }: { data: Listing; summary?: Snippet<[string]>; evidence?: Snippet<[Machine, string]>; open: (id: string) => void; reach?: string; token?: string } = $props();
+  let { data, open, summary, evidence, credit, statusOverride, reach = '', token = '' }: { data: Listing; summary?: Snippet<[string]>; evidence?: Snippet<[Machine, string]>; credit?: Snippet<[Machine, string]>; statusOverride?: (m: Machine, cli: string) => [string, string] | undefined; open: (id: string) => void; reach?: string; token?: string } = $props();
   type Agent = Machine['agents'][number];
   const pickup = { off: 'Auto off', unobserved: 'Auto unconfirmed', test_only: 'Auto tested', in_use: 'Auto in use' };
   const reason: Record<string, [string, string]> = {
     Fit: ['Ready', 'Login, model, monitoring and quota checks passed.'],
+    Off: ['Off', 'Not enabled on this machine by its worker configuration or allowlist.'],
     Skipped: ['Skipped', 'Excluded for this machine or for every machine in Settings → Seat loop.'],
     'Unreadable configuration': ['Config', 'Could not read the worker configuration.'],
     'Disabled, account mismatch or invalid model': ['Config', 'Check the enabled CLI, account and model.'],
@@ -29,14 +30,14 @@
   const hasEvidence = (m: Machine) => m.fresh || m.agents.some(a => a.last || a.test);
   const columns = $derived(machines.filter(hasEvidence));
   const rows = $derived([...new Map(columns.flatMap(m => m.agents
-    .filter(a => a.last || a.test || serviceMissing(a) || a.profile)
+    .filter(a => a.last || a.test || serviceMissing(a) || a.off || a.skipped || a.profile)
     .map(a => [a.name, a.label] as const)))]);
   const priority = (cli: string) => cli === 'pi' ? 0 : cli === 'agy' ? 1 : 2;
   const ordered = $derived(summary ? rows.toSorted(([a], [b]) => priority(a) - priority(b)) : rows);
   let selected = $state<{ host: string; cli?: string } | 'help'>();
   const selection = $derived(selected === 'help' ? undefined : selected);
   const host = $derived(machines.find(m => m.host === selection?.host));
-  const cell = (m: Machine, cli: string) => m.agents.find(a => a.name === cli && (a.profile || a.last || a.test || serviceMissing(a)));
+  const cell = (m: Machine, cli: string) => m.agents.find(a => a.name === cli && (a.profile || a.last || a.test || serviceMissing(a) || a.off || a.skipped));
   const cliName = $derived(selection?.cli);
   const agent = $derived(host && cliName && rows.some(([cli]) => cli === cliName) ? cell(host, cliName) : undefined);
   $effect(() => {
@@ -112,6 +113,9 @@
   }
 
   function status(a: Agent): [string, string] {
+    if (a.availability === 'Off') return reason.Off;
+    if (a.availability === 'Skipped') return reason.Skipped;
+    if (a.availability === 'Unreadable configuration') return reason['Unreadable configuration'];
     if (serviceMissing(a)) return ['CLI error', 'The service could not find ' + a.name + '. Check the Overlord service PATH.'];
     if (a.profile === 'login_required') return ['Login needed', 'That machine is not signed in to ' + a.name + '. Use the board login decision to sign in on that machine. The next status check closes it.'];
     if (a.profile === 'missing') return ['Missing', 'The worker could not find ' + a.name + ' on its PATH, nor through the login shell, which is asked only when SHELL names sh, bash, zsh, dash or ksh.'];
@@ -123,11 +127,16 @@
     if (a.profile === 'go_login') return ['Go login', 'Signed in to Go. Usage unavailable.'];
     if (a.profile === 'unverified') return ['Login?', 'Could not verify the CLI login.'];
     if (a.name === 'opencode' && a.availability === 'Fit') return ['Ready', 'Eligible for a free start. The worker checks the model list at launch and enables Go only with verified credit.'];
+    if (a.name === 'pi' && a.route && !a.route.readable && a.availability === 'Fit') return ['Ready', 'It starts under this machine\'s account allowlist; OpenGateway credits are shown separately below.'];
     if (a.route && !a.route.readable && a.availability === 'Fit') return ['Ready', 'It starts without a usage reading because that machine\'s allowlist names the profile\'s account.'];
     if (a.route && a.availability === 'Profile not allowed') return ['Not allowed', 'This profile has no usage reading. To allow starts without one, add the account that ac worker list shows on that machine to its worker-agents.json as an enabled entry.'];
     return reason[a.availability] ?? ['Unknown', a.availability];
   }
-  const route = (a: Agent) => a.route ? 'Profile ' + a.route.profile + ' · provider ' + a.route.provider + (a.route.readable ? '' : ' bills it, so ac cannot read its usage') : '';
+  const route = (a: Agent) => a.route ? 'Profile ' + a.route.profile + ' · provider ' + a.route.provider + (a.route.readable ? '' : a.name === 'pi' ? ' bills it; starts follow the account allowlist and OpenGateway credits are read' : ' bills it, so ac cannot read its usage') : '';
+  function shown(m: Machine, a: Agent): [string, string] {
+    const base = status(a);
+    return (base[0] === 'Ready' ? statusOverride?.(m, a.name) : undefined) ?? base;
+  }
 </script>
 
 {#snippet report(work: MachineWork, label: string)}
@@ -174,10 +183,10 @@
                 {@const a = cell(m, cli)}
                 <td>
                   {#if a}
-                    {@const [state, explanation] = status(a)}
+                    {@const [state, explanation] = shown(m, a)}
                     {@const description = [m.host + ' ' + label, state, a.last ? ['Last report ' + stamp(a.last.reported_at), origin(a.last)].filter(Boolean).join(' · ') : a.test ? 'Test only' : '', pickup[a.pickup]].filter(Boolean).join(', ')}
-                    <button aria-pressed={host === m && agent === a} aria-label={description} aria-describedby={evidence ? `limit-${col}-${cli}` : undefined} title={explanation}
-                      class:warn={serviceMissing(a) || a.availability === 'Quota exhausted'} class:ready={a.availability === 'Fit'}
+                    <button data-credit-cell={`${m.host}:${cli}`} aria-pressed={host === m && agent === a} aria-label={description} aria-describedby={evidence ? `limit-${col}-${cli}` : undefined} title={explanation}
+                      class:warn={serviceMissing(a) || a.availability === 'Quota exhausted' || state === 'Credits failed' || state === 'Suspended' || state === 'No credit'} class:ready={state === 'Ready'}
                       onclick={() => selected = host === m && agent === a ? undefined : { host: m.host, cli }}>
                       {state}
                       {#if evidence}<span id={`limit-${col}-${cli}`}>{@render evidence(m, cli)}</span>{/if}
@@ -203,10 +212,11 @@
       </section>
     {:else if host}
       <section aria-label={agent ? 'CLI details' : 'Machine details'}>
-        <strong>{host.host}{agent ? ' · ' + agent.label + ' · ' + status(agent)[0] : ''}</strong>
+        <strong>{host.host}{agent ? ' · ' + agent.label + ' · ' + shown(host, agent)[0] : ''}</strong>
         {#if agent}
-          <p>{status(agent)[1]}</p>
+          <p>{shown(host, agent)[1]}</p>
           {#if agent.route}<p>{route(agent)}</p>{/if}
+          {#if credit}{@render credit(host, agent.name)}{/if}
         {:else if host.local && host.checked_at == null}
           <p>The workspace has no local CLI check. Check the connection to Overlord.</p>
         {:else if host.checked_at == null}
@@ -214,7 +224,7 @@
         {:else if !host.fresh}
           <Notice id="machines-stale" class="machine-line line-stale">The last check expired or the machine clocks disagree.</Notice>
         {:else}
-          {@const missing = host.agents.filter(a => a.profile === 'missing').map(a => a.label)}
+          {@const missing = host.agents.filter(a => a.profile === 'missing' && a.availability !== 'Off' && a.availability !== 'Skipped').map(a => a.label)}
           {#if missing.length}<Notice id="machines-pane-problem" class="machine-line">Missing from PATH and login shell · {missing.join(', ')}</Notice>{/if}
         {/if}
         {#if !agent && host.facts}

@@ -1,5 +1,6 @@
 //! Read-only subscription quota adapters (Codex, Claude, Google, OpenCode Go, Muse).
 //! Credentials stay in this process and are never emitted in output or command argv.
+mod agy_status;
 mod claude;
 mod codex;
 mod go;

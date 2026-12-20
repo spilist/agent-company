@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use super::{Env, load_json, new_account, window};
+use super::{Env, agy_status, load_json, new_account, window};
 
 fn bucket_label<'a>(group: &'a Value, item: &'a Value) -> &'a str {
     let raw = item["display_name"]
@@ -82,37 +82,11 @@ fn google_failure_message(output: &std::process::Output) -> &'static str {
     }
 }
 
-pub(super) fn signed_in_email(stdout: &str) -> Option<String> {
-    for line in stdout.lines() {
-        let line = line.trim_start();
-        let Some(rest) = line.strip_prefix("Signed in as ") else {
-            continue;
-        };
-        let Some((email, _)) = rest.split_once(" (Google OAuth)") else {
-            continue;
-        };
-        let email = email.trim();
-        if !email.is_empty() && email.len() <= 320 && email.chars().all(|c| !c.is_whitespace() && !c.is_control()) {
-            return Some(email.to_owned());
-        }
-    }
-    None
-}
-
 fn status_account(bin: &Path, env: &Env) -> Option<String> {
-    let mut cmd = Command::new(bin);
-    cmd.args(["login", "--status"])
-        .current_dir(&env.home)
-        .env_clear()
-        .env("HOME", &env.home)
-        .env("PATH", &env.path_env)
-        .env("AGY_CLI_FORCE_FILE_TOKEN_STORAGE", "1")
-        .stdin(Stdio::null());
-    let output = crate::daemon::output_within(&mut cmd, Duration::from_secs(5)).ok()?;
-    if !output.status.success() {
-        return None;
+    match agy_status::read(bin, &env.home, &env.path_env) {
+        agy_status::Status::SignedIn(account) => Some(account),
+        _ => None,
     }
-    signed_in_email(&String::from_utf8_lossy(&output.stdout))
 }
 
 fn legacy_account(env: &Env) -> Option<String> {
@@ -142,7 +116,7 @@ pub(super) fn google(env: &Env) -> Option<Value> {
         .env_clear()
         .env("HOME", &env.home)
         .env("PATH", &env.path_env)
-        .env("AGY_CLI_FORCE_FILE_TOKEN_STORAGE", "1")
+        .env(agy_status::FORCE_FILE, "1")
         .stdin(Stdio::null());
     let Ok(output) = crate::daemon::output_within(&mut cmd, Duration::from_secs(25)) else {
         out["error"] = json!("usage unavailable");
