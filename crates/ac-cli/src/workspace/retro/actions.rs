@@ -1,4 +1,4 @@
-use super::{Connection, Result, Task};
+use super::{Connection, OptionalExtension, Result, Task};
 use crate::journal::{Verdict, generated::Phase};
 use crate::workspace::board::generated::retro_action;
 use std::collections::HashMap;
@@ -20,6 +20,13 @@ pub(super) fn summary(db: &Connection, tasks: &[Task]) -> Result<String> {
         db.query_row("SELECT max(created_at) FROM workspace_retros", [], |r| {
             r.get(0)
         })?;
+    let cursor: Option<i64> = db
+        .query_row(
+            "SELECT value FROM workspace_settings WHERE key=?1",
+            [super::JOURNAL_CURSOR],
+            |r| r.get(0),
+        )
+        .optional()?;
     let mains = crate::workspace::lifecycle::Mains::read(db)?;
     let mut body = String::from("이전 회고 후속 과제 · 개선 효과 미확인");
     let mut linked: Vec<_> = tasks
@@ -35,9 +42,20 @@ pub(super) fn summary(db: &Connection, tasks: &[Task]) -> Result<String> {
     for task in linked {
         let report = task.reports.last();
         let assessment = report.and_then(|r| task.assessment_for(r));
-        let fresh = assessment.is_some_and(|a| {
-            a.verdict == Verdict::Accept && Some(&a.recorded_at) >= previous.as_ref()
-        });
+        let fresh = if let Some(a) = assessment {
+            let newer: bool = if let Some(cursor) = cursor {
+                db.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM journal WHERE key=?1 AND sequence>?2)",
+                    rusqlite::params![a.id, cursor],
+                    |r| r.get(0),
+                )?
+            } else {
+                true
+            };
+            a.verdict == Verdict::Accept && (Some(&a.recorded_at) >= previous.as_ref() || newer)
+        } else {
+            false
+        };
         if !retro_action(task.state.phase, fresh) {
             continue;
         }
