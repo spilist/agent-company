@@ -317,16 +317,35 @@ The asker (main) replaces a stale question with `supersedes`; the commander open
 `wip` sets the open-goal limit, commander only, from 1 to 100 with a reason; at or above the limit `open` and a new-mission `interpret` are refused with the open count and the limit, while `work` under an existing goal still opens, and `show` carries `wip` with `max_open_goals`, `open_goals` and `full`.
 `retro` sets the KST clock time and the interval of 1 to 168 hours. Only the commander can change these settings, with a reason.
 The controller posts one summary to a new conversation routed to main for each due period.
-The opening section uses [retroAction](../journal/spec/Board.lean) on distinct tasks created by work interpretations of earlier retro conversations.
-It carries unfinished work forward and shows accepted work when the matching assessment is at least as recent as the previous post, including ties at millisecond precision.
+The opening section uses [retroAction](../journal/spec/Board/Retro.lean) on distinct tasks created by work interpretations of earlier retro conversations.
+It carries unfinished work forward and shows accepted work when the matching assessment's journal sequence is strictly after the previous publication's checkpoint; a store without every checkpoint reconciles accepted work once with the broader legacy scope.
 Acceptance concerns the task only. The consumer is asked to compare evidence when the same event recurs and reply with an experiment or reason to defer.
 The heading and whole rows have a 2048-byte budget, with new acceptances first and task IDs ordered within each group.
 An overflow notice points to the source conversations’ derived tasks and journal history.
 It records open goal capacity, accepted work, reports of waiting, commander answers, open promises and the approximation for legacy activity.
 The historical `retro.latest.next_proposal` field carries the summary for new windows. Older records keep their original text.
+Section counts and rows use the same sequence boundaries, so overlapping display seconds or clock rollback neither duplicate nor omit a consumed record.
 Main chooses follow-up work within the existing goals. A concrete decision reserved to the commander requires a separate question.
 A scheduled report creates no question or decision push and preserves earlier questions and the schedule.
-The period check is translated from `retroDue`. Process tests exercise KST timing, collection and two periods around an explicit decision.
+The [controller](retro.rs#tick) first waits for a configured KST time strictly after installation.
+At 24 hours, publish on the first check at or after that clock time each KST day, even if yesterday's post arrived hours late.
+A later clock setting or a backward clock adjustment cannot reopen a day already served.
+The [idle wait](retro.rs#until_minute) ends at the next minute so the [five-second poll](server/clock.rs#every) can check even a 23:59 schedule before midnight.
+Other periods retain both the elapsed interval since publication and the KST time of day as lower bounds.
+After downtime, one eligible post records the display window from installation or the previous window end through the current check.
+The previous end identifies the KST day served even for older rows whose comment was recorded later.
+Once valid journal, request and comment sequence checkpoints exist, the strict sequence after each checkpoint is the exclusive lower coverage boundary for its records: a record committed before the publication that saved its sequence never recurs, and a record committed after it appears exactly once in the next post even when it is backdated or shares the previous window end's second. The date window remains display metadata. The [boundary analysis](<../../../../docs/design/reviews/Retro Publication Boundaries.md>) explains the transition. When an existing store lacks any required sequence checkpoint, the next post reconciles all recorded history once and labels that broader scope, which can include entries from before installation; subsequent posts use the transactionally saved checkpoints.
+A failed [publication](retro.rs#publish) rolls back its conversation, body and window together, leaving the same period eligible for retry.
+The [summary](retro/summary.rs#details) keeps the UTC bounds, linked actions, counts and daily readings within 10 KiB, reserving room for delivery headers and quoting under the [delivery limit](<delivery/Delivery Contract.md>).
+It includes whole rows as space permits and gives each section’s omitted count.
+When rows are skipped, the post names its own comment ID in `ac workspace show ENDPOINT CREDENTIAL_FILE`.
+That comment’s `retro_omitted` records the skipped task, assessment, report, answer and promise IDs under `tasks`, `assessments`, `reports`, `answers` and `promises`, and one array of comment IDs per skipped friction group under `friction`.
+Read the matching journal records or comments by ID, using `amended.original` for the original text of a corrected comment.
+The [writer](operations/support.rs#append_anchored) includes these references in the source digest and the [reader](store/comments.rs#comments_for) returns them with the post.
+Older posts and posts without omissions have no index.
+The generated [retroInterval and retroDue](../journal/spec/Board/Retro.lean) check eligibility using calendar facts sampled again inside the write transaction.
+[Clock tests](retro/clock_tests.rs#late_daily_posts_do_not_move_tomorrows_clock) exercise the database and actual body independently of the theorem.
+Process tests cover routing and collection around an explicit decision.
 `take`, `report`, `wait`, `assess`, `revise` and `cancel` identify a task and use its observed journal basis.
 A `take` that follows a `reject` delivers the latest reject in its result with current requirements and as a `controller` comment in the same transaction; a reject whose requirements differ is marked for the older revision, and `worker start` appends the same summary to its prompt.
 A supervisor can use one typed field on `wait`, either `worker_limit` for an [OpenCode limit](<worker/Worker Contract.md#opencode-worker-limits>) or `worker_idle` for [idle work](<worker/Worker Contract.md#idle-after-taking-work>).

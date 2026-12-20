@@ -367,6 +367,10 @@ fn owed_reply_blocks_stop_and_overdue_tools_until_a_reply_is_recorded() {
     assert_eq!(blocked["decision"], "block");
     let message = blocked["reason"].as_str().unwrap();
     assert!(message.contains(&thread));
+    assert!(
+        message.contains(reply_shell::FORM),
+        "Stop states the passing form"
+    );
     let owed = &w.show()["owed_replies"][0];
     assert!(message.contains(owed["comment"].as_str().unwrap()));
     assert!(message.contains(owed["digest"].as_str().unwrap()));
@@ -434,29 +438,15 @@ fn owed_reply_blocks_stop_and_overdue_tools_until_a_reply_is_recorded() {
     )))
     .unwrap();
     assert_eq!(denied["hookSpecificOutput"]["permissionDecision"], "deny");
+    reply_shell::chained_reply_is_denied_with_the_form(&w, &thread);
     for _ in 0..2 {
         let response: Value = serde_json::from_str(&said(hook(&w, "Stop", json!({})))).unwrap();
         assert_eq!(response["decision"], "block");
     }
     warned(&w, "Stop", json!({}), "Stop limit reached");
     warned(&w, "Stop", json!({}), "Stop limit reached");
-    quiet(
-        &w,
-        "PreToolUse",
-        json!({"tool_name":"Bash","tool_input":{"command":"ac workspace reply t hello"}}),
-        "a reply command",
-    );
-    let send = || {
-        Command::new(env!("CARGO_BIN_EXE_ac"))
-            .args(["workspace", "reply", &thread, "answered"])
-            .env("XDG_RUNTIME_DIR", w.directory.path().join("run"))
-            .env_remove("AC_WORKSPACE_ENDPOINT")
-            .env_remove("AC_SESSION_CREDENTIAL")
-            .env("AC_REPLY_KEY", "reply-retry-fixture")
-            .output()
-            .unwrap()
-    };
-    let output = send();
+    let shells = reply_shell::installed_sh_bash_and_zsh_if_present();
+    let output = reply_shell::incident_reply_passes_the_gate_and_runs(&w, &thread, &shells[0]);
     assert!(
         output.status.success(),
         "{}",
@@ -469,16 +459,7 @@ fn owed_reply_blocks_stop_and_overdue_tools_until_a_reply_is_recorded() {
             .join(&thread)
             .exists()
     );
-    let replay = send();
-    assert!(
-        replay.status.success(),
-        "{}",
-        String::from_utf8_lossy(&replay.stderr)
-    );
-    assert_eq!(
-        output.stdout, replay.stdout,
-        "retry recovered the same committed receipt"
-    );
+    reply_shell::arrives_as_quoted_and_replays_alike_in_every_shell(&w, &thread, &shells, &output);
     quiet(
         &w,
         "PreToolUse",
@@ -498,3 +479,5 @@ fn owed_reply_blocks_stop_and_overdue_tools_until_a_reply_is_recorded() {
 mod commander_action;
 #[path = "peer_request.rs"]
 mod peer_request;
+#[path = "reply_shell.rs"]
+mod reply_shell;

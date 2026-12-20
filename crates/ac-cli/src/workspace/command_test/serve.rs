@@ -140,6 +140,7 @@ impl Workspace {
                 server.env("AC_LANDING_GITHUB_REPO", "spilist/agent-company");
                 server.env_remove("AC_LANDING_REVIEW_CMD");
                 server.env("SERIAL_FIXTURE", root);
+                self.arrival_fixture(&mut server);
                 if root.join("queue-handoff").exists() {
                     server.env("AC_LANDING_KEY", self.credential("worker-a"));
                 }
