@@ -688,10 +688,12 @@ fn private_report_after_pending_stop_keeps_the_input_and_the_report() {
 }
 
 fn private_release_after_report(f:&Fixture)->Value {
-    let first=f.pass();
-    eprintln!("REPORT_ACT standing={} says={}",first["standing"],first["says"]);
-    if first["act"]=="look" && first["says"].as_str().is_some_and(|s|s.contains("Free-limit cleanup is busy")) {
+    let busy=|v:&Value| v["act"]=="look" && v["says"].as_str().is_some_and(|s|s.contains("Free-limit cleanup is busy"));
+    let mut seen=f.pass();
+    for _ in 0..3 {
+        if !busy(&seen) { break; }
         assert_eq!(f.w.show()["journal"]["tasks"][0]["state"]["phase"],"reported");
-        f.pass()
-    } else { first }
+        seen=f.pass();
+    }
+    seen
 }
