@@ -227,7 +227,7 @@ ac workspace mcp-http 127.0.0.1:4819 TOKEN_FILE http://127.0.0.1:4817/agent-comp
 
 A fixed URL does not by itself make every host a provider. The serving host must have an already-approved tagged identity and service-host approval, the `tailscale serve --service=svc:ac` handler above, and a running `ac workspace mcp-http` entry with a `TOKEN_FILE` whose contents equal the client token, a credential for the same registered session, an `AC_WORKSPACE_ENDPOINT` that reaches the one authoritative workspace controller (the controller's HTTPS tailnet address when it runs on another host; loopback only when the entry runs on the controller host), and the same `AC_MCP_THREAD` and `AC_MCP_MODE` as the active entry. If the token file is absent on the new host, `mcp-http` creates a new token and the existing client gets `401`; if the endpoint points at loopback on another host, the controller is unreachable; if the thread, mode or session differs, clients read another conversation, lose tools or write as another actor.
 
-Never copy a token, key or login from `MAIN` to `NEW` as an onboarding agent. Providing the matching token file and session credential on an additional serving host is a commander/operator step through the approved secret channel; without it the host cannot take over. Rotate or remove the token on every serving host, drain and clear the old service handler, remove the old entry and any old machine-name handler together: removing one host's token file does not close another provider.
+Never copy a token, key or login from `MAIN` to `NEW` as an onboarding agent. Providing the matching token file and session credential on an additional serving host is a commander/operator step through the approved secret channel; without it the host cannot take over.
 
 Prepare the candidate host's approved tag identity without publishing a handler, then start its entry and check it before advertising it. Tailscale may require the advertisement before a pending service host can be approved, so the order is: loopback check, then `tailscale serve --service` advertises the handler, then approve the pending advertisement if needed. Run on the candidate host with the client's expected token file, thread, mode and session (not the candidate's own newly created token); this verifies the effective session from the status viewer:
 
@@ -235,20 +235,17 @@ Prepare the candidate host's approved tag identity without publishing a handler,
 ac workspace mcp-check 127.0.0.1:4819 EXPECTED_TOKEN_FILE THREAD read|write EXPECTED_SESSION
 ```
 
-Only after that passes, run the `tailscale serve --bg --service=svc:ac ...` command and approve the host in Services if your tailnet does not auto-approve it. Then retire the old host: first stop new connections and remove its service handler, then stop its entry and remove its token copy. Use the Service-specific drain and clear commands; the machine-name `off` form does not remove a `--service=svc:ac` handler:
+Only after that passes, run the `tailscale serve --bg --service=svc:ac ...` command and approve the host in Services if your tailnet does not auto-approve it.
 
-```sh
-sudo tailscale serve drain svc:ac
-sudo tailscale serve clear svc:ac
-```
+<!-- service-takeover -->
+1. On the old host run `sudo tailscale serve drain svc:ac` to stop new connections. Keep the handler, entry and token intact.
+2. From a host already authorized for the service, open a fresh connection with `ac workspace mcp-check https://ac.TAILNET:10000/mcp EXPECTED_TOKEN_FILE THREAD read|write EXPECTED_SESSION`. Choose the expected mode. Check that the candidate handled the request if other providers could answer.
+3. On failure or uncertainty, restore the old host with `sudo tailscale serve advertise svc:ac`, drain the candidate, repeat the fixed-address check and stop here.
+4. Only on confirmed success, wait for existing connections on the old host to finish. If unsure, defer cleanup.
+5. On the old host run `sudo tailscale serve clear svc:ac`. Confirm removal in `tailscale serve status` and the Services page. Remove any separate machine-name handler with `sudo tailscale serve --https=10000 --set-path /mcp off`, then stop the old entry and remove its token copy.
+<!-- /service-takeover -->
 
-Adding `off` to the exact `--service=svc:ac` handler command also removes that endpoint, and `tailscale serve --https=10000 --set-path /mcp off` removes only a separate machine-name handler. Confirm the old host no longer advertises the service in `tailscale serve status` and in the Services page. From a host that the existing approved policy already lets reach `svc:ac`, check the actual fixed address (no policy change is needed or made for this check):
-
-```sh
-ac workspace mcp-check https://ac.TAILNET:10000/mcp EXPECTED_TOKEN_FILE THREAD read|write EXPECTED_SESSION
-```
-
-The fixed-address check sends real `initialize`, `tools/list` and `status` requests and, with the expected session, compares the status viewer. It proves that the checking host's existing path reaches an entry configured for the expected token, thread, mode and session; it does not prove another client's path or that a particular host answered until the old handler is drained and cleared, and a pass after takeover is evidence about this route only. Without the expected session argument the check does not identify the effective session; pass it for takeover. Service definitions, tags, grants, unit files and `ac tailscale url` are configuration, not connectivity. A stopped entry, a Tailscale Serve error, an unreachable controller and a policy denial can all appear as no answer; read the serving host's entry startup standard error and local watch check to separate an unreachable controller that prevented startup from a stopped entry or handler. The isolated repository tests use a loopback HTTP router; run the fixed-address command from an allowed host to observe the HTTPS/Tailscale path.
+The fixed-address check sends real `initialize`, `tools/list` and `status` requests and, with the expected session, compares the status viewer. It proves that the checking host's existing path reaches an entry configured for the expected token, thread, mode and session; it cannot identify the serving host or prove another client’s path. Without the expected session argument the check does not identify the effective session; pass it for takeover. Service definitions, tags, grants, unit files and `ac tailscale url` are configuration, not connectivity. A stopped entry, a Tailscale Serve error, an unreachable controller and a policy denial can all appear as no answer; read the serving host's entry startup standard error and local watch check to separate an unreachable controller that prevented startup from a stopped entry or handler. The isolated repository tests use a loopback HTTP router; run the fixed-address command from an allowed host to observe the HTTPS/Tailscale path.
 
 Use one authoritative workspace controller and journal. Do not point two providers at copied stores: the check cannot verify controller identity, and copied stores can split writes and request-key replay receipts. If the controller host itself stops, this procedure does not make another host provide the same journal. Rotate a token by replacing it on every serving host and updating the client; rollback requires checking every remaining handler, token copy and entry.
 
