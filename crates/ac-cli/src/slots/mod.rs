@@ -66,7 +66,7 @@ struct State {
     inventory: Option<String>,
 }
 
-fn root() -> Result<PathBuf> {
+pub(crate) fn root() -> Result<PathBuf> {
     match std::env::var_os("AC_SLOTS") {
         Some(path) => Ok(path.into()),
         None => Ok(

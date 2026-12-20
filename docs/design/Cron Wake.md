@@ -15,11 +15,11 @@ Also read: `tools/isolated.rs`, whose lesson (output to a file and a bound on wa
 
 | Option | Capability and tradeoffs | Evidence |
 |---|---|---|
-| A. `ac worker cron STATE ENDPOINT KEY REPOSITORY CLI[,CLI...]` run by a systemd timer (proposal) | Read the board, end at once when no task is ready, claim one slot, run the next installed CLI non-interactively with one line, end with the process, release the slot; a wake is one short command and a unit file | `cron.rs` tests; the real run in the task report |
+| A. `ac worker cron STATE ENDPOINT KEY REPOSITORY CLI[,CLI...]` run by a systemd timer (proposal) | Recover an abandoned slot, then select an owned stopped task or ready work, claim one slot, run the next installed CLI non-interactively, and release the slot after the process group ends; a wake is one short command and a unit file | `cron.rs` tests; the real run in the task report |
 | B. A shell wrapper around the same steps | Shortest to write | The repository counts scripts and allows only `install.sh` ([Development](<../Development.md>)); `ac docs sources` rejects it |
 | C. Make the seat loop non-interactive | Keeps assignment by the controller and the name reservation | Keeps the pane reading, restart allowance and resume machinery this removes |
 
-Each wake: (1) the board has no ready task, so print `idle` and end; (2) otherwise take the CLI after the last one used (a cursor in STATE), so a limit or login failure passes to another CLI at the next wake; (3) claim a slot; (4) run Claude (`-p --output-format stream-json`) or Codex (`exec --json`) in its no-ask mode in the slot's tree with a line naming the member skill, `ac`, the endpoint and the key file; (5) output goes to a file, the turn is stopped at four hours or after thirty minutes without output growth, and the whole process group is killed when the turn ends; (6) release the slot, and a refusal (uncommitted or unreachable work) is printed and leaves the slot visibly held.
+Each wake obtains the slot-root wake lock and reconciles recorded abandoned cron slots before reading the board. A running task owned by the standing session takes priority; a waiting task is eligible when its routed conversation has a new or amended unread message. The next CLI reads and acknowledges the task conversation and uses the existing sortie. This starts a fresh CLI context, not an exact provider-session resume. With no stopped or ready work the wake ends. Otherwise it rotates the CLI, claims a slot, and starts a bounded non-interactive turn. Output remains in STATE after release. The slot is released only after its process group is absent, no child still holds the inherited wake lock, and the ordinary slot checks preserve dirty or unreachable work. A per-slot owner records the boot and start time; before invoking the CLI, a small waiting bootstrap records its process group while holding the wake lock. A later wake can reconcile a claim interrupted before registration as well as a finished group. Corrupt or inconsistent markers and unreadable process state remain held for inspection. Process observation currently requires Linux `/proc`. A detached descendant that closes the inherited lock and escapes the recorded group after its direct parent exits is not proven absent by this mechanism; the real run must not be represented as establishing that case.
 The member takes one task with `take`, which already checks the task's generation and revision, so two machines cannot hold one task.
 
 ## Smaller alternative
@@ -31,15 +31,15 @@ Dropped because it still starts a window and reads it, which is the cost the com
 
 | Rule | Lives in | Why a model cannot hold it | Remaining test |
 |---|---|---|---|
-| A wake runs only when a task is ready; which CLI runs next; when a turn is stopped | Handwritten | Reads the clock, the PATH and child processes | `cron.rs` unit tests for ready selection, rotation, wall and stall limits and no surviving child |
-| A standing session may take any ready task | Handwritten | The grant check is outside any model: it is the `Company` scope of a `work` grant, which the workspace already enforces and audits by session name | A real run by a `cron-HOST` session; its take of an unrelated task is refused without the grant |
+| A wake runs for ready work or an owned stopped sortie; which CLI runs next; when a turn is stopped | Handwritten | Reads the clock, the PATH and child processes | `cron.rs` unit tests for ready selection, rotation, wall and stall limits and no surviving child |
+| A standing session may take a ready task routed to main | Handwritten | The grant check is outside any model: it is the `Company` scope of a `work` grant, which the workspace already enforces and audits by session name | A real run by a `cron-HOST` session; its take of an unrelated task is refused without the grant |
 
-This design adds no decision of the company's state machine: `take`, `report` and `wait` are unchanged.
+The journal retains its generation and ownership checks; workspace take additionally permits a company-granted member to claim ready work routed to the current main role and transfers the route in the claim transaction.
 
 ## Authority
 
 Today main grants a worker `work` on one task.
-A wake has no task yet, so each machine needs one standing session (`cron-HOST`) with a `Company`-scope `work` grant; `take` has no thread to route on (`operations.rs`), so that grant is the only change in authority, audited by session name and revocable.
+A wake has no task yet, so each machine needs one standing session (`cron-HOST`) with a `Company`-scope `work` grant; the take operation permits main-role routes only with that grant, while explicitly assigned routes remain protected. The grant is audited by session name and revocable.
 Registering and granting need `manage`, so main or the commander does it once per machine.
 
 ## Recommendation

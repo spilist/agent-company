@@ -52,8 +52,13 @@ pub(super) enum Ended {
 }
 
 pub(super) fn run_bounded(mut command: Command, log: &Path, limits: &Limits) -> Result<Ended> {
+    use std::os::unix::fs::OpenOptionsExt;
     use std::os::unix::process::CommandExt;
-    let out = fs::File::create(log)?;
+    let out = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(log)?;
     let mut child = command
         .stdin(Stdio::null())
         .stdout(out.try_clone()?)
@@ -66,7 +71,10 @@ pub(super) fn run_bounded(mut command: Command, log: &Path, limits: &Limits) -> 
     loop {
         if let Some(status) = child.try_wait()? {
             if let Some(group) = group {
-                let _ = rustix::process::kill_process_group(group, rustix::process::Signal::KILL);
+                match rustix::process::kill_process_group(group, rustix::process::Signal::KILL) {
+                    Ok(()) | Err(rustix::io::Errno::SRCH) => (),
+                    Err(error) => return Err(error.into()),
+                }
             }
             return Ok(Ended::Exit(status.code()));
         }
@@ -83,7 +91,10 @@ pub(super) fn run_bounded(mut command: Command, log: &Path, limits: &Limits) -> 
         };
         if let Some(ended) = ended {
             if let Some(group) = group {
-                let _ = rustix::process::kill_process_group(group, rustix::process::Signal::KILL);
+                match rustix::process::kill_process_group(group, rustix::process::Signal::KILL) {
+                    Ok(()) | Err(rustix::io::Errno::SRCH) => (),
+                    Err(error) => return Err(error.into()),
+                }
             }
             child.wait()?;
             return Ok(ended);
@@ -112,10 +123,16 @@ pub(super) fn tick(
     limits: &Limits,
 ) -> Result<Value> {
     fs::create_dir_all(state)?;
-    let board = client::board_call(endpoint, key)?;
+    let guard = super::cron_recovery::lock()?;
+    if fs::canonicalize(state)?.starts_with(fs::canonicalize(slots::root()?)?) {
+        return Err("Cron STATE must be outside the slot root so logs survive release".into());
+    }
+    let recovered = super::cron_recovery::recover()?;
+    let board = client::json_call(endpoint, key, "state", None)?;
     let tasks = ready(&board);
-    if tasks.is_empty() {
-        return Ok(json!({"act": "idle", "ready": 0}));
+    let stopped = super::cron_work::stopped(&board);
+    if tasks.is_empty() && stopped.is_empty() {
+        return Ok(json!({"act": "idle", "ready": 0, "recovered": recovered}));
     }
     let cursor = read_cursor(state);
     let Some((index, cli)) = choose(clis, cursor, &on_path) else {
@@ -123,7 +140,8 @@ pub(super) fn tick(
     };
     let ac = std::env::current_exe()?;
     let key = fs::canonicalize(key)?;
-    let claim = slots::claim(repository, &format!("cron-{cli}"), "HEAD")?;
+    let owner = super::cron_recovery::owner(cli)?;
+    let claim = slots::claim(repository, &owner, "HEAD")?;
     let token = claim["token"]
         .as_str()
         .ok_or("claim has no token")?
@@ -136,9 +154,10 @@ pub(super) fn tick(
         .as_str()
         .ok_or("claim has no scratch")?
         .to_owned();
+    super::cron_recovery::starting(Path::new(&tree), &token, &owner)?;
     let _ = fs::write(cursor_path(state), ((index + 1) % clis.len()).to_string());
     let prompt = format!(
-        "{LINE}\nAC is `{}`, ENDPOINT is `{endpoint}` and KEY is {}. Write all workspace request files and other temporary files in `{scratch}`, not in the checkout. Ready now (first {} of {}): {}.",
+        "{LINE}\nAC is `{}`, ENDPOINT is `{endpoint}` and KEY is {}. Write all workspace request files and other temporary files in `{scratch}`, not in the checkout. Continue your existing task and sortie first if listed: {stopped:?}. Read its full task conversation and acknowledge each incoming current digest before reporting with that existing sortie; do not take it again. Ready now (first {} of {}): {}.",
         ac.display(),
         key.display(),
         tasks.len().min(8),
@@ -146,11 +165,19 @@ pub(super) fn tick(
         tasks.iter().take(8).cloned().collect::<Vec<_>>().join(", ")
     );
     let argv = argv(cli, &prompt).ok_or("unsupported CLI")?;
-    let log = Path::new(&scratch).join("turn.log");
-    let mut command = Command::new(&argv[0]);
-    command.args(&argv[1..]).current_dir(&tree);
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_nanos();
+    let log = state.join(format!("turn-{token}-{nonce}.log"));
+    let mut command = Command::new(&ac);
+    command
+        .args(["worker", "cron-supervise"])
+        .arg(super::cron_recovery::group_file(Path::new(&tree))?)
+        .args(&argv)
+        .current_dir(&tree);
     let ended = run_bounded(command, &log, limits);
-    let released = slots::release(&token, false);
+    drop(guard);
+    let released = super::cron_recovery::lock().and_then(|_guard| super::cron_recovery::recover());
     Ok(json!({
         "act": "ran", "cli": cli, "ready": tasks.len(), "log": log,
         "ended": match &ended { Ok(Ended::Exit(code)) => json!({"exit": code}), Ok(other) => json!(format!("{other:?}")), Err(error) => json!(error.to_string()) },

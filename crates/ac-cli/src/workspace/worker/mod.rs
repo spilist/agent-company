@@ -8,6 +8,8 @@ pub(super) use start_failure::StartFailure;
 
 mod commands;
 mod cron;
+mod cron_recovery;
+mod cron_work;
 mod exit_summary;
 pub use commands::{check, run};
 mod free_check;

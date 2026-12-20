@@ -62,6 +62,9 @@ pub fn run(args: &[String]) -> Result<()> {
                 &limits,
             )?
         }
+        ["cron-supervise", group, args @ ..] if !args.is_empty() => {
+            return cron_recovery::supervise(Path::new(group), args);
+        }
         ["enter", name] => return enter(name),
         ["review", pr, head] => landing::manual::review(pr.parse()?, head)?,
         ["screens", merge] => landing::screens::capture(merge)?,
