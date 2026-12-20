@@ -21,7 +21,7 @@ pub(in crate::workspace) use login::{LoginState, LoginWatch, watch as watch_logi
 mod history;
 pub(super) mod host;
 mod reading;
-pub(in crate::workspace) use host::retire;
+pub(in crate::workspace) use host::{peer_counts, retire};
 pub(crate) mod limits;
 pub(super) mod network;
 mod settings;
@@ -299,6 +299,12 @@ struct Observed {
 }
 
 #[derive(Debug, Serialize)]
+struct QuotaBasis {
+    updated_at: u64,
+    reset_at: Option<u64>,
+}
+
+#[derive(Debug, Serialize)]
 struct Agent {
     name: &'static str,
     label: &'static str,
@@ -310,6 +316,8 @@ struct Agent {
     /// Whether the central seat switch skips this CLI on this machine.
     skipped: bool,
     availability: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    quota_basis: Option<QuotaBasis>,
     pickup: rules::Pickup,
     last: Option<history::Work>,
     test: Option<history::Work>,
@@ -436,7 +444,8 @@ pub(crate) fn project(
                     let configured = local && read.is_some_and(|r| r.configured == Some(false));
                     let enabled =
                         rules::enabled_for_rotation(status.enabled && !configured, skipped);
-                    let fit = read.is_some_and(|r| r.fit(name, skipped, fresh, time));
+                    let fitting = read.filter(|r| r.fit(name, skipped, fresh, time));
+                    let fit = fitting.is_some();
                     // Only the local seat tick observes a start loop running now. A peer's
                     // timer is not observed here, so a peer stays unconfirmed however fresh
                     // its survey; its automatic reports keep their own origin and time.
@@ -455,6 +464,7 @@ pub(crate) fn project(
                         configured: read.filter(|_| fresh).and_then(|r| r.configured),
                         skipped,
                         availability: availability(name, read, skipped, fresh, time, fit),
+                        quota_basis: fitting.and_then(|r| r.quota_basis(name)),
                         pickup,
                         last: records.last,
                         test: records.test,

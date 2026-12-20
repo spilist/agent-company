@@ -198,3 +198,83 @@ mod peer_pull;
 #[path = "peer_start.rs"]
 #[rustfmt::skip]
 mod peer_start;
+
+#[test]
+fn fit_carries_only_the_quota_clock_it_needs() {
+    let mut w = Workspace::empty();
+    w.start();
+    let at = std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as u64;
+    let collected = at - 19 * 60_000;
+    let reset = at + 60_000;
+    let reading = |reset_at: Option<u64>| {
+        json!({"profile":"recognized","observer":true,"configured":true,
+        "quota":{"positive":true,"updated_at":collected,"reset_at":reset_at}})
+    };
+    let paid = reading(Some(reset));
+    let mut free = paid.clone();
+    free["free"] = json!(true);
+    let mut listed = paid.clone();
+    listed["route"] = json!({"profile":"pi","provider":"gate","readable":false,"listed":true});
+    let mut fallback = free.clone();
+    fallback["free_exhausted"] = json!(true);
+    let mut disabled = paid.clone();
+    disabled["configured"] = json!(false);
+    let local = |codex: &Value| {
+        std::fs::write(
+            w.store.join("worker-local.json"),
+            json!([{"host":"local","checked_at":at,
+            "agents":{"codex":codex,"opencode":free,"pi":listed}},["peer"]])
+            .to_string(),
+        )
+        .unwrap()
+    };
+    local(&paid);
+    std::fs::write(
+        w.store.join("worker-peers.json"),
+        json!({"peer":{"host":"peer","checked_at":at,
+        "agents":{"codex":reading(None),"opencode":fallback,"pi":disabled}}})
+        .to_string(),
+    )
+    .unwrap();
+    let basis = json!({"updated_at":collected,"reset_at":reset});
+    let no_reset = json!({"updated_at":collected,"reset_at":null});
+    let check = |view: &Value, i: usize, agent: &str, expected: &str, clock: Option<&Value>| {
+        let machine = &view["seat"]["machines"][i];
+        assert_eq!(machine["checked_at"], at);
+        assert_eq!(machine["fresh"], true);
+        let row = machine["agents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["name"] == agent)
+            .unwrap();
+        assert_eq!(row["availability"], expected, "{i} {agent}");
+        assert_eq!(row.get("quota_basis"), clock, "{i} {agent}");
+        assert!(row.get("quota").is_none());
+    };
+    for scope in ["first", "board", "full"] {
+        let view = w.show_in_view("commander", scope);
+        check(&view, 0, "codex", "Fit", Some(&basis));
+        check(&view, 0, "opencode", "Fit", None);
+        check(&view, 0, "pi", "Fit", None);
+        check(&view, 1, "codex", "Fit", Some(&no_reset));
+        check(&view, 1, "opencode", "Fit", Some(&basis));
+        check(
+            &view,
+            1,
+            "pi",
+            "Disabled, account mismatch or invalid model",
+            None,
+        );
+    }
+    let mut readable = listed.clone();
+    readable["route"]["readable"] = json!(true);
+    local(&readable);
+    check(&w.show(), 0, "codex", "Fit", Some(&basis));
+    let mut stale = paid;
+    stale["quota"]["updated_at"] = json!(0);
+    for expired in [reading(Some(at)), stale] {
+        local(&expired);
+        check(&w.show(), 0, "codex", "Quota expired", None);
+    }
+}

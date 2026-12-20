@@ -120,23 +120,35 @@ fn accounts(snapshot: &Value, at: u64, ledger: Option<&rusqlite::Connection>) ->
 }
 
 fn limit(cli: &str, reading: &super::Reading, current: bool, since: u64, now: u64) -> Value {
+    let fit = reading.fit(cli, false, current, now);
+    let availability = super::availability(cli, Some(reading), false, current, now, fit);
+    let reason = |keep: &[&str]| (!keep.contains(&availability)).then_some(availability);
     match &reading.quota {
         Some(q) => {
             let fresh = current && q.fresh(now);
-            let state = if !fresh {
+            let state = reason(&[
+                "Fit",
+                "Quota expired",
+                "Quota exhausted",
+                "Quota unknown",
+                "Stale or clock mismatch",
+            ])
+            .unwrap_or(if !fresh {
                 "expired"
             } else if q.positive {
                 "available"
             } else {
                 "at_limit"
-            };
+            });
             json!({
                 "cli": cli, "state": state, "updated_at": q.updated_at, "reset_at": q.reset_at,
                 "fresh": fresh, "in_period": q.updated_at >= since && q.updated_at <= now,
             })
         }
         None => json!({
-            "cli": cli, "state": "unknown", "updated_at": null, "reset_at": null,
+            "cli": cli,
+            "state": reason(&["Fit", "Quota unknown", "Stale or clock mismatch"]).unwrap_or("unknown"),
+            "updated_at": null, "reset_at": null,
             "fresh": false, "in_period": false,
         }),
     }

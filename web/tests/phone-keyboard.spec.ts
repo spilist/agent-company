@@ -248,7 +248,9 @@ test.describe('standalone keyboard', () => {
     const f = new Fixture();
     try {
       await standalone(page, f, theme);
-      const tokens = page.getByRole('button', { name: 'Tokens', exact: true });
+      const machines = page.getByRole('button', { name: 'Machines', exact: true });
+      const dialog = page.locator('#RailPanel');
+      const closeMachines = dialog.getByRole('button', { name: 'Close machines' });
       const close = async (button: Locator) => {
         await button.tap();
         await expect(page.locator('.vkb')).toHaveCount(0);
@@ -257,8 +259,11 @@ test.describe('standalone keyboard', () => {
       async function capture(name: string, field: Locator) {
         await field.tap();
         if (name === 'opinion' || name === 'request') {
-          await tokens.tap();
-          await expect(page.locator('.rail-row .quota').last()).toBeInViewport({ ratio: 1 });
+          await machines.tap();
+          await dialog.getByRole('button', { name: 'Account limits', exact: true }).tap();
+          await expect(dialog.locator('.quota').last()).toBeInViewport({ ratio: 1 });
+          await reachable(closeMachines);
+          await closeMachines.tap();
         }
         await panel(page, field);
         await shot(page, info, theme + '-' + name);
@@ -266,7 +271,6 @@ test.describe('standalone keyboard', () => {
 
       const request = page.getByRole('textbox', { name: 'New request', exact: true });
       await capture('request', request);
-      await tokens.tap();
       await close(page.getByRole('button', { name: 'Hide keyboard' }));
 
       await page.locator('.decision .grounds').first().tap();
@@ -278,9 +282,14 @@ test.describe('standalone keyboard', () => {
       await expect(actions).toHaveCount(4);
       for (const action of await actions.all()) await reachable(action);
       expect(await actions.evaluateAll(items => new Set(items.map(el => el.getBoundingClientRect().top)).size)).toBe(1);
-      await tokens.tap();
-      await close(pane(page).getByRole('button', { name: 'Hide keyboard' }));
+      await machines.tap();
+      await closeMachines.tap();
+      await expect(opinion).toBeFocused();
       await expect(opinion).toHaveValue('ㅎ');
+      await page.getByRole('button', { name: 'ㅏ', exact: true }).tap();
+      await expect(opinion).toHaveValue('하');
+      await close(pane(page).getByRole('button', { name: 'Hide keyboard' }));
+      await expect(opinion).toHaveValue('하');
 
       await capture('conversation', message(page));
       await message(page).fill('Check the board before the next review.');
@@ -388,7 +397,7 @@ test.describe('standalone keyboard', () => {
     } finally { await page.unrouteAll({ behavior: 'wait' }); await f.close(); }
   });
 
-  test('a shorter phone keeps the decision and draft controls in reach with Tokens open', async ({ page }, info) => {
+  test('a shorter phone preserves the decision, attached draft and keyboard across Machines and rotation', async ({ page }, info) => {
     const f = new Fixture();
     try {
       await standalone(page, f, 'light');
@@ -396,10 +405,13 @@ test.describe('standalone keyboard', () => {
       await page.locator('.decision .grounds').first().tap();
       const answer = pane(page).getByLabel('Your answer', { exact: true });
       await answer.tap();
-      const tokens = page.getByRole('button', { name: 'Tokens', exact: true });
-      await tokens.tap();
+      const machines = page.getByRole('button', { name: 'Machines', exact: true });
+      const dialog = page.locator('#RailPanel');
+      const closeMachines = dialog.getByRole('button', { name: 'Close machines' });
+      await machines.tap();
+      await reachable(closeMachines);
+      await closeMachines.tap();
       await reachable(answer);
-      await tokens.tap();
       await pane(page).getByRole('button', { name: 'Hide keyboard' }).tap();
       const field = message(page);
       await field.fill('Earlier line\n'.repeat(14));
@@ -407,25 +419,32 @@ test.describe('standalone keyboard', () => {
       const image = pane(page).locator('.thumb img');
       await expect(image).toBeVisible();
       await field.tap();
-      await tokens.tap();
+      await machines.tap();
+      expect((await dialog.boundingBox())!.height).toBeGreaterThan(664 / 2);
+      await reachable(closeMachines);
+      await closeMachines.tap();
+      await expect(field).toHaveValue('Earlier line\n'.repeat(14));
       await shot(page, info, 'short-draft');
       await reachable(field);
       await reachable(send(page));
       await expect(image).toBeInViewport({ ratio: 1 });
       expect(await pane(page).locator('.pane-body').evaluate(el => el.clientHeight)).toBeGreaterThanOrEqual(83);
+      await machines.tap();
       await page.setViewportSize({ width: 844, height: 390 });
+      await dialog.getByRole('button', { name: 'Account limits', exact: true }).tap();
+      await expect(dialog.locator('.quota').first()).toBeInViewport();
+      expect((await dialog.boundingBox())!.height).toBeGreaterThan(390 / 2);
+      await reachable(closeMachines);
+      await shot(page, info, 'landscape-machines');
+      await page.keyboard.press('Escape');
+      await expect(dialog).toBeHidden();
       await expect(page.locator('.vkb-bottom')).toBeInViewport({ ratio: 1 });
-      await expect(page.locator('.tokens')).toBeVisible();
-      const cap = await page.locator('#RailPanel').evaluate(el => ({
-        height: el.getBoundingClientRect().height,
-        max: parseFloat(getComputedStyle(el).maxHeight),
-        tap: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--tap')),
-      }));
-      expect(cap.max).toBeCloseTo(cap.tap, 0);
-      expect(cap.height).toBeLessThanOrEqual(cap.tap + 1);
+      await expect(field).toBeFocused();
+      await expect(field).toHaveValue('Earlier line\n'.repeat(14));
+      await expect(image).toBeVisible();
       await reachable(field);
       await reachable(send(page));
-      await shot(page, info, 'landscape-keyboard-tokens');
+      await shot(page, info, 'landscape-keyboard-draft');
     } finally { await page.unrouteAll({ behavior: 'wait' }); await f.close(); }
   });
 });

@@ -101,15 +101,63 @@ Choose a status for its reason and reports, a machine for its latest check, or t
 A reported missing CLI stays visible even when no host has it installed and it has no work history.
 Machines without a current check or any reports appear below the table.
 Select a machine's heading as the commander to list the agent sessions Overlord shows there that are [not registered with ac](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#every-machine-in-one-reading>), each with what it lacks.
-While the heading stays open [Machines](src/Machines.svelte) reads the list again when the machine's survey or the seat switch changes and every 30 seconds besides, since a machine that stopped sends nothing that would cause a reading.
-[Machines](src/Machines.svelte) readings run one at a time with ten seconds each, and none runs while the page is hidden.
-A later [Machines](src/Machines.svelte) reading that fails leaves the last one's sessions in place, dated, under the failure; its request and refusal lines go, because each is shown by an age that only a reading can tell.
+While the heading stays open [Machines](src/Machines.svelte) reads the list every thirty seconds and when the survey or seat switch changes.
+An old request alone cannot establish that the seat loop stopped.
+A newer refusal confirms activity and clears the quiet-loop message.
+Readings run one at a time with a ten-second timeout and pause while the page is hidden.
+The list refreshes on return and stops updating when you leave the heading.
+A failed reading keeps the last sessions and timestamp under the error but clears notices that depend on the age of a request or refusal.
+The [machine evidence tests](tests/seat-loop.spec.ts) advance the browser clock through these polling intervals and align it with the local fixture before checking a survey near expiry.
 When a survey moves the focused [Machines](src/Machines.svelte) machine between the list and the table, focus follows it.
-**Tokens** and **Machines** open one [inline panel](src/RailPanel.svelte) with the machine grid first when there are agent observations.
+The [Machines dialog](src/RailPanel.svelte) has one entry on the rail.
+Use **Resources**, **Agents** or **Account limits** to move within the dialog.
+The selected section stays highlighted even when the last two headings share the same scroll position.
+Scrolling away updates the highlight.
+With Overlord connected, commanders can compare [machine resources](src/MachineResources.svelte) before choosing an agent.
+The [trend lines](src/machine-resources.ts#series) share a fifteen-minute window ending at the server reading and a scale from zero to one hundred percent.
+Overlord collects every five seconds while watched and every minute while idle.
+A missing measurement or a gap longer than ninety seconds breaks the line.
+A stale or future sample has no current percentage.
+The time beside a machine belongs to the latest sample.
+Home free space comes from the separate disk reading taken on each request.
+The [activity counts](../crates/ac-cli/src/workspace/delivery/store/hosts/reach.rs#activity) show observed agent windows on each machine.
+Registered windows can be working, waiting for a response or idle.
+Uncertain observations and unregistered windows have separate counts.
+**No agent windows** means the machine answered with none, while **Activity unknown** means the reading is missing.
+**Metrics unavailable** leaves any observed activity visible when the resource measurements are missing.
+Local slots show held claims within the configured range.
+The controller counts reserved and registered starts for peers, whose capacity and active work cannot be inferred from those counts.
+**Ready** counts eligible CLIs in the last fresh survey.
+The [resource request](src/rail-poll.ts#poll) runs when opened, fifteen seconds after each reply while visible and on returning from the background.
+Closing the dialog or hiding the page cancels pending reads.
+Failed resource reads clear resource values and successful host readings remain visible when another host fails.
+The [survey view](src/machine-resources.ts#surveySeat) checks machine names and local or peer roles against the latest successful resource list.
+A departed machine can keep its earlier reports but loses readiness.
+Even a machine that never returned a survey becomes unavailable when it leaves the list.
+Selecting its heading explains the change and stops requests for agent sessions.
+Closing the dialog or changing the connection clears that list.
+The dialog rechecks [survey age](src/limits.ts#elapsed) before waiting for new readings on return from the background.
+A check older than twenty minutes or more than two minutes ahead loses readiness in both Resources and Agents, even if the workspace reply is late.
+When a CLI needs positive quota to start, its survey may include the measurement and reset times in `quota_basis`.
+The [agent check](src/machine-resources.ts#currentAgent) withdraws readiness and automatic start confirmation for that CLI when the measurement expires or its reset passes.
+Older surveys without these times keep their original eligibility until the survey expires.
+Expand **Last automatic start check** in Agents to read the controller’s latest assessment from Settings.
+This assessment applies to the whole seat loop and stays separate from the activity on each machine.
+
 With Overlord configured, the commander sees [account limits](src/Limits.svelte) and the machine survey together.
-A cell shows quota status and local display time only when the host, CLI and survey timestamp match.
-A ready CLI may have no measured quota, for example when a free route is available.
-The commander can also open **Tokens → AC usage & weekly change** without Overlord.
+For each CLI, Agents selects the most recently updated account with a current reading.
+The summary shows the window with the lowest percentage left, its reset delay, the reading age and the Local or Shared source.
+The summary and account windows truncate fractional allowance readings to whole percentages, like the existing account summary.
+Tap the reading to see all windows for that account.
+A machine cell shows quota status and local measurement time only when the host, CLI and survey timestamp match.
+**OK** means the machine had quota at that time and **Limit** means it had none left.
+**Unconfirmed** means a ready CLI has no matching reading.
+It also appears while the first request is pending or after it fails.
+A [ready CLI](../crates/ac-cli/src/workspace/worker/machines/reading.rs#Reading::fit) can qualify without measured quota through a free route or an explicitly listed account whose usage cannot be read.
+**Stale** marks a retained reading after a refresh fails, its reset time passes or its survey loses freshness.
+The [browser checks](tests/orch-style.spec.ts) distinguish nine ready CLIs from six positive readings and exercise delayed replies, background expiry and a change of machines.
+The commander can also open **Machines → Account limits → AC usage & weekly change** without Overlord.
+Device limits list a disabled CLI with its reason, such as disabled configuration, instead of a quota limit.
 Choose the last hour, day or seven days and use **Refresh** to read new records.
 The first read indexes local Codex and Claude logs for registered sessions and their discovered children, and reads OpenCode messages from its local database.
 Subsequent reads resume from stored offsets and message update times.
@@ -143,13 +191,15 @@ The numerator covers local AC logs. Missing sources, incomplete records and unob
 Other acceptances stay visible, including those without surviving installation records.
 The ratio includes carried work and does not attribute a particular task's cost or prove freedom from regressions.
 
-Neither table opens when you expand the sidebar or select Terminals.
-Terminals joins the machine survey to Overlord by exact host name. A fresh survey can show ready CLIs. Only Overlord supplies pane links. A surveyed host missing from the terminal list is unavailable, while a host that answered with an empty list has no panes.
-The panel sits above the frame and below the status bar on Home, Recent, Boards, the file reader and conversations.
-The agent column shows the latest provider reading and its lowest remaining window.
-Select it to see the account rows below.
-Opening and closing the panel preserves the stage scroll position, including scrolling while the panel was open.
+Expanding the sidebar or selecting Terminals leaves the Machines dialog closed.
+Terminals joins the machine survey to Overlord by exact host name.
+A fresh survey can show ready CLIs.
+Only Overlord supplies pane links.
+A surveyed host missing from the terminal list is unavailable, while a host that answered with an empty list has no panes.
+The dialog opens over Home, Recent, Boards, the file reader or a conversation and keeps keyboard focus inside.
+Opening the dialog preserves the underlying view, scroll position and draft until you close it or follow a link.
 Escape dismisses the panel before closing the conversation.
+While the dialog is open, the send shortcut cannot submit the draft behind it.
 
 The [commander response](../crates/ac-cli/src/workspace/worker/machines/limits.rs#panel) groups local and shared readings by provider and exact account identifier before removing identifiers.
 An [unrecognized provider](<../docs/design/reviews/Quota Providers.md>) cannot replace a supported provider’s account with the same identifier.
@@ -161,7 +211,7 @@ The display keeps collection failures visible alongside the best available readi
 Each row shows the source, measurement time, remaining allowance and reset delay for each live window, including ties and banked reset expiries.
 Unrecognized bucket names receive numbered labels to keep private text off the wire.
 The server uses the worker [observation rule](../crates/ac-cli/src/workspace/worker/rotation.rs#observed) for current readings.
-The panel checks the feed on opening, every 15 seconds after a response while visible and on return from the background.
+The panel checks the account feed on opening, every 15 seconds after a response while visible and on return from the background.
 After a failed read it marks retained data stale until recovery and clears it on denied access.
 
 Goals are grouped under the area whiteboard each belongs to, in board order, with goals in no area last. The area names in `docs/Areas.yaml` are the commander's plain words: 대화, 화이트보드, 중대, 규칙 and 개발.
@@ -241,7 +291,9 @@ The frame fills the space above that row and takes it back when the keyboard clo
 | Conversation | The [reader](src/ThreadPane.svelte) inside the pane | The header, tabs, [composer](src/Composer.svelte) and on-page keyboard |
 | Menu or files | The open list or file contents | The frame and the covered board |
 
-Below 900 px a conversation covers the board and the stage becomes inert. When quota usage is configured, the rail stays accessible beside it. Otherwise the conversation uses the full width.
+Below 900 px a conversation covers the board and the stage becomes inert.
+The rail remains beside the conversation for commanders and when Overlord or a machine inventory is available.
+Otherwise the conversation uses the full width.
 Closing it returns to the same board position.
 On the phone, the status bar inset stays outside scrolling board content even after a long scroll.
 The open menu covers the frame without changing the board width.
@@ -250,8 +302,8 @@ Tapping Links from the menu reveals Links in one tap, even if it was already und
 An attachment or saved text alone cannot summon the system keyboard when the menu closes.
 Long drafts, written messages and attachment lists have their own bounded space inside the composer.
 With the Message keyboard open, the pane reserves one eighth of the fitted app height for the reader up to 120 px.
-On shorter phones the quota table scrolls and thumbnails sit beside the draft.
-With Tokens open on a short portrait screen the title yields space to the active editor.
+On shorter phones thumbnails sit beside the draft.
+The Machines dialog uses the phone viewport and scrolls independently of the editor.
 At heights up to 500 px the title and tabs return on keyboard dismissal and the reader has a 30 px minimum.
 The written list shares composer space while typing a new message.
 Editing a written item with the keyboard open gives that list a bounded row above the keys.

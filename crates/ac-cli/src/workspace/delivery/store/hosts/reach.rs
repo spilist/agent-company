@@ -113,24 +113,7 @@ pub(in crate::workspace) fn reach(
         .keys()
         .filter(|k| !names.contains(&k.as_str()))
         .collect();
-    // Each host is read at once and alone: a slow or absent one costs its own timeout only.
-    let hosts: Vec<HostRead> = std::thread::scope(|scope| {
-        let reads: Vec<_> = listed
-            .iter()
-            .map(|(name, url)| scope.spawn(move || read_host(url.clone(), name.clone())))
-            .collect();
-        let reads = reads.into_iter().zip(&listed);
-        reads
-            .map(|(read, (name, url))| {
-                read.join().unwrap_or_else(|_| HostRead {
-                    name: name.clone(),
-                    base: url.clone(),
-                    panes: None,
-                    problem: "the read of this machine failed inside the workspace".into(),
-                })
-            })
-            .collect()
-    });
+    let hosts = read_all(&listed, read_host);
     let db = storage::read_database(&root.join("journal.sqlite3"))?;
     let registered = db
         .prepare("SELECT id,json_extract(document,'$.provider_session') FROM workspace_sessions")?
@@ -197,4 +180,96 @@ pub(in crate::workspace) fn reach(
         })
         .collect();
     Ok(json!({"roster":names,"unlisted":unlisted,"hosts":rows,"typing":TYPING}))
+}
+
+fn read_all(listed: &[(String, String)], read: fn(String, String) -> HostRead) -> Vec<HostRead> {
+    // Each host is read at once and alone: a slow or absent one costs its own timeout only.
+    std::thread::scope(|scope| {
+        let reads: Vec<_> = listed
+            .iter()
+            .map(|(name, url)| scope.spawn(move || read(url.clone(), name.clone())))
+            .collect();
+        let reads = reads.into_iter().zip(listed);
+        reads
+            .map(|(read, (name, url))| {
+                read.join().unwrap_or_else(|_| HostRead {
+                    name: name.clone(),
+                    base: url.clone(),
+                    panes: None,
+                    problem: "the read of this machine failed inside the workspace".into(),
+                })
+            })
+            .collect()
+    })
+}
+
+pub(in crate::workspace) fn activity(
+    root: &Path,
+    listed: &[(String, String)],
+) -> Result<BTreeMap<String, Value>> {
+    let hosts = read_all(listed, |base, name| {
+        let panes = overlord::activity(&base, &name).ok();
+        HostRead {
+            base,
+            name,
+            panes,
+            problem: String::new(),
+        }
+    });
+    let db = storage::read_database(&root.join("journal.sqlite3"))?;
+    let registered = db
+        .prepare("SELECT json_extract(document,'$.provider_session') FROM workspace_sessions")?
+        .query_map([], |r| r.get::<_, Option<String>>(0))?
+        .collect::<rusqlite::Result<std::collections::HashSet<_>>>()?;
+    let mut output = BTreeMap::new();
+    let mut receivers = BTreeMap::new();
+    for host in &hosts {
+        let Some(panes) = &host.panes else { continue };
+        let mut counts = Activity::default();
+        for pane in panes {
+            if pane.agent.is_empty() || pane.agent == "shell" {
+                continue;
+            }
+            let Some(provider) = pane
+                .session_id
+                .as_deref()
+                .filter(|id| !id.trim().is_empty())
+            else {
+                counts.unknown += 1;
+                continue;
+            };
+            if pane.state_approx {
+                counts.unknown += 1;
+            } else if !registered.contains(&pane.session_id) {
+                counts.other += 1;
+            } else {
+                let holder = receivers.entry(provider).or_insert_with(|| {
+                    let (known, holder) = verdict(&hosts, provider);
+                    holder.filter(|_| generated::receiver_certain(known))
+                });
+                if *holder != Some(&host.name) {
+                    counts.unknown += 1;
+                } else if pane.pending_questions > 0 || pane.state == "needs_you" {
+                    counts.waiting += 1;
+                } else if generated::is_idle(&pane.state) {
+                    counts.idle += 1;
+                } else if pane.state == "working" {
+                    counts.working += 1;
+                } else {
+                    counts.unknown += 1;
+                }
+            }
+        }
+        output.insert(host.name.clone(), serde_json::to_value(counts)?);
+    }
+    Ok(output)
+}
+
+#[derive(Default, serde::Serialize)]
+struct Activity {
+    working: usize,
+    idle: usize,
+    waiting: usize,
+    unknown: usize,
+    other: usize,
 }

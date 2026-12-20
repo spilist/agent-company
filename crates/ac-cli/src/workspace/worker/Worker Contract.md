@@ -489,7 +489,7 @@ The [qualification record](<../../../../../docs/design/qualification/OpenCode Li
 
 ## Machine evidence
 
-Select **Machines** on the left rail below Tokens, or read `.seat.machines` in `ac workspace show`.
+Select **Machines** on the left rail, or read `.seat.machines` in `ac workspace show`.
 The controller samples its own CLI environment and the Overlord peer roster at startup and every five minutes when `AC_OVERLORD` is set.
 It replaces `STORE/worker-local.json` atomically on success.
 A failed roster read leaves the previous check time intact.
@@ -536,13 +536,57 @@ The worker compares the account digest and profile format again before spawning.
 Both the collector and the selector require the full set of rolling, weekly and monthly Go meters.
 A missing meter, failed refresh or invalid window prevents selection even if previously cached windows remain visible.
 
-Ready (`Fit` in the API) requires recognition, an enabled matching configuration, an observer, a current positive quota and no skip.
+Ready (`Fit` in the API) requires recognition, an enabled matching configuration, an observer, no skip and [usage admission](machines/reading.rs#Reading::fit).
+When readiness depends on a current positive quota, the agent in `seat.machines` carries [quota_basis](machines/reading.rs#Reading::quota_basis) with the sample’s `updated_at` and earliest `reset_at` in Unix milliseconds.
+`reset_at` is null when no reset time is known.
+These times are independent of the survey’s `checked_at`.
+The field is absent for all other results, including a free route or an explicitly allowed unreadable route that would qualify without the positive sample.
+The [state test](../command_test/seat_loop.rs#fit_carries_only_the_quota_clock_it_needs) compares those routes against paid starts and the paid fallback after free usage runs out.
 The check and the quota sample each expire after twenty minutes, with at most two minutes of future clock skew.
 A reset ends the quota sample earlier.
 The board never invokes a coding CLI to obtain a quota.
 The survey and selector require both the built-in Muse observer and quota collector and use the same two daemon allowance windows.
 Ready describes rotation prerequisites at check time.
 A free slot, an enabled controller and actual work still have to be observed separately.
+
+### Machine resources
+
+While Machines is open and visible, the commander can request [GET /api/machine-resources](../server/resources.rs#snapshot) without parameters.
+The server uses the [current Overlord roster](../delivery/overlord.rs#roster) and reads [each host in parallel](../server/sidebar.rs#host_readings) with the same two-second timeout and redirect refusal as the terminal list.
+A missing dashboard configuration or unreadable roster fails the request.
+An individual [metrics](../delivery/overlord.rs#metrics) failure leaves that host’s `metrics` null and keeps the remaining observations.
+
+The same request reads [agent activity](../delivery/overlord.rs#activity) from `/api/sessions?watcher=1` in parallel with metrics, under independent timeouts.
+The reader decodes the host name and each pane’s agent kind, matching key, state, approximation flag and pending question count.
+It reads the registered provider keys in one query and returns only [counts of agent panes](../delivery/store/hosts/reach.rs#activity).
+A failed session reading or a reply naming another host leaves that host’s `activity` null.
+An unreadable registry leaves all activity unknown.
+An answered host with no agent panes has five zero counts.
+
+The [same verdict as reach](../delivery/store/hosts/reach.rs#verdict) identifies the one exact pane of a registered session across responding hosts.
+A duplicate on one or several hosts leaves each matching pane unknown.
+A silent host can hide another copy, so the verdict describes only the panes that answered.
+An unseen registration cannot be assigned to any machine from this reading.
+The current main’s access to `reach` does not grant access to machine resources.
+
+- `working` and `idle` count exact registered panes in those states.
+- `waiting` counts exact registered panes asking for help through `needs_you` or a pending question, which takes precedence over working or idle.
+- `unknown` counts agent panes with an approximate or ambiguous match, missing matching or state evidence, or an unrecognized registered state.
+- `other` counts identified agent panes without a matching registration.
+  Ordinary shells are excluded.
+
+`read_at_ms` records when the controller finished reading the hosts.
+Each host’s `samples` keeps at most 181 readings over the last fifteen minutes and retains the latest sample with its original `at` even when older.
+Both clocks use Unix milliseconds.
+CPU, memory and GPU values are percentages with nulls for missing observations.
+`mem_total` and the home filesystem’s `disk.total` and `disk.available` are bytes.
+Disk space comes from the request, independently of sample age.
+
+The controller’s [local slots](../server/resources.rs#local_slots) count held slots in the currently configured range.
+For a remote host, [peer starts](machines/host.rs#peer_counts) count the controller’s open reservations and registrations separately.
+Only the remote host knows its physical slot occupancy.
+An unreadable inventory or ledger leaves that count null.
+The [route tests](../command_test/machine_resources.rs) exercise access, partial results, recovery and the separation of slot and registration counts.
 
 ### Every machine in one reading
 

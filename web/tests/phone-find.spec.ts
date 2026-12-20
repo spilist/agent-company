@@ -195,20 +195,26 @@ test.describe('first screen', () => {
       expect(await stage.evaluate(el => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual((await form.boundingBox())!.y + 1);
       expect(await page.evaluate(() => scrollY)).toBe(0);
       expect(await panel.evaluate(el => [12, 195, 370].every(x => el.contains(document.elementFromPoint(x, 830))))).toBe(true);
-      const tokens = toolbar.getByRole('button', { name: 'Tokens' });
-      const table = page.locator('.rail-row .tokens');
+      const machines = toolbar.getByRole('button', { name: 'Machines', exact: true });
+      const dialog = page.locator('#RailPanel');
+      const closeMachines = dialog.getByRole('button', { name: 'Close machines' });
+      const table = dialog.locator('.quotas');
+      async function showLimits() {
+        await machines.tap();
+        await dialog.getByRole('button', { name: 'Account limits', exact: true }).tap();
+        await expect(table.locator('.quota')).toHaveCount(3);
+        await expect(table).toBeInViewport({ ratio: 1 });
+        expect((await closeMachines.boundingBox())!.y).toBeGreaterThanOrEqual(47);
+      }
       await field.fill('Review the page');
       const place = await stage.evaluate(el => el.scrollTop);
-      await tokens.tap();
-      await expect(field).toBeFocused();
-      await expect(table.locator('.quota')).toHaveCount(3);
-      await expect(table).toBeInViewport({ ratio: 1 });
-      expect((await table.boundingBox())!.y).toBe(47);
+      await showLimits();
       const quotaPixels = await table.screenshot();
+      await closeMachines.tap();
+      await expect(field).toBeFocused();
       expect((await stage.boundingBox())!.height).toBeGreaterThan(0);
       expect(await form.evaluate(el => el.getBoundingClientRect().bottom)).toBe((await panel.boundingBox())!.y);
       expect(await row.evaluate(el => Math.round(el.getBoundingClientRect().bottom))).toBe(802);
-      await tokens.tap();
       await expect(field).toHaveValue('Review the page');
       expect(await stage.evaluate(el => el.scrollTop)).toBe(place);
       // A delayed resize from a system keyboard must not lift the on-page keys.
@@ -236,11 +242,10 @@ test.describe('first screen', () => {
       const bottom = page.locator('.vkb-bottom');
       await expect(bottom).toBeVisible();
       const behindPane = await stage.evaluate(el => el.scrollTop);
-      await tokens.tap();
-      await expect(table.locator('.quota')).toHaveCount(3);
-      await expect(table).toBeInViewport({ ratio: 1 });
+      await showLimits();
       // An inert composer can still paint over the table without intercepting taps.
       expect((await table.screenshot()).equals(quotaPixels)).toBe(true);
+      await closeMachines.tap();
       await expect(opinion).toBeFocused();
       await expect(opinion).toBeInViewport({ ratio: 1 });
       // A subpixel scroll offset can clip the 44px button by about 0.1px inside its scroll box.
@@ -255,10 +260,12 @@ test.describe('first screen', () => {
       await expect.poll(() => reader.evaluate(el => el.scrollTop)).toBeLessThan(before - 40);
       expect(await stage.evaluate(el => el.scrollTop)).toBe(behindPane);
       expect(await page.evaluate(() => scrollY)).toBe(0);
-      await tokens.tap();
       await page.locator('.vkb-letters button').first().tap();
       await expect(opinion).not.toHaveValue('');
-      await tokens.tap();
+      const response = await opinion.inputValue();
+      await showLimits();
+      await closeMachines.tap();
+      await expect(opinion).toHaveValue(response);
       expect(await tap('Links')).toEqual(['Links']);
       await expect(heading).toBeInViewport({ ratio: 1 });
     } finally { await page.unrouteAll({ behavior: 'wait' }); await f.close(); }

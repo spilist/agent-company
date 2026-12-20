@@ -233,14 +233,10 @@ for (const width of [390, 1280]) {
       await expect(strangers).not.toContainText('last asked');
       await expect(strangers).not.toContainText('refused one of its workers');
       expect(readings).toBe(1);
-      // Nothing in the list changes from here on: the open panel reads again by itself after 30 seconds
-      // and reports a loop that has gone quiet without claiming that it stopped.
       settings = { peer_request: asked(900), peer_refusal: refused(900) };
       await page.clock.fastForward(30000);
       await expect(strangers).toContainText('does not ask, so this alone does not show that it stopped');
       expect(readings).toBe(2);
-      // A reading that is never answered is given up after ten seconds; the sessions last read stay under the failure,
-      // and the notices that only an age can justify go.
       settings = null;
       await page.clock.fastForward(30000);
       await expect.poll(() => readings).toBe(3);
@@ -253,7 +249,6 @@ for (const width of [390, 1280]) {
       await expect(strangers.locator('summary')).toHaveText(names);
       await expect(strangers).not.toContainText('does not ask');
       expect(readings).toBe(3);
-      // A refusal newer than the last request shows the loop alive, so the quiet line goes.
       settings = { peer_request: asked(900), peer_refusal: refused(20) };
       await page.clock.fastForward(30000);
       await expect(strangers).toContainText('refused one of its workers');
@@ -261,7 +256,6 @@ for (const width of [390, 1280]) {
       await expect(strangers).not.toContainText('last asked');
       await expect(strangers).not.toContainText('A later reading');
       expect(readings).toBe(4);
-      // A hidden page reads nothing, and reads at once when it is shown again.
       const hide = (hidden: boolean) => page.evaluate(value => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => value }); document.dispatchEvent(new Event('visibilitychange')); }, hidden);
       await hide(true);
       await page.clock.fastForward(60000);
@@ -274,7 +268,6 @@ for (const width of [390, 1280]) {
       await shot(page, info, `unreached-${width}`);
       await shot(page, info, `host-${width}`);
       await code.click();
-      // Leaving the machine's heading ends its readings.
       await page.clock.fastForward(90000);
       await settled();
       expect(readings).toBe(5);
@@ -339,7 +332,12 @@ for (const width of [390, 1280]) {
         await expect(problem).toHaveText('Missing', { timeout: 15000 });
         await expect(detail).toContainText('laptop · agy · Missing');
         reportMissingCli(Date.now(), Date.now());
-      } else reportMissingCli(nearExpiry(), 1);
+      } else {
+        await page.clock.setSystemTime(Date.now());
+        await hide(true);
+        await hide(false);
+        reportMissingCli(nearExpiry(), 1);
+      }
       await f.apply('commander', { operation: 'seat_loop', enabled: true, skip: [], reason: 'Check peer status', expected: 0 });
       await nextPoll(page);
       if (phone) await expect(problem).toHaveAttribute('aria-pressed', 'true');
@@ -407,7 +405,8 @@ for (const width of [390, 1280]) {
       await f.connect(page);
       await page.getByRole('button', { name: 'Machines', exact: true }).click();
       const panel = page.locator('.machines');
-      await expect(panel.getByText('Ready', { exact: true })).toHaveCount(2);
+      const readyCells = panel.getByRole('button', { name: /, Ready,/ });
+      await expect(readyCells).toHaveText(Array(2).fill('Ready Unconfirmed'));
       await expect(panel.getByText('No reading', { exact: true })).toHaveCount(2);
       await expect(panel.getByRole('button', { name: /, Missing,/ })).toHaveCount(2);
       const ownCell = panel.getByRole('button', { name: /Muse, Profile\?/ }).first();
@@ -430,7 +429,7 @@ for (const width of [390, 1280]) {
       await page.keyboard.press('Tab');
       await expect(peer).toBeFocused();
       await survey(reading);
-      await expect(panel.getByText('Ready', { exact: true })).toHaveCount(4);
+      await expect(readyCells).toHaveText(Array(4).fill('Ready Unconfirmed'));
       await expect(panel).not.toContainText('no CLI survey');
       expect(await panel.locator('button').evaluateAll(buttons => buttons.every(el => el.scrollWidth <= el.clientWidth))).toBe(true);
       await shot(page, info, `peer-arrived-${width}`);
@@ -546,7 +545,7 @@ test('local usage without a quota connection on a phone', async ({ page }, info)
     const search = await accept('Search the guide', 'guide-search', 'a'.repeat(40), 'opening the page.');
     const bookmark = await accept('Save the page', 'bookmark', 'b'.repeat(40), 'reopening the bookmark.');
     await page.goto(f.origin + '/agent-company/');
-    await page.getByRole('button', { name: 'Tokens', exact: true }).click();
+    await page.getByRole('button', { name: 'Machines', exact: true }).click();
     const summary = page.getByText('AC usage & weekly change', { exact: true });
     await expect(summary).toBeVisible();
     expect(requests).toBe(0);
@@ -583,8 +582,11 @@ test('local usage without a quota connection on a phone', async ({ page }, info)
     const localSurvey = { host: 'localbox', checked_at: now, agents: { codex: { profile: 'recognized', observer: true, configured: true,
       quota: { positive: true, updated_at: now - 7200000, reset_at: now + 3600000 } } } };
     writeFileSync(join(f.store, 'worker-local.json'), JSON.stringify([localSurvey, ['peerbox']]));
-    const peerSurvey = { host: 'peerbox', checked_at: now - 1000, agents: { claude: { profile: 'recognized', observer: true, configured: true,
-      quota: { positive: false, updated_at: now - 1000, reset_at: now + 3600000 } } } };
+    const peerSurvey = { host: 'peerbox', checked_at: now - 1000, agents: {
+      claude: { profile: 'recognized', observer: true, configured: true,
+        quota: { positive: false, updated_at: now - 1000, reset_at: now + 3600000 } },
+      opencode: { profile: 'recognized', observer: true, configured: false, free: true,
+        quota: { positive: false, updated_at: now - 1000, reset_at: now + 3600000 } } } };
     writeFileSync(join(f.store, 'worker-peers.json'), JSON.stringify({ peerbox: peerSurvey }));
     await f.restart();
     const hour = panel.getByRole('button', { name: '1h', exact: true });
@@ -598,6 +600,7 @@ test('local usage without a quota connection on a phone', async ({ page }, info)
     await expect(rows.filter({ hasText: 'localbox · this machine' })).toContainText('≥ 111 observed tokens');
     await expect(rows.filter({ hasText: 'peerbox' })).toContainText('— tokens unobserved');
     await expect(panel).toContainText('claude · At limit');
+    await expect(panel).toContainText('opencode · Disabled, account mismatch or invalid model');
     db.exec('ROLLBACK');
     // Hold the provider read until the old request owns the usage writer.
     const provider = new DatabaseSync(join(codex, 'state_5.sqlite'));

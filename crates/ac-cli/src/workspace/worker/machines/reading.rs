@@ -1,4 +1,4 @@
-use super::{Lane, Profile, Reading, profiled, routed, rules};
+use super::{Lane, Profile, QuotaBasis, Reading, profiled, routed, rules};
 
 impl Reading {
     fn positive(&self, time: u64) -> bool {
@@ -16,18 +16,31 @@ impl Reading {
             && (!routed(agent) || !self.free_exhausted || self.positive(time))
     }
 
+    fn usage_admits(&self, agent: &str, positive: bool) -> bool {
+        let lane = self.lane(agent);
+        rules::usage_admits(
+            self.free_route(agent),
+            lane.is_some_and(|l| !l.readable),
+            lane.is_some_and(|l| l.listed),
+            positive,
+        )
+    }
+
+    pub(super) fn quota_basis(&self, agent: &str) -> Option<QuotaBasis> {
+        let quota = self.quota.as_ref()?;
+        (!self.usage_admits(agent, false)).then_some(QuotaBasis {
+            updated_at: quota.updated_at,
+            reset_at: quota.reset_at,
+        })
+    }
+
     pub(super) fn fit(&self, agent: &str, skipped: bool, current: bool, time: u64) -> bool {
         rules::eligible(
             rules::enabled_for_rotation(
                 self.configured == Some(true) && rules::route_ready(routed(agent), self.free),
                 skipped,
             ),
-            rules::usage_admits(
-                self.free_route(agent),
-                self.lane(agent).is_some_and(|l| !l.readable),
-                self.lane(agent).is_some_and(|l| l.listed),
-                self.positive(time),
-            ),
+            self.usage_admits(agent, self.positive(time)),
             current
                 && !self.service_missing(current, time)
                 && self.observer == Some(true)

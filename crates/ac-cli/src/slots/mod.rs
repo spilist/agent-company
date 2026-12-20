@@ -76,7 +76,7 @@ pub(crate) fn root() -> Result<PathBuf> {
     }
 }
 
-fn count() -> Result<usize> {
+pub(crate) fn count() -> Result<usize> {
     let count = match std::env::var("AC_SLOT_COUNT") {
         Ok(text) => text.parse().map_err(|_| "AC_SLOT_COUNT must be a number")?,
         Err(_) => generated::default_slots(),

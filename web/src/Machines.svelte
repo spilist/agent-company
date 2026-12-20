@@ -7,7 +7,7 @@
   type Agent = Machine['agents'][number];
   const pickup = { off: 'Auto off', unobserved: 'Auto unconfirmed', test_only: 'Auto tested', in_use: 'Auto in use' };
   const reason: Record<string, [string, string]> = {
-    Fit: ['Ready', 'Login, model, monitoring and quota checks passed.'],
+    Fit: ['Ready', 'Login, model and monitoring checks passed. A free route can qualify without a quota reading.'],
     Skipped: ['Skipped', 'Excluded for this machine or for every machine in Settings → Seat loop.'],
     'Unreadable configuration': ['Config', 'Could not read the worker configuration.'],
     'Disabled, account mismatch or invalid model': ['Config', 'Check the enabled CLI, account and model.'],
@@ -18,6 +18,7 @@
     'Quota expired': ['Expired', 'The quota reading expired. A fresh check is needed.'],
     'Quota exhausted': ['At limit', 'The usage limit has been reached. Wait for the quota to reset.'],
     'Stale or clock mismatch': ['Stale', 'The check expired or the machine clocks disagree.'],
+    'Left roster': ['Unavailable', 'The current machine list no longer includes this host. Earlier reports are retained.'],
     'No reading': ['No data', 'No current CLI check is available.']
   };
   const stamp = (at: number | string) => new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
@@ -47,7 +48,7 @@
   type Reach = { host: string; at: number; reached?: boolean; error?: string | null; strangers?: Pane[]; request?: Kept | null; refusal?: Kept | null; problem?: string; failed?: { at: number; problem: string } };
   type Kept = { ok: boolean; problem: string | null; at: number; age_seconds: number; act?: string; reason?: string; task?: string };
   let reading = $state<Reach>();
-  const reachHost = $derived(reach && data.actor === 'commander' && selection && !selection.cli ? selection.host : '');
+  const reachHost = $derived(reach && data.actor === 'commander' && host && !host.departed && !cliName ? host.host : '');
   const reachKey = $derived(`${host?.checked_at}|${data.seat?.version}`);
   $effect(() => {
     const name = reachHost;
@@ -145,17 +146,22 @@
 
 {#snippet machine(m: Machine)}
   {@const active = host === m && !cliName}
-  {@const issue = m.checked_at == null ? 'No reading' : 'Stale'}
+  {@const issue = m.departed && m.checked_at == null ? 'Unavailable' : m.checked_at == null ? 'No reading' : 'Stale'}
   <button class="host" data-machine={m.host} aria-pressed={active} onclick={() => selected = active ? undefined : { host: m.host }}
     aria-label={m.host + ' ' + (m.fresh && m.checked_at ? 'Checked ' + stamp(m.checked_at) : issue)}>
-    <strong>{m.host}</strong>{#if !m.fresh}<span>{issue}</span>{/if}
+    <strong>{m.host}</strong>
+    {#if m.fresh && m.checked_at}
+      <span>Checked {new Date(m.checked_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })}</span>
+    {:else}
+      <span>{issue}</span>
+    {/if}
   </button>
 {/snippet}
 
 <div class="machines" bind:this={panel}>
   {#if machines.length}
     <div class="grid">
-      <table class:many={columns.length > 3} aria-label="Machines and CLIs">
+      <table class:many={columns.length > 3} class:compare={!!summary && columns.length <= 3} aria-label="Machines and CLIs">
         <thead><tr>
           <th scope="col">
             <button class="help" aria-expanded={selected === 'help'} onclick={() => selected = selected === 'help' ? undefined : 'help'}>
@@ -169,7 +175,13 @@
         </tr></thead>
         <tbody>
           {#each ordered as [cli, label] (cli)}
-            <tr><th scope="row" aria-label={label}><AgentLabel agent={cli} title={label} />{@render summary?.(cli)}</th>
+            <tr>
+              <th scope="row" aria-label={label}>
+                <div class="identity">
+                  <AgentLabel agent={cli} title={label} />
+                  {@render summary?.(cli)}
+                </div>
+              </th>
               {#each columns as m, col (m.host)}
                 {@const a = cell(m, cli)}
                 <td>
@@ -207,6 +219,8 @@
         {#if agent}
           <p>{status(agent)[1]}</p>
           {#if agent.route}<p>{route(agent)}</p>{/if}
+        {:else if host.departed}
+          <Notice id="machines-stale" class="machine-line line-stale">No longer in the current machine list.</Notice>
         {:else if host.local && host.checked_at == null}
           <p>The workspace has no local CLI check. Check the connection to Overlord.</p>
         {:else if host.checked_at == null}
@@ -226,7 +240,7 @@
           {#if host.checked_at != null}<div>Checked {stamp(host.checked_at)}</div>{/if}
           {#if !agent && host.facts}<div>{host.facts.fresh ? 'Observed' : 'Stale, observed'} {stamp(host.facts.observed_at)}</div>{/if}
         </div>
-        {#if reading?.host === host.host && !agent}
+        {#if reading?.host === reachHost && reading && !agent}
           <div aria-label="Sessions ac cannot reach">
             {#if reading.failed}<Notice id="machines-stale" class="machine-line line-stale">A later reading at {stamp(reading.failed.at)} failed: {reading.failed.problem} The sessions below were read before it, and what its worker loop last asked is not shown.</Notice>{/if}
             {#if reading.problem}<Notice id="machines-pane-problem" class="machine-line line-stale">{reading.problem}</Notice>
@@ -255,38 +269,67 @@
 </div>
 
 <style>
-  .machines { padding: var(--g2) var(--g3) var(--g3); font: var(--fs-meta)/1.5 var(--mono); color: var(--dim); overflow-wrap: anywhere; }
+  .machines { min-width: 0; font: var(--fs-ui)/1.4 var(--mono); color: var(--fg-muted); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
   .grid { overflow-x: auto; container-type: inline-size; }
   table { width: 100%; table-layout: fixed; border-collapse: collapse; }
-  th, td { padding: 0; text-align: left; font-weight: normal; }
-  th:first-child { width: var(--width-quota-label); }
-  @container (max-width: 278px) { th:not(:first-child) { width: var(--width-machine); } }
-  .many th:not(:first-child) { width: var(--width-machine); }
-  button { display: flex; align-items: center; justify-content: center; min-height: var(--g9); width: 100%; padding: 0; cursor: pointer; background: transparent; color: inherit; text-align: center; }
-  .help { justify-content: flex-start; gap: var(--g1); }
+  th, td { padding: 0; text-align: left; font-weight: normal; vertical-align: middle; }
+  thead { border-bottom: 1px solid var(--line-strong); }
+  th:not(:first-child) { vertical-align: bottom; }
+  tbody tr { border-bottom: 1px solid var(--line); }
+  th:first-child { width: var(--width-quota-label); border-right: 1px solid var(--line); padding-right: var(--g2); }
+  .many th:not(:first-child) { width: var(--width-type-label); }
+  .identity { display: grid; gap: var(--g0); align-items: center; padding-block: var(--g2); font-family: var(--sans); }
+  .identity :global(.label) { padding-right: 0; gap: var(--g1); }
+  .identity :global(.unknown) { font-size: var(--fs-meta); }
+  .identity :global(.name) { font: 600 var(--fs-body)/1.35 var(--sans); color: var(--fg); white-space: normal; }
+  button { display: flex; align-items: center; justify-content: center; min-height: var(--tap); min-width: 0; width: 100%; padding: var(--g2) var(--g0); border-radius: var(--r-s); cursor: pointer; background: transparent; color: inherit; text-align: center; overflow-wrap: anywhere; }
+  .help { justify-content: flex-start; gap: var(--g1); font: 600 var(--fs-ui)/1.35 var(--sans); }
   .help svg { width: var(--width-icon); height: var(--g8); stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; fill: none; }
-  .host, td button { flex-direction: column; line-height: 1.35; }
-  th .host { padding-inline: var(--g0); }
+  .host, td button { flex-direction: column; gap: var(--g0); font: 500 var(--fs-body)/1.35 var(--sans); }
+  td button { padding-block: var(--g1); }
+  .host > *, td button > * { max-width: 100%; }
+  .host strong { font: 600 var(--fs-ui)/1.35 var(--mono); }
+  .host span, td button > span, time { font: var(--fs-meta)/1.35 var(--sans); color: var(--fg-muted); font-variant-numeric: tabular-nums; }
   strong { color: var(--fg); }
-  .ready { color: var(--fg-muted); }
-  .warn { color: var(--err); }
-  table:has(time) td button { min-height: var(--g11); }
+  .ready { color: var(--fg); font-weight: 650; }
+  .warn { color: var(--err); font-weight: 650; }
   time, .meta { color: var(--dim); }
-  time { font-size: var(--fs-tag); }
   .auto { margin-inline-end: var(--g0); }
-  button[aria-pressed="true"], button[aria-expanded="true"] { background: var(--surface-hi); }
+  button[aria-pressed="true"], button[aria-expanded="true"] { background: var(--on); }
   @media (hover: hover) and (pointer: fine) { button:hover:not([aria-pressed="true"], [aria-expanded="true"]) { background: var(--surface); } }
-  button:focus-visible { outline-offset: calc(-1 * var(--g0)); }
+  button:focus-visible, .identity :global(button:focus-visible) { outline-offset: calc(-1 * var(--g0)); }
+  .unread { border-bottom: 1px solid var(--line); }
   .unread .host { flex-direction: row; justify-content: space-between; gap: var(--g3); padding-inline: var(--g1); }
   .unread span { white-space: nowrap; }
-  .grid + .unread, section { border-top: 1px solid var(--line); margin-top: var(--g1); padding-top: var(--g1); }
-  section { display: grid; gap: var(--g1); color: var(--fg-muted); }
-  section strong { font-size: var(--fs-ui); }
-  section p { font: var(--fs-body)/1.4 var(--sans); }
-  section :global(.machine-line) { font: var(--fs-body)/1.4 var(--sans); }
+  section { display: grid; gap: var(--g2); background: var(--row); border-radius: var(--r); padding: var(--g5); margin-top: var(--g3); scroll-margin-block: var(--g3); }
+  section strong { font: 650 var(--fs-read)/1.4 var(--sans); }
+  section p, section :global(.machine-line) { font: var(--fs-body)/1.5 var(--sans); }
   section :global(.line-stale) { color: var(--dim); }
-  .link { justify-content: flex-start; text-decoration: underline; }
+  .meta { display: flex; flex-wrap: wrap; gap: var(--g1) var(--g5); }
+  .link { justify-content: flex-start; text-align: left; text-decoration: underline; color: var(--fg); }
   summary { cursor: pointer; color: var(--fg); }
   p { margin: 0; }
-  @media (any-pointer: coarse) { button, table:has(time) td button { min-height: var(--tap); } }
+  .machines > p { padding-block: var(--g3); }
+  @container (min-width: 720px) {
+    th:first-child { width: var(--width-source); }
+    .identity { grid-template-columns: var(--width-quota-label) minmax(0, 1fr); }
+  }
+  @container (max-width: 500px) {
+    td button :global(.sample) { font-size: var(--fs-meta); }
+  }
+  @container (max-width: 340px) {
+    th:first-child { width: var(--width-type-label); }
+    .identity { padding-block: var(--g1); }
+    .identity :global(.label) { gap: var(--g0); }
+    table:not(.compare) .identity :global(.name) { font-weight: 500; font-size: var(--fs-meta); }
+    th .host, td button, .help { padding-inline: 0; font-size: var(--fs-ui); }
+    .host strong, .help { font-size: var(--fs-meta); letter-spacing: -.02em; }
+    .compare, .compare thead, .compare tbody { display: block; }
+    .compare tr { display: flex; flex-wrap: wrap; align-items: center; }
+    .compare tr > :first-child { flex: 0 0 100%; border: 0; padding-right: 0; }
+    .compare tr > :not(:first-child) { flex: 1 1 var(--tap); min-width: var(--tap); }
+    .compare .identity { grid-template-columns: var(--width-quota-label) minmax(0, 1fr); }
+    .compare .identity :global(button) { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--g3); line-height: 1.3; }
+    .compare td button :global(.sample) { font-size: var(--fs-ui); }
+  }
 </style>
