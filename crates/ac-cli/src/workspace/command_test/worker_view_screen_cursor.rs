@@ -376,20 +376,23 @@ fn many_corrections_stay_bounded_and_advance_only_contiguously() {
 #[test]
 fn historical_answer_rows_do_not_bypass_the_selected_budget() {
     let w = Workspace::new();
-    let target = start(&w);
+    w.accepted();
+    let target = "ws-request-task".to_owned();
     for n in 0..8 {
         let basis = thread(&w, &target)["basis"].clone();
         w.apply(
             &format!("asked-{n}"),
-            "worker-a",
-            json!({"operation":"question","thread":target,"basis":basis,"body":format!("Question {n}?"),"options":[],"respondent":"commander","affects":[],"supersedes":null}),
+            "commander",
+            json!({"operation":"question","thread":target,"basis":basis,"body":format!("Question {n} {}", "q".repeat(40_000)),"options":[],"respondent":"worker-a","affects":[],"supersedes":null}),
         );
+        let answer_basis = thread(&w, &target)["basis"].clone();
         w.apply(
             &format!("answer-{n}"),
             "worker-a",
-            json!({"operation":"comment","thread":target,"body":format!("answer-{n}-{}", "a".repeat(40_000))}),
+            json!({"operation":"answer","thread":target,"basis":answer_basis,"question":format!("asked-{n}"),"body":format!("answer-{n}-{}", "a".repeat(40_000))}),
         );
     }
+    w.apply("proposal", "worker-a", w.proposal("Recovery result", None));
     let full: Value =
         serde_json::from_slice(&read_headers(&w, "commander", "state", &[("ac-view", "board")]).1)
             .unwrap();
@@ -397,15 +400,6 @@ fn historical_answer_rows_do_not_bypass_the_selected_budget() {
         .as_str()
         .unwrap()
         .to_owned();
-    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
-    for n in 0..8 {
-        db.execute(
-            "INSERT INTO workspace_answers(id,question) VALUES (?1,?2)",
-            [format!("answer-{n}"), format!("asked-{n}")],
-        )
-        .unwrap();
-    }
-    drop(db);
     let screen = screen_poll(&w, &target, Some(after), Some("0".to_owned()));
     let answers = screen["comments"]
         .as_array()
@@ -418,13 +412,28 @@ fn historical_answer_rows_do_not_bypass_the_selected_budget() {
         })
         .count();
     assert!(answers <= 1, "historical answers returned: {answers}");
+    assert!(
+        screen["questions"][0]["body"]
+            .as_str()
+            .unwrap()
+            .chars()
+            .count()
+            <= 513
+    );
+    assert!(
+        screen["wiki"]["proposals"][0]["decisions"][0]["answer_body"]
+            .as_str()
+            .unwrap()
+            .chars()
+            .count()
+            <= 513
+    );
     let len = serde_json::to_vec(&screen).unwrap().len();
-    let big: Vec<_> = screen
-        .as_object()
-        .unwrap()
+    let p0 = screen["wiki"]["proposals"][0].as_object().unwrap();
+    let big: Vec<_> = p0
         .iter()
         .map(|(k, v)| (k.clone(), serde_json::to_vec(v).unwrap().len()))
-        .filter(|(_, n)| *n > 5000)
+        .filter(|(_, n)| *n > 1000)
         .collect();
     assert!(len < 300_000, "response {len} {big:?}");
 }

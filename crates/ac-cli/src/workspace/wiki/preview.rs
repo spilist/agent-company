@@ -51,13 +51,19 @@ pub(in crate::workspace) fn preview(
         let (review_ready, reviews) = super::reviews::assessed(db, &proposal, task)?;
         let chosen = selected == Some(thread.id.as_str());
         let raised = raised_for(&follow_ups, threads, &proposal);
+        let content = if chosen {
+            super::strip_decisions_section(&proposal.content)
+        } else {
+            String::new()
+        };
+        let html = if chosen {
+            render(&content, false)?
+        } else {
+            String::new()
+        };
         proposals.push(ProposalView {
             current,
-            html: if chosen {
-                render(&proposal.content, false)?
-            } else {
-                String::new()
-            },
+            html,
             review_ready,
             status: generated::proposal_label(standing, current, review_ready),
             critique_status: generated::critique_label(
@@ -68,11 +74,7 @@ pub(in crate::workspace) fn preview(
             decisions: decisions_made[decisions.clone()].to_vec(),
             raised,
             proposal: Proposal {
-                content: if chosen {
-                    proposal.content
-                } else {
-                    String::new()
-                },
+                content,
                 ..proposal
             },
         });
@@ -210,12 +212,25 @@ pub(in crate::workspace) fn preview(
             });
         }
     }
-    for decision in decisions_made.iter_mut() {
+    fn cap(decision: &mut DecisionMade) {
         for field in [&mut decision.question_body, &mut decision.answer_body] {
             if field.chars().count() > 512 {
                 *field = field.chars().take(512).collect();
                 field.push('…');
             }
+        }
+    }
+    for decision in decisions_made.iter_mut() {
+        cap(decision);
+    }
+    for proposal in proposals.iter_mut() {
+        for decision in proposal.decisions.iter_mut() {
+            cap(decision);
+        }
+    }
+    for publication in publications.iter_mut() {
+        for decision in publication.decisions.iter_mut() {
+            cap(decision);
         }
     }
     Ok(Wiki {

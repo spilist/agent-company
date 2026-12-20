@@ -167,6 +167,31 @@ pub(in crate::workspace) fn screen_value(shown: View, selected: Option<&str>) ->
             }
         }
     }
+    if let Some(questions) = value["questions"].as_array_mut() {
+        for question in questions {
+            let Some(row) = question.as_object_mut() else {
+                continue;
+            };
+            for key in ["body", "grounds"] {
+                if let Some(text) = row.get(key).and_then(Value::as_str)
+                    && text.chars().count() > 512
+                {
+                    let mut short: String = text.chars().take(512).collect();
+                    short.push('…');
+                    row.insert(key.into(), Value::String(short));
+                }
+            }
+            for key in ["body_html", "grounds_html"] {
+                if row
+                    .get(key)
+                    .and_then(Value::as_str)
+                    .is_some_and(|html| html.chars().count() > 512)
+                {
+                    row.remove(key);
+                }
+            }
+        }
+    }
     if let Some(replies) = value["owed_replies"].as_array_mut() {
         for reply in replies {
             if let Some(body) = reply.get("body").and_then(Value::as_str)
