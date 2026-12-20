@@ -2,77 +2,28 @@ use super::*;
 use serde_json::json;
 
 #[test]
-fn candidate_needs_ready_untaken_unheld_unanswered_and_open_goal_routing_is_free() {
-    let mut tasks = Vec::new();
-    let mut threads = Vec::new();
-    let mut work = Vec::new();
-    for (id, session) in [
-        ("wb-ready", None),
-        ("wb-taken", None),
-        ("wb-held", None),
-        ("wb-asked", None),
-        ("wb-affected", None),
-        ("wb-undecided", None),
-        ("wb-routed", Some("someone")),
-        ("wb-main", Some("main-1")),
-        ("wb-ended", Some("ghost-1")),
-        ("ws-state-build-0123456789abcdef0123456789abcdef", None),
-    ] {
-        tasks.push(
-            json!({"id":id,"state":{"phase":"ready","generation":1},"mission":"m1",
-            "current_sortie":(id == "wb-taken").then_some("s1"), "latest_report":null}),
-        );
-        threads.push(
-            json!({"id":format!("th-{id}"),"target":{"kind":"task","id":id},
-            "session":session,"hold_seconds":if id=="wb-held" {30} else {0}}),
-        );
-        work.push(json!({"task":id,"undecided":id=="wb-undecided"}));
-    }
-    let mut view = json!({
-        "journal":{"tasks":tasks}, "threads":threads, "goals":[{"mission":"m1","work":work}],
-        "sessions":[{"id":"someone"},{"id":"main-1"}],
-        "questions":[{"current":true,"answer":null,"thread":"th-wb-asked",
-                      "affects":[{"kind":"task","id":"wb-affected"}]}],
+fn candidates_read_the_shared_selection_rows_in_order() {
+    let view = json!({
+        "selection":[
+            {"task":"wb-ready","candidate":true,"blocked":[]},
+            {"task":"wb-taken","candidate":false,"blocked":[{"code":"taken","detail":"s1"}]},
+            {"task":"wb-second","candidate":true,"blocked":[]}
+        ]
     });
-    assert_eq!(
-        candidates(&view, "main-1"),
-        vec!["wb-ended", "wb-main", "wb-ready"]
-    );
+    assert_eq!(candidates(&view, "main-1"), vec!["wb-ready", "wb-second"]);
+    assert!(!crate::workspace::worker::selection::landing_blocked(&view));
+}
+
+#[test]
+fn landing_full_is_a_shared_ground_not_a_repository_wide_drop() {
+    let view = json!({
+        "selection":[
+            {"task":"only-ac","candidate":false,"repository":"ac",
+             "blocked":[{"code":"landing_full","detail":"three landings wait"}]}
+        ]
+    });
     let db = Connection::open_in_memory().unwrap();
-    assert!(!landing_full(&db).unwrap());
-    db.execute_batch(r#"CREATE TABLE landing_progress(task TEXT, report TEXT,status TEXT);
-        CREATE TABLE landing_install_fence(task TEXT,report TEXT);
-        CREATE TABLE tasks(id TEXT,document TEXT);
-        INSERT INTO landing_progress VALUES('a','a','active'),('b','b','active'),('c','c','active'),('d','d','active'),('e','e','active');
-        INSERT INTO tasks SELECT task,json_object('state',json_object('phase','reported'),'latest_report',report) FROM landing_progress;"#).unwrap();
-    crate::workspace::landing::checks::prepare(&db).unwrap();
-    db.execute_batch(r#"INSERT INTO landing_checks VALUES('a','{'),('b','{"ready":false}'),('c','{"ready":true}'),('d','{"ready":true}');"#).unwrap();
-    assert!(!landing_full(&db).unwrap());
-    db.execute("INSERT INTO landing_install_fence VALUES('e','e')", [])
-        .unwrap();
-    assert!(available(&view, "main-1", &db).unwrap().1);
-    view["journal"]["tasks"][0]["repository"] = json!("other");
-    assert_eq!(
-        available(&view, "main-1", &db).unwrap(),
-        (vec!["wb-ready".into()], false)
-    );
-    db.execute(
-        "UPDATE landing_progress SET status='done' WHERE task='e'",
-        [],
-    )
-    .unwrap();
-    assert!(!landing_full(&db).unwrap());
-    db.execute(
-        "UPDATE landing_progress SET status='active' WHERE task='e'",
-        [],
-    )
-    .unwrap();
-    db.execute(
-        "UPDATE tasks SET document=json_set(document,'$.latest_report','replacement') WHERE id='e'",
-        [],
-    )
-    .unwrap();
-    assert!(!landing_full(&db).unwrap());
+    assert_eq!(available(&view, "main-1", &db).unwrap(), (Vec::new(), true));
 }
 
 #[test]
@@ -130,30 +81,36 @@ fn an_ac_store_only_file_does_not_name_a_missing_store() {
 }
 
 #[test]
-fn visible_screen_work_sorts_before_backend_work_with_task_id_tiebreak() {
-    let tasks = vec![
-        json!({"id":"a-backend","state":{"phase":"ready","generation":1},"mission":"m1",
-            "revisions":[{"title":"Queue cleanup","requirements":"Remove stale rows"}],"latest_report":null}),
-        json!({"id":"z-screen","state":{"phase":"ready","generation":1},"mission":"m1",
-            "revisions":[{"title":"Screen change","requirements":"Fix the board page on web/screen"}],"latest_report":null}),
-        json!({"id":"m-build","state":{"phase":"ready","generation":1},"mission":"m1",
-            "revisions":[{"title":"Build guide","requirements":"Update build and require text"}],"latest_report":null}),
-    ];
-    let threads: Vec<_> = tasks
-        .iter()
-        .map(|t| {
-            json!({"id":format!("th-{}", t["id"].as_str().unwrap()),
-        "target":{"kind":"task","id":t["id"]}, "session":null, "hold_seconds":0})
-        })
-        .collect();
-    let work: Vec<_> = tasks
-        .iter()
-        .map(|t| json!({"task":t["id"],"undecided":false}))
-        .collect();
-    let view = json!({"journal":{"tasks":tasks},"threads":threads,"goals":[{"mission":"m1","work":work}],
-        "sessions":[],"questions":[]});
+fn prose_words_do_not_reorder_candidates() {
+    let view = json!({
+        "selection":[
+            {"task":"a-backend","candidate":true,"rank":1,"blocked":[]},
+            {"task":"z-screen","candidate":true,"rank":2,"blocked":[]}
+        ]
+    });
+    assert_eq!(candidates(&view, "main"), vec!["a-backend", "z-screen"]);
+}
+
+#[test]
+fn board_reason_names_only_an_unambiguous_shared_start_hold() {
+    let view = json!({
+        "journal":{"tasks":[{"state":{"phase":"ready"}}]},
+        "selection":[{"task":"t","phase":"ready","candidate":false,
+            "blocked":[{"code":"start_held","detail":"slot_held t: w1 in slot 1"}]}]
+    });
     assert_eq!(
-        candidates(&view, "main"),
-        vec!["z-screen", "a-backend", "m-build"]
+        super::seat_idle::board_reason(&view, false),
+        "slot_held t: w1 in slot 1"
+    );
+    let view = json!({
+        "journal":{"tasks":[{"state":{"phase":"ready"}}]},
+        "selection":[{"task":"t","phase":"ready","candidate":false,
+            "blocked":[{"code":"start_held","detail":"slot_held t: w1 in slot 1"}]},
+            {"task":"u","phase":"ready","candidate":false,
+             "blocked":[{"code":"question","detail":"open"}]}]
+    });
+    assert_eq!(
+        super::seat_idle::board_reason(&view, false),
+        "ready_blocked: 1 ready, none startable here"
     );
 }

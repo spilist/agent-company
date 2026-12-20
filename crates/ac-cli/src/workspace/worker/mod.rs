@@ -39,14 +39,13 @@ mod seat_idle;
 pub(crate) mod seat_policy;
 pub(super) mod seat_settings;
 mod seat_skip;
+pub(crate) mod selection;
 mod trust_alert;
 pub(super) mod usage;
 mod window;
 use window::{prompt_tail, window};
-
 mod help;
 use help::HELP;
-
 fn start(
     store: &Path,
     endpoint: &str,
@@ -158,10 +157,7 @@ fn start(
     let slug = repository(&view, &json!(task))?;
     if resume.is_none()
         && slug == "ac"
-        && seat::landing_full(
-            &crate::storage::read_database(&store.join("journal.sqlite3"))
-                .map_err(|e| e.to_string())?,
-        )?
+        && selection::landing_blocks_start(&store, task, starter.unwrap_or(""))?
     {
         return Err("Landing backlog has priority for this repository".into());
     }

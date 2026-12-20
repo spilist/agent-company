@@ -117,15 +117,18 @@ theorem load_fresh_iff (ageMs aheadMs : Nat) :
 def gateRetryAllowed (attempts : Nat) : Bool := attempts < 1
 theorem gate_retry_allowed_iff (attempts : Nat) :
     gateRetryAllowed attempts = true ↔ attempts = 0 := by simp [gateRetryAllowed]
-def platformAdmits (needsLinux linux known : Bool) : Bool := !needsLinux || (known && linux)
-theorem platform_admits_iff (needsLinux linux known : Bool) :
-    platformAdmits needsLinux linux known = true ↔ (needsLinux = false ∨ (known = true ∧ linux = true)) := by
-  cases needsLinux <;> cases linux <;> cases known <;> decide
-def taskPriority (visible : Bool) : Nat := if visible then 2 else 1
-def priorityBefore (a b : Nat) : Bool := b < a
-theorem higher_priority_comes_first (a b : Bool) :
-    priorityBefore (taskPriority a) (taskPriority b) = true ↔ a = true ∧ b = false := by
-  cases a <;> cases b <;> decide
+/-- Which ready work goes first: work in a goal with something currently blocked, then work
+returning from a report or rejection, then plain ready work. A caller orders equal ranks by the
+recorded waiting time and then task id; prose never decides. -/
+def selectionRank (bottleneck recovery : Bool) : Nat :=
+  if bottleneck then 0 else if recovery then 1 else 2
+theorem a_blocked_goal_comes_before_recovery (recovery : Bool) :
+    selectionRank true recovery = 0 := by simp [selectionRank]
+theorem recovery_comes_before_plain_work :
+    selectionRank false true = 1 ∧ selectionRank false false = 2 := by decide
+theorem plain_work_does_not_outrank_recovery (recovery : Bool)
+    (h : selectionRank false recovery = 2) : recovery = false := by
+  cases recovery <;> simp_all [selectionRank]
 
 theorem retry_delay_is_bounded (failures : Nat) : retryDelay failures ≤ 8 := by
   unfold retryDelay
@@ -460,9 +463,7 @@ rust_module rules where
   emit_fn loadAdmits
   emit_fn loadFresh
   emit_fn gateRetryAllowed
-  emit_fn platformAdmits
-  emit_fn taskPriority
-  emit_fn priorityBefore
+  emit_fn selectionRank
   emit_type Facts
   emit_fn restartKey
   emit_fn idle

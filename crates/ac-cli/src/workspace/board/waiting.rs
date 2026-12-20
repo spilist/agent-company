@@ -261,17 +261,75 @@ pub(in crate::workspace) fn queue_steps(
     Ok(())
 }
 
+pub fn selection_pulse(
+    installed: Option<&str>,
+    questions: &[super::QuestionView],
+    goals: &mut [Goal],
+    journal: &Journal,
+    db: &rusqlite::Connection,
+) -> crate::workspace::Result<()> {
+    let records: HashMap<_, _> = journal.tasks.iter().map(|t| (t.id.as_str(), t)).collect();
+    queue_steps(db, installed, &records, goals, None)?;
+    let unix = |at: &Option<String>| {
+        at.as_deref()
+            .and_then(timestamp)
+            .and_then(|t| u64::try_from(t.unix_timestamp_nanos() / 1_000_000).ok())
+    };
+    for goal in goals {
+        for work in &mut goal.work {
+            let record = records.get(work.task.as_str());
+            if let Some(report) = record.and_then(|t| t.latest_report.as_deref()) {
+                work.hold_report(db, questions, report)?;
+            }
+            let turn = generated::pulse_turn(goal.closed, work.undecided, work.phase);
+            let dated_by = generated::turn_since(turn, work.phase);
+            work.since = record.and_then(|task| match dated_by {
+                Since::Report => task.reports.last().map(|r| r.recorded_at.clone()),
+                Since::Sortie => task
+                    .sorties
+                    .iter()
+                    .find(|s| task.current_sortie.as_ref() == Some(&s.id))
+                    .map(|s| s.recorded_at.clone()),
+                Since::Reopened => {
+                    let revised = task.revisions.last().map(|r| r.recorded_at.clone());
+                    let rejected = task
+                        .assessments
+                        .iter()
+                        .rfind(|a| a.verdict == Verdict::Reject)
+                        .map(|a| a.recorded_at.clone());
+                    let at = generated::reopened_at(unix(&revised), unix(&rejected));
+                    [revised, rejected]
+                        .into_iter()
+                        .flatten()
+                        .find(|r| unix(&Some(r.clone())) == at)
+                }
+                Since::None => None,
+            });
+            let next = generated::turn_next(
+                work.held || work.start.is_some(),
+                work.queued,
+                turn,
+                work.phase,
+            );
+            work.why = (next == generated::Next::Resume)
+                .then(|| record.and_then(|task| task.reports.last()?.resume_when.clone()))
+                .flatten();
+        }
+    }
+    Ok(())
+}
+
 /// Fills each goal's pulse, and each task's `since` and `why`, for every viewer alike: whose turn
 /// each task is (Lean `pulseTurn`, who by `turnWho`), what comes next (`turnNext`), the record that
 /// dates the turn (`turnSince`, `reopenedAt`), oldest first (`pulseBefore`) up to `pulseShown`,
 /// and the goal’s first acceptance. Only an actual binding establishes a main tenure. A report's
 /// hold reads every question (`asked`); only the pending answers keep to the reader's `questions`.
-pub fn pulse(
+pub fn pulse<C>(
     installed: Option<&str>,
     questions: &[super::QuestionView],
     asked: &[super::QuestionView],
     goals: &mut [Goal],
-    threads: &[Thread],
+    threads: &[Thread<C>],
     journal: &Journal,
     db: &rusqlite::Connection,
 ) -> crate::workspace::Result<()> {

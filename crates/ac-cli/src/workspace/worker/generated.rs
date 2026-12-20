@@ -139,26 +139,19 @@ pub fn gate_retry_allowed(attempts: u64) -> bool {
     attempts < 1
 }
 
+/// Which ready work goes first: work in a goal with something currently blocked, then work
+/// returning from a report or rejection, then plain ready work. A caller orders equal ranks by the
+/// recorded waiting time and then task id; prose never decides.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn platform_admits(needs_linux: bool, linux: bool, known: bool) -> bool {
-    !needs_linux || (known && linux)
-}
-
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn task_priority(visible: bool) -> u64 {
-    if visible {
-        2
-    } else {
+pub fn selection_rank(bottleneck: bool, recovery: bool) -> u64 {
+    if bottleneck {
+        0
+    } else if recovery {
         1
+    } else {
+        2
     }
-}
-
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn priority_before(a: u64, b: u64) -> bool {
-    b < a
 }
 
 /// What a pass knows of one worker session. `gone`: overlord lists no pane with the recorded id
@@ -707,9 +700,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "load_admits" => load_admits(Case::read(&args[0])).show(),
         "load_fresh" => load_fresh(Case::read(&args[0]), Case::read(&args[1])).show(),
         "gate_retry_allowed" => gate_retry_allowed(Case::read(&args[0])).show(),
-        "platform_admits" => platform_admits(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
-        "task_priority" => task_priority(Case::read(&args[0])).show(),
-        "priority_before" => priority_before(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "selection_rank" => selection_rank(Case::read(&args[0]), Case::read(&args[1])).show(),
         "restart_key" => restart_key(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
         "idle" => idle(Case::read(&args[0])).show(),
         "committed_delivery" => committed_delivery(Case::read(&args[0]), Case::read(&args[1])).show(),

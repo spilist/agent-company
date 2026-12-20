@@ -445,6 +445,7 @@ pub struct View {
     pub home: super::board::Home,
     /// Idle workers offered independent work, held work with grounds, and idle time.
     pub idle_offer: super::idle_offer::IdleOffer,
+    pub selection: Vec<serde_json::Value>,
     /// The daily retro schedule and the latest retro on the board.
     pub retro: Retro,
     pub seat: SeatStatus,

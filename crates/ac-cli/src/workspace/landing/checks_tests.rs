@@ -327,3 +327,16 @@ fn only_a_current_answer_gets_one_recheck_before_fresh_reports() {
     assert_eq!(attempts(&db, &work.report), 3);
     assert_eq!(turn(answered, base, "fifth"), "fifth-report");
 }
+
+#[test]
+fn load_without_the_fence_table_reports_no_pending_landing() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Connection::open(dir.path().join("journal.sqlite3")).unwrap();
+    assert_eq!(load(&db).unwrap(), 0);
+    db.execute_batch(
+        "CREATE TABLE landing_progress(task TEXT PRIMARY KEY, report TEXT NOT NULL, status TEXT NOT NULL);
+         CREATE TABLE landing_checks(report TEXT PRIMARY KEY, snapshot TEXT NOT NULL);",
+    )
+    .unwrap();
+    assert_eq!(load(&db).unwrap(), 0);
+}

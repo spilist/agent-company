@@ -189,63 +189,8 @@ pub(crate) fn status(store: &Path, db: &Connection) -> Status {
     }
 }
 /// `seat_idle` skips the board when this would select nothing; a new source of work here belongs there too.
-pub(crate) fn candidates(view: &Value, main: &str) -> Vec<String> {
-    let tasks = view["journal"]["tasks"].as_array();
-    let threads = view["threads"].as_array();
-    let questions = view["questions"].as_array();
-    let goals = view["goals"].as_array();
-    let sessions = view["sessions"].as_array();
-    let (Some(tasks), Some(threads), Some(questions), Some(goals), Some(sessions)) =
-        (tasks, threads, questions, goals, sessions)
-    else {
-        return Vec::new();
-    };
-    let registered: std::collections::HashSet<&str> = sessions
-        .iter()
-        .filter_map(|session| session["id"].as_str())
-        .collect();
-    let mut out: Vec<String> = Vec::new();
-    for task in tasks {
-        let id = task["id"].as_str().unwrap_or("");
-        let ready = task["state"]["phase"] == "ready";
-        let taken = !task["current_sortie"].is_null();
-        if id.is_empty() || !generated::seat_possible(ready, taken, false) {
-            continue;
-        }
-        let target = serde_json::json!({"kind":"task","id":id});
-        let Some(thread) = threads.iter().find(|t| t["target"] == target) else {
-            continue;
-        };
-        let held = thread["hold_seconds"].as_u64().unwrap_or(0) > 0;
-        if !generated::seat_possible(ready, taken, held) {
-            continue;
-        }
-        let predecessor = questions.iter().any(|q| {
-            q["current"] == true
-                && q["answer"].is_null()
-                && (q["thread"]
-                    .as_str()
-                    .is_some_and(|th| th == thread["id"].as_str().unwrap_or(""))
-                    || q["affects"].as_array().is_some_and(|a| a.contains(&target)))
-        });
-        let mission = task["mission"].as_str().unwrap_or("");
-        let goal_ok = goals.iter().any(|g| {
-            g["mission"] == mission
-                && g["work"]
-                    .as_array()
-                    .is_some_and(|w| w.iter().any(|x| x["task"] == id && x["undecided"] == false))
-        });
-        let routed = match thread["session"].as_str() {
-            None => true,
-            Some(session) => session == main || !registered.contains(session),
-        };
-        let incident = crate::workspace::perf::automatic(id);
-        if generated::seat_candidate(ready, taken, held, predecessor, routed, incident, goal_ok) {
-            out.push(id.to_owned());
-        }
-    }
-    super::seat_policy::sort_tasks(&mut out, tasks);
-    out
+pub(crate) fn candidates(view: &Value, _main: &str) -> Vec<String> {
+    super::selection::candidates(view)
 }
 pub(super) fn landing_full(db: &Connection) -> Result<bool> {
     Ok(generated::landing_full(
@@ -253,15 +198,9 @@ pub(super) fn landing_full(db: &Connection) -> Result<bool> {
     ))
 }
 
-pub(super) fn available(view: &Value, main: &str, db: &Connection) -> Result<(Vec<String>, bool)> {
-    let mut list = candidates(view, main);
-    let before = list.len();
-    if before > 0 && landing_full(db)? {
-        list.retain(|id| {
-            super::repository(view, &serde_json::json!(id)).is_ok_and(|slug| slug != "ac")
-        });
-    }
-    let blocked = before > 0 && list.is_empty();
+pub(super) fn available(view: &Value, main: &str, _db: &Connection) -> Result<(Vec<String>, bool)> {
+    let list = candidates(view, main);
+    let blocked = super::selection::landing_blocked(view);
     Ok((list, blocked))
 }
 
