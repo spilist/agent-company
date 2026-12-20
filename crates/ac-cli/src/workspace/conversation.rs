@@ -1,4 +1,4 @@
-use super::board::generated::{self as board, Replacement};
+use super::board::generated::{self as board};
 use super::{Result, authority, generated::Facts, operations, threads, types::*, wiki};
 use crate::journal::{self, Command as JournalCommand, Request as JournalRequest};
 use rusqlite::{Connection, params};
@@ -126,116 +126,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             )?;
             Ok(doc)
         }
-        Command::Question {
-            thread,
-            basis,
-            body,
-            options,
-            respondent,
-            affects,
-            supersedes,
-            about,
-            grounds,
-            images,
-            evidence_html,
-            tailscale,
-        } => {
-            nonblank(body, "Question")?;
-            operations::validate_consumer(db, respondent)?;
-            if options.len() > 8 {
-                return Err("Keep a question to at most eight alternatives; written answers are always available".into());
-            }
-            for option in options {
-                nonblank(option, "Alternative")?;
-            }
-            validate_links(db, affects)?;
-            match about {
-                Some(QuestionSubject::Wiki(id)) => {
-                    wiki::published(db, id)?;
-                }
-                Some(QuestionSubject::Thread(id)) => {
-                    threads::target(db, id)?;
-                }
-                None => {}
-            }
-            let grounds_text = grounds.clone().unwrap_or_default();
-            let image_ids = images.clone().unwrap_or_default();
-            let evidence_text = evidence_html.clone().unwrap_or_default();
-            if grounds_text.len() > 65536 {
-                return Err("Question grounds must contain at most 65536 bytes".into());
-            }
-            if evidence_text.len() > 262144 {
-                return Err("Question evidence page must contain at most 262144 bytes".into());
-            }
-            super::images::content(db, &image_ids)?;
-            let last = latest_question(db, thread)?;
-            let mut replaces = None;
-            if let Some(id) = last {
-                let existing = question(db, &id, None)?;
-                let stored: Question = journal::store::load(
-                    db,
-                    "SELECT document FROM workspace_questions WHERE id=?1",
-                    &id,
-                )?;
-                let same = stored.body == *body
-                    && stored.respondent == *respondent
-                    && stored.options == *options
-                    && stored.affects == *affects
-                    && stored.about == *about
-                    && stored.grounds == grounds_text
-                    && stored.images == image_ids
-                    && stored.evidence_html == evidence_text
-                    && stored.tailscale == *tailscale;
-                let replacement = board::replacement(
-                    supersedes.is_some(),
-                    supersedes.as_ref() == Some(&id),
-                    same,
-                    existing.state,
-                );
-                if super::landing::generated::displaces_commander(
-                    replacement == Replacement::Replace,
-                    stored.respondent == "commander",
-                    respondent == "commander",
-                ) {
-                    return Err("Only a question for the commander can replace the commander's question in this conversation".into());
-                }
-                match replacement {
-                    Replacement::Refuse => {
-                        return Err(
-                            "Replace only the last eligible question in this conversation".into(),
-                        );
-                    }
-                    Replacement::Reuse => return Ok(serde_json::to_value(stored)?),
-                    Replacement::Replace => replaces = Some(id),
-                    Replacement::Fresh => (),
-                }
-            } else if supersedes.is_some() {
-                return Err("This conversation has no question to replace".into());
-            }
-            operations::append_comment(db, request, thread, body, at)?;
-            let mut q = Question::new(
-                request.key.clone(),
-                thread.clone(),
-                request.actor.clone(),
-                basis.clone(),
-                threads::basis(db, thread)?,
-                body.clone(),
-                options.clone(),
-                respondent.clone(),
-                affects.clone(),
-                replaces.clone(),
-                at.into(),
-            );
-            q.about = about.clone();
-            q.grounds = grounds_text;
-            q.images = image_ids;
-            q.evidence_html = evidence_text;
-            q.tailscale = tailscale.clone();
-            let doc = serde_json::to_value(q)?;
-            db.execute("INSERT INTO workspace_questions(id,thread,supersedes,document) VALUES(?1,?2,?3,?4)",params![request.key,thread,replaces,doc.to_string()])?;
-            super::tailscale::record_plan(db, &request.key, tailscale.as_ref())?;
-            Ok(doc)
-        }
+        Command::Question { .. } => questions::create(db, request, at),
         Command::Answer {
             thread,
             question,
@@ -276,6 +167,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             reason,
         } => {
             nonblank(reason, "Withdrawal reason")?;
+            super::vault::question_secret::reject_known_leaks(db, reason)?;
             let withdrawal = Withdrawal {
                 actor: request.actor.clone(),
                 reason: reason.clone(),

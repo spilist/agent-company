@@ -52,7 +52,7 @@ fn trust_question_impl(
             "Worker {name} is stopped at the {} folder trust dialog on this machine. Commander consent is needed before ac may configure slot trust; if consent was already given, please have main check the configuration.",
             record["agent"].as_str().unwrap_or("CLI")
         );
-        let request = json!({"key":key,"command":{"operation":"question","thread":record["task"],"basis":thread["basis"],"body":body,"options":[],"respondent":"commander","affects":[],"supersedes":null}});
+        let request = json!({"key":key,"command":{"operation":"question","thread":record["task"],"basis":thread["basis"],"body":body,"options":[],"respondent":"commander","affects":[],"supersedes":null,"alongside":true}});
         let mut temporary = tempfile::NamedTempFile::new_in(files)?;
         temporary.write_all(&serde_json::to_vec(&request)?)?;
         temporary.as_file().sync_all()?;

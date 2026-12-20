@@ -121,7 +121,13 @@ impl Agent for Claude {
             if let Ok(Some(("message", _, origin, content))) = message(row) {
                 let text = super::text(&content, "text");
                 if !text.is_empty() {
-                    turns.push(Turn { origin, text });
+                    let request = (origin == "user")
+                        .then(|| row["uuid"].as_str().unwrap_or_default().to_owned());
+                    turns.push(Turn {
+                        origin,
+                        text,
+                        request,
+                    });
                 }
             }
         }

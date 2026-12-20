@@ -156,7 +156,7 @@ fn handle_event(hook: &Hook, name: &str, env: &Env, event: &Value) -> Result<Str
     match hook.moment {
         Moment::Other => Ok("{}\n".into()),
         Moment::Boundary | Moment::PreTool | Moment::Stop => {
-            Ok(crate::workspace::ask_hook(agent(name)?, hook, event))
+            Ok(crate::workspace::ask_hook(name, agent(name)?, hook, event))
         }
         Moment::Prompt => {
             recent::capture(&db()?, env, name, hook)?;
@@ -451,7 +451,7 @@ fn read_tail(agent: &dyn Agent, path: &Path) -> Result<Tail> {
     })
 }
 
-fn tail_records(path: &Path) -> Result<(Vec<Value>, u64)> {
+pub(super) fn tail_records(path: &Path) -> Result<(Vec<Value>, u64)> {
     if !fs::metadata(path)?.is_file() {
         return Err("Source is not a regular file".into());
     }

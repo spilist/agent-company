@@ -28,6 +28,9 @@
   let evidence = $state('');
   let evidenceLoading = $state(false);
   let evidenceFailed = $state(false);
+  let secretValue = $state<string | null>(null);
+  let revealError = $state('');
+  let revealing = $state(false);
   const imageKey = $derived(`ac.answer.images.${data.actor}.${question.id}`);
   onMount(() => {
     answer = localStorage.getItem(`ac.answer.${question.id}`) ?? '';
@@ -84,6 +87,19 @@
       images = images.filter(image => !attached.includes(image));
     }
   }
+  async function revealSecret() {
+    revealing = true; revealError = '';
+    try {
+      const token = sessionStorage.getItem('ac.workspace.access') ?? '';
+      const response = await fetch(`${root.replace(/\/$/, '')}/api/secret-reveal`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ question: question.id }), signal: AbortSignal.timeout(15000) });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error ?? 'Secret unavailable');
+      if (typeof result.value !== 'string') throw new Error('Secret unavailable');
+      secretValue = result.value;
+    } catch (e) { revealError = e instanceof Error ? e.message : String(e); }
+    finally { revealing = false; }
+  }
+  function copySecret() { if (secretValue !== null) void navigator.clipboard.writeText(secretValue).catch(() => { revealError = 'Clipboard access was not available.'; }); }
   const replacement = $derived(data.questions.find(q => q.id === question.superseded_by));
   async function attach(files: File[]) {
     uploading = true; problem = ''; uploadTotal = files.length; uploadIndex = 0;
@@ -108,6 +124,9 @@
   {:else if question.state === 'waiting'}<p class="muted">Waiting for {actorName(data, question.respondent)}.</p>
   {/if}
   <DecisionSubject {root} {data} {question} />
+  {#if question.steps?.length}
+    <ol class="steps" aria-label="Exact steps">{#each question.steps as step}<li>{step}</li>{/each}</ol>
+  {/if}
   {#if hasGrounds(question)}
     <button type="button" class="grounds-toggle" aria-expanded={showGrounds} onclick={() => showGrounds = !showGrounds}>{showGrounds ? 'Hide grounds' : 'Read grounds large'}</button>
     {#if showGrounds}
@@ -124,6 +143,20 @@
         {/each}
       </div>
     {/if}
+  {/if}
+  {#if question.secret && data.actor === 'commander' && question.state === 'yours'}
+    <div class="secret">
+      {#if secretValue !== null}
+        <Notice id="question-secret-shown" class="muted">Secret {question.secret.name} — shown once, not saved.</Notice>
+        <div class="secret-value"><code>{secretValue}</code><button type="button" onclick={copySecret}>Copy</button></div>
+      {:else if question.secret_revealed}
+        <p class="muted">Secret {question.secret.name} was already revealed once.</p>
+      {:else}
+        <p class="muted">Needs vault secret {question.secret.name}. Reveal it once here; it is never saved in this conversation.</p>
+        <button type="button" disabled={revealing} onclick={() => void revealSecret()}>{revealing ? 'Revealing…' : 'Reveal secret once'}</button>
+      {/if}
+      {#if revealError}<Notice id="question-secret-error" class="stale">{revealError}</Notice>{/if}
+    </div>
   {/if}
   {#if question.state === 'yours'}
     <p class="eyebrow">YOUR DECISION</p>
@@ -163,6 +196,11 @@
   .grounds-html :global(pre) { max-width: 100%; overflow-x: auto; white-space: pre-wrap; }
   .evidence-frame { display: block; width: 100%; height: 70vh; border: 1px solid var(--line-strong); background: var(--surface); margin-bottom: var(--g4); }
   .grounds-pic { display: block; width: 100%; margin-top: var(--g4); }
+  .steps { margin: var(--g4) 0 0; padding-left: var(--g7); font-size: var(--fs-read); line-height: 1.6; overflow-wrap: anywhere; }
+  .secret { margin-top: var(--g4); padding: var(--g5) var(--g7); border-left: 3px solid var(--line-strong); background: var(--surface); overflow-wrap: anywhere; }
+  .secret button { min-height: var(--tap); padding: var(--g2) var(--g5); }
+  .secret-value { display: flex; flex-wrap: wrap; align-items: center; gap: var(--g3); margin-top: var(--g3); }
+  .secret-value code { font-size: var(--fs-body); user-select: all; }
   .attach { margin-right: auto; }
   :global(.question-uploading) { margin-right: auto; font-size: var(--fs-ui); color: var(--fg-muted); }
   .actions { display: flex; justify-content: flex-end; gap: var(--g4); flex-wrap: wrap; }
