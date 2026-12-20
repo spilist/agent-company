@@ -1,8 +1,8 @@
-//! A task finishes through a pre-designated, separate reviewer while no main is bound: a wrong
-//! report is rejected, the same task is taken again by the same worker and corrected, and the
-//! reviewer accepts. Designation, correction, revocation and a lost reply are observed through the
-//! real server and the real `ac workspace key` credentials of an isolated store.
 use super::*;
+use std::process::Command;
+
+const AUTHORITY: &str = "lacks authority";
+const CONSUMER: &str = "must be the consumer";
 
 fn session(w: &Workspace, id: &str) {
     w.apply(&format!("register-{id}"),"commander",json!({"operation":"register","session":id,"engine":"codex","provider_session":format!("fixture-{id}"),"label":id}));
@@ -60,8 +60,55 @@ fn assess(w: &Workspace, id: &str, report: &str, verdict: &str) -> Value {
     json!({"operation":"assess","task":id,"expected":basis(w,id),"report":report,"verdict":verdict,"summary":format!("{verdict} by the designated reviewer"),"evidence":[{"reference":"fixture","observation":"Counterexample: The first report claims a result it does not hold.\nRuled out by reading the corrected report."}]})
 }
 
+fn refuse(w: &Workspace, key: &str, actor: &str, command: Value, reason: &str) {
+    let before = (entries(w).len(), w.show()["journal"]["tasks"].clone());
+    let output = w.command(key, actor, command).output().unwrap();
+    assert!(!output.status.success(), "{key} was accepted");
+    let text = String::from_utf8_lossy(&output.stderr).into_owned()
+        + &String::from_utf8_lossy(&output.stdout);
+    assert!(text.contains(reason), "{key}: {text}");
+    assert_eq!(
+        before,
+        (entries(w).len(), w.show()["journal"]["tasks"].clone()),
+        "{key} changed the journal"
+    );
+}
+
 fn entries(w: &Workspace) -> Vec<Value> {
     w.show()["journal"]["entries"].as_array().unwrap().clone()
+}
+
+fn rework_to_acceptance(w: &Workspace, id: &str, judge: &str) {
+    let first = take(w, &format!("{id}-first"), "worker-a", id);
+    report(
+        w,
+        &format!("{id}-wrong"),
+        "worker-a",
+        id,
+        &first["key"],
+        "Wrong result: nothing was delivered.",
+    );
+    w.apply(
+        &format!("{id}-reject"),
+        judge,
+        assess(w, id, &format!("ws-{id}-wrong"), "reject"),
+    );
+    let again = take(w, &format!("{id}-second"), "worker-a", id);
+    assert_eq!(again["verdict"]["verdict"], "reject", "{again}");
+    report(
+        w,
+        &format!("{id}-fixed"),
+        "worker-a",
+        id,
+        &again["key"],
+        "Corrected: the result is delivered.",
+    );
+    w.apply(
+        &format!("{id}-accept"),
+        judge,
+        assess(w, id, &format!("ws-{id}-fixed"), "accept"),
+    );
+    assert_eq!(task(w, id)["state"]["phase"], "accepted");
 }
 
 #[test]
@@ -79,14 +126,19 @@ fn a_designated_reviewer_rejects_and_accepts_the_same_task_while_no_main_is_boun
         &id,
         json!(["assess"]),
     );
+    grant(
+        &w,
+        "reviewer-2-assess",
+        "reviewer-2",
+        &id,
+        json!(["assess"]),
+    );
     grant(&w, "worker-b-work", "worker-b", &stalled, json!(["work"]));
-
-    // Another task stops with its worker; it is not this result's concern.
     let held = take(&w, "stalled-take", "worker-b", &stalled);
     w.apply("stalled-wait","worker-b",json!({"operation":"wait","task":stalled,"expected":basis(&w,&stalled),"sortie":held["key"],"reason":"Waiting for the commander.","resume_when":"The commander answers.","uncertain":false}));
     let setup = entries(&w).len();
+    let stalled_before = task(&w, &stalled);
 
-    // No main was ever bound: the board still names the reviewer as the judge.
     let first = take(&w, "first-take", "worker-a", &id);
     report(
         &w,
@@ -96,17 +148,19 @@ fn a_designated_reviewer_rejects_and_accepts_the_same_task_while_no_main_is_boun
         &first["key"],
         "Wrong result: nothing was delivered.",
     );
-    assert_eq!(task(&w, &id)["state"]["phase"], "reported");
-    // A session that is not the designated reviewer, even if registered, cannot judge.
-    w.reject(
+    refuse(
+        &w,
         "stranger",
         "reviewer-2",
         assess(&w, &id, "ws-first-report", "accept"),
+        CONSUMER,
     );
-    w.reject(
+    refuse(
+        &w,
         "author",
         "worker-a",
         assess(&w, &id, "ws-first-report", "accept"),
+        AUTHORITY,
     );
     w.apply(
         "reject",
@@ -115,7 +169,6 @@ fn a_designated_reviewer_rejects_and_accepts_the_same_task_while_no_main_is_boun
     );
     assert_eq!(task(&w, &id)["state"]["phase"], "ready");
 
-    // The same request is taken again by the same worker, with the verdict delivered to it.
     let again = take(&w, "second-take", "worker-a", &id);
     assert_eq!(again["verdict"]["verdict"], "reject", "{again}");
     report(
@@ -126,18 +179,24 @@ fn a_designated_reviewer_rejects_and_accepts_the_same_task_while_no_main_is_boun
         &again["key"],
         "Corrected: the result is delivered.",
     );
-    // A replayed lost reply changes nothing; a new key against the settled report is refused.
     let accept = assess(&w, &id, "ws-second-report", "accept");
     let receipt = w.apply("accept", "reviewer-1", accept.clone());
+    let recorded = entries(&w).len();
     assert_eq!(
         w.apply("accept", "reviewer-1", accept.clone())["result"],
         receipt["result"]
     );
-    w.reject("again", "reviewer-1", accept);
+    assert_eq!(
+        entries(&w).len(),
+        recorded,
+        "a replayed reply writes nothing"
+    );
+    let settled = task(&w, &id);
+    refuse(&w, "again", "reviewer-1", accept, "phase must allow accept");
+    assert_eq!(task(&w, &id), settled);
 
-    let done = task(&w, &id);
-    assert_eq!(done["state"]["phase"], "accepted");
-    let verdicts: Vec<_> = done["assessments"]
+    assert_eq!(settled["state"]["phase"], "accepted");
+    let verdicts: Vec<_> = settled["assessments"]
         .as_array()
         .unwrap()
         .iter()
@@ -150,7 +209,6 @@ fn a_designated_reviewer_rejects_and_accepts_the_same_task_while_no_main_is_boun
             (json!("accept"), json!("reviewer-1"))
         ]
     );
-    // After setup only the worker and the reviewer wrote to the journal: no commander, no main.
     let actors: std::collections::BTreeSet<String> = entries(&w)[setup..]
         .iter()
         .map(|e| e["request"]["actor"].as_str().unwrap().to_owned())
@@ -160,31 +218,20 @@ fn a_designated_reviewer_rejects_and_accepts_the_same_task_while_no_main_is_boun
         ["reviewer-1".to_owned(), "worker-a".to_owned()].into()
     );
     assert_eq!(
-        w.show()["journal"]["tasks"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter(|t| t["state"]["phase"] == "waiting")
-            .count(),
-        1
-    );
-    assert_eq!(
-        task(&w, &stalled)["state"]["phase"],
-        "waiting",
+        task(&w, &stalled),
+        stalled_before,
         "the stopped task is untouched"
     );
 
-    // The reviewer judges; it does not gain the officer's acts.
     let reach = [
-        json!({"operation":"cancel","task":stalled,"expected":basis(&w,&stalled),"reason":"Not mine."}),
-        json!({"operation":"revise","task":id,"expected":basis(&w,&id),"title":"Mine","requirements":"Mine.","consumer":"reviewer-1","reason":"Not mine."}),
-        json!({"operation":"release","slug":"ac","destination":"production","expected":"none","revision":"0123456789abcdef0123456789abcdef01234567"}),
+        json!({"operation":"cancel","task":id,"expected":basis(&w,&id),"reason":"Not mine."}),
+        json!({"operation":"revise","task":stalled,"expected":basis(&w,&stalled),"title":"Mine","requirements":"Mine.","consumer":"reviewer-1","reason":"Not mine."}),
         json!({"operation":"commission","role":"main","sessions":["reviewer-1"],"scope":{"kind":"company"},"capabilities":["manage"],"source":w.show()["comments"][0]["source"],"reason":"Self-appointed."}),
+        json!({"operation":"grant","session":"reviewer-1","scope":{"kind":"company"},"capabilities":["manage","publish"],"source":w.show()["comments"][0]["source"],"reason":"Self-granted."}),
     ];
     for (n, command) in reach.into_iter().enumerate() {
-        w.reject(&format!("reach-{n}"), "reviewer-1", command);
+        refuse(&w, &format!("reach-{n}"), "reviewer-1", command, AUTHORITY);
     }
-    assert_eq!(task(&w, &id)["state"]["phase"], "accepted");
 }
 
 #[test]
@@ -217,11 +264,9 @@ fn a_correction_or_revoked_designation_stops_the_old_reviewer_and_the_new_one_fi
         &first["key"],
         "Wrong result.",
     );
-    // A stale reading of the basis is refused even by the designated reviewer.
     let stale = assess(&w, &id, "ws-first-report", "reject");
-    // The commander corrects the designation: the report returns to ready under the new revision.
     w.apply("correct","commander",json!({"operation":"revise","task":id,"expected":basis(&w,&id),"title":"moved","requirements":"The delivered result is correct.","consumer":"reviewer-2","reason":"The reviewer is reassigned."}));
-    w.reject("stale", "reviewer-1", stale);
+    refuse(&w, "stale", "reviewer-1", stale, "must match");
     let second = take(&w, "second-take", "worker-a", &id);
     report(
         &w,
@@ -231,23 +276,22 @@ fn a_correction_or_revoked_designation_stops_the_old_reviewer_and_the_new_one_fi
         &second["key"],
         "Corrected result.",
     );
-    // The former reviewer is no longer the consumer; a revoked grant stops the new one as well.
-    w.reject(
+    refuse(
+        &w,
         "former",
         "reviewer-1",
         assess(&w, &id, "ws-second-report", "accept"),
+        CONSUMER,
     );
     w.apply("revoke","commander",json!({"operation":"revoke","grant":"reviewer-2-assess","reason":"The designation is cancelled."}));
-    w.reject(
+    refuse(
+        &w,
         "revoked",
         "reviewer-2",
         assess(&w, &id, "ws-second-report", "accept"),
+        AUTHORITY,
     );
-    assert_eq!(
-        task(&w, &id)["state"]["phase"],
-        "reported",
-        "the report waits, not accepted by anyone"
-    );
+    assert_eq!(task(&w, &id)["state"]["phase"], "reported");
     grant(&w, "reviewer-2-again", "reviewer-2", &id, json!(["assess"]));
     w.apply(
         "accept",
@@ -255,4 +299,83 @@ fn a_correction_or_revoked_designation_stops_the_old_reviewer_and_the_new_one_fi
         assess(&w, &id, "ws-second-report", "accept"),
     );
     assert_eq!(task(&w, &id)["state"]["phase"], "accepted");
+}
+
+#[test]
+fn a_role_designation_waits_for_its_seat_while_a_personal_designation_finishes() {
+    let w = Workspace::new();
+    session(&w, "main-1");
+    session(&w, "main-2");
+    session(&w, "reviewer-1");
+    let by_role = open(&w, "by-role", "worker-a", "main-1");
+    let source = w.show()["comments"][0]["source"].clone();
+    for (key, who) in [("main-1", "main-1"), ("main-2", "main-2")] {
+        w.apply(&format!("assess-{key}"),"commander",json!({"operation":"grant","session":who,"scope":{"kind":"company"},"capabilities":["assess"],"source":source,"reason":"Judging outside the seat."}));
+    }
+    let seat = |key: &str, who: &str| {
+        w.apply(key,"commander",json!({"operation":"commission","role":"main","sessions":[who],"scope":{"kind":"company"},"capabilities":["manage","assess"],"source":source,"reason":"Fixture main."}));
+        w.apply(&format!("bind-{key}"),who,json!({"operation":"bind","commission":key,"generation":0,"session":who,"reason":"Fixture main.","evidence":[{"reference":"fixture","observation":"Enrolled."}]}));
+    };
+    seat("seat-1", "main-1");
+    let personal = open(&w, "personal", "worker-a", "reviewer-1");
+    grant(&w, "worker-a-role", "worker-a", &by_role, json!(["work"]));
+    grant(
+        &w,
+        "worker-a-personal",
+        "worker-a",
+        &personal,
+        json!(["work"]),
+    );
+    grant(
+        &w,
+        "reviewer-1-assess",
+        "reviewer-1",
+        &personal,
+        json!(["assess"]),
+    );
+    let role_take = take(&w, "role-take", "worker-a", &by_role);
+    report(
+        &w,
+        "role-report",
+        "worker-a",
+        &by_role,
+        &role_take["key"],
+        "Delivered for the role.",
+    );
+
+    w.apply("seat-ends","commander",json!({"operation":"revoke_commission","commission":"seat-1","reason":"The main session ended."}));
+    for (key, who, reason) in [
+        ("old-main", "main-1", CONSUMER),
+        ("other", "main-2", CONSUMER),
+        ("author", "worker-a", AUTHORITY),
+    ] {
+        refuse(
+            &w,
+            key,
+            who,
+            assess(&w, &by_role, "ws-role-report", "accept"),
+            reason,
+        );
+    }
+    rework_to_acceptance(&w, &personal, "reviewer-1");
+    assert_eq!(
+        task(&w, &by_role)["state"]["phase"],
+        "reported",
+        "the role task waits for its seat"
+    );
+
+    seat("seat-2", "main-2");
+    refuse(
+        &w,
+        "old-main-again",
+        "main-1",
+        assess(&w, &by_role, "ws-role-report", "accept"),
+        CONSUMER,
+    );
+    w.apply(
+        "successor",
+        "main-2",
+        assess(&w, &by_role, "ws-role-report", "accept"),
+    );
+    assert_eq!(task(&w, &by_role)["state"]["phase"], "accepted");
 }

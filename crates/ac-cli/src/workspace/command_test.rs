@@ -837,7 +837,5 @@ mod upgrade_test;
 #[path = "command_test/wiki_completion.rs"]
 mod wiki_completion;
 
-#[path = "command_test/independent_result_test.rs"]
-mod independent_result_test;
 #[path = "command_test/look.rs"]
 mod look;

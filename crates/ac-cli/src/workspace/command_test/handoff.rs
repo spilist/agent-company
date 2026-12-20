@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "independent_result_test.rs"]
+mod independent_result_test;
+
 fn read(w: &Workspace, thread: &str, actor: &str, key: &str) {
     w.apply(key, actor, json!({"operation":"acknowledge","thread":thread,"comment":"intent","digest":w.show()["comments"][0]["source"]["snapshot"]}));
 }
