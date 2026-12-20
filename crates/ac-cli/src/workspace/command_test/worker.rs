@@ -215,6 +215,8 @@ fn a_worker_is_recorded_before_its_window_entered_once_in_its_pane_and_followed_
     let prompt = std::fs::read_to_string(format!("{files}/prompt.txt")).unwrap();
     assert!(prompt.contains("push your own worker branch") && prompt.contains("Reviewed head, Blocker count") && prompt.contains("member skill, .agents/skills/member/SKILL.md"));
     assert!(!prompt.contains("commander.key") && prompt.contains("credentials/w5.key"));
+    // The wait outlasts the two-minute pass and the peer answer, so a late registration is a delay, not a loss.
+    assert!(prompt.contains("until [ -s ") && prompt.contains("ten-minute timeout") && prompt.contains("/no-credential"));
     assert_eq!(
         worker(&w, "%9", &["enter", "w5"]).status().unwrap().code(),
         Some(2)

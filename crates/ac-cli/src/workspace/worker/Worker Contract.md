@@ -281,7 +281,8 @@ Those requests are stored under the actor `administration` and carry `acting`, t
 Each of those requests also carries KEY's credential, and the server refuses a request by the administration key that names no session, names one whose own credential does not accompany it, or names a reserved name; so `acting` is proved as far as holding that session's credential file proves it.
 The [administration identity](<../../../../../docs/design/Workspace Authority.md>) passes no assignment, so `pass` assigns the task's conversation with KEY itself, under the starter's name and by its own `manage` on the task.
 The order is register, grant, assign, then the credential file, so a worker that finds its credential can take its task at once.
-A starter without `manage` leaves the worker registered and granted with no credential: each `pass` fails with the refusal, and the worker stops after its two-minute wait.
+The prompt has the worker poll for the file for ten minutes, longer than a `pass` interval of two minutes or a peer tick plus its 120-second answer, so a late registration is a delay and not a loss. A worker that gives up writes `.worker/no-credential` and ends idle; if its key arrives afterwards, `stand` sees a registered, rested, untaken worker as `finished`, the pass types the exit, the slot is released and the task returns to ready for another worker. A correction, revoked grant or other taker after the wait is still decided by the grant and `peerCanTake`, not by the wait.
+A starter without `manage` leaves the worker registered and granted with no credential: each `pass` fails with the refusal, and the worker stops after its ten-minute wait.
 The same starter must repeat that `pass`, because the stored register and grant requests name it.
 
 If main overtakes a restart before assignment, a busy agent keeps its pane. An idle one receives only a guarded exit request for its exact session. A draft or an unreadable input blocks the request.
@@ -302,7 +303,7 @@ A restart credential also requires the current assignment generation and task ba
 - A task that another session has taken and is working, in `start` and again in the `pass` that registers; nothing is assigned away from that session.
   When the seat loop's own confirmed ledger row names this worker and task, and fresh state shows the worker absent from the sessions and grants, unassigned and without a sortie, with the task's conversation and current sortie naming the same other session, and the slot is clean, `pass` instead writes the exit mark and closes the pane, and the next `pass` of the same repeated loop releases the slot; the other session's conversation, task and tree are untouched, and no error text is read.
   A manual start, a dirty slot or any registered worker gets the refusal below.
-  After the refusal in `pass` nothing is registered and the slot stays held: the worker stops after its two-minute wait, each later `pass` then answers that the agent exited before it was registered, and the person who started it closes the window and runs `ac slot release` with the slot's token, after which NAME can be started again.
+  After the refusal in `pass` nothing is registered and the slot stays held: the worker stops after its ten-minute wait, each later `pass` then answers that the agent exited before it was registered, and the person who started it closes the window and runs `ac slot release` with the slot's token, after which NAME can be started again.
 - An AGENT it does not know, before a slot is claimed.
 - A window overlord refuses with 409, or an overlord that is not listening: nothing was created, and the slot is released.
 
