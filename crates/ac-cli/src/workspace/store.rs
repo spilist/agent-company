@@ -1,4 +1,4 @@
-use super::{Result, operations, perf::Phase, types::*, wiki};
+use super::{Result, operations, types::*, wiki};
 use crate::{journal, storage};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
@@ -8,6 +8,9 @@ mod comments;
 mod history;
 mod replay;
 mod seat_view;
+mod snapshot;
+pub use snapshot::show;
+pub(super) use snapshot::{Selection, SnapshotKind, conditional_snapshot, snapshot};
 #[path = "store_task.rs"]
 mod task_view;
 pub(super) use comments::{comments_for, read_comments};
@@ -29,6 +32,18 @@ pub fn initialize(root: &Path) -> Result<()> {
     let mut db = storage::database(&root.join("journal.sqlite3"))?;
     let tx = journal::store::begin(&mut db)?;
     tx.execute_batch(super::push::outbox::SCHEMA)?;
+    tx.execute_batch(
+        "CREATE TABLE IF NOT EXISTS workspace_login_checks (
+             prefix TEXT PRIMARY KEY, checked_at INTEGER NOT NULL
+         ) STRICT;
+         INSERT INTO workspace_login_checks(prefix, checked_at)
+         SELECT rtrim(id, '0123456789'), max(json_extract(document, '$.observed_at'))
+         FROM workspace_questions
+         WHERE id GLOB 'login-agy-*-*' AND json_type(document, '$.observed_at') = 'integer'
+         GROUP BY rtrim(id, '0123456789')
+         ON CONFLICT(prefix) DO UPDATE SET checked_at=excluded.checked_at
+         WHERE excluded.checked_at > workspace_login_checks.checked_at;",
+    )?;
     tx.execute_batch(include_str!("conversation_fold.sql"))?;
     tx.execute_batch(
         "CREATE INDEX IF NOT EXISTS workspace_peer_requests ON workspace_requests(key)
@@ -158,314 +173,6 @@ pub(super) fn schema(tx: &Connection) -> Result<()> {
         return Err(format!("Workspace requires journal schema {}; start its server or apply a workspace request first", journal::store::SCHEMA_VERSION).into());
     }
     Ok(())
-}
-
-/// The workspace as `viewer` sees it; `session` narrows it to that session's conversations.
-pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<View> {
-    snapshot(root, session, viewer, None, false, &mut |_| {})
-}
-
-pub(super) fn snapshot(
-    root: &Path,
-    session: Option<&str>,
-    viewer: Option<&str>,
-    task: Option<&str>,
-    first: bool,
-    measured: &mut dyn FnMut(Phase),
-) -> Result<View> {
-    let mut db = storage::read_database(&root.join("journal.sqlite3"))?;
-    let tx = db.transaction()?;
-    schema(&tx)?;
-    measured(Phase::Open);
-    if let Some(id) = session
-        && (task.is_none() || task_view::session_exists(&tx, id)?)
-    {
-        load_session(&tx, id)?;
-    }
-    let interpretations: Vec<Value> = journal::store::query(
-        &tx,
-        "SELECT document FROM workspace_interpretations ORDER BY sequence",
-        [],
-    )?;
-    let mut journal = history::journal(&tx, root)?;
-    measured(Phase::Journal);
-    let sessions = sessions(&tx)?;
-    let every = super::threads::all(&tx)?;
-    if let Some(task) = task
-        && !every
-            .iter()
-            .any(|thread| matches!(&thread.target, Target::Task { id } if id == task))
-    {
-        return Err(format!("No task {task} is visible in this workspace").into());
-    }
-    let task_threads =
-        task.map(|task| task_view::thread_ids(&every, &interpretations, &journal, task));
-    let threads = task_view::visible_threads(&every, session, task_threads.as_deref());
-    let mut comments = read_comments(&tx, &threads)?;
-    task_view::drop_controller_notices(viewer, &mut comments);
-    measured(Phase::Conversations);
-    let wiki = wiki::project(&tx, root, &threads)?;
-    measured(Phase::Wiki);
-    let frames: Vec<Frame> = journal::store::query(
-        &tx,
-        "SELECT document FROM workspace_frames ORDER BY sequence",
-        [],
-    )?;
-    let questions =
-        task_view::questions(&tx, &every, &threads, viewer, task_threads.as_deref(), task)?;
-    let all_questions = session
-        .map(|_| super::conversation::questions(&tx, &every, viewer))
-        .transpose()?;
-    let all_asked = all_questions.as_ref().unwrap_or(&questions);
-    let possible_answers =
-        super::brief::possible_answers(&tx, viewer, &journal, &every, all_asked)?;
-    let mains = super::lifecycle::Mains::read(&tx)?;
-    let mut goals = super::board::goals(
-        &journal,
-        &every,
-        all_asked,
-        super::repositories::placement::current(&tx)?,
-        super::worker::holdings::starts(root, &journal),
-        &mains,
-    );
-    let (perf, installed) = super::perf::projection(root);
-    let rev = installed.as_ref().map(|i| i.rev.as_str());
-    super::board::pulse(
-        rev, &questions, all_asked, &mut goals, &every, &journal, &tx,
-    )?;
-    let decisions = super::board::decisions(&journal, &every, all_asked);
-    let mut conditions = standing(&tx, root)?;
-    let own_report_sequence = viewer
-        .map(|actor| super::readings::report_sequence(&tx, actor))
-        .transpose()?
-        .flatten();
-    super::duty::attach(&tx, &mut conditions)?;
-    super::board::order(&mut conditions);
-    let frames: Vec<Frame> = frames
-        .into_iter()
-        .filter(|f| threads.iter().any(|t| t.id == f.thread))
-        .collect();
-    let interpretations: Vec<Value> = interpretations
-        .into_iter()
-        .filter(|i| {
-            session.is_none()
-                || threads
-                    .iter()
-                    .any(|t| i["thread"] == t.id || i["object"] == t.id)
-        })
-        .collect();
-    let promises = super::promises::project(&tx, &threads)?;
-    measured(Phase::Board);
-    // Neither thread status nor the phone menu uses reply or source history.
-    let history = if first {
-        None
-    } else {
-        let sources = task_view::history_sources(&interpretations, task);
-        let mut history = history::read(
-            &tx,
-            session,
-            &threads,
-            &sources,
-            &mut comments,
-            promises.clone(),
-        )?;
-        task_view::owed_replies(&mut history, task_threads.as_deref());
-        Some(history)
-    };
-    measured(Phase::History);
-    let mut delivery = super::delivery::project(&tx, session, &every)?;
-    let task_brief = if task.is_some() {
-        let complete = super::delivery::project(&tx, None, &every)?;
-        Some(super::brief::project(
-            &tx,
-            &journal,
-            possible_answers.clone(),
-            session,
-            &complete,
-            &every,
-        )?)
-    } else {
-        None
-    };
-    if task.is_some() {
-        task_view::delivery(&mut delivery, task_threads.as_deref().unwrap());
-    }
-    measured(Phase::Delivery);
-    super::board::mark(&mut comments, &frames, &wiki);
-    let threads = super::board::threads(
-        &tx,
-        threads,
-        &super::board::Sources {
-            actor: viewer,
-            goals: &goals,
-            journal: &journal,
-            frames: &frames,
-            interpretations: &interpretations,
-            questions: &questions,
-            comments: &comments,
-            wiki: &wiki,
-            delivery: &delivery,
-        },
-    )?;
-    if session.is_some() {
-        journal.tasks.retain(|task| {
-            threads
-                .iter()
-                .any(|t| matches!(&t.thread.target,Target::Task{id} if id == &task.id))
-        });
-        journal.missions.retain(|mission| {
-            journal.tasks.iter().any(|t| t.mission == mission.id)
-                || threads
-                    .iter()
-                    .any(|t| matches!(&t.thread.target,Target::Mission{id} if id == &mission.id))
-        });
-        journal.entries.retain(|entry| {
-            journal.tasks.iter().any(|t| t.id == entry.receipt.object)
-                || journal
-                    .missions
-                    .iter()
-                    .any(|m| m.id == entry.receipt.object)
-        });
-    }
-    let main_brief = match task_brief {
-        Some(brief) => brief,
-        None => super::brief::project(&tx, &journal, possible_answers, session, &delivery, &every)?,
-    };
-    goals.retain(|goal| journal.missions.iter().any(|m| m.id == goal.mission));
-    let repositories = super::repositories::shown(&tx)?;
-    let retro_threads = super::retro::thread_ids(&tx)?;
-    let boards = super::board::boards(
-        &journal,
-        &threads,
-        &goals,
-        &conditions,
-        &repositories,
-        &retro_threads,
-    );
-    let stats = super::stats::project(
-        &journal,
-        &super::worker::seat::never_took(root),
-        &super::stats::asked(&tx, &every, all_asked)?,
-    );
-    let seat = {
-        let status = super::worker::seat::status(root, &tx);
-        super::types::SeatStatus {
-            machines: super::worker::machines::project(root, &journal, &sessions, &status),
-            enabled: status.enabled,
-            skip: status.seat.entries().to_vec(),
-            unknown_skip: super::worker::machines::unknown_skip(root, &status.seat),
-            version: status.version,
-            reason: status.reason,
-        }
-    };
-    let idle_offer =
-        super::idle_offer::project(&tx, &journal, threads.iter().map(|t| &t.thread), &goals)?;
-    let links = super::links::all(&boards, &wiki, &repositories);
-    let wip = super::wip::view(&tx)?;
-    let home = super::board::home(
-        &goals,
-        &threads,
-        &promises,
-        &conditions,
-        &boards,
-        &main_brief,
-        &wip,
-        installed.as_ref(),
-    );
-    let counts = super::push::devices::counts_readonly(root);
-    Ok(View {
-        task: task.map(str::to_owned),
-        history,
-        schema: "ac.workspace.v3",
-        actor: viewer.map(Into::into),
-        grants: super::authority::grants(&tx)?,
-        commissions: super::lifecycle::all(&tx)?,
-        frames,
-        questions,
-        waiting: super::board::waiting(&goals, &threads, &decisions, viewer, session.is_some()),
-        decisions,
-        interpretations,
-        goals,
-        boards,
-        links,
-        repositories,
-        stats,
-        schedules: super::schedule::project(&tx)?,
-        journal,
-        sessions,
-        threads,
-        comments,
-        wiki,
-        delivery,
-        drafts: super::drafts::all(&tx, viewer)?,
-        conditions,
-        own_report_sequence,
-        occurrences: super::duty::count(&tx)?,
-        main_conversation: super::duty::main_conversation(&tx)?,
-        wip,
-        home,
-        idle_offer,
-        retro: super::retro::view(&tx)?,
-        seat,
-        main_brief,
-        push_devices: counts.map(|(total, _)| total),
-        push_decisions: counts.map(|(_, enabled)| enabled),
-        push_delivery: super::push::delivery_status(&tx, None).ok(),
-        perf,
-        installed,
-    })
-}
-
-fn standing(db: &Connection, root: &Path) -> Result<Vec<Condition>> {
-    let mut conditions = super::readings::all(db)?;
-    for rows in conditions.chunk_by_mut(|a, b| a.session == b.session) {
-        let sequence = super::readings::report_sequence(db, &rows[0].session)?;
-        for row in rows {
-            row.report_sequence = sequence;
-        }
-    }
-    conditions.extend(super::upgrade::pending(root));
-    Ok(conditions)
-}
-
-pub fn tag(root: &Path, view: &str, revision: Option<i64>) -> Result<String> {
-    let mut db = storage::read_database(&root.join("journal.sqlite3"))?;
-    let tx = db.transaction()?;
-    let conditions = serde_json::to_string(&standing(&tx, root)?)?;
-    let count = serde_json::to_string(&super::duty::count(&tx)?)?;
-    let overdue = super::promises::overdue_tag(&tx)?;
-    let perf = serde_json::to_string(&super::perf::projection(root))?;
-    let machines = super::worker::machines::tag(root);
-    let devices = super::push::devices::counts_readonly(root);
-    let checkouts = super::repositories::checkouts();
-    let catalogs: Vec<_> = super::repositories::all(&tx)?
-        .into_iter()
-        .filter_map(|repo| checkouts.get(&repo.slug))
-        .map(|path| {
-            let info = fs::metadata(path.join("docs/Areas.yaml"))
-                .map(|m| (m.len(), m.modified().ok()))
-                .ok();
-            (path, info)
-        })
-        .collect();
-    let files: Vec<_> = tx
-        .prepare("SELECT json_extract(document,'$.path') FROM workspace_publications")?
-        .query_map([], |row| row.get::<_, String>(0))?
-        .map(|path| {
-            Ok(fs::symlink_metadata(root.join(path?))
-                .map(|file| (file.len(), file.modified().ok()))
-                .ok())
-        })
-        .collect::<Result<_>>()?;
-    // Schedules and their samples change only with this journal revision.
-    let revision = revision.map_or_else(
-        || format!("{:?}", std::time::SystemTime::now()),
-        |revision| revision.to_string(),
-    );
-    Ok(storage::digest(
-        format!("{view}{revision}{conditions}{count}{overdue}{perf}{machines}{devices:?}{catalogs:?}{files:?}")
-            .as_bytes(),
-    ))
 }
 
 pub fn load_session(db: &Connection, id: &str) -> Result<Session> {

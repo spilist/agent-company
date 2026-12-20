@@ -168,7 +168,7 @@ for (const width of [390, 1280]) {
       await expect(cell('server Codex')).toHaveText('Ready');
       await expect(cell('server OpenCode')).toHaveText('Missing');
       await expect(cell('local Claude')).toHaveText('At limit');
-      await expect(table.getByRole('row', { name: /agy/i })).toHaveCount(0);
+      await expect(cell('local agy')).toHaveText('Missing');
       await expect(table.getByRole('row', { name: /^OpenCode/ }).locator('td').first()).toBeEmpty();
       const mark = table.locator('th .agent-chip.go .mark');
       await expect(mark).toBeVisible();
@@ -311,8 +311,6 @@ for (const width of [390, 1280]) {
       expect(await table.evaluate(el => el.getBoundingClientRect().right <= innerWidth && el.parentElement!.scrollWidth <= el.parentElement!.clientWidth)).toBe(true);
       await page.mouse.move(0, 0);
       await shot(page, info, `machines-${width}`);
-      // No starter executable or history for agy anywhere. Only this peer's
-      // current daemon failure can make its row visible, even with Auto off.
       const reportMissingCli = (checked_at: number, missing_cli_at: number) => write('worker-peers.json', {
         laptop: { ...refreshed, checked_at, agents: { ...refreshed.agents, agy: { ...missing, missing_cli_at } } }, server
       });
@@ -338,14 +336,14 @@ for (const width of [390, 1280]) {
       await expect(code).toHaveAccessibleName(/Ready/);
       await shot(page, info, `missing-cli-${width}`);
       if (phone) {
-        await expect(problem).toHaveCount(0, { timeout: 15000 });
-        await expect(detail).toHaveCount(0);
+        await expect(problem).toHaveText('Missing', { timeout: 15000 });
+        await expect(detail).toContainText('laptop · agy · Missing');
         reportMissingCli(Date.now(), Date.now());
       } else reportMissingCli(nearExpiry(), 1);
       await f.apply('commander', { operation: 'seat_loop', enabled: true, skip: [], reason: 'Check peer status', expected: 0 });
       await nextPoll(page);
-      if (phone) await expect(problem).toHaveAttribute('aria-pressed', 'false');
-      else await expect(problem).toHaveCount(0);
+      if (phone) await expect(problem).toHaveAttribute('aria-pressed', 'true');
+      else await expect(problem).toHaveText('Missing');
       await code.click();
       await expect(code).toHaveAccessibleName(/Ready, Last report .* · Automatic, Auto unconfirmed$/);
       await expect(detail.locator('.meta')).toContainText('Auto unconfirmed');
@@ -411,7 +409,7 @@ for (const width of [390, 1280]) {
       const panel = page.locator('.machines');
       await expect(panel.getByText('Ready', { exact: true })).toHaveCount(2);
       await expect(panel.getByText('No reading', { exact: true })).toHaveCount(2);
-      await expect(panel).not.toContainText('Missing');
+      await expect(panel.getByRole('button', { name: /, Missing,/ })).toHaveCount(2);
       const ownCell = panel.getByRole('button', { name: /Muse, Profile\?/ }).first();
       await expect(ownCell).toContainText('Profile?');
       await expect(ownCell).toHaveAttribute('title', /overridden in config\.toml by a profile, provider, endpoint, login or workspace setting/);

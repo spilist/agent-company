@@ -11,14 +11,20 @@ use std::{
     process::Command,
 };
 
+mod agy;
+pub use agy::LoginRequired;
 #[path = "../../../vendor/overlord/src/quota_collect/go_store.rs"]
 mod go_store;
 pub use go_store::GO_METERS;
+mod free_exhausted;
 mod pi;
 mod route;
 mod route_schema;
 mod shell;
 pub use route::{Route, RouteProblem, label};
+
+mod period;
+pub use period::display_period;
 
 #[derive(Deserialize, Serialize)]
 pub struct Binding {
@@ -125,7 +131,7 @@ pub fn start_binds_its_login_profile(agent: &str, profile: Option<&str>) -> Resu
     let setting = explicit_setting(agent, profile)?;
     let (profile, own) = profile_and_own_sign_in(agent, &home, config.as_deref(), setting)?;
     let profile_arg = worker(agent).is_some_and(|spec| spec.profile_arg.is_some());
-    Ok(profile.is_some() || own || profile_arg)
+    Ok(profile.is_some() || own || profile_arg || agent == "agy")
 }
 
 fn nonempty_absolute(value: Option<std::ffi::OsString>, name: &str) -> Result<Option<PathBuf>> {
@@ -159,9 +165,27 @@ fn read_identity(
     profile: Option<&str>,
     keys: ProviderKeys,
 ) -> Result<Identity> {
+    read_identity_at(agent, home, config, profile, keys, None, None)
+}
+
+fn read_identity_at(
+    agent: &str,
+    home: &Path,
+    config: Option<&Path>,
+    profile: Option<&str>,
+    keys: ProviderKeys,
+    executable: Option<&Path>,
+    path: Option<&str>,
+) -> Result<Identity> {
     let spec = worker(agent).ok_or("Unknown worker CLI")?;
     if agent == "pi" {
         return pi::identity(home, config, profile, keys);
+    }
+    if spec.name == "agy" {
+        if profile.is_some() {
+            return Err(format!("{agent} takes no profile; unset its AC_WORKER_PROFILE").into());
+        }
+        return agy::identity(home, executable, path);
     }
     let profile = match profile {
         None => {
@@ -291,6 +315,10 @@ impl Binding {
         let (home, config) = profile_paths(agent)?;
         let path = std::env::var("PATH").map_err(|_| "Missing or non-UTF8 worker PATH")?;
         let setting = explicit_setting(agent, profile)?;
+        if agent == "agy" {
+            let (profile, own) = profile_and_own_sign_in(agent, &home, config.as_deref(), setting)?;
+            return agy::binding(agent, home, config, keys, profile, own, path);
+        }
         let choice = profile_and_own_sign_in(agent, &home, config.as_deref(), setting);
         let own_sign_in_chosen = choice.as_ref().is_ok_and(|(_, own)| *own);
         let identity = choice.and_then(|(profile, _)| {
@@ -373,7 +401,15 @@ impl Binding {
         if profile.is_none() {
             default_sign_in_allowed(&self.agent, &self.home, config, self.own_sign_in_chosen)?;
         }
-        let read = read_identity(&self.agent, &self.home, config, profile, keys)?;
+        let read = read_identity_at(
+            &self.agent,
+            &self.home,
+            config,
+            profile,
+            keys,
+            self.executable.as_deref(),
+            self.path.as_deref(),
+        )?;
         if read.account != self.account
             || read.opencode_db != self.opencode_db
             || read.route != self.route
@@ -392,6 +428,10 @@ impl Binding {
         command.env("HOME", &self.home);
         if let Some(path) = &self.path {
             command.env("PATH", path);
+        }
+        if self.agent == "agy" {
+            command.env(agy::FORCE_FILE, "1");
+            return;
         }
         let variable = match self.agent.as_str() {
             "codex" => "CODEX_HOME",

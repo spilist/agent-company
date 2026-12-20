@@ -22,9 +22,13 @@ mod lane;
 #[cfg(test)]
 use lane::availability;
 use lane::{Lane, profiled};
+mod login;
+pub(in crate::workspace) use login::{LoginState, LoginWatch, watch as watch_login};
 mod history;
 pub(super) mod host;
+mod reading;
 pub(in crate::workspace) use host::retire;
+pub(crate) mod limits;
 pub(super) mod network;
 mod project;
 pub(crate) use project::{Machine, project};
@@ -50,11 +54,9 @@ impl Survey {
     pub(super) fn unrouted(&self) -> Vec<String> {
         WORKERS
             .iter()
-            .filter(|w| {
-                !rules::route_ready(
-                    routed(w.name),
-                    self.agents.get(w.name).is_some_and(|r| r.free),
-                )
+            .filter(|w| match self.agents.get(w.name) {
+                Some(reading) => !reading.routable(w.name, self.checked_at),
+                None => !rules::route_ready(routed(w.name), false),
             })
             .map(|w| w.name.to_owned())
             .collect()
@@ -117,6 +119,8 @@ struct Reading {
     /// A configured OpenCode free route, which starts without a positive Go balance.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     free: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    free_exhausted: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     route: Option<Lane>,
 }
@@ -125,6 +129,7 @@ struct Reading {
 #[serde(rename_all = "snake_case")]
 enum Profile {
     Recognized,
+    LoginRequired,
     Missing,
     Unverified,
     GoLogin,
@@ -157,6 +162,7 @@ fn reading_for(
     let (listed, configured) = flags;
     let profile = match &binding {
         Ok(b) if b.verify(rotation::PROVIDER_KEYS).is_ok() => Profile::Recognized,
+        Err(e) if e.is::<ac_agents::account::LoginRequired>() => Profile::LoginRequired,
         Err(e) if e.to_string() == "Worker CLI is not installed" => Profile::Missing,
         Err(e) if e.is::<ac_agents::account::GoLogin>() => Profile::GoLogin,
         Err(e) => match e.downcast_ref::<RouteProblem>() {
@@ -176,6 +182,11 @@ fn reading_for(
         .filter(|_| profile == Profile::Recognized)
         .map(|b| b.account());
     let free = automatic.as_ref().is_ok_and(|(_, pair)| pair.is_some());
+    let free_exhausted = spec.name == "opencode"
+        && binding
+            .as_ref()
+            .ok()
+            .is_some_and(|b| b.free_exhausted_today(feed.checked_at));
     let route = binding
         .as_ref()
         .ok()
@@ -213,6 +224,7 @@ fn reading_for(
         quota,
         missing_cli_at,
         free,
+        free_exhausted,
         route,
     }
 }
@@ -373,39 +385,6 @@ fn load<T: serde::de::DeserializeOwned>(root: &Path, file: &str) -> Option<T> {
         return None;
     }
     serde_json::from_reader(std::io::BufReader::new(input)).ok()
-}
-
-impl Reading {
-    /// `agent` names the CLI this reading is for; an OpenCode reading without a free route comes
-    /// from a peer that would run its own default model, so it never fits.
-    fn fit(&self, agent: &str, skipped: bool, current: bool, time: u64) -> bool {
-        rules::eligible(
-            rules::enabled_for_rotation(
-                self.configured == Some(true) && rules::route_ready(routed(agent), self.free),
-                skipped,
-            ),
-            rules::usage_admits(
-                routed(agent) && self.free,
-                self.lane(agent).is_some_and(|l| !l.readable),
-                self.lane(agent).is_some_and(|l| l.listed),
-                self.quota
-                    .as_ref()
-                    .is_some_and(|q| q.positive && q.fresh(time)),
-            ),
-            current
-                && !self.service_missing(current, time)
-                && self.observer == Some(true)
-                && self.profile == Profile::Recognized,
-        )
-    }
-
-    fn lane(&self, agent: &str) -> Option<&Lane> {
-        self.route.as_ref().filter(|l| profiled(agent) && l.plain())
-    }
-
-    fn service_missing(&self, current: bool, at: u64) -> bool {
-        rules::service_missing(current, self.missing_cli_at, at)
-    }
 }
 
 fn readings(root: &Path) -> (Option<Survey>, BTreeMap<String, Option<Survey>>) {

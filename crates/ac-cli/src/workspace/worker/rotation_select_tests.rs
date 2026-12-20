@@ -346,6 +346,7 @@ fn cursor_restore_does_not_clobber_a_concurrent_advance() {
         &quotas,
         allow,
         route,
+        |_| None,
         account_for,
     )
     .unwrap()
@@ -369,6 +370,7 @@ fn cursor_restore_does_not_clobber_a_concurrent_advance() {
         &quotas,
         |_| true,
         route,
+        |_| None,
         account_for,
     )
     .unwrap()

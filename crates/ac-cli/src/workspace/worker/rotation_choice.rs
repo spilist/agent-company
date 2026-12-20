@@ -74,8 +74,9 @@ pub(crate) fn decision(
     config: &Option<Vec<Entry>>,
     entry: &Entry,
     positive: bool,
-) -> (bool, bool) {
-    let free = pair.is_some();
+    free_exhausted: bool,
+) -> (bool, bool, bool) {
+    let free = rotation_generated::free_route_available(pair.is_some(), free_exhausted);
     let unreadable = usage_unreadable(binding);
     let listed = config.as_ref().is_some_and(|entries| {
         super::enabled_for_binding(
@@ -88,7 +89,8 @@ pub(crate) fn decision(
     });
     let admits = rotation_generated::usage_admits(free, unreadable, listed, positive);
     let fallback = rotation_generated::go_fallback(pair.is_some(), positive);
-    (admits, fallback)
+    let go_first = rotation_generated::go_first(free_exhausted, positive);
+    (admits, fallback, go_first)
 }
 
 pub(crate) fn restore_cursor(store: &Path, choice: &Choice) -> Result<()> {
@@ -137,6 +139,7 @@ pub(crate) fn choose_snapshot(
     quotas: &Value,
     mut available: impl FnMut(&Entry) -> bool,
     route: impl Fn(&str) -> UsageAdmitsInputs,
+    free_blocked: impl Fn(&str) -> Option<String>,
     account: impl Fn(&str) -> Option<String>,
 ) -> Result<Choose> {
     let mut db = Connection::open(store.join("worker-rotation.sqlite"))?;
@@ -218,8 +221,15 @@ pub(crate) fn choose_snapshot(
         })
         .collect();
     let Some(name) = super::rotation_generated::choose(&last, &candidates) else {
+        let note = entries
+            .iter()
+            .filter(|entry| entry.agent == "opencode")
+            .find_map(|entry| free_blocked(&entry.name))
+            .or_else(|| free_blocked("opencode"))
+            .map(|note| format!("; {note}"))
+            .unwrap_or_default();
         return Ok(Choose::Empty(format!(
-            "No enabled worker CLI has both a usable quota and a matching login: {exhausted} exhausted, {unknown} unknown (missing, stale, mismatched or erroneous observation); an OpenCode free route needs its configured model pair"
+            "No enabled worker CLI has both a usable quota and a matching login: {exhausted} exhausted, {unknown} unknown (missing, stale, mismatched or erroneous observation){note}"
         )));
     };
     let entry = entries

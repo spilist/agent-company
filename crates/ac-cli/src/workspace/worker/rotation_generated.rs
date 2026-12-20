@@ -466,6 +466,31 @@ pub fn route_ready(needs_route: bool, free_route: bool) -> bool {
     !needs_route || free_route
 }
 
+/// After an observed free-limit 429, a running automatic OpenCode worker may continue on
+/// its paired Go model only when the start opened Go and the current Go reading is fresh
+/// and positive for the same login.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn free_limit_fallback(free_limit: bool, entry_go: bool, positive: bool, at_ms: u64, now_ms: u64, reset: Option<u64>) -> bool {
+    ((free_limit && entry_go) && positive) && reading_fresh(at_ms, now_ms, reset)
+}
+
+/// A visible free-limit 429 on the current UTC day removes the free route from
+/// selection; the paired Go route can still be chosen only with a positive Go reading.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn free_route_available(pair: bool, free_exhausted: bool) -> bool {
+    pair && !free_exhausted
+}
+
+/// When today's free route is known exhausted, an entry that verified the Go fallback
+/// starts on the Go model instead of the free model.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn go_first(free_exhausted: bool, fallback: bool) -> bool {
+    free_exhausted && fallback
+}
+
 /// One traversal keeps the first eligible candidate and the first after the cursor.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Walk {
@@ -778,6 +803,9 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "bare_admits" => bare_admits(Case::read(&args[0]), Case::read(&args[1])).show(),
         "go_fallback" => go_fallback(Case::read(&args[0]), Case::read(&args[1])).show(),
         "route_ready" => route_ready(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "free_limit_fallback" => free_limit_fallback(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
+        "free_route_available" => free_route_available(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "go_first" => go_first(Case::read(&args[0]), Case::read(&args[1])).show(),
         "finish" => finish(&<Walk>::read(&args[0])).show(),
         "choose" => choose(&<Option<String>>::read(&args[0]), &<Vec<Candidate>>::read(&args[1])).show(),
         "chassis_mobility" => chassis_mobility(Case::read(&args[0])).show(),

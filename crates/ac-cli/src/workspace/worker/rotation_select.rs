@@ -12,11 +12,15 @@ use crate::workspace::worker::{
 };
 use ac_agents::{account::Binding, worker::worker};
 use serde_json::Value;
-use std::{collections::HashMap, path::Path};
+use std::{
+    collections::HashMap,
+    path::Path,
+    time::{SystemTime, UNIX_EPOCH},
+};
 
 const ATTEMPTS: usize = 32;
 type Automatic = (Option<String>, Option<launch::Pair>);
-type BindingChoice = (Binding, Automatic);
+type BindingChoice = (Binding, Automatic, bool);
 pub(crate) struct Selected {
     pub worker: String,
     pub agent: String,
@@ -25,6 +29,7 @@ pub(crate) struct Selected {
     pub(crate) pair: Option<launch::Pair>,
     pub(crate) fallback: bool,
     pub(crate) profile: Option<String>,
+    pub(crate) free_exhausted: bool,
 }
 
 impl Selected {
@@ -38,6 +43,9 @@ impl Selected {
         if let Some(pair) = &self.pair {
             record["go_model"] = serde_json::json!(pair.go);
             record["go_fallback"] = serde_json::json!(self.fallback);
+        }
+        if self.free_exhausted {
+            record["free_exhausted"] = serde_json::json!(true);
         }
     }
 }
@@ -63,6 +71,12 @@ pub(crate) fn select_cli_with(
     skips: &dyn Fn() -> Result<Vec<String>>,
 ) -> Result<Selected> {
     select_mode(store, base, skips, false)
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
 }
 
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
@@ -99,6 +113,10 @@ pub(crate) fn select_prepared(
             .collect();
         let allowed =
             |entry: &Entry| named || (entry.name == entry.agent && entry.profile.is_none());
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis() as u64);
+        let mut opencode_reason: Option<String> = None;
         let mut bindings: HashMap<String, BindingChoice> = HashMap::new();
         for entry in &entries {
             let Some(spec) = worker(&entry.agent) else {
@@ -110,10 +128,29 @@ pub(crate) fn select_prepared(
                     .iter()
                     .any(|s| s == &entry.agent || s == &entry.name)
             {
+                if spec.name == "opencode" {
+                    opencode_reason = Some(
+                        if prepared
+                            .skip
+                            .iter()
+                            .any(|s| s == &entry.agent || s == &entry.name)
+                        {
+                            "OpenCode is skipped on this host".to_owned()
+                        } else {
+                            "OpenCode is not observable on this Overlord".to_owned()
+                        },
+                    );
+                }
                 continue;
             }
-            let Ok(binding) = bind(spec.name, entry.profile.as_deref()) else {
-                continue;
+            let binding = match bind(spec.name, entry.profile.as_deref()) {
+                Ok(binding) => binding,
+                Err(error) => {
+                    if spec.name == "opencode" {
+                        opencode_reason = Some(format!("OpenCode binding is unavailable: {error}"));
+                    }
+                    continue;
+                }
             };
             if config.as_ref().is_some_and(|entries| {
                 !super::enabled_for_binding(
@@ -124,14 +161,31 @@ pub(crate) fn select_prepared(
                     binding.route().map(|route| route.profile.as_str()),
                 )
             }) {
+                if spec.name == "opencode" {
+                    opencode_reason = Some(
+                        "OpenCode is disabled or its login does not match the configured account"
+                            .to_owned(),
+                    );
+                }
                 continue;
             }
-            if let Ok(automatic) = launch::automatic_named(spec, entry.model.as_deref()) {
-                bindings.insert(entry.name.clone(), (binding, automatic));
+            let free_exhausted = spec.name == "opencode" && binding.free_exhausted_today(now);
+            match launch::automatic_named(spec, entry.model.as_deref()) {
+                Ok(automatic) => {
+                    bindings.insert(entry.name.clone(), (binding, automatic, free_exhausted));
+                    if spec.name == "opencode" {
+                        opencode_reason = None;
+                    }
+                }
+                Err(error) => {
+                    if spec.name == "opencode" {
+                        opencode_reason = Some(format!("OpenCode is unavailable: {error}"));
+                    }
+                }
             }
         }
         let deliverable = |id: &str| match bindings.get(id) {
-            Some((binding, _)) => {
+            Some((binding, _, _)) => {
                 let agent = agents.get(id).map(String::as_str).unwrap_or(id);
                 let advertised = overlord::delivers(&caps, agent);
                 advertised != Some(false)
@@ -155,7 +209,7 @@ pub(crate) fn select_prepared(
                             allowed(entry)
                                 && !excluded.contains(entry.name.as_str())
                                 && (!prefer || deliverable(&entry.name))
-                                && bindings.get(&entry.name).is_some_and(|(b, _)| {
+                                && bindings.get(&entry.name).is_some_and(|(b, _, _)| {
                                     b.account() == entry.account && b.verify(PROVIDER_KEYS).is_ok()
                                 })
                         },
@@ -163,10 +217,15 @@ pub(crate) fn select_prepared(
                             let bound = bindings.get(id);
                             let agent = agents.get(id).map(String::as_str).unwrap_or(id);
                             UsageAdmitsInputs {
-                                free: bound.is_some_and(|(_, (_, pair))| pair.is_some()),
-                                unreadable: bound.is_some_and(|(b, _)| usage_unreadable(b)),
+                                free: bound.is_some_and(|(_, (_, pair), exhausted)| {
+                                    rotation_generated::free_route_available(
+                                        pair.is_some(),
+                                        *exhausted,
+                                    )
+                                }),
+                                unreadable: bound.is_some_and(|(b, _, _)| usage_unreadable(b)),
                                 listed: config.as_ref().is_some_and(|entries| {
-                                    bound.is_some_and(|(b, _)| {
+                                    bound.is_some_and(|(b, _, _)| {
                                         super::enabled_for_binding(
                                             entries,
                                             id,
@@ -178,11 +237,23 @@ pub(crate) fn select_prepared(
                                 }),
                             }
                         },
-                        |id| bindings.get(id).map(|(b, _)| b.account().to_string()),
+                        |id| {
+                            let agent = agents.get(id).map(String::as_str).unwrap_or(id);
+                            super::rotation_blockers::free_blocked(
+                                id,
+                                agent,
+                                &opencode_reason,
+                                &bindings,
+                                &quotas,
+                                now,
+                            )
+                        },
+                        |id| bindings.get(id).map(|(b, _, _)| b.account().to_string()),
                     )
                 },
                 |choice| {
-                    let Some((binding, (_, pair))) = bindings.get(&choice.entry.name) else {
+                    let Some((binding, (_, pair), exhausted)) = bindings.get(&choice.entry.name)
+                    else {
                         return Ok(Check::Pass);
                     };
                     match probe(choice, binding, pair.as_ref())? {
@@ -195,6 +266,11 @@ pub(crate) fn select_prepared(
                                 if binding.verify(PROVIDER_KEYS).is_err() {
                                     return Ok(true);
                                 }
+                                let fresh_exhausted = choice.entry.agent == "opencode"
+                                    && binding.free_exhausted_today(now_ms());
+                                if fresh_exhausted != *exhausted {
+                                    return Ok(true);
+                                }
                                 let fresh = quota_source()?;
                                 let old = decision(
                                     binding,
@@ -202,6 +278,7 @@ pub(crate) fn select_prepared(
                                     config,
                                     &choice.entry,
                                     choice.positive,
+                                    *exhausted,
                                 );
                                 let new = decision(
                                     binding,
@@ -209,6 +286,7 @@ pub(crate) fn select_prepared(
                                     config,
                                     &choice.entry,
                                     quota_positive(&fresh, &choice.entry, binding),
+                                    *exhausted,
                                 );
                                 Ok(old != new)
                             })();
@@ -235,10 +313,15 @@ pub(crate) fn select_prepared(
             if capture_snapshot(read, skips)? != prepared {
                 return Ok(false);
             }
-            let Some((binding, (_, pair))) = bindings.get(&choice.entry.name) else {
+            let Some((binding, (_, pair), exhausted)) = bindings.get(&choice.entry.name) else {
                 return Ok(false);
             };
             if binding.account() != choice.entry.account || binding.verify(PROVIDER_KEYS).is_err() {
+                return Ok(false);
+            }
+            let fresh_exhausted =
+                choice.entry.agent == "opencode" && binding.free_exhausted_today(now_ms());
+            if fresh_exhausted != *exhausted {
                 return Ok(false);
             }
             let fresh = quota_source()?;
@@ -248,12 +331,14 @@ pub(crate) fn select_prepared(
                 config,
                 &choice.entry,
                 choice.positive,
+                *exhausted,
             ) == decision(
                 binding,
                 pair.as_ref(),
                 config,
                 &choice.entry,
                 quota_positive(&fresh, &choice.entry, binding),
+                *exhausted,
             ))
         })();
         match validated {
@@ -269,7 +354,7 @@ pub(crate) fn select_prepared(
         }
         let entry = choice.entry;
         let agent = entry.agent.clone();
-        let (binding, (mut model, pair)) = bindings
+        let (binding, (mut model, pair), free_exhausted) = bindings
             .remove(&entry.name)
             .ok_or("The selected account could not be bound")?;
         if agent != "opencode" && entry.model.is_some() {
@@ -284,6 +369,7 @@ pub(crate) fn select_prepared(
             pair,
             fallback,
             profile: entry.profile,
+            free_exhausted,
         });
     }
     Err("Worker roster or skip kept changing during selection; nothing was started".into())
@@ -307,7 +393,13 @@ fn select_mode(
         match pair {
             Some(pair) => {
                 let fallback = rotation_generated::go_fallback(true, choice.positive);
-                Ok(free_check::check(binding, pair, fallback))
+                let now = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .map_or(0, |d| d.as_millis() as u64);
+                let exhausted =
+                    choice.entry.agent == "opencode" && binding.free_exhausted_today(now);
+                let go_first = rotation_generated::go_first(exhausted, choice.positive);
+                Ok(free_check::check(binding, pair, fallback, go_first))
             }
             None => Ok(Ok(())),
         }
@@ -318,6 +410,7 @@ fn select_mode(
 }
 
 #[cfg(test)]
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn choose_with(
     store: &Path,
     path: &Path,
@@ -325,6 +418,7 @@ pub(crate) fn choose_with(
     skip: impl Fn() -> Result<Vec<String>>,
     mut available: impl FnMut(&Entry) -> bool,
     route: impl Fn(&str) -> UsageAdmitsInputs,
+    free_blocked: impl Fn(&str) -> Option<String>,
     account: impl Fn(&str) -> Option<String>,
 ) -> Result<(String, bool)> {
     let read = || configured(path);
@@ -337,6 +431,7 @@ pub(crate) fn choose_with(
         quotas,
         &mut available,
         route,
+        free_blocked,
         account,
     )? {
         Choose::Chosen(choice) => Ok((choice.entry.name, choice.positive)),
@@ -354,6 +449,7 @@ pub(crate) fn choose(store: &Path, path: &Path, quotas: &Value) -> Result<String
         || Ok(vec![]),
         |_| true,
         |_| UsageAdmitsInputs::default(),
+        |_| None,
         |_| None,
     )
     .map(|(name, _)| name)

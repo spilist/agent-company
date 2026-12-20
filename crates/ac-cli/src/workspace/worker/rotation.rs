@@ -22,6 +22,9 @@ pub(crate) use choice::{
 pub(crate) use select::{Selected, choose, choose_with, select_prepared};
 pub(super) use select::{select, select_cli_with};
 
+#[path = "rotation_blockers.rs"]
+mod rotation_blockers;
+
 pub(super) const PROVIDER_KEYS: ac_agents::account::ProviderKeys =
     &crate::workspace::vault::worker_provider_key;
 
@@ -120,24 +123,20 @@ pub(super) fn observed(account: &Value, now: u64) -> Option<Quota> {
         return None;
     }
     let windows = account["windows"].as_array().filter(|w| !w.is_empty())?;
-    // An older daemon or its cache can still supply a partial Go response.
-    if account["provider"] == "go"
-        && (windows.len() != GO_METERS.len()
-            || !GO_METERS
-                .iter()
-                .all(|(_, label)| windows.iter().any(|w| w["label"] == *label)))
-    {
-        return None;
-    }
-    if account["provider"] == "muse"
-        && (windows.len() != 2
-            || !["window", "weekly"].iter().all(|label| {
-                windows
-                    .iter()
-                    .any(|w| w["label"] == *label && w["resets_at"].as_u64().is_some_and(|t| t > 0))
-            }))
-    {
-        return None;
+    let provider = account["provider"].as_str();
+    let required: &[&str] = match provider {
+        Some("google") if account["gemini"] == true => &["7d", "5h"],
+        Some("muse") if windows.len() == 2 => &["window", "weekly"],
+        Some("go") if windows.len() == GO_METERS.len() => &GO_METERS.map(|(_, label)| label),
+        Some("google" | "muse" | "go") => return None,
+        _ => &[],
+    };
+    for label in required {
+        let mut same = windows.iter().filter(|w| w["label"] == *label);
+        let first = same.next()?;
+        if same.next().is_some() || (provider != Some("go") && first["resets_at"].as_u64()? == 0) {
+            return None;
+        }
     }
     let mut positive = true;
     let mut reset_at = None;

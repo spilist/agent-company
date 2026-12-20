@@ -234,6 +234,11 @@ fn a_look_read_keeps_board_rows_without_the_record_bodies_it_omits() {
         "worker-a",
         json!({"operation":"promise","thread":main,"source":"intent","body":"PROMISE-BODY-OMITTED-BY-LOOK","deadline":"2099-01-01T00:00:00Z"}),
     );
+    w.apply(
+        "look-peer-request",
+        "worker-b",
+        json!({"operation":"comment","thread":main,"body":"Check this boundary.","request_reply":true}),
+    );
     let key = fs::read_to_string(w.credential("commander")).unwrap();
     let agent: ureq::Agent = ureq::Agent::config_builder().build().into();
     let read = |look: bool| {
@@ -266,12 +271,36 @@ fn a_look_read_keeps_board_rows_without_the_record_bodies_it_omits() {
     );
     assert!(view.get("comments").is_none());
     assert!(view.get("wiki").is_none());
+    for field in [
+        "links",
+        "stats",
+        "work_sources",
+        "message_outcomes",
+        "message_partitions",
+    ] {
+        assert!(
+            view.get(field).is_none(),
+            "Look unexpectedly returned {field}"
+        );
+        assert!(
+            full.get(field).is_some(),
+            "Full view no longer returns {field}"
+        );
+    }
     assert!(!body.contains("BODY-OMITTED-BY-LOOK"));
     assert!(!body.contains("PROMISE-BODY-OMITTED-BY-LOOK"));
     assert!(view["home"]["promises"][0].get("body").is_none());
     assert_eq!(
         full["home"]["promises"][0]["body"],
         "PROMISE-BODY-OMITTED-BY-LOOK"
+    );
+    assert!(
+        view["owed_replies"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["comment"] == "look-peer-request"),
+        "Look must retain an actual reply debt"
     );
     // Every field board_lines reads must survive the projection unchanged. In particular this
     // keeps active worker and thread counts from silently becoming zero.
