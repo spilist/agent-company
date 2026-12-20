@@ -1,10 +1,15 @@
 use crate::{
     conversations::input_db_path,
     journal,
-    workspace::{Result, lifecycle::Mains, types::Session},
+    workspace::{
+        Result,
+        board::ThreadView,
+        lifecycle::Mains,
+        types::{Frame, Session, Target},
+    },
 };
 use rusqlite::{Connection, OpenFlags};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
@@ -49,6 +54,7 @@ pub(in crate::workspace) fn read(
     mains: &Mains,
     sessions: &[Session],
     journal: &journal::Journal,
+    context: (&[ThreadView], &[Frame]),
 ) -> Result<Option<Terminal>> {
     if !commander {
         return Ok(None);
@@ -69,6 +75,7 @@ pub(in crate::workspace) fn read(
         })
     };
     let mut sources: HashMap<(String, String), Vec<Outcome>> = HashMap::new();
+    let grants = delegations(tx)?;
     for mission in &journal.missions {
         for revision in &mission.revisions {
             let source = &revision.source;
@@ -76,7 +83,14 @@ pub(in crate::workspace) fn read(
                 .entry((source.session.clone(), source.event.clone()))
                 .or_default()
                 .push(Outcome {
-                    kind: "work",
+                    kind: if grants
+                        .get(&(mission.id.clone(), revision.revision))
+                        .is_some_and(|(actor, origin)| actor == &revision.actor && origin == source)
+                    {
+                        "authority"
+                    } else {
+                        "mission_citation"
+                    },
                     reference: mission.id.clone(),
                     revision: Some(revision.revision),
                     title: Some(revision.title.clone()),
@@ -107,6 +121,9 @@ pub(in crate::workspace) fn read(
                 verified,
             });
         }
+    }
+    if let Some(archive) = &archive {
+        request_links(tx, archive, context, &mut sources)?;
     }
     let mut held: Vec<&Session> = sessions.iter().filter(|s| mains.held(&s.id)).collect();
     held.sort_by(|a, b| a.registered_at.cmp(&b.registered_at));
@@ -195,4 +212,147 @@ fn source_stamps(hook: &Path) -> Vec<Option<(u64, Option<std::time::SystemTime>)
                 .map(|m| (m.len(), m.modified().ok()))
         })
         .collect()
+}
+
+// A commission or grant can legitimately open several goals from one standing
+// instruction. The receipt proves whose authority was used, not fresh intent.
+type Delegations = HashMap<(String, u64), (String, journal::Source)>;
+fn delegations(tx: &Connection) -> Result<Delegations> {
+    let mut stmt = tx.prepare(
+        "SELECT CASE json_extract(r.request,'$.command.operation')
+                     WHEN 'open' THEN 'ws-'||r.key||'-mission'
+                     ELSE json_extract(r.receipt,'$.result.object') END,
+                COALESCE(json_extract(r.receipt,'$.result.mission_revision'),
+                         json_extract(r.receipt,'$.result.revision')),
+                json_extract(r.receipt,'$.actor'),
+                json_extract(COALESCE(c.document,g.document),'$.source')
+         FROM workspace_requests r
+         LEFT JOIN workspace_commissions c ON json_extract(r.receipt,'$.authority.kind')='commission'
+              AND c.id=json_extract(r.receipt,'$.authority.id')
+         LEFT JOIN workspace_grants g ON json_extract(r.receipt,'$.authority.kind')='grant'
+              AND g.id=json_extract(r.receipt,'$.authority.id')
+         WHERE json_extract(r.request,'$.command.operation') IN ('open','interpret')
+           AND json_extract(r.receipt,'$.boundary')='authenticated_workspace'
+           AND json_extract(r.receipt,'$.actor')=json_extract(r.request,'$.actor')
+           AND json_extract(r.receipt,'$.actor')!='commander'
+           AND (json_extract(r.receipt,'$.result.kind')='mission'
+             OR json_extract(r.receipt,'$.result.object')='ws-'||r.key||'-task')"
+    )?;
+    let mut grants = HashMap::new();
+    let mut rows = stmt.query([])?;
+    while let Some(row) = rows.next()? {
+        if let Ok(revision) = u64::try_from(row.get::<_, i64>(1)?)
+            && let Some(raw) = row.get::<_, Option<String>>(3)?
+            && let Ok(source) = serde_json::from_str(&raw)
+        {
+            grants.insert((row.get(0)?, revision), (row.get(2)?, source));
+        }
+    }
+    Ok(grants)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RequestReference {
+    request_source: journal::Source,
+    content_digest: String,
+}
+
+fn matches_content(archive: &Connection, req: &RequestReference) -> bool {
+    let s = &req.request_source;
+    let raw: rusqlite::Result<String> = archive.query_row(
+        "SELECT json_extract(e.event_json,'$.content')
+        FROM events e JOIN occurrences o ON e.sequence=o.event_sequence
+        WHERE e.session_id=?1 AND e.event_id=?2 AND o.snapshot=?3
+          AND json_extract(e.event_json,'$.kind')='message'
+          AND json_extract(e.event_json,'$.role')='user'
+          AND json_extract(e.event_json,'$.id')=e.event_id LIMIT 1",
+        [&s.session, &s.event, &s.snapshot],
+        |r| r.get(0),
+    );
+    let Some(value) = raw
+        .ok()
+        .and_then(|r| serde_json::from_str::<serde_json::Value>(&r).ok())
+    else {
+        return false;
+    };
+    crate::storage::digest(value.to_string().as_bytes()) == req.content_digest
+}
+
+// Restrict the link to an authenticated reading of its own task. Only exact
+// person statements emitted by reach::load can display it. It never certifies
+// a sender, permission, acceptance or a reply.
+fn request_links(
+    tx: &Connection,
+    archive: &Connection,
+    (threads, frames): (&[ThreadView], &[Frame]),
+    sources: &mut HashMap<(String, String), Vec<Outcome>>,
+) -> Result<()> {
+    let mut authorized=tx.prepare(
+        "SELECT EXISTS(SELECT 1 FROM workspace_requests
+         WHERE key=?1 AND json_extract(request,'$.command.operation')='frame'
+           AND json_extract(receipt,'$.boundary')='authenticated_workspace'
+           AND json_extract(receipt,'$.actor')=?2 AND json_extract(request,'$.actor')=?2
+           AND json_extract(receipt,'$.result.id')=?1 AND json_extract(receipt,'$.result.thread')=?3)"
+    )?;
+    let by_id: HashMap<_, _> = threads.iter().map(|t| (&t.thread.id, t)).collect();
+    for frame in frames {
+        let Some(basis) = &frame.basis.task else {
+            continue;
+        };
+        let Some(thread) = by_id.get(&frame.thread) else {
+            continue;
+        };
+        let Target::Task { id } = &thread.thread.target else {
+            continue;
+        };
+        let current = thread
+            .interpretation
+            .as_ref()
+            .is_some_and(|i| i.current && i.frame == frame.id);
+        let revision = Some(basis.expected.revision);
+        let mut references = frame
+            .evidence
+            .iter()
+            .filter_map(|e| serde_json::from_str::<RequestReference>(&e.reference).ok())
+            .peekable();
+        if references.peek().is_none()
+            || !authorized.query_row([&frame.id, &frame.actor, &frame.thread], |r| {
+                r.get::<_, bool>(0)
+            })?
+        {
+            continue;
+        }
+        for req in references {
+            if !matches_content(archive, &req) {
+                continue;
+            }
+            let s = req.request_source;
+            let rows = sources.entry((s.session, s.event)).or_default();
+            let same = |row: &Outcome| {
+                matches!(row.kind, "request_reference" | "prior_reference")
+                    && &row.reference == id
+                    && row.revision == revision
+            };
+            if let Some(index) = rows.iter().position(same) {
+                if !current || rows[index].kind == "request_reference" {
+                    continue;
+                }
+                rows.remove(index);
+            }
+            rows.push(Outcome {
+                kind: if current {
+                    "request_reference"
+                } else {
+                    "prior_reference"
+                },
+                reference: id.clone(),
+                revision,
+                title: None,
+                snapshot: s.snapshot,
+                verified: Some(true),
+            });
+        }
+    }
+    Ok(())
 }

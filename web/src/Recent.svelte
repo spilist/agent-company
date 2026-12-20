@@ -10,8 +10,27 @@
     return question ? `Decision · ${firstLine(question.body, 90)}` : `Reply · ${threadTitle(data, thread)}`;
   };
   const terminalRows = $derived((data.terminal?.statements ?? []).toSorted((a, b) => Date.parse(b.recorded_at) - Date.parse(a.recorded_at)));
-  const basis = (o: TerminalOutcome) => `${o.kind === 'work' ? `goal ${o.reference} r${o.revision ?? 1}` : `commission ${o.reference}`} @${o.snapshot.slice(0, 8)}`;
-  const outcome = (o: TerminalOutcome) => o.verified === null ? `Cited snapshot ${o.snapshot.slice(0, 8)} could not be checked against the archive (${o.kind === 'work' ? 'goal' : 'commission'} ${o.reference})` : !o.verified ? `Cited snapshot ${o.snapshot.slice(0, 8)} is no longer in the archive (${o.kind === 'work' ? 'goal' : 'commission'} ${o.reference})` : `${o.kind === 'work' ? `${o.revision === 1 ? 'Goal opened' : 'Goal revised'}: ${o.title ?? o.reference}` : 'Main commissioned'} (${basis(o)})`;
+  const basis = (o: TerminalOutcome) => {
+    const record = o.kind === 'commissioned' ? 'commission' :
+      o.kind === 'request_reference' || o.kind === 'prior_reference' ? 'task' :
+      o.kind === 'authority' || o.kind === 'mission_citation' || o.kind === 'work' ? 'goal' : 'record';
+    const revision = o.revision === null ? '' : ` r${o.revision}`;
+    return `${record} ${o.reference}${revision} @${o.snapshot.slice(0, 8)}`;
+  };
+  const outcome = (o: TerminalOutcome) => {
+    const cite = ` (${basis(o)})`;
+    if (o.verified === null) return 'Source snapshot not checked' + cite;
+    if (!o.verified) return 'Source snapshot missing' + cite;
+    switch (o.kind) {
+      case 'commissioned': return 'Main commissioned' + cite;
+      case 'authority': return `Goal under this delegation · ${o.title ?? o.reference}` + cite;
+      case 'mission_citation':
+      case 'work': return `Cited by a goal · ${o.title ?? o.reference}` + cite;
+      case 'request_reference': return 'Task linked by the interpreter' + cite;
+      case 'prior_reference': return 'Earlier task reference' + cite;
+      default: return 'Unclassified reference' + cite;
+    }
+  };
   const treated = (t: TerminalStatement) => t.outcomes.length ? t.outcomes.map(outcome).join(' · ') : 'No outcome record found';
   const logs = $derived((data.terminal?.sessions ?? []).filter(r => r.log === 'changed' || r.log === 'unverified'));
   const groups = $derived.by(() => {

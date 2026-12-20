@@ -258,7 +258,7 @@ pub(super) fn snapshot(
     let promises = super::promises::project(&tx, &threads)?;
     measured(Phase::Board);
     // Neither thread status nor the phone menu uses reply or source history.
-    let history = if first {
+    let mut history = if first {
         None
     } else {
         let sources = task_view::history_sources(&interpretations, task);
@@ -270,8 +270,6 @@ pub(super) fn snapshot(
             &mut comments,
             promises.clone(),
         )?;
-        let commander = viewer == Some("commander") && session.is_none() && task.is_none();
-        history.terminal = terminal::read(&tx, root, commander, &mains, &sessions, &journal)?;
         task_view::owed_replies(&mut history, task_threads.as_deref());
         Some(history)
     };
@@ -310,6 +308,18 @@ pub(super) fn snapshot(
             delivery: &delivery,
         },
     )?;
+    if let Some(history) = history.as_mut() {
+        let commander = viewer == Some("commander") && session.is_none() && task.is_none();
+        history.terminal = terminal::read(
+            &tx,
+            root,
+            commander,
+            &mains,
+            &sessions,
+            &journal,
+            (&threads, &frames),
+        )?;
+    }
     if session.is_some() {
         journal.tasks.retain(|task| {
             threads
