@@ -10,16 +10,21 @@
     provider: string; number: number; start: number; at: number; reset: number | null;
     used: number; delta: number | null; stale: boolean;
   };
-  type Outcome = { task: string; product: string; at: number; counted: boolean; installed: boolean; reviewed: boolean; passed: boolean; rejections: number };
-  type Report = { refreshBlocked: boolean; outcomes: Outcome[]; since: number; at: number; groups: Group[]; weekly: Week[]; coverage: Record<string, [number, number, number]> };
+  type Outcome = { task: string; product: string; at: number; counted: boolean; installed: boolean; reviewed: boolean; passed: boolean; evidence: boolean; named: boolean; reason: string | null; duplicate_of: string | null; rejections: number };
+  type Tokens = { value: number | null; complete: boolean };
+  type Limit = { cli: string; state: string; updated_at: number | null; reset_at: number | null; fresh: boolean; in_period: boolean };
+  type Device = { host: string | null; local: boolean; checked_at: number | null; fresh: boolean; tokens: Tokens | null; limits: Limit[] };
+  type RoleTotal = { role: string; value: number | null; complete: boolean };
+  type OwnerTotal = { owner: string; value: number | null; complete: boolean };
+  type Report = { refreshBlocked: boolean; outcomes: Outcome[]; since: number; at: number; groups: Group[]; tokens: Tokens; role_totals: RoleTotal[]; owner_totals: OwnerTotal[]; devices: Device[]; weekly: Week[]; coverage: Record<string, [number, number, number]> };
   let hours = $state(24);
   let reload = $state(0);
   let report = $state<Report>();
   let failed = $state(false);
   const stamp = (at: number) => new Date(at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   const number = (v: number | null) => v?.toLocaleString() ?? '—';
-  const amount = (groups: Group[]) => groups.some(g => g.noncached !== null || g.output !== null)
-    ? groups.reduce((n, g) => n + (g.noncached ?? 0) + (g.output ?? 0), 0) : null;
+  const bound = (t: Tokens | null | undefined) => !t || t.value === null ? '—' : (t.complete ? '' : '≥ ') + number(t.value);
+  const stateLabel: Record<string, string> = { available: 'Available', at_limit: 'At limit', expired: 'Expired', unknown: 'Unknown' };
   $effect(() => {
     void reload;
     const controller = new AbortController();
@@ -47,34 +52,48 @@
   {:else if !report}Reading local usage…
   {:else}
     {@const changes = report.outcomes.filter(o => o.counted).length}
-    {@const total = amount(report.groups)}
+    {@const named = report.outcomes.filter(o => o.counted && o.named).length}
+    {@const total = report.tokens.value}
+    {@const partial = !report.tokens.complete || report.devices.some(d => !d.local)}
     <small>{stamp(report.since)} – {stamp(report.at)}</small>
     {#if report.refreshBlocked}
       <Notice id="usage-refresh-blocked" tag="strong">Refresh blocked. Showing saved readings only. New tokens and weekly changes may be missing.</Notice>
     {/if}
-    <h3>{number(total)} observed tokens</h3>
-    Local AC sessions only. Includes cache writes and output. Cache reads excluded. Remote usage unobserved.
+    <h3>Devices in this period</h3>
+    <small>Local AC sessions only. Remote usage unobserved. Limits come from the last CLI survey on each machine.</small>
+    {#each report.devices as d (d.local ? null : d.host)}
+      <div class="device">
+        <strong>{d.host ? d.host + (d.local ? ' · this machine' : '') : 'This machine'}</strong>
+        <strong>{d.tokens?.value != null ? bound(d.tokens) + ' observed tokens' : '— tokens unobserved'}</strong>
+      </div>
+      <small>{d.checked_at ? 'Survey ' + stamp(d.checked_at) + (d.fresh ? '' : ' · stale') : 'No CLI survey'}</small>
+      {#each d.limits as l (l.cli)}
+        <small>{l.cli} · {stateLabel[l.state] ?? l.state} · {l.updated_at ? 'Read ' + stamp(l.updated_at) + (l.in_period ? '' : l.updated_at > report.at ? ' · after this period' : ' · before this period') : 'No reading'} · Resets {l.reset_at ? stamp(l.reset_at) : '—'}</small>
+      {:else}<small>No CLI limit readings.</small>{/each}
+    {/each}
     <details>
-      <summary>{report.outcomes.length} accepted · {report.outcomes.filter(o => o.installed).length} installed · {changes} verified product change{changes === 1 ? '' : 's'}</summary>
+      <summary>{report.outcomes.length} accepted · {report.outcomes.filter(o => o.installed).length} installed · {changes} verified change{changes === 1 ? '' : 's'}</summary>
+      <small>{named} consumer-named product outcome{named === 1 ? '' : 's'}</small>
       {#if changes && total !== null}
-        <strong>{number(Math.round(total / changes))} observed tokens per verified change</strong>
+        <strong>{partial ? '≥ ' : ''}{number(partial ? Math.floor(total * 100 / changes) / 100 : total / changes)} observed tokens per verified change</strong>
       {:else}<Notice id="usage-unavailable-detail" tag="span">Tokens per change unavailable.</Notice>{/if}
-      <small>By acceptance date. Work can cross periods. Only distinct consumer-marked changes with a reviewed install and passing gate count. This period ratio cannot assign costs to a product. Post-install regressions unknown.</small>
+      <small>By acceptance date. Work can cross periods; install or gate dates may differ. Remote tokens are unobserved and excluded. A verified change needs consumer evidence, a linked installed report, review, a passing gate and a unique delivery. Unnamed deliveries are not labeled product changes unless the consumer names one; product-named counts consumer ac:product marks.</small>
       {#each report.outcomes as outcome}
         {@const thread = data.threads.find(t => t.target.kind === 'task' && t.target.id === outcome.task)}
         {@const title = data.journal.tasks.find(t => t.id === outcome.task)?.revisions.at(-1)?.title ?? outcome.task}
         <div>{outcome.product} · {stamp(outcome.at)}</div>
         {#if thread}<a href={addressOf(data, root, placeOf(data, thread), thread.id)}>{title}</a>{:else}<Notice id="usage-unavailable-detail" tag="span">{title} · Link unavailable</Notice>{/if}
-        <small>{outcome.counted ? 'Verified change' : 'Excluded from ratio'} · {outcome.installed ? 'Installed' : 'Install unconfirmed'} · {outcome.passed ? 'Gate passed' : 'Gate unconfirmed'} · {outcome.reviewed ? 'Reviewed' : 'Review unconfirmed'} · {outcome.rejections} prior rejections</small>
+        <small>{outcome.counted ? (outcome.named ? 'Verified change · product named' : 'Verified change · unnamed') : 'Excluded from ratio'}{outcome.reason ? ' · ' + outcome.reason : ''}{outcome.duplicate_of ? ' · duplicate of ' + outcome.duplicate_of : ''} · {outcome.installed ? 'Installed' : 'Install unconfirmed'} · {outcome.passed ? 'Gate passed' : 'Gate unconfirmed'} · {outcome.reviewed ? 'Reviewed' : 'Review unconfirmed'} · {outcome.rejections} prior rejections</small>
       {/each}
     </details>
     <small>Role at each event's time: main while bound to the main commission, worker while holding a work grant, otherwise unknown. Subagents are totalled separately, by the role of the session at the root of their spawn chain.</small>
     {#each ['main', 'worker', 'subagent', 'unknown'] as role}
       {@const groups = report.groups.filter(g => g.role === role)}
+      {@const sum = report.role_totals.find(r => r.role === role)}
       {#if groups.length || role !== 'unknown'}
-        <div class="total"><strong>{role}</strong><strong>{number(amount(groups))}</strong></div>
+        <div class="total"><strong>{role}</strong><strong>{sum && sum.value !== null ? (sum.complete ? number(sum.value) : '≥ ' + number(sum.value)) : '—'}</strong></div>
         {#if role === 'subagent' && groups.length}
-          <small>{['main', 'worker', 'unknown'].filter(o => groups.some(g => g.owner === o)).map(o => 'Of ' + o + ' ' + number(amount(groups.filter(g => g.owner === o)))).join(' · ')}</small>
+          <small>{report.owner_totals.map(o => 'Of ' + o.owner + ' ' + bound({ value: o.value, complete: o.complete })).join(' · ')}</small>
         {/if}
         {#each groups as g}
           <div>{g.cli} · {g.provider} / {g.model}{role === 'subagent' ? ' · of ' + g.owner : ''}</div>
@@ -86,7 +105,7 @@
       {/if}
     {/each}
     <h3>Weekly account use</h3>
-    Includes activity outside AC. Change since the first reading in the same reset window.
+    <small>This machine only. Includes activity outside AC. Change since the first reading in this view; a reset boundary clears the delta.</small>
     {#each report.weekly as w}
       <div class="total"><strong>{w.provider} #{w.number}</strong>{number(w.used)}% · {w.delta === null ? '—' : (w.delta > 0 ? '+' : '') + number(w.delta) + ' pp'}</div>
       <small>{w.stale ? 'Stale · ' : ''}{w.delta !== null ? stamp(w.start) + ' – ' : ''}{stamp(w.at)}<br />Resets {w.reset ? stamp(w.reset) : '—'}</small>
@@ -104,8 +123,9 @@
   section { font-size: var(--fs-body); line-height: 1.5; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
   h3 { font-size: inherit; margin: var(--g3) 0 var(--g1); }
   small { display: block; color: var(--dim); margin-bottom: var(--g2); }
-  .total, .controls { display: flex; align-items: center; justify-content: space-between; gap: var(--g1); border-top: 1px solid var(--line); padding-block: var(--g1); }
-  .total strong { text-transform: capitalize; }
+  .total, .device, .controls { display: flex; align-items: center; justify-content: space-between; gap: var(--g1); border-top: 1px solid var(--line); padding-block: var(--g1); }
+  .total strong, .device strong { text-transform: none; }
+  .total strong:first-child { text-transform: capitalize; }
   button { min-height: var(--tap); padding-inline: var(--g2); }
   button[aria-pressed='true'] { background: var(--fg); color: var(--bg); }
 </style>
