@@ -111,7 +111,21 @@ fn a_task_read_keeps_its_conversation_and_sources_without_another_tasks_records(
             .iter()
             .any(|question| question["body"] == "QUESTION-AFFECTING-THE-TASK")
     );
-    assert_eq!(focused["main_brief"], full["main_brief"]);
+    // A task read is narrowed to one session's view: main's pending originals belong to the
+    // full read of main or the commander, so it keeps each waiting row's thread, session and
+    // count and nothing else; every other field of the brief equals the full read.
+    let (mut brief, mut whole) = (focused["main_brief"].clone(), full["main_brief"].clone());
+    let rows = |brief: &mut Value| brief["waiting_delivery"].take().as_array().unwrap().clone();
+    let (narrow, wide) = (rows(&mut brief), rows(&mut whole));
+    assert_eq!(brief, whole);
+    assert!(!wide.is_empty() && wide.iter().all(|row| row["messages"].is_array()));
+    assert_eq!(narrow.len(), wide.len());
+    for (narrow, wide) in narrow.iter().zip(&wide) {
+        assert_eq!(
+            narrow,
+            &json!({"thread": wide["thread"], "session": wide["session"], "count": wide["count"]})
+        );
+    }
     let mission = focused["journal"]["tasks"][0]["mission"].as_str().unwrap();
     let goal = |view: &Value| {
         view["goals"]
