@@ -70,15 +70,12 @@ import reads a complete UTF-8 .env from redirected stdin (1 MiB, 128 unique
 NAME=value assignments, optional export and quoted values). No expansion.
 Each of up to 256 scopes gets a fresh key on replacement. Use a completed
 source file or a transport that detects truncation before forwarding input.
-set asks for each NAME with terminal echo off. Wait for each name before
-typing. Ctrl-C cancels without Enter. Other names keep their values.
-Without a terminal, supply one line per NAME on stdin. An empty line, EOF
-before the next value or a cancelled prompt leaves the scope unchanged.
-After all inputs pass, set stores them and checks each requested name locally.
+set asks for each NAME with echo off. Wait for each prompt. Ctrl-C cancels
+without Enter. Other names keep their values. Without a terminal, give one
+line per NAME on stdin. An empty line, EOF or a cancel changes nothing.
 verify reads stdin and returns 0 for identical bytes or 1 for a mismatch.
 list, import and rotate report names and whether values are nonempty.
-For worker scopes each flag indicates a locally readable one-line value.
-Check which name the profile expects. These flags cannot confirm sign-in.
+For worker scopes a flag means a locally readable one-line value, not sign-in.
 project prints a release_target request for workspace apply. Save it for
 identical retries. Use HOST EXECUTOR for a new target. For updates supply
 workspace show on stdin. Previously declared names absent from the vault
