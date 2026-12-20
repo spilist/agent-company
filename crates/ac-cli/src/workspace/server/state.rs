@@ -63,6 +63,14 @@ pub(super) async fn snapshot(
             let stats = crate::workspace::stats::read(&app.root, Some(&actor.0))?;
             return Ok(json!({"tag": tag, "view": {"stats": stats}}));
         }
+        if known.is_some()
+            && matches!(kind, "full" | "board")
+            && actor.0 == "commander"
+            && selection.task.is_none()
+            && selection.session.is_none()
+        {
+            store::terminal::catch_up(&app.root);
+        }
         if let Some((base, _)) = &app.overlord
             && app.host.get().is_none()
             && let Ok(host) = delivery::host(base)
