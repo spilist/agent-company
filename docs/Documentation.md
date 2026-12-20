@@ -13,7 +13,8 @@ Repository documentation uses awiki's path-based identity and a short summary be
 
 ## Ownership
 
-- Keep code contracts and their verification beside the implementation.
+- Keep code contracts, executable prompts, fixtures and their verification beside the implementation that reads them.
+- Keep review records for readers under `docs/design/reviews/`; verification treats that directory as prose, not as product or test input.
 - Say why code is as it is in that contract, not in a comment, and link the sentence to the declaration it explains, as in `[refresh](store/prior.rs#refresh)` or `[token](mcp_http.rs#Entry::token)`; awiki checks that a Rust or TypeScript declaration of that name exists, and reads no line numbers, Svelte or Lean.
 - Render generated reference material on demand rather than maintaining a second authored copy.
 

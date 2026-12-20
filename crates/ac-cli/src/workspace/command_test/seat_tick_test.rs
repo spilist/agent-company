@@ -106,7 +106,12 @@ fn pickup_through(
         json!({"operation":"take","task":TASK,"expected":w.basis()}),
     );
     let taken = w.show();
-    let row = &taken["seat"]["machines"][0]["agents"][0];
+    let row = taken["seat"]["machines"][0]["agents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|agent| agent["name"] == "codex")
+        .unwrap();
     assert_eq!(row["pickup"], "unobserved");
     let task = taken["journal"]["tasks"]
         .as_array()
@@ -124,7 +129,12 @@ fn pickup_through(
         json!({"operation":"report","task":TASK,"expected":w.basis(),"sortie":sortie,"summary":"Seat loop started me and I reported.","evidence":[{"reference":"fixture","observation":"One loop start reported"}]}),
     );
     let reported = w.show();
-    let codex = &reported["seat"]["machines"][0]["agents"][0];
+    let codex = reported["seat"]["machines"][0]["agents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|agent| agent["name"] == "codex")
+        .unwrap();
     assert_eq!(codex["pickup"], "in_use", "{codex}");
     assert_eq!(codex["last"]["task"], TASK);
     assert_eq!(
@@ -137,7 +147,12 @@ fn pickup_through(
         w.start();
         let paused = w.show();
         assert_eq!(paused["seat"]["enabled"], true);
-        let row = &paused["seat"]["machines"][0]["agents"][0];
+        let row = paused["seat"]["machines"][0]["agents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|agent| agent["name"] == "codex")
+            .unwrap();
         assert_eq!(row["last"]["task"], TASK);
         assert_eq!(row["pickup"], "unobserved", "{missing}");
         w.stop();
@@ -296,4 +311,28 @@ fn an_unskipped_cli_returns_after_a_failed_file_replacement() {
         (value[0]["enabled"] == true).then_some(value)
     });
     w.stop();
+}
+
+#[test]
+fn overloaded_local_seat_defers_starts_with_a_visible_reason() {
+    let mut w = Workspace::empty();
+    let root = w.directory.path().to_path_buf();
+    seat_loop::project(&root);
+    std::fs::write(root.join("loadavg"), "125.50 100.00 80.00 1/100 1\n").unwrap();
+    let stand = Overlord::start(&w, vec![]);
+    w.start();
+    seat_loop::ready_task(&w);
+    seat_loop::enable(&w);
+    let view = until("overloaded reason", || {
+        let seen = w.show();
+        seen["seat"]["reason"]
+            .as_str()
+            .is_some_and(|r| r.starts_with("overloaded"))
+            .then_some(seen)
+    });
+    assert!(!view["seat"]["enabled"].is_null());
+    assert!(
+        stand.posts(201).is_empty(),
+        "overloaded host starts no window"
+    );
 }

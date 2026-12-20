@@ -171,6 +171,8 @@ fn the_controller_keeps_how_each_hosts_latest_request_ended() {
     };
     answer(&w, "peer-b", discover("peer-b"));
     assert_eq!((kept()["ok"].clone(), kept()["problem"].clone()), (json!(true), Value::Null));
+    assert_eq!(kept()["act"], "idle");
+    assert_eq!(kept()["reason"], "disabled");
     refused(&w, "peer-b", discover("peer-c"));
     assert_eq!(kept()["ok"], false);
     assert!(kept()["problem"].is_string() && kept()["at"].is_u64(), "{}", kept());
@@ -186,4 +188,73 @@ fn a_skip_naming_one_host_leaves_the_task_to_the_other() {
     let skipped = answer(&w, "peer-b", claim("peer-b"));
     assert_eq!((&skipped["act"], &skipped["fit"]), (&json!("idle"), &json!(false)), "{skipped}");
     assert_eq!(answer(&w, "peer-c", claim("peer-c"))["act"], "reserved");
+}
+
+#[test]
+fn peer_reservation_applies_same_day_free_exhaustion_to_the_survey() {
+    let w = controller(&["fixture"], &[]);
+    switch(&w, "on", true, &[], 0);
+    let at = time();
+    let survey = |positive: bool| {
+        json!({"host":"fixture","checked_at":at,"agents":{"opencode":{
+            "profile":"recognized","observer":true,"configured":true,
+            "quota":{"updated_at":at,"positive":positive,"reset_at":null},
+            "free":true,"free_exhausted":true
+        }}})
+    };
+    let asked = json!({"op":"discover","free_slots":1,"survey":survey(true)});
+    let offer = answer(&w, "fixture", asked)["offers"][0].clone();
+    let choose = |positive: bool| {
+        let mut query = nominate(json!({"op":"discover","free_slots":1,"survey":survey(positive)}), &offer);
+        query["survey"]["checked_at"] = json!(at);
+        query
+    };
+    let refused = answer(&w, "fixture", choose(false));
+    assert_eq!(
+        (&refused["act"], &refused["reason"], &refused["fit"]),
+        (&json!("idle"), &json!("ineligible"), &json!(false)),
+        "{refused}"
+    );
+    let reserved = answer(&w, "fixture", choose(true));
+    assert_eq!(reserved["act"], "reserved", "{reserved}");
+    assert!(!reserved["skip"].as_array().unwrap().contains(&json!("opencode")), "{reserved}");
+}
+
+#[test]
+fn fresh_overload_defers_a_peer_and_stale_or_low_load_stays_available() {
+    let w = controller(&["fixture"], &[]);
+    switch(&w, "on", true, &[], 0);
+    let mut hot = discover("fixture");
+    let at = hot["survey"]["checked_at"].as_u64().unwrap();
+    hot["survey"]["machine"] = json!({"observed_at":at,"mobility":"fixed","intent":"absent","load_per_mille":3486,"cpus":36});
+    assert_eq!(answer(&w, "fixture", hot.clone())["reason"], "overloaded");
+    let mut stale = hot.clone();
+    stale["survey"]["machine"]["observed_at"] = json!(at.saturating_sub(120_000));
+    assert_eq!(answer(&w, "fixture", stale)["act"], "offers");
+    let mut cool = discover("fixture");
+    cool["survey"]["machine"] = json!({"observed_at":at,"mobility":"fixed","intent":"absent","load_per_mille":555,"cpus":36});
+    assert_eq!(answer(&w, "fixture", cool)["act"], "offers");
+    assert!(ledger(&w).is_empty());
+}
+
+#[test]
+fn a_linux_gate_task_is_not_offered_to_a_macos_host_but_other_work_is() {
+    let w = controller(&["fixture"], &["second"]);
+    switch(&w, "on", true, &[], 0);
+    w.apply(
+        "linux-task",
+        "commander",
+        json!({"operation":"open","title":"Linux gate","body":"Check Linux","requirements":"Run the Linux gate and Rust process tests","consumer":"commander","session":null}),
+    );
+    let with_os = |os: &str| {
+        let mut query = discover("fixture");
+        let at = query["survey"]["checked_at"].as_u64().unwrap();
+        query["survey"]["machine"] = json!({"observed_at":at,"mobility":"fixed","intent":"absent","os":os});
+        query
+    };
+    let mac = answer(&w, "fixture", with_os("macos"));
+    let offers = mac["offers"].as_array().unwrap();
+    assert!(!offers.iter().any(|row| row["task"] == "ws-linux-task-task"), "{mac}");
+    let linux = answer(&w, "fixture", with_os("linux"));
+    assert!(linux["offers"].as_array().unwrap().iter().any(|row| row["task"] == "ws-linux-task-task"), "{linux}");
 }

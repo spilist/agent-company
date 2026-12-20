@@ -5,10 +5,7 @@ use super::{
     seat,
 };
 use crate::{journal::Journal, storage, workspace::types::Session};
-use ac_agents::{
-    account::{Binding, RouteProblem},
-    worker::WORKERS,
-};
+use ac_agents::{account::RouteProblem, worker::WORKERS};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -21,6 +18,7 @@ mod lane;
 use lane::{Lane, availability, profiled};
 mod history;
 pub(super) mod host;
+mod reading;
 pub(in crate::workspace) use host::retire;
 pub(super) mod network;
 mod settings;
@@ -45,15 +43,38 @@ impl Survey {
     pub(super) fn unrouted(&self) -> Vec<String> {
         WORKERS
             .iter()
-            .filter(|w| {
-                !rules::route_ready(
-                    routed(w.name),
-                    self.agents.get(w.name).is_some_and(|r| r.free),
-                )
+            .filter(|w| match self.agents.get(w.name) {
+                Some(reading) => !reading.routable(w.name, self.checked_at),
+                None => !rules::route_ready(routed(w.name), false),
             })
             .map(|w| w.name.to_owned())
             .collect()
     }
+}
+
+impl Survey {
+    pub(in crate::workspace::worker) fn overloaded(&self, at: u64) -> bool {
+        self.machine
+            .as_ref()
+            .is_some_and(|facts| facts.overloaded(at))
+    }
+
+    pub(in crate::workspace::worker) fn linux(&self) -> Option<bool> {
+        self.machine.as_ref()?.os.as_deref().map(|os| os == "linux")
+    }
+
+    pub(in crate::workspace::worker) fn platform_fits(&self, task: &serde_json::Value) -> bool {
+        let linux = self.linux();
+        crate::workspace::worker::generated::platform_admits(
+            crate::workspace::worker::seat_policy::requires_linux(task),
+            linux == Some(true),
+            linux.is_some(),
+        )
+    }
+}
+
+pub(in crate::workspace::worker) fn overloaded_now() -> bool {
+    facts::overloaded_now()
 }
 
 #[derive(Serialize, Deserialize)]
@@ -79,6 +100,8 @@ struct Reading {
     /// A configured OpenCode free route, which starts without a positive Go balance.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     free: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    free_exhausted: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     route: Option<Lane>,
 }
@@ -112,7 +135,7 @@ pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
     let checked_at = now();
     let mut agents = BTreeMap::new();
     for spec in WORKERS {
-        let binding = Binding::discover(spec.name, rotation::PROVIDER_KEYS);
+        let binding = rotation::discovered_binding(spec.name);
         let observer = caps.as_ref().map(|caps| rotation::observable(caps, spec));
         let profile = match &binding {
             Ok(b) if b.verify(rotation::PROVIDER_KEYS).is_ok() => Profile::Recognized,
@@ -124,6 +147,7 @@ pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
                 Some(RouteProblem::Own) => Profile::Own,
                 Some(RouteProblem::Key) => Profile::Keyless,
                 Some(RouteProblem::Unchosen) => Profile::Unchosen,
+                Some(RouteProblem::Opengateway) => Profile::Auth,
                 None => Profile::Unverified,
             },
             _ => Profile::Unverified,
@@ -135,6 +159,11 @@ pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
             .map(|b| b.account());
         let automatic = super::launch::automatic(spec);
         let free = automatic.as_ref().is_ok_and(|(_, pair)| pair.is_some());
+        let free_exhausted = spec.name == "opencode"
+            && binding
+                .as_ref()
+                .ok()
+                .is_some_and(|b| b.free_exhausted_today(checked_at));
         let listed = matches!((&config, account), (Some(Some(entries)), Some(account))
             if rotation::enabled_entry_names(entries, spec.name, account));
         let configured = config
@@ -171,6 +200,7 @@ pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
                 quota,
                 missing_cli_at,
                 free,
+                free_exhausted,
                 route,
             },
         );
@@ -278,39 +308,6 @@ struct Agent {
     pickup: rules::Pickup,
     last: Option<history::Work>,
     test: Option<history::Work>,
-}
-
-impl Reading {
-    /// `agent` names the CLI this reading is for; an OpenCode reading without a free route comes
-    /// from a peer that would run its own default model, so it never fits.
-    fn fit(&self, agent: &str, skipped: bool, current: bool, time: u64) -> bool {
-        rules::eligible(
-            rules::enabled_for_rotation(
-                self.configured == Some(true) && rules::route_ready(routed(agent), self.free),
-                skipped,
-            ),
-            rules::usage_admits(
-                routed(agent) && self.free,
-                self.lane(agent).is_some_and(|l| !l.readable),
-                self.lane(agent).is_some_and(|l| l.listed),
-                self.quota
-                    .as_ref()
-                    .is_some_and(|q| q.positive && q.fresh(time)),
-            ),
-            current
-                && !self.service_missing(current, time)
-                && self.observer == Some(true)
-                && self.profile == Profile::Recognized,
-        )
-    }
-
-    fn lane(&self, agent: &str) -> Option<&Lane> {
-        self.route.as_ref().filter(|l| profiled(agent) && l.plain())
-    }
-
-    fn service_missing(&self, current: bool, at: u64) -> bool {
-        rules::service_missing(current, self.missing_cli_at, at)
-    }
 }
 
 fn readings(root: &Path) -> (Option<Survey>, BTreeMap<String, Option<Survey>>) {

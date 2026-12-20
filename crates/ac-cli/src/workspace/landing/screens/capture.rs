@@ -147,6 +147,10 @@ fn admit(parent: &Path, merge: &str) -> Result<tempfile::TempDir> {
         .tempdir_in(parent)?)
 }
 
+fn enforce_rules(side: &str) -> bool {
+    side == "after"
+}
+
 fn compare(repo: &Path, pair: &Pair, automatic: bool) -> Result<Value> {
     let parent = repo.join(".git/ac-screens");
     fs::create_dir_all(&parent)?;
@@ -183,6 +187,7 @@ fn compare(repo: &Path, pair: &Pair, automatic: bool) -> Result<Value> {
                 repositories: &repositories,
                 checkout: repo,
                 automatic,
+                enforce: enforce_rules(side),
             }),
         )?;
     }
@@ -190,6 +195,12 @@ fn compare(repo: &Path, pair: &Pair, automatic: bool) -> Result<Value> {
     let evidence = super::record(&out_path, pair)?;
     fs::rename(out.path(), &dir)?;
     Ok(json!({"directory": dir.strip_prefix(repo)?, "screens":evidence}))
+}
+
+#[test]
+fn only_the_candidate_side_enforces_rules() {
+    assert!(!enforce_rules("before"));
+    assert!(enforce_rules("after"));
 }
 
 #[test]

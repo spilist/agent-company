@@ -1,7 +1,9 @@
 //! Admission and timing for full local verification.
 #[cfg(target_os = "linux")]
 mod cancel;
-use super::{Result, clean_tree, git, phase, verify_local};
+use super::{Result, clean_tree, git};
+#[cfg(not(target_os = "macos"))]
+use super::{phase, verify_local};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -19,12 +21,12 @@ fn record_duration(dir: &Path, tree: &str, millis: u128) -> Result {
     Ok(())
 }
 
-#[cfg(not(target_os = "linux"))]
+#[allow(dead_code)]
 struct Single {
     _file: fs::File,
 }
 
-#[cfg(not(target_os = "linux"))]
+#[allow(dead_code)]
 impl Single {
     fn acquire() -> Result<(Self, f64)> {
         let dir = std::env::temp_dir().join("agent-company-verify");
@@ -424,28 +426,42 @@ mod lanes {
 
 pub fn run() -> Result {
     let tree = clean_tree();
+    let slot = super::slot()?;
+    if super::reuse::skip_if_reused(&tree, slot)? {
+        return Ok(());
+    }
     #[cfg(target_os = "linux")]
     let lease = lanes::run()?;
     #[cfg(target_os = "linux")]
     super::set_verify_lease_fd(lease.lock_fd()?);
     #[cfg(not(target_os = "linux"))]
-    let (lease, waited) = Single::acquire()?;
+    let (_lease, waited) = Single::acquire()?;
     #[cfg(not(target_os = "linux"))]
     eprintln!("Local verification reservation: machine lock; waited {waited:.2}s");
 
     if tree.is_some() && tree != clean_tree() {
         return Err("Working tree changed while waiting for verification".into());
     }
+    if super::reuse::skip_if_reused(&tree, slot)? {
+        return Ok(());
+    }
     let start = Instant::now();
+    let before = tree.as_ref().and_then(|_| super::reuse::fingerprint(slot));
+    #[cfg(target_os = "macos")]
+    super::reuse::verify_macos()?;
+    #[cfg(not(target_os = "macos"))]
     phase("Local verification", verify_local)?;
     let elapsed = start.elapsed().as_millis();
-    drop(lease);
     let common = PathBuf::from(git(&["rev-parse", "--git-common-dir"])?);
     if let Some(tree) = tree
         && clean_tree().as_ref() == Some(&tree)
-        && let Err(error) = record_duration(&common.join("ac-verify"), &tree, elapsed)
     {
-        eprintln!("Local verification timing unavailable: {error}");
+        if let Err(error) = record_duration(&common.join("ac-verify"), &tree, elapsed) {
+            eprintln!("Local verification timing unavailable: {error}");
+        }
+        if let Err(error) = super::reuse::record(&tree, slot, elapsed, before) {
+            eprintln!("Local verification reuse marker unavailable: {error}");
+        }
     }
     Ok(())
 }
@@ -453,6 +469,7 @@ pub fn run() -> Result {
 pub fn cases() -> Result {
     #[cfg(target_os = "linux")]
     lanes::cases()?;
+    super::reuse::cases()?;
     Ok(())
 }
 

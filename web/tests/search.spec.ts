@@ -7,7 +7,7 @@ test('search finds an earlier message and still finds boards', async ({ page }) 
     await f.start(); await f.connect(page);
     const thread = await f.say(page, 'An earlier unique observation remains searchable.');
     await f.reply(page, 'A later response replaces the recent preview.');
-    const original = f.show().comments.find(c => c.thread === thread && c.body.includes('unique observation'))!;
+    const original = (await f.state()).comments.find(c => c.thread === thread && c.body.includes('unique observation'))!;
     await f.apply('commander', { operation: 'amend', thread, comment: original.id, body: 'Corrected wording.' });
     await page.reload();
     const search = page.getByRole('textbox', { name: 'Find a conversation' });

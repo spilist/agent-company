@@ -169,7 +169,7 @@ impl Config {
             "requirements": requirements,
             "evidence": evidence,
             "diff": diff,
-            "instruction": "요구사항의 조건마다 diff와 검증 기록으로 의도가 아닌 관찰된 주장을 보고 pass/blocker와 근거 한 줄을 구조화해 답하세요. verdict는 pass, blocker, unknown 중 하나, detail은 한 줄 요약, conditions는 condition, verdict, basis를 가진 목록으로 답하세요."
+            "instruction": include_str!("Landing Review Lens.md")
         });
         let (verdict, detail) = run_reviewer(reviewer, &input);
         let _ = self.cache_review(work, &verdict, &detail);

@@ -102,6 +102,7 @@ fn discovery_keeps_the_cursor_across_exhaustion_and_login_loss() {
             || Ok(skip.to_vec()),
             |entry| entry.agent != failed,
             |_| UsageAdmitsInputs::default(),
+            |_| None,
             |name| (name != absent).then(|| name.to_string()),
         )
         .map(|(c, _)| c)
@@ -163,6 +164,7 @@ fn a_free_route_starts_while_go_is_exhausted_or_unknown_and_opens_go_only_when_p
                 ..UsageAdmitsInputs::default()
             },
             |_| None,
+            |_| None,
         )
     };
     for quotas in [&exhausted, &stale, &json!({"accounts":[]})] {
@@ -186,4 +188,34 @@ fn a_free_route_starts_while_go_is_exhausted_or_unknown_and_opens_go_only_when_p
     )
     .unwrap();
     assert!(pick(&exhausted).is_err());
+}
+
+#[test]
+fn enabled_unreadable_pi_rotates_without_quota_but_a_mismatched_account_does_not() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("config.json");
+    fs::write(
+        &config,
+        r#"[{"agent":"pi","account":"opengateway:listed","enabled":true}]"#,
+    )
+    .unwrap();
+    let pick = |bound: &str| {
+        choose_with(
+            dir.path(),
+            &config,
+            &json!({"accounts":[]}),
+            || Ok(vec![]),
+            |entry| entry.agent == "pi" && entry.account == bound,
+            |agent| UsageAdmitsInputs {
+                unreadable: agent == "pi",
+                listed: agent == "pi",
+                ..UsageAdmitsInputs::default()
+            },
+            |_| None,
+            |agent| (agent == "pi").then(|| "opengateway:listed".into()),
+        )
+    };
+
+    assert_eq!(pick("opengateway:listed").unwrap().0, "pi");
+    assert!(pick("opengateway:other").is_err());
 }

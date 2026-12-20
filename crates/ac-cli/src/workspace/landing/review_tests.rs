@@ -10,7 +10,7 @@ fn reviewer_process_output_reaches_the_proved_verdict() {
     let dir = tempfile::tempdir().unwrap();
     let reviewer = dir.path().join("reviewer");
     crate::process_support::fixture(&reviewer, "github-reviewer");
-    let input = json!({"requirements":"r","evidence":[],"diff":""});
+    let input = json!({"requirements":"r","evidence":[],"diff":"","instruction":include_str!("Landing Review Lens.md")});
     let run = |mode: u8| {
         let scenario = json!({"scenario":{"mode":mode}});
         fs::write(dir.path().join("scenario.json"), scenario.to_string()).unwrap();

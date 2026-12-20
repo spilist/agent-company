@@ -1,5 +1,5 @@
 use super::Result;
-use super::{launch, overlord, rotation_generated, seat, seat_settings};
+use super::{launch, overlord, pi_setup, rotation_generated, seat, seat_settings};
 use ac_agents::{
     account::{Binding, GO_METERS},
     worker::{WORKERS, worker},
@@ -13,6 +13,9 @@ use std::{
     path::Path,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
+
+#[path = "rotation_blockers.rs"]
+mod rotation_blockers;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -70,8 +73,16 @@ pub(super) fn enabled_entry_names(entries: &[Entry], agent: &str, account: &str)
 pub(super) const PROVIDER_KEYS: ac_agents::account::ProviderKeys =
     &crate::workspace::vault::worker_provider_key;
 
-pub(super) fn named_binding(agent: &str) -> Result<Binding> {
+pub(super) fn discovered_binding(agent: &str) -> Result<Binding> {
     let binding = Binding::discover(agent, PROVIDER_KEYS)?;
+    if agent == "pi" {
+        pi_setup::verify(&binding.pi_root()?, &binding.executable("pi")?)?;
+    }
+    Ok(binding)
+}
+
+pub(super) fn named_binding(agent: &str) -> Result<Binding> {
+    let binding = discovered_binding(agent)?;
     let unreadable = usage_unreadable(&binding);
     let listed = unreadable
         && configured(&seat::agents_path()?)?
@@ -98,7 +109,7 @@ pub(super) fn inventory() -> Value {
         WORKERS
             .iter()
             .map(|worker| {
-                let profile = Binding::discover(worker.name, PROVIDER_KEYS);
+                let profile = discovered_binding(worker.name);
                 let model = launch::automatic(worker);
                 let delivery = caps.as_ref().and_then(|c| overlord::delivers(c, worker.name));
                 let model_name = match &model {
@@ -147,19 +158,7 @@ pub(super) struct Selected {
     model: Option<String>,
     pair: Option<launch::Pair>,
     fallback: bool,
-}
-
-impl Selected {
-    /// Writes what `launch::begin` reads back in the pane.
-    pub(super) fn record(&self, record: &mut Value) {
-        if let Some(model) = &self.model {
-            record["model"] = serde_json::json!(model);
-        }
-        if let Some(pair) = &self.pair {
-            record["go_model"] = serde_json::json!(pair.go);
-            record["go_fallback"] = serde_json::json!(self.fallback);
-        }
-    }
+    free_exhausted: bool,
 }
 
 pub(super) fn select(store: &Path, base: &str) -> Result<Selected> {
@@ -180,26 +179,55 @@ pub(super) fn select_with(
     let config = configured(&path)?;
     let caps = overlord::capabilities(base)?;
     let mut bindings = HashMap::new();
+    let mut opencode_reason: Option<String> = None;
     let snapshot = overlord::quotas(base).unwrap_or_default();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_millis() as u64);
     for spec in WORKERS {
-        if !observable(&caps, spec) || skip.iter().any(|s| s == spec.name) {
+        let skipped = skip.iter().any(|s| s == spec.name);
+        if !observable(&caps, spec) || skipped {
+            if spec.name == "opencode" {
+                opencode_reason = Some(if skipped {
+                    "OpenCode is skipped on this host".to_owned()
+                } else {
+                    "OpenCode is not observable on this Overlord".to_owned()
+                });
+            }
             continue;
         }
-        let Ok(binding) = Binding::discover(spec.name, PROVIDER_KEYS) else {
+        let Some(binding) = rotation_blockers::discovered(spec.name, &mut opencode_reason) else {
             continue;
         };
         if config
             .as_ref()
             .is_some_and(|entries| !enabled_entry_names(entries, spec.name, binding.account()))
         {
+            if spec.name == "opencode" {
+                opencode_reason = Some(
+                    "OpenCode is disabled or its login does not match the configured account"
+                        .to_owned(),
+                );
+            }
             continue;
         }
-        if let Ok(automatic) = launch::automatic(spec) {
-            bindings.insert(spec.name, (binding, automatic));
+        match launch::automatic(spec) {
+            Ok(automatic) => {
+                let free_exhausted = spec.name == "opencode" && binding.free_exhausted_today(now);
+                bindings.insert(spec.name, (binding, automatic, free_exhausted));
+                if spec.name == "opencode" {
+                    opencode_reason = None;
+                }
+            }
+            Err(error) => {
+                if spec.name == "opencode" {
+                    opencode_reason = Some(format!("OpenCode is unavailable: {error}"));
+                }
+            }
         }
     }
     let deliverable = |agent: &str| match bindings.get(agent) {
-        Some((binding, _)) => {
+        Some((binding, _, _)) => {
             let advertised = overlord::delivers(&caps, agent);
             advertised != Some(false)
                 && (advertised.is_none()
@@ -223,23 +251,34 @@ pub(super) fn select_with(
                 |entry| {
                     excluded != Some(entry.agent.as_str())
                         && (!prefer || deliverable(&entry.agent))
-                        && bindings.get(entry.agent.as_str()).is_some_and(|(b, _)| {
+                        && bindings.get(entry.agent.as_str()).is_some_and(|(b, _, _)| {
                             b.account() == entry.account && b.verify(PROVIDER_KEYS).is_ok()
                         })
                 },
                 |agent| {
                     let bound = bindings.get(agent);
                     UsageAdmitsInputs {
-                        free: bound.is_some_and(|(_, (_, pair))| pair.is_some()),
-                        unreadable: bound.is_some_and(|(b, _)| usage_unreadable(b)),
+                        free: bound.is_some_and(|(_, (_, pair), exhausted)| {
+                            rotation_generated::free_route_available(pair.is_some(), *exhausted)
+                        }),
+                        unreadable: bound.is_some_and(|(b, _, _)| usage_unreadable(b)),
                         listed: config.as_ref().is_some_and(|entries| {
-                            bound.is_some_and(|(b, _)| {
+                            bound.is_some_and(|(b, _, _)| {
                                 enabled_entry_names(entries, agent, b.account())
                             })
                         }),
                     }
                 },
-                |agent| bindings.get(agent).map(|(b, _)| b.account().to_string()),
+                |agent| {
+                    rotation_blockers::free_blocked(
+                        agent,
+                        &opencode_reason,
+                        &bindings,
+                        &snapshot,
+                        now,
+                    )
+                },
+                |agent| bindings.get(agent).map(|(b, _, _)| b.account().to_string()),
             )
         };
         let (choice, positive) = choose(true, excluded)
@@ -249,9 +288,10 @@ pub(super) fn select_with(
                 None => e.to_string(),
             })?;
         let checked = match bindings.get(choice.as_str()) {
-            Some((binding, (_, Some(pair)))) if failed.is_none() => {
+            Some((binding, (_, Some(pair)), exhausted)) if failed.is_none() => {
                 let fallback = rotation_generated::go_fallback(true, positive);
-                super::free_check::check(binding, pair, fallback)
+                let go_first = rotation_generated::go_first(*exhausted, positive);
+                super::free_check::check(binding, pair, fallback, go_first)
             }
             _ => Ok(()),
         };
@@ -260,7 +300,7 @@ pub(super) fn select_with(
             Err(reason) => failed = Some((choice, reason)),
         }
     };
-    let (binding, (model, pair)) = bindings
+    let (binding, (model, pair), free_exhausted) = bindings
         .remove(choice.as_str())
         .ok_or("The selected account could not be bound")?;
     let fallback = rotation_generated::go_fallback(pair.is_some(), positive);
@@ -270,6 +310,7 @@ pub(super) fn select_with(
         model,
         pair,
         fallback,
+        free_exhausted,
     })
 }
 
@@ -282,6 +323,7 @@ fn choose(store: &Path, path: &Path, quotas: &Value) -> Result<String> {
         || Ok(vec![]),
         |_| true,
         |_| UsageAdmitsInputs::default(),
+        |_| None,
         |_| None,
     )
     .map(|(c, _)| c)
@@ -365,6 +407,7 @@ pub(super) fn observed(account: &Value, now: u64) -> Option<Quota> {
     q.fresh(now).then_some(q)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn choose_with(
     store: &Path,
     path: &Path,
@@ -372,6 +415,7 @@ fn choose_with(
     skip: impl FnOnce() -> Result<Vec<String>>,
     mut available: impl FnMut(&Entry) -> bool,
     route: impl Fn(&str) -> UsageAdmitsInputs,
+    free_blocked: impl Fn(&str) -> Option<String>,
     account: impl Fn(&str) -> Option<String>,
 ) -> Result<(String, bool)> {
     let mut db = Connection::open(store.join("worker-rotation.sqlite"))?;
@@ -437,8 +481,11 @@ fn choose_with(
             }
         })
         .collect();
+    let note = free_blocked("opencode")
+        .map(|note| format!("; {note}"))
+        .unwrap_or_default();
     let choice = super::rotation_generated::choose(&last, &candidates)
-        .ok_or_else(|| format!("No enabled worker CLI has both a usable quota and a matching login: {exhausted} exhausted, {unknown} unknown (missing, stale, mismatched or erroneous observation); an OpenCode free route needs its configured model pair"))?;
+        .ok_or_else(|| format!("No enabled worker CLI has both a usable quota and a matching login: {exhausted} exhausted, {unknown} unknown (missing, stale, mismatched or erroneous observation){note}"))?;
     let entry = entries
         .iter()
         .find(|entry| entry.agent == choice)
