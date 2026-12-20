@@ -226,7 +226,7 @@ fn run(provider: &str, pending: bool, event: Option<&str>, warning: impl Fn(&str
     Ok(())
 }
 
-fn first_notice(provider: &str, message: &str, record: bool) -> bool {
+fn first_notice(provider: &str, session: &str, message: &str, record: bool) -> bool {
     let Some(runtime) = env::var_os("XDG_RUNTIME_DIR").filter(|dir| !dir.is_empty()) else {
         return record;
     };
@@ -235,7 +235,7 @@ fn first_notice(provider: &str, message: &str, record: bool) -> bool {
     };
     let name = format!(
         "{:x}",
-        Sha256::digest(format!("{provider}\n{}", cwd.display()))
+        Sha256::digest(format!("{provider}\n{session}\n{}", cwd.display()))
     );
     let dir = PathBuf::from(runtime).join("agent-company/context-fault");
     let path = dir.join(name);
@@ -256,11 +256,15 @@ pub(super) fn launch(provider: &str, pending: bool) {
         return;
     }
     let event = input.as_ref().ok().and_then(|v| v.as_deref());
+    let session = event
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw).ok())
+        .and_then(|value| value["session_id"].as_str().map(str::to_owned))
+        .unwrap_or_default();
     let warned = std::cell::Cell::new(false);
     let warning = |message: &str| {
         warned.set(true);
         let reason = format!("{message} Run cargo xtask context-hook-build.");
-        if !first_notice(provider, &reason, true) {
+        if !first_notice(provider, &session, &reason, true) {
             return;
         }
         if let Some(agent) = ac_agents::agent(provider)
@@ -279,7 +283,7 @@ pub(super) fn launch(provider: &str, pending: bool) {
         )
     }
     if !warned.get() {
-        first_notice(provider, "", false);
+        first_notice(provider, &session, "", false);
     }
 }
 

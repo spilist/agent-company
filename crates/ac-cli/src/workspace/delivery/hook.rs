@@ -181,6 +181,7 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
     if !generated::momentary(hook.subagent) || validate_key(&hook.session).is_err() {
         return String::new();
     }
+    let heard_at_stop = hook.moment == Moment::Stop && event["stop_hook_active"] != true;
     let marker_path = || folder("pending").map(|dir| dir.join(&hook.session));
     let run = || {
         let marker = fs::read_to_string(marker_path()?).ok()?;
@@ -189,16 +190,9 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
         let credential = marker_lines.next()?;
         let is_main = marker_lines.next() == Some("main");
         if is_main && generated::debt_gate(true, escape_available()) {
-            settle(&hook.session, hook.moment == Moment::Stop, "path", &[]);
+            settle(&hook.session, heard_at_stop, "path", &[]);
         } else if is_main {
-            if settle(
-                &hook.session,
-                hook.moment == Moment::Stop,
-                "path",
-                &[String::new()],
-            )
-            .is_empty()
-            {
+            if settle(&hook.session, heard_at_stop, "path", &[String::new()]).is_empty() {
                 return Some(String::new());
             }
             return Some(warning(
@@ -242,7 +236,7 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
                 .filter(|f| f.try_lock().is_ok())
                 .and_then(|f| remember(f, response.as_ref().err().map_or("", String::as_str)).ok())
                 .unwrap_or(true);
-        let stop = hook.moment == Moment::Stop;
+        let stop = heard_at_stop;
         let response = match response {
             Ok(r) => {
                 settle(&hook.session, stop, "outage", &[]);
@@ -282,7 +276,7 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
             .collect();
         held.sort();
         held.dedup();
-        let fresh = settle(&hook.session, hook.moment == Moment::Stop, "route", &held);
+        let fresh = settle(&hook.session, heard_at_stop, "route", &held);
         let notice = (!fresh.is_empty()).then(|| {
             format!(
                 "Workspace reply gate disabled for {}: a reply route is missing, ambiguous, or points elsewhere. Those messages are held, not answered from here; other replies are unaffected.",
@@ -391,14 +385,7 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
     };
     run().unwrap_or_else(|| {
         if marker_path().is_some_and(|path| path.exists()) {
-            if settle(
-                &hook.session,
-                hook.moment == Moment::Stop,
-                "marker",
-                &[String::new()],
-            )
-            .is_empty()
-            {
+            if settle(&hook.session, heard_at_stop, "marker", &[String::new()]).is_empty() {
                 return String::new();
             }
             return warning("Workspace reply gate disabled: the hook marker is unreadable.");
