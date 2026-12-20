@@ -1,4 +1,6 @@
 use super::*;
+#[path = "worker_view_screen_cursor.rs"]
+mod cursor;
 
 fn read_headers(w: &Workspace, actor: &str, route: &str, extra: &[(&str, &str)]) -> (u16, Vec<u8>) {
     let mut response = with_headers(w, actor, route, extra);
@@ -226,6 +228,11 @@ fn the_screen_refresh_matches_the_board_on_derived_rows_wiki_and_links() {
     w.accepted();
     w.apply("proposal", "worker-a", w.proposal("Recovery result", None));
     w.apply("publication", "commander", w.publish("proposal"));
+    w.apply(
+        "follow-up",
+        "commander",
+        json!({"operation":"discuss","target":{"kind":"task","id":"ws-request-task"},"body":"What changed?","follow_up":"proposal"}),
+    );
     let (_, full) = read_headers(&w, "commander", "state", &[("ac-view", "board")]);
     let (_, screen) = read_headers(
         &w,
@@ -264,6 +271,31 @@ fn the_screen_refresh_matches_the_board_on_derived_rows_wiki_and_links() {
     assert_eq!(
         screen["wiki"]["publications"][0]["status"],
         full["wiki"]["publications"][0]["status"]
+    );
+    assert!(
+        !full["wiki"]["proposals"][0]["raised"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    let (_, selected) = read_headers(
+        &w,
+        "commander",
+        "state",
+        &[
+            ("ac-view", "board"),
+            ("ac-refresh", "1"),
+            ("ac-thread", "ws-request-task"),
+        ],
+    );
+    let selected: Value = serde_json::from_slice(&selected).unwrap();
+    assert_eq!(
+        selected["wiki"]["proposals"][0]["raised"],
+        full["wiki"]["proposals"][0]["raised"]
+    );
+    assert_eq!(
+        selected["wiki"]["publications"][0]["raised"],
+        full["wiki"]["publications"][0]["raised"]
     );
     assert!(screen["journal"].get("entries").is_none());
     assert!(

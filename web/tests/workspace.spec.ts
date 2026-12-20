@@ -563,3 +563,16 @@ test('screen headers take the last full comment cursor, not a preview row', () =
   expect(screenHeaders(data, 't')).toMatchObject({ 'AC-After': '4', 'AC-After-Amendment': '2' });
   expect(screenHeaders({ comments: data.comments } as unknown as Workspace, 't')).not.toHaveProperty('AC-After');
 });
+
+
+test('merge keeps backfilled task revisions in chronological order', () => {
+  const board = (revisions: Record<string, unknown>[]) => ({
+    comments: [],
+    journal: { tasks: [{ id: 'task', mission: 'm', revisions, reports: [], assessments: [], sorties: [] }], missions: [] },
+  } as unknown as Workspace);
+  const first = mergeScreen(board([{ revision: 1, title: 'one' }]), { ...board([{ revision: 3, title: 'three' }]), screen: true } as unknown as Workspace & { screen: true });
+  expect(first.journal.tasks[0]!.revisions.map(row => row.revision)).toEqual([1, 3]);
+  const full = mergeScreen(first, { ...board([{ revision: 1, title: 'one' }, { revision: 2, title: 'two' }, { revision: 3, title: 'three' }]), screen: true } as unknown as Workspace & { screen: true });
+  expect(full.journal.tasks[0]!.revisions.map(row => row.revision)).toEqual([1, 2, 3]);
+  expect(full.journal.tasks[0]!.revisions.at(-1)!.title).toBe('three');
+});

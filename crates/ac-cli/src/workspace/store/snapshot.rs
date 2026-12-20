@@ -218,6 +218,7 @@ fn project(
         SnapshotKind::Full if screen.is_some() => Some(history::preview(
             tx,
             session,
+            &threads,
             &mut comments,
             promises.clone(),
         )?),
@@ -256,7 +257,7 @@ fn project(
     measured(Phase::Delivery);
     board::mark(&mut comments, &frames, &wiki);
     let look_receipts;
-    let changes = if kind == SnapshotKind::Look && !frames.is_empty() {
+    let changes = if (kind == SnapshotKind::Look || screen.is_some()) && !frames.is_empty() {
         look_receipts = history::frame_receipts(tx)?;
         look_receipts.iter().collect()
     } else {

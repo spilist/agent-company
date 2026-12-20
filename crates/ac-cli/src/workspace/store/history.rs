@@ -33,6 +33,7 @@ pub(super) fn read(
 pub(super) fn preview(
     tx: &Connection,
     session: Option<&str>,
+    threads: &[Thread],
     comments: &mut [Comment],
     promises: Vec<Promise>,
 ) -> Result<History> {
@@ -43,8 +44,8 @@ pub(super) fn preview(
         work_sources: vec![],
         owed_replies,
         promises,
-        message_outcomes: vec![],
-        message_partitions: vec![],
+        message_outcomes: workspace::promises::outcomes(tx, threads)?,
+        message_partitions: workspace::partition::project(tx, threads)?,
     })
 }
 

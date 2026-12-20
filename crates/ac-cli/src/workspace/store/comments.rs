@@ -81,6 +81,7 @@ pub(super) fn preview(
     }
     let mut order: BTreeMap<String, Preview> = BTreeMap::new();
     let mut chosen: BTreeSet<String> = BTreeSet::new();
+    let mut truncated: BTreeSet<String> = BTreeSet::new();
     let mut statement =
         tx.prepare("SELECT sequence,id,thread,actor FROM workspace_comments ORDER BY sequence")?;
     let mut rows = statement.query([])?;
@@ -141,9 +142,14 @@ pub(super) fn preview(
             .map(|(_, _, bytes, _, _)| *bytes)
             .sum();
         let all_new = new_bytes <= 64 * 1024;
-        for (id, _, _, new, amended) in &selected_rows {
-            if *amended || (*new && all_new) {
+        for (id, _, bytes, new, amended) in &selected_rows {
+            if *amended {
                 chosen.insert(id.clone());
+            } else if *new {
+                chosen.insert(id.clone());
+                if !all_new && *bytes > 512 {
+                    truncated.insert(id.clone());
+                }
             }
         }
         let mut first = 0;
@@ -202,6 +208,7 @@ pub(super) fn preview(
     let mut rows = statement.query([serde_json::to_string(&chosen)?])?;
     while let Some(row) = rows.next()? {
         let thread: String = row.get("thread")?;
+        let id: String = row.get("id")?;
         let source_text: String = row.get("source")?;
         let source: crate::conversations::Event = serde_json::from_str(&source_text)?;
         let mut amended = amendments::read(row)?;
@@ -209,7 +216,7 @@ pub(super) fn preview(
             Some(a) => a.body.clone(),
             None => row.get("original")?,
         };
-        if selected != Some(thread.as_str()) {
+        if selected != Some(thread.as_str()) || truncated.contains(&id) {
             if body.chars().count() > 512 {
                 body = body.chars().take(512).collect();
                 body.push('…');
@@ -227,7 +234,7 @@ pub(super) fn preview(
         }
         comments.push(Comment {
             sequence: row.get("sequence")?,
-            id: row.get("id")?,
+            id,
             thread,
             actor: row.get("actor")?,
             body,

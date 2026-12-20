@@ -226,7 +226,11 @@ const mergeTask = (before: Record<string, unknown>, next: Record<string, unknown
   for (const key of ['revisions', 'reports', 'assessments', 'sorties']) {
     const oldRows = Array.isArray(before[key]) ? before[key] as Record<string, unknown>[] : [];
     const newRows = Array.isArray(next[key]) ? next[key] as Record<string, unknown>[] : [];
-    if (Array.isArray(next[key])) out[key] = rowsById(oldRows, newRows, key === 'revisions' ? 'revision' : 'id', keptSummary);
+    if (!Array.isArray(next[key])) continue;
+    const rows = rowsById(oldRows, newRows, key === 'revisions' ? 'revision' : 'id', keptSummary);
+    out[key] = key === 'revisions'
+      ? rows.sort((a, b) => Number(a.revision) - Number(b.revision))
+      : rows.sort((a, b) => String(a.recorded_at ?? '').localeCompare(String(b.recorded_at ?? '')));
   }
   return out;
 };
