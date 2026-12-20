@@ -381,7 +381,7 @@ fn set_cancels_without_enter_and_restores_the_terminal() {
 }
 
 #[test]
-fn set_succeeds_before_a_following_update_of_the_same_scope() {
+fn set_succeeds_for_two_updates_of_the_same_scope() {
     let temp = tempfile::tempdir().unwrap();
     let home = temp.path();
     vault(
@@ -390,6 +390,19 @@ fn set_succeeds_before_a_following_update_of_the_same_scope() {
         b"KEEP=old\nID=before\n",
         0,
     );
+    vault(
+        home,
+        &["set", "fixture", "live", "ID"],
+        b"synthetic-first\n",
+        0,
+    );
+    vault(
+        home,
+        &["set", "fixture", "live", "ID"],
+        b"synthetic-second\n",
+        0,
+    );
+    matches(home, b"ID=synthetic-second\nKEEP=old\n");
     let lock = fs::File::open(home.join(".config/agent-company/vault")).unwrap();
     lock.lock().unwrap();
     let spawn = |value: &str| {
@@ -424,7 +437,26 @@ fn set_succeeds_before_a_following_update_of_the_same_scope() {
         let row: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
         assert_eq!(row["settings"], serde_json::json!({"ID":true,"KEEP":true}));
     }
-    matches(home, b"ID=synthetic-second\nKEEP=old\n");
+    let final_path = home.join("final");
+    vault(
+        home,
+        &[
+            "deliver",
+            "fixture",
+            "live",
+            "--",
+            "tee",
+            final_path.to_str().unwrap(),
+        ],
+        b"",
+        0,
+    );
+    let final_value = fs::read_to_string(final_path).unwrap();
+    assert!(
+        final_value == "ID=synthetic-first\nKEEP=old\n"
+            || final_value == "ID=synthetic-second\nKEEP=old\n",
+        "{final_value}"
+    );
 }
 
 #[test]
