@@ -122,7 +122,6 @@ fn matching_run(
     if !ci_reusable(green, same) {
         return Ok(None);
     }
-    // A green aggregate can include skipped suites. Never chain PR shortcuts.
     if current.is_some() {
         for name in SUITES {
             successful_job(&jobs, name, id, sha, |a| a == attempt)?;

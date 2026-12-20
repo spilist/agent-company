@@ -416,7 +416,6 @@ fn reuse_cases(
     assert_eq!(plan(base, before, &old, true)?["run"], false);
     assert_eq!(check(base, &new, &jobs)?, None);
     assert_eq!(check(moved, &old, &jobs)?, None);
-    // The head reads the note without writing it. Disjoint writes are insufficient.
     assert_eq!(plan(moved, after, &new, false)?["profile"], "full");
     assert_eq!(check(moved, &new, &jobs)?, None);
     for i in 1..jobs.len() {
