@@ -146,31 +146,32 @@ impl Views {
         source: Arc<Source>,
     ) -> Result<Arc<Value>, Failure> {
         let inner = &self.0;
-        let (ticket, mut changed, stale) = {
-            let mut slots = lock(inner);
-            let slot = slots.entry(key.to_owned()).or_insert_with(Slot::new);
-            if let Some(held) = &slot.held {
-                if seen.is_some() && held.revision == seen && held.at.elapsed() < FRESH {
+        let (ticket, mut changed, stale) =
+            {
+                let mut slots = lock(inner);
+                let slot = slots.entry(key.to_owned()).or_insert_with(Slot::new);
+                if let Some(held) = slot.held.as_ref().filter(|held| {
+                    seen.is_some() && held.revision == seen && held.at.elapsed() < FRESH
+                }) {
                     return Ok(held.answer.clone());
                 }
-            }
-            let stale = slot
-                .held
-                .as_ref()
-                .filter(|held| held.at.elapsed() < MAX_STALE)
-                .map(|held| held.answer.clone());
-            let ticket = match &slot.flight {
-                Some(flight) if seen.is_some() && flight.revision >= seen => flight.covers,
-                _ => {
-                    slot.requested += 1;
-                    slot.requested
+                let stale = slot
+                    .held
+                    .as_ref()
+                    .filter(|held| held.at.elapsed() < MAX_STALE)
+                    .map(|held| held.answer.clone());
+                let ticket = match &slot.flight {
+                    Some(flight) if seen.is_some() && flight.revision >= seen => flight.covers,
+                    _ => {
+                        slot.requested += 1;
+                        slot.requested
+                    }
+                };
+                if slot.flight.is_none() {
+                    start(inner, key, &source, slot, ticket);
                 }
+                (ticket, slot.done.subscribe(), stale)
             };
-            if slot.flight.is_none() {
-                start(inner, key, &source, slot, ticket);
-            }
-            (ticket, slot.done.subscribe(), stale)
-        };
         let wait = async {
             loop {
                 {
