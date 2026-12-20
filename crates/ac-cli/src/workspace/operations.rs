@@ -59,6 +59,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
         let found = authority::find(db, &request.actor, target.as_deref(), capability)?;
         Ok((commander || session) && found.is_some())
     };
+    let main_pickup = support::company_main_pickup(db, request, assigned.as_deref())?;
     let mut facts = Facts {
         authenticated: administrator || session,
         commander,
@@ -70,7 +71,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
         manage: has(Capability::Manage)?,
         assess: has(Capability::Assess)?,
         publish: has(Capability::Publish)?,
-        routed: assigned.as_deref().is_none_or(|id| id == request.actor),
+        routed: assigned.as_deref().is_none_or(|id| id == request.actor) || main_pickup,
         ..Facts::default()
     };
     wiki::authority(db, request, &mut facts)?;
@@ -277,7 +278,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 expected: *expected,
             };
             let mut result = run("", claim)?;
-            if assigned.is_none() {
+            if assigned.is_none() || main_pickup {
                 threads::route(db, task, Some(&request.actor))?;
             }
             super::verdict_delivery::deliver_verdict(db, request, task, at, &mut result)?;
