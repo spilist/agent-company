@@ -162,6 +162,7 @@ fn project(
         worker::holdings::starts(root, &journal),
         &mains,
     );
+    crate::workspace::retro::actions::annotate(tx, &journal, &mut goals)?;
     let wip = wip::view(tx, &goals)?;
     let (perf, installed) = observed.performance;
     let rev = installed.as_ref().map(|i| i.rev.as_str());
