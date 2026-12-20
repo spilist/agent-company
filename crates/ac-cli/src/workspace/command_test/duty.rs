@@ -451,14 +451,14 @@ fn silence_does_not_count_toward_the_time_a_condition_stays_unknown() {
     let round = std::cell::Cell::new(0);
     until("the condition begins", 30, || {
         round.set(round.get() + 1);
-        w.apply(&format!("steady-{}", round.get()), "worker-a", report.clone());
+        let key = format!("steady-{}", round.get());
+        w.apply(&key, "worker-a", report.clone());
         w.show()["occurrences"]["began"] != 0
     });
     let age = "SELECT CAST(ROUND((julianday(began_at)-julianday(resumed_at))*86400000) AS INTEGER) FROM workspace_occurrences JOIN workspace_readings USING(source,subject) WHERE kind='condition'";
     assert!(stored(&w, age) >= 4000);
     assert_eq!(w.show()["conditions"][0]["occurrence"]["cause"], "unknown");
 }
-
 #[test]
 fn the_record_drops_ended_occurrences_that_are_old_or_beyond_the_newest() {
     let w = Workspace::new();
