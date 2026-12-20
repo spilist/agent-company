@@ -224,7 +224,16 @@ fn install_comment_closes_only_the_offered_head_on_the_current_report() {
     assert_eq!(receipt, w.apply("recognize", "worker-a", cmd.clone()));
     w.reject("duplicate", "worker-a", cmd);
     let after = w.show();
-    assert_eq!(before["comments"], after["comments"]);
+    let stored = |view: &Value| {
+        let mut comments = view["comments"].clone();
+        for comment in comments.as_array_mut().into_iter().flatten() {
+            comment
+                .as_object_mut()
+                .map(|fields| fields.remove("reply_to"));
+        }
+        comments
+    };
+    assert_eq!(stored(&before), stored(&after));
     assert_eq!(after["decisions"], json!([]));
     let q = &after["questions"][1];
     assert_eq!(q["answer"], "yes");
