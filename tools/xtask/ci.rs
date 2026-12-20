@@ -4,11 +4,14 @@ use std::{collections::BTreeMap, io::Write, path::Path, process::Stdio};
 
 #[path = "../../crates/ac-cli/src/workspace/landing/verify_job.rs"]
 mod verify_job;
-use verify_job::{complete_list, recorded_pair, successful_job, unique_step, verified_tree};
+use verify_job::{complete_list, successful_job, unique_step};
 
 #[path = "meta_command.rs"]
 mod meta_command;
 use meta_command::MetaCommand;
+#[path = "ci_reuse.rs"]
+mod reuse;
+use reuse::matching_run;
 
 pub(super) fn meta(args: &[&str]) -> Option<Result> {
     let [target] = args else { return None };
@@ -103,41 +106,6 @@ fn proof(head: &str, base: &str, tree: &str, get: impl Fn(&str) -> Result<Value>
 }
 
 const SUITES: [&str; 4] = ["formal", "rust", "web", "docs"];
-
-fn matching_run(
-    sha: &str,
-    base: &str,
-    tree: &str,
-    number: u64,
-    current: Option<u64>,
-    get: impl Fn(&str) -> Result<Value>,
-) -> Result<Option<u64>> {
-    let runs = get(&format!(
-        "actions/workflows/verify.yml/runs?head_sha={sha}&event=pull_request&per_page=100"
-    ))?;
-    let (id, latest) = latest_verify(&runs, sha, number, current)?;
-    let green = latest["status"] == "completed" && latest["conclusion"] == "success";
-    if !green {
-        return Ok(None);
-    }
-    let attempt = latest["run_attempt"]
-        .as_u64()
-        .filter(|n| *n > 0)
-        .ok_or("Invalid Verify attempt")?;
-    let jobs = get(&format!("actions/runs/{id}/jobs?per_page=100"))?;
-    let steps = successful_steps(&jobs, "verify", id, attempt, sha)?;
-    let same = verified_tree(steps, sha) == Some(tree)
-        && recorded_pair(steps, number, sha).is_some_and(|(tested_base, _)| tested_base == base);
-    if !ci_reusable(green, same) {
-        return Ok(None);
-    }
-    if current.is_some() {
-        for name in SUITES {
-            successful_job(&jobs, name, id, sha, |a| a == attempt)?;
-        }
-    }
-    Ok(Some(id))
-}
 
 fn successful_steps<'a>(
     data: &'a Value,

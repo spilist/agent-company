@@ -1,7 +1,7 @@
 use super::*;
 
 pub fn cases() -> Result {
-    workflow_cases()?;
+    super::reuse::workflow_cases()?;
     let temp = tempfile::tempdir()?;
     let dir = temp.path();
     let assets = dir.join("assets");
@@ -96,7 +96,7 @@ pub fn cases() -> Result {
     git(&["checkout", "--detach", &docs])?;
     let prose = commit("docs/design/reviews/Plain Notes.md", "changed")?;
     let after = merge(&prose, &reader)?;
-    reuse_cases(dir, &docs, &reader, &before, &prose, &after)?;
+    super::reuse::reuse_cases(dir, &docs, &reader, &before, &prose, &after)?;
     let pull = |draft, a: &str, b: &str, checkout: &str| {
         classify(dir, "pull_request", draft, (a, b, checkout), false, || None)
     };
@@ -434,89 +434,6 @@ pub fn cases() -> Result {
             .collect::<Vec<_>>(),
         [2, 4, 7]
     );
-    Ok(())
-}
-
-fn workflow_cases() -> Result {
-    let workflow = fs::read_to_string(".github/workflows/verify.yml")?;
-    let types = workflow
-        .lines()
-        .skip_while(|l| *l != "  pull_request:")
-        .nth(1)
-        .and_then(|l| l.trim().strip_prefix("types: ["))
-        .and_then(|l| l.strip_suffix(']'))
-        .ok_or("pull_request lacks types")?;
-    for kind in ["opened", "synchronize", "reopened", "ready_for_review"] {
-        assert!(
-            types.split(',').any(|t| t.trim() == kind),
-            "pull_request types lack {kind}"
-        );
-    }
-    assert!(workflow.contains("CI_PR_NUMBER: ${{ github.event.pull_request.number }}"));
-    Ok(())
-}
-
-fn reuse_cases(
-    dir: &Path,
-    base: &str,
-    head: &str,
-    before: &str,
-    moved: &str,
-    after: &str,
-) -> Result {
-    let tree = |rev: &str| {
-        output(
-            command("git")
-                .current_dir(dir)
-                .args(["rev-parse", &format!("{rev}^{{tree}}")]),
-        )
-    };
-    let old = tree(before)?;
-    let new = tree(after)?;
-    let step = |name: String| json!({"name":name,"status":"completed","conclusion":"success"});
-    let job = |name: &str| json!({"name":name,"run_id":5,"run_attempt":1,"head_sha":head,"status":"completed","conclusion":"success"});
-    let mut verify = job("verify");
-    verify["steps"] = json!([
-        step(format!("Verified tree {old}")),
-        step(format!("Record tree for PR #7 base {base} merge {before}"))
-    ]);
-    let mut jobs = vec![verify];
-    jobs.extend(["formal", "rust", "web", "docs"].map(job));
-    let check = |base: &str, tree: &str, jobs: &[Value]| {
-        matching_run(head, base, tree, 7, Some(9), |path| {
-            if path.starts_with("actions/workflows/verify.yml/runs?") {
-                let run = |id, status: &str| json!({"name":"Verify","event":"pull_request","head_sha":head,"id":id,"run_attempt":1,"status":status,"conclusion":"success","pull_requests":[{"number":7}]});
-                Ok(
-                    json!({"total_count":2,"workflow_runs":[run(9,"in_progress"),run(5,"completed")]}),
-                )
-            } else {
-                assert_eq!(path, "actions/runs/5/jobs?per_page=100");
-                Ok(json!({"total_count":jobs.len(),"jobs":jobs}))
-            }
-        })
-    };
-    let plan = |base, merge, tree, draft| {
-        classify(
-            dir,
-            "pull_request",
-            draft,
-            (base, head, merge),
-            false,
-            || check(base, tree, &jobs).unwrap(),
-        )
-    };
-    assert_eq!(plan(base, before, &old, false)?["profile"], "docs-only");
-    assert_eq!(plan(base, before, &old, false)?["reused"], 5);
-    assert_eq!(plan(base, before, &old, true)?["run"], false);
-    assert_eq!(check(base, &new, &jobs)?, None);
-    assert_eq!(check(moved, &old, &jobs)?, None);
-    assert_eq!(plan(moved, after, &new, false)?["profile"], "full");
-    assert_eq!(check(moved, &new, &jobs)?, None);
-    for i in 1..jobs.len() {
-        jobs[i]["conclusion"] = json!("skipped");
-        assert!(check(base, &old, &jobs).is_err());
-        jobs[i]["conclusion"] = json!("success");
-    }
     Ok(())
 }
 
