@@ -3,6 +3,12 @@ use super::*;
 
 pub(super) fn command(peer: &Peer, w: &Workspace) -> Vec<String> {
     let mut command = host_command(w, "fixture");
+    if peer.root.join("replace-child").exists() {
+        command.splice(0..0, [
+            "/bin/sh".into(), "-ec".into(), r#""$@"; printf 2 > "$0""#.into(),
+            peer.slot().join("tree/.worker/.ac/agent").display().to_string(),
+        ]);
+    }
     if peer.root.join("change-path").exists() {
         command.splice(0..0, [
             "/bin/sh".into(), "-ec".into(), r#"
@@ -99,10 +105,15 @@ pub(super) fn trace(peer: &Peer) -> Option<(&'static str, PathBuf)> {
 
 #[test]
 fn restriction_during_create_or_enter_retires_the_empty_pane() {
-    for during_create in [true, false] {
+    for (during_create,agy) in [(true,false),(false,false),(true,true)] {
         let w = controller(&["fixture"], &[]);
         let peer = Peer::new(&w);
-        peer.stand.set(vec![peer.shell()]);
+        let shell = if agy {
+            crate::seat_tick_test::discovery::install(&peer.root, &peer.stand, "agy");
+            fs::rename(peer.root.join(".gemini"),peer.root.join("home/.gemini")).unwrap();
+            pane("%5","shell","","running",json!({"pid":77,"started":5,"cwd":peer.slot().join("tree")}))
+        } else { peer.shell() };
+        peer.stand.set(vec![shell.clone()]);
         switch(&w, "on", true, &["opencode"], 0);
         let hold = peer.store.join("network-hold");
         let restrict = move || fs::write(hold, "").unwrap();
@@ -127,12 +138,18 @@ fn restriction_during_create_or_enter_retires_the_empty_pane() {
             assert!(!files.join("entered").exists());
         }
         assert!(!files.join("agent").exists());
+        if agy {
+            peer.stand.screen("unfinished draft");
+            assert_eq!(peer.follow(&w)["act"], "wait");
+            assert!(peer.stand.posts(200).is_empty());
+            peer.stand.screen("");
+        }
         assert_eq!(peer.follow(&w)["act"], "close");
         peer.stand.set(vec![]);
         assert_eq!(peer.follow(&w)["act"], "release");
         assert_eq!(ledger(&w)[0].2, "finished");
         fs::remove_file(peer.store.join("network-hold")).unwrap();
-        peer.stand.set(vec![peer.shell()]);
+        peer.stand.set(vec![shell]);
         assert_eq!(peer.step(&w)["act"], "started");
         assert_eq!(peer.step(&w)["act"], "following");
         assert_eq!(peer.stand.posts(201).len(), 2);

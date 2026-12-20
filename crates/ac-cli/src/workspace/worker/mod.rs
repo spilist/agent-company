@@ -6,6 +6,7 @@ use std::{fs, io::Write, path::Path};
 mod start_failure;
 pub(super) use start_failure::StartFailure;
 
+mod agy;
 mod commands;
 mod exit_summary;
 pub use commands::{check, run};
@@ -408,7 +409,7 @@ fn enter(name: &str) -> Result<()> {
         }
         Ok((command, pi_credential))
     })();
-    let (mut command, pi_credential) = match configured {
+    let (command, pi_credential) = match configured {
         Ok(configured) => configured,
         Err(error) => {
             record_not_started(error.to_string())?;
@@ -429,24 +430,7 @@ fn enter(name: &str) -> Result<()> {
         record_not_started(format!("network hold {hold}"))?;
         return Err(format!("Worker not started: {hold}").into());
     }
-    let spawned = command.spawn();
-    let status = match spawned {
-        Ok(mut child) => {
-            if let Err(error) = write("agent", child.id().to_string()) {
-                // A child without its PID record cannot be followed by the starter.
-                let _ = child.kill();
-                let _ = child.wait();
-                record_not_started(error.to_string())?;
-                return Err(error);
-            }
-            let code = child.wait()?.code();
-            code.map_or("signal".into(), |code| code.to_string())
-        }
-        Err(error) => {
-            record_not_started(error.to_string())?;
-            return Err(error.into());
-        }
-    };
+    let result = launch::spawn(command, &record, &files, &tree, write, record_not_started);
     drop(pi_credential);
-    write("status", status)
+    result
 }
