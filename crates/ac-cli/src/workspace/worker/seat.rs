@@ -403,7 +403,7 @@ fn tick(
             .and_then(|a| a.iter().find(|t| t["id"] == *task_id));
         let Some(task) = task else { continue };
         let generation = task["state"]["generation"].as_u64().unwrap_or(1);
-        let basis = super::seat_policy::attempt_basis(task).to_owned();
+        let basis = super::seat_policy::attempt_basis(task);
         let wait = resume::pending_deadline(store, task_id, &basis, TRIGGER)
             .map_err(|error| fail(store, "check backoff", error))?
             .map(|until| ("backoff", until, String::new()))

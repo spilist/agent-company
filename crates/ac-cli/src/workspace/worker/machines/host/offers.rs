@@ -147,6 +147,7 @@ impl Controller<'_> {
                 continue;
             }
             let basis = crate::workspace::worker::seat_policy::attempt_basis(entry);
+            let basis = basis.as_str();
             if resume::pending_deadline(self.root, &task, basis, TRIGGER)?.is_some() {
                 backoff = true;
                 continue;
