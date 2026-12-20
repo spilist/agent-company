@@ -354,6 +354,31 @@ pub(crate) fn board_rows(
     )
 }
 
+pub(crate) fn snapshot_rows(
+    journal: &Journal,
+    goals: &[Goal],
+    threads: &[crate::workspace::board::ThreadView],
+    questions: &[QuestionView],
+    sessions: &[Session],
+    main: Option<&str>,
+    landing_full: bool,
+    first: bool,
+) -> Vec<Value> {
+    if first {
+        Vec::new()
+    } else {
+        board_rows(
+            journal,
+            goals,
+            threads,
+            questions,
+            sessions,
+            main,
+            landing_full,
+        )
+    }
+}
+
 pub(crate) fn candidates(view: &Value) -> Vec<String> {
     view["selection"]
         .as_array()

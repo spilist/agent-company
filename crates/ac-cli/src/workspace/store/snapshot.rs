@@ -310,19 +310,16 @@ fn project(
         }
     };
     let idle_offer = idle_offer::project(tx, &journal, threads.iter().map(|t| &t.thread), &goals)?;
-    let selection = if kind == SnapshotKind::First {
-        Vec::new()
-    } else {
-        worker::selection::board_rows(
-            &journal,
-            &goals,
-            &threads,
-            &questions,
-            &sessions,
-            mains.live.as_deref(),
-            worker::generated::landing_full(crate::workspace::landing::checks::load(tx)?),
-        )
-    };
+    let selection = worker::selection::snapshot_rows(
+        &journal,
+        &goals,
+        &threads,
+        &questions,
+        &sessions,
+        mains.live.as_deref(),
+        worker::generated::landing_full(crate::workspace::landing::checks::load(tx)?),
+        kind == SnapshotKind::First,
+    );
     let links = match kind {
         SnapshotKind::Look => Vec::new(),
         _ => links::all(&boards, &wiki, &repositories),
