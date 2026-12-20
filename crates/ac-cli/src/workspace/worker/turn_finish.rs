@@ -103,6 +103,22 @@ pub(super) fn task_phase(view: &Value, task: &str, name: &str) -> (String, bool)
     (phase, owner)
 }
 
+fn turn_error(exec: &super::turn_exec::Exec, no_session: bool) -> Option<String> {
+    let mut error = exec.error.clone();
+    if exec.timed_out {
+        error.get_or_insert_with(|| "turn process exceeded the time limit".to_owned());
+    } else if error.is_none() {
+        if let Some(code) = exec.exit.filter(|code| *code != 0) {
+            error = Some(format!("turn CLI exited with status {code}"));
+        } else if exec.exit.is_none() {
+            error = Some("turn CLI ended without an exit status".to_owned());
+        } else if no_session {
+            error = Some("turn CLI produced no session id".to_owned());
+        }
+    }
+    error
+}
+
 pub(super) fn finish_turn(
     ctx: &turn::Ctx<'_>,
     record: &mut Value,
@@ -114,23 +130,12 @@ pub(super) fn finish_turn(
     if let Some(session) = observed.or(exec.session.clone()) {
         record["provider_session"] = json!(session);
     }
+    let error = turn_error(&exec, record["provider_session"].is_null());
     record["tokens"] = exec.tokens;
     record["result"] = exec.result.clone().map_or(Value::Null, Value::String);
     record["exit"] = exec.exit.map_or(Value::Null, |code| json!(code));
     record["pid"] = Value::Null;
     record["start_ticks"] = Value::Null;
-    let mut error = exec.error;
-    if exec.timed_out {
-        error.get_or_insert_with(|| "turn process exceeded the time limit".to_owned());
-    } else if error.is_none() {
-        if let Some(code) = exec.exit.filter(|code| *code != 0) {
-            error = Some(format!("turn CLI exited with status {code}"));
-        } else if exec.exit.is_none() {
-            error = Some("turn CLI ended without an exit status".to_owned());
-        } else if record["provider_session"].is_null() {
-            error = Some("turn CLI produced no session id".to_owned());
-        }
-    }
     record["error"] = error.clone().map_or(Value::Null, Value::String);
     let view = ctx.view(task)?;
     let (phase, owner) = task_phase(&view, task, ctx.name);
@@ -289,4 +294,41 @@ pub(super) fn finish(ctx: &turn::Ctx<'_>, task: &str, record: &mut Value) -> Res
         format!("Ended: the turn worker {} released its slot", ctx.name),
         record,
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::turn_exec::Exec;
+    use super::*;
+    use serde_json::json;
+
+    fn exec(error: Option<&str>, timed_out: bool, exit: Option<i32>) -> Exec {
+        Exec {
+            session: None,
+            tokens: json!({}),
+            result: None,
+            exit,
+            timed_out,
+            error: error.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn an_earlier_collector_error_wins_over_the_timeout_error() {
+        assert_eq!(
+            turn_error(
+                &exec(Some("turn output exceeds the limit"), true, Some(1)),
+                false
+            ),
+            Some("turn output exceeds the limit".to_owned())
+        );
+        assert_eq!(
+            turn_error(&exec(None, true, None), false),
+            Some("turn process exceeded the time limit".to_owned())
+        );
+        assert_eq!(
+            turn_error(&exec(None, false, Some(3)), false),
+            Some("turn CLI exited with status 3".to_owned())
+        );
+    }
 }

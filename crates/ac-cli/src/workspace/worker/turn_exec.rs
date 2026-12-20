@@ -613,6 +613,16 @@ pub(super) fn collect_with(
     if !discard {
         let drain_deadline = Instant::now() + limits.drain_grace;
         loop {
+            if !timed_out && Instant::now() >= deadline {
+                timed_out = true;
+                discard = true;
+                if !killed {
+                    kill_group_pid(launch.pid);
+                    killed = true;
+                    kill_deadline = Some(Instant::now() + limits.kill_grace);
+                }
+                break;
+            }
             let mut progressed = false;
             if stdout_open {
                 match collector.pump(&mut stdout, &mut buf, true, true, limits.read_cap) {
@@ -911,6 +921,7 @@ print(json.dumps({"type":"item.completed","item":{"type":"agent_message","text":
     fn cleanup_spares_an_unrelated_same_user_process_group() {
         let dir = tempfile::tempdir().unwrap();
         let log = dir.path().join("turn.log");
+        let mut guard = Guard::default();
         let mut decoy_command = python("import time; time.sleep(5)", &[]);
         decoy_command
             .stdin(Stdio::null())
@@ -919,6 +930,7 @@ print(json.dumps({"type":"item.completed","item":{"type":"agent_message","text":
             .process_group(0);
         let mut decoy = decoy_command.spawn().unwrap();
         let decoy_pid = decoy.id();
+        guard.add(decoy_pid);
         let pid_file = dir.path().join("survivor.pid");
         let launch = spawn(python(
             r#"import json, subprocess, sys
@@ -929,7 +941,6 @@ with open(sys.argv[1], "w") as f:
 "#,
             &[pid_file.to_str().unwrap()],
         ));
-        let mut guard = Guard::default();
         guard.add(launch.pid);
         let (exec, elapsed) =
             collect_bounded(launch, limits(), &log, Duration::from_secs(8), |_| Ok(()));
@@ -1292,5 +1303,33 @@ with open(sys.argv[1], "w") as f:
         );
         assert!(elapsed < Duration::from_secs(3), "{elapsed:?}");
         wait_dead(side);
+    }
+
+    #[test]
+    fn a_timeout_discards_events_written_after_the_deadline() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("turn.log");
+        let launch = spawn(python(
+            r#"import json, sys, time
+print(json.dumps({"thread_id":"sess-timeout"}), flush=True)
+time.sleep(1.2)
+print(json.dumps({"type":"item.completed","item":{"type":"agent_message","text":"after-deadline"}}), flush=True)
+"#,
+            &[],
+        ));
+        let mut guard = Guard::default();
+        guard.add(launch.pid);
+        let mut limit = limits();
+        limit.seconds = 1;
+        limit.drain_grace = Duration::from_millis(500);
+        let (exec, elapsed) =
+            collect_bounded(launch, limit, &log, Duration::from_secs(8), |_| Ok(()));
+        assert!(exec.timed_out);
+        assert_eq!(exec.session.as_deref(), Some("sess-timeout"));
+        assert!(
+            exec.result.is_none(),
+            "post-deadline event must be discarded"
+        );
+        assert!(elapsed < Duration::from_secs(3), "{elapsed:?}");
     }
 }
