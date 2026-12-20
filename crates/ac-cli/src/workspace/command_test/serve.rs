@@ -69,6 +69,8 @@ impl Workspace {
             "AC_WORKER_LOADAVG_FILE",
             self.directory.path().join("loadavg"),
         );
+        server.env_remove("AC_WORKER_RESUME_KEY");
+        server.env_remove("AC_SEAT_KEY");
         if self.directory.path().join("resume-enabled").exists() {
             server.env("AC_WORKER_RESUME_KEY", self.credential("z-main"));
             server.env("AC_WORKER_RESUME_TARGET", "%1");
