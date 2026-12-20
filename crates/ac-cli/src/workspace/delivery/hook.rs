@@ -92,11 +92,12 @@ pub(in crate::workspace) fn mark(
         main.as_deref(),
         matches!(scope, Mark::Startup),
     );
+    // A route fault must not leave the markers of every other session unsynced.
+    let marked =
+        folder("pending").is_some_and(|folder| sync(&folder, root, endpoint, &wanted).is_ok());
     if main.is_some() {
         routes?;
     }
-    let marked =
-        folder("pending").is_some_and(|folder| sync(&folder, root, endpoint, &wanted).is_ok());
     Ok((waiting, marked))
 }
 
@@ -249,6 +250,84 @@ fn stop_limit(session: &str, identity: &str) -> bool {
     count < 3
 }
 
+/// Record the faults of one kind this session currently has and return the details that this
+/// audience was not already told. The tool channel and the Stop channel are told separately, since
+/// an agent may hear only one of them. An empty list clears the kind for both, so a recurrence after
+/// recovery is told again; a fault that persists or shrinks is never told twice.
+fn settle(session: &str, stop: bool, kind: &str, details: &[String]) -> Vec<String> {
+    let channel = if stop { "stop" } else { "tool" };
+    let held = folder("reply-fault")
+        .map(|dir| dir.join(session))
+        .is_some_and(|path| fs::metadata(path).is_ok_and(|m| m.len() > 0));
+    if details.is_empty() && !held {
+        return Vec::new();
+    }
+    let Some(mut file) = reply_file("reply-fault", session) else {
+        return details.to_vec();
+    };
+    let mut old = String::new();
+    if file.lock().is_err() || file.read_to_string(&mut old).is_err() {
+        return details.to_vec();
+    }
+    let one_line = |text: &str| text.replace('\n', " ");
+    let entry = |channel: &str, detail: &str| format!("{channel} {kind} {}", one_line(detail));
+    let keeps = |line: &&str| {
+        let mut words = line.splitn(3, ' ');
+        let (line_kind, detail) = (words.nth(1), words.next().unwrap_or(""));
+        // A different fault replaces the old one, so a fault that comes back is told again.
+        if line_kind == Some(kind) {
+            details.iter().any(|d| one_line(d) == detail)
+        } else {
+            details.is_empty()
+        }
+    };
+    let mut lines: Vec<&str> = old.lines().filter(keeps).collect();
+    let fresh: Vec<String> = details
+        .iter()
+        .filter(|detail| !old.lines().any(|line| line == entry(channel, detail)))
+        .cloned()
+        .collect();
+    let added: Vec<String> = fresh.iter().map(|detail| entry(channel, detail)).collect();
+    lines.extend(added.iter().map(String::as_str));
+    let text: String = lines.iter().map(|line| format!("{line}\n")).collect();
+    if old != text
+        && (file.rewind().is_err()
+            || file.write_all(text.as_bytes()).is_err()
+            || file.set_len(text.len() as u64).is_err())
+    {
+        return details.to_vec();
+    }
+    fresh
+}
+
+/// Add a new fault to a gate decision without changing what the gate decided.
+fn with_notice(output: &str, notice: &str) -> String {
+    let Ok(mut value) = serde_json::from_str::<Value>(output) else {
+        return output.to_owned();
+    };
+    let append = |text: &mut Value| {
+        if let Some(old) = text.as_str() {
+            *text = json!(format!("{old}\n{notice}"));
+        }
+    };
+    if let Some(fields) = value.as_object_mut() {
+        let message = fields.get("systemMessage").and_then(Value::as_str);
+        let message = message.map_or_else(|| notice.to_owned(), |m| format!("{m}\n{notice}"));
+        fields.insert("systemMessage".into(), json!(message));
+        if let Some(reason) = fields.get_mut("reason") {
+            append(reason);
+        }
+        if let Some(inner) = fields.get_mut("hookSpecificOutput") {
+            for key in ["permissionDecisionReason", "additionalContext"] {
+                if let Some(text) = inner.get_mut(key) {
+                    append(text);
+                }
+            }
+        }
+    }
+    format!("{value}\n")
+}
+
 pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
     let warning = |reason: &str| agent.hook_warning(hook, event, reason);
     if !generated::momentary(hook.subagent) || validate_key(&hook.session).is_err() {
@@ -261,7 +340,20 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
         let endpoint = marker_lines.next()?;
         let credential = marker_lines.next()?;
         let is_main = marker_lines.next() == Some("main");
-        if is_main && !generated::debt_gate(true, escape_available()) {
+        if is_main && generated::debt_gate(true, escape_available()) {
+            settle(&hook.session, hook.moment == Moment::Stop, "path", &[]);
+        } else if is_main {
+            // A stale `ac` stays stale; say it once, not on every tool call.
+            if settle(
+                &hook.session,
+                hook.moment == Moment::Stop,
+                "path",
+                &[String::new()],
+            )
+            .is_empty()
+            {
+                return Some(String::new());
+            }
             return Some(warning(
                 "Workspace reply gate disabled: the ac on PATH cannot perform reply and resolve. Upgrade it before relying on the hook.",
             ));
@@ -303,15 +395,30 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
                 .filter(|f| f.try_lock().is_ok())
                 .and_then(|f| remember(f, response.as_ref().err().map_or("", String::as_str)).ok())
                 .unwrap_or(true);
+        let stop = hook.moment == Moment::Stop;
         let response = match response {
-            Ok(r) => r,
-            Err(reason) if is_main && (changed || hook.moment == Moment::Stop) => {
-                return Some(warning(&format!("Reply check skipped. {reason}")));
+            Ok(r) => {
+                settle(&hook.session, stop, "outage", &[]);
+                r
+            }
+            Err(reason) if is_main => {
+                // Stop is the one place some agents hear a fault, so it is told once as well.
+                let told = if stop {
+                    !settle(&hook.session, true, "outage", std::slice::from_ref(&reason)).is_empty()
+                } else {
+                    changed
+                };
+                return Some(if told {
+                    warning(&format!("Reply check skipped. {reason}"))
+                } else {
+                    String::new()
+                });
             }
             Err(_) => return Some(String::new()),
         };
         let owed = response["owed"].as_array()?;
-        let routes_work = owed.iter().all(|item| {
+        // One unusable route holds only its own message; every other answer is still owed.
+        let routed = |item: &&Value| {
             let Some(thread) = item["thread"].as_str() else {
                 return false;
             };
@@ -322,14 +429,24 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
                         .zip(fs::canonicalize(credential).ok())
                         .is_some_and(|(a, b)| a == b)
             })
+        };
+        let (owed, held): (Vec<&Value>, Vec<&Value>) = owed.iter().partition(routed);
+        let mut held: Vec<String> = held
+            .iter()
+            .map(|item| item["thread"].as_str().unwrap_or("?").to_owned())
+            .collect();
+        held.sort();
+        held.dedup();
+        let fresh = settle(&hook.session, hook.moment == Moment::Stop, "route", &held);
+        let notice = (!fresh.is_empty()).then(|| {
+            format!(
+                "Workspace reply gate disabled for {}: a reply route is missing, ambiguous, or points elsewhere. Those messages are held, not answered from here; other replies are unaffected.",
+                held.join(", ")
+            )
         });
-        if !routes_work {
-            return Some(warning(
-                "Workspace reply gate disabled: a reply route is missing, ambiguous, or points elsewhere.",
-            ));
-        }
-        let lines = || {
-            owed
+        let gate = || -> Option<String> {
+            let lines = || {
+                owed
             .iter()
             .map(|item| {
                 if let Some(actor) = item["actor"].as_str().filter(|actor| *actor != "commander") {
@@ -352,76 +469,93 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
             })
             .collect::<Vec<_>>()
             .join("\n")
-        };
-        let identity = || {
-            let identities: Vec<_> = owed
-                .iter()
-                .map(|item| (&item["thread"], &item["comment"], &item["digest"]))
-                .collect();
-            Some(storage::digest(&serde_json::to_vec(&identities).ok()?))
-        };
-        if hook.moment == Moment::Stop {
-            let identity = identity()?;
-            if owed.is_empty() {
-                let _ = stop_limit(&hook.session, &identity);
-            } else if !stop_limit(&hook.session, &identity) {
-                return Some(agent.render(
-                    hook.moment,
-                    Some("Workspace replies remain on the dashboard; Stop limit reached."),
-                    None,
-                ));
-            } else {
-                return Some(format!(
-                    "{}\n",
-                    json!({"decision":"block", "reason":format!("Reply on the workspace page before ending the turn:\n{}", lines())})
-                ));
-            }
-        }
-        if hook.moment == Moment::PreTool {
-            if owed.iter().any(|item| {
-                item["old"] == true && item["actor"].as_str().is_none_or(|a| a == "commander")
-            }) {
-                if safe_command(event) {
-                    return Some(String::new());
-                }
-                return Some(format!(
-                    "{}\n",
-                    json!({"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":format!("Reply to overdue workspace messages first:\n{}", lines())}})
-                ));
-            }
-            if let Some(file) = hint
-                && generated::reply_hint(
-                    !owed.is_empty(),
-                    remember(file, &identity()?).unwrap_or(false),
-                )
-            {
-                let hint = if owed
+            };
+            let identity = || {
+                let identities: Vec<_> = owed
                     .iter()
-                    .any(|item| item["actor"].as_str().is_some_and(|a| a != "commander"))
-                {
-                    "Read owed_replies in ac workspace show ENDPOINT KEY as main. For peer requests use ac workspace reply --to THREAD COMMENT DIGEST TEXT. Answer commander messages separately with ac workspace reply THREAD TEXT."
+                    .map(|item| (&item["thread"], &item["comment"], &item["digest"]))
+                    .collect();
+                Some(storage::digest(&serde_json::to_vec(&identities).ok()?))
+            };
+            if hook.moment == Moment::Stop {
+                let identity = identity()?;
+                if owed.is_empty() {
+                    let _ = stop_limit(&hook.session, &identity);
+                } else if !stop_limit(&hook.session, &identity) {
+                    return Some(agent.render(
+                        hook.moment,
+                        Some("Workspace replies remain on the dashboard; Stop limit reached."),
+                        None,
+                    ));
                 } else {
-                    "Read owed_replies in ac workspace show ENDPOINT KEY as main and answer with ac workspace reply THREAD TEXT."
-                };
-                return Some(agent.render(hook.moment, None, Some(hint)));
+                    return Some(format!(
+                        "{}\n",
+                        json!({"decision":"block", "reason":format!("Reply on the workspace page before ending the turn:\n{}", lines())})
+                    ));
+                }
             }
-            return Some(String::new());
-        }
-        if !generated::hooked(true, agent.limit().is_some()) {
-            return Some(String::new());
-        }
-        let answer = match query("hook-claims", json!({"session":hook.session})) {
-            Ok(r) => r,
-            Err(reason) => {
-                return Some(warning(&format!("Workspace input check failed. {reason}")));
+            if hook.moment == Moment::PreTool {
+                if owed.iter().any(|item| {
+                    item["old"] == true && item["actor"].as_str().is_none_or(|a| a == "commander")
+                }) {
+                    if safe_command(event) {
+                        return Some(String::new());
+                    }
+                    return Some(format!(
+                        "{}\n",
+                        json!({"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":format!("Reply to overdue workspace messages first:\n{}", lines())}})
+                    ));
+                }
+                if let Some(file) = hint
+                    && generated::reply_hint(
+                        !owed.is_empty(),
+                        remember(file, &identity()?).unwrap_or(false),
+                    )
+                {
+                    let hint = if owed
+                        .iter()
+                        .any(|item| item["actor"].as_str().is_some_and(|a| a != "commander"))
+                    {
+                        "Read owed_replies in ac workspace show ENDPOINT KEY as main. For peer requests use ac workspace reply --to THREAD COMMENT DIGEST TEXT. Answer commander messages separately with ac workspace reply THREAD TEXT."
+                    } else {
+                        "Read owed_replies in ac workspace show ENDPOINT KEY as main and answer with ac workspace reply THREAD TEXT."
+                    };
+                    return Some(agent.render(hook.moment, None, Some(hint)));
+                }
+                return Some(String::new());
             }
+            if !generated::hooked(true, agent.limit().is_some()) {
+                return Some(String::new());
+            }
+            let answer = match query("hook-claims", json!({"session":hook.session})) {
+                Ok(r) => r,
+                Err(reason) => {
+                    return Some(warning(&format!("Workspace input check failed. {reason}")));
+                }
+            };
+            Some(answer["text"].as_str().map_or_else(String::new, |text| {
+                agent.render(hook.moment, None, Some(text))
+            }))
         };
-        Some(answer["text"].as_str().map_or_else(String::new, |text| {
-            agent.render(hook.moment, None, Some(text))
-        }))
+        let output = gate()?;
+        Some(match notice {
+            None => output,
+            Some(text) if output.is_empty() => warning(&text),
+            Some(text) => with_notice(&output, &text),
+        })
     };
     run().unwrap_or_else(|| {
         if marker_path().is_some_and(|path| path.exists()) {
+            if settle(
+                &hook.session,
+                hook.moment == Moment::Stop,
+                "marker",
+                &[String::new()],
+            )
+            .is_empty()
+            {
+                return String::new();
+            }
             return warning("Workspace reply gate disabled: the hook marker is unreadable.");
         }
         String::new()
