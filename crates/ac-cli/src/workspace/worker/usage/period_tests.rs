@@ -164,6 +164,10 @@ fn two_devices_and_one_real_delivery_match_independent_records() -> Result<()> {
     let head = format!("{:040x}", 8);
     let project = root.join(".claude/projects/test");
     fs::create_dir_all(&project)?;
+    let accept_at = time::OffsetDateTime::from_unix_timestamp(((now - 60_000) / 1000) as i64)
+        .map_err(|e| e.to_string())?
+        .format(&time::format_description::well_known::Rfc3339)
+        .map_err(|e| e.to_string())?;
     let stamp = time::OffsetDateTime::from_unix_timestamp((now / 1000) as i64)
         .map_err(|e| e.to_string())?
         .format(&time::format_description::well_known::Rfc3339)
@@ -180,7 +184,7 @@ fn two_devices_and_one_real_delivery_match_independent_records() -> Result<()> {
         "id":"delivered","state":{"phase":"accepted"},"repository":"app","latest_report":"r-delivered",
         "revisions":[{"consumer":"buyer"}],
         "reports":[{"id":"r-delivered","commit":commit}],
-        "assessments":[{"consumer":"buyer","report":"r-delivered","recorded_at":"2026-12-19T00:00:00Z","verdict":"accept",
+        "assessments":[{"consumer":"buyer","report":"r-delivered","recorded_at":accept_at,"verdict":"accept",
             "evidence":[{"reference":"reviewed files","observation":"Consumer observed the delivered result."}]}]
     });
     journal.execute("INSERT INTO missions VALUES('m','{}')", [])?;
