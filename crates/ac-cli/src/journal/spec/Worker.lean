@@ -289,11 +289,11 @@ def trustAlert (f : Facts) (child detected : Bool) : Bool :=
 theorem no_trust_alert_without_a_detected_dialog (f : Facts) (child : Bool) :
     trustAlert f child false = false := by simp [trustAlert]
 
-/-- An unmarked reported worker needs a recorded exit even while assigned.
+/-- A take or report requires a recorded exit even after a handoff.
 A failed pane listing can look empty while the agent still runs. -/
 def stand (f : Facts) : Standing :=
   if f.gone then
-    if f.marked || (if f.reported then f.exited else f.assigned && (!f.taken || f.exited)) then
+    if f.marked || (if f.reported || f.taken then f.exited else f.assigned) then
       (if f.dirty then .leftWork else .released)
     else .vanished
   else if f.assigned && !f.alive && f.exited && f.matching then
@@ -429,8 +429,11 @@ theorem a_pane_is_closed_exactly_when_marked_matching_and_owing_no_report :
       ((f.assigned = true ∧ f.alive = false ∧ f.exited = true) ∨ (f.taken = false ∨ f.reported = true)) := by facts
 
 theorem a_slot_is_released_exactly_after_its_dead_pane_is_gone_with_no_uncommitted_work :
-    ∀ f : Facts, (stand f).act = .release ↔ f.dirty = false ∧ ((f.gone = true ∧ (f.marked = true ∨ (f.reported = false ∧ f.assigned = true ∧ (f.taken = false ∨ f.exited = true)) ∨ (f.reported = true ∧ f.exited = true))) ∨ (f.gone = false ∧ f.matching = true ∧ f.assigned = true ∧ f.alive = false ∧ f.exited = true ∧ f.marked = false)) := by
+    ∀ f : Facts, (stand f).act = .release ↔ f.dirty = false ∧ ((f.gone = true ∧ (f.marked = true ∨ (f.reported = false ∧ f.taken = false ∧ f.assigned = true) ∨ ((f.reported = true ∨ f.taken = true) ∧ f.exited = true))) ∨ (f.gone = false ∧ f.matching = true ∧ f.assigned = true ∧ f.alive = false ∧ f.exited = true ∧ f.marked = false)) := by
   facts
+
+theorem handed_off_take_requires_exit_and_saved_work : ∀ f : Facts, f.gone = true → f.taken = true →
+    f.assigned = false → f.marked = false → ((stand f).act = .release ↔ f.exited = true ∧ f.dirty = false) := by facts
 
 /-- A missing pane cannot establish exit after a take, a report or loss of assignment. -/
 theorem a_missing_pane_alone_never_releases_a_worker :

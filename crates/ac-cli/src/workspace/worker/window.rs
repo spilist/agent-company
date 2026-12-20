@@ -10,6 +10,33 @@ use std::{
 
 const CONTROL: &str = ".ac";
 
+pub(super) const UNREADABLE_COMPOSER: &str =
+    "overlord: agent does not report whether its input is clear";
+
+pub(super) fn unsaved(tree: &Path, ended: bool) -> Result<bool> {
+    Ok(!slots::uncommitted(tree)?.is_empty() || (ended && slots::unreferenced(tree)?))
+}
+
+pub(super) fn guarded_exit(
+    agent: &str,
+    token: &str,
+    files: &Path,
+    send: impl FnOnce() -> Result<Option<String>>,
+) -> Result<Option<String>> {
+    if agent != "opencode" {
+        return send();
+    }
+    let held = files.join("exit-unreadable");
+    if slots::with_claim(token, |_| held.try_exists())?? {
+        return Ok(Some(UNREADABLE_COMPOSER.into()));
+    }
+    let result = send()?;
+    if result.as_deref() == Some(UNREADABLE_COMPOSER) {
+        write(token, held, "")?;
+    }
+    Ok(result)
+}
+
 /// The path survives slot reuse. A delayed reply must still belong to this claim.
 pub(super) fn write(token: &str, path: PathBuf, value: impl AsRef<[u8]>) -> Result<()> {
     Ok(slots::with_claim(token, |_| fs::write(path, value))??)

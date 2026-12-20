@@ -4,9 +4,6 @@ pub fn exit_summary(name: &str, pane: &str, reason: &str) -> String {
     summary(name, pane, reason, then, then)
 }
 
-/// The same for a worker a peer follows. Its next tick tries the exit again by itself, and once a
-/// person quit the agent it releases a clean slot (`stand` in Worker.lean); closing the window
-/// instead kills `enter` before it writes the exit status, and the slot stays held.
 pub fn peer_exit_summary(name: &str, pane: &str, reason: &str) -> String {
     let then = "and the next peer tick tries the exit again";
     summary(

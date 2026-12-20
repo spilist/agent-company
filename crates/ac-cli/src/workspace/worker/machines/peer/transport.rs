@@ -74,3 +74,17 @@ pub(super) fn ask(command: &[&str], request: &Value) -> Result<Value> {
     }
     Ok(serde_json::from_slice(&bytes)?)
 }
+
+#[test]
+fn a_peer_releasing_a_handed_off_take_requires_the_same_facts_and_limit_sequence() {
+    use serde_json::json;
+    let seen = json!({"taken":true,"assigned":false,"reported":false,"phase":"running"});
+    assert!(recheck(seen.clone(), &seen, true).is_err());
+    let mut now = seen.clone();
+    now["limit_sequence"] = Value::Null;
+    assert_eq!(recheck(now.clone(), &seen, true).unwrap(), None);
+    now["limit_sequence"] = json!(7);
+    assert_eq!(recheck(now.clone(), &seen, true).unwrap(), Some(7));
+    now["assigned"] = json!(true);
+    assert!(recheck(now, &seen, true).is_err());
+}

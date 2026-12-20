@@ -195,7 +195,7 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
     let pane = panes.iter().find(ours);
     let agent = pane.filter(|p| p.agent != "shell" && !p.state_approx);
     let certain = agent.and_then(|p| p.session_id.as_deref());
-    let dirty = !slots::uncommitted(&tree)?.is_empty();
+    let dirty = window::unsaved(&tree, marked || status.is_some())?;
     let facts = generated::Facts {
         gone: pane.is_none(),
         matching: pane.as_ref().is_some_and(here),
@@ -288,11 +288,13 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
             let refused = match (&status, session) {
                 (None, Some(session)) => {
                     let id = format!("{request}-exit");
-                    if worker.exit_key {
-                        overlord::exit_key(base, pane_id, session, &id, worker.exit)?
-                    } else {
-                        overlord::keys(base, pane_id, Some(session), &id, worker.exit)?
-                    }
+                    window::guarded_exit(agent_name, &token, &files, || {
+                        if worker.exit_key {
+                            overlord::exit_key(base, pane_id, session, &id, worker.exit)
+                        } else {
+                            overlord::keys(base, pane_id, Some(session), &id, worker.exit)
+                        }
+                    })?
                 }
                 (None, None) => Some("no registered session to type into".to_owned()),
                 _ => None,

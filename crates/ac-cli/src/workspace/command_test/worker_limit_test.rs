@@ -431,3 +431,6 @@ fn stale_exhaustion_record_cannot_start_on_go() {
     let record: Value = serde_json::from_slice(&fs::read(f.files.join("worker.json")).unwrap()).unwrap();
     assert!(record["free_exhausted"].is_null());
 }
+
+#[path = "go_handoff_repro.rs"]
+mod go_handoff_repro;
