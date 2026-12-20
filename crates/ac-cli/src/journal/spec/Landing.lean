@@ -45,8 +45,9 @@ def captureRoom (entries : Nat) : Bool := entries < 4
 def capturedTree (expected actual : Option String) : Bool := expected.isNone || expected == actual
 
 def screenPath (web markdown workspaceTest : Bool) : Bool := web && !markdown && !workspaceTest
-
-def screensReady (web : Bool) (changed : Option Bool) : Bool := !web || changed.isSome
+def screensReady (web : Bool) (recorded : Bool) : Bool := !web || recorded
+theorem unavailable_screen_record_satisfies (web : Bool) : screensReady web true = true := by simp [screensReady]
+theorem web_screen_without_record_waits : screensReady true false = false := by rfl
 
 def illustrated (changed : Option Bool) (attached : Bool) : Bool := !(changed == some true) || attached
 
