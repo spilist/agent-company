@@ -300,6 +300,7 @@ fn wrapper_survives_missing_target_and_reports_stale_or_missing_binary() {
             .current_dir(root.join("nested"))
             .env("HOME", root)
             .env("XDG_STATE_HOME", root)
+            .env("XDG_RUNTIME_DIR", root.join("run"))
             .env("AC_CONTEXT_GOAL", "shared")
             .env("CLAUDE_PROJECT_DIR", root)
             .stdin(Stdio::piped())
@@ -312,13 +313,15 @@ fn wrapper_survives_missing_target_and_reports_stale_or_missing_binary() {
         String::from_utf8(output.stdout).unwrap()
     };
     assert!(run("codex", "").contains("unavailable"));
+    assert_eq!(run("codex", ""), "", "the same failure is told once");
     fs::copy("/bin/true", &binary).unwrap();
     seal();
     fs::copy("/bin/false", &binary).unwrap();
-    assert!(run("codex", "").contains("failed verification"));
+    assert_eq!(run("codex", ""), "", "the same fault, now at verification");
     assert!(!root.join(".tools/context-verified").exists());
     seal();
     assert!(run("codex", "").contains("cannot report a stale build"));
+    assert_eq!(run("codex", ""), "", "a stale hook is told once");
     assert!(root.join(".tools/context-verified").exists());
     fs::copy("/bin/true", &binary).unwrap();
     assert!(run("codex", "").contains("failed verification"));
@@ -421,5 +424,9 @@ fn wrapper_survives_missing_target_and_reports_stale_or_missing_binary() {
         format!("gitdir: {}\n", tmp.path().join(".git").display()),
     )
     .unwrap();
-    assert!(run("codex", &prompt).contains("unavailable"));
+    assert_eq!(
+        run("codex", &prompt),
+        "",
+        "the same unavailable hook is told once"
+    );
 }

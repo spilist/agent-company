@@ -313,9 +313,8 @@ fn codex_main_gets_one_private_reminder_per_change_without_claiming_input() {
         format!("{}\n/missing\nmain\n", w.endpoint),
     )
     .unwrap();
-    let failed = |event, fields| -> Value {
-        serde_json::from_str(&said(hook_for(&w, event, fields, &broken, "codex"))).unwrap()
-    };
+    let spoken = |event, fields| said(hook_for(&w, event, fields, &broken, "codex"));
+    let failed = |event, fields| -> Value { serde_json::from_str(&spoken(event, fields)).unwrap() };
     let tool = failed("PreToolUse", json!({"tool_name":"Read"}));
     let context = &tool["hookSpecificOutput"]["additionalContext"];
     assert!(
@@ -327,8 +326,7 @@ fn codex_main_gets_one_private_reminder_per_change_without_claiming_input() {
     let stop = failed("Stop", json!({"stop_hook_active":false}));
     assert_eq!(stop["decision"], "block");
     assert_eq!(stop["reason"], *context);
-    let again = failed("Stop", json!({"stop_hook_active":true}));
-    assert_eq!(again, json!({"systemMessage":stop["systemMessage"]}));
+    assert_eq!(spoken("Stop", json!({"stop_hook_active":true})), "");
     say(&w, "commander", &thread, "another");
     let file = std::fs::File::open(runtime.join("agent-company/reply-hint").join(OWN)).unwrap();
     file.lock().unwrap();
@@ -494,5 +492,7 @@ fn owed_reply_blocks_stop_and_overdue_tools_until_a_reply_is_recorded() {
     );
 }
 
+#[path = "hook_fault.rs"]
+mod hook_fault;
 #[path = "peer_request.rs"]
 mod peer_request;
