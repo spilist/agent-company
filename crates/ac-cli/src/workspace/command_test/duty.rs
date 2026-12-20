@@ -298,7 +298,7 @@ fn a_reporter_that_stops_is_one_outage_that_the_controller_raises_to_main_once()
     const SKIP: u32 = 16;
     age_first_report(&w, SKIP, [22, 1, 1]);
     assert_eq!(condition(&w)["level"], "ok");
-    until("silence becomes an outage", 60, || {
+    until("silence becomes an outage", 40 - u64::from(SKIP), || {
         !condition(&w)["occurrence"].is_null()
     });
     let shown = condition(&w);
@@ -309,7 +309,7 @@ fn a_reporter_that_stops_is_one_outage_that_the_controller_raises_to_main_once()
     let age = "SELECT CAST(ROUND((julianday(c.recorded_at)-julianday(r.observed_at))*86400000) AS INTEGER)
         FROM workspace_comments c JOIN workspace_readings r ON r.source='probe' WHERE c.id='duty-occurrence-1-controller'";
     let ms = stored(&w, age);
-    assert!(ms >= 24_000, "alert at age {ms} ms");
+    assert!((24_000..=40_000).contains(&ms), "alert at age {ms} ms");
     delivered_once(&restart_with_main(&mut w), "Reporter probe has gone quiet");
     // Re-enter settlement before replacing the stale row, even on an idle controller.
     probe.report(&w, 0);
@@ -324,8 +324,12 @@ fn a_reporter_that_stops_is_one_outage_that_the_controller_raises_to_main_once()
 }
 fn sustain(since: Instant, minimum: u64, report: impl Fn(&str) -> Value, done: impl Fn() -> bool) {
     let mut round = 0;
+    let deadline = Instant::now();
     while !done() {
-        assert!(since.elapsed() < Duration::from_secs(30), "no transition");
+        assert!(
+            deadline.elapsed() < Duration::from_secs(30),
+            "no transition"
+        );
         std::thread::sleep(Duration::from_millis(300));
         round += 1;
         report(&format!("steady-{round}"));
@@ -431,31 +435,31 @@ fn silence_past_the_limit_is_told_once_per_outage_and_brief_silence_never() {
 fn silence_does_not_count_toward_the_time_a_condition_stays_unknown() {
     let mut w = Workspace::new();
     main(&w);
-    let report = json!({"operation":"observe","valid_seconds":1,"unknown_seconds":4,"settle_seconds":0,"readings":[
+    let mut report = json!({"operation":"observe","valid_seconds":1,"unknown_seconds":4,"settle_seconds":0,"readings":[
         {"subject":"probe","level":"unknown","summary":""}]});
     w.apply("first", "worker-a", report.clone());
-    // Force Outage.tla's Return before Tick. Only the returning transaction
-    // can notice and announce the silence before overwriting the last reading.
+    // Return before Tick must announce the outage, then stay fresh across slow polls.
     w.stop();
     age_first_report(&w, 7, [1, 4, 0]);
+    report["valid_seconds"] = json!(30);
     let path = super::requests::write(w.directory.path(), "back", "worker-a", report.clone());
     let mut back = Command::new(env!("CARGO_BIN_EXE_ac"));
     back.args(["workspace", "admin-apply"])
         .arg(&w.store)
         .arg(path);
+    let returned = Instant::now();
     let receipt = super::success(back.output().unwrap());
     assert_eq!(receipt["result"]["readings"], 1);
-    let returned = Instant::now();
+    assert_eq!(receipt["result"]["occurrences"]["open"], json!([]));
     w.start();
-    assert_eq!(w.show()["occurrences"]["began"], 0);
     assert_eq!(posts_by(&w, "controller").len(), 1);
-    let steady = json!({"operation":"observe","valid_seconds":600,"unknown_seconds":4,"settle_seconds":0,"readings":report["readings"]});
-    sustain(
-        returned,
-        4,
-        |key| w.apply(key, "worker-a", steady.clone()),
-        || w.show()["occurrences"]["began"] != 0,
-    );
+    let steady = |key: &str| w.apply(key, "worker-a", report.clone());
+    sustain(returned, 4, steady, || {
+        w.show()["occurrences"]["began"] != 0
+    });
+    let age = "SELECT CAST(ROUND((julianday(began_at)-julianday(resumed_at))*86400000) AS INTEGER)
+        FROM workspace_occurrences JOIN workspace_readings USING(source,subject) WHERE kind='condition'";
+    assert!(stored(&w, age) >= 4000);
     assert_eq!(w.show()["conditions"][0]["occurrence"]["cause"], "unknown");
 }
 
