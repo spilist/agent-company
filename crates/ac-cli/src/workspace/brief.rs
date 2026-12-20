@@ -359,7 +359,6 @@ pub fn project(
     })
 }
 
-/// The brief walks the journal in order. Check both sides before printing any row.
 pub(super) fn waits(view: &serde_json::Value) -> Result<serde_json::Value> {
     use crate::journal::types::{Outcome, Task};
     use serde::Deserialize;
