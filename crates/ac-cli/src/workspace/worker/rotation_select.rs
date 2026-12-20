@@ -79,6 +79,20 @@ fn now_ms() -> u64 {
         .map_or(0, |d| d.as_millis() as u64)
 }
 
+fn capability_decisions(caps: &Value, entries: &[Entry]) -> Vec<(String, bool, Option<bool>)> {
+    entries
+        .iter()
+        .map(|entry| {
+            let observable = worker(&entry.agent).is_some_and(|spec| observable(caps, spec));
+            (
+                entry.name.clone(),
+                observable,
+                overlord::delivers(caps, &entry.agent),
+            )
+        })
+        .collect()
+}
+
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub(crate) fn select_prepared(
     store: &Path,
@@ -96,7 +110,7 @@ pub(crate) fn select_prepared(
 ) -> Result<Selected> {
     for _ in 0..ATTEMPTS {
         let prepared = capture_snapshot(read, skips)?;
-        let caps = caps()?;
+        let caps_value = caps()?;
         let quotas = quota_source()?;
         let config = &prepared.roster;
         let entries: Vec<Entry> = match config {
@@ -111,6 +125,7 @@ pub(crate) fn select_prepared(
             .iter()
             .map(|entry| (entry.name.clone(), entry.agent.clone()))
             .collect();
+        let capability_snapshot = capability_decisions(&caps_value, &entries);
         let allowed =
             |entry: &Entry| named || (entry.name == entry.agent && entry.profile.is_none());
         let now = SystemTime::now()
@@ -122,7 +137,7 @@ pub(crate) fn select_prepared(
             let Some(spec) = worker(&entry.agent) else {
                 continue;
             };
-            if !observable(&caps, spec)
+            if !observable(&caps_value, spec)
                 || prepared
                     .skip
                     .iter()
@@ -187,7 +202,7 @@ pub(crate) fn select_prepared(
         let deliverable = |id: &str| match bindings.get(id) {
             Some((binding, _, _)) => {
                 let agent = agents.get(id).map(String::as_str).unwrap_or(id);
-                let advertised = overlord::delivers(&caps, agent);
+                let advertised = overlord::delivers(&caps_value, agent);
                 advertised != Some(false)
                     && (advertised.is_none()
                         || worker(agent).is_some_and(|spec| {
@@ -266,6 +281,9 @@ pub(crate) fn select_prepared(
                                 if binding.verify(PROVIDER_KEYS).is_err() {
                                     return Ok(true);
                                 }
+                                if capability_decisions(&caps()?, &entries) != capability_snapshot {
+                                    return Ok(true);
+                                }
                                 let fresh_exhausted = choice.entry.agent == "opencode"
                                     && binding.free_exhausted_today(now_ms());
                                 if fresh_exhausted != *exhausted {
@@ -317,6 +335,9 @@ pub(crate) fn select_prepared(
                 return Ok(false);
             };
             if binding.account() != choice.entry.account || binding.verify(PROVIDER_KEYS).is_err() {
+                return Ok(false);
+            }
+            if capability_decisions(&caps()?, &entries) != capability_snapshot {
                 return Ok(false);
             }
             let fresh_exhausted =

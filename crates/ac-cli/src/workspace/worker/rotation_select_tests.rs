@@ -4,7 +4,7 @@ use ac_agents::account::Binding;
 use serde_json::{Value, json};
 use std::{fs, time::UNIX_EPOCH};
 
-fn codex_entry(
+pub(super) fn codex_entry(
     dir: &std::path::Path,
     name: &str,
     profile: &str,
@@ -34,7 +34,7 @@ fn codex_account(native: &str) -> String {
     account
 }
 
-fn codex_fleet_fixture() -> (
+pub(super) fn codex_fleet_fixture() -> (
     tempfile::TempDir,
     String,
     impl Fn(&str) -> ac_agents::account::Binding,
@@ -69,11 +69,11 @@ fn codex_fleet_fixture() -> (
     (dir, account, bind)
 }
 
-fn fleet_caps() -> Value {
+pub(super) fn fleet_caps() -> Value {
     json!({"extensions":[{"id":"codex","kind":"agent","builtin":true,"enabled":true,"missing_requires":[]}]})
 }
 
-fn fleet_quotas(account: &str, positive: bool) -> Value {
+pub(super) fn fleet_quotas(account: &str, positive: bool) -> Value {
     let now = UNIX_EPOCH.elapsed().unwrap().as_millis() as u64;
     json!({"accounts":[{"id":account,"provider":"codex","updated_at":now,"windows":[{"remaining": if positive { 10 } else { 0 }},]}]})
 }

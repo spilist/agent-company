@@ -162,6 +162,9 @@ pub(super) fn observed(account: &Value, now: u64) -> Option<Quota> {
 }
 
 #[cfg(test)]
+#[path = "rotation_caps_tests.rs"]
+mod caps_tests;
+#[cfg(test)]
 #[path = "rotation_select_tests.rs"]
 mod select_tests;
 #[cfg(test)]
