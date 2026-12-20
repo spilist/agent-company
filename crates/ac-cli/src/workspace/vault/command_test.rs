@@ -145,3 +145,340 @@ fn failed_envelope_write_keeps_prior_key_and_document_usable() {
     run("verify", ENV, 0);
     only(&home.join(".config/agent-company/vault"));
 }
+
+fn matches(home: &Path, expected: &[u8]) {
+    let file = home.join("expected");
+    fs::write(&file, expected).unwrap();
+    vault(
+        home,
+        &[
+            "deliver",
+            "fixture",
+            "live",
+            "--",
+            "cmp",
+            "-",
+            file.to_str().unwrap(),
+        ],
+        b"",
+        0,
+    );
+}
+
+#[test]
+fn set_prompts_by_name_without_any_shell_and_keeps_other_values() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path();
+    vault(
+        home,
+        &["import", "fixture", "live"],
+        b"KEEP='old value'\nID=previous\n",
+        0,
+    );
+    let out = vault(
+        home,
+        &["set", "fixture", "live", "ID", "SECRET"],
+        b"synthetic-id\nsynthetic p@ss\n",
+        0,
+    );
+    let receipt: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(
+        receipt["settings"],
+        serde_json::json!({"ID":true,"KEEP":true,"SECRET":true})
+    );
+    assert!(!String::from_utf8_lossy(&out.stderr).contains("synthetic"));
+    matches(
+        home,
+        b"ID=synthetic-id\nKEEP='old value'\nSECRET='synthetic p@ss'\n",
+    );
+}
+
+#[test]
+fn set_changes_nothing_when_input_stops_empty_or_names_are_bad() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path();
+    let before: &[u8] = b"KEEP=old\n";
+    vault(home, &["import", "fixture", "live"], before, 0);
+    for (args, input) in [
+        (&["ID", "SECRET"][..], &b"synthetic-id\n"[..]),
+        (&["ID"], b"\n"),
+        (&["ID"], b"\x03\n"),
+        (&["ID"], b"a\\b\n"),
+        (&["ID"], b"   \n"),
+        (&["ID", "ID"], b"a\nb\n"),
+        (&["1BAD"], b"a\n"),
+    ] {
+        let mut full = vec!["set", "fixture", "live"];
+        full.extend(args);
+        vault(home, &full, input, 2);
+        matches(home, before);
+    }
+}
+
+#[test]
+fn set_creates_a_missing_scope_and_encodes_awkward_values_for_the_reader() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path();
+    vault(
+        home,
+        &["set", "fixture", "live", "ID"],
+        b"synthetic p@ss \"q\" # $x\n",
+        0,
+    );
+    let read = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .env("HOME", home)
+        .args(["vault", "deliver", "fixture", "live", "--", "tee", "got"])
+        .current_dir(home)
+        .status()
+        .unwrap();
+    assert!(read.success());
+    assert_eq!(
+        fs::read_to_string(home.join("got")).unwrap(),
+        "ID='synthetic p@ss \"q\" # $x'\n"
+    );
+}
+
+#[test]
+fn set_hides_input_on_a_real_terminal() {
+    use std::io::Read;
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path();
+    let mut child = Command::new("script")
+        .args([
+            "-qec",
+            &format!("{} vault set fixture live ID", env!("CARGO_BIN_EXE_ac")),
+            "/dev/null",
+        ])
+        .env("HOME", home)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn();
+    let Ok(child) = child.as_mut() else { return };
+    let mut out = child.stdout.take().unwrap();
+    let mut seen = Vec::new();
+    let mut byte = [0u8; 1];
+    while !seen.ends_with(b"ID: ") {
+        assert_eq!(out.read(&mut byte).unwrap(), 1, "{seen:?}");
+        seen.push(byte[0]);
+    }
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(b"synthetic-id\n")
+        .unwrap();
+    out.read_to_end(&mut seen).unwrap();
+    assert!(child.wait().unwrap().success());
+    assert!(
+        !String::from_utf8_lossy(&seen).contains("synthetic-id"),
+        "{seen:?}"
+    );
+    matches(home, b"ID=synthetic-id\n");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn set_cancels_without_enter_and_restores_the_terminal() {
+    use rustix::{
+        event::{PollFd, PollFlags, poll},
+        process::{Pid, Signal, kill_process},
+        pty::{OpenptFlags, grantpt, ioctl_tiocgptpeer, openpt, unlockpt},
+        termios::{LocalModes, tcgetattr},
+    };
+    use std::{
+        fs::File,
+        io::Read,
+        time::{Duration, Instant},
+    };
+    let home = tempfile::tempdir().unwrap();
+    let before = b"KEEP=prior\n";
+    vault(home.path(), &["import", "fixture", "live"], before, 0);
+    enum Cancellation {
+        Key(u8),
+        External(Signal),
+    }
+    use Cancellation::{External, Key};
+    for event in [
+        Key(3),
+        Key(4),
+        External(Signal::INT),
+        External(Signal::TERM),
+        External(Signal::HUP),
+    ] {
+        let flags = OpenptFlags::RDWR | OpenptFlags::NOCTTY | OpenptFlags::CLOEXEC;
+        let mut master = File::from(openpt(flags).unwrap());
+        grantpt(&master).unwrap();
+        unlockpt(&master).unwrap();
+        let slave = File::from(ioctl_tiocgptpeer(&master, flags).unwrap());
+        let modes = || tcgetattr(&slave).unwrap().local_modes;
+        let original = modes();
+        let mut child = Command::new("setsid")
+            .args([
+                "--ctty",
+                env!("CARGO_BIN_EXE_ac"),
+                "vault",
+                "set",
+                "fixture",
+                "live",
+                "A",
+                "B",
+            ])
+            .env("HOME", home.path())
+            .stdin(slave.try_clone().unwrap())
+            .stdout(slave.try_clone().unwrap())
+            .stderr(slave.try_clone().unwrap())
+            .spawn()
+            .unwrap();
+        let mut output = Vec::new();
+        for (prompt, input) in [
+            (b"A: ", b"fictional-first\n".as_slice()),
+            (b"B: ", b"fictional-second"),
+        ] {
+            while !output.ends_with(prompt) {
+                let timeout = Duration::from_secs(10).try_into().unwrap();
+                assert_eq!(
+                    poll(&mut [PollFd::new(&master, PollFlags::IN)], Some(&timeout)).unwrap(),
+                    1
+                );
+                let mut byte = [0];
+                master.read_exact(&mut byte).unwrap();
+                output.push(byte[0]);
+            }
+            assert!(!modes().contains(LocalModes::ECHO));
+            master.write_all(input).unwrap();
+        }
+        assert!(!String::from_utf8_lossy(&output).contains("fictional"));
+        match event {
+            Key(byte) => master.write_all(&[byte]).unwrap(),
+            External(sig) => kill_process(Pid::from_child(&child), sig).unwrap(),
+        }
+        let until = Instant::now() + Duration::from_secs(10);
+        while child.try_wait().unwrap().is_none() {
+            if Instant::now() >= until {
+                child.kill().unwrap();
+                child.wait().unwrap();
+                panic!("cancellation waited for Enter");
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(child.wait().unwrap().code(), Some(2));
+        assert_eq!(modes(), original);
+        master.write_all(b"next-input\n").unwrap();
+        let mut line = [0u8; 11];
+        (&slave).read_exact(&mut line).unwrap();
+        assert_eq!(&line, b"next-input\n");
+        matches(home.path(), before);
+    }
+    vault(
+        home.path(),
+        &["set", "fixture", "live", "A"],
+        b"resumed\n",
+        0,
+    );
+    matches(home.path(), b"A=resumed\nKEEP=prior\n");
+}
+
+#[test]
+fn set_succeeds_for_two_updates_of_the_same_scope() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path();
+    vault(
+        home,
+        &["import", "fixture", "live"],
+        b"KEEP=old\nID=before\n",
+        0,
+    );
+    vault(
+        home,
+        &["set", "fixture", "live", "ID"],
+        b"synthetic-first\n",
+        0,
+    );
+    vault(
+        home,
+        &["set", "fixture", "live", "ID"],
+        b"synthetic-second\n",
+        0,
+    );
+    matches(home, b"ID=synthetic-second\nKEEP=old\n");
+    let lock = fs::File::open(home.join(".config/agent-company/vault")).unwrap();
+    lock.lock().unwrap();
+    let spawn = |value: &str| {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_ac"))
+            .env("HOME", home)
+            .args(["vault", "set", "fixture", "live", "ID"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(value.as_bytes())
+            .unwrap();
+        child
+    };
+    let first = spawn("synthetic-first\n");
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    let second = spawn("synthetic-second\n");
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    drop(lock);
+    for child in [first, second] {
+        let out = child.wait_with_output().unwrap();
+        assert_eq!(out.status.code(), Some(0), "{out:?}");
+        for bytes in [&out.stdout, &out.stderr] {
+            let text = String::from_utf8_lossy(bytes);
+            assert!(!text.contains("synthetic"), "{text}");
+        }
+        let row: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(row["settings"], serde_json::json!({"ID":true,"KEEP":true}));
+    }
+    let final_path = home.join("final");
+    vault(
+        home,
+        &[
+            "deliver",
+            "fixture",
+            "live",
+            "--",
+            "tee",
+            final_path.to_str().unwrap(),
+        ],
+        b"",
+        0,
+    );
+    let final_value = fs::read_to_string(final_path).unwrap();
+    assert!(
+        final_value == "ID=synthetic-first\nKEEP=old\n"
+            || final_value == "ID=synthetic-second\nKEEP=old\n",
+        "{final_value}"
+    );
+}
+
+#[test]
+fn worker_flags_match_the_variable_reader() {
+    use ac_cli::workspace::vault::worker_provider_key;
+    let home = tempfile::tempdir().unwrap();
+    for (document, expected) in [
+        ("SAMPLE_ID=fictional # note\n", false),
+        ("SAMPLE_ID='fictional' # note\n", true),
+    ] {
+        for (operation, input) in [("import", document), ("list", ""), ("rotate", "")] {
+            let receipt = vault(
+                home.path(),
+                &[operation, "ac", "worker-codex"],
+                input.as_bytes(),
+                0,
+            );
+            let row: serde_json::Value = serde_json::from_slice(&receipt.stdout).unwrap();
+            let read = worker_provider_key(home.path(), "codex", "SAMPLE_ID");
+            assert_eq!(read.as_deref() == Some("fictional"), expected);
+            assert_eq!(row["settings"]["SAMPLE_ID"], expected);
+            assert!(!String::from_utf8_lossy(&receipt.stdout).contains("fictional"));
+        }
+    }
+}

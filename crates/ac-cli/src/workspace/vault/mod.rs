@@ -1,5 +1,7 @@
 //! Local operator CLI and the worker start's key reader. No workspace route ever receives a value or a key.
+mod hidden;
 mod sealed;
+mod set;
 use super::Result;
 use serde_json::json;
 use std::{
@@ -59,6 +61,7 @@ pub fn optional_setting(
         .ok_or_else(|| format!("Vault setting {name} must be a single-line value").into())
 }
 const HELP: &str = "usage: ac vault import|verify|list|rotate|delete SLUG DESTINATION
+       ac vault set SLUG DESTINATION NAME [NAME ...]
        ac vault project SLUG DESTINATION REQUEST_KEY HOST EXECUTOR
        ac vault project SLUG DESTINATION REQUEST_KEY --from-show < SHOW.json
        ac vault deliver SLUG DESTINATION -- PROGRAM [ARG ...]
@@ -67,8 +70,12 @@ import reads a complete UTF-8 .env from redirected stdin (1 MiB, 128 unique
 NAME=value assignments, optional export and quoted values). No expansion.
 Each of up to 256 scopes gets a fresh key on replacement. Use a completed
 source file or a transport that detects truncation before forwarding input.
+set asks for each NAME with echo off. Wait for each prompt. Ctrl-C cancels
+without Enter. Other names keep their values. Without a terminal, give one
+line per NAME on stdin. An empty line, EOF or a cancel changes nothing.
 verify reads stdin and returns 0 for identical bytes or 1 for a mismatch.
-list, import and rotate report only names and whether values are nonempty.
+list, import and rotate report names and whether values are nonempty.
+For worker scopes a flag means a locally readable one-line value, not sign-in.
 project prints a release_target request for workspace apply. Save it for
 identical retries. Use HOST EXECUTOR for a new target. For updates supply
 workspace show on stdin. Previously declared names absent from the vault
@@ -80,11 +87,10 @@ output is discarded. The caller authorizes that program to read all values
 in this scope. Run only under a dedicated trusted account. Never supply
 values as arguments. Errors exit 2.
 
-Destinations of ac that begin with worker- hold the provider key of a
-worker CLI profile, named worker- and that CLI. A worker start on this
-machine reads the one variable its profile names, from a single line holding
-a bare value of plain characters or a plainly quoted one without a backslash. project refuses
-these destinations. They are not release targets.
+Use import for destinations of ac that begin with worker-. A worker start
+on this machine reads the variable named by its profile from a single line
+holding plain characters or a plainly quoted value without a backslash.
+Quote the value before a trailing comment. project refuses worker scopes.
 
 Key files live under ~/.config/agent-company/vault and ciphertext under
 ~/.local/share/ac-vault. Keep both private and back them up
@@ -100,6 +106,7 @@ pub fn run(args: &[String]) -> Result<bool> {
     };
     validate_target(slug, destination)?;
     let bytes = match (op.as_str(), rest) {
+        ("set", names @ [_, ..]) => return set::run(slug, destination, names),
         ("import", []) => {
             let input = input()?;
             names(&input)?;
@@ -150,10 +157,19 @@ pub fn run(args: &[String]) -> Result<bool> {
         }
         _ => return Err(HELP.into()),
     };
+    let flags = if slug == WORKER_KEY_SLUG && destination.starts_with(WORKER_KEY_DESTINATION_PREFIX)
+    {
+        settings(&bytes)?
+            .into_iter()
+            .map(|(name, setting)| (name, setting.one_line.is_some()))
+            .collect()
+    } else {
+        names(&bytes)?
+    };
     writeln!(
         io::stdout().lock(),
         "{}",
-        json!({"slug":slug,"destination":destination,"settings":names(&bytes)?})
+        json!({"slug":slug,"destination":destination,"settings":flags})
     )?;
     Ok(true)
 }
