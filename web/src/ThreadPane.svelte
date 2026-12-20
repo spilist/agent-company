@@ -59,9 +59,11 @@
   }
   $effect(() => {
     if (!opened) return;
-    const active = mode === 'conversation' && available && data.actor === 'commander' && thread.finished && !thread.done;
+    const visibleReady = mode === 'conversation' && available && !document.hidden;
+    const active = visibleReady && data.actor === 'commander' && thread.finished && !thread.done;
     const digest = thread.coverage.digest, revision = thread.fold_revision ?? 0;
-    if (active && digest !== undefined && revision !== undefined) acknowledge();
+    if (!visibleReady || digest === undefined || revision === undefined) return;
+    if (active) acknowledge(); else firstOpen = false;
   });
   let loaded = $state(false);
   let heading: HTMLHeadingElement;
