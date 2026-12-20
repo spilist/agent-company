@@ -6,6 +6,18 @@ use std::{
     path::{Path, PathBuf},
 };
 
+pub(super) fn fixture(argv: &[String]) -> bool {
+    if Path::new(&argv[0])
+        .file_name()
+        .is_some_and(|n| n == "ac-test-playwright")
+        && argv.get(1).is_some_and(|arg| arg == "--version")
+    {
+        println!("Version 1.2.3");
+        return true;
+    }
+    false
+}
+
 fn directory() -> Result<PathBuf> {
     let common = PathBuf::from(git(&["rev-parse", "--git-common-dir"])?);
     Ok(common.join("ac-verify").join("reuse"))
