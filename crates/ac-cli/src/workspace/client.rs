@@ -15,7 +15,7 @@ impl std::fmt::Display for Refused {
 impl std::error::Error for Refused {}
 
 /// Every response is read whole, so each has a finite bound after decoding.
-/// Only the full snapshot may exceed the general one; image, vault and request-body limits are separate.
+/// State reads share the snapshot bound. Image, vault and request-body limits are separate.
 const RESPONSE_LIMIT: u64 = 16 << 20;
 const STATE_LIMIT: u64 = 256 << 20;
 
@@ -80,6 +80,8 @@ pub fn json_call_timed(
 ) -> Result<Value> {
     acting_call_timed(endpoint, credential, None, route, request, seconds)
 }
+
+pub const WORKERS: &str = "state?workers=true";
 
 pub fn task_call(endpoint: &str, credential: &Path, task: &str) -> Result<Value> {
     crate::journal::store::validate_key(task)?;
@@ -279,13 +281,32 @@ fn send(
             Refused(detail).into()
         });
     }
-    match parsed {
-        Ok(value) => Ok(value),
-        Err(_) => Err(
-            "Workspace response could not be read; outcome unknown, retry the identical request"
-                .into(),
-        ),
+    let value = parsed.map_err(
+        |_| "Workspace response could not be read; outcome unknown, retry the identical request",
+    )?;
+    if route == WORKERS {
+        let legacy = value.get("view").is_none() && value["comments"].is_array();
+        if (!legacy && value["view"] != "workers")
+            || value.get("task").is_some()
+            || !value["actor"].is_string()
+            || !value["journal"]["tasks"].is_array()
+            || !value["journal"]["missions"].is_array()
+            || ["sessions", "grants", "threads", "questions", "conditions"]
+                .iter()
+                .any(|key| !value[key].is_array())
+        {
+            return Err("Workspace response lacks worker supervision facts".into());
+        }
+        if legacy {
+            static WARNED: std::sync::Once = std::sync::Once::new();
+            WARNED.call_once(|| {
+                eprintln!(
+                    "Workspace server predates the narrow worker read; reading the whole snapshot"
+                );
+            });
+        }
     }
+    Ok(value)
 }
 
 pub(super) fn validate_endpoint(endpoint: &str) -> Result<()> {

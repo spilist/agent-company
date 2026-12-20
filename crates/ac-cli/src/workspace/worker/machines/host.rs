@@ -414,9 +414,11 @@ fn answer(root: &Path, endpoint: &str, key: &Path, host: &str) -> Result<Value> 
     let main = lifecycle::main_session(&db)?.ok_or("No current main")?;
     let key = seat::seat_credential(root, key, &main)
         .ok_or("Use the current main credential on the controller")?;
-    // Only selection reads the narrow board. Registration and recovery need full authority records.
+    // Registration and recovery need the authority records missing from seat selection.
     let route = match &request {
-        Request::Register { .. } | Request::Trust { .. } | Request::Finish { .. } => "state",
+        Request::Register { .. } | Request::Trust { .. } | Request::Finish { .. } => {
+            client::WORKERS
+        }
         _ => seat::STATE,
     };
     let controller = Controller {

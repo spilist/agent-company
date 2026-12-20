@@ -58,7 +58,9 @@ pub(super) fn peer_check(
             } else {
                 &seen["sortie"]
             },
-            comments: &seen["comments"],
+            notice_seen: &|id| {
+                Ok(super::reclaim::named(&seen["comments"], "id", &Value::from(id)).is_some())
+            },
             name,
             token,
             files,

@@ -143,7 +143,7 @@ pub(super) struct Check<'a> {
     pub(super) assigned: bool,
     pub(super) registered: Option<&'a str>,
     pub(super) sortie: &'a Value,
-    pub(super) comments: &'a Value,
+    pub(super) notice_seen: &'a dyn Fn(&str) -> Result<bool>,
     pub(super) last: Option<Episode>,
     pub(super) name: &'a str,
     pub(super) token: &'a str,
@@ -168,7 +168,7 @@ pub(super) fn limit(pane: &overlord::Pane) -> Option<WorkerLimit> {
 }
 
 impl Check<'_> {
-    fn sample(&self, pane: &overlord::Pane, first: bool) -> Option<Sample> {
+    fn sample(&self, pane: &overlord::Pane, first: bool) -> Option<Result<Sample>> {
         let standing = generated::stand(&generated::Facts {
             rested: rested(pane),
             ..*self.facts
@@ -186,19 +186,23 @@ impl Check<'_> {
             "uncertain":true,"reason":"","resume_when":""
         });
         let sample = |key: String, command: Value, confirm| {
-            Some(Sample {
+            Some(Ok(Sample {
                 request: json!({"key":key,"command":command}),
                 confirm,
-            })
+            }))
         };
         let limit = limit(pane).filter(|l| {
             pane.agent == "opencode" && l.qualifies(taken, standing, self.assigned, same)
         });
         if let Some(ref notice) = limit {
             let id = notice.notice_key(sortie);
-            if named(self.comments, "id", &json!(id)).is_none() {
-                command["worker_limit"] = json!(notice);
-                return sample(id, command, None);
+            match (self.notice_seen)(&id) {
+                Ok(false) => {
+                    command["worker_limit"] = json!(notice);
+                    return sample(id, command, None);
+                }
+                Ok(true) => (),
+                Err(error) => return Some(Err(error)),
             }
         }
         // Peers connected to an older controller keep the existing limit protocol.
@@ -268,7 +272,7 @@ impl Check<'_> {
         if self.sortie["id"].is_null() {
             return Ok(note);
         }
-        let Some(sample) = self.sample(p, true) else {
+        let Some(sample) = self.sample(p, true).transpose()? else {
             return Ok(note);
         };
         let send = |request: &Value| {
@@ -295,7 +299,7 @@ impl Check<'_> {
                 && q.cwd == p.cwd
                 && q.session_id == p.session_id
         });
-        if let Some(current) = confirmed.and_then(|q| self.sample(q, false)) {
+        if let Some(current) = confirmed.and_then(|q| self.sample(q, false)).transpose()? {
             send(&current.request)?;
         }
         Ok(note)

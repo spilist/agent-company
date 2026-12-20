@@ -14,6 +14,11 @@ use rusqlite::Connection;
 use serde_json::Value;
 use std::{fs, path::Path};
 
+#[path = "workers_view.rs"]
+mod workers_view;
+pub(in crate::workspace) use workers_view::workers_view;
+const SCHEMA: &str = "ac.workspace.v3";
+
 /// The workspace as `viewer` sees it; `session` narrows it to that session's conversations.
 pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<View> {
     snapshot(
@@ -172,13 +177,11 @@ fn project(
     let rev = installed.as_ref().map(|i| i.rev.as_str());
     board::pulse(rev, &questions, all_asked, &mut goals, &every, &journal, tx)?;
     let decisions = board::decisions(&journal, &every, all_asked);
-    let mut conditions = observed.conditions;
     let own_report_sequence = viewer
         .map(|actor| readings::report_sequence(tx, actor))
         .transpose()?
         .flatten();
-    duty::attach(tx, &mut conditions)?;
-    board::order(&mut conditions);
+    let conditions = ordered_conditions(tx, observed.conditions)?;
     let frames: Vec<Frame> = frames
         .into_iter()
         .filter(|f| threads.iter().any(|t| t.id == f.thread))
@@ -328,7 +331,7 @@ fn project(
     Ok(View {
         task: task.map(str::to_owned),
         history,
-        schema: "ac.workspace.v3",
+        schema: SCHEMA,
         actor: viewer.map(Into::into),
         grants: authority::grants(tx)?,
         commissions: lifecycle::all(tx)?,
@@ -366,6 +369,12 @@ fn project(
         perf,
         installed,
     })
+}
+
+fn ordered_conditions(db: &Connection, mut conditions: Vec<Condition>) -> Result<Vec<Condition>> {
+    duty::attach(db, &mut conditions)?;
+    board::order(&mut conditions);
+    Ok(conditions)
 }
 
 fn standing(db: &Connection, root: &Path) -> Result<Vec<Condition>> {
