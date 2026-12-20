@@ -33,7 +33,7 @@ fn argv_of_each_ac_run(
         .arg(command)
         .env_clear()
         .env("PATH", bin)
-        .env("AC_LOG", log.path())
+        .env("ARGV_LOG", log.path())
         .output()
         .unwrap();
     if !output.status.success() || !output.stdout.is_empty() || !output.stderr.is_empty() {
@@ -52,15 +52,7 @@ fn argv_of_each_ac_run(
 
 fn argc_then_nul_terminated_argv_recorder() -> tempfile::TempDir {
     let bin = tempfile::tempdir().unwrap();
-    let ac = bin.path().join("ac");
-    let shebang_built_like_other_admitted_fakes = concat!(
-        "#!",
-        "/bin/sh\nprintf '%s\\0' \"$#\" \"$@\" >>\"$AC_LOG\"\n"
-    );
-    fs::write(&ac, shebang_built_like_other_admitted_fakes).unwrap();
-    let mut permissions = fs::metadata(&ac).unwrap().permissions();
-    std::os::unix::fs::PermissionsExt::set_mode(&mut permissions, 0o755);
-    fs::set_permissions(&ac, permissions).unwrap();
+    crate::process_support::fixture(&bin.path().join("ac"), "argv-record");
     bin
 }
 
@@ -181,9 +173,13 @@ fn every_accepted_reply_with_a_tail_of_four_syntax_characters_runs_ac_once_with_
     let accepted: Vec<(String, Vec<String>)> = tails
         .iter()
         .map(|tail| format!("ac workspace reply t{tail}"))
-        .filter_map(|command| {
-            let words = literal_words_of_one_simple_command(&command)?;
-            safe_command(&bash(&command)).then_some((command, words))
+        .filter(|command| safe_command(&bash(command)))
+        .map(|command| {
+            let words = literal_words_of_one_simple_command(&command);
+            (
+                command.clone(),
+                words.unwrap_or_else(|| panic!("{command:?}")),
+            )
         })
         .collect();
     assert!(accepted.len() > 3000, "{} accepted", accepted.len());
