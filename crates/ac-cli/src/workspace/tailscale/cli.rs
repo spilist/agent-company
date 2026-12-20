@@ -277,13 +277,14 @@ fn propose_service(
     let body = format!("원격 MCP 팜 이름 `{service}`를 설정해 주세요.");
     let grounds = format!(
         "1. https://console.tailscale.com/admin/services 에서 **Define a Service**로 `{service}`를 만들고 endpoint `tcp:{port}`를 넣습니다 (또는 `services` scope를 가진 API로 정의합니다).\n\
-         2. 서비스를 맡을 호스트 기기는 태그 기반 신원이어야 합니다. 그 기기를 태그합니다.\n\
-         3. 호스트에서 실행합니다:\n\n\
+         2. 후보 기기에 이미 승인된 태그를 붙여 신원을 준비합니다(태그만으로는 핸들러를 게시하지 않습니다). 다른 기기에서 컨트롤러에 닿을 때는 `ENDPOINT`가 그 컨트롤러의 HTTPS 테일넷 주소여야 하고 기존 승인 경로가 있어야 합니다. 후보 호스트에서 MCP 입구를 실행합니다: `ac workspace mcp-http 127.0.0.1:4819 TOKEN_FILE ENDPOINT SESSION_CREDENTIAL THREAD read|write`. 이어받을 때도 같은 `TOKEN_FILE` 내용, 같은 세션 자격 증명, 같은 `AC_WORKSPACE_ENDPOINT`·`AC_MCP_THREAD`·`AC_MCP_MODE`를 써야 합니다. 토큰 파일이 없으면 새 토큰이 만들어져 기존 클라이언트가 401을 받습니다. 토큰·자격 증명 준비는 운영자/사령관의 승인된 비밀 경로가 필요하며 에이전트가 복사하지 않습니다.\n\
+         3. 후보 호스트에서 클라이언트의 기대 토큰 파일·THREAD·MODE·세션으로 `ac workspace mcp-check 127.0.0.1:4819 EXPECTED_TOKEN_FILE THREAD read|write EXPECTED_SESSION`을 실행해 통과하기 전에는 `tailscale serve`로 핸들러를 게시하거나 호스트를 승인하지 않습니다. 통과한 뒤 호스트에서 실행합니다:\n\n\
          ```sh\n\
          sudo tailscale serve --bg --service={service} --https={port} --set-path /mcp http://127.0.0.1:4819/mcp\n\
          ```\n\n\
-         4. 서비스 호스트 승인이 필요하면 Services 화면에서 승인합니다.\n\
-         5. 클라이언트는 기기 이름이 아니라 고정 주소 `{url}`를 씁니다. 맡는 기기를 바꿔도 이 주소는 그대로입니다.\n\
+         이 tailnet이 자동 승인을 쓰지 않으면 Services 화면에서 대기 중인 광고를 서비스 호스트로 승인합니다.\n\
+         4. 옛 서비스 호스트는 먼저 `sudo tailscale serve drain {service}`로 새 연결을 멈추고 `sudo tailscale serve clear {service}`(또는 같은 `--service={service}` 핸들러에 `off`)로 핸들러를 제거한 뒤 옛 입구와 토큰 사본을 제거합니다. 옛 기기 이름 핸들러는 별도로 `sudo tailscale serve --https={port} --set-path /mcp off`로 제거합니다. 그 뒤 기존 승인 경로가 있는 호스트에서 `ac workspace mcp-check {url} EXPECTED_TOKEN_FILE THREAD read|write EXPECTED_SESSION`으로 실제 `initialize`·`tools/list`·`status`를 확인합니다. 고정 주소 검사는 실행한 호스트의 경로만 확인하며 다른 클라이언트 경로를 대신하지 않습니다. 서비스 정의·태그·정책 grant·유닛 파일 같은 구성만으로 접속을 주장하지 않습니다.\n\
+         5. workspace controller/journal은 하나만 써야 합니다. 복사한 store를 다른 제공 기기에 두지 말고, 토큰 회전·제거는 모든 제공 기기와 옛 기기 이름 핸들러에 함께 적용합니다. 클라이언트는 고정 주소 `{url}`를 쓰므로 맡는 기기가 바뀌어도 주소는 그대로입니다.\n\
          6. 기존 `tag:grokbot` 접근 규칙은 `ac tailscale acl propose`가 보존한 채 `{service}` 대상 규칙을 더합니다."
     );
     let receipt = ask(
