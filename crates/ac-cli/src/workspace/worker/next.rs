@@ -27,9 +27,10 @@ pub struct NextWork {
     pub actor: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub why: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub revision: Option<u64>,
     pub reason: String,
 }
-
 impl NextWork {
     pub fn seat_reason(&self) -> String {
         match self.action {
@@ -186,6 +187,7 @@ fn blocked(action: &'static str, mission: &Goal, work: &GoalWork, reason: String
         phase: Some(work.phase),
         actor: None,
         why: None,
+        revision: None,
         reason,
     }
 }
@@ -206,31 +208,50 @@ pub fn project<C>(
             .iter()
             .find(|t| matches!(&t.target, Target::Task { id: task } if task == id && t.id == id))
     };
-    let mut open: Vec<&Goal> = goals.iter().filter(|goal| !goal.closed).collect();
-    open.sort_by(|a, b| a.mission.cmp(&b.mission));
+    let mut ordered: Vec<&Goal> = goals.iter().collect();
+    ordered.sort_by(|a, b| a.mission.cmp(&b.mission));
     let mut blocked_candidate: Option<NextWork> = None;
+    let mut create_candidate: Option<NextWork> = None;
     let mut open_without_work: Option<&Goal> = None;
-    for goal in &open {
-        if goal.work.is_empty() {
-            if let Some(mission) = journal.missions.iter().find(|m| m.id == goal.mission) {
-                let revision = mission.current();
-                if let Some(condition) = super::next_create::numbered_conditions(&revision.intent)
-                    .into_iter()
-                    .next()
-                {
-                    return Ok(Some(NextWork {
-                        action: "create",
-                        mission: Some(goal.mission.clone()),
-                        task: None,
-                        title: Some(revision.title.clone()),
-                        condition: Some(condition.clone()),
-                        phase: None,
-                        actor: Some("main".into()),
-                        why: Some(format!("revision {}", revision.revision)),
-                        reason: format!("goal revision condition has no task: {condition}"),
-                    }));
-                }
+    for goal in &ordered {
+        if let Some(mission) = journal.missions.iter().find(|m| m.id == goal.mission) {
+            let revision = mission.current();
+            let tasks: Vec<&Task> = tasks
+                .iter()
+                .filter(|task| task.mission == goal.mission)
+                .copied()
+                .collect();
+            let covered = |condition: &str| {
+                let condition = super::next_create::normalize(condition);
+                tasks.iter().any(|task| {
+                    let revision = task.requirements();
+                    let text = format!("{} {}", revision.title, revision.requirements);
+                    let text = super::next_create::normalize(&text);
+                    text.contains(&condition)
+                })
+            };
+            if let Some(condition) = super::next_create::numbered_conditions(&revision.intent)
+                .into_iter()
+                .find(|condition| !covered(condition))
+            {
+                create_candidate.get_or_insert(NextWork {
+                    action: "create",
+                    mission: Some(goal.mission.clone()),
+                    task: None,
+                    title: Some(revision.title.clone()),
+                    condition: Some(condition.clone()),
+                    phase: None,
+                    actor: Some("main".into()),
+                    why: Some(format!("revision {}", revision.revision)),
+                    revision: Some(revision.revision),
+                    reason: format!("goal revision condition has no task: {condition}"),
+                });
             }
+        }
+        if goal.closed {
+            continue;
+        }
+        if goal.work.is_empty() {
             open_without_work.get_or_insert(goal);
             continue;
         }
@@ -296,6 +317,7 @@ pub fn project<C>(
                     phase: Some(work.phase),
                     actor,
                     why,
+                    revision: None,
                     reason,
                 }
             };
@@ -388,6 +410,9 @@ pub fn project<C>(
     if let Some(work) = blocked_candidate {
         return Ok(Some(work));
     }
+    if let Some(work) = create_candidate {
+        return Ok(Some(work));
+    }
     if let Some(goal) = open_without_work {
         return Ok(Some(NextWork {
             action: "stop",
@@ -398,6 +423,7 @@ pub fn project<C>(
             phase: None,
             actor: None,
             why: None,
+            revision: None,
             reason: format!("open_without_work:{}", goal.mission),
         }));
     }
@@ -426,6 +452,7 @@ pub fn project<C>(
             phase: None,
             actor: None,
             why: None,
+            revision: None,
             reason,
         }));
     }
@@ -442,6 +469,7 @@ pub fn project<C>(
             phase: None,
             actor: Some("main".into()),
             why: perf.rev.clone(),
+            revision: None,
             reason: perf.summary.trim().to_owned(),
         }));
     }

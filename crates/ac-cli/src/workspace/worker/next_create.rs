@@ -2,6 +2,10 @@ use super::super::Result;
 use crate::journal::types::Mission;
 use rusqlite::{Connection, OptionalExtension};
 
+pub(super) fn normalize(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 pub(super) fn numbered_conditions(intent: &str) -> Vec<String> {
     let mut found: Vec<String> = Vec::new();
     for line in intent.lines() {
@@ -42,6 +46,12 @@ fn materialize_inner(
     let mission: Mission =
         crate::journal::store::load(db, "SELECT document FROM missions WHERE id=?1", mission_id)?;
     let revision = mission.current().revision;
+    if next["revision"]
+        .as_u64()
+        .is_some_and(|seen| seen != revision)
+    {
+        return Ok("stop:condition_stale".into());
+    }
     let thread: Option<String> = db
         .query_row(
             "SELECT thread FROM workspace_interpretations
@@ -81,3 +91,7 @@ fn materialize_inner(
         .unwrap_or(condition);
     Ok(format!("next_created:{created}"))
 }
+
+#[cfg(test)]
+#[path = "next_create_tests.rs"]
+mod tests;
