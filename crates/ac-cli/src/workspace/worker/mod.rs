@@ -6,33 +6,27 @@ use std::{fs, io::Write, path::Path};
 pub(super) struct StartFailure {
     pub message: String,
 }
-
 impl StartFailure {
     fn pre(message: String) -> Self {
         Self { message }
     }
-
     fn held<E: std::fmt::Display>(error: E) -> Self {
         Self {
             message: error.to_string(),
         }
     }
 }
-
 impl std::fmt::Display for StartFailure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(&self.message)
     }
 }
-
 impl std::error::Error for StartFailure {}
-
 impl From<String> for StartFailure {
     fn from(message: String) -> Self {
         Self::pre(message)
     }
 }
-
 impl From<&str> for StartFailure {
     fn from(message: &str) -> Self {
         Self::pre(message.to_owned())
@@ -91,10 +85,14 @@ pub(crate) mod seat_policy;
 pub(super) mod seat_settings;
 mod seat_skip;
 mod trust_alert;
+mod turn;
+mod turn_exec;
+mod turn_finish;
+mod turn_run;
+mod turn_wake;
 pub(super) mod usage;
 mod window;
 use window::{prompt_tail, window};
-
 mod help;
 use help::HELP;
 
@@ -317,6 +315,7 @@ fn start(
     Ok(record)
 }
 
+pub(crate) use turn_wake::wake_all as wake_turns;
 fn enter(name: &str) -> Result<()> {
     let (token, tree, files, mut record) = held(name)?;
     record["free_exhausted"] = Value::Null;

@@ -164,6 +164,13 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     every(2, state.clone(), "resume waiting workers", move |store| {
         super::worker::resume::configured(store, &resume_endpoint)
     });
+    if std::env::var("AC_TURN_WAKE").as_deref() != Ok("off") {
+        let wake_endpoint = local.clone();
+        every(2, state.clone(), "wake turn workers", move |store| {
+            super::worker::wake_turns(store, &wake_endpoint);
+            Ok(None)
+        });
+    }
     every(
         2,
         state.clone(),
