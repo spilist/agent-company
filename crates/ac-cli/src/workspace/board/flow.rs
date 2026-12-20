@@ -45,8 +45,8 @@ fn reason(w: &GoalWork, report: Option<&Report>) -> String {
     short(&w.standing)
 }
 
-pub(in crate::workspace) fn attach_to_whole_view(mut view: View, whole: bool) -> View {
-    if whole {
+pub(in crate::workspace) fn attach_to_whole_view(mut view: View, unscoped: bool) -> View {
+    if unscoped && view.task.is_none() {
         view.home.flow = Some(project(&view));
     }
     view

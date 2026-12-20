@@ -465,4 +465,6 @@ pub(crate) fn project(
 }
 
 #[cfg(test)]
+mod readings_test;
+#[cfg(test)]
 mod tests;
