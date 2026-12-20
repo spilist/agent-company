@@ -1,6 +1,7 @@
 //! Thin wrappers around the tmux CLI. Called only on demand (a browser request).
 
 use std::io::Write;
+use std::os::unix::fs::{FileTypeExt, MetadataExt};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -67,12 +68,107 @@ fn ensure_bell_hook(server_pid: u64) {
     }
 }
 
+// tmux can exit with its final session. Save the responding server's identity.
+// An unrelated or replaced socket can produce exactly the same refusal.
+const SERVER: &str = "#{pid}\t#{socket_path}";
+static OBSERVED: Mutex<Option<Server>> = Mutex::new(None);
+
+struct Server {
+    pid: i32,
+    socket: String,
+    identity: (u64, u64, i128),
+}
+
+fn socket_identity(path: &str) -> Option<(u64, u64, i128)> {
+    let m = std::fs::symlink_metadata(path).ok()?;
+    m.file_type()
+        .is_socket()
+        .then(|| (m.dev(), m.ino(), crate::fs_util::mtime_ns(&m)))
+}
+
+fn observe_server(raw: &str) -> Option<&str> {
+    let (server, panes) = raw.split_once('\n')?;
+    let (pid, path) = server.split_once('\t')?;
+    let pid = pid.parse::<i32>().ok().filter(|p| *p > 0)?;
+    if !std::path::Path::new(path).is_absolute() {
+        return None;
+    }
+    let mut observed = crate::fs_util::lock(&OBSERVED);
+    // A delayed scan of an exited server must leave the live observation intact.
+    if let Some(identity) = socket_identity(path)
+        && unsafe { libc::getpgid(pid) } >= 0
+    {
+        *observed = Some(Server {
+            pid,
+            socket: path.to_owned(),
+            identity,
+        });
+    }
+    Some(panes)
+}
+
+impl Server {
+    fn gone(&self, out: &std::process::Output) -> bool {
+        out.status.code() == Some(1)
+            && out.stdout.is_empty()
+            && out.stderr == format!("no server running on {}\n", self.socket).as_bytes()
+            && unsafe { libc::getpgid(self.pid) } == -1
+            && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
+            && socket_identity(&self.socket) == Some(self.identity)
+    }
+}
+
+/// Releasing a checkout needs a fresh, complete answer or a confirmed server exit.
+pub(crate) fn occupancy() -> Result<Vec<(String, String)>, String> {
+    // The caller gives up after two seconds. A stalled server must also release this HTTP worker.
+    let out = crate::daemon::output_within(
+        Command::new(tmux_bin())
+            .args(["-u", "display-message", "-p", SERVER, ";"])
+            .args(["list-panes", "-a", "-F", "#{pane_id}\t#{pane_current_path}"])
+            .args([";", "display-message", "-p", "end-of-panes"])
+            .stdin(Stdio::null()),
+        std::time::Duration::from_secs(1),
+    )
+    .map_err(|e| e.to_string())?;
+    read_occupancy(&out)
+}
+
+fn read_occupancy(out: &std::process::Output) -> Result<Vec<(String, String)>, String> {
+    if !out.status.success() && crate::fs_util::lock(&OBSERVED).as_ref().is_some_and(|s| s.gone(out)) {
+        return Ok(Vec::new());
+    }
+    // A bounded pipe drain may return a prefix, including a whole number of rows.
+    let raw = std::str::from_utf8(&out.stdout)
+        .ok()
+        .filter(|_| out.status.success())
+        .and_then(|s| s.strip_suffix("end-of-panes\n"))
+        .filter(|s| s.is_empty() || s.ends_with('\n'))
+        .and_then(observe_server)
+        .ok_or_else(|| "incomplete pane occupancy".to_string())?;
+    parse_occupancy(raw)
+}
+
+fn parse_occupancy(raw: &str) -> Result<Vec<(String, String)>, String> {
+    raw.split_terminator('\n')
+        .map(|line| {
+            line.split_once('\t')
+                .filter(|(id, cwd)| {
+                    crate::live::valid_id(id, '%')
+                        && std::path::Path::new(cwd).is_absolute()
+                        && !cwd.contains(['\t', '\r', char::REPLACEMENT_CHARACTER])
+                })
+                .map(|(id, cwd)| (id.to_owned(), cwd.to_owned()))
+                .ok_or_else(|| "incomplete pane occupancy".to_string())
+        })
+        .collect()
+}
+
 pub fn list_panes() -> Vec<Pane> {
     let fmt = "#{pane_id}\t#{session_name}\t#{window_index}\t#{pane_index}\t#{pane_pid}\t#{pane_current_path}\t#{window_name}\t#{session_id}\t#{pane_top}\t#{pane_left}\t#{@overlord_bell}\t#{pid}\t#{pane_title}";
     // Polled every two seconds per dashboard: report a failure (e.g. no server
     // running) when it starts or changes, not on every poll into an unrotated log.
     static LAST_ERROR: Mutex<String> = Mutex::new(String::new());
-    let out = run(&["list-panes", "-a", "-F", fmt]);
+    let out = run(&["display-message", "-p", SERVER, ";", "list-panes", "-a", "-F", fmt]);
     let raw = {
         let mut last = LAST_ERROR.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         match out {
@@ -89,7 +185,7 @@ pub fn list_panes() -> Vec<Pane> {
             }
         }
     };
-    let (panes, server_pid) = parse_panes(&raw);
+    let (panes, server_pid) = parse_panes(observe_server(&raw).unwrap_or(&raw));
     if let Some(pid) = server_pid {
         ensure_bell_hook(pid);
     }
@@ -326,6 +422,47 @@ pub fn run_prefix_command(pane: &str, cmd: &str) -> Option<Result<(), String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn the_last_pane_needs_a_known_socket_and_a_departed_server() {
+        use std::os::unix::{net::UnixListener, process::ExitStatusExt};
+        let socket = std::env::temp_dir().join(format!("last-pane-{}", std::process::id()));
+        let path = socket.display();
+        let listener = UnixListener::bind(&socket).unwrap();
+        let mut server = Command::new("cat").stdin(Stdio::piped()).spawn().unwrap();
+        let mut out = std::process::Output {
+            status: std::process::ExitStatus::from_raw(1 << 8),
+            stdout: vec![],
+            stderr: format!("no server running on {path}\n").into_bytes(),
+        };
+        assert!(read_occupancy(&out).is_err());
+        let rows = format!("{}\t{path}\n%0\t/slot\n", server.id());
+        assert_eq!(observe_server(&rows), Some("%0\t/slot\n"));
+        drop(listener);
+        assert!(read_occupancy(&out).is_err());
+        assert!(server.wait().unwrap().success());
+        // A concurrent scan can finish draining its output after the last pane exits.
+        assert_eq!(observe_server(&rows), Some("%0\t/slot\n"));
+        assert!(read_occupancy(&out).unwrap().is_empty());
+        let message = std::mem::take(&mut out.stderr);
+        out.stderr = b"no server running on /other\n".to_vec();
+        assert!(read_occupancy(&out).is_err());
+        out.stderr = message;
+        out.stdout = b"%0\t/slot\n".to_vec();
+        assert!(read_occupancy(&out).is_err());
+        out.stdout.clear();
+        std::fs::remove_file(&socket).unwrap();
+        assert!(read_occupancy(&out).is_err());
+    }
+
+    #[test]
+    fn occupancy_keeps_spaces_and_rejects_partial_lists() {
+        let panes = parse_occupancy("%2\t/a b\n%5\t/한 글\n").unwrap();
+        assert_eq!(panes[1], ("%5".to_string(), "/한 글".to_string()));
+        for last in ["%3\t", "%3\trel", "%\t/b", "broken", "%3\t/x\t/y", "%4\t/\u{fffd}"] {
+            assert!(parse_occupancy(&format!("%2\t/a b\n{last}\n")).is_err());
+        }
+    }
+
     #[test]
     fn panes_parse_titles_with_tabs_and_list_grouped_sessions_once() {
         let out = "%0\ta\t0\t0\t100\t/x\tzsh\t$0\t0\t0\t3\t4200\tReady | one\ttwo\n\

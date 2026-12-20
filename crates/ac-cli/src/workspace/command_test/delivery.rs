@@ -19,7 +19,7 @@ struct Stand {
     panes: Vec<Value>,
     peers: Vec<Value>,
     base: String,
-    then: Option<Vec<Value>>,
+    then: std::collections::VecDeque<Vec<Value>>,
     answer: Option<(u16, &'static str)>,
     lost: Option<Value>,
     held: bool,
@@ -101,13 +101,8 @@ impl Overlord {
             });
         }
         let mut stand = self.0.lock().unwrap();
-        let (status, answer) = if head.starts_with("get /api/sessions?watcher=1 ") {
-            stand.observations += 1;
-            let listed = json!({"host":"fixture","now":0,"sessions":stand.panes});
-            if let Some(next) = stand.then.take() {
-                stand.panes = next;
-            }
-            (200, listed)
+        let (status, answer) = if let Some(sessions) = stand.sessions(&head) {
+            (200, sessions)
         } else if head.starts_with("get /api/screen?") {
             (200, json!({"text":stand.screen,"cursor":{"x":2,"y":1}}))
         } else if head.starts_with("get /api/capabilities ") {
@@ -182,7 +177,7 @@ impl Overlord {
         self.0.lock().unwrap().extensions = extensions;
     }
     fn then(&self, panes: Vec<Value>) {
-        self.0.lock().unwrap().then = Some(panes);
+        self.0.lock().unwrap().then.push_back(panes);
     }
     pub(super) fn answers(&self, answer: Option<(u16, &'static str)>) {
         self.0.lock().unwrap().answer = answer;

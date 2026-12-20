@@ -444,9 +444,16 @@ pub(super) fn clear_exit_refusals(
 
 pub(super) fn live_in_slot(
     base: &str,
-    record_cwd: &str,
+    record: &Value,
+    natural: bool,
     tree: &Path,
 ) -> Result<Option<(String, String)>> {
+    if natural {
+        return Ok(
+            super::window::occupant(base, record, tree)?.map(|id| (id, "a process".to_owned()))
+        );
+    }
+    let record_cwd = record["cwd"].as_str().unwrap_or_default();
     let sessions = super::overlord::sessions(base)?;
     let live = sessions.into_iter().find(|pane| {
         (pane.cwd == record_cwd || super::window::launch_dir(tree, &pane.cwd))

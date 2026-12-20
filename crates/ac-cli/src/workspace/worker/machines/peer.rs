@@ -56,8 +56,7 @@ fn launch(
         "agent":record["agent"],"pane":record["pane"]}))
 }
 
-/// Releases the slot only after the controller confirmed the finish.
-fn finish(store: &Path, command: &[&str], name: &str, token: &str) -> Result<()> {
+fn finish(store: &Path, command: &[&str], name: &str) -> Result<()> {
     let reply = ask(command, &json!({"op":"finish","name":name,"gone":true}))?;
     if reply["act"] != "finished" {
         return Err(format!("The controller did not finish {name}: {reply}").into());
@@ -65,9 +64,6 @@ fn finish(store: &Path, command: &[&str], name: &str, token: &str) -> Result<()>
     let key = key_path(store, name)?;
     if key.exists() {
         fs::remove_file(key)?;
-    }
-    if !token.is_empty() {
-        slots::release(token, false)?;
     }
     Ok(())
 }
@@ -181,6 +177,7 @@ pub(in crate::workspace) async fn serve_facts(
 
 fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str) -> Result<Value> {
     let (token, tree, files, record) = held(name)?;
+    let entered = files.join("entered").try_exists()?;
     let (status, marked, child) = window::markers(&token, &files)?;
     let ours = |p: &&overlord::Pane| {
         let shell = json!(p.pid) == record["pid"] && json!(p.started) == record["started"];
@@ -211,6 +208,8 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
         alive: agent.is_some(),
     };
     let standing = generated::peer_stand(&facts, seen["retiring"] == true);
+    let natural = generated::natural_exit(&facts, record["agent"] == "pi", entered);
+    let standing = generated::after_entry(natural, facts.exited, facts.gone, standing);
     let (pre_take, pre_limit) =
         super::super::limit_peer::peer_pre_take(&seen, key.exists(), facts.rested, agent);
     let mut act = generated::standing_act(standing);
@@ -315,8 +314,7 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
             overlord::close(base, pane_id)?;
         }
         (generated::Act::Release, ..) => {
-            let cwd = record["cwd"].as_str().unwrap_or_default();
-            if let Some((live, program)) = reclaim::live_in_slot(base, cwd, &tree)? {
+            if let Some((live, program)) = reclaim::live_in_slot(base, &record, natural, &tree)? {
                 act = generated::Act::Look;
                 says = format!("Look: pane {live} still runs {program} in the slot of {name}");
             } else {
@@ -327,7 +325,16 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
                     name,
                     || recheck(agent_name == "opencode"),
                 ) {
-                    Ok(_guard) => finish(store, command, name, &token)?,
+                    Ok(_guard) => {
+                        if natural {
+                            window::require_vacancy(base, &record, &tree)?;
+                        }
+                        finish(store, command, name)?;
+                        if natural {
+                            window::require_vacancy(base, &record, &tree)?;
+                        }
+                        slots::release(&token, false)?;
+                    }
                     Err(error) => {
                         act = generated::Act::Look;
                         says = format!(
@@ -481,7 +488,7 @@ fn start(
             // Only a start that holds no slot gives its reservation back; an uncertain window
             // keeps the slot, and the next tick follows it.
             if resume::held()?.iter().all(|(owner, _)| owner != &name) {
-                finish(store, command, &name, "")?;
+                finish(store, command, &name)?;
             }
             Err(failure.message.into())
         }
