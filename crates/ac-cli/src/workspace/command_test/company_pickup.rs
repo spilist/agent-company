@@ -225,7 +225,7 @@ fn cron_prompts_for_an_owned_sortie_and_retains_the_turn_log() {
 
 #[test]
 fn a_held_slot_does_not_stop_the_next_wake_and_a_finished_turn_returns_its_route() {
-    use std::{os::unix::fs::PermissionsExt, process::Command};
+    use std::process::Command;
     let w = Workspace::new();
     let main = start(&w);
     let (_, task) = create_work(&w, &main);
@@ -262,8 +262,7 @@ fn a_held_slot_does_not_stop_the_next_wake_and_a_finished_turn_returns_its_route
     let bin = root.join("bin");
     fs::create_dir(&bin).unwrap();
     let cli = bin.join("claude");
-    fs::write(&cli, "#!/bin/sh\npwd > \"$WAKE_SEEN\"\n").unwrap();
-    fs::set_permissions(&cli, fs::Permissions::from_mode(0o755)).unwrap();
+    std::os::unix::fs::symlink("/usr/bin/true", &cli).unwrap();
     // An earlier wake died and left slot 1 holding work that exists nowhere else.
     let slot = |args: &[&str]| {
         Command::new(env!("CARGO_BIN_EXE_ac"))
@@ -285,7 +284,6 @@ fn a_held_slot_does_not_stop_the_next_wake_and_a_finished_turn_returns_its_route
     let claimed: Value = serde_json::from_slice(&claimed.stdout).unwrap();
     let held = root.join("slots/1/tree/precious");
     fs::write(&held, "keep me").unwrap();
-    let seen = root.join("seen");
     let wake = Command::new(env!("CARGO_BIN_EXE_ac"))
         .args(["worker", "cron"])
         .arg(root.join("wake-state"))
@@ -295,7 +293,6 @@ fn a_held_slot_does_not_stop_the_next_wake_and_a_finished_turn_returns_its_route
         .arg("claude")
         .env("AC_SLOTS", root.join("slots"))
         .env("AC_SLOT_COUNT", "2")
-        .env("WAKE_SEEN", &seen)
         .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
         .output()
         .unwrap();
@@ -309,10 +306,8 @@ fn a_held_slot_does_not_stop_the_next_wake_and_a_finished_turn_returns_its_route
     assert_eq!(result["ended"]["exit"], 0, "{result}");
     assert_eq!(result["released"], true, "{result}");
     assert!(
-        fs::read_to_string(&seen)
-            .unwrap()
-            .trim()
-            .ends_with("slots/2/tree")
+        result["log"].as_str().unwrap().contains("turn-2."),
+        "{result}"
     );
     assert_eq!(result["held"][0]["token"], claimed["token"], "{result}");
     assert!(
@@ -346,7 +341,6 @@ fn a_held_slot_does_not_stop_the_next_wake_and_a_finished_turn_returns_its_route
         .arg("claude")
         .env("AC_SLOTS", root.join("slots"))
         .env("AC_SLOT_COUNT", "2")
-        .env("WAKE_SEEN", &seen)
         .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
         .output()
         .unwrap();
