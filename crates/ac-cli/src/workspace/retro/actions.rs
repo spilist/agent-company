@@ -16,10 +16,8 @@ pub(super) fn summary(db: &Connection, tasks: &[Task]) -> Result<String> {
     let routes = query
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<rusqlite::Result<HashMap<String, Option<String>>>>()?;
-    let previous: Option<String> =
-        db.query_row("SELECT max(created_at) FROM workspace_retros", [], |r| {
-            r.get(0)
-        })?;
+    let checkpoints = super::Checkpoints::read(db)?;
+    let legacy = checkpoints.legacy();
     let mains = crate::workspace::lifecycle::Mains::read(db)?;
     let mut body = String::from("이전 회고 후속 과제 · 개선 효과 미확인");
     let mut linked: Vec<_> = tasks
@@ -35,9 +33,21 @@ pub(super) fn summary(db: &Connection, tasks: &[Task]) -> Result<String> {
     for task in linked {
         let report = task.reports.last();
         let assessment = report.and_then(|r| task.assessment_for(r));
-        let fresh = assessment.is_some_and(|a| {
-            a.verdict == Verdict::Accept && Some(&a.recorded_at) >= previous.as_ref()
-        });
+        let fresh = if let Some(a) = assessment {
+            let newer: bool = if legacy {
+                true
+            } else {
+                let cursor = checkpoints.journal.unwrap_or(0);
+                db.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM journal WHERE key=?1 AND sequence>?2)",
+                    rusqlite::params![a.id, cursor],
+                    |r| r.get(0),
+                )?
+            };
+            a.verdict == Verdict::Accept && newer
+        } else {
+            false
+        };
         if !retro_action(task.state.phase, fresh) {
             continue;
         }

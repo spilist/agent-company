@@ -341,6 +341,21 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
     assert_eq!(view["questions"][0]["current"], true);
     assert_eq!(view["decisions"][0]["question"], "follow-up");
     assert_eq!(counts(), 1);
-    w.apply("confirmed","commander",json!({"operation":"answer","thread":thread,"question":"follow-up","basis":revised["result"]["response_basis"],"body":"Keep"}));
+    let original = format!("Keep{}", "한".repeat(21_844));
+    w.apply("confirmed","commander",json!({"operation":"answer","thread":thread,"question":"follow-up","basis":revised["result"]["response_basis"],"body":original}));
     assert_eq!(w.show()["decisions"], json!([]));
+
+    let catchup = next_retro(&mut w);
+    assert!(catchup.len() <= 10 * 1024);
+    assert!(catchup.contains("사령관 결정 · 총 1건\n- 1건 생략"));
+    assert!(catchup.contains("ac workspace show") && catchup.contains("questions[].answer"));
+    let view = w.show_as("worker-a");
+    let id = &view["questions"][0]["answer"];
+    let answer = view["comments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|comment| comment["id"] == *id)
+        .unwrap();
+    assert_eq!(answer["body"], original);
 }
