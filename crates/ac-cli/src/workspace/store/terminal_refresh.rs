@@ -142,7 +142,7 @@ impl Watch {
         };
         let state = if length < head.source_bytes {
             Log::Changed
-        } else if self.imported {
+        } else if self.imported && head.source_bytes == length {
             // The import just archived this very log: reuse that evidence
             // instead of hashing the prefix a second time.
             Log::Matches
@@ -194,7 +194,9 @@ impl Watch {
             return false;
         }
         let (done, finished) = mpsc::channel();
-        let wait = self.inline;
+        // The import re-reads the whole log, so waiting for it inline is
+        // only allowed when that read still fits the shared budget.
+        let wait = self.inline && self.length().is_some_and(|len| budget.spend(len));
         if QUEUE
             .try_send(Job {
                 watch: self.clone(),

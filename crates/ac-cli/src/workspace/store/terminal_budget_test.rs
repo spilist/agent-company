@@ -28,15 +28,15 @@ fn a_near_budget_log_that_imports_inline_reads_no_more_than_the_budget() {
     std::fs::create_dir_all(&root).unwrap();
     let log = dir.path().join("log.jsonl");
     let rows = |from: usize, to: usize| (from..to).map(|n| row(n, 20_000)).collect::<String>();
-    std::fs::write(&log, rows(0, 30)).unwrap();
+    std::fs::write(&log, rows(0, 12)).unwrap();
     crate::conversations::import("claude", &root, std::slice::from_ref(&log)).unwrap();
     let archived = std::fs::metadata(&log).unwrap().len();
     let mut text = std::fs::read_to_string(&log).unwrap();
-    text.push_str(&rows(30, 45));
+    text.push_str(&rows(12, 21));
     std::fs::write(&log, text).unwrap();
     let length = std::fs::metadata(&log).unwrap().len();
     assert!(
-        archived > MIB / 2 && length < MIB && length > MIB * 4 / 5,
+        archived > MIB / 5 && length < MIB / 2 && length > MIB * 2 / 5,
         "{archived} {length}"
     );
 
@@ -60,9 +60,16 @@ fn a_near_budget_log_that_imports_inline_reads_no_more_than_the_budget() {
     assert_eq!(reach.log, Log::Matches, "{reach:?}");
     assert_eq!(reach.captured_later, Some(0), "{reach:?}");
     assert!(
+        budget.read() > length,
+        "the pass reads more than one copy of the log: {}",
+        budget.read()
+    );
+    assert!(
         budget.read() <= MIB,
         "read {} bytes against a {MIB} byte budget",
         budget.read()
     );
-    assert!(budget.read() >= length - archived, "the tail was read");
+    // prefix hash + tail + inline import; the old second hash would add
+    // another `length` and pass the bound.
+    assert!(budget.read() >= archived + (length - archived) + length);
 }
