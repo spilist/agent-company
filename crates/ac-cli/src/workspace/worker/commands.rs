@@ -39,6 +39,29 @@ pub fn run(args: &[String]) -> Result<()> {
             sweep::sweep_ended(endpoint, Path::new(key), Path::new(store));
             pass(Path::new(store), endpoint, key, name)?
         }
+        ["cron", state, endpoint, key, repository, clis @ ..] if clis.len() <= 1 => {
+            let named: Vec<_> = clis.first().map_or_else(
+                || {
+                    ac_agents::worker::TURNS
+                        .iter()
+                        .map(|(name, _)| *name)
+                        .collect()
+                },
+                |list| list.split(',').collect(),
+            );
+            let limits = cron::Limits {
+                wall: std::time::Duration::from_secs(4 * 3600),
+                stall: std::time::Duration::from_secs(1800),
+            };
+            cron::tick(
+                Path::new(state),
+                endpoint,
+                Path::new(key),
+                Path::new(repository),
+                &named,
+                &limits,
+            )?
+        }
         ["enter", name] => return enter(name),
         ["review", pr, head] => landing::manual::review(pr.parse()?, head)?,
         ["screens", merge] => landing::screens::capture(merge)?,
