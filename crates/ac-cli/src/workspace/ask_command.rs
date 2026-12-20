@@ -27,6 +27,22 @@ fn question_stale(endpoint: &str, credential: &Path, thread: &str, id: &str) -> 
     context(endpoint, credential, thread).is_ok_and(|v| v["id"] == id && v["state"] == "stale")
 }
 
+pub(super) fn prepare(
+    endpoint: &str,
+    credential: &Path,
+    thread: &str,
+    options: &[String],
+) -> Result<Option<String>> {
+    let response = client::json_call_timed(
+        endpoint,
+        credential,
+        "rule-changes",
+        Some(&serde_json::json!({"thread": thread, "options": options})),
+        420,
+    )?;
+    Ok(response["rule_changes"].as_str().map(str::to_owned))
+}
+
 pub fn run(thread: &str, body: &str, tail: &[&str]) -> Result<()> {
     let mut options: Vec<String> = Vec::new();
     let mut images: Vec<String> = Vec::new();
@@ -114,10 +130,20 @@ pub fn run(thread: &str, body: &str, tail: &[&str]) -> Result<()> {
         body,
         &options,
         about,
-        grounds_text.as_deref(),
-        evidence_text.as_deref(),
-        (&images, &image_files),
+        Evidence {
+            grounds: grounds_text.as_deref(),
+            evidence_html: evidence_text.as_deref(),
+            images: &images,
+            image_files: &image_files,
+        },
     )
+}
+
+struct Evidence<'a> {
+    grounds: Option<&'a str>,
+    evidence_html: Option<&'a str>,
+    images: &'a [String],
+    image_files: &'a [String],
 }
 
 fn send(
@@ -125,12 +151,18 @@ fn send(
     body: &str,
     options: &[String],
     about: Option<types::QuestionSubject>,
-    grounds: Option<&str>,
-    evidence_html: Option<&str>,
-    (images, image_files): (&[String], &[String]),
+    Evidence {
+        grounds,
+        evidence_html,
+        images,
+        image_files,
+    }: Evidence<'_>,
 ) -> Result<()> {
     crate::journal::store::validate_key(thread)?;
     let (endpoint, credential) = reply_config::read(thread)?;
+    if super::rule_changes::has_install_option(options) {
+        prepare(&endpoint, Path::new(&credential), thread, options)?;
+    }
     let mut image_ids: Vec<String> = Vec::new();
     for id in images {
         image_ids.push(id.clone());

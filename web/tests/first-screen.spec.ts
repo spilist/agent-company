@@ -1,5 +1,7 @@
 import { join, resolve } from 'node:path';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
 import { DatabaseSync } from 'node:sqlite';
 import { test, expect, type Page } from '@playwright/test';
 import { expectState, Fixture, recordState } from './workspace-fixture.ts';
@@ -613,6 +615,14 @@ async function homeFixture(f: Fixture, page: Page) {
 test('phone home shows decisions, promises, blocked work, recent change and goals by default and folds internal details', async ({ browser }, info) => {
   test.setTimeout(120000);
   const f = new Fixture();
+  const repo = mkdtempSync(join(tmpdir(), 'ac-home-install-'));
+  const git = (args: string[]) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' }).trim();
+  git(['init', '--quiet']);
+  mkdirSync(join(repo, 'docs'));
+  copyFileSync(resolve('../docs/Areas.yaml'), join(repo, 'docs/Areas.yaml'));
+  for (const message of ['Base', 'Install']) git(['-c', 'user.name=Fixture', '-c', 'user.email=fixture', 'commit', '--allow-empty', '--quiet', '-m', message]);
+  const head = git(['rev-parse', 'HEAD']);
+  f.acCheckout = repo;
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   const page = await context.newPage();
   try {
@@ -687,7 +697,8 @@ test('phone home shows decisions, promises, blocked work, recent change and goal
     await page.getByRole('button', { name: 'Boards and decisions', exact: true }).tap();
     await expect(page.locator('.side')).toContainText('화이트보드');
     const reported = tasks[1]!;
-    const asked = await f.apply('fixture-codex', { operation: 'question', thread: reported, basis: (await f.thread(reported)).basis, body: 'Install or hold this report?', options: ['Install 0123456789abcdef0123456789abcdef01234567', 'Hold'], respondent: 'commander', affects: [], supersedes: null });
+    f.prepareRuleChanges('fixture-codex', reported, [`Install ${head}`, 'Hold']);
+    const asked = await f.apply('fixture-codex', { operation: 'question', thread: reported, basis: (await f.thread(reported)).basis, body: 'Install or hold this report?', options: [`Install ${head}`, 'Hold'], respondent: 'commander', affects: [], supersedes: null });
     await f.apply('commander', { operation: 'answer', thread: reported, question: asked.key, basis: asked.result.response_basis, body: 'Hold' });
     await page.reload();
     await expect(page.locator('main.workspace')).toBeVisible();
@@ -697,7 +708,7 @@ test('phone home shows decisions, promises, blocked work, recent change and goal
     const row = card.locator(`[data-turn="${reported}"]`);
     await expect(row).toContainText('on hold awaiting judgment');
     await expect(row).not.toContainText('waiting for a worker');
-  } finally { await context.close(); await f.close(); }
+  } finally { await context.close(); await f.close(); rmSync(repo, { recursive: true, force: true }); }
 });
 
 test('phone home shows missing company lead, WIP limit and standing checks as visible status lines', async ({ page }, info) => {

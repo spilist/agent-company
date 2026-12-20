@@ -68,6 +68,7 @@ pub(in crate::workspace) fn question(
         body_html: wiki::verbatim(&q.body),
         grounds_html: wiki::markdown_grounds(&q.grounds)
             .replace("<a href=", "<a target=\"_blank\" href="),
+        rule_changes_html: wiki::markdown_grounds(&q.rule_changes),
         question: q,
         answer,
         superseded_by,

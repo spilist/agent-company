@@ -1,5 +1,26 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Locator } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { Fixture } from './workspace-fixture.ts';
+
+function changedRuleRepository() {
+  const repo = mkdtempSync(join(tmpdir(), 'ac-rule-browser-'));
+  const git = (args: string[]) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' }).trim();
+  execFileSync('git', ['clone', '--shared', '--quiet', resolve('..'), repo]);
+  const seat = join(repo, 'crates/ac-cli/src/journal/spec/Workspace/Seat.lean');
+  const before = readFileSync(seat, 'utf8');
+  const after = before
+    .replace('live && (named || !reporter)', 'live && (named || reporter)')
+    .replace('judges false true true true = false', 'judges false true true true = true')
+    .replace('judges false true true false = true', 'judges false true true false = false');
+  if (after === before) throw new Error('The shared judge-seat rule fixture no longer matches this checkout');
+  writeFileSync(seat, after);
+  git(['add', 'crates/ac-cli/src/journal/spec/Workspace/Seat.lean']);
+  git(['-c', 'user.name=Rule check', '-c', 'user.email=rule-check', 'commit', '--quiet', '-m', 'Change the judge seat']);
+  return { repo, head: git(['rev-parse', 'HEAD']), cleanup: () => rmSync(repo, { recursive: true, force: true }) };
+}
 
 test('a decision reads its grounds large, takes a choice with an opinion or an opinion alone', async ({ browser }, info) => {
   test.setTimeout(120000);
@@ -207,4 +228,117 @@ test('opening grounds in the current conversation keeps the question visible as 
     await expect(field).toHaveValue('Unfinished reply');
     await expect(question.locator('.grounds')).toHaveCount(0);
   } finally { release(); await f.close(); }
+});
+
+const changedJudgeSeatRows = readFileSync(new URL('./fixtures/judge-rule-changes.txt', import.meta.url), 'utf8');
+
+async function changedRowsProblems(card: Locator) {
+  return card.evaluate(root => {
+    const problems: string[] = [];
+    const table = root.querySelector<HTMLTableElement>('.rule-changes-html table');
+    if (!table) return ['table-missing'];
+    const view = window.visualViewport;
+    const initial = {
+      left: view?.offsetLeft ?? 0,
+      top: view?.offsetTop ?? 0,
+      right: (view?.offsetLeft ?? 0) + (view?.width ?? innerWidth),
+      bottom: (view?.offsetTop ?? 0) + (view?.height ?? innerHeight),
+    };
+    const shown = (element: Element) => {
+      const style = getComputedStyle(element);
+      if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return false;
+      return typeof element.checkVisibility === 'function'
+        ? element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
+        : true;
+    };
+    const clipped = (element: Element) => {
+      const box = element.getBoundingClientRect();
+      if (!shown(element) || box.width <= 0 || box.height <= 0) return false;
+      let left = initial.left;
+      let top = initial.top;
+      let right = initial.right;
+      let bottom = initial.bottom;
+      for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+        const style = getComputedStyle(parent);
+        const clipX = style.overflowX !== 'visible' && style.overflowX !== 'clip';
+        const clipY = style.overflowY !== 'visible' && style.overflowY !== 'clip';
+        const bounds = parent.getBoundingClientRect();
+        if (style.overflowX === 'clip' || clipX) {
+          left = Math.max(left, bounds.left);
+          right = Math.min(right, bounds.right);
+        }
+        if (style.overflowY === 'clip' || clipY) {
+          top = Math.max(top, bounds.top);
+          bottom = Math.min(bottom, bounds.bottom);
+        }
+      }
+      return box.left >= left - 0.5 && box.top >= top - 0.5 && box.right <= right + 0.5 && box.bottom <= bottom + 0.5;
+    };
+    if (!clipped(table)) problems.push('table-outside-visible-area');
+    for (const cell of table.querySelectorAll('th, td')) {
+      if (!clipped(cell)) problems.push('cell-outside-visible-area');
+      if (cell.scrollWidth > cell.clientWidth) problems.push('cell-overflows-horizontally');
+    }
+    const choices = [...root.querySelectorAll<HTMLButtonElement>('.options button')];
+    if (choices.length < 2) problems.push('choices-missing');
+    if (choices.some(choice => !clipped(choice))) problems.push('choice-outside-visible-area');
+    return [...new Set(problems)];
+  });
+}
+
+test('an installation decision shows only the changed judge-seat rows on one phone screen', async ({ browser }, info) => {
+  test.setTimeout(420000);
+  const f = new Fixture();
+  const rules = changedRuleRepository();
+  f.acCheckout = rules.repo;
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const page = await phone.newPage();
+  try {
+    await f.start();
+    await f.connect(page);
+    const first = await f.say(page, 'Make the judge-seat rule visible when installation changes it.');
+    await f.enroll(); await f.frame(first);
+    const source = (await f.state()).comments[0].source;
+    const goal = await f.apply('fixture-codex', { operation: 'interpret', thread: first, basis: (await f.thread(first)).basis, mission: null, mission_revision: null, title: 'Read changing rules', intent: 'Recognize changed rule rows before installing.', source, reason: 'Interpret the request' });
+    const thread = (await f.apply('fixture-codex', { operation: 'work', thread: first, basis: (await f.thread(first)).basis, mission: goal.result.object, mission_revision: 1, title: 'Read changing rules', requirements: 'Changed rows fit one phone screen.', consumer: 'commander', session: 'fixture-codex' })).result.object as string;
+    const head = rules.head;
+    f.prepareRuleChanges('fixture-codex', thread, [`Install ${head}`, 'Hold']);
+    const asked = await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Install this change?', options: [`Install ${head}`, 'Hold'], respondent: 'commander', affects: [], supersedes: null, rule_changes: changedJudgeSeatRows });
+    const question = (asked as { key: string }).key;
+    await page.goto(`${f.origin}/agent-company/ac/mission:${goal.result.object}/${thread}?decision=${question}`);
+    const card = page.locator(`[data-decision-target="${question}"]`);
+    const changed = card.locator('.rule-changes-html');
+    await expect(changed.getByText('평가자 자리', { exact: true })).toHaveCount(2);
+    await expect(changed.locator('tbody tr')).toHaveCount(2);
+    await expect(changed).toContainText('작업에 지명된 소비자의 메인 재임 이력 있음');
+    await expect(changed).toContainText('평가자가 현재 메인');
+    await expect(changed).toContainText('평가자가 보고자');
+    await page.screenshot({ path: info.outputPath('rule-changes-390x844.png') });
+    expect(await changedRowsProblems(card)).toEqual([]);
+    const longCell = changed.locator('tbody td').nth(3);
+    const original = await longCell.evaluate(cell => cell.textContent ?? '');
+    await longCell.evaluate(cell => {
+      cell.textContent = JSON.stringify({ fields: Object.fromEntries(Array.from({ length: 24 }, (_, index) => [`field_${index}`, 'long value without spaces'])), operation: 'question' });
+    });
+    expect(await changed.evaluate(table => {
+      const element = table.querySelector('table')!;
+      const bounds = element.getBoundingClientRect();
+      return bounds.left >= 0 && bounds.right <= innerWidth;
+    })).toBe(true);
+    expect(await changed.locator('tbody td').evaluateAll(cells => cells.every(cell => {
+      const bounds = cell.getBoundingClientRect();
+      return cell.scrollWidth <= cell.clientWidth + 1 && bounds.left >= 0 && bounds.right <= innerWidth;
+    }))).toBe(true);
+    await longCell.evaluate((cell, text) => { cell.textContent = text; }, original);
+    expect(await changedRowsProblems(card)).toEqual([]);
+    await changed.locator('tbody').evaluate(tbody => {
+      const row = tbody.querySelector('tr')!;
+      for (let index = 0; index < 18; index += 1) tbody.append(row.cloneNode(true));
+    });
+    expect(await changedRowsProblems(card)).toContain('table-outside-visible-area');
+  } finally {
+    await phone.close();
+    await f.stop();
+    rules.cleanup();
+  }
 });

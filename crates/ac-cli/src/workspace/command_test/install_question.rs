@@ -2,8 +2,6 @@
 //! survives relief unchanged, and main's question can never displace the commander's.
 use super::*;
 
-const INSTALL: &str = "Install 1111111111111111111111111111111111111111";
-
 fn answer(w: &Workspace, key: &str, actor: &str, task: &str, question: &str, body: &str) {
     w.apply(key, actor, json!({"operation":"answer","thread":task,"question":question,"basis":thread(w,task)["basis"],"body":body}));
 }
@@ -17,15 +15,17 @@ fn main_install_decision_keeps_write_time_authorship_and_the_commanders_question
     let w = Workspace::new();
     let main = start(&w);
     let (_, task) = create_work(&w, &main);
+    let install_choice = format!("Install {}", w.install_repository()[0]);
     let install = |respondent| {
         let mut q = question(&w, &task, respondent);
         q["body"] = json!("Install this change?");
-        q["options"] = json!([INSTALL, "Hold"]);
+        q["options"] = json!([install_choice, "Hold"]);
         q["grounds"] = json!("Routine: the change stays inside the reported scope.");
+        q["rule_changes"] = json!("");
         q
     };
     w.apply("own", "worker-a", install("worker-a"));
-    answer(&w, "own-answer", "worker-a", &task, "own", INSTALL);
+    answer(&w, "own-answer", "worker-a", &task, "own", &install_choice);
     assert_eq!(main_at_write(&w, "own"), true);
     assert_eq!(main_at_write(&w, "own-answer"), true);
     w.apply(
@@ -38,7 +38,14 @@ fn main_install_decision_keeps_write_time_authorship_and_the_commanders_question
     // After relief the former main's answer is not recorded as main's; the earlier one still is.
     w.apply("late", "worker-a", install("worker-a"));
     w.apply("bind-b", "worker-b", binding(1, "worker-b"));
-    answer(&w, "late-answer", "worker-a", &task, "late", INSTALL);
+    answer(
+        &w,
+        "late-answer",
+        "worker-a",
+        &task,
+        "late",
+        &install_choice,
+    );
     assert_eq!(main_at_write(&w, "late-answer"), Value::Null);
     assert_eq!(main_at_write(&w, "own-answer"), true);
 
