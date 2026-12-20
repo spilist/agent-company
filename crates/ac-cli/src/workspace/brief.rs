@@ -358,3 +358,54 @@ pub fn project(
         waiting_tasks,
     })
 }
+
+/// The brief walks the journal in order. Check both sides before printing any row.
+pub(super) fn waits(view: &serde_json::Value) -> Result<serde_json::Value> {
+    use crate::journal::types::{Outcome, Task};
+    use serde::Deserialize;
+    use serde_json::json;
+
+    let ids = view["main_brief"]["waiting_tasks"]
+        .as_array()
+        .ok_or("Missing waiting task list")?;
+    let tasks = view["journal"]["tasks"]
+        .as_array()
+        .ok_or("Missing journal tasks")?;
+    let mut rows = Vec::new();
+    for row in tasks {
+        if Phase::deserialize(&row["state"]["phase"])? != Phase::Waiting {
+            continue;
+        }
+        if ids.get(rows.len()) != Some(&row["id"]) {
+            return Err("Waiting task list disagrees with journal".into());
+        }
+        let task = Task::deserialize(row)?;
+        let title = &task.revisions.last().ok_or("Missing task revision")?.title;
+        let report = task
+            .reports
+            .last()
+            .filter(|r| {
+                Some(&r.id) == task.latest_report.as_ref()
+                    && Some(&r.sortie) == task.current_sortie.as_ref()
+                    && matches!(r.outcome, Outcome::Waiting | Outcome::Uncertain)
+                    && !r.summary.trim().is_empty()
+                    && r.resume_when.as_ref().is_some_and(|s| !s.trim().is_empty())
+            })
+            .ok_or_else(|| format!("Missing current wait report for {}", task.id))?;
+        rows.push(json!({"task":task.id,"title":title,"report":report}));
+    }
+    if rows.len() != ids.len() {
+        return Err("Missing waiting task in journal".into());
+    }
+    Ok(serde_json::Value::Array(rows))
+}
+
+#[test]
+fn a_missing_wait_is_not_an_empty_handover() {
+    let view = serde_json::json!({"main_brief":{"waiting_tasks":[]},
+        "journal":{"tasks":[{"id":"held","state":{"phase":"waiting"}}]}});
+    assert_eq!(
+        waits(&view).unwrap_err().to_string(),
+        "Waiting task list disagrees with journal"
+    );
+}

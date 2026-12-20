@@ -113,6 +113,7 @@ const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN [--exi
        ac workspace ask THREAD TEXT [--about wiki:PUBLICATION_ID | --about thread:THREAD_ID] [--option TEXT]... [--grounds TEXT | --grounds-file FILE] [--evidence-file FILE] [--image DIGEST]... [--image-file FILE]... [--respondent SESSION]
        ac workspace resolve THREAD COMMENT DIGEST REASON
        ac workspace show ENDPOINT CREDENTIAL_FILE
+       ac workspace waits ENDPOINT CREDENTIAL_FILE
        ac workspace task ENDPOINT CREDENTIAL_FILE TASK
        ac workspace look ENDPOINT CREDENTIAL_FILE
        ac workspace inbox ENDPOINT CREDENTIAL_FILE SESSION [WAIT_SECONDS]
@@ -168,6 +169,7 @@ Its observations do not establish human origin, current authority or a complete 
 source-digest validates a preserved event and computes the attestation content digest.
 source-observation retrieves a retained attestation for the authenticated commander.
 
+waits reads the current waiting and uncertain reports in one show snapshot, independently of notice delivery.
 inbox filters the shared snapshot to a registered session's assignments.
 WAIT_SECONDS (0..60) waits for ready work or unacknowledged input from another actor.
 Reading or acknowledging an inbox does not wake a provider or incorporate a message.
@@ -361,12 +363,13 @@ pub fn run(args: &[String]) -> Result<()> {
                 format!("{error}; retry the same thread and text with AC_REPLY_KEY={key}")
             })?;
         }
-        ["show", endpoint, credential] => print(&client::call(
-            endpoint,
-            Path::new(credential),
-            "state",
-            None,
-        )?)?,
+        [mode @ ("show" | "waits"), endpoint, credential] => {
+            let mut view = client::call(endpoint, Path::new(credential), "state", None)?;
+            if *mode == "waits" {
+                view = brief::waits(&view)?;
+            }
+            print(&view)?;
+        }
         ["task", endpoint, credential, task] => print(&client::task(endpoint, credential, task)?)?,
         ["look", endpoint, credential] => {
             let view = client::board_call(endpoint, Path::new(credential))?;
