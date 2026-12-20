@@ -5,8 +5,7 @@ fn bash(command: &str) -> Value {
     json!({"tool_name":"Bash","tool_input":{"command":command}})
 }
 
-/// Shells that may run an agent's Bash tool here; sh and bash are required, zsh when installed.
-fn shells() -> Vec<std::path::PathBuf> {
+fn installed_shells_sh_bash_and_zsh_if_present() -> Vec<std::path::PathBuf> {
     let find = |name: &str| {
         ["/bin", "/usr/bin"]
             .iter()
@@ -18,9 +17,7 @@ fn shells() -> Vec<std::path::PathBuf> {
     found
 }
 
-/// Runs `command` in `shell` with only a recording `ac` on PATH and returns every
-/// recorded invocation's argv, or a description of anything else the shell did.
-fn executed(
+fn argv_of_each_ac_run(
     shell: &Path,
     command: &str,
     bin: &Path,
@@ -44,7 +41,6 @@ fn executed(
     }
     let recorded = fs::read(log.path()).unwrap();
     let text = String::from_utf8(recorded).map_err(|e| e.to_string())?;
-    // Each invocation records its argument count, then each argument, all NUL-terminated.
     let mut fields = text.split_terminator('\0');
     let mut calls = Vec::new();
     while let Some(count) = fields.next() {
@@ -54,15 +50,14 @@ fn executed(
     Ok(calls)
 }
 
-fn recorder() -> tempfile::TempDir {
+fn argc_then_nul_terminated_argv_recorder() -> tempfile::TempDir {
     let bin = tempfile::tempdir().unwrap();
     let ac = bin.path().join("ac");
-    // Built without the literal shebang, as in the other fake programs the source check admits.
-    let script = concat!(
+    let shebang_built_like_other_admitted_fakes = concat!(
         "#!",
         "/bin/sh\nprintf '%s\\0' \"$#\" \"$@\" >>\"$AC_LOG\"\n"
     );
-    fs::write(&ac, script).unwrap();
+    fs::write(&ac, shebang_built_like_other_admitted_fakes).unwrap();
     let mut permissions = fs::metadata(&ac).unwrap().permissions();
     std::os::unix::fs::PermissionsExt::set_mode(&mut permissions, 0o755);
     fs::set_permissions(&ac, permissions).unwrap();
@@ -98,8 +93,7 @@ const BODIES: [&str; 9] = [
 
 #[test]
 fn any_text_passes_quoted_in_one_reply_resolve_or_ask_and_reaches_ac_unchanged() {
-    let bin = recorder();
-    // reply THREAD TEXT, resolve THREAD COMMENT DIGEST REASON, ask THREAD TEXT.
+    let bin = argc_then_nul_terminated_argv_recorder();
     for (verb, target) in [
         ("reply", &["t-1"][..]),
         ("resolve", &["t-1", "c-1", "d0f1"]),
@@ -113,9 +107,9 @@ fn any_text_passes_quoted_in_one_reply_resolve_or_ask_and_reaches_ac_unchanged()
                 words.extend(target.iter().map(|word| word.to_string()));
                 words.push(body.into());
                 let expected = vec![words];
-                for shell in shells() {
+                for shell in installed_shells_sh_bash_and_zsh_if_present() {
                     assert_eq!(
-                        executed(&shell, &command, bin.path()),
+                        argv_of_each_ac_run(&shell, &command, bin.path()),
                         Ok(expected.clone()),
                         "{shell:?}: {command}"
                     );
@@ -125,13 +119,13 @@ fn any_text_passes_quoted_in_one_reply_resolve_or_ask_and_reaches_ac_unchanged()
     }
     let literal = "ac workspace reply t '비용은 $5; 확인 (완료)'";
     assert_eq!(
-        literal_words(literal).unwrap()[3..],
+        literal_words_of_one_simple_command(literal).unwrap()[3..],
         ["t", "비용은 $5; 확인 (완료)"]
     );
     assert!(safe_command(&bash(literal)));
     let peer = "ac workspace reply --to thread c1 d1 \"받았다; 다음 단계 (내일)\"";
     assert!(safe_command(&bash(peer)));
-    let example = REPLY_FORM.rsplit_once("for example: ").unwrap().1;
+    let example = OVERDUE_REPLY_FORM.rsplit_once("for example: ").unwrap().1;
     assert!(
         safe_command(&bash(example)),
         "the stated form passes the gate"
@@ -148,7 +142,6 @@ fn a_second_command_or_any_expansion_beside_the_reply_is_refused() {
         "ac workspace reply x 'y' > /tmp/f",
         "ac workspace reply x \"$(id)\"",
         "ac workspace reply x \"`id`\"",
-        // A natural double-quoted $ expands; the deny tells main to single-quote it.
         "ac workspace reply t \"비용은 $5; 확인 (완료)\"",
         "ac workspace reply x $'a'",
         "ac workspace reply x 'y'\nrm z",
@@ -172,10 +165,9 @@ fn a_second_command_or_any_expansion_beside_the_reply_is_refused() {
     assert!(!safe_command(&json!({"tool_name":"Bash", "tool_input":{}})));
 }
 
-/// Every word made of up to four characters from shell syntax: when the gate
-/// accepts it, each real shell runs `ac` exactly once with the gate's words.
 #[test]
-fn every_accepted_short_command_runs_ac_once_with_the_lexed_words_in_real_shells() {
+fn every_accepted_reply_with_a_tail_of_four_syntax_characters_runs_ac_once_with_the_lexed_words_in_real_shells()
+ {
     let alphabet: Vec<char> = "a한 '\"$`\\;|&()<>\n*?#=~{!".chars().collect();
     let mut tails = vec![String::new()];
     let mut layer = vec![String::new()];
@@ -190,13 +182,13 @@ fn every_accepted_short_command_runs_ac_once_with_the_lexed_words_in_real_shells
         .iter()
         .map(|tail| format!("ac workspace reply t{tail}"))
         .filter_map(|command| {
-            let words = literal_words(&command)?;
+            let words = literal_words_of_one_simple_command(&command)?;
             safe_command(&bash(&command)).then_some((command, words))
         })
         .collect();
     assert!(accepted.len() > 3000, "{} accepted", accepted.len());
-    let bin = recorder();
-    let shells = shells();
+    let bin = argc_then_nul_terminated_argv_recorder();
+    let shells = installed_shells_sh_bash_and_zsh_if_present();
     let workers = std::thread::available_parallelism().map_or(4, |n| n.get());
     let failures: Vec<String> = std::thread::scope(|scope| {
         accepted
@@ -208,7 +200,7 @@ fn every_accepted_short_command_runs_ac_once_with_the_lexed_words_in_real_shells
                     for (command, words) in chunk {
                         for shell in shells {
                             let expected = Ok(vec![words[1..].to_vec()]);
-                            let observed = executed(shell, command, bin);
+                            let observed = argv_of_each_ac_run(shell, command, bin);
                             if observed != expected {
                                 failures.push(format!(
                                     "{shell:?} {command:?}: {observed:?} != {expected:?}"

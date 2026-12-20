@@ -368,7 +368,7 @@ fn owed_reply_blocks_stop_and_overdue_tools_until_a_reply_is_recorded() {
     let message = blocked["reason"].as_str().unwrap();
     assert!(message.contains(&thread));
     assert!(
-        message.contains("in single quotes"),
+        message.contains(reply_shell::FORM),
         "Stop states the passing form"
     );
     let owed = &w.show()["owed_replies"][0];
@@ -438,57 +438,15 @@ fn owed_reply_blocks_stop_and_overdue_tools_until_a_reply_is_recorded() {
     )))
     .unwrap();
     assert_eq!(denied["hookSpecificOutput"]["permissionDecision"], "deny");
-    let reason = denied["hookSpecificOutput"]["permissionDecisionReason"]
-        .as_str()
-        .unwrap();
-    assert!(reason.contains("in single quotes"), "{reason}");
-    // The 2026-12-21 incident: a reply whose quoted text held ; and ( ) was refused,
-    // and a second command joined to a reply must still be.
-    let incident = format!("ac workspace reply {thread} \"확인했다; 다시 본다 (두 번) it's done\"");
-    let chained = format!("ac workspace reply {thread} 'ok'; touch chained");
-    let denied: Value = serde_json::from_str(&said(hook(
-        &w,
-        "PreToolUse",
-        json!({"tool_name":"Bash","tool_input":{"command":chained}}),
-    )))
-    .unwrap();
-    assert_eq!(denied["hookSpecificOutput"]["permissionDecision"], "deny");
+    reply_shell::chained_reply_is_denied_with_the_form(&w, &thread);
     for _ in 0..2 {
         let response: Value = serde_json::from_str(&said(hook(&w, "Stop", json!({})))).unwrap();
         assert_eq!(response["decision"], "block");
     }
     warned(&w, "Stop", json!({}), "Stop limit reached");
     warned(&w, "Stop", json!({}), "Stop limit reached");
-    quiet(
-        &w,
-        "PreToolUse",
-        json!({"tool_name":"Bash","tool_input":{"command":incident}}),
-        "the incident's reply command",
-    );
-    // Send the very command the gate let through, parsed by a real shell.
-    // Every shell an agent's Bash tool may use here; the first records, the rest replay.
-    let shells: Vec<_> = ["sh", "bash", "zsh"]
-        .iter()
-        .filter_map(|name| {
-            ["/bin", "/usr/bin"]
-                .iter()
-                .map(|dir| std::path::Path::new(dir).join(name))
-                .find(|path| path.exists())
-        })
-        .collect();
-    assert!(shells.len() >= 2, "sh and bash are required");
-    let send = |shell: &std::path::Path| {
-        Command::new(shell)
-            .args(["-c", &incident])
-            .env("PATH", w.directory.path().join("hook-bin"))
-            .env("XDG_RUNTIME_DIR", w.directory.path().join("run"))
-            .env_remove("AC_WORKSPACE_ENDPOINT")
-            .env_remove("AC_SESSION_CREDENTIAL")
-            .env("AC_REPLY_KEY", "reply-retry-fixture")
-            .output()
-            .unwrap()
-    };
-    let output = send(&shells[0]);
+    let shells = reply_shell::installed_sh_bash_and_zsh_if_present();
+    let output = reply_shell::incident_reply_passes_the_gate_and_runs(&w, &thread, &shells[0]);
     assert!(
         output.status.success(),
         "{}",
@@ -501,25 +459,7 @@ fn owed_reply_blocks_stop_and_overdue_tools_until_a_reply_is_recorded() {
             .join(&thread)
             .exists()
     );
-    let recorded = w.show()["comments"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|c| c["thread"] == thread.as_str())
-        .any(|c| c["body"] == "확인했다; 다시 본다 (두 번) it's done");
-    assert!(recorded, "the reply text arrives exactly as quoted");
-    for shell in &shells {
-        let replay = send(shell);
-        assert!(
-            replay.status.success(),
-            "{shell:?}: {}",
-            String::from_utf8_lossy(&replay.stderr)
-        );
-        assert_eq!(
-            output.stdout, replay.stdout,
-            "{shell:?} sent the same request, so the retry recovered the same committed receipt"
-        );
-    }
+    reply_shell::arrives_as_quoted_and_replays_alike_in_every_shell(&w, &thread, &shells, &output);
     quiet(
         &w,
         "PreToolUse",
@@ -537,3 +477,5 @@ fn owed_reply_blocks_stop_and_overdue_tools_until_a_reply_is_recorded() {
 
 #[path = "peer_request.rs"]
 mod peer_request;
+#[path = "reply_shell.rs"]
+mod reply_shell;
