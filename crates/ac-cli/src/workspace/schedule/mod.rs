@@ -1,5 +1,6 @@
 pub mod generated;
 pub(super) mod goal_check;
+mod goal_check_types;
 pub(super) mod premortem;
 pub use goal_check::GoalCheck;
 use premortem::DEVICE;
@@ -201,7 +202,7 @@ pub fn tick(root: &Path) -> Result<Option<Duration>> {
 }
 
 /// Every registered device, uncertain ones first, for the company index.
-pub fn project(db: &Connection) -> Result<Vec<ScheduleView>> {
+pub fn project(db: &Connection, show_premortem: bool) -> Result<Vec<ScheduleView>> {
     let mut views = db
         .prepare("SELECT s.device,s.interval_seconds,strftime('%Y-%m-%dT%H:%M:%SZ',s.next_due_at,'unixepoch'),strftime('%Y-%m-%dT%H:%M:%SZ',s.last_started_at,'unixepoch'),strftime('%Y-%m-%dT%H:%M:%SZ',s.last_finished_at,'unixepoch'),s.last_result,EXISTS(SELECT 1 FROM workspace_schedule_runs r WHERE r.device=s.device AND r.finished_at IS NULL) FROM workspace_schedules s ORDER BY 7 DESC,s.device")?
         .query_map([], |row| {
@@ -222,7 +223,7 @@ pub fn project(db: &Connection) -> Result<Vec<ScheduleView>> {
             })
         })?
         .collect::<rusqlite::Result<Vec<ScheduleView>>>()?;
-    if let Some(view) = views.iter_mut().find(|v| v.device == DEVICE) {
+    if show_premortem && let Some(view) = views.iter_mut().find(|v| v.device == DEVICE) {
         view.premortem = premortem::latest(db)?;
         if view.premortem.is_none() && view.last_result.is_some() {
             view.last_result = Some("No goal evidence".into());

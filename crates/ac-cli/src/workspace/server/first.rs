@@ -96,6 +96,20 @@ pub(super) fn project(view: &Value, work: &[Task], messages: &[Comment]) -> Resu
         if let Some(last) = goal["last"].as_object() {
             threads.extend(text(&last["thread"]));
         }
+        if let Some(check) = goal["check"].as_object() {
+            if let Some(moved) = check["moved"].as_object() {
+                threads.extend(moved.get("thread").and_then(text));
+            }
+            for item in check["items"].as_array().into_iter().flatten() {
+                threads.extend(text(&item["task"]));
+                if let Some(comment) = item["comment"].as_object() {
+                    threads.extend(comment.get("thread").and_then(text));
+                }
+                if let Some(hold) = item["hold"].as_object() {
+                    threads.extend(hold.get("thread").and_then(text));
+                }
+            }
+        }
     }
     // A machine's last work opens its conversation.
     let worked: BTreeSet<String> = view["seat"]["machines"]
@@ -133,6 +147,22 @@ pub(super) fn project(view: &Value, work: &[Task], messages: &[Comment]) -> Resu
     }
     for row in home["blocked"].as_array().into_iter().flatten() {
         sessions.extend(text(&row["who"]));
+    }
+    for goal in home["goals"].as_array().into_iter().flatten() {
+        if let Some(check) = goal["check"].as_object() {
+            if let Some(moved) = check["moved"].as_object() {
+                sessions.extend(moved.get("by").and_then(text));
+            }
+            for item in check["items"].as_array().into_iter().flatten() {
+                if let Some(comment) = item["comment"].as_object() {
+                    sessions.extend(comment.get("by").and_then(text));
+                }
+                if let Some(hold) = item["hold"].as_object() {
+                    sessions.extend(hold.get("by").and_then(text));
+                    sessions.extend(hold.get("respondent").and_then(text));
+                }
+            }
+        }
     }
     for target in &targets {
         let id = text(&target["id"]).unwrap_or_default();
