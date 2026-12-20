@@ -267,7 +267,6 @@ fn main_claims_a_commander_message_committed_while_markers_were_refreshed() {
         "commander",
         json!({"operation":"comment","thread":owed[0]["thread"],"body":"One more."}),
     );
-    // A folder or record an older controller left cannot hide it.
     let run = w.directory.path().join("run/agent-company");
     for stale in ["input", "input-published"] {
         fs::create_dir_all(run.join(stale)).unwrap();
