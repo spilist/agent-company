@@ -13,10 +13,12 @@ use std::{
     fs,
     io::{Read, Seek, Write},
     path::Path,
-    process::{Command, Stdio},
     sync::Mutex,
-    time::{Duration, Instant},
+    time::Duration,
 };
+
+mod capability;
+use capability::escape_available;
 
 static MARK_LOCK: Mutex<()> = Mutex::new(());
 
@@ -75,6 +77,7 @@ pub(in crate::workspace) fn mark(
             }
         }
     }
+    let input = wanted.clone();
     let main = crate::workspace::lifecycle::main_session(db)?;
     if let Some(main) = &main {
         let session = store::load_session(db, main)?;
@@ -95,8 +98,10 @@ pub(in crate::workspace) fn mark(
     if main.is_some() {
         routes?;
     }
-    let marked =
-        folder("pending").is_some_and(|folder| sync(&folder, root, endpoint, &wanted).is_ok());
+    let synced = |name, wanted| {
+        folder(name).is_some_and(|folder| sync(&folder, root, endpoint, wanted).is_ok())
+    };
+    let marked = synced("pending", &wanted) && synced("input", &input);
     Ok((waiting, marked))
 }
 
@@ -128,9 +133,9 @@ pub fn replies(root: &Path, actor: &str, provider: &str, peer_replies: bool) -> 
         .and_then(|at| at.elapsed().ok())
         .is_none_or(|age| age < Duration::from_secs(180));
     let mut entries = Vec::new();
-    for reply in crate::workspace::owed::all(&db)? {
+    for reply in crate::workspace::owed::for_session(&db, actor)? {
         // Older hooks prescribe an untargeted reply, which could clear commander input.
-        if reply.session != actor || (!peer_replies && reply.actor != "commander") {
+        if !peer_replies && reply.actor != "commander" {
             continue;
         }
         let age: Option<i64> = db.query_row(
@@ -165,37 +170,6 @@ fn safe_command(event: &Value) -> bool {
             Some("reply" | "ask" | "resolve" | "show")
         )
     )
-}
-
-fn escape_available() -> bool {
-    let Ok(mut child) = Command::new("ac")
-        .args(["workspace", "hook-capabilities"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-    else {
-        return false;
-    };
-    let deadline = Instant::now() + Duration::from_millis(500);
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => {
-                let mut text = String::new();
-                return status.success()
-                    && child.stdout.take().is_some_and(|mut output| {
-                        output.read_to_string(&mut text).is_ok()
-                            && text.trim() == "workspace-reply-resolve-v1"
-                    });
-            }
-            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(10)),
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return false;
-            }
-        }
-    }
 }
 
 fn reply_file(directory: &str, session: &str) -> Option<fs::File> {
@@ -407,7 +381,9 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
             }
             return Some(String::new());
         }
-        if !generated::hooked(true, agent.limit().is_some()) {
+        let waiting = !is_main
+            || folder("input").is_none_or(|dir| !dir.is_dir() || dir.join(&hook.session).exists());
+        if !waiting || !generated::hooked(true, agent.limit().is_some()) {
             return Some(String::new());
         }
         let answer = match query("hook-claims", json!({"session":hook.session})) {
