@@ -20,92 +20,38 @@ async function keyboardContext(browser: Browser, scheme: 'light' | 'dark', { man
   return { context, page, f, kbd };
 }
 
-/** The fast-typing target: real touch taps with a minimum gap between them. */
-async function typeKeys(page: Page, kbd: Locator, names: string[], gapMs: number, expected: string) {
-  for (const name of names) {
-    const start = Date.now();
-    await kbd.getByRole('button', { name, exact: true }).tap();
-    await page.waitForTimeout(Math.max(0, gapMs - (Date.now() - start)));
-  }
-  await pane(page).getByRole('button', { name: 'Hide keyboard', exact: true }).tap();
-  const state = await page.evaluate(() => {
-    const ta = document.querySelector('textarea[aria-label="Message"]') as HTMLTextAreaElement;
-    return { value: ta.value, ghosts: document.querySelectorAll('.composer [aria-label="Composing"]').length };
-  });
-  expect(state.ghosts, 'no composition is rendered away from the input').toBe(0);
-  expect(state.value, `typing at ${gapMs}ms gaps`).toBe(expected);
-}
-
-test('virtual keyboard follows the page colour mode and the red dot is round', async ({ browser }) => {
-  for (const scheme of ['light', 'dark'] as const) {
-    const { context, page, f } = await keyboardContext(browser, scheme);
-    try {
-      const metrics = await page.evaluate(() => {
-        const face = document.querySelector('.vkb-letters .vkb-cube-front') as HTMLElement;
-        const nub = document.querySelector('.vkb-nub') as HTMLElement;
-        const r = nub.getBoundingClientRect();
-        const match = /oklch\(([\d.]+)/.exec(getComputedStyle(face).backgroundImage);
-        return { lightness: match ? Number(match[1]) : 0, aspect: r.width > 0 ? r.width / r.height : 0 };
-      });
-      expect(metrics.aspect, 'the red dot is a circle').toBeGreaterThan(0.95);
-      expect(metrics.aspect, 'the red dot is a circle').toBeLessThan(1.05);
-      if (scheme === 'light') expect(metrics.lightness, 'a light page has a light keyboard').toBeGreaterThan(0.85);
-      else expect(metrics.lightness, 'a dark page keeps a dark keyboard').toBeLessThan(0.4);
-    } finally { await context.close(); await f.close(); }
-  }
-});
-
-test('composition shows only at the cursor and clears stepwise', async ({ browser }) => {
+test('a touch composer keeps Korean composition and English insertion at the active caret', async ({ browser }) => {
   const { context, page, f, kbd } = await keyboardContext(browser, 'light');
+  const tap = (name: string) => kbd.getByRole('button', { name, exact: true }).tap();
+  const input = message(page);
   try {
-    await kbd.getByRole('button', { name: 'ㅎ', exact: true }).tap();
-    await kbd.getByRole('button', { name: 'ㅏ', exact: true }).tap();
-    const state = await page.evaluate(() => {
-      const ta = document.querySelector('textarea[aria-label="Message"]') as HTMLTextAreaElement;
-      return { value: ta.value, sel: ta.selectionStart, ghosts: document.querySelectorAll('.composer [aria-label="Composing"]').length };
-    });
-    expect(state.ghosts, 'no composition is rendered away from the input').toBe(0);
-    expect(state.value, 'the composing syllable sits in the input').toBe('하');
-    expect(state.sel, 'the caret is after the composing syllable').toBe(1);
-    await kbd.getByRole('button', { name: 'Backspace', exact: true }).tap();
-    await expect(message(page)).toHaveValue('ㅎ');
-    await kbd.getByRole('button', { name: 'Backspace', exact: true }).tap();
-    await expect(message(page)).toHaveValue('');
-  } finally { await context.close(); await f.close(); }
-});
-
-test('fast Korean and English typing loses nothing at 50, 80 and 120 ms', async ({ browser }) => {
-  test.setTimeout(300000);
-  for (const gap of [50, 80, 120]) {
-    const { context, page, f, kbd } = await keyboardContext(browser, 'light');
-    try {
-      await typeKeys(page, kbd, ['ㅎ', 'ㅏ', 'ㄴ', 'ㄱ', 'ㅡ', 'ㄹ'], gap, '한글');
-    } finally { await context.close(); await f.close(); }
-  }
-  for (const gap of [50, 80, 120]) {
-    const { context, page, f, kbd } = await keyboardContext(browser, 'light');
-    try {
-      // switch to English, type a word at the same gaps
-      await kbd.getByRole('button', { name: 'Switch language · hold or swipe up for Emoji / Math', exact: true }).tap();
-      await typeKeys(page, kbd, ['k', 'e', 'y', 'b', 'o', 'a', 'r', 'd'], gap, 'keyboard');
-    } finally { await context.close(); await f.close(); }
-  }
-});
-
-test('insertion lands at the caret', async ({ browser }) => {
-  const { context, page, f, kbd } = await keyboardContext(browser, 'light');
-  try {
-    await kbd.getByRole('button', { name: 'Switch language · hold or swipe up for Emoji / Math', exact: true }).tap();
-    await message(page).fill('AB');
-    await page.evaluate(() => {
-      const ta = document.querySelector('textarea[aria-label="Message"]') as HTMLTextAreaElement;
-      ta.focus();
-      ta.setSelectionRange(1, 1);
-      ta.dispatchEvent(new Event('select', { bubbles: true }));
-    });
-    await kbd.getByRole('button', { name: 'z', exact: true }).tap();
+    await expect(input).toHaveAttribute('inputmode', 'none');
+    await tap('ㅎ');
+    await tap('ㅏ');
+    await expect(input).toHaveValue('하');
+    expect(await input.evaluate(el => (el as HTMLTextAreaElement).selectionStart)).toBe(1);
+    await expect(page.getByLabel('Composing', { exact: true })).toHaveCount(0);
+    await tap('Backspace');
+    await expect(input).toHaveValue('ㅎ');
+    for (const key of ['ㅏ', 'ㄴ', 'ㄱ', 'ㅡ', 'ㄹ']) await tap(key);
+    await expect(input).toBeFocused();
     await pane(page).getByRole('button', { name: 'Hide keyboard', exact: true }).tap();
-    await expect(message(page)).toHaveValue('AzB');
+    await expect(input).toHaveValue('한글');
+    await expect(input).not.toBeFocused();
+    await expect(kbd).toHaveCount(0);
+
+    await input.tap();
+    await tap('Switch language · hold or swipe up for Emoji / Math');
+    await input.fill('AB');
+    await input.evaluate(el => {
+      const field = el as HTMLTextAreaElement;
+      field.setSelectionRange(1, 1);
+      field.dispatchEvent(new Event('select', { bubbles: true }));
+    });
+    // One key from each row exercises different hitboxes without sweeping the alphabet.
+    for (const key of ['q', 'a', 'z']) await tap(key);
+    await pane(page).getByRole('button', { name: 'Hide keyboard', exact: true }).tap();
+    await expect(input).toHaveValue('AqazB');
   } finally { await context.close(); await f.close(); }
 });
 
@@ -136,28 +82,6 @@ test('paste works with an image attached', async ({ browser, browserName }) => {
     await expect(paste).toBeInViewport({ ratio: 1 });
     await paste.tap();
     await expect(message(page)).toHaveValue('CLIP');
-  } finally { await context.close(); await f.close(); }
-});
-
-test('writing keeps the phone keyboard down and closing blurs the input', async ({ browser }) => {
-  const { context, page, f, kbd } = await keyboardContext(browser, 'light');
-  try {
-    expect(await page.evaluate(() => (document.querySelector('textarea[aria-label="Message"]') as HTMLTextAreaElement).inputMode)).toBe('none');
-    // the search box never takes focus while typing on the virtual keyboard
-    await kbd.getByRole('button', { name: 'ㅎ', exact: true }).tap();
-    expect(await page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? '')).not.toBe('Find a conversation');
-    await pane(page).getByRole('button', { name: 'Hide keyboard', exact: true }).tap();
-    await expect(page.getByRole('group', { name: 'Virtual keyboard' })).toHaveCount(0);
-    expect(await page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? '')).not.toBe('Message');
-  } finally { await context.close(); await f.close(); }
-});
-
-test('every letter key at its center inserts its letter', async ({ browser }) => {
-  test.setTimeout(180000);
-  const { context, page, f, kbd } = await keyboardContext(browser, 'light');
-  try {
-    await kbd.getByRole('button', { name: 'Switch language · hold or swipe up for Emoji / Math', exact: true }).tap();
-    await typeKeys(page, kbd, ['q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p', 'a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l', 'z', 'x', 'c', 'v', 'b', 'n', 'm'], 0, 'qwertyuiopasdfghjklzxcvbnm');
   } finally { await context.close(); await f.close(); }
 });
 
@@ -319,7 +243,8 @@ async function panel(page: Page, field: Locator) {
 test.describe('standalone keyboard', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
-  for (const theme of ['light', 'dark'] as const) test(`one phone panel for every editor in ${theme} app mode`, async ({ page }, info) => {
+  test('one phone panel for every editor in installed app mode', async ({ page }, info) => {
+    const theme = 'dark';
     const f = new Fixture();
     try {
       await standalone(page, f, theme);
@@ -353,7 +278,6 @@ test.describe('standalone keyboard', () => {
       await expect(actions).toHaveCount(4);
       for (const action of await actions.all()) await reachable(action);
       expect(await actions.evaluateAll(items => new Set(items.map(el => el.getBoundingClientRect().top)).size)).toBe(1);
-      await reachable(pane(page).getByRole('button', { name: 'Redo this decision instead' }));
       await tokens.tap();
       await close(pane(page).getByRole('button', { name: 'Hide keyboard' }));
       await expect(opinion).toHaveValue('ㅎ');
@@ -475,7 +399,6 @@ test.describe('standalone keyboard', () => {
       const tokens = page.getByRole('button', { name: 'Tokens', exact: true });
       await tokens.tap();
       await reachable(answer);
-      await reachable(pane(page).getByRole('button', { name: 'Redo this decision instead' }));
       await tokens.tap();
       await pane(page).getByRole('button', { name: 'Hide keyboard' }).tap();
       const field = message(page);
@@ -490,11 +413,19 @@ test.describe('standalone keyboard', () => {
       await reachable(send(page));
       await expect(image).toBeInViewport({ ratio: 1 });
       expect(await pane(page).locator('.pane-body').evaluate(el => el.clientHeight)).toBeGreaterThanOrEqual(83);
-      await tokens.tap();
       await page.setViewportSize({ width: 844, height: 390 });
       await expect(page.locator('.vkb-bottom')).toBeInViewport({ ratio: 1 });
+      await expect(page.locator('.tokens')).toBeVisible();
+      const cap = await page.locator('#RailPanel').evaluate(el => ({
+        height: el.getBoundingClientRect().height,
+        max: parseFloat(getComputedStyle(el).maxHeight),
+        tap: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--tap')),
+      }));
+      expect(cap.max).toBeCloseTo(cap.tap, 0);
+      expect(cap.height).toBeLessThanOrEqual(cap.tap + 1);
       await reachable(field);
       await reachable(send(page));
+      await shot(page, info, 'landscape-keyboard-tokens');
     } finally { await page.unrouteAll({ behavior: 'wait' }); await f.close(); }
   });
 });

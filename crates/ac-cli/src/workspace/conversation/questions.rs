@@ -63,7 +63,6 @@ pub(in crate::workspace) fn question(
             withdrawn,
             superseded_by.is_some(),
             current,
-            q.mending,
             viewer == Some(q.respondent.as_str()),
         ),
         body_html: wiki::verbatim(&q.body),

@@ -29,40 +29,228 @@ pub fn cases() -> Result {
         ])?;
         git(&["rev-parse", "HEAD"])
     };
-    let base = commit("src/code.rs", "docs/input.md")?;
+    let base = commit("src/code.rs", "code")?;
     let code = commit("src/new.rs", "code")?;
-    // The only referenced path sorts between two independent notes.
-    fs::create_dir(dir.join("docs"))?;
-    fs::write(dir.join("docs/a.md"), "text")?;
-    let docs = commit("docs/plain notes.md", "text")?;
+    let docs = commit("docs/design/reviews/Plain Notes.md", "text")?;
     let input = commit("docs/input.md", "contract")?;
     let spec = commit("crates/ac-cli/src/docs/spec/Rules.lean", "rules")?;
     let toolchain = commit("lean-toolchain", "toolchain")?;
     let other = commit("crates/ac-cli/src/docs/spec/readme.txt", "other")?;
     let tree = git(&["rev-parse", "HEAD^{tree}"])?;
-    let pull = |draft, a: &str, b: &str| classify(dir, "pull_request", draft, a, b, false);
-    assert_eq!(pull(true, &base, &code)["run"], false);
-    assert_eq!(pull(false, &base, &code)["profile"], "full");
-    assert_eq!(pull(false, &code, &docs)["profile"], "docs-only");
-    assert_eq!(pull(false, &code, &input)["profile"], "full");
-    assert_eq!(pull(false, &code, &code)["profile"], "full");
-    assert_eq!(pull(false, &input, &docs)["profile"], "full");
-    assert_eq!(pull(false, "bad", &docs)["profile"], "full");
-    assert_eq!(pull(false, &input, &spec)["seed"], false);
-    let push = |a: &str, b: &str, verified| classify(dir, "push", false, a, b, verified);
+    let merge = |base: &str, branch: &str| -> Result<String> {
+        git(&["checkout", "--detach", base])?;
+        git(&[
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=ci@localhost",
+            "-c",
+            "commit.gpgsign=false",
+            "merge",
+            "--no-ff",
+            "--no-edit",
+            branch,
+        ])?;
+        git(&["rev-parse", "HEAD"])
+    };
+    git(&["checkout", "--detach", &code])?;
+    let advanced = commit("src/advanced.rs", "other code")?;
+    let docs_merge = merge(&advanced, &docs)?;
+    let code_merge = merge(&base, &code)?;
+    let input_merge = merge(&advanced, &input)?;
+    let spec_merge = merge(&advanced, &spec)?;
+    git(&["checkout", "--detach", &code])?;
+    let adr = commit(
+        "docs/adr/.review-note.md",
+        "A record used by the ADR corpus",
+    )?;
+    let adr_merge = merge(&advanced, &adr)?;
+    git(&["checkout", "--detach", &code])?;
+    let lookalike = commit("docs/design/reviews-extra/Notes.md", "unknown folder")?;
+    let lookalike_merge = merge(&advanced, &lookalike)?;
+    git(&["checkout", "--detach", &docs])?;
+    let data = commit("docs/design/reviews/index.json", "{}")?;
+    let data_merge = merge(&advanced, &data)?;
+    git(&["checkout", "--detach", &docs])?;
+    let mixed = commit("src/consumer.rs", "changed code")?;
+    let mixed_merge = merge(&advanced, &mixed)?;
+    let pull = |draft, a: &str, b: &str, checkout: &str| {
+        classify(dir, "pull_request", draft, a, b, checkout, false)
+    };
+    assert_eq!(pull(true, &base, &code, &code_merge)?["run"], false);
+    assert_eq!(pull(false, &base, &code, &code_merge)?["profile"], "full");
     assert_eq!(
-        push(&base, &code, true),
-        json!({"profile":"full","run":false,"skip":true,"seed":false})
+        pull(false, &advanced, &docs, &docs_merge)?["profile"],
+        "docs-only"
     );
-    assert_eq!(push(&base, &spec, true)["seed"], true);
-    assert_eq!(push(&spec, &toolchain, true)["seed"], true);
-    assert_eq!(push(&toolchain, &other, true)["seed"], false);
-    assert_eq!(push(&base, &spec, false)["seed"], false);
     assert_eq!(
-        push(&code, &docs, false),
-        json!({"profile":"full","run":true,"skip":false,"seed":false})
+        pull(false, &advanced, &input, &input_merge)?["profile"],
+        "full"
     );
-    assert_eq!(push("unknown", &other, true)["seed"], true);
+    assert_eq!(
+        pull(false, &advanced, &mixed, &mixed_merge)?["profile"],
+        "full"
+    );
+    assert_eq!(pull(false, &advanced, &adr, &adr_merge)?["profile"], "full");
+    assert_eq!(
+        pull(false, &advanced, &lookalike, &lookalike_merge)?["profile"],
+        "full"
+    );
+    assert_eq!(
+        pull(false, &advanced, &data, &data_merge)?["profile"],
+        "full"
+    );
+    assert_ne!(git(&["merge-base", &advanced, &docs])?, advanced);
+    for (a, b, checkout) in [
+        (&input, &docs, &docs_merge),
+        (&code, &docs, &docs_merge),
+        (&advanced, &docs, &docs),
+        (&advanced, &input, &docs_merge),
+    ] {
+        assert!(pull(false, a, b, checkout).is_err());
+    }
+    assert!(pull(false, "bad", &docs, &docs_merge).is_err());
+    assert_eq!(pull(false, &advanced, &spec, &spec_merge)?["seed"], false);
+    git(&["update-ref", "refs/heads/synthetic", &docs_merge])?;
+    let shallow = tempfile::tempdir()?;
+    let source = format!("file://{}", dir.display());
+    output(
+        command("git")
+            .args([
+                "clone",
+                "--quiet",
+                "--depth",
+                "2",
+                "--branch",
+                "synthetic",
+                &source,
+            ])
+            .arg(shallow.path()),
+    )?;
+    assert_eq!(
+        classify(
+            shallow.path(),
+            "pull_request",
+            false,
+            &advanced,
+            &docs,
+            &docs_merge,
+            false
+        )?["profile"],
+        "docs-only"
+    );
+    let receipt = tempfile::tempdir()?;
+    output(
+        command("git")
+            .args([
+                "clone",
+                "--quiet",
+                "--depth",
+                "1",
+                "--branch",
+                "synthetic",
+                &source,
+            ])
+            .arg(receipt.path()),
+    )?;
+    require_pull_snapshot(receipt.path(), &advanced, &docs, &docs_merge)?;
+    assert!(require_pull_snapshot(receipt.path(), &code, &docs, &docs_merge).is_err());
+    assert_eq!(
+        classify(
+            receipt.path(),
+            "pull_request",
+            false,
+            &advanced,
+            &docs,
+            &docs_merge,
+            false
+        )?["profile"],
+        "full"
+    );
+    let push = |a: &str, b: &str, verified| classify(dir, "push", false, a, b, b, verified);
+    assert_eq!(
+        push(&base, &code, true)?,
+        json!({"profile":"full","run":false,"skip":true,"seed":false,"playwright":"all"})
+    );
+    assert_eq!(push(&base, &spec, true)?["seed"], true);
+    assert_eq!(push(&spec, &toolchain, true)?["seed"], true);
+    assert_eq!(push(&toolchain, &other, true)?["seed"], false);
+    assert_eq!(push(&base, &spec, false)?["seed"], false);
+    assert_eq!(
+        push(&code, &docs, false)?,
+        json!({"profile":"full","run":true,"skip":false,"seed":false,"playwright":"all"})
+    );
+    assert_eq!(push("unknown", &other, true)?["seed"], true);
+    let scope = |files: &[&str]| {
+        let files: Vec<String> = files.iter().map(|f| f.to_string()).collect();
+        playwright_scope(dir, &files)
+    };
+    for path in ["web/tests/a.spec.ts", "web/tests/b.spec.ts"] {
+        commit(path, "spec")?;
+    }
+    assert_eq!(scope(&["docs/design/reviews/Plain Notes.md"]), "none");
+    assert_eq!(
+        scope(&["crates/ac-cli/src/docs/spec/Rules.lean", "lean-toolchain"]),
+        "none"
+    );
+    assert_eq!(
+        scope(&["web/tests/b.spec.ts", "web/tests/a.spec.ts"]),
+        "tests/a.spec.ts tests/b.spec.ts"
+    );
+    assert_eq!(
+        scope(&["web/tests/a.spec.ts", "docs/design/reviews/Plain Notes.md"]),
+        "tests/a.spec.ts"
+    );
+    for boundary in [
+        "web/src/Composer.svelte",
+        "web/src/tokens.css",
+        "web/static/x.png",
+        "web/tests/workspace-fixture.ts",
+        "web/tests/comment-fixture.ts",
+        "web/playwright.config.ts",
+        "web/package.json",
+        "web/package-lock.json",
+        "web/Workspace.md",
+        "crates/ac-cli/src/workspace/board/view.rs",
+        "crates/ac-cli/src/docs/mod.rs",
+        "Cargo.lock",
+        "tools/xtask/ci.rs",
+        ".github/workflows/verify.yml",
+        "web/tests/gone.spec.ts",
+        "web/tests/sub/deep.spec.ts",
+        "docs/input.md",
+        "docs/adr/.review-note.md",
+        "unknown/file",
+    ] {
+        assert_eq!(
+            scope(&["docs/design/reviews/Plain Notes.md", boundary]),
+            "all",
+            "{boundary}"
+        );
+    }
+    assert_eq!(scope(&[]), "all");
+    commit("web/tests/two words.spec.ts", "spec")?;
+    assert_eq!(scope(&["web/tests/two words.spec.ts"]), "all");
+    assert_eq!(
+        pull(false, &advanced, &docs, &docs_merge)?["playwright"],
+        "none"
+    );
+    assert_eq!(
+        pull(false, &advanced, &mixed, &mixed_merge)?["playwright"],
+        "all"
+    );
+    spec_import_cases();
+    for entry in std::fs::read_dir("web/tests")? {
+        let path = entry?.path();
+        if path.extension().is_some_and(|e| e == "ts") {
+            let text = std::fs::read_to_string(&path)?;
+            assert!(
+                !imports_spec(&text),
+                "spec dependency in {}",
+                path.display()
+            );
+        }
+    }
     let step = |name: &str| json!({"name":name,"status":"completed","conclusion":"success"});
     let marked = step("Scope self-test (seed Lean)");
     let mut response = json!({"total_count":1,"jobs":[{"name":"plan","run_id":8,
@@ -212,4 +400,34 @@ pub fn cases() -> Result {
         [2, 4, 7]
     );
     Ok(())
+}
+
+fn imports_spec(text: &str) -> bool {
+    let quote = |c: char| matches!(c, '\'' | '"' | '`');
+    text.match_indices(".spec").any(|(at, found)| {
+        let before = text[..at].rsplit(quote).next().unwrap_or("");
+        let after = text[at + found.len()..].split(quote).next().unwrap_or("");
+        let end = after
+            .chars()
+            .next()
+            .is_none_or(|c| matches!(c, '.' | '?' | '#'));
+        let plain = |part: &str| !part.contains(char::is_whitespace) && !part.contains(['\n', ';']);
+        end && plain(before)
+            && plain(after)
+            && text[at + found.len()..].len() > after.len()
+            && !before.is_empty()
+    })
+}
+
+fn spec_import_cases() {
+    assert!(imports_spec("import { a } from './b.spec.ts';"));
+    assert!(imports_spec("it's\nimport(\"../tests/b.spec\")"));
+    assert!(!imports_spec(
+        "import { a } from './special-fixture.ts'; // a.spec.ts note"
+    ));
+    assert!(!imports_spec("import { a } from './a.special.ts';"));
+    assert!(!imports_spec("import { a } from '@playwright/test';"));
+    assert!(imports_spec("import { a } from './b.spec.mts';"));
+    assert!(imports_spec("import { a } from '@/tests/b.spec';"));
+    assert!(imports_spec("import { a } from './b.spec.ts?x';"));
 }

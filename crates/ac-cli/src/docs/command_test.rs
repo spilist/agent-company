@@ -1,3 +1,10 @@
+#[path = "command_test/comments.rs"]
+mod comments;
+#[path = "command_test/comments_inventory.rs"]
+mod comments_inventory;
+#[path = "command_test/comment_fixture.rs"]
+mod fixture;
+
 use serde_json::Value;
 use std::{fs, path::Path, process::Command};
 

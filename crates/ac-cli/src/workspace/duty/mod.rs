@@ -155,17 +155,53 @@ fn prune(db: &Connection) -> Result<()> {
     Ok(())
 }
 
-/// The conversation on main that a reporter outage is raised to: the one whose target is
-/// main, that follows the main role and that the commander wrote to most recently. Nobody else's
-/// writing moves it, so a hold set there stays where these posts go.
-pub fn main_conversation(db: &Connection) -> Result<Option<String>> {
+fn operational_conversation(db: &Connection) -> Result<Option<String>> {
     Ok(db
         .query_row(
-            "SELECT t.id FROM workspace_threads t WHERE t.target_key='main' AND t.route_role='main' AND t.session IS NOT NULL ORDER BY (SELECT MAX(sequence) FROM workspace_comments c WHERE c.thread=t.id AND c.actor='commander') DESC,t.rowid DESC LIMIT 1",
+            "SELECT t.id FROM workspace_threads t WHERE t.target_key='main' AND t.route_role='main' AND t.session IS NOT NULL
+             AND NOT EXISTS (SELECT 1 FROM workspace_questions q WHERE q.thread=t.id AND json_extract(q.document,'$.actor')='controller')
+             AND COALESCE((SELECT c.actor FROM workspace_comments c
+                           WHERE c.thread=t.id AND c.actor<>'controller'
+                             AND COALESCE(json_extract(c.source,'$.kind'),'message') NOT IN ('report_notice','wait_notice','landing_review')
+                           ORDER BY c.sequence LIMIT 1),'') <> 'commander'
+             ORDER BY t.rowid DESC LIMIT 1",
             [],
             |row| row.get(0),
         )
         .optional()?)
+}
+
+pub fn main_conversation(db: &Connection) -> Result<Option<String>> {
+    operational_conversation(db)
+}
+
+pub fn ensure_main_conversation(db: &Connection) -> Result<Option<String>> {
+    if let Some(thread) = operational_conversation(db)? {
+        return Ok(Some(thread));
+    }
+    let Some(main) = super::lifecycle::main_session(db)? else {
+        return Ok(None);
+    };
+    for suffix in 1..=16 {
+        let id = if suffix == 1 {
+            "main-operations-thread".to_owned()
+        } else {
+            format!("main-operations-thread-{suffix}")
+        };
+        let exists: bool = db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM workspace_threads WHERE id=?1)",
+            [&id],
+            |row| row.get(0),
+        )?;
+        if !exists {
+            db.execute(
+                "INSERT INTO workspace_threads(id,target_key,target,revision,generation,session,route_role) VALUES (?1,'main','{\"kind\":\"main\"}',1,1,?2,'main')",
+                params![id, main],
+            )?;
+            return Ok(Some(id));
+        }
+    }
+    Err("No free operational main conversation id".into())
 }
 
 /// Open outages that main has not been told of: number, reporter and its last report. One whose
@@ -183,7 +219,7 @@ fn unannounced(db: &Connection) -> Result<Vec<(i64, String, String)>> {
 
 /// The controller's one post per outage, under its own name, into main's conversation.
 fn announce(db: &Connection, at: &str) -> Result<()> {
-    let Some(thread) = main_conversation(db)? else {
+    let Some(thread) = ensure_main_conversation(db)? else {
         return Ok(());
     };
     for (id, reporter, last) in unannounced(db)? {
@@ -261,7 +297,7 @@ pub fn tick(root: &Path) -> Result<Option<Duration>> {
     let path = root.join("journal.sqlite3");
     {
         let db = crate::storage::read_database(&path)?;
-        let owed = main_conversation(&db)?.is_some() && !unannounced(&db)?.is_empty();
+        let owed = super::lifecycle::main_session(&db)?.is_some() && !unannounced(&db)?.is_empty();
         if !owed && changes(&db, None)?.is_empty() {
             return Ok(Some(rest(&db)?));
         }
@@ -315,7 +351,7 @@ pub fn reported(db: &Connection, source: &str) -> Result<Value> {
         conversations.insert(session, json!(thread));
     }
     Ok(
-        json!({"open":open,"sessions":sessions,"main":super::lifecycle::main_session(db)?,"main_conversation":main_conversation(db)?,"conversations":conversations}),
+        json!({"open":open,"sessions":sessions,"main":super::lifecycle::main_session(db)?,"main_conversation":ensure_main_conversation(db)?,"conversations":conversations}),
     )
 }
 
@@ -364,13 +400,17 @@ pub fn count(db: &Connection) -> Result<Count> {
         kept_rows: generated::kept_rows(),
         ..Count::default()
     };
-    let rows: Vec<(bool, bool, bool, bool)> = db
-        .prepare(&format!("SELECT o.kind='outage',c.id IS NOT NULL,COALESCE(t.target_key='main',0),o.ended_at IS NULL {TOLD} WHERE julianday('now')-julianday(o.began_at)<=?1"))?
-        .query_map([i64::try_from(generated::count_days())?], |row| {
-            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
-        })?
-        .collect::<rusqlite::Result<_>>()?;
-    for (outage, told, to_main, open) in rows {
+    let mut stmt = db.prepare(&format!("SELECT o.kind='outage',c.id IS NOT NULL,COALESCE(t.target_key='main',0),o.ended_at IS NULL {TOLD} WHERE julianday('now')-julianday(o.began_at)<=?1"))?;
+    let rows = stmt.query_map([i64::try_from(generated::count_days())?], |row| {
+        Ok((
+            row.get::<_, bool>(0)?,
+            row.get::<_, bool>(1)?,
+            row.get::<_, bool>(2)?,
+            row.get::<_, bool>(3)?,
+        ))
+    })?;
+    for row in rows {
+        let (outage, told, to_main, open) = row?;
         if outage {
             count.outages += 1;
             count.outages_told += u64::from(told);

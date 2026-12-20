@@ -27,7 +27,7 @@ A tab opened before these checks shipped needs one manual reload.
 An idle page reloads at its current address, restoring the board, conversation and article reading positions.
 When an article reflows during reload, the reader keeps the visible block in place until you interact with the page.
 While typing, **New version ready** appears until you send or leave the field.
-Finish or cancel an open message edit or redo form first, and save or close any Settings form you are editing.
+Finish or cancel an open message edit first, and save or close any Settings form you are editing.
 The page waits for uploads and writes and checks the version again before reloading.
 If the server still delivers the old page, the notice stays visible and the tab stops automatic reloads for that pair of revisions.
 Refresh manually after the server finishes switching builds.
@@ -80,7 +80,7 @@ Written messages scroll in a bounded block above the input, and the pane ends wh
 The [reading review](<../docs/design/reviews/Conversation Reading.md>) records the browser observations and limits.
 On a touch screen every control of these steps is at least 44 px, and attached images show as small pictures before and after writing.
 A receiver that was already given the earlier text is given the correction once.
-Pasted or selected images can be attached to a message before it is written.
+Pasted or selected images can be attached to a message before it is written; while the image is being preserved the composer shows its upload progress on a phone.
 The page is a left sidebar and a stage, the shape of overlord's, with a conversation docked to the right of the stage instead of covering it. The company is the stage at `/agent-company/`: the decisions waiting for the commander from every repository come first, each naming its repository, then each goal with its pulse and what still waits, and below them every repository is drawn as a product. A product with an open goal, running work, a decision or a wait is a rectangle that says who it waits on, unless one of its own open goals is drawn above with its pulse (Lean `productDetail`), when neither that line nor its accepted rows are drawn and its accepted work opens on request (one count per session and conversation, including you once when the same conversation needs you and awaits your judgement), lists the work running in it for another product's goal, naming that goal, and lists its accepted work, newest first by the time of the acceptance of the report the task stands on and then the work whose acceptance time is not recorded, with who accepted it and a button for the whole list; its open-goal count goes to those goals in **Goals**, and its count of conversations counts each by the product its work runs in. Inside a product its Decisions and Waiting list the same rows the company counts on it, so a row about overlord work under an ac goal is under overlord, not under ac. Any other product is one line with its name, its state and one accepted task, the first of its list, with the time of that acceptance only when it is recorded and never called the latest, since a later acceptance may lack its time; a button opens all of its accepted work. A task, its wait and a decision on it belong to the product the work runs in and a goal only to its own product (Lean `placeIn` and `productLine` in `Board/Work.lean`), so work run in overlord for an ac goal shows in overlord without adding a goal there, and each accepted task is listed once. The one whiteboard for everything else, which holds main, sessions and documents, comes last with its conversations folded, except one that needs the commander. A repository is the next level at `/agent-company/REPOSITORY`: its whiteboards are drawn as rectangles, one for each goal and one for each area of the `docs/Areas.yaml` of its checkout on this machine, and a checkout without that file has no areas. The conversations of a whiteboard sit inside it as small post-its with their last words, so which conversation belongs to which board reads at once; the server places each conversation on exactly one whiteboard, its goal's or the one for everything else, and the page only draws. A goal's whiteboard shows one square for each completion condition (■ met, □ not met, ◇ undecided, × dropped) and no count in words; an area names its goals, and no goal names its area yet, so the board of everything else says how many conversations and goals have no area, and nothing guesses one. The standing checks sit on the whiteboard of the area that owns them, the company's work, which they are evidence of in [Areas.yaml](<../docs/Areas.yaml>), and only a check that needs attention marks its rectangle. A whiteboard opens, zoomed in, at `/agent-company/REPOSITORY/mission:ID` or `/agent-company/REPOSITORY/area:REPOSITORY:ID`, or at `/agent-company/other` for the board of everything else, and a conversation under it at `.../BOARD/THREAD`; an address of the earlier shape, `/agent-company/mission:ID` or `/agent-company/mission:ID/THREAD`, is replaced by the address that names its repository: a goal's shows its conditions by the work that carries them, who works on each and the newest reports and wiki pages, then its post-its. The sidebar lists the whiteboards, a **Recent** view of conversations by their last words, and the **Links** page, which the server lists from the boards, each repository's documents and the wiki; it collapses to a rail, and on a phone it is a rail that opens over the page.
 
 When [a goal spans repositories](<../docs/design/Several Repositories.md#one-goal-across-repositories>), each visible work item names its repository if it differs from the goal's home.
@@ -88,21 +88,26 @@ The summary omits completed work and the detail page retains it.
 Open that work from the goal to keep its conversation on the same board.
 
 The [navigation rail](<../docs/design/reviews/Workspace Navigation.md>) stays on the left when the sidebar opens, closes or switches between boards and terminals.
-Home returns to the top of the company even when the desktop stage has scrolled independently.
+Home returns to the top of the company even when the desktop stage has scrolled independently; a conversation header keeps only Close, and adds Terminal only when its receiver has an attached Overlord screen.
 On a phone, Boards opens the list over the stage.
 On desktop, use the arrow on the bottom edge of the list to collapse or expand it.
 The virtual keyboard control appears on touch devices.
-**Recent** lists each conversation once by your latest message, newest first. Find still searches everyone's words.
-As commander, select **Done** beside the conversation title to fold its card on the board.
-Select the one-line card to read it or **Reopen** to restore it across browsers.
-A new or edited message restores the card. A question needing you or a kept draft stays visible.
-This is a display preference. It leaves tasks, promises, delivery and reply obligations unchanged.
+**Recent** groups the conversations the commander started apart from its replies and decisions in other conversations. Each commander utterance beside the conversation shows its handling (Answered, Work, Declined, Resolved, or No outcome yet), and an opened conversation keeps its latest response and standing visible. Find still searches everyone's words.
+Finished work threads (accepted or cancelled, with no commander question or decision and nothing newer than the last seen messages) fold by fact on the board and in Recent under finished; a new post or commander share opens them again. Seeing a conversation records its current messages without a manual Done control. This display fact leaves tasks, promises, delivery and reply obligations unchanged.
 
 Tap **Machines** on the left rail to check [CLI readiness and last work](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#machine-evidence>).
 Choose a status for its reason and reports, a machine for its latest check, or the question mark beside Auto for help.
+A reported missing CLI stays visible even when no host has it installed and it has no work history.
 Machines without a current check or any reports appear below the table.
 Select a machine's heading as the commander to list the agent sessions Overlord shows there that are [not registered with ac](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#every-machine-in-one-reading>), each with what it lacks.
-When Overlord is configured, **Tokens** just above it opens the [quota bar](../vendor/overlord/web/src/QuotaBar.svelte).
+While the heading stays open [Machines](src/Machines.svelte) reads the list again when the machine's survey or the seat switch changes and every 30 seconds besides, since a machine that stopped sends nothing that would cause a reading.
+[Machines](src/Machines.svelte) readings run one at a time with ten seconds each, and none runs while the page is hidden.
+A later [Machines](src/Machines.svelte) reading that fails leaves the last one's sessions in place, dated, under the failure; its request and refusal lines go, because each is shown by an age that only a reading can tell.
+When a survey moves the focused [Machines](src/Machines.svelte) machine between the list and the table, focus follows it.
+**Tokens** and **Machines** open one [inline panel](src/RailPanel.svelte) with the machine grid first when there are agent observations.
+With Overlord configured, the commander sees [account limits](src/Limits.svelte) and the machine survey together.
+A cell shows quota status and local display time only when the host, CLI and survey timestamp match.
+A ready CLI may have no measured quota, for example when a free route is available.
 The commander can also open **Tokens → AC usage & weekly change** without Overlord.
 Choose the last hour, day or seven days and use **Refresh** to read new records.
 The first read indexes local Codex and Claude logs for registered sessions and their discovered children, and reads OpenCode messages from its local database.
@@ -136,33 +141,38 @@ The ratio includes carried work and does not attribute a particular task's cost 
 
 Neither table opens when you expand the sidebar or select Terminals.
 Terminals joins the machine survey to Overlord by exact host name. A fresh survey can show ready CLIs. Only Overlord supplies pane links. A surveyed host missing from the terminal list is unavailable, while a host that answered with an empty list has no panes.
-Choose the other button to switch tables.
-Desktop and the open phone menu use a popover.
-With the phone menu closed, the selected table opens above the board.
-It shares the board edges and has one divider below it.
-Opening and closing Tokens leaves the stage at its current scroll position, including any scrolling while the table was open.
-A conversation has its own column beside the bar in landscape and sits below it when rotated to portrait.
-A [new provider](<../docs/design/reviews/Quota Providers.md>) or an additional field in a valid snapshot leaves the configured rows visible.
-Each account row shows remaining allowance as a pie beside the time until reset for each period, followed by banked reset expiries.
-A live limit outside the fixed columns appears below its account when it has the least allowance remaining, including ties.
-A stale reading marks its account, and a failed refresh marks the whole bar stale until the next successful read.
-Escape dismisses either table before closing the conversation.
-Goals are grouped under the area whiteboard each belongs to, in board order, with goals in no area last.
+The panel sits above the frame and below the status bar on Home, Recent, Boards, the file reader and conversations.
+The agent column shows the latest provider reading and its lowest remaining window.
+Select it to see the account rows below.
+Opening and closing the panel preserves the stage scroll position, including scrolling while the panel was open.
+Escape dismisses the panel before closing the conversation.
+
+The [commander response](../crates/ac-cli/src/workspace/worker/machines/limits.rs#panel) groups local and shared readings by provider and exact account identifier before removing identifiers.
+An [unrecognized provider](<../docs/design/reviews/Quota Providers.md>) cannot replace a supported provider’s account with the same identifier.
+An account shows its weekly usage number when the local ledger has a matching record.
+An account without that record stays unnumbered.
+Conflicting local readings for one identity leave its allowance unknown in either input order.
+Selecting a status scrolls the explanation into view while keeping keyboard focus on the control.
+The display keeps collection failures visible alongside the best available reading and never assigns a shared account to a host by name.
+Each row shows the source, measurement time, remaining allowance and reset delay for each live window, including ties and banked reset expiries.
+Unrecognized bucket names receive numbered labels to keep private text off the wire.
+The server uses the worker [observation rule](../crates/ac-cli/src/workspace/worker/rotation.rs#observed) for current readings.
+The panel checks the feed on opening, every 15 seconds after a response while visible and on return from the background.
+After a failed read it marks retained data stale until recovery and clears it on denied access.
+
+Goals are grouped under the area whiteboard each belongs to, in board order, with goals in no area last. The area names in `docs/Areas.yaml` are the commander's plain words: 대화, 화이트보드, 중대, 규칙 and 개발.
 While another person owes a visible answer, the goal names the respondent and links to the question’s conversation once, even when that question holds several tasks. The respondent sees the decision card.
 
-Each goal shows its squares and its pulse, which the server derives once for every viewer and the phone's first read carries as it is: how many of its uncancelled tasks were accepted, as a state and never a rate; an accepted result, called the latest only when all acceptance dates are known, linked to its conversation, with how long ago and by whom, or that its time is not recorded, or that no result is accepted yet; and, oldest first, up to four unfinished tasks without an unsettled question (Lean `pulseShown`) with whose turn each is, what comes next and since which record, with the rest counted and linked to the goal's board.
-Whose turn it is follows Lean `pulseTurn`, which names the same judge or worker as the waiting list and adds running work and work no one has taken; a question about a task is drawn by its decision card and red square only.
-The age reads from the record that began the turn (Lean `turnSince`): the latest report for a judge or a wait, the take for running work, and for work waiting for pickup the later of its latest revision and its latest rejection; a missing record is named.
-A waiting task shows the resume condition its latest report names, a worker registered without a name is named by its engine, the current holder is named as main and a past holder as former main after handoff or revocation. Enrollment alone gives neither label.
-Accepted does not mean installed: one line beside the goals of the home repository names the installed build and whether its measured start confirms it, and nothing claims that a task's commit is in it.
+The server's bounded `home` projection feeds the phone's first home and `ac workspace look`: open promises in deadline order with overdue first, the newest accepted change including one that closed its goal, each unsettled goal's accepted/total and latest accepted result plus working/ready/awaiting-assessment/waiting/held/queued counts, named blocked or waiting tasks, and stalled facts (missing live main, goal limit reached, attention/unknown standing checks). Decisions and their cards come from the same snapshot; the `Go to goals` shortcut is gone.
+Each goal's default card shows its latest accepted result and working/ready-for-pickup/awaiting-assessment/waiting/on-hold/queued state; the remaining pulse turns (Lean `pulseShown`, `pulseTurn`, `turnSince`) are one open away under Work details, with raw resume prose (`why`) and step prose not rendered, a worker registered without a name named by its engine, the current holder named as main and a past holder as former main after handoff or revocation.
+Accepted does not mean installed: the installed build and whether its measured start confirms it sit in the closed Build details beside the goals of the home repository, and nothing claims that a task's commit is in it.
 A closed goal with undecided work keeps its card, marked closed and awaiting a decision, until its questions settle; the count beside Goals names such goals apart from the open ones.
 Squares beyond two rows stay folded, undecided ones first, until Conditions opens the condition lines, which wrap to their full text.
-The Waiting shortcut beside Goals scrolls to the first waiting list when present.
-The first screen and `ac workspace look` use the same viewer's `.waiting` list from `ac workspace show`; a row the pulse of a goal on the same screen draws (`pulsed`) is left out of Waiting, whose count says how many more are under their goals.
+`ac workspace look` leads with the same `home` facts, prints promise ids/threads/deadlines without promise body text so the MCP status board still holds no message text, and prints the state-build level as a drill to `.perf` without the installed hash. The remaining waiting, worker, pane, gate and machine summaries stay as drills; the first screen and look share the same viewer's `.waiting` list from `ac workspace show`, and a row the pulse of a goal on the same screen draws (`pulsed`) is left out of Waiting, whose count says how many more are under their goals.
 A report names its judge and a conditional wait names the session assigned to its conversation.
 A product counts queued reports separately from people. A recorded installation hold takes precedence over both. The goal and the waiting list retain the judge and show the hold, and the product counts it once under On hold.
-For queued reports the goal pulse on the phone and full board shows the next queue check and names the final judge separately.
-Waiting shows the same check and judge when the goal card does not show that report.
+For queued reports the goal pulse on the phone and full board names the final judge as the row's holder and shows the publication queue state without the raw check step; a held report names its judge and says it awaits judgment instead of waiting for a worker.
+Waiting names the judge or queue holder when the goal card does not show that report, without the raw check or resume prose.
 An independent request for a reply still counts. A question takes precedence, and installation returns the report to assessment.
 The narrower `main_brief.waiting_tasks` lists tasks in the journal's waiting phase.
 Waiting shows elapsed time from the record that began the turn (`since`) and identifies a missing time explicitly.
@@ -181,13 +191,12 @@ Open **History** beside **Decisions** to read past answers, withdrawals and repl
 For a choice recognized from a comment, the decision closes when the choice is recorded.
 A later question explicitly replacing an answered question leaves the original decision time intact.
 History uses the questions and answer comments on the full board. On a phone’s first visit, tapping **History** loads that board and opens the list even when no decision is waiting.
-**Go to goals** beside **History** moves focus past the decisions to the displayed goals. It uses the goals already on the phone or full board, including closed goals with pending decisions, without another read.
 Expand a question to see its outcome and grounds. **Open in conversation** goes to the original question, including attached evidence.
 **Commander** includes choices recognized from a commander comment. **Main** appears when at least one answer qualifies and includes only answers whose linked comment records the respondent as main when written (`main_at_write: true`).
 Answers without that evidence remain under **All** with their respondent. History never adds to the waiting count or grants approval.
 **Decisions** lists questions waiting for the connected identity, longest wait first.
 Each card shows up to three lines of the question, a direct link to its subject when known, a link to the full decision, then the waiting time, repository at company level when known, and goal or board.
-On a phone or touch screen those facts share one row and long names end in an ellipsis, sharing the space that is left evenly; the redo and replacement notes take their own row.
+On a phone or touch screen those facts share one row and long names end in an ellipsis, sharing the space that is left evenly; the replacement note takes its own row.
 At 650px and narrower the words Repository, Goal and Board are left to screen readers; a shortened name stays whole in its link text and title, and a repository's also in its address.
 Use `ac workspace ask THREAD "TEXT" --about wiki:PUBLICATION_ID` or `--about thread:THREAD_ID` to name the subject.
 Use the `id` of a published entry in `wiki.publications` or a conversation in `threads` from `ac workspace show`.
@@ -199,8 +208,6 @@ Before a phone loads the full board, either one opens the question in place; if 
 A choice sends the optional opinion with the answer. **Comment** sends text for main to review. **Note only** leaves the question open and excludes the note from answer recognition.
 A choice or **Answer ↗** closes the question and removes it from the list.
 If the question changes before submission, the conversation shows its current state.
-The respondent can ask for a redo in the full view.
-A card being redone stays on the list, and the full view of the new question includes the redo reason.
 When a question replaces another, its card counts the wait from the original question.
 A question whose subject changed (a changed requirement, mission revision or adopted conclusion), that a later question replaced, or whose work was cancelled is not listed as a decision; the person responsible for asking again sees **Question must be asked again** beside the decisions.
 A new question replaces the open one in that conversation.
@@ -255,7 +262,7 @@ At rest the rail pads its controls above the bottom inset and the stage ends abo
 When the on-page keyboard opens, the panel takes that inset and the stage and rail give it back.
 The [keyboard dock](src/keyboard.svelte.ts) has one active field with `inputmode="none"`.
 Changing fields or crossing the 900 px breakpoint commits pending composition before handing off the keys.
-Below 900 px every editor supplies its keys to the same shell row, including New request, New post-it, Message, opinions, redo requests, report replies and edits.
+Below 900 px every editor supplies its keys to the same shell row, including New request, New post-it, Message, opinions, report replies and edits.
 The key rows use Overlord’s side insets and the shell takes the bottom safe inset once.
 The stage and rail reserve only the height of the fixed board composer above the keys so the last post-it and rail controls stay reachable.
 At desktop widths the ordinary composers keep their own keys and a field in scrolling content uses the bottom of its pane or shell.
@@ -344,7 +351,7 @@ The first retro uses its stated time window. Later retros follow comment order s
 A later observation supersedes an explicit smooth run. Silence leaves the outcome unknown.
 When a cause reaches two tasks, main checks the cited reproductions and records one change, its owner, baseline and next comparable task on that retro.
 When that task reports, main adds the owner’s result to the same conversation with the task and evidence IDs, cost before and after, and whether friction recurred. Keep an unobserved result open.
-When the cause is a redundant check, link the existing test review and its result instead of collecting checks again.
+When the cause is a redundant check, link the existing test review and its result instead of collecting checks again; the [2026-12-20 review](<../docs/design/reviews/Daily Test Review 2026-12-20.md>) lists what it completed and carried.
 
 Main uses this record to choose the next work. A scheduled retro leaves earlier decisions alone and requires no commander reply.
 The commander changes the schedule in the company panel (gear button) or with `{\"key\": \"set-retro\", \"command\": {\"operation\": \"retro\", \"hour\": 9, \"minute\": 0, \"period_hours\": 24, \"reason\": \"…\"}}`; the hour is 0 to 23(KST), the minute 0 to 59 and the period 1 to 168 hours, and a reason is required. This is the only operation that changes the schedule.
@@ -437,7 +444,7 @@ The reporter posts the summary once per occurrence under its own identity to the
 Without an eligible owner the occurrence waits on the board by default.
 Set `"notify_main_if_unowned": true` on a critical check to send that one comment to main when no owner is available and the reading still needs attention or is unknown.
 Open the owner's conversation as the commander with `discuss`, target `{"kind": "session", "id": "SESSION"}` and that session as receiver.
-`ac workspace show` names main's conversation as `main_conversation`: the conversation on main that the commander wrote to most recently.
+`ac workspace show` names main's conversation as `main_conversation`: the operational conversation on main that the commander did not open.
 The page says beside each open occurrence who was told and since when: `told` and the owner, `no owner · raised to main`, or `nobody notified · waiting` when nobody was notified.
 A reporter that stays silent longer than `unknown_seconds` past its validity is one outage, and the workspace controller tells main once, under the name `controller`; the outage ends when the reporter has been back for `settle_seconds`.
 `ac workspace show` counts the occurrences of the last seven days under `occurrences`; `told_main` plus `untold` is the number nobody owned, and outages are counted apart.
@@ -445,7 +452,7 @@ The report itself is delivered to no session.
 
 Before installing a release with occurrences on a workspace that already shows conditions, do two things, because every condition already at attention begins an occurrence and posts at the first report.
 Name an `owner` in the checks file for each check that has one, and open that owner's conversation.
-Read `main_conversation` from `ac workspace show` and set a [hold](<../docs/design/Delivery Class.md>) on it with the `hold` operation, so that what remains reaches main as one batch and not as a turn each; check it again after the commander writes in another conversation on main, since only the commander's writing moves it.
+Read `main_conversation` from `ac workspace show` and set a [hold](<../docs/design/Delivery Class.md>) on it with the `hold` operation, so that what remains reaches main as one batch and not as a turn each. It is the operational main conversation the commander did not open; controller notices never enter commander-opened conversations.
 The legacy loop still wakes main for the same conditions, so these posts are additional until a legacy line is stopped.
 If the reporter stops, its rows turn unknown after `valid_seconds` and say when the last report arrived.
 To supervise it, install [`agent-company-watch@.service`](../deploy/agent-company-watch@.service), write `AC_WORKSPACE_ENDPOINT`, `AC_SESSION_CREDENTIAL` and `AC_CHECKS` to `~/.config/agent-company/watch/NAME.env`, and start `agent-company-watch@NAME`.
@@ -566,7 +573,7 @@ To change the token, remove the file and start the entry again, which creates a 
 
 ## Recovery
 
-A disconnected page shows its last observed state and refreshes on reconnect or return from suspension.
+A disconnected page shows its last observed state. A short network disconnection keeps a quiet stale time and retries; only a failure that persists (three failed observations after the single Safari miss, nine seconds), an uncertain saved input, or a login need shows the alert notice. Opening the page refreshes on reconnect or return from suspension.
 An unconfirmed write remains in the browser's saved submissions until its receipt is known; retry sends the same payload and key, and the draft it sent leaves the written list when the workspace recorded it.
 A rejected stale command requires rereading current state and issuing a new intended operation.
 A successful replay returns its original receipt, so the subsequent shared snapshot determines the current status.
@@ -595,9 +602,8 @@ Diff is in overlord: the file explorer here is commander-only and provides searc
 
 ## Open a receiver's terminal
 
-With `AC_OVERLORD` and `AC_OVERLORD_PAGE` set, an open conversation whose receiver's registered session runs in exactly one overlord pane shows **Terminal**, which opens that pane inside this page as below; its address is still `AC_OVERLORD_PAGE/t/HOST/PANE?from=ADDRESS`, where `ADDRESS` is the conversation's own address, for a new tab.
-If the receiver has no unique pane, the commander can use that spot to request a temporary terminal on this machine, which opens inside this page once Overlord has made it.
-A command to copy and warnings about an uncertain opening still appear below the controls; the warning's **Check Terminals** opens the Terminals list.
+With `AC_OVERLORD` and `AC_OVERLORD_PAGE` set, an open conversation whose receiver's registered session runs in exactly one overlord pane shows **Terminal**, which opens that pane inside this page as below; its address is still `AC_OVERLORD_PAGE/t/HOST/PANE?from=ADDRESS`, where `ADDRESS` is the conversation's own address, for a new tab. No temporary terminal creation button appears when no receiver screen is attached.
+A command to copy still appears below the controls; there is no temporary terminal creation button or uncertain-opening warning.
 A stored path opens in the same tab with the same `from`.
 Overlord started with `OVERLORD_BOARD` set to this page's address shows an item that returns to `from`, and on a phone its back returns in one press.
 The controller asks overlord for its panes every two seconds while a page has requested the state within the last ten, and never inside a request; the state carries the choice as `overlord` and `panes`, its tag changes only when a conversation's chosen pane does, and the page only draws it.
@@ -625,7 +631,7 @@ Overlord in the frame keeps its own browser storage, which a browser may keep ap
 Opening another page cancels a request in flight at once on Safari while the old page is still shown, so a single network failure of the workspace observation waits for the next observation, three seconds later, before the page reads as disconnected.
 
 Tap the text field on a phone to open Overlord's HTML keyboard.
-Only the active editor shows the Hide keyboard button. Messages, decisions, redo requests and edits share that control.
+Only the active editor shows the Hide keyboard button. Messages, decisions and edits share that control.
 In a conversation, pressing a letter shows it at the selection immediately, including the next Korean syllable.
 The keyboard resolves swipes, cancellations and overlapping presses before the letter becomes part of the draft.
 A cancelled press restores the prior text and selection.
@@ -718,6 +724,6 @@ The [input-visibility design](<../docs/design/Input Delivery Visibility.md>) spe
 
 The board uses [Overlord’s palette and the workspace layout rules](<../docs/design/Workspace Visual Language.md>) from `src/tokens.css`.
 Open `/agent-company/design/?only=stack&theme=light` or choose Dark in the atlas to compare the request, decisions, goals and waiting rows together.
-Run `npm --prefix web run lint` to check component styles and `cargo xtask web-verify` to check the rendered page.
+Run `cargo xtask web-lint` to check component styles, notices and web sources, or `cargo xtask web-verify` to also check the rendered page.
 
 The [mobile conversation input diagnosis](<../docs/design/reviews/Mobile Conversation Input.md>) records the phone composer focus and sizing boundary.

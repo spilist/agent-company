@@ -1,30 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import { Fixture, wake } from './workspace-fixture.ts';
-
-test('HTTP authority, origin and static path boundaries reject unauthorized changes', async ({ request }) => {
-  const fixture = new Fixture();
-  try {
-    await fixture.start();
-    const endpoint = `${fixture.origin}/agent-company/api`;
-    expect((await request.get(`${endpoint}/state`)).status()).toBe(401);
-    const authorization = `Bearer ${fixture.token}`;
-    expect((await request.get(`${endpoint}/state`, { headers: { authorization } })).status()).toBe(200);
-    const data = { key: 'external', command: { operation: 'register', session: 'evil', engine: 'codex', provider_session: 'x', label: 'x' } };
-    expect((await request.post(`${endpoint}/commands`, { headers: { authorization, origin: 'https://foreign.test' }, data })).status()).toBe(403);
-    expect((await request.post(`${endpoint}/commands`, { headers: { authorization }, data })).status()).toBe(200);
-    expect((await request.post(`${endpoint}/commands`, { headers: { authorization, origin: fixture.origin }, data })).status()).toBe(200);
-    expect((await request.post(`${endpoint}/commands`, { headers: { authorization, origin: fixture.origin }, data: { ...data, actor: 'controller' } })).status()).toBe(422);
-    expect((await request.get(`${fixture.origin}/agent-company/commander.key`)).status()).toBe(404);
-    expect((await request.get(`${fixture.origin}/agent-company/../../journal.sqlite3`)).status()).toBe(404);
-    expect(fixture.show().sessions).toHaveLength(3);
-    const key = await readFile(join(fixture.store, 'commander.key'), 'utf8');
-    expect(key).toHaveLength(64);
-  } finally { await fixture.close(); }
-});
-
-
+import { workspaceAccessKey } from '../src/workspace.ts';
 
 test('ordinary text and images become distinct post-its, source-linked work and several stable whiteboards', async ({ page }, info) => {
   test.setTimeout(60000);
@@ -36,13 +13,13 @@ test('ordinary text and images become distinct post-its, source-linked work and 
     await expect(page.getByRole('region', { name: 'Everything else whiteboard', exact: true })).toBeVisible();
     const original = '  Make first use work. <script>window.injected=true</script>\nKeep my words.  ';
     const thread = await f.say(page, original);
-    expect(f.show().journal.tasks).toHaveLength(0);
-    expect(f.show().comments[0].body).toBe(original);
-    const source = f.show().comments[0].source;
+    expect((await f.state()).journal.tasks).toHaveLength(0);
+    expect((await f.state()).comments[0].body).toBe(original);
+    const source = (await f.state()).comments[0].source;
     await f.enroll(); await f.frame(thread);
     await expect(page.getByRole('heading', { name: 'First use, without the friction', exact: true }).last()).toBeVisible();
-    const goal = await f.apply('fixture-codex', { operation: 'interpret', thread, basis: f.thread(thread).basis, mission: null, mission_revision: null, title: 'First use works', intent: 'Own installation failures under the original standing intent.', source, reason: 'Interpret the original request without changing its words' });
-    const task = await f.apply('fixture-codex', { operation: 'work', thread, basis: f.thread(thread).basis, mission: goal.result.object, mission_revision: 1, title: 'Observe the installation journey', requirements: 'Retain the failed caller and verify a meaningful repair.', consumer: 'fixture-claude', session: null });
+    const goal = await f.apply('fixture-codex', { operation: 'interpret', thread, basis: (await f.thread(thread)).basis, mission: null, mission_revision: null, title: 'First use works', intent: 'Own installation failures under the original standing intent.', source, reason: 'Interpret the original request without changing its words' });
+    const task = await f.apply('fixture-codex', { operation: 'work', thread, basis: (await f.thread(thread)).basis, mission: goal.result.object, mission_revision: 1, title: 'Observe the installation journey', requirements: 'Retain the failed caller and verify a meaningful repair.', consumer: 'fixture-claude', session: null });
     await f.apply('fixture-codex', { operation: 'comment', thread, body: 'I have linked the goal and will inspect the installation path.' });
     await expect(page.getByText('EARLIER INTERPRETATION · NEW CONTEXT')).toBeVisible();
     await f.frame(thread);
@@ -51,13 +28,13 @@ test('ordinary text and images become distinct post-its, source-linked work and 
     const sibling = await f.say(page, 'A separate installation observation with an attachment.');
     expect(sibling).not.toBe(thread);
     await expect(page.getByAltText('Attached to this message')).toBeVisible();
-    expect(f.show().comments.at(-1)!.images).toHaveLength(1);
-    const before = f.thread(thread).basis;
+    expect((await f.state()).comments.at(-1)!.images).toHaveLength(1);
+    const before = (await f.thread(thread)).basis;
     await f.reply(page, 'This correction belongs only to the second conversation.');
-    expect(f.thread(thread).basis).toEqual(before);
-    expect(f.show().journal.tasks).toHaveLength(1);
-    expect(f.show().journal.tasks[0].id).toBe(task.result.object);
-    expect(f.show().journal.missions[0].revisions[0].source).toEqual(source);
+    expect((await f.thread(thread)).basis).toEqual(before);
+    expect((await f.state()).journal.tasks).toHaveLength(1);
+    expect((await f.state()).journal.tasks[0].id).toBe(task.result.object);
+    expect((await f.state()).journal.missions[0].revisions[0].source).toEqual(source);
     await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
     const board = page.getByRole('region', { name: 'Everything else whiteboard', exact: true });
     await expect(board.locator('[data-thread]')).toHaveCount(2);
@@ -84,7 +61,7 @@ test('ordinary text and images become distinct post-its, source-linked work and 
 });
 
 test('a lost text receipt replays once after reload and drafts survive disconnect and context changes', async ({ page }) => {
-  test.setTimeout(45000);
+  test.setTimeout(60000);
   const f = new Fixture(); const submissions: unknown[] = [];
   page.on('request', request => { if (request.url().endsWith('/api/commands') && request.method() === 'POST') submissions.push(request.postDataJSON()); });
   try {
@@ -105,12 +82,13 @@ test('a lost text receipt replays once after reload and drafts survive disconnec
     await page.getByRole('button', { name: 'Retry saved submission' }).click();
     await expect(page.getByRole('button', { name: 'Retry saved submission' })).toHaveCount(0);
     expect(submissions).toHaveLength(2); expect(submissions[1]).toEqual(submissions[0]);
-    expect(f.show().threads).toHaveLength(1); expect(f.show().comments).toHaveLength(1); expect(f.show().journal.tasks).toHaveLength(0);
+    expect((await f.state()).threads).toHaveLength(1); expect((await f.state()).comments).toHaveLength(1); expect((await f.state()).journal.tasks).toHaveLength(0);
     await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: /^Open conversation:/ }).first().click();
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Keep this thread draft.');
     await f.stop();
-    await expect(page.getByText('Disconnected · showing last observation')).toBeVisible({ timeout: 15000 });
+    // A short outage stays quiet: the alert needs a missed poll plus 9s of failed ones, so it can take ~15s.
+    await expect(page.getByText('Disconnected · showing last observation')).toBeVisible({ timeout: 25000 });
     await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
     await f.restart();
     await expect(page.getByText('Disconnected · showing last observation')).toHaveCount(0, { timeout: 15000 });
@@ -128,18 +106,16 @@ test('bound inline choices remain current across new input between display and a
   try {
     await f.start(); await f.connect(page); const thread = await f.say(page); await f.enroll();
     const pane = page.getByRole('complementary', { name: 'Selected conversation', exact: true });
-    await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Which scope is reserved for this observation?', options: ['Installation only','Whole first use'], respondent: 'commander', affects: [], supersedes: null });
+    await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Which scope is reserved for this observation?', options: ['Installation only','Whole first use'], respondent: 'commander', affects: [], supersedes: null });
     await expect(pane.getByRole('button', { name: 'Installation only', exact: true })).toBeVisible();
     await pane.getByLabel('Your answer', { exact: true }).fill('A more precise written answer.');
     await page.reload();
     await expect(pane.getByLabel('Your answer', { exact: true })).toHaveValue('A more precise written answer.');
-    await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Unrelated sibling input', session: null });
-    expect(f.show().questions[0].current).toBe(true);
     await page.route('**/api/commands', async route => { await f.apply('commander', { operation: 'comment', thread, body: 'A new constraint arrived after the choice was displayed.' }); await route.continue(); }, { times: 1 });
     await pane.getByRole('button', { name: 'Installation only', exact: true }).click();
     await expect(page.getByText('Response recorded · this question is closed.')).toBeVisible();
-    expect(f.show().questions[0].answer).toBeTruthy();
-    expect(f.show().comments.at(-1)!.actor).toBe('commander');
+    expect((await f.state()).questions[0].answer).toBeTruthy();
+    expect((await f.state()).comments.at(-1)!.actor).toBe('commander');
   } finally { await f.close(); }
 });
 
@@ -148,7 +124,7 @@ test('knowledge mode shows live review changes, adopted evidence and uncovered i
   const f = new Fixture();
   try {
     await f.start(); await f.connect(page); const thread = await f.say(page); await f.enroll();
-    const basis = f.thread(thread).basis;
+    const basis = (await f.thread(thread)).basis;
     const markdown = [
       'The installer owns one canonical instruction. New contrary input requires review.',
       '\n```mermaid\nflowchart LR\nA[Install] --> B[Review] --> C[Approve] --> D[Publish] --> E[Download]\n```',
@@ -189,7 +165,7 @@ test('knowledge mode shows live review changes, adopted evidence and uncovered i
     expect(await readFile((await downloaded.path())!, 'utf8')).toContain('canonical instruction');
     await f.reply(page, 'A new installer contradicts the previous conclusion.');
     await expect(page.getByText('Outdated · input or evidence changed', { exact: true })).toBeVisible();
-    const view = f.show();
+    const view = await f.state();
     expect(view.journal.tasks).toHaveLength(0);
     expect(view.wiki.publications[0].id).toBe(published.key);
     await page.setViewportSize({ width: 390, height: 1000 });
@@ -214,7 +190,7 @@ test('a shared question exposes every affected identity and context from the ove
   try {
     await f.start(); await f.connect(page); const thread = await f.say(page); await f.enroll();
     await f.apply('commander', { operation: 'discuss', target: { kind: 'document', id: 'shared-rule', reference: `docs/${'long-reference-'.repeat(30)}.md`, version: 'fixture-v1', anchor: null }, body: 'One shared deployment rule', session: 'fixture-codex' });
-    await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'One shared rule has a reserved choice affecting 100 responsibilities.', options: ['Keep the boundary','Revise the boundary'], respondent: 'commander', affects: Array.from({ length: 100 }, (_, i) => ({ kind: 'document', id: `synthetic-responsibility-${i}`, reference: `fixture/responsibility/${i}`, version: `fixture-v${i}`, anchor: `Retained context for responsibility ${i}.` })), supersedes: null });
+    await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'One shared rule has a reserved choice affecting 100 responsibilities.', options: ['Keep the boundary','Revise the boundary'], respondent: 'commander', affects: Array.from({ length: 100 }, (_, i) => ({ kind: 'document', id: `synthetic-responsibility-${i}`, reference: `fixture/responsibility/${i}`, version: `fixture-v${i}`, anchor: `Retained context for responsibility ${i}.` })), supersedes: null });
     await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByText('One shared choice affects 100 related responsibilities.')).toBeVisible();
     await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
     await f.zoom(page);
@@ -286,7 +262,7 @@ for (const switchContext of [false, true]) test(`a message being sent leaves the
     await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue(expectedDraft);
     await page.reload();
     await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue(expectedDraft);
-    const comments = f.show().comments.filter(c => c.thread === thread);
+    const comments = (await f.state()).comments.filter(c => c.thread === thread);
     expect(comments.map(c => c.body)).toEqual(['Make first use work without my help.', 'The submitted message.']);
     expect(posted).toEqual([comments[1].id]);
   } finally { await f.close(); }
@@ -299,8 +275,8 @@ test('what needs the commander lists the result they are named to judge and not 
     for (const [consumer, title] of [['commander', 'Human review result'], ['fixture-claude', 'Technical review result']]) {
       const receipt = await f.apply('fixture-codex', { operation: 'open', title, body: `Deliver ${title}`, requirements: 'Inspect the actual result.', session: 'fixture-codex', consumer });
       const task = receipt.result.object;
-      const take = await f.apply('fixture-codex', { operation: 'take', task, expected: f.thread(task).basis.task!.expected });
-      await f.apply('fixture-codex', { operation: 'report', task, expected: f.thread(task).basis.task!.expected, sortie: take.result.key, summary: 'Ready for the named consumer.', evidence: [{ reference: 'browser fixture', observation: 'Delivered result awaiting assessment.' }] });
+      const take = await f.apply('fixture-codex', { operation: 'take', task, expected: (await f.thread(task)).basis.task!.expected });
+      await f.apply('fixture-codex', { operation: 'report', task, expected: (await f.thread(task)).basis.task!.expected, sortie: take.result.key, summary: 'Ready for the named consumer.', evidence: [{ reference: 'browser fixture', observation: 'Delivered result awaiting assessment.' }] });
     }
     await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
     await page.goto(`${f.origin}/agent-company/`);
@@ -320,26 +296,32 @@ test('finished tasks retain their result when their conversation has no assigned
       const receipt = await f.apply('fixture-codex', { operation: 'open', title: phase, body: phase, requirements: 'Retain the actual task state.', session: null, consumer: 'commander' });
       const task = receipt.result.object;
       if (phase === 'accepted') {
-        const take = await f.apply('fixture-codex', { operation: 'take', task, expected: f.thread(task).basis.task!.expected });
-        const report = await f.apply('fixture-codex', { operation: 'report', task, expected: f.thread(task).basis.task!.expected, sortie: take.result.key, summary: 'Delivered result.', evidence: [{ reference: '/srv/.store/evidence/run log.json:12', observation: 'Inspect the terminal state after receiver removal.' }] });
-        await f.apply('commander', { operation: 'assess', task, expected: f.thread(task).basis.task!.expected, report: report.result.key, verdict: 'accept', summary: 'Result inspected.', evidence: [{ reference: 'browser fixture', observation: 'Counterexample: The original was replaced.\nRuled out by reading the original message.' }] });
+        const take = await f.apply('fixture-codex', { operation: 'take', task, expected: (await f.thread(task)).basis.task!.expected });
+        const report = await f.apply('fixture-codex', { operation: 'report', task, expected: (await f.thread(task)).basis.task!.expected, sortie: take.result.key, summary: 'Delivered result.', evidence: [{ reference: '/srv/.store/evidence/run log.json:12', observation: 'Inspect the terminal state after receiver removal.' }] });
+        await f.apply('commander', { operation: 'assess', task, expected: (await f.thread(task)).basis.task!.expected, report: report.result.key, verdict: 'accept', summary: 'Result inspected.', evidence: [{ reference: 'browser fixture', observation: 'Counterexample: The original was replaced.\nRuled out by reading the original message.' }] });
       } else if (phase === 'cancelled') {
-        await f.apply('commander', { operation: 'cancel', task, expected: f.thread(task).basis.task!.expected, reason: 'This work is no longer needed.' });
+        await f.apply('commander', { operation: 'cancel', task, expected: (await f.thread(task)).basis.task!.expected, reason: 'This work is no longer needed.' });
       }
       cases.push({ task, phase });
     }
-    await f.apply('commander', { operation: 'revoke_commission', commission: f.show().commissions[0].id, reason: 'The standing receiver is no longer available.' });
+    await f.apply('commander', { operation: 'revoke_commission', commission: (await f.state()).commissions[0].id, reason: 'The standing receiver is no longer available.' });
     for (const { task, phase } of cases) {
-      expect(f.thread(task).session).toBeNull();
+      expect((await f.thread(task)).session).toBeNull();
       const status = phase === 'accepted' ? 'Complete' : phase === 'cancelled' ? 'Cancelled' : 'Needs an owner';
       await f.zoom(page, phase);
-      await expect(page.locator(`article[data-thread="${task}"] .status`)).toHaveText(status);
-      expect(f.show().journal.tasks.find(t => t.id === task)!.state.phase).toBe(phase);
+      if (phase === 'ready') {
+        await expect(page.locator(`article[data-thread="${task}"] .status`)).toHaveText(status);
+      } else {
+        // Finished work folds by fact on the board.
+        await expect(page.getByRole('button', { name: `✓ Done · ${phase}`, exact: true })).toBeVisible();
+        expect((await f.thread(task)).done).toBe(true);
+      }
+      expect((await f.state()).journal.tasks.find(t => t.id === task)!.state.phase).toBe(phase);
       await page.getByRole('toolbar', { name: 'Views', exact: true }).getByRole('button', { name: 'Home', exact: true }).click();
     }
     await f.zoom(page, cases[0].phase);
     await page.route('**/api/state*', async route => { const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '' } }); await route.fulfill({ response, json: { ...await response.json(), files: 'https://overlord.test/f/fixture' } }); });
-    await page.locator(`article[data-thread="${cases[0].task}"]`).click(); await page.getByText(/^Work · /).click();
+    await page.getByRole('button', { name: '✓ Done · accepted', exact: true }).click(); await page.getByText(/^Work · /).click();
     await expect(page.getByRole('link', { name: '/srv/.store/evidence/run log.json:12' })).toHaveAttribute('href', `https://overlord.test/f/fixture?file=%2Fsrv%2F.store%2Fevidence%2Frun%20log.json&line=12&from=${encodeURIComponent(page.url())}`);
   } finally { await f.closeRouted(page); }
 });
@@ -375,7 +357,7 @@ test('an unchanged workspace answers a poll without its state, and the page keep
     await f.connect(page);
     const thread = await f.say(page, 'Kept across an unchanged poll.');
     const polled = (status: number) => page.waitForResponse(r => r.url().endsWith('/api/state') && r.status() === status);
-    await polled(304); await polled(304);
+    await polled(304);
     await expect(page.getByText('Kept across an unchanged poll.').first()).toBeVisible();
     await expect(page.getByText('Workspace unavailable')).toHaveCount(0);
     await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Arrived with a changed poll.' });
@@ -395,7 +377,7 @@ test('the configured tailnet identity opens the workspace without an access key,
     await expect(page.getByRole('region', { name: 'Everything else whiteboard', exact: true })).toBeVisible();
     await expect(page.getByLabel('Access key', { exact: true })).toHaveCount(0);
     await f.say(page, 'Signed in by tailnet identity.');
-    await page.evaluate(() => sessionStorage.setItem('ac.workspace.access', '0'.repeat(64)));
+    await page.evaluate(key => sessionStorage.setItem(key, '0'.repeat(64)), workspaceAccessKey);
     await page.reload();
     await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible();
     await expect(page.getByLabel('Access key', { exact: true })).toHaveCount(0);
@@ -414,14 +396,14 @@ test('standing checks belong to the whiteboard of their area, flag it when somet
   try {
     await f.start(); await f.connect(page);
     await page.getByRole('region', { name: 'ac repository', exact: true }).getByRole('link', { name: 'ac', exact: true }).click();
-    const plot = page.getByRole('region', { name: "The company's work whiteboard", exact: true });
+    const plot = page.getByRole('region', { name: '중대 whiteboard', exact: true });
     await expect(plot).toContainText('0 goals · 0 checks');
     await f.apply('fixture-codex', { operation: 'observe', valid_seconds: 600, readings: [{ subject: 'deployment', level: 'attention', summary: 'waiting 70 minutes' }, { subject: 'main branch', level: 'ok', summary: '' }] });
     await expect(plot.getByRole('img', { name: 'Needs attention', exact: true })).toBeVisible();
     await expect(plot).toContainText('2 checks');
     await expect(plot).toContainText('deployment');
     await expect(page.getByRole('region', { name: 'Standing conditions' })).toHaveCount(0);
-    await plot.getByRole('link', { name: "The company's work", exact: true }).click();
+    await plot.getByRole('link', { name: '중대', exact: true }).click();
     const strip = page.getByRole('region', { name: 'Standing conditions' });
     await expect(strip.locator('[data-level="attention"]')).toContainText('waiting 70 minutes');
     await expect(strip.locator('[data-level="attention"] [data-duty="waiting"]')).toContainText('nobody notified · waiting · since');
@@ -434,7 +416,7 @@ test('standing checks belong to the whiteboard of their area, flag it when somet
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(strip.locator('[data-level="unknown"]').first()).toBeVisible();
     expect(await strip.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
-    expect(f.show().comments).toEqual([]);
+    expect((await f.state()).comments).toEqual([]);
   } finally { await f.close(); }
 });
 

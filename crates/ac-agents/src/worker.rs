@@ -19,6 +19,27 @@ pub struct Worker {
 
 pub const WORKERS: &[Worker] = &[
     Worker {
+        name: "pi",
+        label: "Pi",
+        provider: "opengateway",
+        profile: ".pi/agent/models.json",
+        identity: "",
+        profile_arg: None,
+        args: &[
+            "--no-approve",
+            "--no-extensions",
+            "--no-skills",
+            "--no-prompt-templates",
+            "--no-themes",
+            "--no-context-files",
+            "--no-mcp",
+            "--provider",
+            "opengateway",
+        ],
+        exit: "C-d",
+        exit_key: true,
+    },
+    Worker {
         name: "codex",
         label: "Codex",
         provider: "codex",
@@ -66,8 +87,8 @@ pub const WORKERS: &[Worker] = &[
         name: "agy",
         label: "agy",
         provider: "google",
-        profile: ".gemini/google_accounts.json",
-        identity: "/active",
+        profile: ".gemini/antigravity-cli/antigravity-oauth-token-unified",
+        identity: "/id_token_email",
         profile_arg: None,
         args: &["--dangerously-skip-permissions", "-i"],
         exit: "C-d",
@@ -81,6 +102,9 @@ pub fn worker(name: &str) -> Option<&'static Worker> {
 
 impl Worker {
     pub fn delivery_supported(&self, database_login: Option<bool>, model: Option<&str>) -> bool {
+        if self.name == "pi" {
+            return true;
+        }
         self.name != "opencode"
             || match database_login {
                 Some(database) => database,

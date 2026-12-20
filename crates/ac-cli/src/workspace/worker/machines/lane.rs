@@ -12,7 +12,7 @@ pub(super) struct Lane {
 }
 
 pub(super) fn profiled(agent: &str) -> bool {
-    ac_agents::worker::worker(agent).is_some_and(|w| w.profile_arg.is_some())
+    ac_agents::worker::worker(agent).is_some_and(|w| w.profile_arg.is_some() || w.name == "pi")
 }
 
 impl Lane {
@@ -53,6 +53,7 @@ pub(super) fn availability(
     }
     match r.profile {
         Profile::Recognized => (),
+        Profile::LoginRequired => return "Login required",
         Profile::Missing => return "CLI not found",
         Profile::Unverified => return "Login unverified",
         Profile::GoLogin => return "Go login",

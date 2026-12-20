@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { tick, type Snippet } from 'svelte';
   import AgentLabel from '../../vendor/overlord/web/src/AgentLabel.svelte';
   import type { Listing, Machine, MachineWork } from './workspace.ts';
-  let { data, open, reach = '', token = '' }: { data: Listing; open: (id: string) => void; reach?: string; token?: string } = $props();
+  import Notice from './Notice.svelte';
+  let { data, open, summary, evidence, reach = '', token = '' }: { data: Listing; summary?: Snippet<[string]>; evidence?: Snippet<[Machine, string]>; open: (id: string) => void; reach?: string; token?: string } = $props();
   type Agent = Machine['agents'][number];
   const pickup = { off: 'Auto off', unobserved: 'Auto unconfirmed', test_only: 'Auto tested', in_use: 'Auto in use' };
   const reason: Record<string, [string, string]> = {
@@ -21,7 +22,6 @@
   };
   const stamp = (at: number | string) => new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
   const day = (at: string) => new Date(at).toLocaleDateString(undefined, { month: 'numeric', day: 'numeric' });
-  // Where a report's worker came from: a recorded automatic start, a readable record without one, or unknown.
   const origin = (work: MachineWork) => work.seat_start ? 'Automatic' : work.seat_start == null ? 'Start unknown' : '';
   const serviceMissing = (a: Agent) => a.availability === 'CLI not found by the service';
   const machines: Machine[] = $derived(data.seat?.machines ?? []);
@@ -29,8 +29,10 @@
   const hasEvidence = (m: Machine) => m.fresh || m.agents.some(a => a.last || a.test);
   const columns = $derived(machines.filter(hasEvidence));
   const rows = $derived([...new Map(columns.flatMap(m => m.agents
-    .filter(a => a.last || a.test || serviceMissing(a) || (a.profile && a.profile !== 'missing'))
+    .filter(a => a.last || a.test || serviceMissing(a) || a.profile)
     .map(a => [a.name, a.label] as const)))]);
+  const priority = (cli: string) => cli === 'pi' ? 0 : cli === 'agy' ? 1 : 2;
+  const ordered = $derived(summary ? rows.toSorted(([a], [b]) => priority(a) - priority(b)) : rows);
   let selected = $state<{ host: string; cli?: string } | 'help'>();
   const selection = $derived(selected === 'help' ? undefined : selected);
   const host = $derived(machines.find(m => m.host === selection?.host));
@@ -41,18 +43,14 @@
     if (selection && (!host || (cliName && !agent))) selected = undefined;
   });
 
-  // One live reading of the selected machine: whether its Overlord answers and which agent
-  // sessions there are not registered with ac, each with what it lacks. Only the commander reads it.
   type Pane = { pane: string; agent: string; state: string; sessions?: string[]; input?: boolean; receiver?: string; problem?: string; missing?: string[] };
   type Reach = { host: string; at: number; reached?: boolean; error?: string | null; strangers?: Pane[]; request?: Kept | null; refusal?: Kept | null; problem?: string; failed?: { at: number; problem: string } };
-  type Kept = { ok: boolean; problem: string | null; at: number; age_seconds: number };
+  type Kept = { ok: boolean; problem: string | null; at: number; age_seconds: number; act?: string; reason?: string; task?: string };
   let reading = $state<Reach>();
   const reachHost = $derived(reach && data.actor === 'commander' && selection && !selection.cli ? selection.host : '');
   const reachKey = $derived(`${host?.checked_at}|${data.seat?.version}`);
   $effect(() => {
     const name = reachHost;
-    // Read again when the machine's survey or the seat switch changes under an open panel, and
-    // every 30 seconds besides: a machine that stopped sends nothing that would cause a reading.
     void reachKey;
     if (!name) return;
     let stopped = false;
@@ -60,7 +58,6 @@
     let timer: ReturnType<typeof setTimeout> | undefined;
     let limit: ReturnType<typeof setTimeout> | undefined;
     let one: AbortController | undefined;
-    // One reading at a time, each given ten seconds, and none while the page is hidden.
     async function read() {
       clearTimeout(timer);
       if (stopped || busy || document.hidden) return;
@@ -78,8 +75,6 @@
       clearTimeout(limit);
       busy = false;
       if (stopped) return;
-      // A later reading that fails leaves the last one's sessions in place, dated, under the failure.
-      // Its request and refusal go: each is shown by its age, which only a reading can tell.
       const last = reading;
       reading = next.problem && last?.host === name && !last.problem ? { ...last, request: undefined, refusal: undefined, failed: { at: next.at, problem: next.problem } } : next;
       timer = setTimeout(() => void read(), 30000);
@@ -91,8 +86,10 @@
   });
   $effect(() => { if (reading && reading.host !== reachHost) reading = undefined; });
 
-  // A survey can move the focused machine between the list and the table.
   let panel: HTMLDivElement;
+  $effect(() => {
+    if (selected) panel.querySelector('section')?.scrollIntoView({ block: 'start' });
+  });
   $effect.pre(() => {
     const focused = panel?.querySelector<HTMLButtonElement>('[data-machine]:focus');
     const machine = machines.find(m => m.host === focused?.dataset.machine);
@@ -104,8 +101,6 @@
     });
   });
 
-  // What the host read about itself. Moving comes from its battery or chassis, never from power or
-  // a role. Running this workspace is observed here; serving is only what a person declared there.
   const moves = { portable: 'Can move', fixed: 'Stays in place', unknown: 'Mobility unknown' };
   function about(m: Machine): string[] {
     const f = m.facts;
@@ -118,6 +113,7 @@
 
   function status(a: Agent): [string, string] {
     if (serviceMissing(a)) return ['CLI error', 'The service could not find ' + a.name + '. Check the Overlord service PATH.'];
+    if (a.profile === 'login_required') return ['Login needed', 'That machine is not signed in to ' + a.name + '. Use the board login decision to sign in on that machine. The next status check closes it.'];
     if (a.profile === 'missing') return ['Missing', 'The worker could not find ' + a.name + ' on its PATH, nor through the login shell, which is asked only when SHELL names sh, bash, zsh, dash or ksh.'];
     if (a.profile === 'unresolved') return ['Profile?', 'The profile set for ' + a.name + ' on that machine cannot be read: it needs a NAME.config.toml or a [profiles] entry of that name. Nothing starts on the default sign-in instead.'];
     if (a.profile === 'auth') return ['Profile?', 'The profile set for ' + a.name + ' on that machine uses an authentication method other than env_key, or another provider, endpoint or credential setting ac cannot bind to an account. Nothing starts.'];
@@ -172,18 +168,19 @@
           {/each}
         </tr></thead>
         <tbody>
-          {#each rows as [cli, label] (cli)}
-            <tr><th scope="row" aria-label={label}><AgentLabel agent={cli} title={label} /></th>
-              {#each columns as m (m.host)}
+          {#each ordered as [cli, label] (cli)}
+            <tr><th scope="row" aria-label={label}><AgentLabel agent={cli} title={label} />{@render summary?.(cli)}</th>
+              {#each columns as m, col (m.host)}
                 {@const a = cell(m, cli)}
                 <td>
                   {#if a}
                     {@const [state, explanation] = status(a)}
                     {@const description = [m.host + ' ' + label, state, a.last ? ['Last report ' + stamp(a.last.reported_at), origin(a.last)].filter(Boolean).join(' · ') : a.test ? 'Test only' : '', pickup[a.pickup]].filter(Boolean).join(', ')}
-                    <button aria-pressed={host === m && agent === a} aria-label={description} title={explanation}
+                    <button aria-pressed={host === m && agent === a} aria-label={description} aria-describedby={evidence ? `limit-${col}-${cli}` : undefined} title={explanation}
                       class:warn={serviceMissing(a) || a.availability === 'Quota exhausted'} class:ready={a.availability === 'Fit'}
                       onclick={() => selected = host === m && agent === a ? undefined : { host: m.host, cli }}>
                       {state}
+                      {#if evidence}<span id={`limit-${col}-${cli}`}>{@render evidence(m, cli)}</span>{/if}
                       {#if a.last}<time datetime={a.last.reported_at}>{#if a.last.seat_start}<span class="auto" aria-hidden="true">↻</span>{/if}{day(a.last.reported_at)}</time>{/if}
                     </button>
                   {/if}
@@ -215,13 +212,15 @@
         {:else if host.checked_at == null}
           <p>Overlord lists this machine, but the workspace has no CLI survey for it. The operator can import its survey to show availability.</p>
         {:else if !host.fresh}
-          <p>The last check expired or the machine clocks disagree.</p>
+          <Notice id="machines-stale" class="machine-line line-stale">The last check expired or the machine clocks disagree.</Notice>
         {:else}
           {@const missing = host.agents.filter(a => a.profile === 'missing').map(a => a.label)}
-          {#if missing.length}<p>Missing from PATH and login shell · {missing.join(', ')}</p>{/if}
+          {#if missing.length}<Notice id="machines-pane-problem" class="machine-line">Missing from PATH and login shell · {missing.join(', ')}</Notice>{/if}
         {/if}
-        {#if !agent && host.facts}<p class:stale={!host.facts.fresh}>{about(host).join(' · ')}</p>
-        {:else if !agent && host.checked_at != null}<p class="stale">Host facts not reported</p>{/if}
+        {#if !agent && host.facts}
+          {#if host.facts.fresh}<p>{about(host).join(' · ')}</p>
+          {:else}<Notice id="machines-stale" class="machine-line line-stale">{about(host).join(' · ')}</Notice>{/if}
+        {:else if !agent && host.checked_at != null}<Notice id="machines-stale" class="machine-line line-stale">Host facts not reported</Notice>{/if}
         <div class="meta">
           {#if agent}{pickup[agent.pickup]}{:else}{host.local ? 'Local' : 'Peer'}{/if}
           {#if host.checked_at != null}<div>Checked {stamp(host.checked_at)}</div>{/if}
@@ -229,19 +228,20 @@
         </div>
         {#if reading?.host === host.host && !agent}
           <div aria-label="Sessions ac cannot reach">
-            {#if reading.failed}<p class="stale">A later reading at {stamp(reading.failed.at)} failed: {reading.failed.problem} The sessions below were read before it, and what its worker loop last asked is not shown.</p>{/if}
-            {#if reading.problem}<p class="stale">{reading.problem}</p>
-            {:else if !reading.reached}<p class="stale">Overlord on this machine did not answer{reading.error ? ': ' + reading.error : ''}. Its sessions are unknown.</p>
+            {#if reading.failed}<Notice id="machines-stale" class="machine-line line-stale">A later reading at {stamp(reading.failed.at)} failed: {reading.failed.problem} The sessions below were read before it, and what its worker loop last asked is not shown.</Notice>{/if}
+            {#if reading.problem}<Notice id="machines-pane-problem" class="machine-line line-stale">{reading.problem}</Notice>
+            {:else if !reading.reached}<Notice id="machines-pane-problem" class="machine-line line-stale">Overlord on this machine did not answer{reading.error ? ': ' + reading.error : ''}. Its sessions are unknown.</Notice>
             {:else if !reading.strangers?.length}<p>ac can reach every agent session Overlord shows here.</p>
             {:else}
               <p>ac sends these sessions nothing:</p>
               {#each reading.strangers as p (p.pane)}
-                <details><summary>{p.agent} · {p.pane} · {p.state} · {p.sessions?.length ? 'registered as ' + p.sessions.join(', ') + ', ' + p.receiver : 'not registered'}</summary>{#each p.missing ?? [p.problem ?? p.receiver] as line}<p>{line}</p>{/each}</details>
+                <details><summary>{p.agent} · {p.pane} · {p.state} · {p.sessions?.length ? 'registered as ' + p.sessions.join(', ') + ', ' + p.receiver : 'not registered'}</summary>{#each p.missing ?? [p.problem ?? p.receiver] as line}<Notice id="machines-pane-problem" class="machine-line">{line}</Notice>{/each}</details>
               {/each}
             {/if}
-            {#if reading.request && !reading.request.ok}<p class="stale">Its worker loop's last request at {stamp(reading.request.at)} failed: {reading.request.problem}</p>
-            {:else if reading.request && reading.request.age_seconds > 120 && !(reading.refusal && reading.refusal.age_seconds <= 120 && reading.refusal.at > reading.request.at)}<p class="stale">Its worker loop last asked the controller at {stamp(reading.request.at)}. A machine whose slots are all busy, or whose network is held, does not ask, so this alone does not show that it stopped.</p>{/if}
-            {#if reading.refusal && reading.refusal.age_seconds <= 120}<p class="stale">The controller refused one of its workers at {stamp(reading.refusal.at)}: {reading.refusal.problem}</p>{/if}
+            {#if reading.request && !reading.request.ok}<Notice id="machines-pane-problem" class="machine-line line-stale">Its worker loop's last request at {stamp(reading.request.at)} failed: {reading.request.problem}</Notice>
+            {:else if reading.request && reading.request.act}<p>Its worker loop's last request at {stamp(reading.request.at)}: {reading.request.act}{#if reading.request.reason} · {reading.request.reason}{/if}{#if reading.request.task} · {reading.request.task}{/if}</p>{/if}
+            {#if reading.request && reading.request.ok && reading.request.age_seconds > 120 && !(reading.refusal && reading.refusal.age_seconds <= 120 && reading.refusal.at > reading.request.at)}<Notice id="machines-stale" class="machine-line line-stale">Its worker loop last asked the controller at {stamp(reading.request.at)}. A machine whose slots are all busy, or whose network is held, does not ask, so this alone does not show that it stopped.</Notice>{/if}
+            {#if reading.refusal && reading.refusal.age_seconds <= 120}<Notice id="machines-pane-problem" class="machine-line line-stale">The controller refused one of its workers at {stamp(reading.refusal.at)}: {reading.refusal.problem}</Notice>{/if}
             <div class="meta">Read {stamp(reading.at)}</div>
           </div>
         {/if}
@@ -283,7 +283,8 @@
   section { display: grid; gap: var(--g1); color: var(--fg-muted); }
   section strong { font-size: var(--fs-ui); }
   section p { font: var(--fs-body)/1.4 var(--sans); }
-  section p.stale { color: var(--dim); }
+  section :global(.machine-line) { font: var(--fs-body)/1.4 var(--sans); }
+  section :global(.line-stale) { color: var(--dim); }
   .link { justify-content: flex-start; text-decoration: underline; }
   summary { cursor: pointer; color: var(--fg); }
   p { margin: 0; }

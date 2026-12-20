@@ -1,6 +1,6 @@
 use super::{
     Actor, App, Arc, Extension, IntoResponse, Json, Query, Response, State, StatusCode, Value,
-    blocking, first, fold, json, reading, store, terminal,
+    blocking, first, json, reading, store, terminal,
 };
 use crate::workspace::delivery;
 use serde::Deserialize;
@@ -81,26 +81,40 @@ pub(super) async fn snapshot(
             "{:?}{}{session:?}{overlord:?}{chosen:?}{kind}{:?}",
             app.started, actor.0, selection.task
         );
-        let tag = format!("\"{}\"", store::tag(&app.root, &view, app.revision())?);
-        if known.is_some_and(|known| known.to_str().is_ok_and(|known| known.contains(&tag))) {
-            return Ok(json!({"tag": tag}));
-        }
-        let first = kind == "first";
-        let mut shown = store::snapshot(
+        let (tag, shown) = store::conditional_snapshot(
             &app.root,
-            session,
-            Some(&actor.0),
-            selection.task.as_deref(),
-            first,
-            &mut |_| {},
+            store::Selection {
+                session,
+                viewer: Some(&actor.0),
+                task: selection.task.as_deref(),
+                kind: match kind {
+                    "first" => store::SnapshotKind::First,
+                    "look" => store::SnapshotKind::Look,
+                    _ => store::SnapshotKind::Full,
+                },
+            },
+            &view,
+            app.revision(),
+            |tag| known.is_some_and(|known| known.to_str().is_ok_and(|known| known.contains(tag))),
         )?;
+        let Some(mut shown) = shown else {
+            return Ok(json!({"tag": tag}));
+        };
+        let first = kind == "first";
         if kind == "look" {
+            let mut home = serde_json::to_value(&shown.home)?;
+            for promise in home["promises"].as_array_mut().into_iter().flatten() {
+                if let Some(row) = promise.as_object_mut() {
+                    row.remove("body");
+                }
+            }
             let mut view = json!({
                 "schema": shown.schema,
                 "actor": &shown.actor,
                 "questions": &shown.questions,
                 "decisions": &shown.decisions,
                 "waiting": &shown.waiting,
+                "home": home,
                 "goals": &shown.goals,
                 "threads": &shown.threads,
                 "journal": {"tasks": &shown.journal.tasks},
@@ -173,7 +187,6 @@ pub(super) async fn snapshot(
                 }
             }
         }
-        fold::annotate(&app.root, &actor.0, &mut view)?;
         if let Some((tasks, comments)) = rows {
             return Ok(json!({"tag": tag, "view": first::project(&view, &tasks, &comments)?}));
         }

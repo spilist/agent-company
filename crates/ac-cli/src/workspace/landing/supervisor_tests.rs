@@ -1,0 +1,66 @@
+use super::*;
+use crate::{storage, workspace::store};
+use serde_json::json;
+
+#[test]
+fn a_stored_failed_gate_gets_one_retry_per_task_and_commit() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let apply = |actor: &str, key: &str, command: Value| {
+        let request =
+            serde_json::from_value(json!({"actor":actor,"key":key,"command":command})).unwrap();
+        store::apply(root, &request, "authenticated_workspace").unwrap();
+    };
+    apply(
+        "commander",
+        "reg",
+        json!({"operation":"register","session":"main","engine":"codex","provider_session":"fixture","label":"Main"}),
+    );
+    apply(
+        "commander",
+        "open",
+        json!({"operation":"open","title":"Retry","body":"Check","requirements":"Check","session":"main","consumer":"commander"}),
+    );
+    let db = storage::database(&root.join("journal.sqlite3")).unwrap();
+    db.execute_batch(
+        "CREATE TABLE IF NOT EXISTS workspace_report_gates(report TEXT PRIMARY KEY, status TEXT NOT NULL, observation TEXT NOT NULL, recorded_at TEXT NOT NULL) STRICT;
+         CREATE TABLE IF NOT EXISTS landing_gate_retry(task TEXT NOT NULL, commit_oid TEXT NOT NULL, attempts INTEGER NOT NULL, PRIMARY KEY(task,commit_oid)) STRICT;",
+    )
+    .unwrap();
+    db.execute_batch(
+        "INSERT INTO workspace_report_gates VALUES('r1','fail','cargo xtask verify failed under load','2026-12-19');
+         INSERT INTO workspace_report_gates VALUES('r2','fail','cargo xtask verify failed under load','2026-12-19');
+         INSERT INTO workspace_report_gates VALUES('r3','fail','cargo xtask verify failed under load','2026-12-19');",
+    )
+    .unwrap();
+    let item = json!({"evidence":[{"reference":"ac:queue","observation":"routine"}]});
+    let first = "1".repeat(40);
+    let second = "2".repeat(40);
+    let retry = |report: &str, commit: &str, item: &Value| {
+        request_gate_retry(&db, root, "main", "ws-open-task", report, commit, item).unwrap()
+    };
+    assert!(retry("r1", &first, &item));
+    assert!(
+        !retry("r1", &first, &item),
+        "same report replays without a second comment"
+    );
+    assert!(!retry("r2", &first, &item), "same commit is capped");
+    assert!(retry("r2", &second, &item), "new commit resets the cap");
+    let third = "3".repeat(40);
+    assert!(
+        !retry("r3", &third, &json!({"evidence":[]})),
+        "manual report has no queue mode"
+    );
+    assert!(
+        retry("r3", &third, &item),
+        "the same report retries once it is a queue report"
+    );
+    let comments: i64 = db
+        .query_row(
+            "SELECT count(*) FROM workspace_comments WHERE thread='ws-open-task' AND id LIKE 'repair-%'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(comments, 3);
+}

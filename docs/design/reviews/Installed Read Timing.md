@@ -15,17 +15,18 @@ An earlier total alone cannot explain its cause.
    Repeating the read after the fact cannot distinguish them for the original sample.
 
 Given a successful read, the [timer](../../../crates/ac-cli/src/workspace/perf/timing.rs), lines 62–100, starts before opening the database and stops when the view returns.
-The [snapshot](../../../crates/ac-cli/src/workspace/store.rs), lines 183–373, marks the end of each interval on the same thread.
+The [snapshot](../../../crates/ac-cli/src/workspace/store/snapshot.rs) marks the end of each interval on the same thread.
 Ordinary reads supply an empty callback.
 The timer never serializes the view or includes the cost of dropping it.
 
 | Interval | Work ending at this boundary |
 | --- | --- |
 | `open` | Database open, transaction and schema checks |
+| `inputs` | Shared conditions, occurrences, installed performance, devices and repository registrations |
 | `journal` | Journal projection |
 | `conversations` | Sessions, threads and comments |
 | `wiki` | Wiki projection |
-| `board` | Frames, interpretations, questions, goals, performance status and conditions |
+| `board` | Frames, interpretations, questions and goals, with the observed conditions and performance |
 | `history` | Reply and source history |
 | `delivery` | Delivery projection including unread selections |
 | `finish` | Thread status, remaining board assembly and return of the view |
@@ -59,7 +60,7 @@ Different final decimal digits tripped that check even though the installation m
 The fixture assigns distinct revisions, so the check uses the revision for identity.
 Removing the privacy filter still fails it.
 
-Status and tag reads share the same projection in [the store](../../../crates/ac-cli/src/workspace/store.rs), lines 233 and 395.
+Status and tag reads use the same observation in [the state reader](../../../crates/ac-cli/src/workspace/store/snapshot.rs).
 The series reader keeps the diagnostic object as raw JSON across rewrites to avoid rebuilding every phase map.
 It also parses optional CI and local timings directly from their JSON slices.
 For 500 synthetic rows, 32 alternating batches of 30 release status reads per arm gave median batch means of 0.43 ms without diagnostics and 1.04 ms with them.

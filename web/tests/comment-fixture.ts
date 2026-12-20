@@ -1,4 +1,6 @@
 import { expect, type Locator, type Page, type TestInfo } from '@playwright/test';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { Fixture } from './workspace-fixture.ts';
 
 /** Two phone heights with touch and one desktop size; each name starts its screenshots. */
@@ -17,19 +19,25 @@ export async function started(page: Page, bodies = ['Alpha plan', 'Beta plan']) 
   try {
     await f.start();
     for (const body of bodies) await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body, session: 'fixture-codex' });
-    await f.connect(page);
-    await f.zoom(page);
+    await f.openAuthenticated(page, '/agent-company/other');
+    await expect(page.getByRole('region', { name: 'Everything else zoomed in', exact: true })).toBeVisible();
     return f;
   } catch (error) {
     await f.close();
     throw error;
   }
 }
-/** A screenshot kept with the test's results and, when AC_SHOTS names a folder, there for the report. */
-export async function shot(page: Page, info: TestInfo, name: string) {
-  const capture = await page.screenshot({ path: info.outputPath(`${name}.png`) });
-  if (process.env.AC_SHOTS) await page.screenshot({ path: `${process.env.AC_SHOTS}/${name}.png` });
+// Explicit attachments always capture. Named screenshots used only for inspection
+// stay available locally and via AC_SHOTS, but are not rendered on every hosted pass.
+export async function captureShot(page: Page, info: TestInfo, name: string) {
+  const file = `${name}.png`;
+  const capture = await page.screenshot({ path: info.outputPath(file) });
+  if (process.env.AC_SHOTS) await writeFile(join(process.env.AC_SHOTS, file), capture);
   return capture;
+}
+
+export async function shot(page: Page, info: TestInfo, name: string) {
+  if (!process.env.CI || process.env.AC_SHOTS) await captureShot(page, info, name);
 }
 /** Whether an element lies wholly inside the visible page. */
 export const onScreen = (page: Page, selector: ReturnType<Page['locator']>) => selector.evaluate(el => { const r = el.getBoundingClientRect(); return r.height > 0 && r.top >= 0 && r.bottom <= innerHeight + 0.5 && r.left >= 0 && r.right <= innerWidth + 0.5; });
@@ -52,15 +60,16 @@ export async function standalone(page: Page, f: Fixture, theme: 'light' | 'dark'
   });
   await f.start();
   for (let i = 1; i <= 8; i++) await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Review the next change on the board · ' + i, session: 'fixture-codex' });
-  const thread = f.show().comments[0].thread;
+  const thread = (await f.state()).comments[0].thread;
   await f.enroll();
   await f.frame(thread);
   await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Earlier discussion.\n'.repeat(35) });
-  await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Review the whole page?', options: ['Review now', 'Later'], respondent: 'commander', affects: [], supersedes: null });
+  await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Review the whole page?', options: ['Review now', 'Later'], respondent: 'commander', affects: [], supersedes: null });
+  const measured = Date.now();
   await page.route('**/api/quotas', route => route.fulfill({ json: {
     updated_at: Date.now(),
     accounts: ['codex', 'codex', 'claude'].map((provider, i) => ({
-      id: String(i), provider, updated_at: Date.now(), windows: [{ label: i === 0 ? 'weekly' : '7d', remaining: i * 40, resets_at: null }],
+      id: String(i), provider, current: true, updated_at: measured, windows: [{ label: i === 0 ? 'weekly' : '7d', remaining: i * 40, resets_at: null }],
     })),
   } }));
   const areas = Array.from({ length: 23 }, (_, i) => ({

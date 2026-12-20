@@ -1,10 +1,10 @@
 <script lang="ts">
   import { PageRelease } from '../release.svelte.ts';
+  import './page.css';
   import { trackBrowserTimings } from '../browserTimings.svelte.ts';
   import { KeyboardDock } from '../keyboard.svelte.ts';
   import { setContext, onMount, tick } from 'svelte';
-  import SettingsModal from '../../../vendor/overlord/web/src/SettingsModal.svelte';
-  import ViewportReading from '../ViewportReading.svelte';
+  import SettingsModal from '../../../vendor/overlord/web/src/SettingsModal.svelte'; import ViewportReading from '../ViewportReading.svelte';
   import PushSettings from '../PushSettings.svelte';
   import { loadLocalSettings, saveLocalSettings, pushSettingsToHosts, type AppSettings } from '../../../vendor/overlord/web/src/settings';
   import { snapshot } from '$app/navigation';
@@ -15,7 +15,9 @@
   import Retro from '../Retro.svelte';
   import Zoom from '../Zoom.svelte';
   import { restoreMenuFocus } from '../menu-focus';
+  import Notice from '../Notice.svelte';
   import Sidebar, { type RailPanel } from '../Sidebar.svelte';
+  import RailPanelView from '../RailPanel.svelte';
   import { again, firstRead, keepsTag, readsAgain, received, recover, receiptTimeoutMs, takes, takesDrafts } from '../compose.generated';
   import QuestionCard from '../QuestionCard.svelte';
   import Composer from '../Composer.svelte';
@@ -31,7 +33,7 @@
   import Reader, { readerRoute } from '../Reader.svelte';
   import { downloadWiki } from '../wikiLinks.ts';
   import ThreadPane from '../ThreadPane.svelte'; import TerminalPanel from '../TerminalPanel.svelte'; import { terminals } from '../terminal.svelte.ts';
-  import { actorName, addressOf, isFirst, keyOfTarget, outgoingComments, placeOf, pressed, repositoryAddress, repositoryOf, segmentOf, type Departing, type Draft, type First, type Outbox, type Question, type Submission, type SavedSubmission, type Target, type Workspace, cachedRead, composing, draftStore, narrow } from '../workspace.ts';
+  import { workspaceAccessKey, actorName, addressOf, isFirst, keyOfTarget, outgoingComments, placeOf, pressed, repositoryAddress, repositoryOf, segmentOf, type Departing, type Draft, type First, type Outbox, type Question, type Submission, type SavedSubmission, type Target, type Workspace, cachedRead, composing, draftStore, narrow } from '../workspace.ts';
   const dock = setContext(KeyboardDock, new KeyboardDock(() => wide));
   let data = $state.raw<Workspace | null>(null);
   // A phone at the company's own address first reads only its decisions and boards; what needs the full board asks for it once, and the first read is never drawn after it.
@@ -43,28 +45,25 @@
   const firstWanted = (seen: First | null) => firstRead(narrow(), rooted && view === 'boards', !!seen?.written, !!seen && needsRecovery(seen), asked);
   let token = $state(''), accessKey = $state('');
   let connected = $state(false), missed = false; // Safari cancels a request as soon as another page opens while it still shows this one: one network miss of the observation waits for the next.
-  let busy = $state(false), activeSubmission = $state('');
-  let loaded = $state(false);
-  let error = $state(''), connectionError = $state('');
-  let tag = '';
-  let reading = $state<{ thread: string; id: string }>();
-  let selected = $state('');
+  const staleAlertMs = 9000;
+  let lastObservationAt = $state(0), disconnectedSince = $state(0), clockNow = $state(Date.now()), connectionKind = $state<'' | 'network' | 'read'>(''); let busy = $state(false), activeSubmission = $state('');
+  const connectionAlert = $derived(connectionKind === 'read' || (disconnectedSince > 0 && clockNow - disconnectedSince >= staleAlertMs)); let loaded = $state(false);
+  let error = $state(''), connectionError = $state(''), tag = '';
+  let reading = $state<{ thread: string; id: string }>(), selected = $state('');
   // The whiteboard zoomed into, by its key; empty is level 0.
   let zoomed = $state('');
   // The repository zoomed into, by its slug; empty with no whiteboard zoomed is the company.
   let repo = $state('');
   let view = $state<'boards' | 'recent' | 'links'>('boards');
   snapshot({ id: 'links', capture: () => view === 'links', restore: links => { if (links) view = 'links'; } });
-  let sideMode = $state<'boards' | 'terminals'>('boards'), sideKey = $state(0);
-  let theme = $state<Theme>(storedTheme());
+  let sideMode = $state<'boards' | 'terminals'>('boards'), sideKey = $state(0); let theme = $state<Theme>(storedTheme());
   let fontsFrom = '';
   $effect(() => { const from = shown?.overlord; if (from && from !== fontsFrom) { fontsFrom = from; rememberOverlord(from); loadOverlordFonts(from); } });
-  // A redoing card stays on the list but needs no decision, so it carries neither the dot nor the count.
-  const waiting = $derived((shown?.decisions ?? []).filter(d => shown?.questions.find(q => q.id === d.question)?.state !== 'mending').length);
+  const waiting = $derived((shown?.decisions ?? []).length);
   $effect(() => { updateFavicon(waiting > 0); });
   const cycleTheme = () => { theme = nextTheme(theme); chooseTheme(theme); };
   let wide = $state(true);
-  $effect(() => { const query = matchMedia('(min-width: 900px)'); const set = () => { if (wide !== query.matches) { dock.current?.flush(); dismissPanel(); } wide = query.matches; }; set(); query.addEventListener('change', set); return () => query.removeEventListener('change', set); });
+  $effect(() => { const query = matchMedia('(min-width: 900px)'); const set = () => { if (wide !== query.matches) { dock.current?.flush(); } wide = query.matches; }; set(); query.addEventListener('change', set); return () => query.removeEventListener('change', set); });
   let collapsed = $state(false), menu = $state(false);
   // Until the first answer about who is looking, an empty frame is drawn and not the access-key form.
   let resolving = $state(true);
@@ -104,6 +103,8 @@
   let rejected = false;
   let observation: AbortController | undefined;
   let refreshing = false, refreshAfterCommit = false;
+  let refreshEpoch = 0;
+  let targetLoading = $state(false);
   let commitEpoch = 0;
   const imageUrls = new Set<string>();
   const endpoint = `${root.replace(/\/$/, '')}/api`;
@@ -113,7 +114,7 @@
   const place = $derived(selectedThread && data ? [placeOf(data, selectedThread), selectedThread.id] : zoomed ? [zoomed] : []);
   const address = $derived(!data ? root : place.length ? addressOf(data, root, place[0], place[1]) : repo ? repositoryAddress(root, repo) : root);
   const boardPage = () => selected ? undefined : `${view}:${address}:${location.href}`;
-  const showNotice = $derived(error || connectionError || (pending && !pending.committed && `${pending.actor}:${pending.input.key}` !== activeSubmission));
+  const showNotice = $derived(error || (connectionAlert && connectionError) || (pending && !pending.committed && `${pending.actor}:${pending.input.key}` !== activeSubmission));
   const covered = $derived(!wide && (!!selectedThread || !!filesRepo || menu));
   $effect(() => {
     if (dock.current && (needsLogin || (covered && !dock.pane))) {
@@ -184,6 +185,7 @@
   }
   async function refresh() {
     if (!token || refreshing || (first && sending)) return;
+    const epoch = ++refreshEpoch;
     if (first && needsRecovery(first)) restoring = true;
     refreshing = true; refreshAfterCommit = false;
     const sent = token, firstOnly = !data && firstWanted(first), known = firstOnly ? first && firstTag : data && tag;
@@ -196,7 +198,7 @@
       const unchanged = response.status === 304 && (firstOnly ? first : data);
       if (!response.ok && !unchanged) throw new Error(response.status === 401 ? 'The access key was not accepted.' : `Workspace unavailable (${response.status}).`);
       const answer: First | Workspace = unchanged || await response.json();
-      if (controller.signal.aborted || token !== sent) return; missed = false; answered = true; // Any answer, drawn or not, ends a miss; a fault in reading it is no network miss.
+      if (controller.signal.aborted || token !== sent) return; missed = false; answered = true; lastObservationAt = Date.now(); disconnectedSince = 0; connectionKind = ''; // Any answer, drawn or not, ends a miss; a fault in reading it is no network miss.
       if (firstOnly) { // Drafts, a saved submission or kept text of this identity need the full board from now on, as does an answer that is not a first view.
         if (isFirst(answer) && (answer.written || needsRecovery(answer))) restoring = true;
         if (!isFirst(answer) || !firstWanted(answer)) asked = true;
@@ -216,13 +218,20 @@
         pending = null;
       }
       if (!data) release.restore(snapshot.actor, v => view = v);
+      const pendingLanding = landing;
       restoring = false; data = snapshot; connected = true; needsLogin = false; connectionError = ''; first = null; firstTag = '';
+      if (pendingLanding) { landing = null; arrive(pendingLanding); }
+      targetLoading = false;
       const kept = carried.at(-1); carried = []; if (queued) { const { actor, run } = queued; queued = undefined; if (actor === snapshot.actor) void tick().then(run); } else if (kept?.actor === snapshot.actor && view === 'boards' && !(menu && !wide) && !inlinePanel && !terminals.current && !showCompany) void tick().then(() => open(kept.thread, kept.id));
     } catch (cause) {
-      if (controller.signal.aborted) return; if (cause instanceof TypeError && !answered && connected && !missed) { missed = true; return; }
-      connected = false; connectionError = cause instanceof Error ? cause.message : String(cause);
+      if (controller.signal.aborted) return; const network = cause instanceof TypeError && !answered;
+      if (network && connected && !missed) { missed = true; if (targetLoading) refreshAfterCommit = true; return; }
+      if (connected || !disconnectedSince) disconnectedSince = Date.now(); connected = false;
+      connectionKind = network ? 'network' : 'read'; connectionError = cause instanceof Error ? cause.message : String(cause); targetLoading = false;
     } finally { // The first call waits for the full board it led to, so nothing asks for a key meanwhile.
-      refreshing = false; if (refreshAfterCommit) void refresh(); else if (again(firstOnly, !data && firstWanted(first)) || (!!token && token !== sent)) await refresh(); }
+      if (refreshEpoch === epoch) {
+        refreshing = false; if (refreshAfterCommit) void refresh(); else if (again(firstOnly, !data && firstWanted(first)) || (!!token && token !== sent)) await refresh();
+      } }
     if (rejected) { rejected = false; ++connection; restoring = false; first = null; firstTag = ''; queued = undefined; carried = []; asked = false; if (!await identify() && !token) needsLogin = true; }
   }
   async function identify(): Promise<boolean> {
@@ -233,11 +242,11 @@
       token = offered; await connect(); return connected;
     } catch { return false; /* @recovery Without a recognized tailnet identity the access key form remains. */ }
   }
-  async function connect() { error = ''; sessionStorage.setItem('ac.workspace.access', token); await refresh(); }
+  async function connect() { error = ''; sessionStorage.setItem(workspaceAccessKey, token); await refresh(); }
   function clearAccess() {
     token = '';
     if (readingPage) data = null;
-    sessionStorage.removeItem('ac.workspace.access');
+    sessionStorage.removeItem(workspaceAccessKey);
   }
   async function disconnect() {
     ++connection; observation?.abort(); connected = false; needsLogin = true; showCompany = false; first = null; firstTag = ''; queued = undefined; asked = false;
@@ -307,14 +316,20 @@
     if (!decision && selected === id && new URLSearchParams(location.search).has('decision')) history.pushState(history.state, '', address);
     dismissPanel(); terminals.leave(); reading = decision ? { thread: id, id: decision } : undefined; selected = id; menu = false;
   }
+  function openPushTarget() {
+    if (!token || readingPage) return;
+    targetLoading = true;
+    observation?.abort();
+    refreshing = false;
+    void refresh();
+  }
   /** Runs what needs the full board: at once when it is here, otherwise once it is read, for the same identity. */ function need(action?: () => void, keep = false) { if (data) return action?.(); if (!first) return; asked = true; if (!keep) carried = []; if (action) queued = { actor: first.actor, run: action }; if (landing && !landing.length) landing = null; void refresh(); }
   const gate = <A extends unknown[]>(action: (...args: A) => void) => (...args: A) => need(() => action(...args));
   $effect(() => { if ((wide || view !== 'boards') && first && !data) need(undefined, wide && view === 'boards'); });
   const readings = new Map<string, { id: string }>(), readingOf = (id: string) => readings.get(id) ?? readings.set(id, { id }).get(id)!; // A card read first opens once at its grounds, like a conversation opened at a decision.
   let inlinePanel = $state<RailPanel>();
   $effect(() => { if ((inlinePanel === 'Tokens' && !shown?.overlord && shown?.actor !== 'commander') || (inlinePanel === 'Machines' && !shown?.seat?.machines)) inlinePanel = undefined; });
-  const popover = () => document.querySelector<HTMLElement>('.side :popover-open');
-  function dismissPanel() { inlinePanel = undefined; popover()?.hidePopover(); }
+  function dismissPanel() { inlinePanel = undefined; }
   function togglePanel(panel: RailPanel) { inlinePanel = inlinePanel === panel ? undefined : panel; }
   const toggleSide = () => { dismissPanel(); if (wide) collapsed = !collapsed; else menu = !menu; };
   function close() {
@@ -345,19 +360,28 @@
     if (!lost) history.replaceState(history.state, '', decision ? `${address}?decision=${encodeURIComponent(decision)}` : thread && query.has('conversation') ? address + '?conversation' : address);
     if (decision && !thread) tick().then(() => document.querySelector(`[data-decision="${CSS.escape(decision)}"]`)?.scrollIntoView({ block: 'start' }));
   }
+  const opening = $derived(resolving && !shown && !needsLogin && !(readingPage && token));
   const loginVisible = $derived(needsLogin || (!shown && !resolving && !(readingPage && token)));
   const timings = trackBrowserTimings(() => shown?.actor, () => loginVisible);
   onMount(() => {
-    token = sessionStorage.getItem('ac.workspace.access') ?? '';
-    if (!readingPage) { landing = here(); if (new URLSearchParams(location.search).has('links')) view = 'links'; } rooted = !readingPage && !here().length && !location.search && !release.resuming;
+    token = sessionStorage.getItem(workspaceAccessKey) ?? '';
+    if (!readingPage) { landing = here(); if (landing.length) targetLoading = true; if (new URLSearchParams(location.search).has('links')) view = 'links'; } rooted = !readingPage && !here().length && !location.search && !release.resuming;
     const stopTiming = timings.start(rooted);
     try { collapsed = localStorage.getItem('ac.side') === 'collapsed'; } catch { /* @recovery Disposable view state never changes sources or authority. */ }
-    loaded = true; void (token ? refresh() : identify()).finally(() => resolving = false);
+    loaded = true; void (token ? refresh() : identify()).finally(() => { resolving = false; if (!token) targetLoading = false; });
     const wake = () => { if (!document.hidden) void refresh(); };
-    const timer = setInterval(wake, 3000);
+    const timer = setInterval(wake, 3000), clock = setInterval(() => { clockNow = Date.now(); }, 1000);
     const back = () => { if (readerNav.popped() || terminals.popped()) return; queued = undefined; carried = []; if (!readingPage) { landing = here(); if (landing.length || location.search) need(); } };
+    const pushed = (event: MessageEvent) => {
+      if (event.data?.type !== 'ac-push-open' || typeof event.data.url !== 'string') return;
+      let target: URL;
+      try { target = new URL(event.data.url, location.origin); } catch { return; }
+      if (target.origin !== location.origin || target.pathname !== location.pathname) return;
+      openPushTarget();
+    };
+    if (navigator.serviceWorker?.addEventListener) navigator.serviceWorker.addEventListener('message', pushed);
     window.addEventListener('online', wake); document.addEventListener('visibilitychange', wake); window.addEventListener('popstate', back);
-    return () => { stopTiming(); observation?.abort(); clearInterval(timer); window.removeEventListener('online', wake); window.removeEventListener('popstate', back); document.removeEventListener('visibilitychange', wake); for (const url of imageUrls) URL.revokeObjectURL(url); };
+    return () => { stopTiming(); observation?.abort(); clearInterval(timer); clearInterval(clock); if (navigator.serviceWorker?.removeEventListener) navigator.serviceWorker.removeEventListener('message', pushed); window.removeEventListener('online', wake); window.removeEventListener('popstate', back); document.removeEventListener('visibilitychange', wake); for (const url of imageUrls) URL.revokeObjectURL(url); };
   });
   $effect(() => { if (loaded) { try { localStorage.setItem('ac.side', collapsed ? 'collapsed' : 'open'); } catch { /* @recovery Disposable view state. */ } } });
   $effect(() => { if (data && landing) { const at = landing; landing = null; arrive(at); } });
@@ -384,49 +408,80 @@
   });
 </script>
 <svelte:head><title>{attentionCount ? `(${attentionCount}) ` : ''}Agent Company</title><meta name="description" content="A shared whiteboard for goals, conversations and useful work." /></svelte:head>
-{#snippet statusNotice()}<div class="notice" class:recovery role="status">{#if pending}<p>{pending.committed ? 'Message saved; waiting for the workspace to update.' : 'A message has no confirmed receipt. Your original input is saved.'}</p>{#if !pending.committed}<button type="button" disabled={busy || !connected} onclick={() => void retry()}>Retry saved submission</button>{/if}{:else}<p>{shown && !connected ? 'Disconnected · showing last observation. ' : ''}{error || connectionError}</p>{/if}{#if !connected && (shown || (readingPage && token && !needsLogin))}<button type="button" onclick={() => void refresh()}>Reconnect</button>{/if}{#if error && !pending}<button aria-label="Dismiss notice" onclick={() => error = ''}>×</button>{/if}</div>{/snippet}
+{#snippet statusNotice()}
+  {#if pending}
+    <Notice id="workspace-pending" tag="div" class={`notice${recovery ? ' recovery' : ''}`}>
+      <p>{pending.committed ? 'Message saved; waiting for the workspace to update.' : 'A message has no confirmed receipt. Your original input is saved.'}</p>
+      {#if !pending.committed}<button type="button" disabled={busy || !connected} onclick={() => void retry()}>Retry saved submission</button>{/if}
+      {#if !connected && (shown || (readingPage && token && !needsLogin))}<button type="button" onclick={() => void refresh()}>Reconnect</button>{/if}
+    </Notice>
+  {:else if !connected && connectionAlert && (shown || (readingPage && token && !needsLogin))}
+    <Notice id="workspace-disconnected" tag="div" class={`notice${recovery ? ' recovery' : ''}`}>
+      <p>{shown ? 'Disconnected · showing last observation. ' : ''}{error || connectionError}</p>
+      <button type="button" onclick={() => void refresh()}>Reconnect</button>
+      {#if error}<button aria-label="Dismiss notice" onclick={() => error = ''}>×</button>{/if}
+    </Notice>
+  {:else if error || (connectionAlert && connectionError)}
+    <Notice id="workspace-error" tag="div" class={`notice${recovery ? ' recovery' : ''}`}>
+      <p>{error || connectionError}</p>
+      {#if error}<button aria-label="Dismiss notice" onclick={() => error = ''}>×</button>{/if}
+    </Notice>
+  {/if}
+{/snippet}
+{#snippet targetSkeleton()}
+  <main class="stage target-stage"><Notice id="workspace-target-loading" tag="div" class="target-skeleton">
+      <span class="target-skeleton-label">{targetLoading ? 'Updating the conversation…' : 'Opening workspace…'}</span>
+      <span class="sk-line sk-title" aria-hidden="true"></span>
+      <span class="sk-card" aria-hidden="true"><span class="sk-line"></span><span class="sk-line sk-short"></span></span>
+      <span class="sk-card" aria-hidden="true"><span class="sk-line"></span><span class="sk-line"></span><span class="sk-line sk-short"></span></span>
+      <span class="sk-card" aria-hidden="true"><span class="sk-line"></span><span class="sk-line sk-short"></span></span>
+    </Notice></main>
+{/snippet}
 <svelte:window onclickcapture={e => { const at = e.target instanceof Element ? e.target : null, card = at?.closest('[data-decision]')?.getAttribute('data-decision') ?? undefined; if (!card && (!at?.closest('a, button, input, textarea, select, summary, label, [role="button"]') || at.closest('.notice'))) return; if (queued?.from && queued.from !== card) queued = undefined; const hit = carried.find(c => c.id === card); carried = hit ? [...carried.filter(c => c !== hit), hit] : card ? carried : []; }} onkeydown={e => {
-  if (readingPage || e.defaultPrevented || (e.key === 'Escape' && popover())) return;
+  if (e.defaultPrevented) return;
+  if (e.key === 'Escape' && inlinePanel) { e.preventDefault(); dismissPanel(); return; }
+  if (readingPage) return;
   if (e.key === 'Escape' && showCompany) { showCompany = false; return; }
-  if (e.key === 'Escape' && (inlinePanel || terminals.current)) { if (inlinePanel) dismissPanel(); else terminals.close(); return; }
+  if (e.key === 'Escape' && terminals.current) { terminals.close(); return; }
   if (e.key === 'Escape') { close(); menu = false; }
   if (pressed(e) === 'send') { e.preventDefault(); void sendAll(); }
 }} />
-<div class="shell">
-  <div class="top">{#if restoring}<div class="notice update" role="status">Loading the full board to recover saved drafts or check delivery.</div>{/if}{#if release.ready && !terminals.current}<div role="status" class="notice update">New version ready</div>{/if}{#if shown && !needsLogin && showNotice && !recovery}{@render statusNotice()}{/if}</div>
+<div class="shell" class:withPanel={!!inlinePanel}>
+  <div class="top">{#if restoring}<Notice id="workspace-restoring" tag="div" class="notice update">Loading the full board to recover saved drafts or check delivery.</Notice>{/if}{#if release.ready && !terminals.current}<Notice id="workspace-new-version" tag="div" class="notice update">New version ready</Notice>{/if}{#if shown && !needsLogin && showNotice && !recovery}{@render statusNotice()}{/if}{#if shown && !needsLogin && !connected && !showNotice}<Notice id="workspace-stale" tag="p" class="stale-bar">Last updated {Math.max(0, Math.round((clockNow - (lastObservationAt || clockNow)) / 1000))}s ago · reconnecting…</Notice>{/if}{#if shown && !needsLogin}<RailPanelView data={shown} {root} {token} open={gate(open)} active={inlinePanel} whole={() => need()} />{/if}</div>
   {#if loginVisible}
     <main class="welcome"><h1>Connect to the workspace</h1><p class="welcome-copy">Enter your access key to open the shared workspace.</p><form class="connect" onsubmit={e => { e.preventDefault(); token = accessKey; accessKey = ''; if (readingPage) needsLogin = false; void connect(); }}><label>Access key<input type="password" autocomplete="off" bind:value={accessKey} disabled={!loaded} required /></label><button class="primary" disabled={!loaded}>Connect</button></form></main>
   {/if}
   {#snippet readOnly(question: Question)}<QuestionCard {root} data={shown!} {question} reading={readingOf(question.id)} send={async () => false} disabled visit={gate(visit)} {upload} {loadImage} {loadEvidence} answer={() => { need(() => open(question.thread, question.id)); if (queued) queued.from = question.id; }} />{/snippet}
+  {#if opening || (targetLoading && !readingPage)}{@render targetSkeleton()}{/if}
   {#if readingPage}
     {#if token && !needsLogin}
       {#key token}<main class="stage reader-stage"><Reader route={readerNav} origin={readerNav.embedded ? (filesRepo ? 'Files' : view === 'links' ? 'Links' : 'Back') : undefined} {root} {data} {token} boardFailed={!!connectionError} {download} {loadImage} disabled={blocked} /></main>{/key}
     {/if}
   {/if}{#if shown && (!readingPage || readerNav.embedded)}
     {#key shown.actor}
-    <div hidden={needsLogin || readingPage} class="frame" style:--board-dock={dock.boardHeight + 'px'} class:collapsed class:railVisible={!!shown.overlord || !!inlinePanel} class:withPanel={!!inlinePanel}>
-    {#key sideKey}<Sidebar whole={() => need()} disclosure={!wide && !menu ? { active: inlinePanel, toggle: togglePanel } : undefined} data={shown} {root} {token} {wide} {zoomed} {view} {collapsed} {menu} {theme} {cycleTheme} companyInfo={gate(() => { dismissPanel(); showCompany = !showCompany; })} setView={v => { const go = () => { dismissPanel(); view = v; if (v === 'links') { selected = ''; scrollToStart(); } }; if (v === 'boards') go(); else need(go); }} toggle={toggleSide} zoomTo={gate(zoomTo)} open={gate(open)} {send} disabled={blocked} visit={gate(visit)} mode={sideMode} setMode={m => { dismissPanel(); sideMode = m; }} home={goHome} />{/key}
+    <div hidden={needsLogin || readingPage || targetLoading} inert={targetLoading} class="frame" style:--board-dock={dock.boardHeight + 'px'} class:collapsed class:railVisible={!!shown.overlord || shown.actor === 'commander' || !!shown.seat?.machines}>
+    {#key sideKey}<Sidebar whole={() => need()} disclosure={{ active: inlinePanel, toggle: togglePanel }} data={shown} {root} {token} {wide} {zoomed} {view} {collapsed} {menu} {theme} {cycleTheme} companyInfo={gate(() => { dismissPanel(); showCompany = !showCompany; })} setView={v => { const go = () => { dismissPanel(); view = v; if (v === 'links') { selected = ''; scrollToStart(); } }; if (v === 'boards') go(); else need(go); }} toggle={toggleSide} zoomTo={gate(zoomTo)} open={gate(open)} {send} disabled={blocked} visit={gate(visit)} mode={sideMode} setMode={m => { dismissPanel(); sideMode = m; }} home={goHome} />{/key}
     <main class="workspace stage board-stack" class:reading={!!selectedThread} inert={covered || !!terminals.current}>
       {#if view !== 'links' && !zoomedBoard}
         <Composer grouped context="board.main" thread={null} target={{ kind: 'main' }} {outbox} {upload} {loadImage} label="New request" placeholder="Request…" />
       {/if}
-      {#if !data}<p class="scope first-read" role="status">{asked ? (connectionError ? `The full board could not be read: ${connectionError}` : 'Loading the full board…') : ''}{#if receipt && !asked}<span>Request received.</span>{/if}<button type="button" disabled={asked} onclick={() => need()}>Open goals and conversations</button></p>
+      {#if !data}<Notice id="workspace-first-read" tag="p" class="scope first-read">{asked ? (connectionError ? `The full board could not be read: ${connectionError}` : 'Loading the full board…') : ''}{#if receipt && !asked}<span>Request received.</span>{/if}<button type="button" disabled={asked} onclick={() => need()}>Open goals and conversations</button></Notice>
         <Decisions loadHistory={gate(() => fullDecisions?.showHistory())} data={shown} {root} open={gate(open)} visit={gate(visit)} enter={gate(enter)} push={connected && !showCompany && shown.actor === 'commander' ? { endpoint, token } : undefined} grounds={readOnly} follow={(question, on) => { carried = carried.filter(c => c.id !== question.id); if (!on && queued?.from === question.id) queued = undefined; if (on && first) { queued = undefined; carried.push({ actor: first.actor, thread: question.thread, id: question.id }); } }} /><GoalPulses data={shown} {root} open={gate(open)} zoom={gate(zoomTo)} />
       {:else if view === 'links'}
         <Links read={readerNav.open} {data} {root} {endpoint} {token} zoom={zoomTo} />
       {:else}
         {#if repo && repository?.checkout && data.actor === 'commander'}<div class="files-bar"><button type="button" onclick={() => filesRepo = repo}>Files</button></div>{/if}
         {#if unsent.length}<button class="send-written" disabled={blocked || sending} onclick={() => void sendAll()}>Send {unsent.length} written</button>{/if}
-        {#if lost}<p class="scope" role="status">Not found: this address names no conversation or board here. <button onclick={() => lost = false}>Go to the boards</button></p>{/if}
+        {#if lost}<Notice id="workspace-not-found" tag="p" class="scope">Not found: this address names no conversation or board here. <button onclick={() => lost = false}>Go to the boards</button></Notice>{/if}
         {#if !zoomedBoard}
           <Decisions bind:this={fullDecisions} archive={data} {data} {root} {open} {visit} {enter} repository={repo} push={connected && !showCompany && !repo && data.actor === 'commander' ? { endpoint, token } : undefined} />
           <Goals {data} {root} {open} zoom={zoomTo} {enter} {repo} />
           <Waiting {data} {root} {open} zoom={zoomTo} {enter} {repo} />
           {#if repository && data.actor === 'commander'}{#key repository.slug}<Releases {repository} sessions={data.sessions} {send} disabled={blocked} />{/key}{:else if !repo}<Products {data} {root} {open} zoom={zoomTo} {enter} />{/if}
           <Retro {data} {open} />
-          {#if !main?.session}<p class="main-wait">The company lead has no active receiver. Your message stays on the board until an owner connects.</p>{/if}
-          {#if data.wip.full}<p class="main-wait" role="status">WIP limit reached · Close a goal or raise the limit in settings.</p>{/if}
-          {#if repo && !repository}<p class="scope" role="status">Not found: no repository is called {repo}. <button onclick={company}>Go to the company</button></p>{/if}
+          {#if !main?.session}<Notice id="workspace-main-wait" tag="p" class="main-wait">The company lead has no active receiver. Your message stays on the board until an owner connects.</Notice>{/if}
+          {#if data.wip.full}<Notice id="workspace-wip-limit" tag="p" class="main-wait">WIP limit reached · Close a goal or raise the limit in settings.</Notice>{/if}
+          {#if repo && !repository}<Notice id="workspace-repo-not-found" tag="p" class="scope">Not found: no repository is called {repo}. <button onclick={company}>Go to the company</button></Notice>{/if}
           <Promises {data} {open} />
           <Plots {data} {root} {open} zoom={zoomTo} {enter} {company} {repo} {outbox} {upload} {loadImage} />
         {:else}
@@ -435,7 +490,7 @@
       {/if}
     </main>
     {#if filesRepo && data?.actor === 'commander'}<RepositoryFiles read={readerNav.open} {root} repo={filesRepo} {token} changes={data.files ?? undefined} onclose={() => filesRepo = ''} />{/if}{#if terminals.current && shown.overlord}<TerminalPanel page={shown.overlord} target={terminals.current} here={location.origin + address} onclose={() => terminals.close()} />{/if}
-    {#if selectedThread && data}{#key selectedThread.id}<div class="under" inert={!!terminals.current}><ThreadPane recovery={recovery ? statusNotice : undefined} reading={reading?.thread === selected ? reading : undefined} refresh={() => { refreshAfterCommit = true; return refresh(); }} {data} {root} {token} {connected} {pending} {busy} here={location.origin + address} thread={selectedThread} {send} disabled={blocked} {outbox} {upload} {download} {loadImage} {loadEvidence} {close} {open} {visit} home={goHome} /></div>{/key}{/if}
+    {#if selectedThread && data}{#key selectedThread.id}<div class="under" inert={!!terminals.current}><ThreadPane recovery={recovery ? statusNotice : undefined} reading={reading?.thread === selected ? reading : undefined} refresh={() => { refreshAfterCommit = true; return refresh(); }} {data} {root} {token} {connected} {pending} {busy} here={location.origin + address} thread={selectedThread} {send} disabled={blocked} {outbox} {upload} {download} {loadImage} {loadEvidence} {close} {open} {visit} /></div>{/key}{/if}
     {#if showCompany && data}<SettingsModal {settings} syncNote="" desktop={wide} showPush={false} showTheme={false} onchange={updateSettings} onclose={() => showCompany = false}><div class="company-settings"><h3>Client release</h3><code>{release.version}</code>{#if !wide}<ViewportReading />{/if}{#if data.actor === 'commander'}<PushSettings {endpoint} {root} {token} overlord={data.overlord ?? undefined} />{/if}<h3>Appearance</h3><button onclick={cycleTheme}>Colour mode: {theme}</button><h3>Open goals (WIP)</h3><p>{data.wip.open_goals} open, limit {data.wip.max_open_goals}{data.wip.full ? ' · at the limit; new goals are paused' : ''}.</p>{#if data.actor === 'commander'}<form onsubmit={e => { e.preventDefault(); if (wipLimit !== undefined && wipReason.trim()) void release.saving(e.currentTarget, send({ operation: 'wip', limit: wipLimit, reason: wipReason })); }}><label>Limit (1 to 100)<input type="number" min="1" max="100" bind:value={wipLimit} required /></label><label>Reason<input type="text" placeholder="Why this limit" bind:value={wipReason} required maxlength="200" /></label><button>Save limit</button></form>{:else}<p class="muted">Only the commander changes the limit.</p>{/if}<h3>Daily retro</h3><p>Every {data.retro.time_kst} KST, every {data.retro.period_hours}h.</p>{#if data.actor === 'commander'}<form onsubmit={e => { e.preventDefault(); if (retroHour !== undefined && retroMinute !== undefined && retroPeriod !== undefined && retroReason.trim()) void release.saving(e.currentTarget, send({ operation: 'retro', hour: retroHour, minute: retroMinute, period_hours: retroPeriod, reason: retroReason })); }}><label>Hour KST (0 to 23)<input type="number" min="0" max="23" bind:value={retroHour} required /></label><label>Minute (0 to 59)<input type="number" min="0" max="59" bind:value={retroMinute} required /></label><label>Period hours (1 to 168)<input type="number" min="1" max="168" bind:value={retroPeriod} required /></label><label>Reason<input type="text" placeholder="Why this schedule" bind:value={retroReason} required maxlength="200" /></label><button>Save schedule</button></form>{:else}<p class="muted">Only the commander changes the schedule.</p>{/if}<h3>Seat loop</h3><p>{data.seat?.enabled ? 'On' : 'Off'}{data.seat?.skip.length ? `, skipping ${data.seat.skip.join(', ')}` : ''}{data.seat?.unknown_skip?.length ? ` (${data.seat.unknown_skip.join(', ')} names no known machine and skips nothing)` : ''}{data.seat?.reason ? `, last: ${data.seat.reason}` : ', never ticked'}.</p>{#if data.actor === 'commander'}<form onsubmit={e => { e.preventDefault(); if (seatReason.trim()) if (seatReason.trim()) { void release.saving(e.currentTarget, send({ operation: 'seat_loop', enabled: seatOn, skip: seatSkip.split(',').map(s => s.trim()).filter(Boolean), reason: seatReason, expected: seatVersion })).then(ok => { if (ok) seatDirty = false; }); } }}><label>On<input type="checkbox" bind:checked={seatOn} oninput={() => { seatDirty = true; }} /></label><label>Skip CLIs (comma separated)<input type="text" placeholder="muse,opencode@MACHINE" title="CLI skips it on every machine, CLI@MACHINE on that machine only" bind:value={seatSkip} oninput={() => { seatDirty = true; }} /></label><label>Reason<input type="text" placeholder="Why this change" bind:value={seatReason} required maxlength="200" /></label><button>Save seat loop</button></form>{:else}<p class="muted">Only the commander changes the seat loop.</p>{/if}<details><summary>People &amp; responsibility</summary><p class="muted">Connected as {actorName(data, data.actor)}</p><h3>Company lead</h3><p>{main?.session ? actorName(data, main.session) : 'No active owner'}</p>{#if main}<p class="muted">{main.reason}</p><p class="muted">Binding {main.generation} · {main.sessions.length} enrolled sessions</p>{/if}<details><summary>Registered sessions</summary>{#each data.sessions as session}<p>{session.label} · {session.engine}</p><p class="muted"><code>{session.provider_session}</code></p>{/each}</details><details><summary>Standing and direct authority</summary>{#each data.commissions as c}<p>{c.role} · {c.revoked_at ? 'revoked' : 'active'} · {c.capabilities.join(', ')}</p><p class="muted">{c.reason}</p>{/each}{#each data.grants as grant}<p>{actorName(data, grant.session)} · {grant.revoked_at ? 'revoked' : 'direct grant'}</p><p class="muted">{grant.reason}</p>{/each}</details></details><button onclick={disconnect}>Disconnect</button></div></SettingsModal>{/if}
     </div>
     {/key}
@@ -443,58 +498,3 @@
   {#if !needsLogin && !panelCovered && (dock.pane || !covered) && dock.host === 'shell' && dock.current}<div class="keyboard">{@render dock.current.keys()}</div>{/if}
   {#if (!shown || needsLogin) && showNotice}<div class="detached-notice">{@render statusNotice()}</div>{/if}
 </div>
-<style>
-  :global(html:has(.shell)), :global(body:has(.shell)) { overflow: hidden; overscroll-behavior: none; }
-  .shell :global(.keyboard) { flex: none; padding: var(--g3) var(--g5) var(--space-dock); background: var(--bg); }
-  .shell :global(.keyboard .vkb) { padding-bottom: 0; }
-  .shell { position: relative; top: var(--app-top, 0px); height: var(--app-height, 100dvh); max-height: min(100vh, 100dvh + var(--st)); display: flex; flex-direction: column; overflow: hidden; }
-  .top { flex: none; }
-  .frame { --rail: calc(var(--width-rail) + var(--sl)); display: grid; grid-template-columns: var(--rail) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); flex: 1; min-height: 0; contain: layout; overflow: hidden; }
-  .workspace > button { min-height: var(--tap); }
-  .frame.withPanel { grid-template-rows: min-content minmax(0, 1fr); }
-  @media (max-width: 899px) {
-    .shell > .keyboard { padding: 0 0 var(--space-dock); }
-    .frame:has(+ .keyboard) :global(.pane > .composer) { padding-bottom: var(--g2); }
-    .shell > .keyboard :global(.vkb) { --kh-base: min(max(41px, 10.2cqi), max(26px, 5.4dvh)); --kf: clamp(14px, 3.6cqi, 18px); --khint: clamp(8px, 2.1cqi, 10px); }
-    .frame .reading { grid-area: 1 / 2 / -1 / -1; }
-    .frame.railVisible :global(.pane) { position: static; grid-area: -2 / 2; min-height: 0; min-width: 0; border-left: 0; }
-  }
-  @media (max-width: 650px) and (max-height: 740px) {
-    .frame:has(+ .keyboard) :global(.rail-row .display) { max-height: var(--tap); }
-  }
-  @media (min-width: 651px) and (max-width: 899px) {
-    .frame.withPanel:has(.reading) { grid-template-columns: var(--rail) minmax(0, 1fr) minmax(0, 1.2fr); }
-    .frame.withPanel:has(.reading) :global(.rail-row) { grid-row: 1 / -1; }
-    .frame.withPanel :global(.pane) { grid-area: 1 / 3 / -1; }
-  }
-  .frame[hidden] { display: none; } .under { display: contents; } /* The conversation keeps its grid cell under a terminal, out of focus and reading order. */
-  .reading :global(.board-keyboard) { z-index: 4; }
-  .stage { grid-column: 2; height: calc(100% - var(--board-dock) - var(--stage-inset, 0px)); min-width: 0; overflow-y: auto; overscroll-behavior: contain; }
-  .stage[inert] { overflow: hidden; isolation: isolate; }
-  @media (max-width: 899px) {
-    .frame:not(:has(+ .keyboard)) .stage { --stage-inset: var(--space-inset); }
-    .top:has(.notice) { padding-top: var(--space-inset-top); }
-    .top:has(.update) + .frame :global(:is(.pane > .owner, .side .toolbar, .side .panel, .rail-row)) { padding-top: var(--g1); }
-    .frame .stage { padding-top: var(--g3); }
-    .top:not(:has(.notice)) + .stage { margin-top: var(--space-inset-top); }
-    .shell > .stage { margin-bottom: var(--space-inset); }
-    .top:not(:has(.notice)) + .frame:not(.withPanel) .stage,
-    .top:not(:has(.notice)) + .frame .reading { margin-top: var(--space-inset-top); height: calc(100% - var(--space-inset-top) - var(--board-dock) - var(--stage-inset, 0px)); }
-  }
-  @media (min-width: 900px) {
-    .frame { --rail: calc(var(--width-collapsed) + var(--sl)); grid-template-columns: var(--side-w, var(--width-sidebar)) minmax(0, 1fr) auto; }
-    .frame.collapsed { grid-template-columns: var(--rail) minmax(0, 1fr) auto; }
-  }
-  .files-bar { display: flex; justify-content: flex-end; margin: var(--g1) 0 var(--g3); }
-  .files-bar button { min-height: var(--tap); padding: var(--g2) var(--g5); text-decoration: underline; text-underline-offset: .12em; }
-  .first-read span { margin-right: var(--g3); }
-  .scope, .main-wait { margin: var(--g3) 0; font-size: var(--fs-ui); color: var(--dim); }.scope button { background: none; color: var(--fg); text-decoration: underline; padding: 0; text-decoration: underline; }.main-wait { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: var(--g2) var(--g3); border-left: 3px solid var(--need); background: var(--need-bg); color: var(--need); }
-  .welcome { overflow: auto; max-width: var(--width-welcome); margin: var(--g11) auto; padding: 0 var(--g7); }.welcome h1 { font-size: var(--fs-title); margin: var(--g2) 0; }.welcome-copy { color: var(--dim); font-size: var(--fs-body); }.connect { display: flex; gap: var(--g3); align-items: end; max-width: var(--width-login); margin-top: var(--g8); }.connect label { flex: 1; }.connect button { min-height: var(--ctl-l); }
-  .company-settings h3 { font-size: var(--fs-body); margin: var(--g6) 0 var(--g1); color: var(--fg-muted); }.company-settings code, .company-settings p, .company-settings details { font-size: var(--fs-body); overflow-wrap: anywhere; }.company-settings summary { cursor: pointer; }
-  .notice { width: 100%; padding: var(--g2) var(--g4); background: var(--need-bg); color: var(--need); display: flex; align-items: flex-start; justify-content: space-between; gap: var(--g3); font-size: var(--fs-ui); }.notice p { margin: 0; overflow-wrap: anywhere; }.notice button { font-size: var(--fs-ui); flex-shrink: 0; }.notice button[type="button"] { min-height: var(--tap); }
-  .notice.update { color: var(--fg); background: var(--surface-hi); justify-content: center; }
-  .notice.recovery { align-items: center; padding: var(--g1) var(--g2); flex-wrap: wrap; gap: var(--g1); }.notice.recovery p { flex: 1 1 130px; }
-  .send-written { position: fixed; bottom: var(--g5); left: calc(var(--side-w, var(--width-sidebar)) + var(--g7)); z-index: 10; }
-  .detached-notice { position: fixed; bottom: var(--g3); left: var(--g5); right: var(--g5); z-index: 35; }
-  @media (max-width: 650px) { .send-written { display: none; } .notice, .connect { flex-wrap: wrap; } }
-</style>

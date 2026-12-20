@@ -1,4 +1,3 @@
-//! The same bridge over Streamable HTTP, for a client that can only add a URL and a header.
 use super::{Bridge, Phase, VERSION, error};
 use crate::{
     storage,
@@ -48,7 +47,6 @@ impl Entry {
             board: true,
         }
     }
-    /// Read at each check, so removing or replacing the file refuses every request not yet handed on.
     fn token(&self) -> Option<String> {
         let file = fs::symlink_metadata(&self.token).ok()?;
         if !file.is_file() || file.mode() & 0o077 != 0 {
@@ -69,7 +67,6 @@ impl Entry {
         let Ok(msg) = serde_json::from_slice::<Value>(body) else {
             return Some(error(&Value::Null, -32700, "Parse error"));
         };
-        // No session is kept: each request carries the token, so the handshake guards nothing here.
         let start = msg["method"] == "initialize";
         let seen = |value: &Value| -> String {
             let text = value.as_str().unwrap_or("-");
@@ -96,7 +93,6 @@ impl Entry {
     }
 }
 
-/// A header value as it may be written to the log: visible ASCII in quotes, or a fixed mark.
 fn shown(value: &HeaderValue) -> String {
     value.to_str().map_or_else(
         |_| "undecodable".to_owned(),
@@ -108,12 +104,9 @@ async fn handle(State(entry): State<Arc<Entry>>, request: Request) -> Response {
     let headers = request.headers();
     let admitted = entry.admits(headers);
     let unauthorized = || (StatusCode::UNAUTHORIZED, [(WWW_AUTHENTICATE, "Bearer")]);
-    // No browser is a client here, so any origin is an invalid one, with or without the token.
-    // Only a caller with the token is named in the log; the others are counted.
     let refusal = if let Some(origin) = headers.get(ORIGIN) {
         Some((StatusCode::FORBIDDEN, "origin", origin))
     } else if !admitted {
-        // Before the path, the method and the body: a caller without the token learns nothing else.
         entry.refused.fetch_add(1, Ordering::Relaxed);
         return unauthorized().into_response();
     } else {
@@ -149,7 +142,6 @@ async fn handle(State(entry): State<Arc<Entry>>, request: Request) -> Response {
         Ok(Err(_)) => return StatusCode::PAYLOAD_TOO_LARGE.into_response(),
         Err(_) => return StatusCode::REQUEST_TIMEOUT.into_response(),
     };
-    // The token may have gone while the body arrived; past this check a call is not recalled.
     let answer = move || {
         let still = entry.admits(&bearer);
         if !still {
@@ -190,7 +182,6 @@ pub(in crate::workspace) fn run(
         read,
         refused: AtomicU64::new(0),
     });
-    // Refuse a commander or administration credential and an unknown thread before listening.
     entry.bridge().call(&serde_json::json!({"name":"status"}))?;
     if !token.exists() {
         credentials::create(token, &format!("mcp-{}", credentials::secret()?))?;
@@ -208,7 +199,6 @@ pub(in crate::workspace) fn run(
         token.display()
     );
     let app = Router::new().fallback(handle).with_state(entry);
-    // No graceful shutdown: nothing is held between requests, and a stalled caller must not delay a stop.
     runtime.block_on(async { axum::serve(listener, app).await })?;
     Ok(())
 }

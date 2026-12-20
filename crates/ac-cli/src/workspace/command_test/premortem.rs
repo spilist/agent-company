@@ -41,18 +41,15 @@ fn age_sample(db: &Connection, cycle: i64) {
 
 fn main_pending(w: &Workspace) -> u64 {
     let show = w.show();
-    let main = show["threads"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|t| t["target"]["kind"] == "main")
-        .unwrap()["id"]
-        .clone();
+    let main = show["main_conversation"]
+        .as_str()
+        .map(str::to_owned)
+        .unwrap_or_else(|| "main-operations-thread".into());
     show["delivery"]["pending"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|p| p["thread"] == main)
+        .find(|p| p["thread"] == main.as_str())
         .and_then(|p| p["count"].as_u64())
         .unwrap_or(0)
 }

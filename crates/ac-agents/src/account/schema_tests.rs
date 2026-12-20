@@ -278,7 +278,7 @@ fn a_schema_key_or_shape_fails_closed_in_base_layer_and_legacy() {
 
 #[test]
 fn schema_profile_and_provider_keys_keep_positive_routes_passing() {
-    let allowed = "[model_providers.opengateway]\nbase_url = \"https://opengateway.example/v1\"\nenv_key = \"OPENGATEWAY_API_KEY\"\nname = \"Open Gateway\"\nwire_api = \"responses\"\nenv_key_instructions = \"x\"\nrequest_max_retries = 1\nstream_max_retries = 1\nstream_idle_timeout_ms = 1\nwebsocket_connect_timeout_ms = 1\nsupports_websockets = true\nsupports_standalone_web_search = true\ncapabilities = \"x\"\nmodel_catalog_url = \"https://opengateway.example/catalog\"\n";
+    let allowed = "[model_providers.opengateway]\nbase_url = \"https://opengateway.example/v1\"\nenv_key = \"OTHER_GATEWAY_API_KEY\"\nname = \"Open Gateway\"\nwire_api = \"responses\"\nenv_key_instructions = \"x\"\nrequest_max_retries = 1\nstream_max_retries = 1\nstream_idle_timeout_ms = 1\nwebsocket_connect_timeout_ms = 1\nsupports_websockets = true\nsupports_standalone_web_search = true\ncapabilities = \"x\"\nmodel_catalog_url = \"https://opengateway.example/catalog\"\n";
     for layer_form in [false, true] {
         let dir = home(false);
         let root = dir.path();
@@ -295,7 +295,7 @@ fn schema_profile_and_provider_keys_keep_positive_routes_passing() {
         }
         let asked = Cell::new(0);
         let keys = |_: &Path, _: &str, variable: &str| {
-            assert_eq!(variable, "OPENGATEWAY_API_KEY");
+            assert_eq!(variable, "OTHER_GATEWAY_API_KEY");
             asked.set(asked.get() + 1);
             Some("gateway-golden-key".to_owned())
         };
@@ -307,7 +307,7 @@ fn schema_profile_and_provider_keys_keep_positive_routes_passing() {
         assert_eq!(route.provider, "opengateway");
         assert!(!route.readable);
         let recorded = serde_json::to_string(&route).unwrap();
-        assert!(recorded.contains("OPENGATEWAY_API_KEY"));
+        assert!(recorded.contains("OTHER_GATEWAY_API_KEY"));
         assert!(!recorded.contains("gateway-golden-key"));
     }
     let rejected = [

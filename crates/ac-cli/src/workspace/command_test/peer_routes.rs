@@ -125,20 +125,26 @@ pub(super) fn observed(w: &Workspace, name: &str, task: &str) -> Value {
     let did = |list: &str, field: &str| entry.as_ref().is_some_and(|t| find(&t[list], field, &me).is_some());
     let grant = find(&view["grants"], "id", &json!(format!("{name}-grant")));
     let session = find(&view["sessions"], "id", &me).unwrap();
+    let assigned = view["threads"].as_array().unwrap().iter().any(|t| t["session"] == me && t["target"] == json!({"kind":"task","id":task}));
+    let live_grant = grant.as_ref().is_some_and(|g| {
+        g["revoked_at"].is_null()
+            && g["issuer"] == "administration"
+            && g["scope"] == json!({"kind":"target","key":format!("task:{task}")})
+            && g["capabilities"] == json!(["work"])
+    });
     let mut expected = json!({
         "grant": grant.is_some(),
         "taken": did("sorties", "owner"),
         "reported": did("reports", "actor"),
-        "assigned": view["threads"].as_array().unwrap().iter().any(|t| t["session"] == me && t["target"] == json!({"kind":"task","id":task})),
+        "assigned": assigned,
+        "routed": live_grant && assigned,
+        "phase": entry.as_ref().map(|t| t["state"]["phase"].clone()).unwrap_or(Value::Null),
         "provider_session": session["provider_session"],
     });
     if let Some(t) = entry.filter(|t| t["state"]["phase"] == "running")
         && let Some(take) = find(&t["sorties"], "id", &t["current_sortie"])
         && take["owner"] == me
     {
-        let original = find(&view["threads"], "id", &json!(task));
-        let live = grant.is_some_and(|g| g["issuer"] == "administration" && g["revoked_at"].is_null());
-        expected["routed"] = json!(live && original.is_some_and(|t| t["session"] == me));
         expected["engine"] = session["engine"].clone();
         expected["sortie"] = take;
         // These Codex takes have had no native observation yet.

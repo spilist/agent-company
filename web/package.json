@@ -6,7 +6,7 @@
     "node": ">=26.14.0"
   },
   "scripts": {
-    "lint": "node render.ts styles | cargo run --quiet --locked -- docs styles && oxlint --deny-warnings src tests *.ts && rev-dep config run --lint-config",
+    "lint": "oxlint --deny-warnings src tests *.ts && rev-dep config run --lint-config",
     "build": "node render.ts company",
     "journal": "node render.ts journal",
     "check": "svelte-kit sync && svelte-check --tsgo --tsconfig ./tsconfig.json --fail-on-warnings",
@@ -14,6 +14,7 @@
     "workspace": "vite build"
   },
   "devDependencies": {
+    "@csstools/css-tokenizer": "4.0.3",
     "@dagrejs/dagre": "3.1.4",
     "@playwright/test": "1.65.2",
     "@sveltejs/adapter-static": "4.0.1",

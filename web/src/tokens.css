@@ -177,6 +177,7 @@
   --width-icon: 20px;
   --width-file-icon: 14px;
   --width-reading: 740px;
+  --width-contents: anchor-size(width); /* the native Contents popover matches its trigger */
   --width-outline: 300px;
   --width-reader: calc(var(--width-reading) + var(--width-outline) + var(--g12));
   --width-rule-name: 22%;
@@ -189,6 +190,9 @@
   --width-phone: 390px;
   --width-swatch: 30px;
   --width-type-label: 88px;
+  --width-skeleton: 620px;
+  --width-skeleton-title: 56%;
+  --width-skeleton-short: 38%;
   --note-shadow: 2px 3px 5px oklch(0 0 0 / .22);
 }
 

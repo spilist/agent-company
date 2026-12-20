@@ -1,7 +1,7 @@
 use super::{Report, Violation, generated};
 use std::{collections::BTreeMap, fs, io, path::Path, process::Command};
 
-pub fn check(root: &Path, base_flag: Option<&str>) -> io::Result<Vec<Report>> {
+pub fn check(root: &Path, base_flag: Option<&str>, list: bool) -> io::Result<Vec<Report>> {
     if let Some(rev) = base_flag {
         let spec = format!("{rev}^{{commit}}");
         if git_output(root, &["rev-parse", "--verify", &spec]).is_none() {
@@ -16,14 +16,15 @@ pub fn check(root: &Path, base_flag: Option<&str>) -> io::Result<Vec<Report>> {
     let mut files = Vec::new();
     walk(root, root, &mut files)?;
     let mut totals = [0usize; 7];
-    let mut reports = Vec::new();
+    let recorded = base_flag
+        .map(str::to_owned)
+        .or_else(|| super::sources::base().ok());
+    let mut reports = super::comments::check(root, recorded.as_deref(), &files, list)?;
     let mut rows = Vec::new();
     for path in files {
         let name = path.to_string_lossy();
         let ext = path.extension().and_then(|v| v.to_str()).unwrap_or("");
-        let generated = path.file_name().is_some_and(|v| v == "generated.rs")
-            || crate::journal::generated::OUTPUTS.contains(&name.as_ref())
-            || (ext == "tla" && name.contains("/spec/generated/"));
+        let generated = generated(&name);
         let category = if generated {
             Some(4)
         } else if ext == "rs" {
@@ -94,7 +95,13 @@ pub fn check(root: &Path, base_flag: Option<&str>) -> io::Result<Vec<Report>> {
     Ok(reports)
 }
 
-fn git_output(root: &Path, args: &[&str]) -> Option<Vec<u8>> {
+pub(super) fn generated(name: &str) -> bool {
+    name.rsplit('/').next() == Some("generated.rs")
+        || crate::journal::generated::OUTPUTS.contains(&name)
+        || (name.ends_with(".tla") && name.contains("/spec/generated/"))
+}
+
+pub(super) fn git_output(root: &Path, args: &[&str]) -> Option<Vec<u8>> {
     let out = Command::new("git")
         .arg("-C")
         .arg(root)

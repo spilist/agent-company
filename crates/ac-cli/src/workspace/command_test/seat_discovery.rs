@@ -12,10 +12,8 @@ pub(super) fn pickup_with(
 ) {
     pickup_through(cli, discover, before, |_, _, _| {});
 }
-
 /// The free form of `opencode-go/custom`, which the fixture service sets as its pair.
 const FREE: &str = "opencode/custom-free";
-
 #[test]
 fn agy_is_discovered_and_entered_from_the_seat_tick() {
     pickup("agy", true);
@@ -25,7 +23,6 @@ fn agy_is_discovered_and_entered_from_the_seat_tick() {
 fn open_code_go_is_discovered_and_entered_from_the_seat_tick() {
     pickup("opencode", true);
 }
-
 #[test]
 fn open_code_starts_free_only_while_go_is_exhausted() {
     pickup_with("opencode", true, |w, stand| {
@@ -37,14 +34,13 @@ fn open_code_starts_free_only_while_go_is_exhausted() {
         fs::write(root.join("free-only"), "").unwrap();
     });
 }
-
 #[test]
 fn muse_uses_the_daemon_allowance_without_a_local_probe() {
     pickup("muse", true);
 }
 
-pub(super) fn install(root: &Path, stand: &Overlord, cli: &str) {
-    fs::remove_file(root.join("agents.json")).unwrap();
+pub(crate) fn install(root: &Path, stand: &Overlord, cli: &str) {
+    let _ = fs::remove_file(root.join("agents.json"));
     fs::write(root.join("discovery"), "").unwrap();
     let (profile, content, provider) = match cli {
         "agy" => (
@@ -62,7 +58,7 @@ pub(super) fn install(root: &Path, stand: &Overlord, cli: &str) {
     };
     if cli == "opencode" {
         super::super::delivery::worker_helpers::opencode_login(root);
-    } else {
+    } else if cli != "agy" {
         let file = root.join(profile);
         fs::create_dir_all(file.parent().unwrap()).unwrap();
         fs::write(file, content.to_string()).unwrap();
@@ -72,15 +68,18 @@ pub(super) fn install(root: &Path, stand: &Overlord, cli: &str) {
     fake(&bin);
     let mut extensions =
         vec![json!({"id":cli,"kind":"agent","builtin":true,"enabled":true,"missing_requires":[]})];
-    let mut windows = json!([{"remaining":70}]);
-    if cli == "muse" {
-        extensions.push(json!({"id":"muse-quota","kind":"quota","builtin":true,"enabled":true,"missing_requires":[]}));
-        let reset = now / 1000 + 600;
-        windows = json!([{"label":"window","remaining":70,"resets_at":reset},{"label":"weekly","remaining":1,"resets_at":reset}]);
-    }
-    if cli == "opencode" {
-        windows = go_windows();
-    }
+    let reset = now / 1000 + 600;
+    let windows = match cli {
+        "agy" => {
+            json!([{"label":"5h","remaining":70,"resets_at":reset},{"label":"7d","remaining":1,"resets_at":reset}])
+        }
+        "muse" => {
+            extensions.push(json!({"id":"muse-quota","kind":"quota","builtin":true,"enabled":true,"missing_requires":[]}));
+            json!([{"label":"window","remaining":70,"resets_at":reset},{"label":"weekly","remaining":1,"resets_at":reset}])
+        }
+        "opencode" => go_windows(),
+        _ => json!([{"remaining":70}]),
+    };
     finish(stand, cli, provider, now, extensions, windows);
 }
 
@@ -93,7 +92,10 @@ pub(crate) fn fake(bin: &Path) {
         bin,
         format!(
             r#"#!/bin/sh
-if [ "$1 $2" = "usage --json" ]; then
+if [ "$1 $2" = "login --status" ]; then
+  [ "$AGY_CLI_FORCE_FILE_TOKEN_STORAGE" = "1" ] || exit 8
+  printf '%s\n' 'Signed in as account-private (Google OAuth).'
+elif [ "$1 $2" = "usage --json" ]; then
   echo probe >> "$HOME/checks"
   echo '{{"allowance":{allowance}}}'
 elif [ "$1" = "models" ]; then
@@ -137,7 +139,9 @@ fn finish(
             json!({"id":"go:pi","provider":"go","updated_at":now,"windows":[{"remaining":0}]}),
         );
     }
-    accounts.push(json!({"id":id,"provider":provider,"updated_at":now,"windows":windows}));
+    accounts.push(
+        json!({"id":id,"provider":provider,"updated_at":now,"windows":windows,"gemini":cli=="agy"}),
+    );
     stand.quotas(json!({"accounts":accounts}));
 }
 

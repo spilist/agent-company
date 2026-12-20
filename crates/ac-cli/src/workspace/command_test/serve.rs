@@ -75,6 +75,8 @@ impl Workspace {
     }
 
     pub(super) fn start(&mut self) {
+        std::fs::create_dir_all(&self.store).unwrap();
+        std::fs::write(self.store.join("report-commit-fixture"), "").unwrap();
         let assets = self.directory.path().join("assets");
         std::fs::create_dir_all(&assets).unwrap();
         std::fs::write(assets.join("index.html"), "Fixture").unwrap();
@@ -98,6 +100,10 @@ impl Workspace {
             std::fs::write(&hosted, json!({"ac": home}).to_string()).unwrap();
         }
         server.env("AC_REPOSITORIES", &hosted);
+        server.env(
+            "AC_WORKER_LOADAVG_FILE",
+            self.directory.path().join("loadavg"),
+        );
         if self.directory.path().join("resume-enabled").exists() {
             server.env("AC_WORKER_RESUME_KEY", self.credential("z-main"));
             server.env("AC_WORKER_RESUME_TARGET", "%1");
@@ -131,6 +137,9 @@ impl Workspace {
         }
         if let Ok(seconds) = std::fs::read_to_string(self.directory.path().join("stats-refresh")) {
             server.env("AC_STATS_REFRESH_SECONDS", seconds.trim());
+        }
+        if self.directory.path().join("login-fast").exists() {
+            server.env("AC_LOGIN_TICK_SECONDS", "1");
         }
         if self.directory.path().join("repair-provider").exists() {
             server.env(
@@ -305,3 +314,6 @@ impl Workspace {
 #[cfg(test)]
 #[path = "serve/tests.rs"]
 mod tests;
+
+#[path = "web_boundary.rs"]
+mod web_boundary;

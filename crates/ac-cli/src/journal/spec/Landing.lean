@@ -1,5 +1,6 @@
 import Landing.Retire
 import Landing.Review
+import Landing.Serial
 import Lean
 import Translate
 
@@ -23,8 +24,8 @@ def ciSuccess (current : Bool) (ci : Option String) : Bool := current && ci == s
 /-- Main must be green on its original push attempt, including the aggregate job. -/
 def originalPush (attempt jobAttempt : Nat) : Bool := attempt == 1 && jobAttempt == 1
 
-def blocksLanding (related superseded unanswered current mending : Bool) : Bool :=
-  related && !superseded && unanswered && (current || mending)
+def blocksLanding (related superseded unanswered current : Bool) : Bool :=
+  related && !superseded && unanswered && current
 
 /-- Workspace questions arrive in asked order. Only a later eligible decision on this report
 replaces one. The commander's and main's decisions are folded separately. -/
@@ -58,8 +59,8 @@ def commanderUnsettled (forCommander related answered settled thisReport outstan
 
 /-- A question outside this task and its affects list cannot hold the task.
 It can still be the successor settling a different question. -/
-theorem unrelated_question_cannot_hold (s u c m f a settled outstanding : Bool) :
-    blocksLanding false s u c m = false ∧
+theorem unrelated_question_cannot_hold (s u c f a settled outstanding : Bool) :
+    blocksLanding false s u c = false ∧
     commanderUnsettled f false a settled false outstanding = false := by
   simp [blocksLanding, commanderUnsettled]
 
@@ -165,23 +166,6 @@ theorem review_replay_requires_original_receipt (main auth actor key comment thr
     (h : reviewReplay main auth actor key comment thread = true) :
     main = true ∧ auth = true ∧ actor = true ∧ key = true ∧ comment = true ∧ thread = true := by
   simpa [reviewReplay, and_assoc] using h
-
-def serialEntry (gatePassed unique : Bool) (mode : Option String) : Bool :=
-  gatePassed && unique && (mode == some "routine" || mode == some "decision")
-
-/-- An installation reservation admits only its owner and must be unique. -/
-def serialTurn (owner : Bool) (reservations : Nat) : Bool :=
-  reservations == 1 && owner
-
-theorem only_owner_resumes (owner : Bool) (n : Nat)
-    (turn : serialTurn owner n = true) : owner = true ∧ n = 1 := by
-  simp [serialTurn] at turn
-  exact turn.symm
-
-def serialLoad (active ready fenced : Bool) : Bool := active && (ready || fenced)
-
-theorem waiting_is_free (active : Bool) : serialLoad active false false = false := by
-  simp [serialLoad]
 
 def mainRed (mainCi : Option String) : Bool := mainCi == some "failure"
 def infraFailure (ci : Option String) : Bool :=
