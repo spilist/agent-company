@@ -50,7 +50,10 @@ pub(super) async fn quotas(
     }
     blocking(move || {
         let (base, _) = app.overlord.as_ref().ok_or("overlord is not configured")?;
-        super::super::delivery::quotas(base)
+        let snapshot = overlord::quotas(base)?;
+        Ok(super::super::worker::machines::limits::panel(
+            &app.root, &snapshot,
+        ))
     })
     .await
 }

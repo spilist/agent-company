@@ -5,6 +5,8 @@ profile: design
 Verification reports elapsed time so developers can find repeated work and slow phases.
 Developers and CI need the same checks with less repeated work and visible costs, as described in [development](../Development.md).
 
+The [timing review](<reviews/Verification Timings.md>) records the measured costs and the limits of the comparisons.
+
 ## Existing practice
 
 The legacy runtime's `bin/orch-web-build.sh` keys installed modules by the package lock and reuses a completed build, while constructing new output in a temporary directory.

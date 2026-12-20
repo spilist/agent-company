@@ -18,8 +18,7 @@ pub(super) fn read(
     promises: Vec<Promise>,
 ) -> Result<History> {
     acknowledgements(tx, comments)?;
-    let mut owed_replies = workspace::owed::all(tx)?;
-    owed_replies.retain(|reply| session.is_none_or(|s| s == reply.session));
+    let owed_replies = owed_replies(tx, session)?;
     let message_outcomes = workspace::promises::outcomes(tx, threads)?;
     let message_partitions = workspace::partition::project(tx, threads)?;
     Ok(History {
@@ -47,6 +46,19 @@ pub(super) fn preview(
         message_outcomes: vec![],
         message_partitions: vec![],
     })
+}
+
+pub(super) fn look(tx: &Connection, session: Option<&str>) -> Result<History> {
+    Ok(History {
+        owed_replies: owed_replies(tx, session)?,
+        ..History::default()
+    })
+}
+
+fn owed_replies(tx: &Connection, session: Option<&str>) -> Result<Vec<workspace::owed::OwedReply>> {
+    let mut owed_replies = workspace::owed::all(tx)?;
+    owed_replies.retain(|reply| session.is_none_or(|s| s == reply.session));
+    Ok(owed_replies)
 }
 
 // The primary key is (session, comment). Walk it once in session order
@@ -89,6 +101,10 @@ pub(super) fn journal_current(tx: &Connection, root: &std::path::Path) -> Result
     journal_with(tx, root, false)
 }
 
+pub(super) fn look_journal(tx: &Connection, root: &std::path::Path) -> Result<journal::Journal> {
+    journal_with(tx, root, false)
+}
+
 fn journal_with(
     tx: &Connection,
     root: &std::path::Path,
@@ -99,6 +115,15 @@ fn journal_with(
     } else {
         journal::store::current_in(tx, root, None)?
     };
+    enrich(tx, &mut journal)?;
+    Ok(journal)
+}
+
+pub(super) fn frame_receipts(tx: &Connection) -> Result<Vec<journal::types::Receipt>> {
+    journal::store::query(tx, "SELECT receipt FROM journal ORDER BY sequence", [])
+}
+
+fn enrich(tx: &Connection, journal: &mut journal::Journal) -> Result<()> {
     for revision in journal.missions.iter_mut().flat_map(|m| &mut m.revisions) {
         revision.amended = workspace::amendments::later(tx, &revision.source)?;
     }
@@ -139,5 +164,5 @@ fn journal_with(
             }
         }
     }
-    Ok(journal)
+    Ok(())
 }

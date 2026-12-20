@@ -99,6 +99,38 @@ pub(super) fn read(root: &std::path::Path, viewer: Option<&str>) -> super::Resul
     ))
 }
 
+pub(crate) fn screen_events(tx: &rusqlite::Connection) -> super::Result<Vec<WeekEvent>> {
+    let mut statement = tx.prepare(
+        "SELECT sequence,
+                json_extract(receipt,'$.key'),
+                json_extract(receipt,'$.object'),
+                json_extract(request,'$.actor'),
+                json_extract(receipt,'$.recorded_at'),
+                json_extract(receipt,'$.state.phase')
+         FROM journal ORDER BY sequence",
+    )?;
+    Ok(statement
+        .query_map([], |row| {
+            Ok(WeekEvent {
+                sequence: row.get(0)?,
+                key: row.get::<_, Option<String>>(1)?.unwrap_or_default(),
+                object: row.get::<_, Option<String>>(2)?.unwrap_or_default(),
+                actor: row.get::<_, Option<String>>(3)?.unwrap_or_default(),
+                recorded_at: row.get::<_, Option<String>>(4)?.unwrap_or_default(),
+                phase: match row.get::<_, Option<String>>(5)?.as_deref() {
+                    Some("ready") => Some(crate::journal::generated::Phase::Ready),
+                    Some("running") => Some(crate::journal::generated::Phase::Running),
+                    Some("waiting") => Some(crate::journal::generated::Phase::Waiting),
+                    Some("reported") => Some(crate::journal::generated::Phase::Reported),
+                    Some("accepted") => Some(crate::journal::generated::Phase::Accepted),
+                    Some("cancelled") => Some(crate::journal::generated::Phase::Cancelled),
+                    _ => None,
+                },
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
 /// The statistics of the journal as shown, sorted by task id and sortie claim time.
 pub fn project(journal: &Journal, starts: &[(String, String)], asked: &[Asked]) -> Stats {
     let events: Vec<week::Event> = journal

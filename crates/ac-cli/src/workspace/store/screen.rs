@@ -1,6 +1,6 @@
-use super::{Result, Screen, build};
+use super::Result;
+use crate::workspace::types::View;
 use serde_json::{Value, json};
-use std::path::Path;
 
 pub(in crate::workspace) fn amendment_cursors(
     comments: &[super::Comment],
@@ -25,26 +25,11 @@ pub(in crate::workspace) fn amendment_cursors(
     )
 }
 
-pub(in crate::workspace) fn screen_view(
-    root: &Path,
-    viewer: &str,
+pub(in crate::workspace) fn screen_value(
+    shown: View,
     selected: Option<&str>,
-    after: Option<i64>,
     amended_after: Option<u64>,
 ) -> Result<Value> {
-    let shown = build(
-        root,
-        None,
-        Some(viewer),
-        None,
-        false,
-        &mut |_| {},
-        Some(Screen {
-            selected,
-            after,
-            amended_after,
-        }),
-    )?;
     let mut value = serde_json::to_value(&shown)?;
     value["screen"] = serde_json::json!(true);
     if let (Some(thread), Some(cursor)) = (selected, amended_after) {

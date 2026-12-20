@@ -138,12 +138,37 @@ pub(super) async fn snapshot(
             if screen_refresh { "screen" } else { "" },
             selected
         );
-        let tag = format!("\"{}\"", store::tag(&app.root, &view, app.revision())?);
-        if known.is_some_and(|known| known.to_str().is_ok_and(|known| known.contains(&tag))) {
+        let use_screen = screen_refresh
+            && kind == "board"
+            && selection.task.is_none()
+            && selection.session.is_none()
+            && omit.is_none();
+        let (tag, shown) = store::conditional_snapshot(
+            &app.root,
+            store::Selection {
+                session,
+                viewer: Some(&actor.0),
+                task: selection.task.as_deref(),
+                kind: match kind {
+                    "first" => store::SnapshotKind::First,
+                    "look" => store::SnapshotKind::Look,
+                    _ => store::SnapshotKind::Full,
+                },
+                screen: use_screen.then_some(store::Screen {
+                    selected: selected.as_deref(),
+                    after,
+                    amended_after,
+                }),
+            },
+            &view,
+            app.revision(),
+            |tag| known.is_some_and(|known| known.to_str().is_ok_and(|known| known.contains(tag))),
+        )?;
+        let Some(mut shown) = shown else {
             return Ok(Prepared::NotModified { tag });
-        }
-        if screen_refresh && kind == "board" && selection.task.is_none() && selection.session.is_none() && omit.is_none() {
-            let mut value = store::screen_view(&app.root, &actor.0, selected.as_deref(), after, amended_after)?;
+        };
+        if use_screen {
+            let mut value = store::screen_value(shown, selected.as_deref(), amended_after)?;
             if let Some(((_, page), host)) = overlord {
                 value["files"] = json!(format!("{page}/f/{host}"));
                 value["overlord"] = json!(page);
@@ -168,14 +193,6 @@ pub(super) async fn snapshot(
             return Ok(Prepared::Json { tag, value });
         }
         let first = kind == "first";
-        let mut shown = store::snapshot(
-            &app.root,
-            session,
-            Some(&actor.0),
-            selection.task.as_deref(),
-            first,
-            &mut |_| {},
-        )?;
         if kind == "look" {
             let mut home = serde_json::to_value(&shown.home)?;
             for promise in home["promises"].as_array_mut().into_iter().flatten() {

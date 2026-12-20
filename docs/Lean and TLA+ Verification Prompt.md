@@ -128,6 +128,22 @@ Keep the smallest witness for any remaining gap, including a mismatch between in
 Run the fault against the reduced suite and restore coverage if it escapes.
 Reopen the decision when the rule, translation, environment or shipped revision changes.
 
+### Generated Rust examples
+
+Search test bodies for `generated::` and imports of emitted functions.
+For each literal assertion, check that the theorem states the intended result independently and the spec executable’s `cases` includes those arguments.
+Check that `check-generated` enforces freshness and the Rust comparison runs those rows.
+Delete only the covered assertions. Keep the test when it also checks how inputs are obtained or results are used.
+
+For example, `journalspec cases` feeds `workspace::every_translated_rule_matches_its_lean_definition_on_every_sample`.
+These checks replace the following examples.
+
+| Removed assertion | Lean guarantee and generated rule | Boundary still exercised |
+| --- | --- | --- |
+| Gate result and both queue modes | `serial_entry_iff` covers `landing::serial_entry` for every mode. Samples include passing and failing gates for routine and decision. | `command_test/serial_queue.rs` submits a report with the macOS scope and drives installation. |
+| Queue step present or absent | `queue_step_exactly_while_pending` covers `board::queue_step`. All 128 Boolean inputs are compared. | The same queue fixture observes the board while reports wait. |
+| Load at 2000 and 2001 | `load_admits_iff` covers `worker::load_admits`. Samples include the threshold and its successor. | `normalized_load_is_admitted_only_when_fresh_and_within_twice_cpus` keeps parsing, normalization and clock checks. |
+
 ## Return a decision another engineer can audit
 
 - **Outcome and revision** — What must the user see, and which build was checked?

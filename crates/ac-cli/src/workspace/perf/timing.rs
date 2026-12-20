@@ -11,6 +11,7 @@ use std::{
 #[serde(rename_all = "snake_case")]
 pub(in crate::workspace) enum Phase {
     Open,
+    Inputs,
     Journal,
     Conversations,
     Wiki,
@@ -79,7 +80,17 @@ pub(super) fn measure(root: &Path) -> Result<(f64, Build)> {
         previous = end;
         cpu = now;
     };
-    let view = store::snapshot(root, None, None, None, false, &mut measured)?;
+    let view = store::snapshot(
+        root,
+        store::Selection {
+            session: None,
+            viewer: None,
+            task: None,
+            kind: store::SnapshotKind::Full,
+            screen: None,
+        },
+        &mut measured,
+    )?;
     measured(Phase::Finish);
     let ms = (previous - start).as_secs_f64() * 1000.0;
     let run_queue_us = queued
