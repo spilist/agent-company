@@ -14,17 +14,22 @@ mod reuse;
 use reuse::matching_run;
 
 pub(super) fn meta(args: &[&str]) -> Option<Result> {
+    if let Some(result) = super::og_review_fixture::run() {
+        return Some(result);
+    }
     let [target] = args else { return None };
     Some(match MetaCommand::parse(target)? {
         MetaCommand::Plan => super::phase("CI scope", plan),
         MetaCommand::Test => super::phase("CI scope fixtures", || {
             cases()
+                .and_then(|()| super::og_review::cases())
                 .and_then(|()| super::verify::cases())
                 .and_then(|()| super::phase::cases())
         }),
         MetaCommand::Aggregate => aggregate(),
         MetaCommand::Record => record(),
         MetaCommand::SeedRequest => seed_request(),
+        MetaCommand::OgReview => super::og_review::review(),
     })
 }
 

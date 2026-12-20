@@ -70,6 +70,19 @@ A report or assessment can supersede an in-progress proposal.
 After acceptance a participant reads the latest thread basis, proposes the settled Markdown and obtains the required reviews and dispositions.
 The scoped publisher uses `publish` with the proposal ID and digest and checks in `workspace show` that the resulting publication is current and the obligation has cleared.
 
+## OG review of the commander's PRs
+
+`.github/workflows/og-review.yml` gives each ready pull request that `spilist` opened from this repository one independent comment from Pi running OpenGateway DeepSeek Eco without tools.
+It checks out only the base commit and runs `cargo xtask-meta ci-og-review`, which reads the PR's intent section and diff through the API; the `OPENGATEWAY_API_KEY` Actions secret is in that one step's environment; the command removes it from `gh` and `npm` and passes it only to Pi.
+A draft, a fork, another author or a closed PR never reaches the key: the job condition and the Rust gate both refuse it, the gate rereads the live PR so a rerun after a draft conversion stops, and `cargo xtask-meta ci-test` runs the gate on those payloads and rejects a workflow that drops a clause.
+The trigger is `pull_request_target`, so GitHub reads the workflow file from the base branch, which the gate requires to be the default branch, and a branch of this repository cannot change the gate or the keyed step; a fork's run starts but the job condition and the gate end it before the key is read, and no PR code is checked out or run.
+The run reads the live PR to bind the diff to that exact base and head, rechecks the pair and eligibility immediately before posting, names both commits in the comment, and updates only its own marked comment written by the Actions bot.
+A change after that final read and before the remote write is not ruled out; the two API calls have no shared transaction. Before invoking Pi it rereads eligibility and the commit pair; draft conversion also triggers cancellation of the in-progress run. Cancellation is asynchronous, and a conversion after the read or after the provider request begins can still race with that request.
+The workflow and `ci-og-review` merge in the same PR, so the default branch never holds one without the other.
+The comment is non-authoritative: it cannot approve or merge, and it adds a provider to review without replacing the queue's external review.
+A repository admin creates the `og-review` environment restricted to the default branch, stores `OPENGATEWAY_API_KEY` as an environment secret there, and without it the job ends green with a warning annotation and no comment.
+The PR that adds the workflow cannot be reviewed by it, because the base checkout lacks the command.
+
 ## PR friction
 
 For manual and queued PRs, before reporting, leave one optional private task comment per cause.
