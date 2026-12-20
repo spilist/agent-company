@@ -1,7 +1,3 @@
-//! Per-host CLI limit readings for the usage report. The device set is the union of the local
-//! survey, its peer list and every imported peer survey, so a missing local file never hides a
-//! remote device. Tokens are observed only where session logs are read; this module carries no
-//! token numbers.
 use super::{LOCAL, PEERS, Survey, load, rules};
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, path::Path};

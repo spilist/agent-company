@@ -100,7 +100,6 @@ fn devices_union_local_peers_and_imported_surveys_without_zero_fill() -> Result<
     assert_eq!(host("importedbox")["limits"][0]["state"], "available");
     assert_eq!(host("unseenbox")["checked_at"], serde_json::Value::Null);
     assert_eq!(host("unseenbox")["limits"], json!([]));
-    // Without a local file, imported peer surveys still produce devices and an unnamed local row.
     let dir = tempfile::tempdir()?;
     fs::write(
         dir.path().join("worker-peers.json"),

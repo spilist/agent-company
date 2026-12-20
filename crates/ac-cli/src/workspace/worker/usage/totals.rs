@@ -1,6 +1,3 @@
-//! One server-side token total per role and for the readable local logs, with completeness
-//! separated from numeric value so an unreadable source or missing field is a lower bound or
-//! unknown, never a zero.
 use super::{Value, json};
 use std::collections::BTreeMap;
 
