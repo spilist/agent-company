@@ -103,6 +103,9 @@ impl Workspace {
         if let Ok(seconds) = std::fs::read_to_string(self.directory.path().join("stats-refresh")) {
             server.env("AC_STATS_REFRESH_SECONDS", seconds.trim());
         }
+        if self.directory.path().join("login-fast").exists() {
+            server.env("AC_LOGIN_TICK_SECONDS", "1");
+        }
         if self.directory.path().join("repair-provider").exists() {
             server.env(
                 "AC_LANDING_PROVIDER",
@@ -350,15 +353,17 @@ fn each_repository_lists_its_documents_from_the_checkout_this_machine_maps_it_to
 fn terminal_sidebar_rejects_worker_credentials() {
     let w = Workspace::new();
     let key = std::fs::read_to_string(w.credential("worker-a")).unwrap();
-    let response = ureq::Agent::config_builder()
-        .http_status_as_error(false)
-        .build()
-        .new_agent()
-        .get(format!("{}/api/sidebar", w.endpoint))
-        .header("Authorization", format!("Bearer {key}"))
-        .call()
-        .unwrap();
-    assert_eq!(response.status().as_u16(), 403);
+    for route in ["sidebar", "quotas"] {
+        let response = ureq::Agent::config_builder()
+            .http_status_as_error(false)
+            .build()
+            .new_agent()
+            .get(format!("{}/api/{route}", w.endpoint))
+            .header("Authorization", format!("Bearer {key}"))
+            .call()
+            .unwrap();
+        assert_eq!(response.status().as_u16(), 403);
+    }
 }
 
 #[cfg(target_os = "linux")]
