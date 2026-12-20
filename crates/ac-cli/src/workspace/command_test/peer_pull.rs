@@ -254,7 +254,8 @@ fn an_idle_peer_session_can_take_ready_work_without_a_manual_pull_policy() {
 }
 
 #[test]
-fn a_peer_pulled_task_is_judged_by_its_designated_reviewer_and_reworked_by_the_latest_taker() {
+fn a_returned_rejected_peer_task_is_reworked_by_the_latest_taker_and_never_taken_before_the_return()
+{
     let w = setup();
     enable(&w);
     fs::remove_file(w.store.join("worker-pull.json")).unwrap();
@@ -305,6 +306,18 @@ fn a_peer_pulled_task_is_judged_by_its_designated_reviewer_and_reworked_by_the_l
     w.apply("reject","reviewer-1",json!({"operation":"assess","task":TASK,"expected":w.basis(),"report":"ws-first-report","verdict":"reject","summary":"Wrong browser result.","evidence":[{"reference":"fixture","observation":"Wrong."}]}));
     assert_eq!(inbox("reviewer-1"), Vec::<String>::new());
 
+    let early = success(pull(&w, "c", &offer("c")).wait_with_output().unwrap());
+    assert_eq!(
+        early["act"], "idle",
+        "a rejected task is not taken from its owner: {early}"
+    );
+    assert_eq!(w.show()["threads"][0]["session"], owner.as_str());
+    let generation = w.show()["threads"][0]["generation"].clone();
+    w.apply(
+        "return",
+        "worker-a",
+        json!({"operation":"return_thread","thread":TASK,"generation":generation,"session":owner}),
+    );
     let again = success(pull(&w, "c", &offer("c")).wait_with_output().unwrap());
     assert_eq!(again["task"], TASK, "{again}");
     let latest = w.show()["threads"][0]["session"]
