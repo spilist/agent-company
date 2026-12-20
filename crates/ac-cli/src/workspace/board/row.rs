@@ -84,6 +84,8 @@ pub(in crate::workspace) fn work_row<C>(
         standing,
         start,
         queued: false,
+        queue_active: false,
+        queue_publishing: false,
         held: false,
         undecided,
         accepted: None,

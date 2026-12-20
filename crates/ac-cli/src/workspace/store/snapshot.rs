@@ -337,7 +337,7 @@ fn project(
         .devices
         .as_ref()
         .map(|state| (state.registered, state.enabled));
-    Ok(View {
+    let mut view = View {
         task: task.map(str::to_owned),
         history,
         schema: "ac.workspace.v3",
@@ -377,7 +377,11 @@ fn project(
         push_delivery: push::delivery_status(tx, None).ok(),
         perf,
         installed,
-    })
+    };
+    if task.is_none() && session.is_none() {
+        view.home.flow = Some(board::flow::project(&view));
+    }
+    Ok(view)
 }
 
 fn standing(db: &Connection, root: &Path) -> Result<Vec<Condition>> {

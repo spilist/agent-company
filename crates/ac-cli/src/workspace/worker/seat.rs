@@ -431,7 +431,7 @@ fn tick(
         };
         let Some(name) = reserved else {
             if !reasoned {
-                set_reason(store, "exhausted");
+                set_reason(store, &format!("restart limit reached · {task_id}"));
                 reasoned = true;
             }
             continue;

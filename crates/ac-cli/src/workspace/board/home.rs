@@ -87,6 +87,8 @@ pub struct HomeInstalled {
 /// Decisions, questions and threads stay in the existing view fields consumed by the same page.
 #[derive(Debug, Clone, Serialize)]
 pub struct Home {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub flow: Option<super::flow::Flow>,
     pub promises: Vec<HomePromise>,
     pub recent: Option<HomeResult>,
     pub goals: Vec<HomeGoal>,
@@ -313,6 +315,7 @@ pub fn home(
         .find(|b| b.kind == "area" && !b.readings.is_empty())
         .map(|b| b.key.clone());
     Home {
+        flow: None,
         promises,
         recent,
         goals: home_goals,

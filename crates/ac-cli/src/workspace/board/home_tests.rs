@@ -51,6 +51,8 @@ fn work(
         label: String::new(),
         standing: String::new(),
         queued,
+        queue_active: false,
+        queue_publishing: false,
         held,
         undecided: false,
         conditions: vec![],

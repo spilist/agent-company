@@ -84,7 +84,19 @@ fn a_participant_reads_who_took_work_made_from_the_conversation_and_what_came_ba
     );
     // A sibling of the same goal made from another conversation is not this conversation's work.
     let other = w.apply("other","commander",json!({"operation":"discuss","target":{"kind":"mission","id":mission},"session":null,"body":"A separate investigation."}))["result"]["thread"].as_str().unwrap().to_owned();
+    assert!(
+        w.show()["home"]["flow"]["requests"]
+            .as_array()
+            .unwrap()
+            .contains(&json!(other))
+    );
     let sibling = made(&w, "sibling", (&other, &mission), "Separate investigation");
+    assert!(
+        !w.show()["home"]["flow"]["requests"]
+            .as_array()
+            .unwrap()
+            .contains(&json!(other))
+    );
     let before = derived(&read_as(&w, "worker-c", &main));
     assert_eq!(before.len(), 2, "{before:?}");
     assert!(before.iter().all(|r| r["task"] != sibling));
