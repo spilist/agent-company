@@ -30,7 +30,10 @@ mod google_tests;
 mod logs;
 mod outcomes;
 #[cfg(test)]
+mod period_tests;
+#[cfg(test)]
 mod tests;
+mod totals;
 
 const DAY: u64 = 86_400_000;
 
@@ -229,8 +232,16 @@ fn summarize_with(root: &Path, home: &Path, hours: u64, snapshot: Option<&Value>
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     drop(stmt);
+    let (tokens, role_totals) = totals::summarize(&groups, &coverage, !refresh);
+    let owner_totals = totals::owners(&groups, &coverage, !refresh);
+    let mut devices = super::machines::limits::hosts(root, since, now);
+    for device in &mut devices {
+        if device["local"] != true {
+            device["tokens"] = Value::Null;
+        }
+    }
     let reviewers = super::reviewer::usage_records(root, since, now);
-    let result = json!({"refreshBlocked":!refresh,"at":now,"since":since,"outcomes":outcomes::read(root,since,now)?,"coverage":coverage,"groups":groups,"weekly":weekly(&tx,since,now)?,"reviewers":reviewers});
+    let result = json!({"refreshBlocked":!refresh,"at":now,"since":since,"outcomes":outcomes::read(root,since,now)?,"coverage":coverage,"groups":groups,"tokens":tokens,"role_totals":role_totals,"owner_totals":owner_totals,"devices":devices,"weekly":weekly(&tx,since,now)?,"reviewers":reviewers});
     tx.commit()?;
     Ok(result)
 }
