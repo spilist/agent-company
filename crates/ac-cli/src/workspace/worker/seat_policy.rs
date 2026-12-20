@@ -144,3 +144,14 @@ pub(crate) fn retain_local(view: &Value, list: &mut Vec<String>) {
             .is_some_and(|task| admissible(view, task))
     });
 }
+
+pub(super) fn rejected_elsewhere(task: &Value, main: &str) -> bool {
+    let Some(rejection) = task["assessments"].as_array().and_then(|list| list.last()) else {
+        return false;
+    };
+    task["state"]["phase"] == "ready"
+        && rejection["verdict"] == "reject"
+        && rejection["consumer"] != main
+        && rejection["basis"]["revision"] == task["state"]["revision"]
+        && rejection["basis"]["generation"] == task["state"]["generation"]
+}

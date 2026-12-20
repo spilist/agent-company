@@ -238,7 +238,9 @@ pub(crate) fn candidates(view: &Value, main: &str) -> Vec<String> {
         let routed = match thread["session"].as_str() {
             None => true,
             Some(session) => {
-                session == main || !registered.contains(session) || rejected_elsewhere(task, main)
+                session == main
+                    || !registered.contains(session)
+                    || super::seat_policy::rejected_elsewhere(task, main)
             }
         };
         let incident = crate::workspace::perf::automatic(id);
@@ -249,17 +251,6 @@ pub(crate) fn candidates(view: &Value, main: &str) -> Vec<String> {
     super::seat_policy::sort_tasks(&mut out, tasks);
     out
 }
-fn rejected_elsewhere(task: &Value, main: &str) -> bool {
-    let Some(rejection) = task["assessments"].as_array().and_then(|list| list.last()) else {
-        return false;
-    };
-    task["state"]["phase"] == "ready"
-        && rejection["verdict"] == "reject"
-        && rejection["consumer"] != main
-        && rejection["basis"]["revision"] == task["state"]["revision"]
-        && rejection["basis"]["generation"] == task["state"]["generation"]
-}
-
 pub(super) fn landing_full(db: &Connection) -> Result<bool> {
     Ok(generated::landing_full(
         crate::workspace::landing::checks::load(db)?,
