@@ -1,6 +1,6 @@
 use super::{
     BTreeMap, Result, WORKER_KEY_DESTINATION_PREFIX, WORKER_KEY_SLUG, decode, hidden, io, json,
-    names, sealed, secret_value, settings, valid_name,
+    names, sealed, settings, valid_name,
 };
 use std::io::Write;
 
@@ -63,11 +63,6 @@ pub(super) fn run(slug: &str, destination: &str, wanted: &[String]) -> Result<bo
     }
     let bytes = vault.replace(Some(document.as_bytes()))?;
     drop(vault);
-    for (name, value) in &fresh {
-        if secret_value(slug, destination, name)? != *value {
-            return Err(format!("{name} did not read back as entered").into());
-        }
-    }
     writeln!(
         io::stdout().lock(),
         "{}",

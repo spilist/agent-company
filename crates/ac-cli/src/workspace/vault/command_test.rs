@@ -371,6 +371,60 @@ fn set_cancels_without_enter_and_restores_the_terminal() {
         assert_eq!(&line, b"next-input\n");
         matches(home.path(), before);
     }
+    vault(
+        home.path(),
+        &["set", "fixture", "live", "A"],
+        b"resumed\n",
+        0,
+    );
+    matches(home.path(), b"A=resumed\nKEEP=prior\n");
+}
+
+#[test]
+fn set_succeeds_before_a_following_update_of_the_same_scope() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path();
+    vault(
+        home,
+        &["import", "fixture", "live"],
+        b"KEEP=old\nID=before\n",
+        0,
+    );
+    let lock = fs::File::open(home.join(".config/agent-company/vault")).unwrap();
+    lock.lock().unwrap();
+    let spawn = |value: &str| {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_ac"))
+            .env("HOME", home)
+            .args(["vault", "set", "fixture", "live", "ID"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(value.as_bytes())
+            .unwrap();
+        child
+    };
+    let first = spawn("synthetic-first\n");
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    let second = spawn("synthetic-second\n");
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    drop(lock);
+    for child in [first, second] {
+        let out = child.wait_with_output().unwrap();
+        assert_eq!(out.status.code(), Some(0), "{out:?}");
+        for bytes in [&out.stdout, &out.stderr] {
+            let text = String::from_utf8_lossy(bytes);
+            assert!(!text.contains("synthetic"), "{text}");
+        }
+        let row: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(row["settings"], serde_json::json!({"ID":true,"KEEP":true}));
+    }
+    matches(home, b"ID=synthetic-second\nKEEP=old\n");
 }
 
 #[test]
