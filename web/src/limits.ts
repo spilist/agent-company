@@ -143,9 +143,6 @@ export function creditFunds(c: Credit, now: number) {
 
 const WINDOWS = ['daily', 'weekly', 'monthly'] as const;
 
-// A hard key spending window rejects calls (429 budget_exceeded) however much team funds remain. A reading that
-// shows one reached is exhausted until its reset; once the reset passes with no newer reading it is unknown, not
-// open. Soft enforcement and windows with room never block.
 export function creditWindow(c: Credit, now: number) {
   const limit = c.snapshot?.spendingLimit;
   if (!limit || limit.enforcement !== 'hard') return { state: 'open' as const };
