@@ -71,7 +71,6 @@ pub(super) fn summarize(
     (overall, roles)
 }
 
-/// Subagent totals by the root role, from the same complete/known rule as role totals.
 pub(super) fn owners(groups: &[Value], coverage: &Value, refresh_blocked: bool) -> Vec<Value> {
     let source_complete = coverage_complete(coverage, refresh_blocked);
     let mut by_owner: BTreeMap<String, Vec<Value>> = BTreeMap::new();

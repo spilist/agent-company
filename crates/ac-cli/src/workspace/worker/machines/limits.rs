@@ -25,8 +25,6 @@ fn limit(cli: &str, reading: &super::Reading, since: u64, now: u64) -> Value {
     }
 }
 
-/// Every known device in stable host order, with the unnamed local row first when no survey
-/// names this machine.
 pub(in crate::workspace) fn hosts(root: &Path, since: u64, now: u64) -> Vec<Value> {
     let local: Option<(Survey, Vec<String>)> = load(root, LOCAL);
     let imported: BTreeMap<String, Survey> = load(root, PEERS).unwrap_or_default();
