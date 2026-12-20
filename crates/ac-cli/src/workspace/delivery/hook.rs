@@ -28,7 +28,14 @@ fn publication(endpoint: &str) -> Option<std::path::PathBuf> {
 
 pub(in crate::workspace) fn withdraw_publication(endpoint: &str) -> std::io::Result<()> {
     match publication(endpoint).map(fs::remove_file) {
-        Some(Err(error)) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
+        Some(Err(error))
+            if !matches!(
+                error.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+            ) =>
+        {
+            Err(error)
+        }
         _ => Ok(()),
     }
 }
