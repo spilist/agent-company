@@ -73,21 +73,35 @@ impl Report {
             self.daily.remove(0);
         }
         self.samples.push(sample.clone());
-        let same_view = |s: &&Sample| s.view == sample.view;
-        if self.samples.iter().filter(same_view).count() > LIMIT / 2
-            && let Some(oldest) = self.samples.iter().position(|s| same_view(&s))
+        let same_stream = |s: &&Sample| s.view == sample.view && s.encoding == sample.encoding;
+        if self.samples.iter().filter(same_stream).count() > LIMIT / 2
+            && let Some(oldest) = self.samples.iter().position(|s| same_stream(&s))
         {
             self.samples.remove(oldest);
         }
-        fn advance(level: &mut u64, samples: Vec<&Sample>, value: impl Fn(&Sample) -> f64) {
-            let valid = samples.len() == 2
-                && (SPACING..=STALE).contains(&samples[0].at.saturating_sub(samples[1].at));
+        fn advance(level: &mut u64, pairs: Vec<Vec<&Sample>>, value: impl Fn(&Sample) -> f64) {
+            let mut valid_pairs = 0;
+            let mut over = false;
+            let mut warning = false;
+            let mut healthy = true;
+            for pair in pairs {
+                if pair.len() != 2
+                    || !(SPACING..=STALE).contains(&pair[0].at.saturating_sub(pair[1].at))
+                {
+                    continue;
+                }
+                valid_pairs += 1;
+                over |= pair.iter().all(|s| value(s) > 1.0);
+                warning |= pair.iter().all(|s| value(s) > 0.5);
+                healthy &= pair.iter().all(|s| value(s) <= 0.5);
+            }
+            let valid = valid_pairs > 0;
             *level = crate::workspace::duty::generated::budget_step(
                 *level,
                 valid,
-                valid && samples.iter().all(|s| value(s) > 1.0),
-                valid && samples.iter().all(|s| value(s) > 0.5),
-                valid && samples.iter().all(|s| value(s) <= 0.5),
+                over,
+                warning,
+                healthy && valid && !over && !warning,
             );
         }
         let latest_spaced_pair = |matches: &dyn Fn(&Sample) -> bool| {
@@ -98,9 +112,26 @@ impl Report {
                 .chain(rows.find(|s| latest.is_some_and(|l| l.at.saturating_sub(s.at) >= SPACING)))
                 .collect::<Vec<_>>()
         };
-        let latency = latest_spaced_pair(&|s| s.view == "first");
-        let size = latest_spaced_pair(&|s| s.view == "first" && s.encoding == "gzip");
-        let board = latest_spaced_pair(&|s| s.view == "board" && s.encoding == "gzip");
+        let mut latency_encodings: Vec<&str> = self
+            .samples
+            .iter()
+            .filter(|s| s.view == "first")
+            .map(|s| s.encoding.as_str())
+            .collect();
+        latency_encodings.sort_unstable();
+        latency_encodings.dedup();
+        let mut latency = vec![latest_spaced_pair(&|s| s.view == "first")];
+        for encoding in latency_encodings {
+            latency.push(latest_spaced_pair(&|s| {
+                s.view == "first" && s.encoding == encoding
+            }));
+        }
+        let size = vec![latest_spaced_pair(&|s| {
+            s.view == "first" && s.encoding == "gzip"
+        })];
+        let board = vec![latest_spaced_pair(&|s| {
+            s.view == "board" && s.encoding == "gzip"
+        })];
         advance(&mut self.latency_level, latency, |s| {
             s.first_ms as f64 / 300.0
         });
@@ -300,6 +331,55 @@ mod tests {
         assert_eq!(report.level, "ok", "one slow read must not raise");
     }
     #[test]
+    fn mixed_encoding_latency_pairs_keep_slow_gzip_visible_and_recover() {
+        let mut report = Report::default();
+        report.add(sample(0, 500, 100_000, "gzip"));
+        report.add(sample(10, 100, 100_000, "zstd"));
+        assert_eq!(report.latency_level, 0);
+        report.add(sample(20, 500, 100_000, "gzip"));
+        assert_eq!(report.latency_level, 3);
+        report.add(sample(30, 100, 100_000, "zstd"));
+        assert_eq!(report.latency_level, 3);
+        report.add(sample(40, 500, 100_000, "gzip"));
+        report.add(sample(50, 100, 100_000, "zstd"));
+        report.add(sample(60, 100, 100_000, "gzip"));
+        assert_eq!(report.latency_level, 3);
+        report.add(sample(70, 100, 100_000, "gzip"));
+        assert_eq!(report.latency_level, 1);
+    }
+
+    #[test]
+    fn zstd_board_reads_cannot_evict_gzip_board_breach_or_recovery() {
+        let board = |at: i64, encoded_bytes: u64, encoding: &str| {
+            let mut row = sample(at, 100, encoded_bytes, encoding);
+            row.view = "board".into();
+            row
+        };
+        let mut report = Report::default();
+        report.add(sample(1, 100, 100_000, "gzip"));
+        report.add(sample(11, 100, 100_000, "gzip"));
+        report.add(board(2, 100_000, "gzip"));
+        report.add(board(12, 100_000, "gzip"));
+        assert_eq!(report.level, "ok");
+        report.add(board(100, 1_100_000, "gzip"));
+        assert_eq!(report.board_size_level, 1);
+        for step in 0..60 {
+            report.add(board(110 + step * 10, 100_000, "zstd"));
+        }
+        report.add(board(710, 1_100_000, "gzip"));
+        assert_eq!(report.board_size_level, 3);
+        assert_eq!(report.level, "attention");
+        report.add(board(800, 100_000, "gzip"));
+        assert_eq!(report.level, "attention");
+        for step in 0..60 {
+            report.add(board(810 + step * 10, 100_000, "zstd"));
+        }
+        report.add(board(1410, 100_000, "gzip"));
+        assert_eq!(report.board_size_level, 1);
+        assert_eq!(report.level, "ok");
+    }
+
+    #[test]
     fn busy_board_polling_keeps_the_earlier_first_read() {
         let mut report = Report::default();
         report.add(sample(10, 500, 100_000, "gzip"));
@@ -341,6 +421,31 @@ mod tests {
             TREND_LIMIT as i64 * 86_400 + 1_000
         );
         assert!(report.view(0).get("trend").is_none());
+        let mut mixed = Report::default();
+        for step in 0..=(LIMIT as i64 / 2) {
+            let mut gzip = sample(step * 20, 100, 100_000, "gzip");
+            gzip.view = "board".into();
+            mixed.add(gzip);
+            let mut zstd = sample(step * 20 + 1, 100, 100_000, "zstd");
+            zstd.view = "board".into();
+            mixed.add(zstd);
+        }
+        assert_eq!(
+            mixed
+                .samples
+                .iter()
+                .filter(|row| row.view == "board" && row.encoding == "gzip")
+                .count(),
+            LIMIT / 2
+        );
+        assert_eq!(
+            mixed
+                .samples
+                .iter()
+                .filter(|row| row.view == "board" && row.encoding == "zstd")
+                .count(),
+            LIMIT / 2
+        );
     }
     #[test]
     fn large_board_surfaces_and_daily_trend_survives_busy_reads() {

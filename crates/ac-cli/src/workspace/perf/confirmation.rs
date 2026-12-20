@@ -47,13 +47,19 @@ impl Confirmation {
             .fastest_ratio
             .map(|ratio| format!("{ratio:.2}x"))
             .unwrap_or_else(|| "unavailable".into());
+        let slow = self
+            .pairs
+            .iter()
+            .filter(|pair| pair.previous_us >= 1_000)
+            .filter(|pair| pair.current_us as f64 / pair.previous_us as f64 > super::REGRESSION)
+            .count();
         let load = self
             .load_1
             .zip(self.cpus)
             .map(|(load, cpus)| format!("; host load {load:.2}/{cpus} CPUs"))
             .unwrap_or_default();
         format!(
-            "same-host fastest current/previous {ratio} over {} pairs{load}",
+            "same-host fastest current/previous {ratio}, {slow}/{} pairs above 1.5x{load}",
             self.pairs.len()
         )
     }
@@ -116,13 +122,26 @@ fn load_one() -> Option<f64> {
 }
 
 fn classification(pairs: &[Pair]) -> (Option<f64>, bool) {
+    if pairs.len() != ROUNDS || pairs.iter().any(|pair| pair.previous_us < 1_000) {
+        return (None, false);
+    }
     let fastest_previous = pairs.iter().map(|p| p.previous_us).min();
     let fastest_current = pairs.iter().map(|p| p.current_us).min();
     let ratio = fastest_previous
         .zip(fastest_current)
-        .filter(|(previous, _)| pairs.len() == ROUNDS && *previous >= 1_000)
         .map(|(previous, current)| current as f64 / previous as f64);
-    (ratio, ratio.is_some_and(|r| r > super::REGRESSION))
+    let paired: Vec<f64> = pairs
+        .iter()
+        .map(|pair| pair.current_us as f64 / pair.previous_us as f64)
+        .collect();
+    let reproduced = ratio.is_some()
+        && paired.iter().all(|ratio| *ratio > 1.0)
+        && paired
+            .iter()
+            .filter(|ratio| **ratio > super::REGRESSION)
+            .count()
+            >= ROUNDS - 1;
+    (ratio, reproduced)
 }
 
 pub(super) fn measure(
@@ -201,6 +220,40 @@ mod tests {
             ))
             .1
         );
+    }
+
+    #[test]
+    fn mixed_pairs_with_one_fast_previous_run_do_not_reproduce() {
+        assert!(
+            !classification(&pairs(
+                &[100_000, 200_000, 200_000],
+                &[160_000, 160_000, 160_000],
+            ))
+            .1
+        );
+        assert!(
+            !classification(&pairs(
+                &[100_000, 200_000, 200_000],
+                &[160_000, 160_000, 310_000],
+            ))
+            .1
+        );
+        assert!(
+            !classification(&pairs(
+                &[100_000, 160_000, 100_000],
+                &[160_000, 160_000, 160_000],
+            ))
+            .1
+        );
+    }
+
+    #[test]
+    fn majority_slowdown_with_one_fast_current_run_reproduces() {
+        let (ratio, reproduced) = classification(&pairs(
+            &[100_000, 200_000, 200_000],
+            &[140_000, 400_000, 400_000],
+        ));
+        assert!(reproduced, "{ratio:?}");
     }
 
     #[test]
