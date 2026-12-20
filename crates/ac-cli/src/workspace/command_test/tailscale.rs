@@ -75,6 +75,29 @@ fn wait_until(mut ready: impl FnMut() -> bool) -> bool {
     false
 }
 
+/// Waits until the fake tailnet holds `count` grants, one of them exactly
+/// `tcp:{port}`, and the controller has recorded the outcome on `thread`.
+/// The controller posts to the tailnet before it commits that comment, so a
+/// test that only watches the grants can act while the comment is still due.
+fn wait_for_acl(w: &Workspace, api: &FakeApi, thread: &str, count: usize, port: u16, text: &str) {
+    let ip = json!([format!("tcp:{port}")]);
+    let shown = format!("`tcp:{port}`");
+    assert!(
+        wait_until(|| {
+            api.policy()["grants"].as_array().is_some_and(|grants| {
+                grants.len() == count && grants.iter().any(|grant| grant["ip"] == ip)
+            }) && w.show()["comments"].as_array().unwrap().iter().any(|c| {
+                let body = c["body"].as_str().unwrap();
+                c["actor"] == "controller"
+                    && c["thread"] == thread
+                    && body.contains(&shown)
+                    && body.contains(text)
+            })
+        }),
+        "expected {count} grants with {shown} and a controller notice \"{text}\" on {thread}"
+    );
+}
+
 fn answer(w: &Workspace, id: &str, body: &str) -> Value {
     let question = question(w, id);
     w.apply(
@@ -185,17 +208,7 @@ fn tailscale_board_decision_applies_with_conflict_recovery_and_secret_boundary()
     let second_q = question(&w, &second);
     assert!(second_q["grounds"].as_str().unwrap().contains("svc:ac"));
     answer(&w, &second, "적용");
-    assert!(wait_until(|| {
-        api.policy()
-            .get("grants")
-            .and_then(Value::as_array)
-            .is_some_and(|grants| !grants.is_empty())
-            && w.show()["comments"].as_array().unwrap().iter().any(|c| {
-                c["actor"] == "controller"
-                    && c["thread"] == thread
-                    && c["body"].as_str().unwrap().contains("적용했습니다")
-            })
-    }));
+    wait_for_acl(&w, &api, thread, 1, 10000, "적용했습니다");
     let applied = api.policy();
     assert_eq!(applied["acls"], initial["acls"]);
     assert_eq!(applied["tagOwners"], initial["tagOwners"]);
@@ -326,12 +339,7 @@ fn recognized_commander_reply_applies_and_session_answer_is_rejected() {
         "worker-a",
         json!({"operation":"recognize_answer","thread":main_thread,"question":qid,"basis":basis,"comment":"commander-reply","digest":digest,"choice":"적용","rationale":"사령관이 적용을 명확히 말했다"}),
     );
-    assert!(wait_until(|| {
-        api.policy()
-            .get("grants")
-            .and_then(Value::as_array)
-            .is_some_and(|grants| !grants.is_empty())
-    }));
+    wait_for_acl(&w, &api, &main_thread, 1, 10000, "적용했습니다");
     let bad = w.apply(
         "attempt-basis",
         "commander",
@@ -430,12 +438,7 @@ fn missing_oauth_decision_shows_exact_steps_and_continues_after_done() {
     assert!(acl_card["grounds"].as_str().unwrap().contains("svc:ac"));
     assert_eq!(api.policy().get("grants"), None);
     answer(&w, &acl_question, "적용");
-    assert!(wait_until(|| {
-        api.policy()
-            .get("grants")
-            .and_then(Value::as_array)
-            .is_some_and(|grants| !grants.is_empty())
-    }));
+    wait_for_acl(&w, &api, thread, 1, 10000, "적용했습니다");
 }
 
 #[test]
