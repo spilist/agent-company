@@ -69,15 +69,16 @@ fn mirror(store: &Path, skip: &[String], path: &Path) -> Result<()> {
         let account = entry["account"].as_str().ok_or("Missing worker account")?;
         let worker_name = entry["name"].as_str().unwrap_or(agent);
         let old_key = serde_json::to_string(&(&path, agent, account))?;
-        let key = match entry.get("name") {
-            Some(_) => {
-                let profile = entry["profile"].as_str().unwrap_or("");
-                serde_json::to_string(&(&path, worker_name, agent, profile, account))?
-            }
-            None => old_key.clone(),
+        // A profile or a name identifies the entry; only a bare entry falls back to account.
+        let scoped = entry.get("name").is_some() || entry.get("profile").is_some();
+        let key = if scoped {
+            let profile = entry["profile"].as_str().unwrap_or("");
+            serde_json::to_string(&(&path, worker_name, agent, profile, account))?
+        } else {
+            old_key.clone()
         };
-        let legacy = entry.get("name").is_some()
-            && legacy_counts.get(&(agent.to_owned(), account.to_owned())) == Some(&1);
+        let legacy =
+            scoped && legacy_counts.get(&(agent.to_owned(), account.to_owned())) == Some(&1);
         let enabled = entry["enabled"]
             .as_bool()
             .ok_or("Missing worker enablement")?;
@@ -142,6 +143,26 @@ mod tests {
         install("a", true);
         mirror(store.path(), &["fixture".into()], &file).unwrap();
         install("b", false);
+        mirror(store.path(), &[], &file).unwrap();
+        let entries: Value = serde_json::from_slice(&fs::read(file).unwrap()).unwrap();
+        assert_eq!(entries[0]["enabled"], false);
+    }
+
+    #[test]
+    fn unskip_never_enables_a_replacement_profile_on_the_same_account() {
+        let store = tempfile::tempdir().unwrap();
+        let file = store.path().join("worker-agents.json");
+        let install = |profile: &str, enabled: bool| {
+            fs::write(
+                &file,
+                serde_json::json!([{"agent":"fixture","profile":profile,"account":"same","enabled":enabled}])
+                    .to_string(),
+            )
+            .unwrap();
+        };
+        install("work", true);
+        mirror(store.path(), &["fixture".into()], &file).unwrap();
+        install("alt", false);
         mirror(store.path(), &[], &file).unwrap();
         let entries: Value = serde_json::from_slice(&fs::read(file).unwrap()).unwrap();
         assert_eq!(entries[0]["enabled"], false);
