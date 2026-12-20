@@ -72,12 +72,21 @@ fn read_pid(path: &Path, child: &mut Child) -> Result<(u32, Option<String>)> {
         {
             return Ok((pid, process_start(pid)));
         }
-        if child.try_wait()?.is_some() {
-            return Err("The turn launcher exited before recording its pid".into());
+        match child.try_wait() {
+            Ok(Some(_)) => {
+                return Err("The turn launcher exited before recording its pid".into());
+            }
+            Ok(None) => {}
+            Err(error) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(error.into());
+            }
         }
         std::thread::sleep(Duration::from_millis(10));
     }
     let _ = child.kill();
+    let _ = child.wait();
     Err("Timed out waiting for the turn launcher pid".into())
 }
 
@@ -581,6 +590,7 @@ pub(super) fn collect_with(
         }
         if !timed_out && Instant::now() >= deadline {
             timed_out = true;
+            discard = true;
             if !killed {
                 kill_group_pid(launch.pid);
                 killed = true;
@@ -712,7 +722,9 @@ mod tests {
     impl Drop for Guard {
         fn drop(&mut self) {
             for pid in &self.0 {
-                kill_group_pid(*pid);
+                if alive(*pid) {
+                    kill_group_pid(*pid);
+                }
             }
         }
     }
@@ -899,17 +911,14 @@ print(json.dumps({"type":"item.completed","item":{"type":"agent_message","text":
     fn cleanup_spares_an_unrelated_same_user_process_group() {
         let dir = tempfile::tempdir().unwrap();
         let log = dir.path().join("turn.log");
-        let mut decoy_command = Command::new("/usr/bin/python3");
+        let mut decoy_command = python("import time; time.sleep(5)", &[]);
         decoy_command
-            .args(["-u", "-c", "import time; time.sleep(5)"])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .process_group(0);
-        let decoy = decoy_command.spawn().unwrap();
+        let mut decoy = decoy_command.spawn().unwrap();
         let decoy_pid = decoy.id();
-        let mut guard = Guard::default();
-        guard.add(decoy_pid);
         let pid_file = dir.path().join("survivor.pid");
         let launch = spawn(python(
             r#"import json, subprocess, sys
@@ -920,6 +929,7 @@ with open(sys.argv[1], "w") as f:
 "#,
             &[pid_file.to_str().unwrap()],
         ));
+        let mut guard = Guard::default();
         guard.add(launch.pid);
         let (exec, elapsed) =
             collect_bounded(launch, limits(), &log, Duration::from_secs(8), |_| Ok(()));
@@ -933,7 +943,8 @@ with open(sys.argv[1], "w") as f:
         assert!(elapsed < Duration::from_secs(3), "{elapsed:?}");
         wait_dead(survivor);
         assert!(alive(decoy_pid), "decoy process group must survive");
-        drop(decoy);
+        let _ = decoy.kill();
+        let _ = decoy.wait();
     }
 
     #[test]
@@ -982,10 +993,11 @@ print(json.dumps({"type":"item.completed","item":{"type":"agent_message","text":
         let log = dir.path().join("turn.log");
         let launch = spawn(python(
             r#"import json, sys
+sys.stdout.reconfigure(encoding="utf-8")
 print(json.dumps({"thread_id":"sess-split"}), flush=True)
-print(json.dumps({"type":"turn.completed","usage":{"input_tokens":10,"cached_input_tokens":5,"output_tokens":2}}), flush=True)
 text = "Ω" + "a" * 9000 + "끝"
-sys.stdout.write(json.dumps({"type":"item.completed","item":{"type":"agent_message","text":text}}))
+print(json.dumps({"type":"item.completed","item":{"type":"agent_message","text":text}}, ensure_ascii=False), flush=True)
+sys.stdout.write(json.dumps({"type":"turn.completed","usage":{"input_tokens":10,"cached_input_tokens":5,"output_tokens":2}}))
 sys.stdout.flush()
 "#,
             &[],
@@ -1205,5 +1217,80 @@ subprocess.Popen([sys.executable, "-u", "-c",
         assert!(exec.error.is_none(), "{:?}", exec.error);
         assert_eq!(exec.result.as_deref(), Some("late-event"));
         assert!(elapsed < Duration::from_secs(3), "{elapsed:?}");
+    }
+
+    #[test]
+    fn a_same_group_descendant_that_closed_the_pipes_survives_a_clean_eof() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("turn.log");
+        let pid_file = dir.path().join("closed.pid");
+        let launch = spawn(python(
+            r#"import json, subprocess, sys
+print(json.dumps({"thread_id":"sess-closed"}), flush=True)
+p = subprocess.Popen(["/bin/sleep", "5"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+with open(sys.argv[1], "w") as f:
+    f.write(str(p.pid))
+print(json.dumps({"type":"item.completed","item":{"type":"agent_message","text":"clean-eof"}}), flush=True)
+"#,
+            &[pid_file.to_str().unwrap()],
+        ));
+        let mut guard = Guard::default();
+        guard.add(launch.pid);
+        let (exec, elapsed) =
+            collect_bounded(launch, limits(), &log, Duration::from_secs(8), |_| Ok(()));
+        let side: u32 = fs::read_to_string(&pid_file)
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        guard.add(side);
+        assert_eq!(exec.exit, Some(0));
+        assert!(!exec.timed_out);
+        assert!(exec.error.is_none(), "{:?}", exec.error);
+        assert_eq!(exec.result.as_deref(), Some("clean-eof"));
+        assert!(elapsed < Duration::from_secs(2), "{elapsed:?}");
+        assert!(
+            alive(side),
+            "a same-group descendant that closed pipes is not killed on clean EOF"
+        );
+    }
+
+    #[test]
+    fn a_drain_callback_error_is_recorded_and_kills_the_group() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("turn.log");
+        let pid_file = dir.path().join("cb.pid");
+        let launch = spawn(python(
+            r#"import json, subprocess, sys
+p = subprocess.Popen([sys.executable, "-u", "-c",
+    "import sys,time; time.sleep(0.1); sys.stdout.write('{\"thread_id\":\"sess-drain-cb\"}'); sys.stdout.flush(); time.sleep(5)"],
+    stdout=sys.stdout, stderr=sys.stderr)
+with open(sys.argv[1], "w") as f:
+    f.write(str(p.pid))
+"#,
+            &[pid_file.to_str().unwrap()],
+        ));
+        let mut guard = Guard::default();
+        guard.add(launch.pid);
+        let mut limit = limits();
+        limit.drain_grace = Duration::from_secs(1);
+        let (exec, elapsed) = collect_bounded(launch, limit, &log, Duration::from_secs(8), |_| {
+            Err("drain callback boom".into())
+        });
+        let side: u32 = fs::read_to_string(&pid_file)
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        guard.add(side);
+        assert!(
+            exec.error
+                .as_deref()
+                .is_some_and(|error| error.contains("drain callback boom")),
+            "{:?}",
+            exec.error
+        );
+        assert!(elapsed < Duration::from_secs(3), "{elapsed:?}");
+        wait_dead(side);
     }
 }

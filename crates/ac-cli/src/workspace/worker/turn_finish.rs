@@ -121,7 +121,7 @@ pub(super) fn finish_turn(
     record["start_ticks"] = Value::Null;
     let mut error = exec.error;
     if exec.timed_out {
-        error = Some("turn process exceeded the time limit".to_owned());
+        error.get_or_insert_with(|| "turn process exceeded the time limit".to_owned());
     } else if error.is_none() {
         if let Some(code) = exec.exit.filter(|code| *code != 0) {
             error = Some(format!("turn CLI exited with status {code}"));

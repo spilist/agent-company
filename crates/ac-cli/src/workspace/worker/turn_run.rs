@@ -6,6 +6,25 @@ use serde_json::{Value, json};
 use std::fs::File;
 use std::{fs, path::Path};
 
+fn fail_turn(
+    ctx: &turn::Ctx<'_>,
+    record: &mut Value,
+    error: String,
+    launch: Option<&mut turn_exec::Launch>,
+) {
+    if let Some(launch) = launch {
+        turn_exec::terminate(launch);
+    }
+    record["status"] = json!("failed");
+    record["pid"] = Value::Null;
+    record["start_ticks"] = Value::Null;
+    record["owner_pid"] = Value::Null;
+    record["owner_start"] = Value::Null;
+    record["error"] = json!(error);
+    let _ = turn::save(ctx.store, ctx.name, record);
+    let _ = turn::release_clean_slot(ctx, record);
+}
+
 pub(super) fn output(standing: &str, act: &str, says: String, record: &Value) -> Value {
     json!({
         "task": record["task"], "agent": record["agent"], "mode": "turn",
@@ -362,12 +381,7 @@ pub(super) fn drive(
     ) {
         Ok(launch) => launch,
         Err(error) => {
-            record["status"] = json!("failed");
-            record["owner_pid"] = Value::Null;
-            record["owner_start"] = Value::Null;
-            record["error"] = json!(error.to_string());
-            turn::save(ctx.store, ctx.name, record)?;
-            let _ = turn::release_clean_slot(ctx, record)?;
+            fail_turn(ctx, record, error.to_string(), None);
             return Err(error);
         }
     };
@@ -375,27 +389,11 @@ pub(super) fn drive(
     record["start_ticks"] = json!(launch.start);
     record["status"] = json!("running");
     if let Err(error) = turn::save(ctx.store, ctx.name, record) {
-        turn_exec::terminate(&mut launch);
-        record["status"] = json!("failed");
-        record["pid"] = Value::Null;
-        record["start_ticks"] = Value::Null;
-        record["owner_pid"] = Value::Null;
-        record["owner_start"] = Value::Null;
-        record["error"] = json!(error.to_string());
-        let _ = turn::save(ctx.store, ctx.name, record);
-        let _ = turn::release_clean_slot(ctx, record);
+        fail_turn(ctx, record, error.to_string(), Some(&mut launch));
         return Err(error);
     }
     if let Err(error) = turn_exec::release(&mut launch) {
-        turn_exec::terminate(&mut launch);
-        record["status"] = json!("failed");
-        record["pid"] = Value::Null;
-        record["start_ticks"] = Value::Null;
-        record["owner_pid"] = Value::Null;
-        record["owner_start"] = Value::Null;
-        record["error"] = json!(error.to_string());
-        let _ = turn::save(ctx.store, ctx.name, record);
-        let _ = turn::release_clean_slot(ctx, record);
+        fail_turn(ctx, record, error.to_string(), Some(&mut launch));
         return Err(error);
     }
     drop(lock);
@@ -423,14 +421,7 @@ pub(super) fn drive(
     ) {
         Ok(exec) => exec,
         Err(error) => {
-            record["status"] = json!("failed");
-            record["pid"] = Value::Null;
-            record["start_ticks"] = Value::Null;
-            record["owner_pid"] = Value::Null;
-            record["owner_start"] = Value::Null;
-            record["error"] = json!(error.to_string());
-            let _ = turn::save(ctx.store, ctx.name, record);
-            let _ = turn::release_clean_slot(ctx, record);
+            fail_turn(ctx, record, error.to_string(), None);
             return Err(error);
         }
     };
@@ -438,29 +429,81 @@ pub(super) fn drive(
     let _lock = match turn::lock_worker(ctx.store, ctx.name) {
         Ok(lock) => lock,
         Err(error) => {
-            record["status"] = json!("failed");
-            record["pid"] = Value::Null;
-            record["start_ticks"] = Value::Null;
-            record["owner_pid"] = Value::Null;
-            record["owner_start"] = Value::Null;
-            record["error"] = json!(error.to_string());
-            let _ = turn::save(ctx.store, ctx.name, record);
-            let _ = turn::release_clean_slot(ctx, record);
+            fail_turn(ctx, record, error.to_string(), None);
             return Err(error);
         }
     };
     record["owner_pid"] = Value::Null;
     record["owner_start"] = Value::Null;
     if let Err(error) = turn::save(ctx.store, ctx.name, record) {
-        record["status"] = json!("failed");
-        record["pid"] = Value::Null;
-        record["start_ticks"] = Value::Null;
-        record["owner_pid"] = Value::Null;
-        record["owner_start"] = Value::Null;
-        record["error"] = json!(error.to_string());
-        let _ = turn::save(ctx.store, ctx.name, record);
-        let _ = turn::release_clean_slot(ctx, record);
+        fail_turn(ctx, record, error.to_string(), None);
         return Err(error);
     }
     finish_turn(ctx, record, &task, turn_no, observed, exec)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{
+        os::unix::process::CommandExt,
+        process::{Command, Stdio},
+        time::Duration,
+    };
+
+    #[test]
+    fn fail_turn_clears_ownership_fields_and_terminates_its_launch() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("worker-turns")).unwrap();
+        let key = dir.path().join("starter.key");
+        fs::write(&key, "starter:secret").unwrap();
+        let ctx = turn::Ctx {
+            store: dir.path(),
+            endpoint: "http://127.0.0.1:1/agent-company",
+            key: &key,
+            admin: dir.path().join("administration.key"),
+            acting: "starter",
+            name: "w-fail",
+        };
+        let mut command = Command::new("/bin/sleep");
+        command
+            .arg("10")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        command.process_group(0);
+        let child = command.spawn().unwrap();
+        let pid = child.id();
+        let mut launch = turn_exec::Launch {
+            child,
+            pid,
+            start: turn_exec::process_start(pid),
+        };
+        let mut record = json!({
+            "name":"w-fail","task":"t","status":"running",
+            "pid":pid,"start_ticks":"tick","owner_pid":1234,"owner_start":"owner-tick",
+            "error":null,
+        });
+        fail_turn(
+            &ctx,
+            &mut record,
+            "collect failed".into(),
+            Some(&mut launch),
+        );
+        let saved: Value =
+            serde_json::from_slice(&fs::read(dir.path().join("worker-turns/w-fail.json")).unwrap())
+                .unwrap();
+        assert_eq!(saved["status"], "failed");
+        assert_eq!(saved["error"], "collect failed");
+        assert!(saved["pid"].is_null() && saved["start_ticks"].is_null());
+        assert!(saved["owner_pid"].is_null() && saved["owner_start"].is_null());
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        while turn_exec::process_start(pid).is_some() && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(
+            turn_exec::process_start(pid).is_none(),
+            "launch child must be reaped"
+        );
+    }
 }

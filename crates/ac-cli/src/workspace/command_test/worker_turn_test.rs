@@ -418,6 +418,8 @@ fn a_failed_start_keeps_a_failed_record_and_releases_the_slot() {
     let record: Value = serde_json::from_slice(&fs::read(f.w.store.join("worker-turns/w-turn.json")).unwrap()).unwrap();
     assert_eq!(record["status"], "failed");
     assert!(record["error"].as_str().is_some_and(|e| !e.is_empty()));
+    assert!(record["pid"].is_null() && record["start_ticks"].is_null());
+    assert!(record["owner_pid"].is_null() && record["owner_start"].is_null());
     assert_eq!(pids(&f).len(), 0);
 }
 
@@ -481,6 +483,8 @@ fn a_failure_after_the_session_event_keeps_the_failed_record() {
     assert_eq!(record["status"], "failed");
     assert_eq!(record["provider_session"], "thread-fail-1");
     assert!(record["error"].as_str().is_some_and(|e| e.contains("status 3")));
+    assert!(record["pid"].is_null() && record["start_ticks"].is_null());
+    assert!(record["owner_pid"].is_null() && record["owner_start"].is_null());
     let view = f.w.show();
     let thread = &view["threads"][0];
     assert_ne!(thread["session"], "w-turn", "{thread}");
@@ -541,8 +545,10 @@ fn a_reported_turn_with_a_surviving_output_child_releases_its_slot() {
 #[test]
 fn a_waiting_turn_with_a_surviving_output_child_stays_waiting_without_a_rerun() {
     let f = setup("WAIT-FIRST WAIT-SURVIVOR then finish.");
+    let started = std::time::Instant::now();
     let first = output_bounded(command(&f, &[]), std::time::Duration::from_secs(20));
     assert!(first.status.success(), "{}", String::from_utf8_lossy(&first.stderr));
+    assert!(started.elapsed() < std::time::Duration::from_secs(12));
     let waited: Value = serde_json::from_slice(&first.stdout).unwrap();
     assert_eq!((waited["standing"].clone(), waited["turn"].clone()), (json!("waiting"), json!(1)));
     assert_zero_slot(&f);
