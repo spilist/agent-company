@@ -140,7 +140,8 @@ fn project(
     }
     let task_threads =
         task.map(|task| task_view::thread_ids(&every, &interpretations, &journal, task));
-    let threads = task_view::visible_threads(&every, session, task_threads.as_deref());
+    let judged = task_view::judged_threads(tx, &every, &interpretations, &journal, session)?;
+    let threads = task_view::visible_threads(&every, session, task_threads.as_deref(), &judged);
     let mut comments = read_comments(tx, &threads)?;
     task_view::drop_controller_notices(viewer, &mut comments);
     measured(Phase::Conversations);

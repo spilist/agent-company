@@ -39,16 +39,51 @@ pub(super) fn thread_ids<C>(
     ids
 }
 
+/// Task conversations whose delivered report the session may assess right now: its designation is
+/// current (`Mains::may_judge`) and a live grant or commission covers assessing that task.
+pub(super) fn judged_threads<C>(
+    db: &Connection,
+    every: &[Thread<C>],
+    interpretations: &[Value],
+    journal: &journal::Journal,
+    session: Option<&str>,
+) -> Result<Vec<String>> {
+    let Some(session) = session else {
+        return Ok(Vec::new());
+    };
+    let mains = crate::workspace::lifecycle::Mains::read(db)?;
+    let mut ids = Vec::new();
+    for task in &journal.tasks {
+        if task.state.phase == journal::generated::Phase::Reported
+            && mains.may_judge(session, task)
+            && crate::workspace::authority::find(
+                db,
+                session,
+                Some(&format!("task:{}", task.id)),
+                Capability::Assess,
+            )?
+            .is_some()
+        {
+            ids.extend(thread_ids(every, interpretations, journal, &task.id));
+        }
+    }
+    Ok(ids)
+}
+
 pub(super) fn visible_threads<C: Clone>(
     every: &[Thread<C>],
     session: Option<&str>,
     ids: Option<&[String]>,
+    judged: &[String],
 ) -> Vec<Thread<C>> {
     every
         .iter()
         .filter(|thread| {
             ids.map_or_else(
-                || session.is_none_or(|s| thread.session.as_deref() == Some(s)),
+                || {
+                    session.is_none_or(|s| thread.session.as_deref() == Some(s))
+                        || judged.contains(&thread.id)
+                },
                 |ids| ids.contains(&thread.id),
             )
         })

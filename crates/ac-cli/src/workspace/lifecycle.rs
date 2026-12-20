@@ -90,6 +90,17 @@ impl Mains {
         generated::seated(judge == named, self.held(named), self.held(judge))
     }
 
+    /// Whether `session` is the judge of a task's latest report now (Lean `judges`).
+    pub fn may_judge(&self, session: &str, task: &journal::types::Task) -> bool {
+        let latest = |r: &&journal::types::Report| Some(&r.id) == task.latest_report.as_ref();
+        let reporter = task.reports.iter().rev().find(latest);
+        self.judges(
+            session,
+            &task.requirements().consumer,
+            reporter.map(|r| r.actor.as_str()),
+        )
+    }
+
     /// Whether `actor` may assess `report` of a task that names `named` (Lean `judges`).
     pub fn judges(&self, actor: &str, named: &str, reporter: Option<&str>) -> bool {
         generated::judges(
