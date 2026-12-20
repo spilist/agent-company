@@ -102,6 +102,7 @@ pub fn query(db: &Connection, mission: Option<&str>) -> Result<Vec<MissionOutcom
     Ok(items)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn insert(
     db: &Connection,
     key: &str,
