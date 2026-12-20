@@ -3,7 +3,6 @@ use crate::journal::{Verdict, generated::Phase};
 use crate::workspace::board::generated::retro_action;
 use std::collections::HashMap;
 
-/// Select linked work and record overflow IDs in the publication transaction.
 pub(super) fn summary(
     db: &Connection,
     tasks: &[Task],

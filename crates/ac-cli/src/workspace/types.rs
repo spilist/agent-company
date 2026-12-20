@@ -322,7 +322,6 @@ pub struct Comment {
     pub recorded_at: String,
     pub source: Source,
     pub acknowledged_by: Vec<String>,
-    /// Exact source IDs of rows skipped by this retrospective.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retro_omitted: Option<serde_json::Value>,
     pub images: Vec<serde_json::Value>,

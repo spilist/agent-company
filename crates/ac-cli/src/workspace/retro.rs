@@ -215,7 +215,6 @@ fn in_window(at: &str, start: &str, end: &str) -> bool {
     at[..19.min(at.len())] >= start[..19] && at[..19.min(at.len())] <= end[..19]
 }
 
-/// Select newly committed records and current open promises with their source IDs.
 fn collect(db: &Connection, end: &str) -> Result<Retrospective> {
     let tasks: Vec<Task> =
         crate::journal::store::query(db, "SELECT document FROM tasks ORDER BY id", [])?;

@@ -1,7 +1,6 @@
 use super::{Connection, Result};
 use serde_json::{Value, json};
 
-/// Display text and the original record ID (a group of comment IDs for friction).
 pub(super) struct Item(pub String, pub Value);
 
 /// The daily mutation run's test review as last reported, so that main reads it once a day;

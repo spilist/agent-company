@@ -69,7 +69,6 @@ fn is_main_author(db: &Connection, actor: &str) -> bool {
         == Some(actor)
 }
 
-/// Durable references selected by the writer in the comment transaction.
 pub(crate) enum Anchor<'a> {
     Report(&'a str, Option<&'a str>),
     Retro(Value),

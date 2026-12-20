@@ -350,7 +350,6 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
     assert!(prior.contains("1건 생략"));
     let ask = w.apply("later-question","commander",json!({"operation":"question","thread":thread,"basis":super::delegation::basis(&w,thread),"body":"Keep the next schedule?","options":["Keep","Change"],"respondent":"commander","affects":[],"supersedes":null}));
     w.apply("later-answer","commander",json!({"operation":"answer","thread":thread,"question":"later-question","basis":ask["result"]["response_basis"],"body":original}));
-    // Both identical answers predate the display window, only the second is new.
     rusqlite::Connection::open(&path).unwrap().execute(
         "UPDATE workspace_comments SET recorded_at='2001-01-01T00:00:00Z' WHERE id IN ('confirmed','later-answer')", []).unwrap();
     let catchup = next_retro(&mut w);
