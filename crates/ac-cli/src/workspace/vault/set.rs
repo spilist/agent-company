@@ -1,8 +1,8 @@
 use super::{
-    BTreeMap, Result, WORKER_KEY_DESTINATION_PREFIX, WORKER_KEY_SLUG, decode, hidden, io, json,
-    names, sealed, settings, valid_name,
+    BTreeMap, LIMIT, Result, WORKER_KEY_DESTINATION_PREFIX, WORKER_KEY_SLUG, decode, hidden, io,
+    json, names, sealed, settings, valid_name,
 };
-use std::io::Write;
+use std::{io::Write, time::Duration};
 
 pub(super) fn run(slug: &str, destination: &str, wanted: &[String]) -> Result<bool> {
     let mut fresh = BTreeMap::new();
@@ -33,7 +33,11 @@ pub(super) fn run(slug: &str, destination: &str, wanted: &[String]) -> Result<bo
         fresh.insert(name.as_str(), value);
     }
     prompt.restore()?;
-    let vault = sealed::Vault::open(slug, destination, true)?;
+    let vault = if prompt.interactive() {
+        sealed::Vault::open_unless(slug, destination, &mut || prompt.cancelled(hidden::STEP))?
+    } else {
+        sealed::Vault::open(slug, destination, true)?
+    };
     let old = if vault.exists() {
         vault.read()?
     } else {
@@ -60,6 +64,13 @@ pub(super) fn run(slug: &str, destination: &str, wanted: &[String]) -> Result<bo
         if decode(document.as_bytes(), name)?.as_deref() != Some(value.as_str()) {
             return Err(format!("{name} would not read back; nothing changed").into());
         }
+    }
+    if document.len() > LIMIT {
+        return Err("The settings would exceed 1 MiB; nothing changed".into());
+    }
+    // The commit boundary: a cancel delivered before this check changes nothing.
+    if prompt.cancelled(Duration::ZERO) {
+        return Err(hidden::CANCELLED.into());
     }
     let bytes = vault.replace(Some(document.as_bytes()))?;
     drop(vault);

@@ -240,6 +240,19 @@ fn set_creates_a_missing_scope_and_encodes_awkward_values_for_the_reader() {
 }
 
 #[test]
+fn set_refuses_settings_beyond_the_limit_and_keeps_the_old_ones() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path();
+    let mut before = b"BIG=".to_vec();
+    before.resize(1024 * 1024 - 8, b'x');
+    before.push(b'\n');
+    vault(home, &["import", "fixture", "live"], &before, 0);
+    let out = vault(home, &["set", "fixture", "live", "MORE"], b"value\n", 2);
+    assert!(String::from_utf8_lossy(&out.stderr).contains("nothing changed"));
+    matches(home, &before);
+}
+
+#[test]
 fn set_hides_input_on_a_real_terminal() {
     use std::io::Read;
     let temp = tempfile::tempdir().unwrap();
@@ -282,17 +295,9 @@ fn set_hides_input_on_a_real_terminal() {
 #[cfg(target_os = "linux")]
 #[test]
 fn set_cancels_without_enter_and_restores_the_terminal() {
-    use rustix::{
-        event::{PollFd, PollFlags, poll},
-        process::{Pid, Signal, kill_process},
-        pty::{OpenptFlags, grantpt, ioctl_tiocgptpeer, openpt, unlockpt},
-        termios::{LocalModes, tcgetattr},
-    };
-    use std::{
-        fs::File,
-        io::Read,
-        time::{Duration, Instant},
-    };
+    use lock_wait::{Terminal, ended};
+    use rustix::process::{Pid, Signal, kill_process};
+    use std::{io::Read, time::Duration};
     let home = tempfile::tempdir().unwrap();
     let before = b"KEEP=prior\n";
     vault(home.path(), &["import", "fixture", "live"], before, 0);
@@ -308,67 +313,21 @@ fn set_cancels_without_enter_and_restores_the_terminal() {
         External(Signal::TERM),
         External(Signal::HUP),
     ] {
-        let flags = OpenptFlags::RDWR | OpenptFlags::NOCTTY | OpenptFlags::CLOEXEC;
-        let mut master = File::from(openpt(flags).unwrap());
-        grantpt(&master).unwrap();
-        unlockpt(&master).unwrap();
-        let slave = File::from(ioctl_tiocgptpeer(&master, flags).unwrap());
-        let modes = || tcgetattr(&slave).unwrap().local_modes;
-        let original = modes();
-        let mut child = Command::new("setsid")
-            .args([
-                "--ctty",
-                env!("CARGO_BIN_EXE_ac"),
-                "vault",
-                "set",
-                "fixture",
-                "live",
-                "A",
-                "B",
-            ])
-            .env("HOME", home.path())
-            .stdin(slave.try_clone().unwrap())
-            .stdout(slave.try_clone().unwrap())
-            .stderr(slave.try_clone().unwrap())
-            .spawn()
-            .unwrap();
-        let mut output = Vec::new();
-        for (prompt, input) in [
-            (b"A: ", b"fictional-first\n".as_slice()),
-            (b"B: ", b"fictional-second"),
-        ] {
-            while !output.ends_with(prompt) {
-                let timeout = Duration::from_secs(10).try_into().unwrap();
-                assert_eq!(
-                    poll(&mut [PollFd::new(&master, PollFlags::IN)], Some(&timeout)).unwrap(),
-                    1
-                );
-                let mut byte = [0];
-                master.read_exact(&mut byte).unwrap();
-                output.push(byte[0]);
-            }
-            assert!(!modes().contains(LocalModes::ECHO));
-            master.write_all(input).unwrap();
-        }
-        assert!(!String::from_utf8_lossy(&output).contains("fictional"));
+        let mut terminal = Terminal::open();
+        let original = terminal.modes();
+        let mut child = terminal.set(home.path(), &["A", "B"]);
+        terminal.answer(b"A: ", b"fictional-first\n");
+        terminal.answer(b"B: ", b"fictional-second");
         match event {
-            Key(byte) => master.write_all(&[byte]).unwrap(),
+            Key(byte) => terminal.write(&[byte]),
             External(sig) => kill_process(Pid::from_child(&child), sig).unwrap(),
         }
-        let until = Instant::now() + Duration::from_secs(10);
-        while child.try_wait().unwrap().is_none() {
-            if Instant::now() >= until {
-                child.kill().unwrap();
-                child.wait().unwrap();
-                panic!("cancellation waited for Enter");
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        assert_eq!(child.wait().unwrap().code(), Some(2));
-        assert_eq!(modes(), original);
-        master.write_all(b"next-input\n").unwrap();
+        let code = ended(&mut child, Duration::from_secs(10));
+        assert_eq!(code, Some(2), "cancellation waited for Enter");
+        assert_eq!(terminal.modes(), original);
+        terminal.write(b"next-input\n");
         let mut line = [0u8; 11];
-        (&slave).read_exact(&mut line).unwrap();
+        (&terminal.slave).read_exact(&mut line).unwrap();
         assert_eq!(&line, b"next-input\n");
         matches(home.path(), before);
     }
@@ -483,3 +442,7 @@ fn worker_flags_match_the_variable_reader() {
         }
     }
 }
+
+#[cfg(target_os = "linux")]
+#[path = "command_test/lock_wait.rs"]
+mod lock_wait;

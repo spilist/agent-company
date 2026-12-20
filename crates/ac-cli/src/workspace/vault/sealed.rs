@@ -25,16 +25,27 @@ pub(super) struct Vault {
 impl Vault {
     pub fn open(slug: &str, destination: &str, create: bool) -> Result<Self> {
         let home = PathBuf::from(env::var_os("HOME").ok_or("Missing HOME")?);
-        Self::under(&home, slug, destination, create, false)
+        Self::under(&home, slug, destination, create, false, None)
+    }
+
+    // While another writer holds the lock, `cancelled` waits briefly and
+    // reports whether the caller gave up, so the wait can end with no change.
+    pub fn open_unless(
+        slug: &str,
+        destination: &str,
+        cancelled: &mut dyn FnMut() -> bool,
+    ) -> Result<Self> {
+        let home = PathBuf::from(env::var_os("HOME").ok_or("Missing HOME")?);
+        Self::under(&home, slug, destination, true, false, Some(cancelled))
     }
 
     pub fn open_for_reading(home: &Path, slug: &str, destination: &str) -> Result<Self> {
-        Self::under(home, slug, destination, false, true)
+        Self::under(home, slug, destination, false, true, None)
     }
 
     #[cfg(test)]
     pub(super) fn open_for_test(home: &Path, slug: &str, destination: &str) -> Result<Self> {
-        Self::under(home, slug, destination, true, false)
+        Self::under(home, slug, destination, true, false, None)
     }
 
     fn under(
@@ -43,6 +54,7 @@ impl Vault {
         destination: &str,
         create: bool,
         shared: bool,
+        cancelled: Option<&mut dyn FnMut() -> bool>,
     ) -> Result<Self> {
         if !home.is_absolute() {
             return Err("Expected absolute HOME".into());
@@ -59,10 +71,19 @@ impl Vault {
             return Err("Separate key storage required".into());
         }
         let lock = File::open(&keys)?;
-        if shared {
-            lock.lock_shared()?;
-        } else {
-            lock.lock()?;
+        match (shared, cancelled) {
+            (true, _) => lock.lock_shared()?,
+            (false, None) => lock.lock()?,
+            (false, Some(cancelled)) => loop {
+                match lock.try_lock() {
+                    Ok(()) => break,
+                    Err(std::fs::TryLockError::WouldBlock) if !cancelled() => (),
+                    Err(std::fs::TryLockError::WouldBlock) => {
+                        return Err(super::hidden::CANCELLED.into());
+                    }
+                    Err(std::fs::TryLockError::Error(error)) => return Err(error.into()),
+                }
+            },
         }
         let scope = format!("ac-vault-v1/{slug}/{destination}");
         let id = storage::digest(scope.as_bytes());

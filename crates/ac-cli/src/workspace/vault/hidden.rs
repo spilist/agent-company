@@ -1,5 +1,5 @@
 use super::Result;
-use rustix::event::{PollFd, PollFlags, poll};
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::termios::{LocalModes, OptionalActions, Termios, tcgetattr, tcsetattr};
 use std::{
     ffi::OsStr,
@@ -8,40 +8,49 @@ use std::{
     io::{self, IsTerminal, Read, Write},
     os::unix::ffi::OsStrExt,
     os::unix::fs::OpenOptionsExt,
-    os::unix::net::UnixStream,
     task::Poll,
+    time::Duration,
 };
 use tokio::{
     runtime::Runtime,
-    signal::unix::{SignalKind, signal},
+    signal::unix::{Signal, SignalKind, signal},
 };
+
+pub const CANCELLED: &str = "Input cancelled; nothing changed";
+pub const STEP: Duration = Duration::from_millis(50);
 
 struct Terminal {
     tty: File,
     saved: Termios,
-    cancel: UnixStream,
-    _runtime: Runtime,
 }
 
-pub struct Prompt(Option<Terminal>);
+// The handlers stay installed until the process ends, so the main thread
+// asks for every signal delivered so far before each step and the commit.
+struct Watch {
+    runtime: Runtime,
+    signals: [Signal; 5],
+    seen: bool,
+}
+
+pub struct Prompt {
+    terminal: Option<Terminal>,
+    watch: Option<Watch>,
+}
 
 impl Prompt {
     pub fn start() -> Result<Self> {
         if !io::stdin().is_terminal() {
-            return Ok(Self(None));
+            return Ok(Self {
+                terminal: None,
+                watch: None,
+            });
         }
-        let runtime = tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(1)
+        let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_io()
+            .enable_time()
             .build()?;
         let guard = runtime.enter();
-        let path = rustix::termios::ttyname(io::stdin(), Vec::new())?;
-        let tty = File::options()
-            .read(true)
-            .custom_flags(rustix::fs::OFlags::NONBLOCK.bits() as i32)
-            .open(OsStr::from_bytes(path.as_bytes()))?;
-        let (cancel, wake) = UnixStream::pair()?;
-        let mut signals = [
+        let signals = [
             signal(SignalKind::interrupt())?,
             signal(SignalKind::terminate())?,
             signal(SignalKind::hangup())?,
@@ -49,20 +58,11 @@ impl Prompt {
             signal(SignalKind::from_raw(rustix::process::Signal::TSTP.as_raw()))?,
         ];
         drop(guard);
-        runtime.spawn(async move {
-            poll_fn(|cx| {
-                if signals
-                    .iter_mut()
-                    .any(|signal| signal.poll_recv(cx).is_ready())
-                {
-                    Poll::Ready(())
-                } else {
-                    Poll::Pending
-                }
-            })
-            .await;
-            drop(wake);
-        });
+        let path = rustix::termios::ttyname(io::stdin(), Vec::new())?;
+        let tty = File::options()
+            .read(true)
+            .custom_flags(rustix::fs::OFlags::NONBLOCK.bits() as i32)
+            .open(OsStr::from_bytes(path.as_bytes()))?;
         let saved = tcgetattr(&tty)?;
         let mut hidden = saved.clone();
         hidden
@@ -71,34 +71,73 @@ impl Prompt {
         hidden
             .local_modes
             .insert(LocalModes::ICANON | LocalModes::ISIG);
+        let watch = Some(Watch {
+            runtime,
+            signals,
+            seen: false,
+        });
         tcsetattr(&tty, OptionalActions::Now, &hidden)?;
-        Ok(Self(Some(Terminal {
-            tty,
-            saved,
-            cancel,
-            _runtime: runtime,
-        })))
+        Ok(Self {
+            terminal: Some(Terminal { tty, saved }),
+            watch,
+        })
+    }
+
+    pub fn interactive(&self) -> bool {
+        self.watch.is_some()
+    }
+
+    /// Whether a cancelling signal arrived, waiting up to `wait` for one.
+    /// Yielding first lets the driver read the signal pipe without blocking.
+    pub fn cancelled(&mut self, wait: Duration) -> bool {
+        let Some(watch) = &mut self.watch else {
+            return false;
+        };
+        if !watch.seen {
+            let signals = &mut watch.signals;
+            watch.seen = watch.runtime.block_on(async {
+                tokio::task::yield_now().await;
+                let any = poll_fn(|cx| {
+                    if signals.iter_mut().any(|s| s.poll_recv(cx).is_ready()) {
+                        Poll::Ready(())
+                    } else {
+                        Poll::Pending
+                    }
+                });
+                tokio::time::timeout(wait, any).await.is_ok()
+            });
+        }
+        watch.seen
     }
 
     pub fn read(&mut self, name: &str) -> Result<String> {
         let mut line = String::new();
-        if let Some(Terminal { tty, cancel, .. }) = &mut self.0 {
+        if self.terminal.is_some() {
             write!(io::stderr(), "{name}: ")?;
             io::stderr().flush()?;
-            let mut events = [
-                PollFd::new(&*cancel, PollFlags::IN),
-                PollFd::new(&*tty, PollFlags::IN),
-            ];
-            let status = poll(&mut events, None);
+            let step = Timespec::try_from(STEP)?;
+            let ready = loop {
+                let tty = &self.terminal.as_ref().ok_or(CANCELLED)?.tty;
+                let mut events = [PollFd::new(tty, PollFlags::IN)];
+                let status = poll(&mut events, Some(&step));
+                if self.cancelled(Duration::ZERO) {
+                    break false;
+                }
+                match status {
+                    Ok(0) | Err(rustix::io::Errno::INTR) => (),
+                    Ok(_) => break true,
+                    Err(error) => return Err(error.into()),
+                }
+            };
             writeln!(io::stderr())?;
-            if status == Err(rustix::io::Errno::INTR) || !events[0].revents().is_empty() {
-                return Err("Input cancelled; nothing changed".into());
+            if !ready {
+                return Err(CANCELLED.into());
             }
-            status?;
+            let tty = &mut self.terminal.as_mut().ok_or(CANCELLED)?.tty;
             let mut input = vec![0u8; super::LIMIT + 1];
             let count = tty.read(&mut input)?;
             if !input[..count].ends_with(b"\n") {
-                return Err("Input cancelled; nothing changed".into());
+                return Err(CANCELLED.into());
             }
             line.push_str(std::str::from_utf8(&input[..count]).map_err(|_| "Value must be UTF-8")?);
         } else {
@@ -106,19 +145,19 @@ impl Prompt {
                 return Err(format!("No value for {name}; nothing changed").into());
             }
             if !line.ends_with('\n') {
-                return Err("Input cancelled; nothing changed".into());
+                return Err(CANCELLED.into());
             }
         }
         if line.contains(['\u{3}', '\u{4}', '\0']) {
-            return Err("Input cancelled; nothing changed".into());
+            return Err(CANCELLED.into());
         }
         Ok(line.trim_end_matches(['\n', '\r']).to_owned())
     }
 
+    /// Restores the terminal and keeps watching for cancellation.
     pub fn restore(&mut self) -> Result<()> {
-        if let Some(terminal) = &self.0 {
+        if let Some(terminal) = self.terminal.take() {
             tcsetattr(&terminal.tty, OptionalActions::Flush, &terminal.saved)?;
-            self.0 = None;
         }
         Ok(())
     }
