@@ -13,6 +13,10 @@ fn gh(args: &[&str]) -> Result {
         .iter()
         .any(|arg| arg.contains("application/vnd.github.diff"))
     {
+        if env::var("CASE").as_deref() == Ok("during-diff") {
+            fs::copy(home.join("now"), home.join("active"))?;
+        }
+        fs::write(home.join("diffed"), "")?;
         println!("synthetic diff");
         return Ok(());
     }
@@ -30,6 +34,18 @@ fn gh(args: &[&str]) -> Result {
     if !home.join("read").exists() {
         fs::write(home.join("read"), "")?;
         print!("{}", fs::read_to_string(home.join("first"))?);
+    } else if matches!(
+        env::var("CASE").as_deref(),
+        Ok("during-diff" | "during-npm")
+    ) {
+        let state = if home.join("active").exists() {
+            "active"
+        } else {
+            "first"
+        };
+        print!("{}", fs::read_to_string(home.join(state))?);
+    } else if env::var("CASE").as_deref() == Ok("read-error") {
+        return Err("synthetic live read failure".into());
     } else if env::var("CASE").as_deref() == Ok("during-list") && !home.join("listed").exists() {
         print!("{}", fs::read_to_string(home.join("first"))?);
     } else {
@@ -46,6 +62,11 @@ fn npm(args: &[&str]) -> Result {
         .find(|pair| pair[0] == "--prefix")
         .map(|pair| pair[1])
         .ok_or("missing npm prefix")?;
+    let home = std::path::PathBuf::from(env::var("HOME")?);
+    if env::var("CASE").as_deref() == Ok("during-npm") {
+        fs::copy(home.join("now"), home.join("active"))?;
+    }
+    fs::write(home.join("installed"), "")?;
     let bin = std::path::Path::new(prefix).join("bin");
     fs::create_dir_all(&bin)?;
     std::os::unix::fs::symlink(env::current_exe()?, bin.join("pi"))?;
@@ -57,6 +78,10 @@ fn pi() -> Result {
     {
         return Err("Pi did not receive only the OpenGateway key".into());
     }
+    fs::write(
+        std::path::PathBuf::from(env::var("HOME")?).join("pi-invoked"),
+        "",
+    )?;
     println!("synthetic verdict");
     Ok(())
 }

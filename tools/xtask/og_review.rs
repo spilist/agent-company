@@ -151,6 +151,13 @@ pub fn review() -> Result {
             .arg(&prefix)
             .arg(PI),
     )?;
+    let before_review = live()?;
+    if pair(&before_review) != Some((base, head))
+        || !allowed(&json!({"pull_request": before_review}), &repo, None)
+    {
+        println!("The pull request changed before review; no review ran.");
+        return Ok(());
+    }
     let review = output(
         command(prefix.join("bin/pi").to_str().ok_or("path")?)
             .env_remove("GH_TOKEN")
@@ -319,6 +326,14 @@ pub fn cases() -> Result {
             "must trigger on pull_request_target only, so the workflow file comes from the default branch",
         );
     }
+    if !workflow
+        .contains("types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]")
+        || !workflow.contains(
+            "group: og-review-${{ github.event.pull_request.number }}\n  cancel-in-progress: true",
+        )
+    {
+        return fail("draft conversion must cancel the same PR's in-progress review");
+    }
     let top = |name: &str| {
         workflow
             .lines()
@@ -385,7 +400,17 @@ fn call_cases() -> Result {
         std::os::unix::fs::symlink(env::current_exe()?, dir.path().join(name))?;
     }
     let path = format!("{}:/usr/bin:/bin", dir.path().display());
-    for case in ["current", "base", "head", "missing", "draft", "during-list"] {
+    for case in [
+        "current",
+        "during-diff",
+        "during-npm",
+        "base",
+        "head",
+        "missing",
+        "draft",
+        "during-list",
+        "read-error",
+    ] {
         for prior in [false, true] {
             let root = tempfile::tempdir()?;
             let home = root.path();
@@ -399,7 +424,7 @@ fn call_cases() -> Result {
             });
             let mut now = initial.clone();
             match case {
-                "draft" => now["draft"] = json!(true),
+                "draft" | "during-diff" | "during-npm" => now["draft"] = json!(true),
                 "missing" => {
                     now["base"].as_object_mut().unwrap().remove("sha");
                 }
@@ -433,10 +458,21 @@ fn call_cases() -> Result {
                 .env("GH_TOKEN", "test-token")
                 .env("CASE", case)
                 .output()?;
-            assert!(
+            assert_eq!(
                 run.status.success(),
+                case != "read-error",
+                "{case} prior={prior}"
+            );
+            assert!(
+                run.status.success() || case == "read-error",
                 "{case} prior={prior}: {}",
                 String::from_utf8_lossy(&run.stderr)
+            );
+            let invoked = home.join("pi-invoked").exists();
+            assert_eq!(
+                invoked,
+                case == "current" || case == "during-list",
+                "Pi invocation: {case} prior={prior}"
             );
             let method = fs::read_to_string(home.join("method")).unwrap_or_else(|_| "none".into());
             let body = fs::read_to_string(home.join("posted")).unwrap_or_default();
