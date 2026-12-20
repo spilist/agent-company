@@ -130,7 +130,7 @@ impl Fixture {
         self.db
             .execute(
                 "UPDATE workspace_comments SET recorded_at=strftime('%Y-%m-%dT%H:%M:%fZ','now',?2) WHERE id=?1",
-                params![resume::repair_key(TASK, &self.report), format!("-{seconds} seconds")],
+                params![resume::repair_key(TASK, &self.report), format!("{} seconds", -seconds)],
             )
             .unwrap();
     }
@@ -150,6 +150,10 @@ fn an_unresumed_repair_returns_to_ready_with_its_checkpoint_and_a_member_takes_i
     f.request_repair(0);
     f.sweep(NEVER);
     assert_eq!(f.phase(), "reported");
+    // A request stamped ahead of the clock (a rollback) counts as just made.
+    f.age(-600);
+    f.sweep(NEVER);
+    assert_eq!(f.phase(), "reported", "clock rollback");
     f.age(290);
     f.sweep(NEVER);
     assert_eq!(f.phase(), "reported", "inside the grace");
