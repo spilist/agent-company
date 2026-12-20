@@ -1,5 +1,6 @@
 use super::{accounts, json};
 use ac_agents::worker::WORKERS;
+use serde_json::Value;
 
 #[test]
 fn display_keeps_unique_subscriptions_and_failure_without_private_fields() {
@@ -76,4 +77,71 @@ fn shared_success_keeps_the_local_login_failure_named() {
     assert_eq!(got[0]["source"], "Shared");
     assert_eq!(got[0]["error"], "Local login required");
     assert_eq!(got[0]["current"], true);
+}
+
+#[test]
+fn panel_projects_pi_credits_per_host_with_exact_units_and_freshness() {
+    let at = super::super::now();
+    let dir = tempfile::tempdir().unwrap();
+    let credit = json!({
+        "observed_at": at,
+        "error": null,
+        "snapshot": {
+            "currency":"USD","balance_micros":12340000,"credit_limit_micros":null,
+            "available_balance_micros":12340000,
+            "model_credits":[{"remaining_micros":5000000,"expires_at":at + 60000}],
+            "key_status":"active","suspension_reason":null,"spending_limit":null
+        }
+    });
+    let survey = |host: &str, credits: Value, checked: u64| {
+        json!({"host":host,"checked_at":checked,"agents":{"pi":{
+            "profile":"recognized","observer":true,"configured":true,"quota":null,
+            "route":{"profile":"pi","provider":"opengateway","readable":false,"listed":true},
+            "credits":credits
+        }}})
+    };
+    std::fs::write(
+        dir.path().join("worker-local.json"),
+        json!([survey("local", credit.clone(), at), ["peer"]]).to_string(),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.path().join("worker-peers.json"),
+        json!({"peer":survey("peer", credit.clone(), at)}).to_string(),
+    )
+    .unwrap();
+    let view = super::panel(dir.path(), &json!({"updated_at":at}));
+    let credits = view["credits"].as_array().unwrap();
+    assert_eq!(credits.len(), 2);
+    assert_eq!(credits[0]["host"], "local");
+    assert_eq!(credits[1]["host"], "peer");
+    assert_eq!(credits[0]["snapshot"]["balance_micros"], 12340000);
+    assert_eq!(credits[1]["snapshot"]["balance_micros"], 12340000);
+    assert_eq!(credits[0]["fresh"], true);
+    assert_eq!(credits[0]["error"], Value::Null);
+    let old = at - 1_200_001;
+    let old_credit = json!({
+        "observed_at": old,
+        "error": null,
+        "snapshot": credit["snapshot"]
+    });
+    std::fs::write(
+        dir.path().join("worker-local.json"),
+        json!([survey("local", old_credit, old), []]).to_string(),
+    )
+    .unwrap();
+    std::fs::write(dir.path().join("worker-peers.json"), "{}").unwrap();
+    let stale = super::panel(dir.path(), &json!({"updated_at":at}));
+    assert_eq!(stale["credits"][0]["fresh"], false);
+    let failure = json!({"observed_at":at,"error":"unavailable","snapshot":null});
+    std::fs::write(
+        dir.path().join("worker-local.json"),
+        json!([survey("local", failure, at), []]).to_string(),
+    )
+    .unwrap();
+    std::fs::write(dir.path().join("worker-peers.json"), "{}").unwrap();
+    let failed = super::panel(dir.path(), &json!({"updated_at":at}));
+    assert_eq!(failed["credits"][0]["error"], "unavailable");
+    assert_eq!(failed["credits"][0]["snapshot"], Value::Null);
+    assert!(failed["credits"][0]["fresh"] == true);
 }

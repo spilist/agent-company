@@ -7,12 +7,14 @@ use super::{
 use crate::{journal::Journal, storage, workspace::types::Session};
 use ac_agents::{account::RouteProblem, worker::WORKERS};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::{
     collections::BTreeMap,
     path::Path,
     time::{Duration, Instant, UNIX_EPOCH},
 };
 
+mod credit;
 mod facts;
 mod lane;
 use lane::{Lane, availability, profiled};
@@ -105,6 +107,8 @@ struct Reading {
     free_exhausted: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     route: Option<Lane>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    credits: Option<credit::Reading>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
@@ -125,7 +129,11 @@ pub(super) fn now() -> u64 {
     UNIX_EPOCH.elapsed().unwrap_or_default().as_millis() as u64
 }
 
-pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
+pub(super) fn survey_credits(base: &str) -> Result<(Survey, Vec<String>)> {
+    survey_with(base, true)
+}
+
+fn survey_with(base: &str, collect_credits: bool) -> Result<(Survey, Vec<String>)> {
     let roster = overlord::roster(base)?;
     let caps = overlord::capabilities(base).ok();
     let quotas = overlord::quotas(base).unwrap_or_default();
@@ -175,6 +183,16 @@ pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
             .ok()
             .filter(|_| profile == Profile::Recognized)
             .and_then(|b| Lane::read(b, listed));
+        let credits = (collect_credits && spec.name == "pi" && profile == Profile::Recognized)
+            .then(|| {
+                let key = binding
+                    .as_ref()
+                    .ok()
+                    .and_then(|b| b.verified_provider_key(rotation::PROVIDER_KEYS).ok())
+                    .flatten()
+                    .map(|(_, value)| value);
+                credit::collect(key.as_deref())
+            });
         // A profile alone can explain a failed probe, never authorize a start.
         let missing = format!("{} CLI not found by the service", spec.name);
         let profile_only = if account.is_none() && accounts.iter().any(|a| a["error"] == missing) {
@@ -203,6 +221,7 @@ pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
                 free,
                 free_exhausted,
                 route,
+                credits,
             },
         );
     }
@@ -228,7 +247,7 @@ pub(crate) fn start(root: &Path, base: Option<&str>) {
             let due = last.as_ref().is_none_or(|(_, at): &(Local, Instant)| {
                 rules::refresh_due(at.elapsed().as_secs())
             });
-            let fresh = due.then(|| survey(&base).ok()).flatten();
+            let fresh = due.then(|| survey_credits(&base).ok()).flatten();
             let mut after = 300;
             if let Some(next) = step(&mut last, fresh, |host| facts::observe(host, now())) {
                 after = next;
@@ -321,7 +340,7 @@ fn readings(root: &Path) -> (Option<Survey>, BTreeMap<String, Option<Survey>>) {
             }
         }
     }
-    let imported: BTreeMap<String, Survey> = load(root, PEERS).unwrap_or_default();
+    let imported = imported_peers(root);
     for (name, survey) in imported {
         if let Some(slot) = remote.get_mut(&name)
             && name == survey.host
@@ -330,6 +349,19 @@ fn readings(root: &Path) -> (Option<Survey>, BTreeMap<String, Option<Survey>>) {
         }
     }
     (local.map(|v| v.0), remote)
+}
+
+fn imported_peers(root: &Path) -> BTreeMap<String, Survey> {
+    let Some(Value::Object(map)) = load::<Value>(root, PEERS) else {
+        return BTreeMap::new();
+    };
+    map.into_iter()
+        .filter_map(|(name, value)| {
+            serde_json::from_value(value)
+                .ok()
+                .map(|survey| (name, survey))
+        })
+        .collect()
 }
 
 pub(crate) fn tag(root: &Path) -> String {

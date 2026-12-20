@@ -3,7 +3,7 @@
   import AgentLabel from '../../vendor/overlord/web/src/AgentLabel.svelte';
   import type { Listing, Machine, MachineWork } from './workspace.ts';
   import Notice from './Notice.svelte';
-  let { data, open, summary, evidence, reach = '', token = '' }: { data: Listing; summary?: Snippet<[string]>; evidence?: Snippet<[Machine, string]>; open: (id: string) => void; reach?: string; token?: string } = $props();
+  let { data, open, summary, evidence, credit, statusOverride, reach = '', token = '' }: { data: Listing; summary?: Snippet<[string]>; evidence?: Snippet<[Machine, string]>; credit?: Snippet<[Machine, string]>; statusOverride?: (m: Machine, cli: string) => [string, string] | undefined; open: (id: string) => void; reach?: string; token?: string } = $props();
   type Agent = Machine['agents'][number];
   const pickup = { off: 'Auto off', unobserved: 'Auto unconfirmed', test_only: 'Auto tested', in_use: 'Auto in use' };
   const reason: Record<string, [string, string]> = {
@@ -122,11 +122,12 @@
     if (a.profile === 'go_login') return ['Go login', 'Signed in to Go. Usage unavailable.'];
     if (a.profile === 'unverified') return ['Login?', 'Could not verify the CLI login.'];
     if (a.name === 'opencode' && a.availability === 'Fit') return ['Ready', 'Eligible for a free start. The worker checks the model list at launch and enables Go only with verified credit.'];
+    if (a.name === 'pi' && a.route && !a.route.readable && a.availability === 'Fit') return ['Ready', 'It starts under this machine\'s account allowlist; OpenGateway credits are shown separately below.'];
     if (a.route && !a.route.readable && a.availability === 'Fit') return ['Ready', 'It starts without a usage reading because that machine\'s allowlist names the profile\'s account.'];
     if (a.route && a.availability === 'Profile not allowed') return ['Not allowed', 'This profile has no usage reading. To allow starts without one, add the account that ac worker list shows on that machine to its worker-agents.json as an enabled entry.'];
     return reason[a.availability] ?? ['Unknown', a.availability];
   }
-  const route = (a: Agent) => a.route ? 'Profile ' + a.route.profile + ' · provider ' + a.route.provider + (a.route.readable ? '' : ' bills it, so ac cannot read its usage') : '';
+  const route = (a: Agent) => a.route ? 'Profile ' + a.route.profile + ' · provider ' + a.route.provider + (a.route.readable ? '' : a.name === 'pi' ? ' bills it; starts follow the account allowlist and OpenGateway credits are read' : ' bills it, so ac cannot read its usage') : '';
 </script>
 
 {#snippet report(work: MachineWork, label: string)}
@@ -173,10 +174,10 @@
                 {@const a = cell(m, cli)}
                 <td>
                   {#if a}
-                    {@const [state, explanation] = status(a)}
+                    {@const [state, explanation] = statusOverride?.(m, cli) ?? status(a)}
                     {@const description = [m.host + ' ' + label, state, a.last ? ['Last report ' + stamp(a.last.reported_at), origin(a.last)].filter(Boolean).join(' · ') : a.test ? 'Test only' : '', pickup[a.pickup]].filter(Boolean).join(', ')}
-                    <button aria-pressed={host === m && agent === a} aria-label={description} aria-describedby={evidence ? `limit-${col}-${cli}` : undefined} title={explanation}
-                      class:warn={serviceMissing(a) || a.availability === 'Quota exhausted'} class:ready={a.availability === 'Fit'}
+                    <button data-credit-cell={`${m.host}:${cli}`} aria-pressed={host === m && agent === a} aria-label={description} aria-describedby={evidence ? `limit-${col}-${cli}` : undefined} title={explanation}
+                      class:warn={serviceMissing(a) || a.availability === 'Quota exhausted' || state === 'Credits failed' || state === 'Suspended' || state === 'No credit'} class:ready={state === 'Ready'}
                       onclick={() => selected = host === m && agent === a ? undefined : { host: m.host, cli }}>
                       {state}
                       {#if evidence}<span id={`limit-${col}-${cli}`}>{@render evidence(m, cli)}</span>{/if}
@@ -202,10 +203,11 @@
       </section>
     {:else if host}
       <section aria-label={agent ? 'CLI details' : 'Machine details'}>
-        <strong>{host.host}{agent ? ' · ' + agent.label + ' · ' + status(agent)[0] : ''}</strong>
+        <strong>{host.host}{agent ? ' · ' + agent.label + ' · ' + (statusOverride?.(host, agent.name)?.[0] ?? status(agent)[0]) : ''}</strong>
         {#if agent}
-          <p>{status(agent)[1]}</p>
+          <p>{statusOverride?.(host, agent.name)?.[1] ?? status(agent)[1]}</p>
           {#if agent.route}<p>{route(agent)}</p>{/if}
+          {#if credit}{@render credit(host, agent.name)}{/if}
         {:else if host.local && host.checked_at == null}
           <p>The workspace has no local CLI check. Check the connection to Overlord.</p>
         {:else if host.checked_at == null}
