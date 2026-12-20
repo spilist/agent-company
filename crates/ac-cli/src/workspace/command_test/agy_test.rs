@@ -1,5 +1,7 @@
 use super::*;
 use crate::seat_tick_test::discovery;
+#[path = "agy_handoff.rs"]
+mod handoff;
 
 #[test]
 fn agy_peer_registers_only_the_live_acp_child_and_releases_after_eof() {
@@ -16,14 +18,18 @@ fn agy_peer_never_retries_a_rerouted_launch() {
     peer_registration(2);
 }
 
+fn return_and_reassign(w: &Workspace, name: &str) {
+    let initial = thread(&w.show(), TASK);
+    w.apply("return-early", MAIN, json!({"operation":"return_thread","thread":TASK,"generation":initial["generation"],"session":name}));
+    let back = thread(&w.show(), TASK);
+    w.apply("assign-again", MAIN, json!({"operation":"assign","thread":TASK,"generation":back["generation"],"expected":back["basis"]["task"]["expected"],"session":name,"reason":"Fixture reassigns"}));
+}
+
 fn peer_registration(mode: u8) {
     let w = controller(&["fixture"], &["second"]);
     let peer = Peer::new(&w);
     peer.capacity.set("1");
     discovery::install(&peer.root, &peer.stand, "agy");
-    if peer.root.join(".gemini").exists() {
-        fs::rename(peer.root.join(".gemini"), peer.root.join("home/.gemini")).unwrap();
-    }
     let tree = peer.slot().join("tree");
     let shell = pane(
         "%5",
@@ -108,10 +114,7 @@ fn peer_registration(mode: u8) {
     assert!(!tree.join(".worker/seen").exists());
     fs::write(&generation_file, generation).unwrap();
     if mode == 2 {
-        let initial = thread(&w.show(), TASK);
-        w.apply("return-early", MAIN, json!({"operation":"return_thread","thread":TASK,"generation":initial["generation"],"session":name}));
-        let back = thread(&w.show(), TASK);
-        w.apply("assign-again", MAIN, json!({"operation":"assign","thread":TASK,"generation":back["generation"],"expected":back["basis"]["task"]["expected"],"session":name,"reason":"Fixture reassigns"}));
+        return_and_reassign(&w, name);
         assert_ne!(peer.follow(&w)["act"], "register");
         assert!(!tree.join(".worker/seen").exists());
         let mut child = child;

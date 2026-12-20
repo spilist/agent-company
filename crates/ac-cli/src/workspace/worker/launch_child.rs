@@ -5,7 +5,7 @@ use std::path::Path;
 pub(in crate::workspace::worker) fn spawn(
     mut command: std::process::Command,
     record: &Value,
-    files: &Path,
+    (token, files): (&str, &Path),
     tree: &Path,
     write: impl Fn(&str, String) -> Result<()>,
     record_not_started: impl Fn(String) -> Result<()>,
@@ -29,9 +29,10 @@ pub(in crate::workspace::worker) fn spawn(
                 .map(|prompt| {
                     agy::run(
                         &mut child,
+                        token,
                         files,
                         tree,
-                        record["model"].as_str(),
+                        record,
                         &prompt.to_string_lossy(),
                     )
                 })
@@ -45,5 +46,8 @@ pub(in crate::workspace::worker) fn spawn(
         }
     };
     write("status", status)?;
+    if turn.is_err() && record["peer"] != true && !files.join("acp-generation").try_exists()? {
+        write("exit", "agy exited before registration".into())?;
+    }
     turn.map(|_| ())
 }

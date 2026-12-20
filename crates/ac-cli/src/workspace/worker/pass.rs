@@ -291,7 +291,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
                     return Err("Restart assignment changed before ACP retry".into());
                 }
                 r.confirm(&token, &files, &record, &base)?;
-                r.retry(endpoint, &worker_key, task_id, &files)?;
+                r.retry(endpoint, &worker_key, (&token, &files, &record, &base))?;
             }
         }
         (Act::Register, _, Some(session)) => {
@@ -337,7 +337,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
             }
             credentials::key(store, Some(name))?;
             if let Some(r) = launch {
-                r.retry(endpoint, &worker_key, task_id, &files)?;
+                r.retry(endpoint, &worker_key, (&token, &files, &record, &base))?;
             }
         }
         (Act::Exit, Some(pane), _) => {

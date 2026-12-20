@@ -110,7 +110,6 @@ fn restriction_during_create_or_enter_retires_the_empty_pane() {
         let peer = Peer::new(&w);
         let shell = if agy {
             crate::seat_tick_test::discovery::install(&peer.root, &peer.stand, "agy");
-            fs::rename(peer.root.join(".gemini"),peer.root.join("home/.gemini")).unwrap();
             pane("%5","shell","","running",json!({"pid":77,"started":5,"cwd":peer.slot().join("tree")}))
         } else { peer.shell() };
         peer.stand.set(vec![shell.clone()]);

@@ -347,9 +347,16 @@ The local and peer followers [check](agy.rs#Registration::confirm) the live chil
 The pane, checkout, child PID and start time must agree across observations and any displayed session must agree with ACP.
 The peer cannot observe a continuous process lifetime during the controller request.
 An approximate activity reading never establishes identity or permits terminal input.
-The launcher sends one prompt after credential delivery, ends the stream and waits for its own child.
+The launcher rechecks the registered worker's grant, assignment and route generations, provider session and pane after the signal arrives, using the addresses and worker credential path saved privately at launch.
+The original slot must still hold the same child, start time and handoff before and after those reads.
+Each retry matches the identity recorded at registration, even if a replacement child appears in every observation of the retry.
+The sender writes one nonblocking byte under the original slot claim.
+No slot lock spans a network call.
+These observations cannot exclude a later change between the final check and the prompt.
+On success the launcher consumes the handoff once, sends one prompt, ends the stream and waits for its own child.
 Neither follower sends keys or closes an agy pane.
 Release requires the exit record and disappearance of the pane.
+If the child exits before registration, a local launcher records the reaped process and leaves any visible pane or uncommitted work for its owner.
 A peer network hold before the entry command leaves a dedicated launch shell with no child.
 Only that explicit hold with no entry or child marker permits cleanup of a uniquely matching blank shell.
 A visible draft, a nonempty prompt or a missing screen keeps the shell for its owner.

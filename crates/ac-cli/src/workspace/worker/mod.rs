@@ -269,7 +269,9 @@ fn start(
 
 fn enter(name: &str) -> Result<()> {
     let (token, tree, files, mut record) = held(name)?;
-    record["free_exhausted"] = Value::Null;
+    if record["agent"] != "agy" {
+        record["free_exhausted"] = Value::Null;
+    }
     let write = |file: &str, value: String| window::write(&token, files.join(file), value);
     if std::env::var("TMUX_PANE").ok().map(Value::from) != Some(record["pane"].clone()) {
         return Err(format!("Refused: this is not the pane recorded for worker {name}").into());
@@ -430,7 +432,14 @@ fn enter(name: &str) -> Result<()> {
         record_not_started(format!("network hold {hold}"))?;
         return Err(format!("Worker not started: {hold}").into());
     }
-    let result = launch::spawn(command, &record, &files, &tree, write, record_not_started);
+    let result = launch::spawn(
+        command,
+        &record,
+        (&token, &files),
+        &tree,
+        write,
+        record_not_started,
+    );
     drop(pi_credential);
     result
 }

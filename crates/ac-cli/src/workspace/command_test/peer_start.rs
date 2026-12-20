@@ -310,7 +310,7 @@ impl Peer {
         Command::new(env!("CARGO_BIN_EXE_ac"))
             .args(["worker", "peer"])
             .arg(&self.store)
-            .arg(&w.endpoint)
+            .arg(fs::read_to_string(self.root.join("facts-endpoint")).unwrap_or_else(|_| w.endpoint.clone()))
             .arg("%1")
             .arg("--")
             .args(network::command(self, w))

@@ -1,6 +1,7 @@
 use super::{Result, generated::Act, overlord, window};
 use serde_json::{Value, json};
 use std::{
+    fs,
     io::{BufRead, BufReader, Read, Write},
     os::unix::{
         fs::PermissionsExt,
@@ -13,9 +14,10 @@ use std::{
 
 pub(super) fn run(
     child: &mut Child,
+    token: &str,
     files: &Path,
     tree: &Path,
-    model: Option<&str>,
+    record: &Value,
     prompt: &str,
 ) -> Result<()> {
     let mut input = child.stdin.take().ok_or("Missing ACP input")?;
@@ -77,14 +79,44 @@ pub(super) fn run(
         .as_str()
         .filter(|s| !s.trim().is_empty())
         .ok_or("Missing agy session")?;
-    if let Some(model) = model {
+    if let Some(model) = record["model"].as_str() {
         rpc(
             3,
             "session/set_model",
             json!({"sessionId":session,"modelId":model}),
         )?;
     }
-    await_registration(child, files, session)?;
+    let stream = await_registration(child, files, session)?;
+    let path = files.join("acp-ready");
+    let (launch, binding, signal) = crate::slots::with_claim(token, |_| -> Result<_> {
+        let signal = fs::read(&path)?;
+        let (pid, started, reported, binding): (u64, u64, String, (u64, u64)) =
+            serde_json::from_slice(&signal)?;
+        if pid != u64::from(child.id())
+            || reported != session
+            || read_generation(files) != Some(binding)
+        {
+            return Err("Changed ACP handoff".into());
+        }
+        let launch = Registration {
+            pid,
+            started,
+            session: reported,
+            stream,
+        };
+        launch.check(files, record, false)?;
+        Ok((launch, binding, signal))
+    })??;
+    let (endpoint, key, base): (String, std::path::PathBuf, String) =
+        serde_json::from_value(record["acp_check"].clone())?;
+    launch.verify(&endpoint, &key, record, &base, binding)?;
+    crate::slots::with_claim(token, |_| -> Result<()> {
+        launch.check(files, record, false)?;
+        if read_generation(files) != Some(binding) || fs::read(&path)? != signal {
+            return Err("Changed ACP handoff".into());
+        }
+        Ok(fs::remove_file(path)?)
+    })??;
     let result = rpc(
         4,
         "session/prompt",
@@ -96,7 +128,7 @@ pub(super) fn run(
     Ok(())
 }
 
-fn await_registration(child: &mut Child, files: &Path, session: &str) -> Result<()> {
+fn await_registration(child: &mut Child, files: &Path, session: &str) -> Result<UnixStream> {
     std::fs::set_permissions(files, std::fs::Permissions::from_mode(0o700))?;
     let listener = UnixListener::bind(files.join("acp"))?;
     listener.set_nonblocking(true)?;
@@ -115,7 +147,7 @@ fn await_registration(child: &mut Child, files: &Path, session: &str) -> Result<
                 let mut flag = [0];
                 if peer.read_exact(&mut flag).is_ok() && flag == [1] && child.try_wait()?.is_none()
                 {
-                    return Ok(());
+                    return Ok(peer);
                 }
             }
             Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
@@ -125,6 +157,16 @@ fn await_registration(child: &mut Child, files: &Path, session: &str) -> Result<
         }
     }
     Err("Timed out waiting for agy registration".into())
+}
+
+fn check_child(files: &Path, pid: u64) -> Result<()> {
+    if fs::read_to_string(files.join("agent"))? != pid.to_string()
+        || files.join("status").try_exists()?
+        || files.join("exit").try_exists()?
+    {
+        return Err("Lost agy launch".into());
+    }
+    Ok(())
 }
 
 pub(super) struct Registration {
@@ -146,29 +188,60 @@ impl Registration {
         let mut line = String::new();
         BufReader::new(&mut stream).read_line(&mut line).ok()?;
         let (pid, session): (u64, String) = serde_json::from_str(&line).ok()?;
+        if child != Some(pid.to_string().as_str()) {
+            return None;
+        }
+        let started = Self::start(record, panes, pid, &session)?;
+        Some(Self {
+            session,
+            started,
+            pid,
+            stream,
+        })
+    }
+
+    fn start(record: &Value, panes: &[overlord::Pane], pid: u64, session: &str) -> Option<u64> {
         let mut candidates = panes.iter().filter(|p| {
             json!(p.pane) == record["pane"]
                 || p.pid == pid
-                || p.session_id.as_ref() == Some(&session)
+                || p.session_id.as_deref() == Some(session)
         });
         let p = candidates.next()?;
         if candidates.next().is_some()
             || p.pid != pid
-            || child != Some(pid.to_string().as_str())
             || p.agent != "agy"
             || json!(p.pane) != record["pane"]
             || json!(p.cwd) != record["cwd"]
             || p.pending_questions != 0
-            || p.session_id.as_ref().is_some_and(|s| s != &session)
+            || p.session_id.as_deref().is_some_and(|s| s != session)
         {
             return None;
         }
-        Some(Self {
-            session,
-            started: p.started?,
-            pid,
-            stream,
-        })
+        p.started
+    }
+
+    fn check(&self, files: &Path, record: &Value, first: bool) -> Result<()> {
+        check_child(files, self.pid)?;
+        if serde_json::from_slice::<Value>(&fs::read(files.join("worker.json"))?)? != *record {
+            return Err("Lost agy launch".into());
+        }
+        let path = files.join("acp-identity");
+        let expected = serde_json::to_vec(&(
+            self.pid,
+            self.started,
+            &self.session,
+            &record["pane"],
+            &record["cwd"],
+            &record["task"],
+            &record["request"],
+        ))?;
+        if first && !path.try_exists()? && !files.join("acp-generation").try_exists()? {
+            fs::File::create_new(&path)?.write_all(&expected)?;
+        }
+        if fs::read(path)? != expected {
+            return Err("Changed agy launch".into());
+        }
+        Ok(())
     }
 
     pub fn confirm(&mut self, token: &str, files: &Path, record: &Value, base: &str) -> Result<()> {
@@ -179,6 +252,7 @@ impl Registration {
         if (next.pid, next.started, &next.session) != (self.pid, self.started, &self.session) {
             return Err("Changed agy launch".into());
         }
+        crate::slots::with_claim(token, |_| next.check(files, record, true))??;
         *self = next;
         Ok(())
     }
@@ -194,17 +268,50 @@ impl Registration {
             && seen["reported"] == false
     }
 
-    pub fn retry(self, endpoint: &str, key: &Path, task: &Value, files: &Path) -> Result<()> {
-        let binding = read_generation(files).ok_or("Missing ACP generation")?;
-        let fresh = super::machines::peer::transport::facts(endpoint, key, task, false)?;
+    fn verify(
+        &self,
+        endpoint: &str,
+        key: &Path,
+        record: &Value,
+        base: &str,
+        binding: (u64, u64),
+    ) -> Result<()> {
+        let fresh = super::machines::peer::transport::facts(endpoint, key, &record["task"], false)?;
         if !self.pending(&fresh, binding) {
             return Err("Worker authority changed before ACP retry".into());
         }
-        self.ready()
+        let panes = overlord::sessions(base)?;
+        if Self::start(record, &panes, self.pid, &self.session) != Some(self.started) {
+            return Err("Lost agy launch".into());
+        }
+        Ok(())
     }
 
-    pub fn ready(mut self) -> Result<()> {
-        Ok(self.stream.write_all(&[1])?)
+    pub fn retry(
+        mut self,
+        endpoint: &str,
+        key: &Path,
+        (token, files, record, base): (&str, &Path, &Value, &str),
+    ) -> Result<()> {
+        let binding = read_generation(files).ok_or("Missing ACP generation")?;
+        self.verify(endpoint, key, record, base, binding)?;
+        self.stream.set_nonblocking(true)?;
+        crate::slots::with_claim(token, |_| -> Result<()> {
+            self.check(files, record, false)?;
+            if read_generation(files) != Some(binding) {
+                return Err("ACP launch generation changed".into());
+            }
+            let ready = files.join("acp-ready");
+            fs::write(
+                &ready,
+                serde_json::to_vec(&(self.pid, self.started, &self.session, binding))?,
+            )?;
+            if let Err(error) = self.stream.write_all(&[1]) {
+                fs::remove_file(ready)?;
+                return Err(error.into());
+            }
+            Ok(())
+        })?
     }
 }
 

@@ -207,7 +207,7 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
                 }
                 keep(store, name, reply["key"].as_str().unwrap_or_default())?;
                 if let Some(r) = launch {
-                    r.retry(endpoint, &key, &record["task"], &files)?;
+                    r.retry(endpoint, &key, (&token, &files, &record, base))?;
                 }
             } else if acp {
                 act = generated::Act::Look;

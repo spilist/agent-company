@@ -9,6 +9,47 @@ use std::{
 const BLOCKED: &str = "Worker w5 exit blocked";
 const LIVE: &str = "Worker w5 live agent in slot";
 
+#[test]
+fn agy_local_exit_before_registration_recovers_only_after_exit_and_pane_loss() {
+    let (w, stand, root) = fixture();
+    crate::seat_loop::project(&root);
+    crate::seat_loop::ready_task(&w);
+    crate::seat_tick_test::discovery::install(&root, &stand, "agy");
+    let cli = root.join("bin/agy");
+    fs::remove_file(&cli).unwrap();
+    crate::process_support::fixture(&cli, "unit-agy-early-exit");
+    let tree = root.join("slots/1/tree");
+    let files = tree.join(".worker/.ac");
+    stand.set(vec![pane(
+        "%5",
+        "shell",
+        "",
+        "running",
+        json!({"pid":77,"started":5,"cwd":tree}),
+    )]);
+    let mut start = begin(&w, "w5", "agy:fixture-model", "%1")
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap();
+    stand.post(200, 0);
+    let out = worker(&w, "%5", &["enter", "w5"]).output().unwrap();
+    assert!(!out.status.success());
+    assert!(start.wait().unwrap().success());
+    assert_eq!(fs::read_to_string(files.join("status")).unwrap(), "3");
+    assert!(files.join("agent").exists());
+    assert!(!w.credential("w5").exists());
+    let count = stand.posts(200).len();
+    assert_ne!(pass(&w), "released");
+    assert_eq!(count, stand.posts(200).len());
+    fs::write(tree.join("unsaved"), "keep").unwrap();
+    stand.set(vec![]);
+    assert_ne!(pass(&w), "released");
+    assert_eq!(fs::read_to_string(tree.join("unsaved")).unwrap(), "keep");
+    fs::rename(tree.join("unsaved"), root.join("saved")).unwrap();
+    assert_eq!(pass(&w), "released");
+    assert!(!files.join("worker.json").exists());
+}
+
 struct Worker {
     w: Workspace,
     stand: Overlord,

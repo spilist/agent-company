@@ -49,7 +49,7 @@ pub(crate) fn report_agy(w: &Workspace, name: &str, tree: &Path) {
     w.apply("agy-report",name,json!({"operation":"report","task":TASK,"expected":w.basis_for(TASK),"sortie":"ws-agy-take","summary":"Completed.","evidence":[{"reference":"fixture","observation":"One turn."}]}));
 }
 
-pub(super) const CLI: &str = r#"if [ "$1 $2" = "login --status" ]; then
+pub(crate) const AGY_CLI: &str = r#"if [ "$1 $2" = "login --status" ]; then
   [ "$AGY_CLI_FORCE_FILE_TOKEN_STORAGE" = "1" ] || exit 8
   printf '%s\n' 'Signed in as account-private (Google OAuth).'
   exit 0

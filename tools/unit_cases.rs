@@ -2,6 +2,14 @@ use serde_json::Value;
 use std::{fs, io, io::Write, path::Path, process::exit};
 
 pub fn run(kind: &str, dir: &Path, args: &[&str]) {
+    if kind == "unit-agy-early-exit" {
+        if args == ["login", "--status"] {
+            println!("Signed in as account-private (Google OAuth).");
+            return;
+        }
+        assert_eq!(args.first(), Some(&"acp"));
+        exit(3);
+    }
     if kind == "unit-activating" {
         println!("ActiveState=activating");
         return;
