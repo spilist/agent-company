@@ -194,7 +194,6 @@ pub fn review() -> Result {
             &format!("repos/{repo}/issues/{number}/comments"),
         ]),
     };
-    // Pagination can outlast the reviewed base. Check both commits just before writing.
     let Some(body) = current_comment(&repo, &live()?, (base, head), &review) else {
         println!("The pull request changed while it was reviewed; nothing was posted.");
         return Ok(());
@@ -361,12 +360,134 @@ pub fn cases() -> Result {
             "the job condition must be exactly the draft, author and head repository conjunction",
         );
     }
+    let step = "        env:\n          GH_TOKEN: ${{ github.token }}\n          OPENGATEWAY_API_KEY: ${{ secrets.OPENGATEWAY_API_KEY }}\n        run: cargo xtask-meta ci-og-review";
     if workflow.matches("secrets").count() != 1
-        || !workflow.contains(&format!("{KEY}: ${{{{ secrets.{KEY} }}}}"))
-        || !workflow.contains("run: cargo xtask-meta ci-og-review")
+        || workflow.matches("env:").count() != 1
+        || !workflow.contains(step)
     {
         return fail("the key must be given once, to the one review step");
     }
     assert!(fs::read_to_string(MODELS)?.contains(MODEL));
+    call_cases()?;
+    Ok(())
+}
+
+fn call_cases() -> Result {
+    use std::os::unix::fs::PermissionsExt;
+    let repo = "spilist/agent-company";
+    let base = "a".repeat(40);
+    let head = "b".repeat(40);
+    let dir = tempfile::tempdir()?;
+    let exe = |name: &str, body: &str| -> Result<std::path::PathBuf> {
+        let path = dir.path().join(name);
+        fs::write(&path, body)?;
+        let mut mode = fs::metadata(&path)?.permissions();
+        mode.set_mode(0o755);
+        fs::set_permissions(&path, mode)?;
+        Ok(path)
+    };
+    exe("gh", r#"#!/bin/sh
+a="$*"
+case "$a" in
+  *"--paginate"*)
+    : > "$HOME/listed"
+    cat "$HOME/comments";;
+  *"application/vnd.github.diff"*)
+    printf '%s\n' "synthetic diff";;
+  *" -X POST "*|*" -X PATCH "*)
+    method="${a#* -X }"; method="${method%% *}"
+    for last; do :; done
+    path="${last#body=@}"
+    printf '%s %s\n' "$method" "$4" > "$HOME/method"
+    cp "$path" "$HOME/posted";;
+  *)
+    if [ ! -f "$HOME/read" ]; then
+      : > "$HOME/read"
+      cat "$HOME/first"
+    elif [ "$CASE" = "during-list" ] && [ ! -f "$HOME/listed" ]; then
+      cat "$HOME/first"
+    else
+      cat "$HOME/now"
+    fi;;
+esac
+"#)?;
+    exe("npm", r#"#!/bin/sh
+prefix=""
+prev=""
+for arg in "$@"; do
+  if [ "$prev" = "--prefix" ]; then prefix="$arg"; fi
+  prev="$arg"
+done
+mkdir -p "$prefix/bin"
+cp "$HOME/pi" "$prefix/bin/pi"
+chmod 700 "$prefix/bin/pi"
+"#)?;
+    let path = format!("{}:/usr/bin:/bin", dir.path().display());
+    for case in ["current", "base", "head", "missing", "draft", "during-list"] {
+        for prior in [false, true] {
+            let root = tempfile::tempdir()?;
+            let home = root.path();
+            let initial = json!({
+                "number": 994,
+                "user": {"login": COMMANDER},
+                "state": "open",
+                "draft": false,
+                "base": {"sha": base, "ref": "main", "repo": {"full_name": repo, "default_branch": "main"}},
+                "head": {"sha": head, "repo": {"full_name": repo}}
+            });
+            let mut now = initial.clone();
+            match case {
+                "draft" => now["draft"] = json!(true),
+                "missing" => {
+                    now["base"].as_object_mut().unwrap().remove("sha");
+                }
+                "base" | "during-list" => now["base"]["sha"] = json!("c".repeat(40)),
+                "head" => now["head"]["sha"] = json!("d".repeat(40)),
+                _ => {}
+            }
+            let previous = format!("{MARKER}\nprevious");
+            let comments = if prior {
+                json!([[{"user": {"login": BOT}, "body": previous, "id": 72}]])
+            } else {
+                json!([])
+            };
+            fs::write(home.join("event"), json!({"pull_request": initial}).to_string())?;
+            fs::write(home.join("first"), initial.to_string())?;
+            fs::write(home.join("now"), now.to_string())?;
+            fs::write(home.join("comments"), comments.to_string())?;
+            fs::write(home.join("pi"), "#!/bin/sh\necho 'synthetic verdict'\n")?;
+            let run = std::process::Command::new(env::current_exe()?)
+                .arg("ci-og-review")
+                .current_dir(env::current_dir()?)
+                .env_clear()
+                .env("PATH", &path)
+                .env("HOME", home)
+                .env("GITHUB_REPOSITORY", repo)
+                .env("GITHUB_EVENT_PATH", home.join("event"))
+                .env("OPENGATEWAY_API_KEY", "offline-sentinel")
+                .env("CASE", case)
+                .output()?;
+            assert!(
+                run.status.success(),
+                "{case} prior={prior}: {}",
+                String::from_utf8_lossy(&run.stderr)
+            );
+            let method = fs::read_to_string(home.join("method")).unwrap_or_else(|_| "none".into());
+            let body = fs::read_to_string(home.join("posted")).unwrap_or_default();
+            let expected = if prior {
+                format!("PATCH repos/{repo}/issues/comments/72")
+            } else {
+                format!("POST repos/{repo}/issues/994/comments")
+            };
+            if case == "current" {
+                assert_eq!(method.trim(), expected, "{case} prior={prior}");
+                for text in [MARKER, &base, &head, "synthetic"] {
+                    assert!(body.contains(text), "{case} prior={prior} lacks {text}");
+                }
+            } else {
+                assert_eq!(method.trim(), "none", "{case} prior={prior}");
+            }
+        }
+    }
     Ok(())
 }
