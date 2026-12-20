@@ -53,13 +53,16 @@ fn network_manager(bytes: &[u8]) -> Option<Reading> {
         property["data"].as_u64()
     };
     // NM_METERED_YES / GUESS_YES are restrictions. GUESS_NO is not clearance.
-    let expensive = match number("Metered")? {
-        1 | 3 => true,
-        2 => false,
+    let state = number("State");
+    let expensive = match number("Metered") {
+        Some(1 | 3) => true,
+        Some(2) => false,
+        // Missing cost cannot erase a known offline, local or site-only path.
+        _ if matches!(state, Some(10 | 20 | 30 | 40 | 50 | 60)) => false,
         _ => return None,
     };
     Some(Reading {
-        satisfied: number("State") == Some(70), // NM_STATE_CONNECTED_GLOBAL
+        satisfied: state == Some(70), // NM_STATE_CONNECTED_GLOBAL
         expensive,
         constrained: false,
     })
@@ -128,6 +131,12 @@ mod tests {
         };
         use Mobility::{Fixed, Portable, Unknown};
         assert_eq!(reason(Fixed, b""), None);
+        for (host, cost) in [(Fixed, 0), (Unknown, 4)] {
+            assert_eq!(
+                reason(host, snapshot(20, cost).as_bytes()),
+                Some(json!("unavailable"))
+            );
+        }
         for bytes in ["", "{", &snapshot(70, 0), &snapshot(70, 4)] {
             assert_eq!(
                 reason(Portable, bytes.as_bytes()),
