@@ -146,7 +146,8 @@ impl Controller<'_> {
             if !survey.platform_fits(entry) {
                 continue;
             }
-            let basis = entry["latest_report"].as_str().unwrap_or_default();
+            let basis = crate::workspace::worker::seat_policy::attempt_basis(entry);
+            let basis = basis.as_str();
             if resume::pending_deadline(self.root, &task, basis, TRIGGER)?.is_some() {
                 backoff = true;
                 continue;

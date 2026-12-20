@@ -403,7 +403,7 @@ fn tick(
             .and_then(|a| a.iter().find(|t| t["id"] == *task_id));
         let Some(task) = task else { continue };
         let generation = task["state"]["generation"].as_u64().unwrap_or(1);
-        let basis = task["latest_report"].as_str().unwrap_or("").to_owned();
+        let basis = super::seat_policy::attempt_basis(task);
         let wait = resume::pending_deadline(store, task_id, &basis, TRIGGER)
             .map_err(|error| fail(store, "check backoff", error))?
             .map(|until| ("backoff", until, String::new()))
@@ -431,7 +431,7 @@ fn tick(
         };
         let Some(name) = reserved else {
             if !reasoned {
-                set_reason(store, "exhausted");
+                set_reason(store, &format!("exhausted: {task_id} since {basis}"));
                 reasoned = true;
             }
             continue;

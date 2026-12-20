@@ -98,6 +98,20 @@ pub(crate) fn requires_linux(task: &Value) -> bool {
     .any(|marker| text.contains(marker))
 }
 
+pub(crate) fn attempt_basis(task: &Value) -> String {
+    let verdict = task["assessments"]
+        .as_array()
+        .and_then(|rows| rows.last())
+        .and_then(|row| row["id"].as_str());
+    match verdict {
+        Some(id) => format!("{id}@{}", task["state"]["revision"]),
+        None => task["latest_report"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned(),
+    }
+}
+
 pub(crate) fn report_commit(task: &Value) -> Option<&str> {
     let latest = task["latest_report"].as_str()?;
     task["reports"]
