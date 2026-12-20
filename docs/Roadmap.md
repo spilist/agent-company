@@ -100,15 +100,15 @@ The order below guides investment, without imposing a serial release train.
 ## Formal verification outcomes
 
 The [verification prompt](<Lean and TLA+ Verification Prompt.md#connect-the-proof-to-observed-defects>) owns the six defect targets and their present gaps.
-These are planned outcomes, not evidence that the defects are already detected.
+The delivery receipt target has a connected sampled check recorded in [Delivery Receipt Facts](<design/reviews/Delivery Receipt Facts.md>); the other targets are planned outcomes, not evidence that those defects are already detected.
 Keep the existing [Lean translator and sample comparison](<design/Proofs Replace Tests.md>) until a connected replacement is qualified.
 
 1. Reduce non-annotation code comments first, judged by the linter rejecting them so general, documentation and module comments are 0.
 2. Build the reading side: compare each existing rule's generated sample rows before and after and attach only changed rows as a Korean table to the installation decision.
    Pilot the judge-seat rule; the entire Korean changed-row table must fit on one phone screen, and overflow fails the check.
    A person must recognize the changed seat.
-3. Extend proof through fact computation, starting with delivery receipt evidence; stored-record fact computation is proof work rather than an uncovered boundary.
-   Reintroduce the omitted SQL receipt and observe the connected check fail.
+3. Extend proof through fact computation beyond the delivered delivery receipt step: the receipt source, generated sample rows, Lean theorem and stored-record SQL correspondence are connected and recorded in [Delivery Receipt Facts](<design/reviews/Delivery Receipt Facts.md>), which owns the current proof boundary and remaining measurements.
+   Apply the same connection to another product with the prompt's [small reproduction](<Lean and TLA+ Verification Prompt.md#apply-the-connection-to-another-product>).
 4. Model adapter event order in TLA+, starting with token revalidation around wait and execution and stopped-machine progress.
    Reintroduce each defect and check the model property and its correspondence to the actual adapter, with fairness and failure assumptions stated.
 5. Cache TLC results by the hashes of the model, configuration, tool version and every transitive module input, including generated modules imported by the model.
@@ -123,7 +123,7 @@ Limit model-to-implementation correspondence pilots to the two event-order defec
 In parallel with proof qualification, collect representative real slash-log samples, including the changed format, and check that the decoder catches the reintroduced regression.
 Bring the external peer-tick script into the repository and exercise its path and key behavior, including the original fault; moving the script alone is not a passing check.
 Retain boundary tests where proofs do not cover real formats, files, processes, HTTP or browsers.
-After ac is qualified, apply the approach to jangpyo, spkaloud, stdy.blog and slide.stdy.blog, judged by the same outcomes and checks in each repository.
+After ac is qualified, apply the approach to jangpyo, spkaloud, stdy.blog and slide.stdy.blog, judged by the same outcomes and checks in each repository; start with the prompt's [small reproduction](<Lean and TLA+ Verification Prompt.md#apply-the-connection-to-another-product>) for one transition and screen side effect.
 
 A recorded CI run measured Rust at 449 seconds, web at 404, docs at 167 and formal at 139; proof was not the bottleneck in that run.
 Do not infer a speedup from proof alone: compare the same workload and count checks actually replaced.
