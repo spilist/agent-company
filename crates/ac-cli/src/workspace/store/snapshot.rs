@@ -171,7 +171,6 @@ fn project(
     let (perf, installed) = observed.performance;
     let rev = installed.as_ref().map(|i| i.rev.as_str());
     board::pulse(rev, &questions, all_asked, &mut goals, &every, &journal, tx)?;
-    let next = worker::next::project(tx, &journal, &goals, &every, all_asked, &perf, &mains)?;
     let decisions = board::decisions(&journal, &every, all_asked);
     let mut conditions = observed.conditions;
     let own_report_sequence = viewer
@@ -280,6 +279,7 @@ fn project(
         None => brief::project(tx, &journal, possible_answers, session, &delivery, &every)?,
     };
     goals.retain(|goal| journal.missions.iter().any(|m| m.id == goal.mission));
+    let next = worker::next::project(tx, &journal, &goals, &every, all_asked, &perf, &mains)?;
     let repositories = observed.repositories.shown();
     let retro_threads = retro::thread_ids(tx)?;
     let boards = board::boards(

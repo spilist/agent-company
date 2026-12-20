@@ -370,7 +370,7 @@ fn tick(
     if let Some(idle) = seat_idle::idle(&db) {
         seat_idle::authenticate_main(store, &key, &main)?;
         *checked = Some(seat_settings.version);
-        let reason = super::next::idle_reason(store, endpoint, &key, idle)?;
+        let reason = super::next::idle_reason(endpoint, &key, &db, &main, idle)?;
         set_reason(store, &reason);
         return Ok(Some(Duration::from_secs(2)));
     }

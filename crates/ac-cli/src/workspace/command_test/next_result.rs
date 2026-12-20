@@ -1,8 +1,9 @@
 use super::Workspace;
-use super::delivery::worker::STARTER;
+use super::delivery::worker::{STARTER, register_starter};
 use super::delivery::{Overlord, until};
 use super::seat_loop;
 use serde_json::{Value, json};
+use sha2::Digest;
 use std::process::Command;
 
 const A: &str = "ws-follow-task";
@@ -17,7 +18,6 @@ fn expected(w: &Workspace, task: &str) -> Value {
         .unwrap();
     thread["basis"]["task"]["expected"].clone()
 }
-
 fn take(w: &Workspace, key: &str, actor: &str, task: &str) -> Value {
     w.apply(
         key,
@@ -25,7 +25,6 @@ fn take(w: &Workspace, key: &str, actor: &str, task: &str) -> Value {
         json!({"operation":"take","task":task,"expected":expected(w, task)}),
     )
 }
-
 fn report(w: &Workspace, key: &str, actor: &str, task: &str, sortie: &str) -> Value {
     w.apply(
         key,
@@ -35,7 +34,6 @@ fn report(w: &Workspace, key: &str, actor: &str, task: &str, sortie: &str) -> Va
             "evidence":[{"reference":"fixture","observation":"The work was delivered."}]}),
     )
 }
-
 fn accept(w: &Workspace, key: &str, actor: &str, task: &str, counterexample: &str) -> Value {
     let view = w.show();
     let row = view["journal"]["tasks"]
@@ -53,7 +51,6 @@ fn accept(w: &Workspace, key: &str, actor: &str, task: &str, counterexample: &st
             "evidence":[{"reference":"fixture","observation":format!("Counterexample: {counterexample}\nRuled out by the fixture path.")}]}),
     )
 }
-
 fn grant(w: &Workspace, key: &str, actor: &str, scope: Value, capability: &str) {
     let source = w.show()["comments"][0]["source"].clone();
     w.apply(
@@ -63,7 +60,6 @@ fn grant(w: &Workspace, key: &str, actor: &str, scope: Value, capability: &str) 
             "source":source,"reason":"Fixture bounded authority"}),
     );
 }
-
 fn register(w: &Workspace, actor: &str) {
     w.apply(
         &format!("register-{actor}"),
@@ -76,7 +72,6 @@ fn register(w: &Workspace, actor: &str) {
         .unwrap();
     assert!(keyed.status.success());
 }
-
 #[test]
 fn an_existing_follow_up_condition_is_next_and_only_a_fresh_grant_takes_it() {
     let w = Workspace::new();
@@ -113,7 +108,6 @@ fn an_existing_follow_up_condition_is_next_and_only_a_fresh_grant_takes_it() {
         .unwrap()
         .clone();
     let before_grant = w.show()["grants"].clone();
-
     let requirements_b =
         "1. Counterexample: the follow-up task is hidden.\nRuled out by the next condition.";
     let thread_a = w.show()["threads"]
@@ -349,6 +343,156 @@ fn seat_no_work_names_the_next_assess_instead_of_no_work() {
     assert!(
         stand.posts(201).is_empty(),
         "no window is opened for a reported task"
+    );
+    w.stop();
+}
+
+#[test]
+fn an_open_goal_revision_condition_is_materialized_once_and_taken() {
+    let mut w = Workspace::empty();
+    let root = w.directory.path().to_path_buf();
+    seat_loop::project(&root);
+    let _stand = Overlord::start(&w, vec![]);
+    w.start();
+    w.apply(
+        "register-a",
+        "commander",
+        json!({"operation":"register","session":"worker-a","engine":"codex","provider_session":"fixture-worker-a","label":"worker-a"}),
+    );
+    let thread = w.apply(
+        "condition-discussion",
+        "commander",
+        json!({"operation":"discuss","target":{"kind":"main"},"body":"Remaining goal condition","session":"worker-a"}),
+    )["result"]["thread"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let shown = w.show();
+    let source = shown["comments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["thread"] == thread)
+        .unwrap()["source"]
+        .clone();
+    let basis = shown["threads"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == thread)
+        .unwrap()["basis"]
+        .clone();
+    let intent = "1. Counterexample: an open goal condition has no task.\nRuled out by materializing the next condition.";
+    let mission = w.apply(
+        "open-revision-goal",
+        "commander",
+        json!({"operation":"interpret","thread":thread,"basis":basis,"mission":null,
+            "mission_revision":null,"title":"Open revision goal","intent":intent,
+            "source":source,"reason":"Preserve the goal condition","repository":null}),
+    )["result"]["object"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    register_starter(&w);
+    seat_loop::bind_main(&w, source.clone());
+    grant(
+        &w,
+        "grant-main-create",
+        STARTER,
+        json!({"kind":"company"}),
+        "create",
+    );
+    grant(
+        &w,
+        "grant-main-assess",
+        STARTER,
+        json!({"kind":"company"}),
+        "assess",
+    );
+    seat_loop::enable(&w);
+    let created = until("condition task created", || {
+        let view = w.show();
+        view["journal"]["tasks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["mission"] == mission)
+            .cloned()
+    });
+    assert_eq!(
+        created["revisions"].as_array().unwrap().last().unwrap()["title"],
+        "Counterexample: an open goal condition has no task. Ruled out by materializing the next condition."
+    );
+    let condition = "Counterexample: an open goal condition has no task. Ruled out by materializing the next condition.";
+    let digest: String = sha2::Sha256::digest(format!("{mission}:1:{condition}").as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let request_key = format!("next-{}", &digest[..48]);
+    let basis = w.show()["threads"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == thread)
+        .unwrap()["basis"]
+        .clone();
+    let replay = w.apply(
+        &request_key,
+        STARTER,
+        json!({"operation":"work","thread":thread,"basis":basis,"mission":mission,
+            "mission_revision":1,"title":"Counterexample: an open goal condition has no task. Ruled out by materializing the next condition.",
+            "requirements":format!("1. {condition}"),"consumer":STARTER,"session":null,"repository":null}),
+    );
+    assert_eq!(replay["result"]["object"], created["id"]);
+    let tasks: Vec<Value> = w.show()["journal"]["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|t| t["mission"] == mission)
+        .cloned()
+        .collect();
+    assert_eq!(tasks.len(), 1, "the same condition creates one task only");
+    let task = created["id"].as_str().unwrap().to_owned();
+    register(&w, "worker-c");
+    grant(
+        &w,
+        "grant-c-work",
+        "worker-c",
+        json!({"kind":"target","key":format!("task:{task}")}),
+        "work",
+    );
+    let task_thread = w.show()["threads"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["target"] == json!({"kind":"task","id":task}))
+        .unwrap()
+        .clone();
+    w.apply(
+        "assign-c",
+        STARTER,
+        json!({"operation":"assign","thread":task_thread["id"],"generation":task_thread["generation"],
+            "expected":task_thread["basis"]["task"]["expected"],"session":"worker-c","reason":"Fresh worker takes next condition"}),
+    );
+    let taken = take(&w, "take-c", "worker-c", &task);
+    let sortie = taken["result"]["key"].as_str().unwrap().to_owned();
+    report(&w, "report-c", "worker-c", &task, &sortie);
+    let next = w.show()["next"].clone();
+    assert_eq!(next["action"], "assess", "{next}");
+    assert_eq!(next["actor"], STARTER, "{next}");
+    accept(
+        &w,
+        "accept-c",
+        STARTER,
+        &task,
+        "an open goal condition has no task. Ruled out by materializing the next condition.",
+    );
+    assert!(
+        w.show()["next"]["reason"]
+            .as_str()
+            .is_some_and(|r| r.starts_with("achieved:")),
+        "{}",
+        w.show()["next"]
     );
     w.stop();
 }

@@ -49,16 +49,28 @@ impl NextWork {
 }
 
 pub(super) fn idle_reason(
-    store: &std::path::Path,
     endpoint: &str,
     key: &std::path::Path,
+    db: &Connection,
+    main: &str,
     idle: super::seat_idle::Idle,
 ) -> Result<String> {
     if !matches!(idle, super::seat_idle::Idle::NoReady) {
         return Ok(idle.reason());
     }
-    let view = super::super::client::json_call(endpoint, key, super::seat::STATE, None)
-        .map_err(|error| super::seat::fail(store, "read state", error))?;
+    let view = match super::super::client::json_call(endpoint, key, super::seat::STATE, None) {
+        Ok(view) => view,
+        Err(error) => return Ok(format!("stop:state_unreadable:{error}")),
+    };
+    if view["next"]["action"] == "create" {
+        return Ok(super::next_create::materialize(
+            endpoint,
+            key,
+            db,
+            Some(main),
+            &view["next"],
+        ));
+    }
     Ok(seat_reason_of(&view).unwrap_or_else(|| idle.reason()))
 }
 
@@ -153,7 +165,13 @@ fn cost_limited(db: &Connection, task: &Task) -> bool {
 
 fn condition_label(work: &GoalWork) -> String {
     work.conditions
-        .first()
+        .iter()
+        .find(|condition| {
+            !matches!(
+                condition.square,
+                board_generated::Square::Met | board_generated::Square::Dropped
+            )
+        })
         .map(|condition| condition.text.clone())
         .unwrap_or_else(|| work.title.clone())
 }
@@ -194,6 +212,25 @@ pub fn project<C>(
     let mut open_without_work: Option<&Goal> = None;
     for goal in &open {
         if goal.work.is_empty() {
+            if let Some(mission) = journal.missions.iter().find(|m| m.id == goal.mission) {
+                let revision = mission.current();
+                if let Some(condition) = super::next_create::numbered_conditions(&revision.intent)
+                    .into_iter()
+                    .next()
+                {
+                    return Ok(Some(NextWork {
+                        action: "create",
+                        mission: Some(goal.mission.clone()),
+                        task: None,
+                        title: Some(revision.title.clone()),
+                        condition: Some(condition.clone()),
+                        phase: None,
+                        actor: Some("main".into()),
+                        why: Some(format!("revision {}", revision.revision)),
+                        reason: format!("goal revision condition has no task: {condition}"),
+                    }));
+                }
+            }
             open_without_work.get_or_insert(goal);
             continue;
         }
