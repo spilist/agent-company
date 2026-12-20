@@ -251,18 +251,22 @@ test('commander sees steps and a one-time vault reveal on the phone, recovers a 
     await expect(full.locator('.steps')).toContainText('Open Tailscale Access controls');
     await expect(full.locator('.steps')).toContainText('Add the Grok Bot token');
     await expect(full.getByText('Needs vault secret GROK_TOKEN.')).toBeVisible();
-    // The server records the first reveal, and the phone loses its response.
-    let dropped = false;
+    // The server records the reveal and the phone gets a cut body, then a recovery whose connection resets.
+    let lost = 0;
     await page.route('**/api/secret-reveal', async route => {
-      if (dropped) return route.continue();
-      dropped = true;
-      await route.fetch();
+      lost += 1;
+      if (lost > 2) return route.continue();
+      const response = await route.fetch();
+      if (lost === 1) { const body = await response.text(); expect(body.slice(0, -6)).toContain(secret.slice(0, 8)); return route.fulfill({ response, body: body.slice(0, -6) }); }
       await route.abort('connectionreset');
     });
     await full.getByRole('button', { name: 'Reveal secret once', exact: true }).tap();
     await expect(full.getByText('The response was lost. Tap Recover secret to get it again.')).toBeVisible();
-    await expect(full.getByText(secret, { exact: true })).toHaveCount(0);
+    await expect(full.getByText(secret.slice(0, 8))).toHaveCount(0);
     expect((await f.state()).questions.find(q => q.id === question)!.secret_revealed).toBe(true);
+    await full.getByRole('button', { name: 'Recover secret', exact: true }).tap();
+    await expect(full.getByText('The response was lost. Tap Recover secret to get it again.')).toBeVisible();
+    await expect(full.getByText(secret.slice(0, 8))).toHaveCount(0);
     await full.getByRole('button', { name: 'Recover secret', exact: true }).tap();
     await expect(full.getByText(secret, { exact: true })).toBeVisible();
     expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain(secret);
@@ -273,7 +277,7 @@ test('commander sees steps and a one-time vault reveal on the phone, recovers a 
     await page.reload();
     const openGrounds = async () => { const card = decisions.locator(`[data-decision="${question}"]`); await expect(card).toContainText('Open the Grok console and register the bot.'); if (await card.getByRole('link', { name: /Read grounds/ }).isVisible()) await card.getByRole('link', { name: /Read grounds/ }).click(); return decisions.locator(`[data-decision="${question}"]`); };
     let again = await openGrounds();
-    await expect(again.getByText('Secret GROK_TOKEN was issued and recovered 1 time, but you have not confirmed holding it.', { exact: false })).toBeVisible();
+    await expect(again.getByText('Secret GROK_TOKEN was issued and recovered 2 times, but you have not confirmed holding it.', { exact: false })).toBeVisible();
     await again.getByRole('button', { name: 'Recover secret', exact: true }).tap();
     await expect(again.getByText(secret, { exact: true })).toBeVisible();
     const confirmed = page.waitForResponse(r => r.url().endsWith('/api/secret-reveal') && r.request().postData()?.includes('"shown"') === true);
