@@ -247,7 +247,7 @@ fn a_listener_lost_after_idle_before_the_post_leaves_input_pending_for_reconnect
         "the result of the send after a successful idle read",
         || {
             let refused = std::fs::read_to_string(&log).unwrap_or_default()
-                .contains(r#"reason="overlord: connection refused"#);
+                .contains(r#"reason="peer: overlord: connection refused"#);
             let delivery = w.show()["delivery"].clone();
             (refused || delivery["attempts"][0]["problem"].is_string()).then_some(delivery)
         },

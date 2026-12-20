@@ -1,4 +1,4 @@
-use super::{Message, NOW, Observation, Receiver, Result, journal, overlord};
+use super::{Message, NOW, Observation, Receiver, Refusal, Result, journal, overlord};
 use rusqlite::{Connection, params};
 
 pub(super) fn note(
@@ -6,7 +6,7 @@ pub(super) fn note(
     session: &str,
     receiver: Receiver,
     detail: String,
-    refused: Vec<Message>,
+    (refused, refusal): (Vec<Message>, Option<Refusal>),
     target: Option<(&str, &str)>,
 ) -> Result<()> {
     let previous: Vec<Observation> = journal::store::query(
@@ -14,10 +14,9 @@ pub(super) fn note(
         "SELECT document FROM workspace_receivers WHERE session=?1",
         [session],
     )?;
-    if previous
-        .first()
-        .is_some_and(|p| p.receiver == receiver && p.detail == detail && p.refused == refused)
-    {
+    if previous.first().is_some_and(|p| {
+        p.receiver == receiver && p.detail == detail && p.refused == refused && p.refusal == refusal
+    }) {
         return Ok(());
     }
     let observation = Observation {
@@ -28,17 +27,14 @@ pub(super) fn note(
         action: String::new(),
         blocked: false,
         refused,
+        refusal,
         observed_at: db.query_row(NOW, [], |r| r.get(0))?,
     };
     db.execute("INSERT INTO workspace_receivers(session,document) VALUES (?1,?2) ON CONFLICT(session) DO UPDATE SET document=excluded.document",params![session,serde_json::to_string(&observation)?])?;
     let messages = &observation.refused;
     if !messages.is_empty() {
         let shape = match target {
-            Some((base, pane))
-                if observation
-                    .detail
-                    .starts_with("overlord: agent input is not clear") =>
-            {
+            Some((base, pane)) if observation.refusal == Some(Refusal::InputBox) => {
                 overlord::prompt_shape(base, pane).unwrap_or_else(|| "unavailable".into())
             }
             _ => "not sampled".into(),

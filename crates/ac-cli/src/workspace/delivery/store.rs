@@ -1,5 +1,5 @@
 use super::{
-    generated::{self, Receiver},
+    generated::{self, Receiver, Refusal},
     hook,
     overlord::{self, Pane as OPane},
     render,
@@ -70,9 +70,9 @@ pub fn project(
         Waiting::read(db, thread, id)?.due_at(db)
     })?;
     for seen in &mut receivers {
-        let refusing = refusing_now(db, seen)?;
-        seen.action = generated::receiver_action_for(seen.receiver, refusing);
-        seen.blocked = generated::receiver_blocked(seen.receiver, refusing);
+        let refusal = refusing_now(db, seen)?;
+        seen.action = generated::receiver_action_for(seen.receiver, refusal);
+        seen.blocked = generated::receiver_blocked(seen.receiver, refusal);
     }
     let prior_main = db
         .prepare(
@@ -99,7 +99,9 @@ pub fn project(
     })
 }
 
-fn refusing_now(db: &Connection, seen: &Observation) -> Result<bool> {
+/// The cause of the observed refusal while a refused message is still pending at the text it
+/// was offered, else `absent`. A refusal stored without its cause reads as `other`.
+fn refusing_now(db: &Connection, seen: &Observation) -> Result<Refusal> {
     let mut found = db.prepare(&format!(
         "SELECT 1 {UNREAD} AND c.id=?3 AND c.latest_digest=?4"
     ))?;
@@ -114,10 +116,13 @@ fn refusing_now(db: &Connection, seen: &Observation) -> Result<bool> {
         if let Some(thread) = thread
             && found.exists(params![thread, seen.session, message.id, message.digest])?
         {
-            return Ok(true);
+            return Ok(seen
+                .refusal
+                .filter(|cause| *cause != Refusal::Absent)
+                .unwrap_or(Refusal::Other));
         }
     }
-    Ok(false)
+    Ok(Refusal::Absent)
 }
 
 pub(super) fn identity() -> Result<String> {
@@ -374,7 +379,7 @@ fn serve(
         };
         (known, detail, target)
     };
-    let mut refused = vec![];
+    let (mut refused, mut refusal) = (vec![], None);
     if let Some((host, pane)) = target
         && let Some((id, text)) = claim(
             db,
@@ -390,10 +395,16 @@ fn serve(
     {
         match overlord::deliver_pane(&host.base, pane, &session.provider_session, &id, &text) {
             Ok(None) => {}
-            Ok(Some(refusal)) => match undo::undo(db, &session.id, &id) {
+            Ok(Some((cause, reason))) => match undo::undo(db, &session.id, &id) {
                 Ok(delivery) => {
                     refused = delivery.messages;
-                    detail = refusal;
+                    refusal = Some(cause);
+                    // A peer's refusal names the peer, whose overlord the person checks.
+                    detail = if host.name == hosts[0].name {
+                        reason
+                    } else {
+                        format!("{}: {reason}", host.name)
+                    };
                 }
                 Err(error) => {
                     eprintln!("ac: refused delivery {id} was not taken back: {error:#}");
@@ -421,7 +432,7 @@ fn serve(
         &session.id,
         known,
         said.collect::<Vec<_>>().join(" · "),
-        refused,
+        (refused, refusal),
         target.as_ref().map(|(h, p)| (h.base.as_str(), p.label())),
     )
 }
@@ -429,5 +440,7 @@ fn serve(
 #[cfg(test)]
 pub(in crate::workspace) use selection::{receipt_fact_selected_ids, selected_ids};
 
+#[cfg(test)]
+mod refusal_tests;
 #[cfg(test)]
 mod tests;

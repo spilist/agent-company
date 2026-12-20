@@ -213,13 +213,16 @@ pub fn keys(
     Ok(post(base, "keys", body)?.err())
 }
 
+/// Overlord's refusal of a send: its cause and the reason as shown.
+pub(super) type Refused = (super::generated::Refusal, String);
+
 pub(super) fn deliver_pane(
     base: &str,
     pane: &Pane,
     session: &str,
     id: &str,
     text: &str,
-) -> Result<Option<String>> {
+) -> Result<Option<Refused>> {
     deliver(
         base,
         &pane.pane,
@@ -237,17 +240,27 @@ pub(super) fn deliver(
     id: &str,
     text: &str,
     prompt: bool,
-) -> Result<Option<String>> {
+) -> Result<Option<Refused>> {
     let mut body = json!({"pane":pane,"text":text,"submit":true,"id":id,
         "expect_session_id":session,"expect_idle":true});
     if prompt {
         body["delivery"] = json!(true);
     }
     match post(base, "keys", body) {
-        Err(error) if unheard(error.as_ref()) => Ok(Some("overlord: connection refused".into())),
+        Err(error) if unheard(error.as_ref()) => Ok(Some((
+            super::generated::refusal_of(true, false),
+            "overlord: connection refused".into(),
+        ))),
         Err(error) => Err(error),
         Ok(Ok(_)) => Ok(None),
-        Ok(Err(refusal)) => Ok(Some(refusal)),
+        Ok(Err(reason)) => {
+            let input_not_clear =
+                reason.strip_prefix("overlord: ") == Some(refusal::INPUT_NOT_CLEAR);
+            Ok(Some((
+                super::generated::refusal_of(false, input_not_clear),
+                reason,
+            )))
+        }
     }
 }
 
@@ -332,6 +345,9 @@ pub fn close(base: &str, pane: &str) -> Result<()> {
 #[path = "../../../../../vendor/overlord/src/file_state/input_box/row.rs"]
 mod row;
 
+#[path = "../../../../../vendor/overlord/src/daemon/input/refusal.rs"]
+pub(super) mod refusal;
+
 pub(super) fn prompt_shape(base: &str, pane: &str) -> Option<String> {
     let number = pane.strip_prefix('%')?.parse::<u64>().ok()?;
     let frame: Value = read(base, &format!("screen?pane=%25{number}&ansi=1")).ok()?;
@@ -410,7 +426,10 @@ mod tests {
         );
         assert_eq!(
             deliver(&base, "%5", "session", "delivery-1", "hello", true).unwrap(),
-            Some("overlord: connection refused".into())
+            Some((
+                super::super::generated::Refusal::Unreachable,
+                "overlord: connection refused".into()
+            ))
         );
     }
 }

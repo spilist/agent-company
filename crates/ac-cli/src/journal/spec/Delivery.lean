@@ -421,6 +421,9 @@ rust_module rules where
   emit_fn Receiver.label
   emit_fn Receiver.action
   emit_fn Receiver.needsAction
+  emit_type Refusal "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_fn Refusal.of
+  emit_fn Refusal.action
   emit_fn Receiver.blocked
   emit_fn Receiver.actionFor
   emit_fn Receiver.certain

@@ -380,20 +380,61 @@ pub fn receiver_needs_action(x: Receiver) -> bool {
     }
 }
 
-/// A ready receiver still blocks delivery while it refused a message that is pending now
-/// (for example a draft in its input box): the person must clear it. A refusal of a message that
-/// is no longer pending, or that was delivered since, is history and asks for nothing.
+/// Why the receiver refused a message that is still pending at the text it was offered.
+/// `absent`: no current refusal. `inputBox`: overlord reported the receiver's input box not clear,
+/// which is a draft, a menu or a confirmation, so the advice is to look rather than to submit.
+/// `unreachable`: the send could not reach the overlord whose pane reading had just answered.
+/// `other`: any other refusal, or one recorded before its cause was kept; the shown reason names it.
+/// A refusal that only raced a change (not idle, a question opened, the session guessed) is read
+/// as that receiver state at the next observation, which carries the state's own action.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Refusal {
+    Absent,
+    InputBox,
+    Unreachable,
+    Other,
+}
+
+/// How the controller classifies a send that overlord refused: an unreachable overlord is known
+/// by the failed connection itself, and the input box only by overlord's own input-box reason.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn receiver_blocked(r: Receiver, refused_now: bool) -> bool {
-    receiver_needs_action(r) || ((r == Receiver::Ready) && refused_now)
+pub fn refusal_of(unreachable: bool, input_not_clear: bool) -> Refusal {
+    if unreachable {
+        Refusal::Unreachable
+    } else if input_not_clear {
+        Refusal::InputBox
+    } else {
+        Refusal::Other
+    }
 }
 
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn receiver_action_for(r: Receiver, refused_now: bool) -> String {
-    if (r == Receiver::Ready) && refused_now {
-        "Clear or submit the receiver's input box so the held messages can be typed, or read them with ac workspace show".to_owned()
+pub fn refusal_action(x: Refusal) -> String {
+    match x {
+        Refusal::Absent => receiver_action(Receiver::Ready),
+        Refusal::InputBox => "Look at the receiver's pane: a draft, menu or confirmation occupies its input box; resolve it there, or read the held messages with ac workspace show".to_owned(),
+        Refusal::Unreachable => "Check the Overlord service and network of the host in the reason, or read the held messages with ac workspace show".to_owned(),
+        Refusal::Other => "The receiver refused the held messages for the reason shown; if it persists they cannot be typed there, so read them with ac workspace show".to_owned(),
+    }
+}
+
+/// A ready receiver still blocks delivery while it refused a message that is pending now: the
+/// person acts on the refusal's own cause. A refusal of a message that is no longer pending, or that
+/// was delivered since, is history (`absent`) and asks for nothing.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn receiver_blocked(r: Receiver, refusal: Refusal) -> bool {
+    receiver_needs_action(r) || ((r == Receiver::Ready) && !(refusal == Refusal::Absent))
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn receiver_action_for(r: Receiver, refusal: Refusal) -> String {
+    if r == Receiver::Ready {
+        refusal_action(refusal)
     } else {
         receiver_action(r)
     }
@@ -748,6 +789,28 @@ impl crate::test_lean::Case for Receiver {
 
 #[cfg(test)]
 #[rustfmt::skip]
+impl crate::test_lean::Case for Refusal {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Absent" => Self::Absent,
+            "InputBox" => Self::InputBox,
+            "Unreachable" => Self::Unreachable,
+            "Other" => Self::Other,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Absent => serde_json::json!(["Absent"]),
+            Self::InputBox => serde_json::json!(["InputBox"]),
+            Self::Unreachable => serde_json::json!(["Unreachable"]),
+            Self::Other => serde_json::json!(["Other"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
 impl crate::test_lean::Case for Standing {
     fn read(value: &serde_json::Value) -> Self {
         match value[0].as_str().unwrap() {
@@ -799,6 +862,8 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "receiver_label" => receiver_label(Case::read(&args[0])).show(),
         "receiver_action" => receiver_action(Case::read(&args[0])).show(),
         "receiver_needs_action" => receiver_needs_action(Case::read(&args[0])).show(),
+        "refusal_of" => refusal_of(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "refusal_action" => refusal_action(Case::read(&args[0])).show(),
         "receiver_blocked" => receiver_blocked(Case::read(&args[0]), Case::read(&args[1])).show(),
         "receiver_action_for" => receiver_action_for(Case::read(&args[0]), Case::read(&args[1])).show(),
         "receiver_certain" => receiver_certain(Case::read(&args[0])).show(),

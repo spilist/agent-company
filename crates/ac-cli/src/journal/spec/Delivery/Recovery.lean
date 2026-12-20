@@ -44,27 +44,60 @@ theorem needs_action_exactly_for_a_blocked_or_questioned_receiver (r : Receiver)
 theorem every_receiver_has_an_action (r : Receiver) : r.action ≠ "" := by
   cases r <;> simp [Receiver.action]
 
-/-- A ready receiver still blocks delivery while it refused a message that is pending now
-(for example a draft in its input box): the person must clear it. A refusal of a message that
-is no longer pending, or that was delivered since, is history and asks for nothing. -/
-def Receiver.blocked (r : Receiver) (refusedNow : Bool) : Bool :=
-  r.needsAction || (r == .ready && refusedNow)
+/-- Why the receiver refused a message that is still pending at the text it was offered.
+`absent`: no current refusal. `inputBox`: overlord reported the receiver's input box not clear,
+which is a draft, a menu or a confirmation, so the advice is to look rather than to submit.
+`unreachable`: the send could not reach the overlord whose pane reading had just answered.
+`other`: any other refusal, or one recorded before its cause was kept; the shown reason names it.
+A refusal that only raced a change (not idle, a question opened, the session guessed) is read
+as that receiver state at the next observation, which carries the state's own action. -/
+inductive Refusal where
+  | absent | inputBox | unreachable | other
+  deriving Repr, DecidableEq
 
-def Receiver.actionFor (r : Receiver) (refusedNow : Bool) : String :=
-  if r == .ready && refusedNow then
-    "Clear or submit the receiver's input box so the held messages can be typed, or read them with ac workspace show"
-  else r.action
+/-- How the controller classifies a send that overlord refused: an unreachable overlord is known
+by the failed connection itself, and the input box only by overlord's own input-box reason. -/
+def Refusal.of (unreachable inputNotClear : Bool) : Refusal :=
+  if unreachable then .unreachable else if inputNotClear then .inputBox else .other
 
-theorem a_ready_receiver_blocks_exactly_while_it_refuses_a_pending_message (refusedNow : Bool) :
-    Receiver.blocked .ready refusedNow = refusedNow := by
-  cases refusedNow <;> simp [Receiver.blocked, Receiver.needsAction]
+def Refusal.action : Refusal → String
+  | .absent => Receiver.action .ready
+  | .inputBox => "Look at the receiver's pane: a draft, menu or confirmation occupies its input box; resolve it there, or read the held messages with ac workspace show"
+  | .unreachable => "Check the Overlord service and network of the host in the reason, or read the held messages with ac workspace show"
+  | .other => "The receiver refused the held messages for the reason shown; if it persists they cannot be typed there, so read them with ac workspace show"
 
-theorem refusal_changes_no_other_receiver (r : Receiver) (refusedNow : Bool) (h : r ≠ .ready) :
-    r.blocked refusedNow = r.needsAction ∧ r.actionFor refusedNow = r.action := by
+/-- A ready receiver still blocks delivery while it refused a message that is pending now: the
+person acts on the refusal's own cause. A refusal of a message that is no longer pending, or that
+was delivered since, is history (`absent`) and asks for nothing. -/
+def Receiver.blocked (r : Receiver) (refusal : Refusal) : Bool :=
+  r.needsAction || (r == .ready && !(refusal == .absent))
+
+def Receiver.actionFor (r : Receiver) (refusal : Refusal) : String :=
+  if r == .ready then refusal.action else r.action
+
+theorem a_ready_receiver_blocks_exactly_while_a_refusal_is_current (refusal : Refusal) :
+    Receiver.blocked .ready refusal = !(refusal == .absent) := by
+  cases refusal <;> simp [Receiver.blocked, Receiver.needsAction]
+
+theorem refusal_changes_no_other_receiver (r : Receiver) (refusal : Refusal) (h : r ≠ .ready) :
+    r.blocked refusal = r.needsAction ∧ r.actionFor refusal = r.action := by
   cases r <;> simp_all [Receiver.blocked, Receiver.actionFor]
 
-theorem a_blocked_receiver_has_an_action (r : Receiver) (refusedNow : Bool) :
-    r.actionFor refusedNow ≠ "" := by
-  cases r <;> cases refusedNow <;> simp [Receiver.actionFor, Receiver.action]
+theorem input_box_advice_only_when_overlord_reports_the_input_box (r : Receiver) (refusal : Refusal) :
+    r.actionFor refusal = Refusal.inputBox.action ↔ r = .ready ∧ refusal = .inputBox := by
+  cases r <;> cases refusal <;> simp [Receiver.actionFor, Refusal.action, Receiver.action]
+
+theorem every_refusal_cause_has_its_own_action (a b : Refusal) :
+    Receiver.actionFor .ready a = Receiver.actionFor .ready b ↔ a = b := by
+  cases a <;> cases b <;> simp [Receiver.actionFor, Refusal.action, Receiver.action]
+
+theorem only_a_failed_connection_reads_as_unreachable (unreachable inputNotClear : Bool) :
+    (Refusal.of unreachable inputNotClear = .unreachable ↔ unreachable = true) ∧
+    (Refusal.of unreachable inputNotClear = .inputBox ↔ unreachable = false ∧ inputNotClear = true) := by
+  cases unreachable <;> cases inputNotClear <;> decide
+
+theorem a_blocked_receiver_has_an_action (r : Receiver) (refusal : Refusal) :
+    r.actionFor refusal ≠ "" := by
+  cases r <;> cases refusal <;> simp [Receiver.actionFor, Refusal.action, Receiver.action]
 
 end AcDelivery
