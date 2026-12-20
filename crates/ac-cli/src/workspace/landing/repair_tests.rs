@@ -29,11 +29,61 @@ fn gate_retry_is_one_comment_per_report_and_one_attempt_per_commit() {
         report: report.into(),
         commit: commit.into(),
     };
-    assert!(gate_retry(&db, root, "main", &work("r1", &first), "retry r1".into()).unwrap());
-    assert!(!gate_retry(&db, root, "main", &work("r1", &first), "retry r1".into()).unwrap());
-    assert!(!gate_retry(&db, root, "main", &work("r2", &first), "retry r2".into()).unwrap());
-    assert!(gate_retry(&db, root, "main", &work("r2", &second), "retry r2".into()).unwrap());
-    assert!(!gate_retry(&db, root, "main", &work("r3", &second), "retry r3".into()).unwrap());
+    assert!(
+        gate_retry(
+            &db,
+            root,
+            "main",
+            &work("r1", &first),
+            "retry r1".into(),
+            "spent r1".into()
+        )
+        .unwrap()
+    );
+    assert!(
+        !gate_retry(
+            &db,
+            root,
+            "main",
+            &work("r1", &first),
+            "retry r1".into(),
+            "spent r1".into()
+        )
+        .unwrap()
+    );
+    assert!(
+        !gate_retry(
+            &db,
+            root,
+            "main",
+            &work("r2", &first),
+            "retry r2".into(),
+            "spent r2".into()
+        )
+        .unwrap()
+    );
+    assert!(
+        gate_retry(
+            &db,
+            root,
+            "main",
+            &work("r2", &second),
+            "retry r2".into(),
+            "spent r2".into()
+        )
+        .unwrap()
+    );
+    assert!(
+        !gate_retry(
+            &db,
+            root,
+            "main",
+            &work("r3", &second),
+            "retry r3".into(),
+            "spent r3".into()
+        )
+        .unwrap()
+    );
     let comments: i64 = db
             .query_row(
                 "SELECT count(*) FROM workspace_comments WHERE thread='ws-open-task' AND id LIKE 'repair-%'",
@@ -42,6 +92,14 @@ fn gate_retry_is_one_comment_per_report_and_one_attempt_per_commit() {
             )
             .unwrap();
     assert_eq!(comments, 2);
+    let spent: Vec<String> = db
+        .prepare("SELECT body FROM workspace_comments WHERE thread='ws-open-task' AND id LIKE 'landing-limit-%' ORDER BY sequence")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .map(|body| body.unwrap())
+        .collect();
+    assert_eq!(spent, ["spent r2", "spent r3"]);
     let _ = journal::store::SCHEMA_VERSION;
 }
 

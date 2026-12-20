@@ -70,14 +70,11 @@ pub(super) fn comment(
     submit(db, root, &request)
 }
 
-/// The key of the notice that a report found its automatic repair bound already spent.
 pub(super) fn limit_key(task: &str, report: &str) -> String {
     let digest = storage::digest(format!("limit:{task}:{report}").as_bytes());
-    format!("repair-limit-{}", &digest[..32])
+    format!("landing-limit-{}", &digest[..32])
 }
 
-/// Say once per report that its conflict or review bound is spent. Unlike a repair comment it is
-/// no restart trigger for the automatic resume; it lets the handoff reopen the task for a member.
 pub(super) fn limit_comment(
     db: &Connection,
     root: &Path,
@@ -157,6 +154,7 @@ pub(super) fn gate_retry(
     main: &str,
     work: &Work,
     body: String,
+    spent: String,
 ) -> Result<bool> {
     let digest = storage::digest(format!("{}:{}", work.task, work.report).as_bytes());
     let key = format!("repair-{}", &digest[..32]);
@@ -175,6 +173,7 @@ pub(super) fn gate_retry(
     )?;
     let attempts = u64::try_from(attempts.max(0))?;
     if !crate::workspace::worker::generated::gate_retry_allowed(attempts) {
+        limit_comment(db, root, main, work, spent)?;
         return Ok(false);
     }
     comment(db, root, main, work, body)?;
@@ -280,7 +279,6 @@ pub(super) fn retry_body(
         );
     }
     let ci = observed["ci"].as_str().unwrap_or("");
-    // What became of the single same-tree rerun the queue asks for before a repair.
     let rerun = match observed["rerun"].as_str() {
         None => "재실행하지 않았습니다",
         Some("failed") => "같은 트리 재실행을 요청하지 못했습니다",
@@ -312,7 +310,6 @@ pub(super) fn retry_body(
     )
 }
 
-/// What a report that found its repair bound spent tells the next member.
 pub(super) fn limit_body(work: &Work, observed: &Value) -> String {
     if observed["conflict"] == true {
         return format!(

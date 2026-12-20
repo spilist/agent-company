@@ -234,8 +234,6 @@ pub(super) fn step(
             tx.execute("INSERT INTO landing_install_fence(task,report,merged_commit) VALUES(?1,?2,?3) ON CONFLICT(task) DO UPDATE SET report=excluded.report,merged_commit=excluded.merged_commit", params![work.task, work.report, commit])?;
         }
         Some("rerun") if serial => {
-            // Record what is asked before asking, as enqueue and install do: an unknown outcome
-            // then waits for the asked attempt to change, and expires rather than repeating.
             let id = result["run_id"].as_str().ok_or("Missing rerun run")?;
             let run = format!("{id}:{}", result["run_attempt"].as_u64().unwrap_or(0));
             tx.execute("INSERT INTO landing_rerun(task,report,head,run,asked) VALUES(?1,?2,?3,?4,unixepoch('now')) ON CONFLICT(task) DO UPDATE SET report=excluded.report,head=excluded.head,run=excluded.run,asked=excluded.asked", params![work.task, work.report, work.commit, run])?;
@@ -313,7 +311,7 @@ pub(super) fn step(
     }
     tx.commit()?;
     if let Some(id) = rerun_after
-        && let Err(error) = serial::rerun(&id)
+        && let Err(error) = super::rerun::request(&id)
     {
         pass.reasons.push(format!(
             "Queue report {} rerun of run {id} not confirmed. {error}",
@@ -369,8 +367,6 @@ pub(super) fn retry(
     }
     match body {
         Some(text) => comment(tx, root, actor, work, text)?,
-        // A spent bound stops the automatic resume, not the work: say so, so the handoff can
-        // reopen the task for a member instead of leaving it reported without a word.
         None => limit_comment(tx, root, actor, work, limit_body(work, observed))?,
     }
     tx.execute(

@@ -33,11 +33,9 @@ impl Fixture {
         store::apply(&self.root, &request, "authenticated_workspace")
     }
 
-    /// A delivered report of a task judged by `consumer`, its conversation routed to the main role.
     fn new(consumer: &str) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().to_owned();
-        // The report's commit is a fixture, not a checkout object.
         std::fs::write(root.join("report-commit-fixture"), "").unwrap();
         let db = storage::database(&root.join("journal.sqlite3")).unwrap();
         let mut f = Self {
@@ -63,7 +61,6 @@ impl Fixture {
         for session in ["worker-a", "worker-b"] {
             f.apply("commander", &format!("grant-{session}"), json!({"operation":"grant","session":session,"scope":{"kind":"company"},"capabilities":["work"],"source":source,"reason":"Standing member"})).unwrap();
         }
-        // Work routed to the main role, as a standing member finds it.
         f.db.execute(
             "UPDATE workspace_threads SET route_role='main' WHERE target_key=?1",
             [format!("task:{TASK}")],
@@ -107,7 +104,6 @@ impl Fixture {
             .to_owned()
     }
 
-    /// The queue's repair request, made `seconds` ago, and landing's retry of the report.
     fn request_repair(&self, seconds: i64) {
         repair::comment(
             &self.db,
@@ -138,19 +134,14 @@ impl Fixture {
 
 const NEVER: Option<&Holders> = Some(&[]);
 
-/// A report the queue sent back for repair, with nobody resuming it, returns to ready by main's
-/// rejection once the grace has passed and a standing member can take it from the checkpoint.
 #[test]
 fn an_unresumed_repair_returns_to_ready_with_its_checkpoint_and_a_member_takes_it() {
     let f = Fixture::new("main");
-    // No repair requested yet: a reported task waits for landing.
     assert!(f.sweep(NEVER).is_empty());
     assert_eq!(f.phase(), "reported");
-    // A fresh request is still the original worker's to resume.
     f.request_repair(0);
     f.sweep(NEVER);
     assert_eq!(f.phase(), "reported");
-    // A request stamped ahead of the clock (a rollback) counts as just made.
     f.age(-600);
     f.sweep(NEVER);
     assert_eq!(f.phase(), "reported", "clock rollback");
@@ -158,7 +149,6 @@ fn an_unresumed_repair_returns_to_ready_with_its_checkpoint_and_a_member_takes_i
     f.sweep(NEVER);
     assert_eq!(f.phase(), "reported", "inside the grace");
     f.age(310);
-    // Each claim landing or a resume still holds keeps the task reported.
     for (fault, undo) in [
         (
             "INSERT INTO landing_queue_attempt VALUES('ws-open-task','x')",
@@ -178,8 +168,6 @@ fn an_unresumed_repair_returns_to_ready_with_its_checkpoint_and_a_member_takes_i
         assert_eq!(f.phase(), "reported", "{fault}");
         f.db.execute_batch(undo).unwrap();
     }
-    // A worker that may still be on the task gets an hour: an automatic resume named for it, a
-    // slot whose record names it, the sortie owner's own slot, or holders that cannot be read.
     let automatic = format!("{}7", resume::prefix(TASK));
     let holders: [Vec<(String, Option<String>)>; 3] = [
         vec![(automatic, None)],
@@ -195,14 +183,18 @@ fn an_unresumed_repair_returns_to_ready_with_its_checkpoint_and_a_member_takes_i
     f.age(3590);
     f.sweep(Some(&holders[2]));
     assert_eq!(f.phase(), "reported", "still inside the hour");
-    // The reporting member kept the route; a member could not take it until it is main's again.
     f.db.execute(
         "UPDATE workspace_threads SET session='worker-a', route_role=NULL WHERE target_key=?1",
         [format!("task:{TASK}")],
     )
     .unwrap();
-    // Past the hour a held slot is treated as abandoned.
     f.age(3610);
+    f.sweep(Some(&holders[0]));
+    assert_eq!(
+        f.phase(),
+        "reported",
+        "a starting resume is never displaced"
+    );
     let reasons = f.sweep(Some(&holders[2]));
     assert!(reasons.is_empty(), "{reasons:?}");
     let handed = task(&f.db);
@@ -232,7 +224,6 @@ fn an_unresumed_repair_returns_to_ready_with_its_checkpoint_and_a_member_takes_i
         )
         .unwrap();
     assert_eq!((session.as_str(), role.as_deref()), ("main", Some("main")));
-    // A second pass finds nothing reported and writes nothing.
     let count = || -> i64 {
         f.db.query_row(
             "SELECT count(*) FROM workspace_requests WHERE key LIKE 'landing-handoff-%'",
@@ -244,7 +235,6 @@ fn an_unresumed_repair_returns_to_ready_with_its_checkpoint_and_a_member_takes_i
     let before = count();
     assert!(f.sweep(NEVER).is_empty());
     assert_eq!(count(), before);
-    // Another standing member takes the reopened task without main.
     let next = f
         .apply(
             "worker-b",
@@ -256,8 +246,6 @@ fn an_unresumed_repair_returns_to_ready_with_its_checkpoint_and_a_member_takes_i
     assert_eq!(f.phase(), "running");
 }
 
-/// Main may not judge a task the commander judges, so the handoff is refused as a whole: the
-/// route stays where it was, the task stays reported, and the pass says why.
 #[test]
 fn a_refused_handoff_changes_nothing_and_says_why() {
     let f = Fixture::new("commander");
@@ -287,8 +275,6 @@ fn a_refused_handoff_changes_nothing_and_says_why() {
     );
 }
 
-/// A report that finds its conflict bound spent gets no restart trigger, but it says so, and the
-/// handoff reopens it like any other unresumed repair.
 #[test]
 fn a_spent_conflict_bound_is_said_and_reopened_for_a_member() {
     let f = Fixture::new("main");
@@ -301,7 +287,7 @@ fn a_spent_conflict_bound_is_said_and_reopened_for_a_member() {
     super::super::step::retry(&f.db, &f.root, "main", &f.work(), &json!({"conflict":true}))
         .unwrap();
     let ids: Vec<String> =
-        f.db.prepare("SELECT id FROM workspace_comments WHERE thread=?1 AND id LIKE 'repair-%'")
+        f.db.prepare("SELECT id FROM workspace_comments WHERE thread=?1 AND (id LIKE 'repair-%' OR id LIKE 'landing-limit-%')")
             .unwrap()
             .query_map([TASK], |r| r.get(0))
             .unwrap()
@@ -317,7 +303,6 @@ fn a_spent_conflict_bound_is_said_and_reopened_for_a_member() {
         [&ids[0]],
     )
     .unwrap();
-    // A slot held for some other task does not hold this one.
     let elsewhere = [("cron-x".to_owned(), Some("ws-other-task".to_owned()))];
     assert!(f.sweep(Some(&elsewhere)).is_empty());
     assert_eq!(f.phase(), "ready");

@@ -50,7 +50,6 @@ pub(super) struct Trial {
 pub(super) struct CiHold {
     pub state: &'static str,
     pub run_id: Option<String>,
-    /// The run attempt this observation read, so a rerun's own result is told from the earlier one.
     pub attempt: Option<u64>,
     pub failed_jobs: Vec<String>,
     message: String,

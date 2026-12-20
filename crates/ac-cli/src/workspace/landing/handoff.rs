@@ -1,11 +1,3 @@
-//! Hand a repair nobody resumed back to ready (Lean `repairHandoff`).
-//!
-//! Members wake only for ready work, so a reported task whose repair the queue requested would
-//! otherwise wait for main to reject it by hand. After the grace (five minutes, or an hour while a
-//! worker still holds a slot for the task), the supervisor does exactly that as the current main:
-//! it returns the task conversation to main, so a member's take is routed, and rejects the report
-//! with the repair text and checkpoint commit as the summary. The report, its commit and the
-//! repair comment stay on the task.
 use super::{
     Result, Work, generated, repair,
     supervisor::{builtin_scope, task_repository},
@@ -23,7 +15,6 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 use std::path::Path;
 
-/// One reported task the rule hands back, with what the rejection carries.
 struct Due {
     work: Work,
     expected: Expected,
@@ -32,7 +23,6 @@ struct Due {
     reporter: String,
 }
 
-/// Whether landing still pursues this report or holds a queue or installation claim on the task.
 fn progressing(db: &Connection, work: &Work) -> Result<bool> {
     Ok(db.query_row(
         "SELECT EXISTS(SELECT 1 FROM landing_progress WHERE task=?1 AND report=?2 AND status IN ('active','done'))
@@ -43,24 +33,24 @@ fn progressing(db: &Connection, work: &Work) -> Result<bool> {
     )?)
 }
 
-/// Slot holders and open peer reservations as read before the transaction: owner and task.
 pub(super) type Holders = [(String, Option<String>)];
 
-/// Whether a worker may still be on this task: an automatic resume named for it, a slot whose
-/// record names it, or the slot of the sortie's own owner. Unread holders count as held.
-fn held(task: &Value, holders: Option<&Holders>) -> bool {
-    let Some(id) = task["id"].as_str() else {
-        return true;
-    };
+fn starting(id: &str, holders: Option<&Holders>) -> bool {
+    holders.is_some_and(|holders| {
+        holders
+            .iter()
+            .any(|(holder, _)| holder.starts_with(&resume::prefix(id)))
+    })
+}
+
+fn held(id: &str, task: &Value, holders: Option<&Holders>) -> bool {
     let owner = task["sorties"]
         .as_array()
         .and_then(|sorties| sorties.iter().find(|s| s["id"] == task["current_sortie"]))
         .and_then(|s| s["owner"].as_str());
     holders.is_none_or(|holders| {
         holders.iter().any(|(holder, held_task)| {
-            holder.starts_with(&resume::prefix(id))
-                || held_task.as_deref() == Some(id)
-                || owner == Some(holder.as_str())
+            held_task.as_deref() == Some(id) || owner == Some(holder.as_str())
         })
     })
 }
@@ -90,7 +80,6 @@ fn due(
         report: report.into(),
         commit: commit.into(),
     };
-    // The repair request, or the notice that the repair bound is spent, whichever came first.
     let requested: Option<(String, String, i64)> = db
         .query_row(
             "SELECT id, body, CAST(round((julianday('now') - julianday(recorded_at)) * 86400000.0) AS INTEGER)
@@ -106,7 +95,8 @@ fn due(
         task["state"]["phase"] == "reported",
         requested.is_some(),
         progressing(db, &work)?,
-        held(task, holders),
+        starting(id, holders),
+        held(id, task, holders),
         age,
     ) {
         return Ok(None);
@@ -148,7 +138,6 @@ fn request(key: String, main: &str, command: Command) -> Request {
     }
 }
 
-/// Return each task conversation not routed to main, then reject the report, as one change.
 fn hand_off(db: &Connection, root: &Path, main: &str, due: &Due) -> Result<()> {
     let work = &due.work;
     let mut routes = Vec::new();
@@ -218,9 +207,6 @@ fn hand_off(db: &Connection, root: &Path, main: &str, due: &Due) -> Result<()> {
     )
 }
 
-/// One handoff pass in its own transaction, so neither the queue's errors nor its own stop the
-/// other. `holders` is read before the transaction; nothing slow runs while it is open. Every
-/// failure becomes a hold reason.
 pub(super) fn pass(
     root: &Path,
     provider: &Path,
@@ -255,8 +241,6 @@ pub(super) fn pass(
     reasons
 }
 
-/// Hand off every due reported task. A refused handoff leaves that task unchanged and is returned
-/// as a hold reason.
 pub(super) fn run(
     db: &Connection,
     root: &Path,
