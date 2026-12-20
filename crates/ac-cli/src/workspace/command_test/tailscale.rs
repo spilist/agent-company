@@ -75,10 +75,6 @@ fn wait_until(mut ready: impl FnMut() -> bool) -> bool {
     false
 }
 
-/// Waits until the fake tailnet holds `count` grants, one of them exactly
-/// `tcp:{port}`, and the controller has recorded the outcome on `thread`.
-/// The controller posts to the tailnet before it commits that comment, so a
-/// test that only watches the grants can act while the comment is still due.
 fn wait_for_acl(w: &Workspace, api: &FakeApi, thread: &str, count: usize, port: u16, text: &str) {
     let ip = json!([format!("tcp:{port}")]);
     let shown = format!("`tcp:{port}`");
@@ -237,8 +233,7 @@ fn tailscale_board_decision_applies_with_conflict_recovery_and_secret_boundary()
         .unwrap();
     assert!(!plans.contains("fixture-secret-123"));
     assert!(!plans.contains("fixture-token"));
-    let stderr =
-        std::fs::read_to_string(w.directory.path().join("server.stderr")).unwrap_or_default();
+    let stderr = std::fs::read_to_string(w.directory.path().join("server.stderr")).unwrap();
     assert!(!stderr.contains("fixture-secret-123"));
     assert!(!stderr.contains("fixture-token"));
     let state = api.state.lock().unwrap();

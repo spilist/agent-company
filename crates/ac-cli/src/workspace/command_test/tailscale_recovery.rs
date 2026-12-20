@@ -127,14 +127,18 @@ fn post_412_lost_response_and_service_url_cli_recovery() {
     assert_eq!(api.post_successes(), 2);
     let after_lost = api.policy();
     assert_eq!(after_lost["hosts"]["seed"], "100.64.0.8");
+    let grant = |port: &str| json!({"src": ["tag:grokbot"], "dst": ["svc:ac"], "ip": [port]});
+    assert_eq!(
+        after_lost["grants"],
+        json!([grant("tcp:10000"), grant("tcp:10001")])
+    );
     assert!(w.show()["comments"].as_array().unwrap().iter().all(|c| {
         !c["body"]
             .as_str()
             .unwrap_or_default()
             .contains("이전 갱신이 적용됐을 수 있으니")
     }));
-    let stderr =
-        std::fs::read_to_string(w.directory.path().join("server.stderr")).unwrap_or_default();
+    let stderr = std::fs::read_to_string(w.directory.path().join("server.stderr")).unwrap();
     assert!(!stderr.contains("fixture-secret-123"));
     assert!(!stderr.contains("fixture-token"));
 }
