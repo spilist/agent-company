@@ -145,7 +145,7 @@ pub(crate) fn retain_local(view: &Value, list: &mut Vec<String>) {
     });
 }
 
-pub(super) fn rejected_elsewhere(task: &Value, main: &str) -> bool {
+pub(super) fn rework(task: &Value, main: &str) -> bool {
     let Some(rejection) = task["assessments"].as_array().and_then(|list| list.last()) else {
         return false;
     };

@@ -237,10 +237,8 @@ pub(crate) fn candidates(view: &Value, main: &str) -> Vec<String> {
         });
         let routed = match thread["session"].as_str() {
             None => true,
-            Some(session) => {
-                session == main
-                    || !registered.contains(session)
-                    || super::seat_policy::rejected_elsewhere(task, main)
+            Some(s) => {
+                s == main || !registered.contains(s) || super::seat_policy::rework(task, main)
             }
         };
         let incident = crate::workspace::perf::automatic(id);
