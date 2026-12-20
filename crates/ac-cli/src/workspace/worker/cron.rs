@@ -149,7 +149,6 @@ pub(super) fn tick(
         Err(error) => vec![error.to_string()],
     };
     let waiting = super::cron_work::stopped(&board);
-    // A stopped task is told apart from a live member's running task only when no member is live.
     let stopped = if recovery.live == 0 {
         waiting.clone()
     } else {

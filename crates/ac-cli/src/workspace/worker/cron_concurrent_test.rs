@@ -158,8 +158,6 @@ fn wakes_run_members_at_once_until_ready_work_is_covered_and_a_busy_member_hides
         }
     }
     assert_eq!(third["pending"], 2, "{third}");
-    // Backdated, the same two members are live but no longer starting, so the same ready
-    // work is not covered by them.
     let fourth = wake(root, port);
     await_starts(&events, 3, "busy members hid new ready work");
     fs::write(root.join("go"), "").unwrap();
