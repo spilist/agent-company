@@ -105,6 +105,23 @@ pub(super) fn any_work(db: &Connection, actor: &str) -> Result<bool> {
         }))
 }
 
+pub(super) fn may_assess(
+    granted: &[GrantView],
+    bound: &[CommissionView],
+    actor: &str,
+    task: &str,
+) -> bool {
+    let key = format!("task:{task}");
+    let target = Some(key.as_str());
+    actor == "commander"
+        || bound
+            .iter()
+            .any(|c| super::lifecycle::matches(c, actor, target, Capability::Assess, c.generation))
+        || granted
+            .iter()
+            .any(|g| matches(g, actor, target, Capability::Assess))
+}
+
 pub fn find(
     db: &Connection,
     actor: &str,

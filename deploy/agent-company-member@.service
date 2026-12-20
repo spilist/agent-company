@@ -1,5 +1,5 @@
 [Unit]
-Description=Agent Company member wake
+Description=Agent Company member wake %i
 After=agent-company-workspace.service
 
 [Service]
