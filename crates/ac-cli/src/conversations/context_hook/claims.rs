@@ -144,7 +144,9 @@ mod tests {
         assert_eq!(claims.withheld, 3);
         let text = render(&claims);
         assert!(text.contains("tests passed"));
-        assert!(!text.contains("abc123") && !text.contains("sk-live") && !text.contains("AAAAAAAA"));
+        assert!(
+            !text.contains("abc123") && !text.contains("sk-live") && !text.contains("AAAAAAAA")
+        );
     }
 
     #[test]

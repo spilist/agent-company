@@ -6,7 +6,13 @@ fn a_compacted_session_still_shows_the_experiment_it_claimed_before_later_narrat
     let (state, codex) = (tmp.path().join("state"), tmp.path().join("codex"));
     let human = json!({"origin":{"kind":"human"}, "promptSource":"typed"});
     let say = |id: &str, parent: &str, text: &str| {
-        claude("assistant", id, parent, json!([{"type":"text", "text":text}]), json!({}))
+        claude(
+            "assistant",
+            id,
+            parent,
+            json!([{"type":"text", "text":text}]),
+            json!({}),
+        )
     };
     let mut rows = claude("user", "u", "", json!("run the control"), human);
     let mut parent = "u".to_string();
@@ -26,7 +32,11 @@ fn a_compacted_session_still_shows_the_experiment_it_claimed_before_later_narrat
     fs::write(&log, rows).unwrap();
     let event = json!({"hook_event_name":"SessionStart", "source":"compact", "session_id":"c", "transcript_path":log.to_str().unwrap()});
     let out = handle(&event, "claude", &env(&state, &codex)).unwrap();
-    assert!(out.contains("Claim in the source (not verified, not evidence): Ran the vacant-main control"));
+    assert!(
+        out.contains(
+            "Claim in the source (not verified, not evidence): Ran the vacant-main control"
+        )
+    );
     assert!(out.contains("1 withheld because they may hold a credential"));
     assert!(!out.contains("hunter2"));
     assert!(out.contains("17 before the last reply"));
