@@ -315,3 +315,30 @@ fn check_report_reads(engine: &str) {
     assert_eq!(w.show()["delivery"]["pending"], json!([]));
     w.apply("done", "worker-a", report);
 }
+
+#[test]
+fn a_stale_expected_digest_is_refused_until_the_current_text_is_read() {
+    let (w, _stand, thread) = started(vec![]);
+    let original = w.show()["comments"][0].clone();
+    let digest = original["source"]["snapshot"].as_str().unwrap().to_owned();
+    w.apply("fix-1", "commander", amend(&thread, "request", "Fixed first"));
+    w.reject(
+        "stale-save",
+        "commander",
+        json!({"operation":"amend","thread":thread,"comment":"request","body":"Stale save","expected_digest":digest}),
+    );
+    let view = w.show();
+    assert_eq!(view["comments"][0]["body"], "Fixed first");
+    let latest = view["comments"][0]["amended"]["digest"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    w.apply(
+        "current-save",
+        "commander",
+        json!({"operation":"amend","thread":thread,"comment":"request","body":"Fixed second","expected_digest":latest}),
+    );
+    let view = w.show();
+    assert_eq!(view["comments"][0]["body"], "Fixed second");
+    assert_eq!(view["comments"][0]["amended"]["original"], original["body"]);
+}

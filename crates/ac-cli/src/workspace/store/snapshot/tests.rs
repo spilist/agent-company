@@ -25,6 +25,7 @@ fn a_writer_between_tag_and_body_does_not_mix_journal_versions() -> Result<()> {
         viewer: Some("commander"),
         task,
         kind: SnapshotKind::Full,
+        screen: None,
     };
     let revision = || db.query_row("PRAGMA data_version", [], |row| row.get(0));
     let writer = storage::database(&root.path().join("journal.sqlite3"))?;

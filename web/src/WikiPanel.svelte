@@ -1,11 +1,11 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import ReviewEvidence from './ReviewEvidence.svelte';
   import WikiArticle from './WikiArticle.svelte';
   import Notice from './Notice.svelte';
+  import ProposalRow from './ProposalRow.svelte';
   import { wikiAddress } from './wikiLinks.ts';
   import type { Submit, Thread, Workspace } from './workspace.ts';
-  let { root, data, thread, download, disabled, send, open }: { root: string; data: Workspace; thread: Thread; download: (id: string, title: string) => Promise<void>; disabled: boolean; send: Submit; open: (id: string) => void } = $props();
+  let { root, token, data, thread, download, disabled, send, open }: { root: string; token: string; data: Workspace; thread: Thread; download: (id: string, title: string) => Promise<void>; disabled: boolean; send: Submit; open: (id: string) => void } = $props();
   let oldDraft = $state('');
   let reason = $state('');
   let follow = $state('');
@@ -32,7 +32,7 @@
     <WikiArticle {root} {data} id={head.id} {disabled} {download} />
   {:else}<div class="empty"><h3>Knowledge grows from the conversation.</h3><p>No conclusion has been adopted here yet. Ask main to find existing knowledge or explain what this conversation changes.</p></div>{/if}
   {#each proposals.filter(p => !publications.some(pub => pub.proposal === p.id)) as proposal (proposal.id)}
-    <details class="proposal"><summary>{proposal.title} · {proposal.status}</summary><div class="markdown">{@html proposal.html}</div><ReviewEvidence {proposal} {data} /><details><summary>Exact Markdown & provenance</summary><pre>{proposal.content}</pre><code>{proposal.digest}</code></details></details>
+    <ProposalRow {root} {token} {proposal} {data} />
   {/each}
   {#each publications.filter(p => p.state === 'pending') as pending (pending.id)}<Notice id="wiki-panel-warning" class="wiki-panel-warning">“{pending.title}” is awaiting reconciliation by its owner. The prepared attempt remains preserved.</Notice>{/each}
   {#if publications.some(p => !p.head && p.state !== 'pending')}<details><summary>Earlier publications</summary>{#each publications.filter(p => !p.head && p.state !== 'pending') as entry}<p>{#if entry.state === 'published'}<a data-sveltekit-reload href={wikiAddress(root, entry.id)}>{entry.title} ↗</a>{:else}<strong>{entry.title}</strong>{/if} · {entry.state} · file {entry.observation}</p>{#if entry.problem}<Notice id="wiki-panel-problem">{entry.problem}</Notice>{/if}<code>{entry.path}</code>{/each}</details>{/if}
@@ -45,6 +45,6 @@
   {#if oldDraft}<details><summary>Unsent draft from the earlier workspace</summary><p class="muted">Your text is retained. Continue the conversation to revise or adopt it.</p><pre>{oldDraft}</pre></details>{/if}
 </section>
 <style>
-  h3 { font-size: var(--fs-read); font-weight: 700; line-height: 1.4; margin: var(--g4) 0 var(--g8); color: var(--fg); }.status { color: var(--fg-muted); font-size: var(--fs-meta); } :global(.wiki-panel-warning) { color: var(--need); font-size: var(--fs-ui); line-height: 1.6; }.markdown { overflow-wrap: anywhere; font: var(--fs-read)/1.8 var(--sans); color: var(--prose); }.markdown :global(pre) { white-space: pre-wrap; }.markdown :global(table) { display: block; overflow-x: auto; }details { margin: var(--g9) 0; font-size: var(--fs-meta); }summary { cursor: pointer; line-height: 1.6; }code { display: block; font-size: var(--fs-tag); overflow-wrap: anywhere; margin: var(--g4) 0; }pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 400px; overflow: auto; }.proposal { border-top: 1px solid var(--line); padding-top: var(--g8); }.empty p { font-size: var(--fs-body); line-height: 1.8; color: var(--dim); }button { margin-top: var(--g8); font-size: var(--fs-meta); }
+  h3 { font-size: var(--fs-read); font-weight: 700; line-height: 1.4; margin: var(--g4) 0 var(--g8); color: var(--fg); }.status { color: var(--fg-muted); font-size: var(--fs-meta); } :global(.wiki-panel-warning) { color: var(--need); font-size: var(--fs-ui); line-height: 1.6; }details { margin: var(--g9) 0; font-size: var(--fs-meta); }summary { cursor: pointer; line-height: 1.6; }code { display: block; font-size: var(--fs-tag); overflow-wrap: anywhere; margin: var(--g4) 0; }pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 400px; overflow: auto; }.empty p { font-size: var(--fs-body); line-height: 1.8; color: var(--dim); }button { margin-top: var(--g8); font-size: var(--fs-meta); }
   .owed { border: 1px solid var(--line-strong); padding: var(--g3) var(--g5); margin: var(--g5) 0; }form { display: flex; gap: var(--g3); flex-wrap: wrap; align-items: end; }label { display: grid; gap: var(--g1); flex: 1; min-width: var(--width-wiki); font-size: var(--fs-ui); }textarea, input { min-height: var(--tap); }
 </style>

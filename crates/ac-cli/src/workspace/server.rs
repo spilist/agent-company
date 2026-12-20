@@ -26,11 +26,13 @@ use tower_http::{
     services::ServeDir,
 };
 
+mod budget;
 mod clock;
 mod drafts;
 mod first;
 mod fold;
 mod headers;
+pub(super) mod health;
 pub(super) mod identity;
 mod login;
 mod push;
@@ -127,6 +129,8 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         views: Default::default(),
     });
     refresh_markers(&state.root, &local, Mark::Startup)?;
+    health::start(&state.root);
+    budget::start(state.root.clone());
     every(
         1,
         state.clone(),
@@ -219,6 +223,10 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         .route("/drafts/{id}", put(drafts::keep).delete(drafts::remove))
         .route("/source-observations/{id}", get(source_observation))
         .route("/evidence/{id}", get(super::evidence::read))
+        .route(
+            "/proposals/{id}",
+            get(super::wiki::read_proposal).layer(CompressionLayer::new()),
+        )
         .route("/wiki/{id}", get(super::wiki::read))
         .route("/wiki/{id}/read", put(reading::record))
         .route(
@@ -413,9 +421,11 @@ pub(super) fn failure(e: &(dyn std::error::Error + 'static)) -> (StatusCode, Val
     )
 }
 
-pub(super) async fn blocking(action: impl FnOnce() -> Result<Value> + Send + 'static) -> ApiResult {
+pub(super) async fn blocking_value<T: Send + 'static>(
+    action: impl FnOnce() -> Result<T> + Send + 'static,
+) -> std::result::Result<T, (StatusCode, Json<Value>)> {
     tokio::task::spawn_blocking(move || {
-        action().map(Json).map_err(|e| {
+        action().map_err(|e| {
             let (status, body) = failure(e.as_ref());
             (status, Json(body))
         })
@@ -427,6 +437,10 @@ pub(super) async fn blocking(action: impl FnOnce() -> Result<Value> + Send + 'st
             Json(json!({"error":e.to_string()})),
         )
     })?
+}
+
+pub(super) async fn blocking(action: impl FnOnce() -> Result<Value> + Send + 'static) -> ApiResult {
+    blocking_value(move || action().map(Json)).await
 }
 
 async fn image_upload(

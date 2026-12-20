@@ -43,6 +43,11 @@ fn record(db: &Connection, key: &str) -> Result<Option<Value>> {
 }
 
 pub(super) fn all(root: &Path, threads: &[super::super::board::ThreadView]) -> Result<Value> {
+    let ids: Vec<String> = threads.iter().map(|t| t.thread.id.clone()).collect();
+    all_for(root, &ids)
+}
+
+pub(super) fn all_for(root: &Path, threads: &[String]) -> Result<Value> {
     let db = storage::read_database(&root.join("journal.sqlite3"))?;
     let keys = db
         .prepare("SELECT key FROM workspace_terminal_openings ORDER BY recorded_at,key")?
@@ -56,7 +61,7 @@ pub(super) fn all(root: &Path, threads: &[super::super::board::ThreadView]) -> R
         records
             .into_iter()
             .flatten()
-            .filter(|r| threads.iter().any(|t| r["thread"] == t.thread.id))
+            .filter(|r| threads.iter().any(|id| &r["thread"] == id))
             .collect::<Vec<_>>()
     ))
 }

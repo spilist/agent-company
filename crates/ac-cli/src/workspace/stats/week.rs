@@ -232,7 +232,33 @@ fn attribute(lo: i64, hi: i64, start: i64, asked: &[Open], ready: &[i64]) -> Hel
     held
 }
 
-pub fn project(journal: &Journal, asked: &[Asked]) -> Option<Week> {
+pub(crate) struct Event {
+    pub(crate) sequence: i64,
+    pub(crate) key: String,
+    pub(crate) object: String,
+    pub(crate) actor: String,
+    pub(crate) recorded_at: String,
+    pub(crate) phase: Option<Phase>,
+}
+
+#[cfg(test)]
+pub(super) fn project(journal: &Journal, asked: &[Asked]) -> Option<Week> {
+    let events: Vec<Event> = journal
+        .entries
+        .iter()
+        .map(|entry| Event {
+            sequence: entry.sequence,
+            key: entry.receipt.key.clone(),
+            object: entry.receipt.object.clone(),
+            actor: entry.request.actor.clone(),
+            recorded_at: entry.receipt.recorded_at.clone(),
+            phase: entry.receipt.state.map(|state| state.phase),
+        })
+        .collect();
+    project_events(journal, asked, &events)
+}
+
+pub(crate) fn project_events(journal: &Journal, asked: &[Asked], events: &[Event]) -> Option<Week> {
     let to = seconds(&journal.observed_at)?;
     let from = to - WEEK;
     let mut week = Week {
@@ -245,9 +271,10 @@ pub fn project(journal: &Journal, asked: &[Asked]) -> Option<Week> {
         waits: Vec::new(),
     };
     for task in &journal.tasks {
-        let mut entries: Vec<_> = (journal.entries.iter())
-            .filter(|e| e.receipt.object == task.id)
-            .filter_map(|e| Some((e, e.receipt.state?.phase, seconds(&e.receipt.recorded_at)?)))
+        let mut entries: Vec<_> = events
+            .iter()
+            .filter(|e| e.object == task.id)
+            .filter_map(|e| Some((e, e.phase?, seconds(&e.recorded_at)?)))
             .collect();
         entries.sort_by_key(|&(e, _, at)| (at, e.sequence));
         let questions: Vec<Open> = (asked.iter().filter(|q| q.task == task.id))
@@ -298,11 +325,11 @@ pub fn project(journal: &Journal, asked: &[Asked]) -> Option<Week> {
             week.held.absorb(&held);
             week.waits.push(Wait {
                 task: task.id.clone(),
-                report: begin.receipt.key.clone(),
-                waited_at: begin.receipt.recorded_at.clone(),
+                report: begin.key.clone(),
+                waited_at: begin.recorded_at.clone(),
                 end: stop.map_or("open", |(_, phase, _)| phase_name(phase)),
-                ended_at: stop.map(|(e, _, _)| e.receipt.recorded_at.clone()),
-                ended_by: stop.map(|(e, _, _)| e.request.actor.clone()),
+                ended_at: stop.map(|(e, _, _)| e.recorded_at.clone()),
+                ended_by: stop.map(|(e, _, _)| e.actor.clone()),
                 seconds: (hi - lo) as u64,
                 held,
             });

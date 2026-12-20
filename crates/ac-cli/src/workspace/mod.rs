@@ -44,6 +44,7 @@ mod schedule;
 mod server;
 mod settings;
 mod settings_write;
+mod show;
 mod source_inventory;
 mod stats;
 mod store;
@@ -112,7 +113,7 @@ const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN [--exi
        ac workspace reply --to THREAD COMMENT DIGEST TEXT
        ac workspace ask THREAD TEXT [--about wiki:PUBLICATION_ID | --about thread:THREAD_ID] [--option TEXT]... [--grounds TEXT | --grounds-file FILE] [--evidence-file FILE] [--image DIGEST]... [--image-file FILE]... [--respondent SESSION]
        ac workspace resolve THREAD COMMENT DIGEST REASON
-       ac workspace show ENDPOINT CREDENTIAL_FILE
+       ac workspace show ENDPOINT CREDENTIAL_FILE [--omit SECTIONS]
        ac workspace task ENDPOINT CREDENTIAL_FILE TASK
        ac workspace look ENDPOINT CREDENTIAL_FILE
        ac workspace inbox ENDPOINT CREDENTIAL_FILE SESSION [WAIT_SECONDS]
@@ -361,12 +362,9 @@ pub fn run(args: &[String]) -> Result<()> {
                 format!("{error}; retry the same thread and text with AC_REPLY_KEY={key}")
             })?;
         }
-        ["show", endpoint, credential] => print(&client::call(
-            endpoint,
-            Path::new(credential),
-            "state",
-            None,
-        )?)?,
+        ["show", endpoint, credential, tail @ ..] => {
+            print(&show::run(endpoint, credential, tail)?)?
+        }
         ["task", endpoint, credential, task] => print(&client::task(endpoint, credential, task)?)?,
         ["look", endpoint, credential] => {
             let view = client::board_call(endpoint, Path::new(credential))?;

@@ -311,6 +311,12 @@
     "where": "WikiArticle.svelte: earlier publication status/warning",
     "disappears": "Cause: the publication becomes current or the page changes"
   },
+  "proposal-load-error": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "ProposalRow.svelte: proposal body fetch failed",
+    "disappears": "Cause: retry succeeds, the proposal changes, or it closes"
+  },
   "wiki-panel-warning": {
     "role": "status",
     "lifetime": { "kind": "cause" },

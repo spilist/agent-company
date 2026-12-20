@@ -144,28 +144,85 @@ pub(super) fn history_sources(interpretations: &[Value], task: Option<&str>) -> 
     interpretations.iter().filter(keep).cloned().collect()
 }
 
-pub(super) fn drop_controller_notices(viewer: Option<&str>, comments: &mut Vec<Comment>) {
-    if viewer != Some("commander") {
-        return;
-    }
-    let mut first: std::collections::HashMap<&str, &str> = std::collections::HashMap::new();
-    for comment in comments.iter() {
-        if comment.actor != "controller"
-            && !comment.landing_review
+#[derive(Clone, Copy, Default)]
+pub(in crate::workspace) struct CommentFacts {
+    pub spoken: bool,
+    pub opened_by_commander: bool,
+}
+
+pub(super) fn comment_facts(
+    tx: &rusqlite::Connection,
+    threads: &[crate::workspace::types::Thread],
+) -> Result<std::collections::HashMap<String, CommentFacts>> {
+    use std::collections::HashMap;
+    let visible: std::collections::HashSet<&str> =
+        threads.iter().map(|thread| thread.id.as_str()).collect();
+    let mut facts: HashMap<String, CommentFacts> = HashMap::new();
+    let mut first: HashMap<String, String> = HashMap::new();
+    let mut statement = tx.prepare(
+        "SELECT thread,actor,coalesce(json_extract(source,'$.kind'),'') FROM workspace_comments ORDER BY sequence",
+    )?;
+    let mut rows = statement.query([])?;
+    while let Some(row) = rows.next()? {
+        let thread: String = row.get(0)?;
+        if !visible.contains(thread.as_str()) {
+            continue;
+        }
+        let actor: String = row.get(1)?;
+        let kind: String = row.get(2)?;
+        let entry = facts.entry(thread.clone()).or_default();
+        if actor == "commander" {
+            entry.spoken = true;
+        }
+        if actor != "controller"
             && !matches!(
-                comment.source_kind.as_str(),
+                kind.as_str(),
                 "report_notice" | "wait_notice" | "landing_review"
             )
         {
-            first
-                .entry(comment.thread.as_str())
-                .or_insert(comment.actor.as_str());
+            first.entry(thread).or_insert(actor);
         }
     }
-    let opened: std::collections::HashSet<String> = first
-        .into_iter()
-        .filter_map(|(thread, actor)| (actor == "commander").then_some(thread.to_owned()))
-        .collect();
+    for (thread, entry) in facts.iter_mut() {
+        entry.opened_by_commander = first.get(thread).is_some_and(|actor| actor == "commander");
+    }
+    Ok(facts)
+}
+
+pub(super) fn drop_controller_notices(
+    viewer: Option<&str>,
+    comments: &mut Vec<Comment>,
+    facts: Option<&std::collections::HashMap<String, CommentFacts>>,
+) {
+    if viewer != Some("commander") {
+        return;
+    }
+    let opened: std::collections::HashSet<String> = match facts {
+        Some(facts) => facts
+            .iter()
+            .filter_map(|(thread, row)| row.opened_by_commander.then_some(thread.clone()))
+            .collect(),
+        None => {
+            let mut first: std::collections::HashMap<&str, &str> = std::collections::HashMap::new();
+            for comment in comments.iter() {
+                if comment.actor != "controller"
+                    && !comment.landing_review
+                    && !matches!(
+                        comment.source_kind.as_str(),
+                        "report_notice" | "wait_notice" | "landing_review"
+                    )
+                {
+                    first
+                        .entry(comment.thread.as_str())
+                        .or_insert(comment.actor.as_str());
+                }
+            }
+            first
+                .into_iter()
+                .filter_map(|(thread, actor)| (actor == "commander").then_some(thread.to_owned()))
+                .collect()
+        }
+    };
     comments.retain(|c| {
         !(c.actor == "controller"
             && (c.id.starts_with("premortem-") || c.id.starts_with("duty-occurrence-"))

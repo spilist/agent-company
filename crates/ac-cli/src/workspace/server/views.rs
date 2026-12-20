@@ -1,7 +1,9 @@
-use super::state::{Selection, build};
+use super::state::{Prepared, ScreenHeaders, Selection, build};
 use super::{Actor, App, Arc, Json, StatusCode, Value, json};
+use axum::body::Bytes;
 use std::{
     collections::HashMap,
+    io::Write,
     sync::Mutex,
     time::{Duration, Instant},
 };
@@ -9,18 +11,61 @@ use std::{
 const MAX_STALE: Duration = Duration::from_secs(600);
 const FRESH: Duration = Duration::from_secs(5);
 const REBUILD_WAIT: Duration = Duration::from_millis(200);
+/// Idle entries kept at most; active entries (a build running or a reader waiting) are
+/// never removed, so the bound holds for idle entries and the active ones are bounded by
+/// the readers in flight. Sixteen workers and the commander reading first and look use
+/// about 34 keys, so 128 keeps every active reader warm.
+const MAX_IDLE_ENTRIES: usize = 128;
+/// Bytes of idle held answers kept at most, raw and gzip counted together.
+const MAX_IDLE_BYTES: usize = 64 << 20;
 
 type Failure = (StatusCode, Value);
 
+/// One built answer, serialized and compressed once: a warm 200 sends these bytes as
+/// they are and a warm 304 compares only the tag.
+#[derive(Debug)]
+pub(super) struct Ready {
+    pub tag: String,
+    pub raw: Bytes,
+    pub gzip: Bytes,
+}
+
+impl Ready {
+    fn new(tag: String, raw: Vec<u8>) -> Result<Self, Failure> {
+        let mut encoder = flate2::write::GzEncoder::new(
+            Vec::with_capacity(raw.len() / 4),
+            flate2::Compression::fast(),
+        );
+        let gzip = encoder
+            .write_all(&raw)
+            .and_then(|()| encoder.finish())
+            .map_err(|e| {
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    json!({"error": e.to_string()}),
+                )
+            })?;
+        Ok(Self {
+            tag,
+            raw: raw.into(),
+            gzip: gzip.into(),
+        })
+    }
+
+    fn size(&self) -> usize {
+        self.raw.len() + self.gzip.len()
+    }
+}
+
 struct Source {
     revision: Box<dyn Fn() -> Option<i64> + Send + Sync>,
-    build: Box<dyn Fn() -> Result<Value, Failure> + Send + Sync>,
+    build: Box<dyn Fn() -> Result<Ready, Failure> + Send + Sync>,
 }
 
 struct Held {
     revision: Option<i64>,
     at: Instant,
-    answer: Arc<Value>,
+    answer: Arc<Ready>,
     covers: u64,
 }
 
@@ -35,6 +80,8 @@ struct Slot {
     requested: u64,
     finished: u64,
     failure: Option<(u64, Failure)>,
+    waiters: usize,
+    used: Instant,
     done: tokio::sync::watch::Sender<u64>,
 }
 
@@ -46,11 +93,13 @@ impl Slot {
             requested: 0,
             finished: 0,
             failure: None,
+            waiters: 0,
+            used: Instant::now(),
             done: tokio::sync::watch::channel(0).0,
         }
     }
 
-    fn outcome(&self, ticket: u64) -> Result<Arc<Value>, Failure> {
+    fn outcome(&self, ticket: u64) -> Result<Arc<Ready>, Failure> {
         match (&self.held, &self.failure) {
             (Some(held), _) if held.covers >= ticket => Ok(held.answer.clone()),
             (_, Some((covers, failure))) if *covers >= ticket => Err(failure.clone()),
@@ -60,24 +109,74 @@ impl Slot {
             )),
         }
     }
+
+    /// Removing an idle slot loses only a held answer: no build publishes into it and
+    /// no reader waits on its signal.
+    fn idle(&self) -> bool {
+        self.flight.is_none() && self.requested == self.finished && self.waiters == 0
+    }
+
+    fn size(&self) -> usize {
+        self.held.as_ref().map_or(0, |held| held.answer.size())
+    }
 }
 
 struct Inner {
     slots: Mutex<HashMap<String, Slot>>,
     wait: Duration,
     expiry: Duration,
+    entries: usize,
+    bytes: usize,
 }
 
 pub(super) struct Views(Arc<Inner>);
 
 impl Default for Views {
     fn default() -> Self {
-        Self::with_limits(REBUILD_WAIT, MAX_STALE)
+        Self::with_limits(REBUILD_WAIT, MAX_STALE, MAX_IDLE_ENTRIES, MAX_IDLE_BYTES)
     }
 }
 
 fn lock(inner: &Inner) -> std::sync::MutexGuard<'_, HashMap<String, Slot>> {
     inner.slots.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Remove idle slots until the idle ones fit both bounds: expired answers first, then the
+/// least recently used. Runs under the lock that publishes and subscribes, so a slot that
+/// becomes active again is never removed.
+fn trim(inner: &Inner, slots: &mut HashMap<String, Slot>) {
+    let expired: Vec<String> = slots
+        .iter()
+        .filter(|(_, slot)| {
+            slot.idle()
+                && slot
+                    .held
+                    .as_ref()
+                    .is_none_or(|held| held.at.elapsed() >= inner.expiry)
+        })
+        .map(|(key, _)| key.clone())
+        .collect();
+    for key in expired {
+        slots.remove(&key);
+    }
+    let mut idle: Vec<(Instant, String, usize)> = slots
+        .iter()
+        .filter(|(_, slot)| slot.idle())
+        .map(|(key, slot)| (slot.used, key.clone(), slot.size()))
+        .collect();
+    let (mut count, mut bytes) = (idle.len(), idle.iter().map(|row| row.2).sum::<usize>());
+    if count <= inner.entries && bytes <= inner.bytes {
+        return;
+    }
+    idle.sort();
+    for (_, key, size) in idle {
+        if count <= inner.entries && bytes <= inner.bytes {
+            break;
+        }
+        slots.remove(&key);
+        count -= 1;
+        bytes -= size;
+    }
 }
 
 fn start(inner: &Arc<Inner>, key: &str, source: &Arc<Source>, slot: &mut Slot, covers: u64) {
@@ -102,18 +201,22 @@ fn run(
                     json!({"error": "the view build panicked"}),
                 ))
             });
+        let next = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (source.revision)()))
+            .ok()
+            .flatten();
         let mut slots = lock(inner);
         let Some(slot) = slots.get_mut(key) else {
             return;
         };
         match built {
-            Ok(value) => {
+            Ok(ready) => {
                 slot.held = Some(Held {
                     revision,
                     at: Instant::now(),
-                    answer: Arc::new(value),
+                    answer: Arc::new(ready),
                     covers,
-                })
+                });
+                slot.failure = None;
             }
             Err(failure) => slot.failure = Some((covers, failure)),
         }
@@ -122,22 +225,43 @@ fn run(
         let more = slot.requested > covers;
         if more {
             covers = slot.requested;
-            revision = (source.revision)();
+            revision = next;
             slot.flight = Some(Flight { covers, revision });
         }
         slot.done.send_modify(|count| *count += 1);
         if !more {
+            trim(inner, &mut slots);
             return;
         }
     }
 }
 
+/// Counts one reader on a slot from subscription to return, cancellation included, so
+/// trimming never removes a slot someone waits on.
+struct Waiting<'a> {
+    inner: &'a Inner,
+    key: &'a str,
+}
+
+impl Drop for Waiting<'_> {
+    fn drop(&mut self) {
+        let mut slots = lock(self.inner);
+        if let Some(slot) = slots.get_mut(self.key) {
+            slot.waiters -= 1;
+            slot.used = Instant::now();
+        }
+        trim(self.inner, &mut slots);
+    }
+}
+
 impl Views {
-    fn with_limits(wait: Duration, expiry: Duration) -> Self {
+    fn with_limits(wait: Duration, expiry: Duration, entries: usize, bytes: usize) -> Self {
         Self(Arc::new(Inner {
             slots: Mutex::default(),
             wait,
             expiry,
+            entries,
+            bytes,
         }))
     }
 
@@ -146,12 +270,16 @@ impl Views {
         key: &str,
         seen: Option<i64>,
         source: Arc<Source>,
-    ) -> Result<Arc<Value>, Failure> {
+    ) -> Result<Arc<Ready>, Failure> {
         let inner = &self.0;
         let (ticket, mut changed, stale) =
             {
                 let mut slots = lock(inner);
+                if !slots.contains_key(key) {
+                    trim(inner, &mut slots);
+                }
                 let slot = slots.entry(key.to_owned()).or_insert_with(Slot::new);
+                slot.used = Instant::now();
                 if let Some(held) = slot.held.as_ref().filter(|held| {
                     seen.is_some() && held.revision == seen && held.at.elapsed() < FRESH
                 }) {
@@ -172,8 +300,10 @@ impl Views {
                 if slot.flight.is_none() {
                     start(inner, key, &source, slot, ticket);
                 }
+                slot.waiters += 1;
                 (ticket, slot.done.subscribe(), stale)
             };
+        let _waiting = Waiting { inner, key };
         let wait = async {
             loop {
                 {
@@ -201,13 +331,22 @@ impl Views {
     }
 }
 
-fn answer(held: &Value, known: Option<&axum::http::HeaderValue>) -> Value {
-    let tag = held["tag"].as_str().unwrap_or_default();
-    if known.is_some_and(|k| k.to_str().is_ok_and(|k| k.contains(tag))) {
-        json!({"tag": tag})
-    } else {
-        held.clone()
-    }
+/// Build one cacheable view into bytes. The view is built without the reader's tag, so the
+/// held answer always carries a body and the tag comparison happens per reader.
+fn ready(
+    app: &Arc<App>,
+    actor: &Actor,
+    selection: &Selection,
+    kind: &str,
+) -> crate::workspace::Result<Ready> {
+    let (tag, raw) = match build(app, actor, selection, kind, None, &ScreenHeaders::default())? {
+        Prepared::Json { tag, value } => (tag, serde_json::to_vec(&value)?),
+        Prepared::Bytes { tag, body } => (tag, body),
+        Prepared::NotModified { .. } => {
+            return Err("a view built without a tag answered 304".into());
+        }
+    };
+    Ready::new(tag, raw).map_err(|(_, body)| body.to_string().into())
 }
 
 pub(super) async fn read(
@@ -215,8 +354,7 @@ pub(super) async fn read(
     actor: &Actor,
     selection: &Selection,
     kind: &'static str,
-    known: Option<axum::http::HeaderValue>,
-) -> std::result::Result<Value, (StatusCode, Json<Value>)> {
+) -> std::result::Result<Arc<Ready>, (StatusCode, Json<Value>)> {
     let key = format!("{:?}{}{kind}", app.started, actor.0);
     let seen = app.revision();
     let source = {
@@ -225,233 +363,16 @@ pub(super) async fn read(
         Arc::new(Source {
             revision: Box::new(move || revision.revision()),
             build: Box::new(move || {
-                build(&app, &actor, &selection, kind, None).map_err(|e| super::failure(e.as_ref()))
+                ready(&app, &actor, &selection, kind).map_err(|e| super::failure(e.as_ref()))
             }),
         })
     };
-    match app.views.read(&key, seen, source).await {
-        Ok(held) => Ok(answer(&held, known.as_ref())),
-        Err((status, body)) => Err((status, Json(body))),
-    }
+    app.views
+        .read(&key, seen, source)
+        .await
+        .map_err(|(status, body)| (status, Json(body)))
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::sync::{
-        atomic::{AtomicI64, AtomicUsize, Ordering},
-        mpsc,
-    };
-
-    #[test]
-    fn a_held_answer_is_replaced_by_its_tag_only_for_the_reader_who_has_it() {
-        let held = json!({"tag": "\"a\"", "view": {"rows": 1}});
-        let known = axum::http::HeaderValue::from_static("\"a\"");
-        assert_eq!(answer(&held, Some(&known)), json!({"tag": "\"a\""}));
-        let other = axum::http::HeaderValue::from_static("\"b\"");
-        assert_eq!(answer(&held, Some(&other)), held);
-        assert_eq!(answer(&held, None), held);
-    }
-
-    struct Gated {
-        source: Arc<Source>,
-        release: mpsc::Sender<()>,
-        started: Arc<AtomicUsize>,
-    }
-
-    fn gated(store: &Arc<AtomicI64>, gate: bool) -> Gated {
-        let (release, wait) = mpsc::channel::<()>();
-        let (wait, started) = (Mutex::new(wait), Arc::new(AtomicUsize::new(0)));
-        let (revision, builder, count) = (store.clone(), store.clone(), started.clone());
-        let source = Arc::new(Source {
-            revision: Box::new(move || Some(revision.load(Ordering::SeqCst))),
-            build: Box::new(move || {
-                let state = builder.load(Ordering::SeqCst);
-                count.fetch_add(1, Ordering::SeqCst);
-                if gate {
-                    wait.lock().unwrap().recv().unwrap();
-                }
-                Ok(json!({"tag": format!("\"{state}\""), "state": state}))
-            }),
-        });
-        Gated {
-            source,
-            release,
-            started,
-        }
-    }
-
-    fn runtime() -> tokio::runtime::Runtime {
-        tokio::runtime::Builder::new_multi_thread()
-            .enable_time()
-            .build()
-            .unwrap()
-    }
-
-    fn state(answer: &Arc<Value>) -> i64 {
-        answer["state"].as_i64().unwrap()
-    }
-
-    async fn until(mut done: impl FnMut() -> bool) {
-        for _ in 0..2000 {
-            if done() {
-                return;
-            }
-            tokio::time::sleep(Duration::from_millis(2)).await;
-        }
-        panic!("the condition did not hold within four seconds");
-    }
-
-    #[test]
-    fn a_read_waits_for_its_own_view_and_not_for_one_that_finished_first() {
-        runtime().block_on(async {
-            let store = Arc::new(AtomicI64::new(1));
-            let views = Arc::new(Views::with_limits(Duration::from_secs(60), MAX_STALE));
-            let (first, look) = (gated(&store, true), gated(&store, true));
-            for view in [&first, &look] {
-                view.release.send(()).unwrap();
-            }
-            let old = views
-                .read("first", Some(1), first.source.clone())
-                .await
-                .unwrap();
-            views
-                .read("look", Some(1), look.source.clone())
-                .await
-                .unwrap();
-            assert_eq!(state(&old), 1);
-
-            store.store(2, Ordering::SeqCst);
-            let (v, s) = (views.clone(), first.source.clone());
-            let reader = tokio::spawn(async move { v.read("first", Some(2), s).await });
-            let (v, s) = (views.clone(), look.source.clone());
-            let other = tokio::spawn(async move { v.read("look", Some(2), s).await });
-            until(|| {
-                first.started.load(Ordering::SeqCst) == 2
-                    && look.started.load(Ordering::SeqCst) == 2
-            })
-            .await;
-
-            look.release.send(()).unwrap();
-            assert_eq!(state(&other.await.unwrap().unwrap()), 2);
-            tokio::time::sleep(Duration::from_millis(50)).await;
-            assert!(!reader.is_finished(), "first ended with look's build");
-
-            first.release.send(()).unwrap();
-            let fresh = reader.await.unwrap().unwrap();
-            assert_eq!(state(&fresh), 2);
-            let known = axum::http::HeaderValue::from_static("\"1\"");
-            assert_eq!(
-                answer(&fresh, Some(&known)),
-                *fresh,
-                "the old tag must get the new state"
-            );
-        });
-    }
-
-    #[test]
-    fn a_delayed_older_build_never_replaces_a_newer_answer() {
-        runtime().block_on(async {
-            let store = Arc::new(AtomicI64::new(1));
-            let views = Arc::new(Views::with_limits(Duration::from_secs(60), MAX_STALE));
-            let view = gated(&store, true);
-            view.release.send(()).unwrap();
-            views.read("k", Some(1), view.source.clone()).await.unwrap();
-
-            store.store(2, Ordering::SeqCst);
-            let (v, s) = (views.clone(), view.source.clone());
-            let older = tokio::spawn(async move { v.read("k", Some(2), s).await });
-            until(|| view.started.load(Ordering::SeqCst) == 2).await;
-
-            store.store(3, Ordering::SeqCst);
-            let (v, s) = (views.clone(), view.source.clone());
-            let newer = tokio::spawn(async move { v.read("k", Some(3), s).await });
-            tokio::time::sleep(Duration::from_millis(50)).await;
-            assert_eq!(
-                view.started.load(Ordering::SeqCst),
-                2,
-                "one build runs per entry"
-            );
-
-            view.release.send(()).unwrap();
-            assert_eq!(state(&older.await.unwrap().unwrap()), 2);
-            until(|| view.started.load(Ordering::SeqCst) == 3).await;
-            assert!(
-                !newer.is_finished(),
-                "the read for state 3 took the build of state 2"
-            );
-            view.release.send(()).unwrap();
-            assert_eq!(state(&newer.await.unwrap().unwrap()), 3);
-
-            let after = views.read("k", Some(3), view.source.clone()).await.unwrap();
-            assert_eq!(state(&after), 3);
-            assert_eq!(view.started.load(Ordering::SeqCst), 3);
-        });
-    }
-
-    #[test]
-    fn cold_reads_share_one_build_and_an_expired_answer_waits_for_it() {
-        runtime().block_on(async {
-            let store = Arc::new(AtomicI64::new(1));
-            let views = Arc::new(Views::with_limits(
-                Duration::from_secs(60),
-                Duration::from_millis(100),
-            ));
-            let view = gated(&store, true);
-            let readers: Vec<_> = (0..4)
-                .map(|_| {
-                    let (v, s) = (views.clone(), view.source.clone());
-                    tokio::spawn(async move { v.read("k", Some(1), s).await })
-                })
-                .collect();
-            until(|| view.started.load(Ordering::SeqCst) == 1).await;
-            tokio::time::sleep(Duration::from_millis(50)).await;
-            view.release.send(()).unwrap();
-            for reader in readers {
-                assert_eq!(state(&reader.await.unwrap().unwrap()), 1);
-            }
-            assert_eq!(view.started.load(Ordering::SeqCst), 1);
-
-            store.store(2, Ordering::SeqCst);
-            tokio::time::sleep(Duration::from_millis(150)).await;
-            let (v, s) = (views.clone(), view.source.clone());
-            let expired = tokio::spawn(async move { v.read("k", Some(2), s).await });
-            until(|| view.started.load(Ordering::SeqCst) == 2).await;
-            tokio::time::sleep(Duration::from_millis(50)).await;
-            assert!(!expired.is_finished(), "an expired answer was served");
-            view.release.send(()).unwrap();
-            assert_eq!(state(&expired.await.unwrap().unwrap()), 2);
-        });
-    }
-
-    #[test]
-    fn a_slow_build_serves_the_held_answer_and_a_failed_cold_build_is_reported() {
-        runtime().block_on(async {
-            let store = Arc::new(AtomicI64::new(1));
-            let views = Arc::new(Views::with_limits(Duration::from_millis(30), MAX_STALE));
-            let view = gated(&store, true);
-            view.release.send(()).unwrap();
-            views.read("k", Some(1), view.source.clone()).await.unwrap();
-            store.store(2, Ordering::SeqCst);
-            let served = views.read("k", Some(2), view.source.clone()).await.unwrap();
-            assert_eq!(
-                state(&served),
-                1,
-                "the held answer is served when the build is slow"
-            );
-            view.release.send(()).unwrap();
-            until(|| lock(&views.0).get("k").unwrap().finished == 2).await;
-            let next = views.read("k", Some(2), view.source.clone()).await.unwrap();
-            assert_eq!(state(&next), 2);
-
-            let failing = Arc::new(Source {
-                revision: Box::new(|| Some(1)),
-                build: Box::new(|| {
-                    Err((StatusCode::SERVICE_UNAVAILABLE, json!({"error": "busy"})))
-                }),
-            });
-            let error = views.read("cold", Some(1), failing).await.unwrap_err();
-            assert_eq!(error.0, StatusCode::SERVICE_UNAVAILABLE);
-        });
-    }
-}
+#[path = "views_tests.rs"]
+mod tests;

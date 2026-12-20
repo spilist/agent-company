@@ -34,6 +34,30 @@ pub(super) fn read(
     })
 }
 
+pub(super) fn preview(
+    tx: &Connection,
+    session: Option<&str>,
+    threads: &[Thread],
+    comments: &mut [Comment],
+    promises: Vec<Promise>,
+) -> Result<History> {
+    acknowledgements(tx, comments)?;
+    let visible: std::collections::HashSet<&str> =
+        threads.iter().map(|thread| thread.id.as_str()).collect();
+    let mut owed_replies = workspace::owed::all(tx)?;
+    owed_replies.retain(|reply| {
+        visible.contains(reply.thread.as_str()) && session.is_none_or(|s| s == reply.session)
+    });
+    Ok(History {
+        work_sources: vec![],
+        owed_replies,
+        promises,
+        message_outcomes: workspace::promises::outcomes(tx, threads)?,
+        message_partitions: workspace::partition::project(tx, threads)?,
+        terminal: None,
+    })
+}
+
 pub(super) fn look(tx: &Connection, session: Option<&str>) -> Result<History> {
     Ok(History {
         owed_replies: owed_replies(tx, session)?,
@@ -80,13 +104,27 @@ pub(in crate::workspace) fn journal(
     tx: &Connection,
     root: &std::path::Path,
 ) -> Result<journal::Journal> {
-    let mut journal = journal::store::show_in(tx, root, None)?;
-    enrich(tx, &mut journal)?;
-    Ok(journal)
+    journal_with(tx, root, true)
+}
+
+pub(super) fn journal_current(tx: &Connection, root: &std::path::Path) -> Result<journal::Journal> {
+    journal_with(tx, root, false)
 }
 
 pub(super) fn look_journal(tx: &Connection, root: &std::path::Path) -> Result<journal::Journal> {
-    let mut journal = journal::store::current_in(tx, root, None)?;
+    journal_with(tx, root, false)
+}
+
+fn journal_with(
+    tx: &Connection,
+    root: &std::path::Path,
+    entries: bool,
+) -> Result<journal::Journal> {
+    let mut journal = if entries {
+        journal::store::show_in(tx, root, None)?
+    } else {
+        journal::store::current_in(tx, root, None)?
+    };
     enrich(tx, &mut journal)?;
     Ok(journal)
 }

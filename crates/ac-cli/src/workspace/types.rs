@@ -397,8 +397,18 @@ pub struct History {
     pub terminal: Option<super::store::terminal::Terminal>,
 }
 
+#[derive(Clone, Default)]
+pub struct ScreenProgress {
+    pub selected: Option<String>,
+    pub comment_cursor: Option<i64>,
+    pub amendment_cursor: Option<u64>,
+    pub pending: bool,
+}
+
 #[derive(Serialize)]
 pub struct View {
+    #[serde(skip)]
+    pub screen_progress: Option<ScreenProgress>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub task: Option<String>,
     #[serde(flatten)]

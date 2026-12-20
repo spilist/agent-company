@@ -1,4 +1,4 @@
-use super::{load_session, read_comments, sessions, task_view};
+use super::{comments, load_session, read_comments, sessions, standing, task_view};
 use crate::workspace::{
     Result, authority, board, brief, conversation, delivery, drafts, duty, idle_offer, lifecycle,
     links,
@@ -7,7 +7,7 @@ use crate::workspace::{
     store::history,
     threads,
     types::*,
-    upgrade, wiki, wip, worker,
+    wiki, wip, worker,
 };
 use crate::{journal, storage};
 use rusqlite::Connection;
@@ -22,6 +22,7 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
             viewer,
             task: None,
             kind: SnapshotKind::Full,
+            screen: None,
         },
         &mut |_| {},
     )
@@ -32,11 +33,20 @@ pub(in crate::workspace) enum SnapshotKind {
     First,
     Look,
 }
+
+#[derive(Clone, Copy)]
+pub(in crate::workspace) struct Screen<'a> {
+    pub selected: Option<&'a str>,
+    pub after: Option<i64>,
+    pub amended_after: Option<u64>,
+}
+
 pub(in crate::workspace) struct Selection<'a> {
     pub session: Option<&'a str>,
     pub viewer: Option<&'a str>,
     pub task: Option<&'a str>,
     pub kind: SnapshotKind,
+    pub screen: Option<Screen<'a>>,
 }
 pub(in crate::workspace) fn snapshot(
     root: &Path,
@@ -104,6 +114,7 @@ fn project(
         viewer,
         task,
         kind,
+        screen,
     }: Selection<'_>,
     observed: Observation,
     measured: &mut dyn FnMut(Phase),
@@ -120,6 +131,8 @@ fn project(
     )?;
     let mut journal = if kind == SnapshotKind::Look {
         history::look_journal(tx, root)?
+    } else if screen.is_some() {
+        history::journal_current(tx, root)?
     } else {
         history::journal(tx, root)?
     };
@@ -141,10 +154,31 @@ fn project(
     let reviewers = task_view::reviewers(&grants, &commissions, &journal, &mains);
     let judged = task_view::judged_threads(&every, &interpretations, &journal, session, &reviewers);
     let threads = task_view::visible_threads(&every, session, task_threads.as_deref(), &judged);
-    let mut comments = read_comments(tx, &threads)?;
-    task_view::drop_controller_notices(viewer, &mut comments);
+    let comment_facts = if screen.is_some() {
+        Some(task_view::comment_facts(tx, &threads)?)
+    } else {
+        None
+    };
+    let mut screen_progress = None;
+    let mut comments = match screen {
+        Some(screen) => {
+            let preview = comments::preview(tx, &threads, screen)?;
+            screen_progress = Some(ScreenProgress {
+                selected: preview.selected,
+                comment_cursor: preview.comment_cursor,
+                amendment_cursor: preview.amendment_cursor,
+                pending: preview.pending,
+            });
+            preview.comments
+        }
+        None => read_comments(tx, &threads)?,
+    };
+    task_view::drop_controller_notices(viewer, &mut comments, comment_facts.as_ref());
     measured(Phase::Conversations);
-    let wiki = wiki::project(tx, root, &threads)?;
+    let wiki = match screen {
+        Some(screen) => wiki::preview(tx, root, &threads, screen.selected)?,
+        None => wiki::project(tx, root, &threads)?,
+    };
     measured(Phase::Wiki);
     let frames: Vec<Frame> = journal::store::query(
         tx,
@@ -197,6 +231,13 @@ fn project(
     let mut history = match kind {
         SnapshotKind::First => None,
         SnapshotKind::Look => Some(history::look(tx, session)?),
+        SnapshotKind::Full if screen.is_some() => Some(history::preview(
+            tx,
+            session,
+            &threads,
+            &mut comments,
+            promises.clone(),
+        )?),
         SnapshotKind::Full => {
             let sources = task_view::history_sources(&interpretations, task);
             let mut history = history::read(
@@ -232,7 +273,7 @@ fn project(
     measured(Phase::Delivery);
     board::mark(&mut comments, &frames, &wiki);
     let look_receipts;
-    let changes = if kind == SnapshotKind::Look && !frames.is_empty() {
+    let changes = if (kind == SnapshotKind::Look || screen.is_some()) && !frames.is_empty() {
         look_receipts = history::frame_receipts(tx)?;
         look_receipts.iter().collect()
     } else {
@@ -253,6 +294,7 @@ fn project(
             comments: &comments,
             wiki: &wiki,
             delivery: &delivery,
+            comment_facts: comment_facts.as_ref(),
         },
     )?;
     if kind == SnapshotKind::Full
@@ -291,6 +333,16 @@ fn project(
     }
     let main_brief = match task_brief {
         Some(brief) => brief,
+        None if screen.is_some() => brief::Brief {
+            possible_answers,
+            main_session: lifecycle::main_session(tx)?,
+            instructions: vec![],
+            superseded_texts: vec![],
+            open_work: vec![],
+            open_promises: vec![],
+            waiting_delivery: vec![],
+            waiting_tasks: vec![],
+        },
         None => brief::project(tx, &journal, possible_answers, session, &delivery, &every)?,
     };
     goals.retain(|goal| journal.missions.iter().any(|m| m.id == goal.mission));
@@ -306,6 +358,15 @@ fn project(
     );
     let stats = if kind == SnapshotKind::Look {
         None
+    } else if screen.is_some() {
+        let asked = stats::asked(tx, &every, all_asked)?;
+        let events = stats::screen_events(tx)?;
+        Some(stats::project_events(
+            &journal,
+            &worker::seat::never_took(root),
+            &asked,
+            &events,
+        ))
     } else {
         Some(stats::project(
             &journal,
@@ -344,6 +405,7 @@ fn project(
         .as_ref()
         .map(|state| (state.registered, state.enabled));
     Ok(View {
+        screen_progress,
         task: task.map(str::to_owned),
         history,
         schema: "ac.workspace.v3",
@@ -391,18 +453,6 @@ fn project(
         perf,
         installed,
     })
-}
-
-fn standing(db: &Connection, root: &Path) -> Result<Vec<Condition>> {
-    let mut conditions = readings::all(db)?;
-    for rows in conditions.chunk_by_mut(|a, b| a.session == b.session) {
-        let sequence = readings::report_sequence(db, &rows[0].session)?;
-        for row in rows {
-            row.report_sequence = sequence;
-        }
-    }
-    conditions.extend(upgrade::pending(root));
-    Ok(conditions)
 }
 
 fn tag(
