@@ -1,3 +1,4 @@
+use super::cron_recovery::Disposition;
 use super::*;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -51,7 +52,12 @@ pub(super) enum Ended {
     Stalled,
 }
 
-pub(super) fn run_bounded(mut command: Command, log: &Path, limits: &Limits) -> Result<Ended> {
+pub(super) fn run_bounded(
+    mut command: Command,
+    log: &Path,
+    limits: &Limits,
+    started: impl FnOnce(),
+) -> Result<Ended> {
     use std::os::unix::fs::OpenOptionsExt;
     use std::os::unix::process::CommandExt;
     let out = fs::OpenOptions::new()
@@ -65,7 +71,8 @@ pub(super) fn run_bounded(mut command: Command, log: &Path, limits: &Limits) -> 
         .stderr(out)
         .process_group(0)
         .spawn()?;
-    let started = Instant::now();
+    started();
+    let began = Instant::now();
     let (mut seen, mut changed) = (0, Instant::now());
     let group = rustix::process::Pid::from_raw(child.id() as i32);
     loop {
@@ -82,7 +89,7 @@ pub(super) fn run_bounded(mut command: Command, log: &Path, limits: &Limits) -> 
         if size != seen {
             (seen, changed) = (size, Instant::now());
         }
-        let ended = if started.elapsed() >= limits.wall {
+        let ended = if began.elapsed() >= limits.wall {
             Some(Ended::Wall)
         } else if changed.elapsed() >= limits.stall {
             Some(Ended::Stalled)
@@ -123,7 +130,7 @@ pub(super) fn tick(
     limits: &Limits,
 ) -> Result<Value> {
     fs::create_dir_all(state)?;
-    let guard = super::cron_recovery::lock()?;
+    let mut guard = Some(super::cron_recovery::lock()?);
     if fs::canonicalize(state)?.starts_with(fs::canonicalize(slots::root()?)?) {
         return Err("Cron STATE must be outside the slot root so logs survive release".into());
     }
@@ -135,10 +142,15 @@ pub(super) fn tick(
         Err(error) => vec![error.to_string()],
     };
     let tasks = ready(&board);
-    let stopped = super::cron_work::stopped(&board);
-    if tasks.is_empty() && stopped.is_empty() {
+    let stopped = if recovery.live == 0 {
+        super::cron_work::stopped(&board)
+    } else {
+        Vec::new()
+    };
+    if tasks.len() + stopped.len() <= recovery.pending {
         return Ok(json!({
-            "act": "idle", "ready": 0, "recovered": recovery.released, "held": recovery.held,
+            "act": if tasks.is_empty() { "idle" } else { "covered" }, "ready": tasks.len(),
+            "live": recovery.live, "pending": recovery.pending, "recovered": recovery.released, "held": recovery.held,
             "route_return": early,
         }));
     }
@@ -199,19 +211,32 @@ pub(super) fn tick(
         .arg(super::cron_recovery::group_file(Path::new(&tree))?)
         .args(&argv)
         .current_dir(&tree);
-    let ended = run_bounded(command, &log, limits);
-    drop(guard);
-    let released = super::cron_recovery::lock().and_then(|_guard| super::cron_recovery::recover());
+    let group = super::cron_recovery::group_file(Path::new(&tree))?;
+    let ended = run_bounded(command, &log, limits, || {
+        let waited = Instant::now();
+        while !group.exists() && waited.elapsed() < Duration::from_secs(10) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        guard.take();
+    });
+    guard.take();
+    let disposition =
+        super::cron_recovery::lock().and_then(|_guard| super::cron_recovery::settle(&token));
     let returned = client::json_call(endpoint, &key, "state", None)
         .and_then(|board| super::cron_work::give_back(endpoint, &key, &board));
     Ok(json!({
         "act": "ran", "cli": cli, "ready": tasks.len(), "log": log,
-        "held": released.as_ref().map_or_else(|_| recovery.held.clone(), |after| after.held.clone()),
+        "held": recovery.held,
         "routes_returned": returned.as_ref().ok().map(|(count, _)| count),
         "route_return": returned.as_ref().map_or_else(|error| vec![error.to_string()], |(_, refused)| early.iter().chain(refused).cloned().collect()),
         "ended": match &ended { Ok(Ended::Exit(code)) => json!({"exit": code}), Ok(other) => json!(format!("{other:?}")), Err(error) => json!(error.to_string()) },
-        "released": released.is_ok(),
-        "release": released.err().map(|error| error.to_string()),
+        "released": matches!(disposition, Ok(Disposition::Released)),
+        "release": match disposition {
+            Ok(Disposition::Released) => None,
+            Ok(Disposition::Live { .. }) => Some("the turn's slot still has a live process".to_owned()),
+            Ok(Disposition::Kept(reason)) => Some(reason),
+            Err(error) => Some(error.to_string()),
+        },
     }))
 }
 
@@ -228,12 +253,18 @@ mod tests {
 
     #[test]
     fn the_installed_unit_gives_the_wake_its_slot_count_and_runs_this_command() {
-        let unit = include_str!("../../../../../deploy/agent-company-member.service");
+        let unit = include_str!("../../../../../deploy/agent-company-member@.service");
         assert!(
             unit.lines()
                 .any(|line| line == "Environment=AC_SLOT_COUNT=16")
         );
         assert!(unit.contains(" worker cron "));
+        let timer = include_str!("../../../../../deploy/agent-company-member@.timer");
+        assert!(
+            timer
+                .lines()
+                .any(|line| line == "Unit=agent-company-member@%i.service")
+        );
     }
 
     #[test]
@@ -280,7 +311,7 @@ mod tests {
             .arg(format!("late={}", late.display()))
             .arg("BEGIN { print \"done\"; system(\"(sleep 2; echo x > \" late \") &\"); exit 3 }");
         let began = Instant::now();
-        let ended = run_bounded(command, &log, &limits(20, 20)).unwrap();
+        let ended = run_bounded(command, &log, &limits(20, 20), || ()).unwrap();
         assert_eq!(ended, Ended::Exit(Some(3)));
         assert!(began.elapsed() < Duration::from_secs(2));
         assert_eq!(fs::read_to_string(&log).unwrap(), "done\n");
@@ -293,11 +324,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut silent = Command::new("sleep");
         silent.arg("30");
-        let ended = run_bounded(silent, &dir.path().join("a"), &limits(20, 1)).unwrap();
+        let ended = run_bounded(silent, &dir.path().join("a"), &limits(20, 1), || ()).unwrap();
         assert_eq!(ended, Ended::Stalled);
         let mut chatty = Command::new("awk");
         chatty.arg("BEGIN { while (1) { print \"x\"; system(\"sleep 0.1\") } }");
-        let ended = run_bounded(chatty, &dir.path().join("b"), &limits(1, 5)).unwrap();
+        let ended = run_bounded(chatty, &dir.path().join("b"), &limits(1, 5), || ()).unwrap();
         assert_eq!(ended, Ended::Wall);
     }
 }
