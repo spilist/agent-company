@@ -270,7 +270,6 @@ pub(super) fn skip_if_reused(tree: &Option<String>, slot: bool) -> Result<bool> 
             "== Local verification reuse ==\nReused passing {} for tree {tree} (recorded {millis} ms) with matching environment; set AC_VERIFY_NO_REUSE=1 to run again.",
             scope()
         );
-        // A pass recorded before receipts were carried still needs its ref for the next hand-off.
         let text = format!("{saved_tree}\n{saved_fingerprint}\n{millis}\n");
         if let Err(error) = carry_in(Path::new("."), tree, &text) {
             eprintln!("Verification receipt not stored for hand-off: {error}");
@@ -292,7 +291,6 @@ pub(super) fn record(tree: &str, slot: bool, millis: u128, before: Option<String
     Ok(())
 }
 
-/// Stores the receipt as `refs/ac-verify/<tree>` so a hand-off push can carry it to the queue's checkout.
 fn carry_in(repo: &Path, tree: &str, text: &str) -> Result {
     use std::{io::Write, process::Stdio};
     let mut hash = command("git")

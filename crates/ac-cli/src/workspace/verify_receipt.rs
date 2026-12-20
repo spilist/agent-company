@@ -167,11 +167,20 @@ fn parse(text: &str) -> Marker {
     Marker::Found(receipt)
 }
 
-/// A receipt that `cargo xtask verify` stored as `refs/ac-verify/<tree>` in another clone and a hand-off push carried to `origin`.
-/// It is read only after the report names the tree, so a ref for another tree or a malformed blob never admits anything.
 fn carried(checkout: &Path, tree: &str) -> Marker {
     if !is_oid(tree) {
         return Marker::Invalid("report tree is not a Git tree object ID".into());
+    }
+    static ASKED: std::sync::Mutex<Vec<(String, std::time::Instant)>> =
+        std::sync::Mutex::new(Vec::new());
+    let key = format!("{}:{tree}", checkout.display());
+    if !cfg!(test)
+        && let Ok(mut asked) = ASKED.lock()
+    {
+        asked.retain(|(_, at)| at.elapsed() < Duration::from_secs(30));
+        if asked.iter().any(|(known, _)| *known == key) {
+            return Marker::Absent;
+        }
     }
     let local = format!("refs/ac-verify-carried/{tree}");
     let mut fetch = Command::new("git");
@@ -185,7 +194,12 @@ fn carried(checkout: &Path, tree: &str) -> Marker {
             "origin",
             &format!("+refs/ac-verify/{tree}:{local}"),
         ]);
-    if super::landing::bounded_for(fetch, &[], Duration::from_secs(10)).is_err() {
+    if super::landing::bounded_for(fetch, &[], Duration::from_secs(5)).is_err() {
+        if !cfg!(test)
+            && let Ok(mut asked) = ASKED.lock()
+        {
+            asked.push((key, std::time::Instant::now()));
+        }
         return Marker::Absent;
     }
     if git_output(checkout, &["cat-file", "-t", &local]).as_deref() != Some("blob") {

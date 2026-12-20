@@ -54,7 +54,6 @@ fn a_gate_pass_without_a_tree_verification_receipt_stays_out_and_home_shows_why(
             mark_verified(&repo, &commit);
         }
         if name == "remote" {
-            // A receipt produced in another clone arrives only as the ref its hand-off push carried.
             let tree = git(&["rev-parse", &format!("{commit}^{{tree}}")]);
             let blob = {
                 let text = format!("{tree}\n{}\n123\n", "a".repeat(64));
@@ -123,7 +122,6 @@ fn a_gate_pass_without_a_tree_verification_receipt_stays_out_and_home_shows_why(
         )
         .unwrap()
     });
-    // The queue takes one report at a time; the carried receipt is admitted and waits its turn.
     wait(&root, "carried receipt admitted", || {
         let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
         db.query_row(
