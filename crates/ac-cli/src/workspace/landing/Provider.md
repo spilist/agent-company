@@ -40,7 +40,13 @@ The configured slug must resolve to the same checkout as `AC_LANDING_GITHUB_CHEC
 
 ## Arrival review for the managed ac queue
 
-Before upgrading a managed queue, configure trusted noninteractive review executables in its service environment.
+A queue that has never opted in keeps its existing serial review, CI and installation checks.
+Any service environment variable starting with `AC_LANDING_ARRIVAL_` opts the store in when the managed queue runs, including an empty or unknown setting.
+The [queue](arrival.rs#required) records this in `arrival-required` so a service restart with missing settings cannot release a deferred report.
+Keep this marker with the private store across restarts and restores.
+After opt-in a missing or unusable route holds new reviews.
+Restore the approved settings to resume them.
+To opt in, configure trusted noninteractive review executables in the service environment.
 Set absolute paths in `AC_LANDING_ARRIVAL_CODEX`, `AC_LANDING_ARRIVAL_CLAUDE`, `AC_LANDING_ARRIVAL_PI`, `AC_LANDING_ARRIVAL_OPENCODE` and `AC_LANDING_ARRIVAL_AGY`.
 Use at least two independent routes so each author has an alternative.
 Each executable is a trusted adapter for that exact provider. Approve its access to private task requirements and report evidence, model, credentials and cost ceiling first.

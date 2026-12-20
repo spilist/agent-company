@@ -13,6 +13,21 @@ use std::{
 
 static JOBS: Mutex<Vec<(PathBuf, Option<Instant>)>> = Mutex::new(Vec::new());
 
+pub(super) fn required(root: &Path) -> Result<bool> {
+    let marker = root.join("arrival-required");
+    if marker.try_exists()? {
+        return Ok(true);
+    }
+    let opted_in =
+        env::vars_os().any(|(name, _)| name.as_encoded_bytes().starts_with(b"AC_LANDING_ARRIVAL_"));
+    if !opted_in {
+        return Ok(false);
+    }
+    fs::File::create_new(marker)?.sync_all()?;
+    fs::File::open(root)?.sync_all()?;
+    Ok(true)
+}
+
 fn receipt(root: &Path, work: &Work, base: &str) -> PathBuf {
     let id = storage::digest(format!("{}:{}:{base}", work.report, work.commit).as_bytes());
     root.join(format!("arrival-{id}.json"))

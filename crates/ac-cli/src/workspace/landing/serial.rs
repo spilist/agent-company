@@ -170,7 +170,9 @@ fn publish(
     let Some((head, tree)) = integrate(repo, &base, &work.commit)? else {
         return Ok(json!({"conflict":true,"base":base}));
     };
-    if let Some(stop) = super::arrival::guard(root, work, &base, &head)? {
+    if super::arrival::required(root)?
+        && let Some(stop) = super::arrival::guard(root, work, &base, &head)?
+    {
         return Ok(stop);
     }
     let identity = storage::digest(format!("{}:{base}", work.report).as_bytes());

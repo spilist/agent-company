@@ -162,6 +162,24 @@ pub fn arrival(args: &[&str]) {
     assert!(matches!(*provider, "claude" | "pi"));
     let text = fs::read_to_string(prompt).unwrap();
     assert!(text.contains("Land the change") && text.contains("diff --git"));
+    if Path::new("defer-arrival").exists() {
+        println!(
+            "{}",
+            json!({"provider":provider,"head":head,"verdict":"defer","detail":"unread scope"})
+        );
+        return;
+    }
+    if Path::new("invalid-arrival").exists() {
+        println!("pass");
+        return;
+    }
+    if Path::new("self-arrival").exists() {
+        println!(
+            "{}",
+            json!({"provider":"codex","head":head,"verdict":"pass","detail":"same author"})
+        );
+        return;
+    }
     let block = Path::new("reject-arrival").exists();
     if block {
         assert!(Path::new("caller").exists());

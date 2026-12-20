@@ -281,6 +281,7 @@ fn tick(
                 })
                 .collect(),
         );
+        let arrival = super::arrival::required(root)?;
         let main = super::notice::Main::new();
         let mut blockers = std::collections::BTreeMap::new();
         let holds =
@@ -291,7 +292,7 @@ fn tick(
                 |work, check| match pass
                     .priority(Some(&tx), root, &actor, work, check)
                     .and_then(|rank| {
-                        if matches!(rank, checks::Priority::Parked(_)) {
+                        if !arrival || matches!(rank, checks::Priority::Parked(_)) {
                             return Ok(rank);
                         }
                         if super::super::authority::find(

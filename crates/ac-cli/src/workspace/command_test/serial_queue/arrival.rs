@@ -1,4 +1,4 @@
-use super::{run, wait, workspace};
+use super::{Workspace, run, wait, workspace};
 use crate::upgrade_test::{fixture_link, installer};
 use serde_json::json;
 use std::{fs, path::Path};
@@ -35,15 +35,38 @@ pub(super) fn setup(root: &Path, repo: &Path) {
     git(&["push", "origin", "main"]);
 }
 
-#[test]
-fn blocker_on_combined_tree_returns_before_any_publication() {
+impl Workspace {
+    pub(crate) fn arrival_fixture(&self, server: &mut std::process::Command) {
+        for (name, _) in std::env::vars_os() {
+            if name.as_encoded_bytes().starts_with(b"AC_LANDING_ARRIVAL_") {
+                server.env_remove(name);
+            }
+        }
+        let root = self.directory.path();
+        let adapter = root.join("builtin-bin/arrival");
+        let mode = fs::read_to_string(root.join("arrival-fixture")).unwrap_or_default();
+        match mode.as_str() {
+            "none" => return,
+            "empty" => server.env("AC_LANDING_ARRIVAL_CLAUDE", ""),
+            "relative" => server.env("AC_LANDING_ARRIVAL_CLAUDE", "invalid"),
+            "typo" => server.env("AC_LANDING_ARRIVAL_CLAUDE_BAD", &adapter),
+            "author" => server.env("AC_LANDING_ARRIVAL_CODEX", &adapter),
+            "" => server
+                .env("AC_LANDING_ARRIVAL_CLAUDE", &adapter)
+                .env("AC_LANDING_ARRIVAL_PI", &adapter),
+            _ => panic!("unexpected arrival fixture"),
+        };
+    }
+}
+
+fn pending(file: &str) -> Workspace {
     let mut w = workspace();
     let root = w.directory.path().canonicalize().unwrap();
     let repo = root.join("builtin-checkout");
     setup(&root, &repo);
     let git = |args: &[&str]| run(&repo, args);
     git(&["switch", "-qc", "worker"]);
-    fs::write(repo.join("reject-arrival"), "retry").unwrap();
+    fs::write(repo.join(file), "retry").unwrap();
     git(&["add", "."]);
     git(&["commit", "-qm", "worker"]);
     let commit = git(&["rev-parse", "HEAD"]);
@@ -71,6 +94,78 @@ fn blocker_on_combined_tree_returns_before_any_publication() {
         fs::write(root.join(file), "").unwrap();
     }
     w.stop();
+    w
+}
+
+fn held(w: &mut Workspace, mode: &str, reason: &str) {
+    let root = w.directory.path().to_owned();
+    fs::write(root.join("arrival-fixture"), mode).unwrap();
+    w.start();
+    wait(&root, "arrival hold", || {
+        fs::read_to_string(root.join("server.stderr"))
+            .unwrap_or_default()
+            .contains(reason)
+    });
+    w.stop();
+    assert!(w.store.join("arrival-required").exists());
+    assert!(!root.join("created").exists());
+    assert!(
+        run(
+            &root.join("builtin-checkout"),
+            &["ls-remote", "--heads", "origin", "ac-report-*"]
+        )
+        .is_empty()
+    );
+}
+
+#[test]
+fn unconfigured_queue_publishes_for_the_existing_review() {
+    let mut w = pending("ordinary");
+    let root = w.directory.path().to_owned();
+    fs::write(root.join("arrival-fixture"), "none").unwrap();
+    w.start();
+    wait(&root, "ordinary publication", || {
+        root.join("created").exists()
+    });
+    assert!(!w.store.join("arrival-required").exists());
+    assert!(!root.join("sent").exists());
+    assert_eq!(
+        run(
+            &root.join("builtin-checkout"),
+            &["ls-remote", "--heads", "origin", "ac-report-*"]
+        )
+        .lines()
+        .count(),
+        1
+    );
+}
+
+#[test]
+fn unusable_or_same_author_routes_are_still_an_opt_in() {
+    for mode in ["empty", "relative", "typo", "author"] {
+        let mut w = pending("ordinary");
+        let reason = "Configure an independent AC_LANDING_ARRIVAL provider";
+        held(&mut w, mode, reason);
+        held(&mut w, "none", reason);
+    }
+}
+
+#[test]
+fn invalid_or_deferred_reviews_survive_lost_service_settings() {
+    for file in ["defer-arrival", "invalid-arrival", "self-arrival"] {
+        let mut w = pending(file);
+        held(&mut w, "", "Arrival deferred.");
+        held(&mut w, "none", "Arrival deferred.");
+    }
+}
+
+#[test]
+fn blocker_on_combined_tree_returns_before_any_publication() {
+    let mut w = pending("reject-arrival");
+    let root = w.directory.path().to_owned();
+    let repo = root.join("builtin-checkout");
+    let git = |args: &[&str]| run(&repo, args);
+    let task = "ws-request-task";
     w.start();
     wait(&root, "arrival blocker returned", || {
         w.show()["comments"].as_array().unwrap().iter().any(|c| {
