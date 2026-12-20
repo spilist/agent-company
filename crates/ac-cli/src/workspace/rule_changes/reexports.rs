@@ -8,6 +8,7 @@ use super::consumers::{
 pub(super) fn propagate(
     repo: &Path,
     revision: &str,
+    tests: &std::collections::BTreeSet<String>,
     accesses: &mut GeneratedAccesses,
 ) -> super::super::Result<()> {
     let output = Command::new("git")
@@ -41,6 +42,7 @@ pub(super) fn propagate(
         for path in paths
             .lines()
             .filter_map(|line| line.split_once(':').map(|(_, path)| path))
+            .filter(|path| !tests.contains(*path))
         {
             let Ok(source) = super::git(repo, &["show", &format!("{revision}:{path}")]) else {
                 continue;

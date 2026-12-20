@@ -272,7 +272,7 @@ fn scalar_rewrite(
             continue;
         }
         if before[old_at..] == after[new_at..] {
-            return true;
+            return !retains_standalone_scalar(after, scalars, rule_ids, document);
         }
         if let (Some(old), Some(new)) = (
             before[old_at..].chars().next(),
@@ -303,6 +303,29 @@ fn scalar_rewrite(
         }
     }
     false
+}
+
+fn retains_standalone_scalar(
+    after: &str,
+    scalars: &[ScalarChange],
+    rule_ids: &BTreeSet<String>,
+    document: bool,
+) -> bool {
+    if document {
+        return false;
+    }
+    scalars.iter().any(|scalar| {
+        let Some(rule) = scalar.new_rule.as_deref() else {
+            return false;
+        };
+        !scalar.old.is_empty()
+            && !scalar.new.contains(&scalar.old)
+            && after.match_indices(&scalar.old).any(|(at, _)| {
+                rule_context(after, at, rule, rule_ids, false)
+                    && after[..at].ends_with('"')
+                    && after[at + scalar.old.len()..].starts_with('"')
+            })
+    })
 }
 
 fn changed_values(

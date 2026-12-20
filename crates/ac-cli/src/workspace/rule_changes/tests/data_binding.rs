@@ -438,3 +438,42 @@ fn a_renamed_rule_id_uses_the_old_and_new_names_on_their_own_sides() {
         "{table}"
     );
 }
+
+#[test]
+fn one_substituted_read_cannot_leave_its_old_value_in_the_same_rule() {
+    let render = |first: &str, second: &str| {
+        let code = format!(
+            "if !(read(doc, &[\"{first}\"]).is_null() || nonempty_text(read(doc, &[\"{second}\"]))) {{ errors.push(Violation::new(\"relation.revision\", \"...\")); }}"
+        );
+        json!([
+            ["generated-output::docs::manual_profile_relation", [[code]]],
+            [
+                "docs-manual::profile_source_relation",
+                [[
+                    "relation",
+                    [[{
+                        "check": {"op": "texts", "minimum": 0},
+                        "conditions": [],
+                        "id": "relation.revision",
+                        "message": "revision must be text",
+                        "path": [first]
+                    }]]
+                ]]
+            ]
+        ])
+    };
+    let error = render_changes(&render("revision", "revision"), &render("rev", "revision"))
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("changes outside its sampled rule values"),
+        "{error}"
+    );
+    let table = render_changes(&render("revision", "revision"), &render("rev", "rev"))
+        .unwrap()
+        .unwrap();
+    assert!(
+        table.contains("| docs-manual::profile_source_relation |"),
+        "{table}"
+    );
+}

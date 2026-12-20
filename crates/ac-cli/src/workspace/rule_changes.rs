@@ -18,6 +18,7 @@ mod render;
 mod rust_outputs;
 mod sampling;
 mod scalar_binding;
+mod test_sources;
 #[cfg(test)]
 mod tests;
 
@@ -308,6 +309,7 @@ fn implementation_digest() -> String {
     digest.update(include_bytes!("rule_changes/reexports.rs"));
     digest.update(include_bytes!("rule_changes/sampling.rs"));
     digest.update(include_bytes!("rule_changes/scalar_binding.rs"));
+    digest.update(include_bytes!("rule_changes/test_sources.rs"));
     digest.update(include_bytes!("rule_changes/render.rs"));
     digest.update(include_bytes!("rule_changes/rust_outputs.rs"));
     digest.update(include_bytes!("rule_changes/output_binding.rs"));

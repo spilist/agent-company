@@ -15,8 +15,10 @@ pub(super) fn changed(
 ) -> super::super::Result<Vec<String>> {
     let base_exports = generated_exports(repo, base)?;
     let commit_exports = generated_exports(repo, commit)?;
-    let mut accesses = generated_accesses(repo, base, &base_exports)?;
-    for (module, names) in generated_accesses(repo, commit, &commit_exports)? {
+    let base_tests = super::test_sources::sources(repo, base)?;
+    let commit_tests = super::test_sources::sources(repo, commit)?;
+    let mut accesses = generated_accesses(repo, base, &base_exports, &base_tests)?;
+    for (module, names) in generated_accesses(repo, commit, &commit_exports, &commit_tests)? {
         accesses.entry(module).or_default().extend(names);
     }
     let mut consumers = Vec::new();
@@ -24,6 +26,8 @@ pub(super) fn changed(
         if !path.ends_with(".rs")
             || generated_path(path)
             || path == "crates/ac-cli/src/company/mod.rs"
+            || base_tests.contains(path)
+            || commit_tests.contains(path)
         {
             continue;
         }
@@ -51,6 +55,7 @@ fn generated_accesses(
     repo: &Path,
     revision: &str,
     exports: &BTreeSet<String>,
+    tests: &BTreeSet<String>,
 ) -> super::super::Result<GeneratedAccesses> {
     let output = Command::new("git")
         .args(["grep", "-l", "generated", revision, "--", "*.rs"])
@@ -86,7 +91,7 @@ fn generated_accesses(
     for path in output
         .lines()
         .filter_map(|line| line.split_once(':').map(|(_, path)| path))
-        .filter(|path| !generated_path(path))
+        .filter(|path| !generated_path(path) && !tests.contains(*path))
     {
         let Ok(source) = git(repo, &["show", &format!("{revision}:{path}")]) else {
             continue;
@@ -133,7 +138,7 @@ fn generated_accesses(
             accesses.entry(module).or_default().extend(names);
         }
     }
-    super::reexports::propagate(repo, revision, &mut accesses)?;
+    super::reexports::propagate(repo, revision, tests, &mut accesses)?;
     Ok(accesses)
 }
 

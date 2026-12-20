@@ -369,3 +369,106 @@ fn a_public_reexport_chain_selects_a_super_path_consumer() {
         vec!["crates/ac-cli/src/workspace/server.rs"]
     );
 }
+
+#[test]
+fn a_chained_self_qualified_alias_selects_its_generated_consumer() {
+    let temp = tempfile::tempdir().unwrap();
+    let repo = temp.path().join("repo");
+    fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "--quiet"]).unwrap();
+    git(&repo, &["config", "user.name", "Rule check"]).unwrap();
+    git(&repo, &["config", "user.email", "rule-check"]).unwrap();
+    let generated = repo.join("crates/ac-cli/src/docs/generated.rs");
+    let reexport = repo.join("crates/ac-cli/src/docs/mod.rs");
+    let consumer = repo.join("crates/ac-cli/src/mutation/mod.rs");
+    fs::create_dir_all(generated.parent().unwrap()).unwrap();
+    fs::create_dir_all(consumer.parent().unwrap()).unwrap();
+    fs::write(
+        &generated,
+        "pub fn publish_mutation(ok: bool, allowed: bool) -> bool { ok && allowed }\n",
+    )
+    .unwrap();
+    fs::write(&reexport, "pub use generated::publish_mutation;\n").unwrap();
+    fs::write(&consumer, "fn verdict() -> bool { false }\n").unwrap();
+    git(&repo, &["add", "."]).unwrap();
+    git(&repo, &["commit", "--quiet", "-m", "Base"]).unwrap();
+    fs::write(
+        &consumer,
+        "use crate::docs as policy;\nuse self::policy as checks;\nuse checks::{publish_mutation as publish};\nfn verdict(ok: bool, allowed: bool) -> bool { publish(ok, allowed) }\n",
+    )
+    .unwrap();
+    git(
+        &repo,
+        &[
+            "commit",
+            "--quiet",
+            "-am",
+            "Use a twice-aliased generated rule",
+        ],
+    )
+    .unwrap();
+    let head = git(&repo, &["rev-parse", "HEAD"]).unwrap();
+    let found = inputs(&[format!("Install {}", head.trim())], &repo)
+        .unwrap()
+        .unwrap();
+    assert_eq!(found.consumers, vec!["crates/ac-cli/src/mutation/mod.rs"]);
+}
+
+#[test]
+fn a_separate_test_crate_module_is_not_a_generated_consumer() {
+    let temp = tempfile::tempdir().unwrap();
+    let repo = temp.path().join("repo");
+    fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "--quiet"]).unwrap();
+    git(&repo, &["config", "user.name", "Rule check"]).unwrap();
+    git(&repo, &["config", "user.email", "rule-check"]).unwrap();
+    let root = repo.join("crates/ac-cli");
+    fs::create_dir_all(root.join("src/workspace")).unwrap();
+    fs::write(
+        root.join("Cargo.toml"),
+        "[package]\nname = \"fixture\"\nversion = \"0.1.0\"\n[[test]]\nname = \"workspace_command\"\npath = \"src/workspace/command_test.rs\"\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("src/workspace/generated.rs"),
+        "pub enum Command { Wip }\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("src/workspace/types.rs"),
+        "pub use generated::Command;\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("src/workspace/mod.rs"),
+        "mod types;\npub use types::Command;\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("src/workspace/command_test.rs"),
+        "use std::process::Command;\nmod reply_command;\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("src/workspace/reply_command.rs"),
+        "use super::*;\nfn reply() { Command::new(\"A page reply.\"); }\n",
+    )
+    .unwrap();
+    git(&repo, &["add", "."]).unwrap();
+    git(&repo, &["commit", "--quiet", "-m", "Base"]).unwrap();
+    fs::write(
+        root.join("src/workspace/reply_command.rs"),
+        "use super::*;\nfn reply() { Command::new(\"A different reply.\"); }\n",
+    )
+    .unwrap();
+    git(
+        &repo,
+        &["commit", "--quiet", "-am", "Change only a test message"],
+    )
+    .unwrap();
+    let head = git(&repo, &["rev-parse", "HEAD"]).unwrap();
+    let found = inputs(&[format!("Install {}", head.trim())], &repo)
+        .unwrap()
+        .unwrap();
+    assert!(found.consumers.is_empty(), "{:?}", found.consumers);
+}

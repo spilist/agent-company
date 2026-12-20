@@ -26,7 +26,7 @@ pub(super) fn module_aliases(code: &str, consumer: &[String]) -> BTreeMap<String
                         target.iter().chain(tail).cloned().collect::<Vec<_>>()
                     })
                 });
-            if let Some(target) = resolve_use_path(path, consumer).or(relative)
+            if let Some(target) = relative.or_else(|| resolve_use_path(path, consumer))
                 && let Some(alias) = alias.clone().or_else(|| path.last().cloned())
             {
                 aliases.insert(alias, target);
