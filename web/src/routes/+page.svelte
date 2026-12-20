@@ -99,12 +99,11 @@
   let seatSkip = $state(''), seatReason = $state('');
   let seatOn = $state(false), seatVersion = $state(0), seatDirty = $state(false);
   $effect(() => { if (data?.seat && !seatDirty) { seatOn = data.seat.enabled; seatSkip = data.seat.skip.join(','); seatVersion = data.seat.version; } });
-  let needsLogin = $state(false);
-  let rejected = false;
+  let needsLogin = $state(false), rejected = false;
   let observation: AbortController | undefined;
   let refreshing = false, refreshAfterCommit = false;
   let refreshEpoch = 0;
-  let targetLoading = $state(false);
+  let targetLoading = $state(false), targetRefreshing = $state(false);
   let commitEpoch = 0;
   const imageUrls = new Set<string>();
   const endpoint = `${root.replace(/\/$/, '')}/api`;
@@ -193,12 +192,12 @@
     try {
       const response = await fetch(`${endpoint}/state`, { headers: { 'AC-View': firstOnly ? 'first' : 'board', Authorization: `Bearer ${sent}`, ...(known ? { 'If-None-Match': known } : {}) }, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]) });
       // An answer to a key no longer in use belongs to nobody on this page.
-      if (controller.signal.aborted || token !== sent) return;
+      if (controller.signal.aborted || token !== sent || epoch !== refreshEpoch) return;
       if (response.status === 401) { rejected = true; clearAccess(); }
       const unchanged = response.status === 304 && (firstOnly ? first : data);
       if (!response.ok && !unchanged) throw new Error(response.status === 401 ? 'The access key was not accepted.' : `Workspace unavailable (${response.status}).`);
       const answer: First | Workspace = unchanged || await response.json();
-      if (controller.signal.aborted || token !== sent) return; missed = false; answered = true; lastObservationAt = Date.now(); disconnectedSince = 0; connectionKind = ''; // Any answer, drawn or not, ends a miss; a fault in reading it is no network miss.
+      if (controller.signal.aborted || token !== sent || epoch !== refreshEpoch) return; missed = false; answered = true; lastObservationAt = Date.now(); disconnectedSince = 0; connectionKind = ''; // Any answer, drawn or not, ends a miss; a fault in reading it is no network miss.
       if (firstOnly) { // Drafts, a saved submission or kept text of this identity need the full board from now on, as does an answer that is not a first view.
         if (isFirst(answer) && (answer.written || needsRecovery(answer))) restoring = true;
         if (!isFirst(answer) || !firstWanted(answer)) asked = true;
@@ -224,13 +223,13 @@
       targetLoading = false;
       const kept = carried.at(-1); carried = []; if (queued) { const { actor, run } = queued; queued = undefined; if (actor === snapshot.actor) void tick().then(run); } else if (kept?.actor === snapshot.actor && view === 'boards' && !(menu && !wide) && !inlinePanel && !terminals.current && !showCompany) void tick().then(() => open(kept.thread, kept.id));
     } catch (cause) {
-      if (controller.signal.aborted) return; const network = cause instanceof TypeError && !answered;
-      if (network && connected && !missed) { missed = true; if (targetLoading) refreshAfterCommit = true; return; }
+      if (controller.signal.aborted || epoch !== refreshEpoch) return; const network = cause instanceof TypeError && !answered;
+      if (network && connected && !missed) { missed = true; if (targetLoading || targetRefreshing) refreshAfterCommit = true; return; }
       if (connected || !disconnectedSince) disconnectedSince = Date.now(); connected = false;
       connectionKind = network ? 'network' : 'read'; connectionError = cause instanceof Error ? cause.message : String(cause); targetLoading = false;
     } finally { // The first call waits for the full board it led to, so nothing asks for a key meanwhile.
       if (refreshEpoch === epoch) {
-        refreshing = false; if (refreshAfterCommit) void refresh(); else if (again(firstOnly, !data && firstWanted(first)) || (!!token && token !== sent)) await refresh();
+        refreshing = false; targetRefreshing = false; if (refreshAfterCommit) void refresh(); else if (again(firstOnly, !data && firstWanted(first)) || (!!token && token !== sent)) await refresh();
       } }
     if (rejected) { rejected = false; ++connection; restoring = false; first = null; firstTag = ''; queued = undefined; carried = []; asked = false; if (!await identify() && !token) needsLogin = true; }
   }
@@ -318,7 +317,7 @@
   }
   function openPushTarget() {
     if (!token || readingPage) return;
-    targetLoading = true;
+    if (shown && !needsLogin && !targetLoading) targetRefreshing = true; else targetLoading = true;
     observation?.abort();
     refreshing = false;
     void refresh();
@@ -448,6 +447,7 @@
 }} />
 <div class="shell" class:withPanel={!!inlinePanel}>
   <div class="top">{#if restoring}<Notice id="workspace-restoring" tag="div" class="notice update">Loading the full board to recover saved drafts or check delivery.</Notice>{/if}{#if release.ready && !terminals.current}<Notice id="workspace-new-version" tag="div" class="notice update">New version ready</Notice>{/if}{#if shown && !needsLogin && showNotice && !recovery}{@render statusNotice()}{/if}{#if shown && !needsLogin && !connected && !showNotice}<Notice id="workspace-stale" tag="p" class="stale-bar">Last updated {Math.max(0, Math.round((clockNow - (lastObservationAt || clockNow)) / 1000))}s ago · reconnecting…</Notice>{/if}{#if shown && !needsLogin}<RailPanelView data={shown} {root} {token} open={gate(open)} active={inlinePanel} whole={() => need()} />{/if}</div>
+  {#if targetRefreshing && shown && !needsLogin && !targetLoading}<Notice id="workspace-target-updating" tag="div" class="notice target-updating">Updating the conversation…</Notice>{/if}
   {#if loginVisible}
     <main class="welcome"><h1>Connect to the workspace</h1><p class="welcome-copy">Enter your access key to open the shared workspace.</p><form class="connect" onsubmit={e => { e.preventDefault(); token = accessKey; accessKey = ''; if (readingPage) needsLogin = false; void connect(); }}><label>Access key<input type="password" autocomplete="off" bind:value={accessKey} disabled={!loaded} required /></label><button class="primary" disabled={!loaded}>Connect</button></form></main>
   {/if}
