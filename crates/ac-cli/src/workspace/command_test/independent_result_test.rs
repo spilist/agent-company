@@ -396,7 +396,7 @@ fn a_role_designation_waits_for_its_seat_while_a_personal_designation_finishes()
         assess(&w, &by_role, "ws-role-report", "accept"),
         CONSUMER,
     );
-    assert_eq!(inbox_tasks(&w, "main-2"), [by_role.clone()]);
+    assert_eq!(inbox_tasks(&w, "main-2"), std::slice::from_ref(&by_role));
     assert_eq!(inbox_tasks(&w, "main-1"), Vec::<String>::new());
     w.apply(
         "successor",

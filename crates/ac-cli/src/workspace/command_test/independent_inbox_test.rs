@@ -55,7 +55,7 @@ fn a_reviewer_finds_the_report_to_judge_in_its_inbox_only_while_designation_and_
         &first["key"],
         "Wrong result.",
     );
-    assert_eq!(inbox_tasks(&w, "reviewer-1"), [id.clone()]);
+    assert_eq!(inbox_tasks(&w, "reviewer-1"), std::slice::from_ref(&id));
     assert_eq!(
         inbox_tasks(&w, "reviewer-2"),
         none,
@@ -63,7 +63,7 @@ fn a_reviewer_finds_the_report_to_judge_in_its_inbox_only_while_designation_and_
     );
     assert_eq!(
         inbox_tasks(&w, "worker-a"),
-        [id.clone()],
+        std::slice::from_ref(&id),
         "the author's own route is unchanged"
     );
     w.apply(
@@ -77,7 +77,7 @@ fn a_reviewer_finds_the_report_to_judge_in_its_inbox_only_while_designation_and_
         "a revoked grant hides it"
     );
     grant(&w, "reviewer-1-again", "reviewer-1", &id, json!(["assess"]));
-    assert_eq!(inbox_tasks(&w, "reviewer-1"), [id.clone()]);
+    assert_eq!(inbox_tasks(&w, "reviewer-1"), std::slice::from_ref(&id));
     w.apply(
         "reject",
         "reviewer-1",
@@ -97,7 +97,7 @@ fn a_reviewer_finds_the_report_to_judge_in_its_inbox_only_while_designation_and_
         &second["key"],
         "Corrected.",
     );
-    assert_eq!(inbox_tasks(&w, "reviewer-1"), [id.clone()]);
+    assert_eq!(inbox_tasks(&w, "reviewer-1"), std::slice::from_ref(&id));
     w.apply("correct","commander",json!({"operation":"revise","task":id,"expected":basis(&w,&id),"title":"found","requirements":"The delivered result is correct.","consumer":"reviewer-2","reason":"The reviewer is reassigned."}));
     assert_eq!(
         inbox_tasks(&w, "reviewer-1"),
@@ -113,7 +113,7 @@ fn a_reviewer_finds_the_report_to_judge_in_its_inbox_only_while_designation_and_
         &third["key"],
         "Corrected again.",
     );
-    assert_eq!(inbox_tasks(&w, "reviewer-2"), [id.clone()]);
+    assert_eq!(inbox_tasks(&w, "reviewer-2"), std::slice::from_ref(&id));
     assert_eq!(inbox_tasks(&w, "reviewer-1"), none);
     w.apply(
         "accept",
