@@ -14,8 +14,11 @@ SELECT sequence, json_extract(request,'$.command.operation'),
 FROM workspace_requests
 WHERE json_extract(request,'$.command.operation') IN ('bind','revoke_commission','return_thread','acknowledge');
 
+-- binds
 -- Main is the sole commission role. Both replacement and revocation end a tenure
--- and increment the generation of each conversation following main.
+-- and increment the generation of each conversation following main. This part
+-- reads the log itself, never main_events, so a reader that needs only who held
+-- main can run from here without disturbing the events another reader loaded.
 CREATE TEMP TABLE IF NOT EXISTS main_binds(sequence INTEGER PRIMARY KEY, session TEXT, until INTEGER, moves INTEGER);
 CREATE UNIQUE INDEX IF NOT EXISTS temp.main_moves ON main_binds(moves);
 DELETE FROM main_binds;
@@ -24,7 +27,12 @@ SELECT sequence,session,until,moves FROM (
     SELECT sequence,session,operation,
            LEAD(sequence,1,9223372036854775807) OVER (ORDER BY sequence) AS until,
            ROW_NUMBER() OVER (ORDER BY sequence DESC)-1 AS moves
-    FROM main_events WHERE operation IN ('bind','revoke_commission')
+    FROM (
+        SELECT sequence, json_extract(request,'$.command.operation') AS operation,
+               COALESCE(json_extract(request,'$.command.session'),json_extract(request,'$.actor')) AS session
+        FROM workspace_requests
+        WHERE json_extract(request,'$.command.operation') IN ('bind','revoke_commission')
+    )
 ) WHERE operation='bind';
 
 CREATE TEMP VIEW IF NOT EXISTS delivery_posts AS
