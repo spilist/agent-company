@@ -355,7 +355,7 @@ pub fn receiver_action(x: Receiver) -> String {
         Receiver::Unanswered => "Check the Overlord service and network of the host named in the reason, or of the controller's own host when none is named".to_owned(),
         Receiver::Unmatched => "Register the session's current provider session or reopen it exactly".to_owned(),
         Receiver::Ambiguous => "Close every extra pane running this session".to_owned(),
-        Receiver::Approximate => "Reopen this session exactly with the relieve skill (same thread, no shared writer, configured title), or read and acknowledge pending messages with ac workspace show".to_owned(),
+        Receiver::Approximate => "Reopen this session exactly with the relieve skill (same thread, no shared writer, configured title), or read pending messages with ac workspace show and acknowledge each with ac workspace apply".to_owned(),
         Receiver::Busy => "Wait until the receiver is idle".to_owned(),
         Receiver::Question => "Answer or close the receiver's open question".to_owned(),
         Receiver::Occupied => "Wait for the in-flight delivery to be seen".to_owned(),

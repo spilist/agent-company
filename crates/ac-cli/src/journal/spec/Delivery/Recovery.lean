@@ -26,7 +26,7 @@ def Receiver.action : Receiver → String
   | .unanswered => "Check the Overlord service and network of the host named in the reason, or of the controller's own host when none is named"
   | .unmatched => "Register the session's current provider session or reopen it exactly"
   | .ambiguous => "Close every extra pane running this session"
-  | .approximate => "Reopen this session exactly with the relieve skill (same thread, no shared writer, configured title), or read and acknowledge pending messages with ac workspace show"
+  | .approximate => "Reopen this session exactly with the relieve skill (same thread, no shared writer, configured title), or read pending messages with ac workspace show and acknowledge each with ac workspace apply"
   | .busy => "Wait until the receiver is idle"
   | .question => "Answer or close the receiver's open question"
   | .occupied => "Wait for the in-flight delivery to be seen"
