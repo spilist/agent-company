@@ -16,8 +16,8 @@ use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 use std::path::Path;
 pub(super) use support::{
-    append_anchored, append_comment, append_notice, append_with_images, authority_text, event,
-    nonblank, validate_consumer,
+    Anchor, append_anchored, append_comment, append_notice, append_with_images, authority_text,
+    event, nonblank, validate_consumer,
 };
 pub fn decision_authority(db: &Connection, request: &Request) -> Result<Option<Authority>> {
     let Some(capability) = generated::action_capability(request.command.action()) else {
