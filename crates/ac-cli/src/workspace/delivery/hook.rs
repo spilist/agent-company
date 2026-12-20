@@ -18,34 +18,9 @@ use std::{
 };
 
 mod capability;
-mod epoch;
 use capability::escape_available;
-pub(in crate::workspace) use epoch::advance as advance_epoch;
 
 static MARK_LOCK: Mutex<()> = Mutex::new(());
-
-pub(in crate::workspace) fn withdraw_publication(endpoint: &str) -> std::io::Result<()> {
-    match epoch::publication(endpoint).map(fs::remove_file) {
-        Some(Err(error))
-            if !matches!(
-                error.kind(),
-                std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
-            ) =>
-        {
-            Err(error)
-        }
-        _ => Ok(()),
-    }
-}
-
-fn input_published(endpoint: &str) -> bool {
-    let Some(current) = epoch::current(endpoint) else {
-        return false;
-    };
-    epoch::publication(endpoint)
-        .and_then(|file| reply_config::read_regular(&file).ok())
-        .is_some_and(|text| text == format!("{endpoint}\n{current}\n"))
-}
 
 fn sync(
     folder: &Path,
@@ -80,7 +55,6 @@ pub(in crate::workspace) fn mark(
     scope: Mark<'_>,
 ) -> Result<(BTreeMap<String, bool>, bool)> {
     let _guard = MARK_LOCK.lock().map_err(|_| "Hook marker lock failed")?;
-    let stamp = epoch::read_or_start(endpoint);
     let mut waiting = BTreeMap::new();
     for row in attempts::marker_rows(db, &scope)? {
         let held = waiting.entry(row.session).or_default();
@@ -89,7 +63,6 @@ pub(in crate::workspace) fn mark(
     if matches!(scope, Mark::Dispatch(Some(id)) if !waiting.contains_key(id)) {
         return Ok((BTreeMap::new(), false));
     }
-    withdraw_publication(endpoint)?;
     let (mut wanted, own) = (BTreeMap::new(), format!("{endpoint}\n"));
     for (id, needs_hook) in &mut waiting {
         let session = store::load_session(db, id)?;
@@ -104,7 +77,6 @@ pub(in crate::workspace) fn mark(
             }
         }
     }
-    let input = wanted.clone();
     let main = crate::workspace::lifecycle::main_session(db)?;
     if let Some(main) = &main {
         let session = store::load_session(db, main)?;
@@ -125,20 +97,9 @@ pub(in crate::workspace) fn mark(
     if main.is_some() {
         routes?;
     }
-    let synced = |name, wanted| {
-        folder(name).is_some_and(|folder| sync(&folder, root, endpoint, wanted).is_ok())
-    };
-    let pending = synced("pending", &wanted);
-    let inputs = synced("input", &input);
-    if inputs
-        && let Some(stamp) = stamp
-        && let Some(file) = epoch::publication(endpoint)
-        && let Some(dir) = file.parent()
-    {
-        let _ = storage::create_directory(dir)
-            .and_then(|()| reply_config::write(dir, &file, &format!("{endpoint}\n{stamp}\n")));
-    }
-    Ok((waiting, pending && inputs))
+    let marked =
+        folder("pending").is_some_and(|folder| sync(&folder, root, endpoint, &wanted).is_ok());
+    Ok((waiting, marked))
 }
 
 pub fn hand(root: &Path, actor: &str, provider: &str) -> Result<Value> {
@@ -417,10 +378,7 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
             }
             return Some(String::new());
         }
-        let waiting = !is_main
-            || !input_published(endpoint)
-            || folder("input").is_none_or(|dir| dir.join(&hook.session).exists());
-        if !waiting || !generated::hooked(true, agent.limit().is_some()) {
+        if !generated::hooked(true, agent.limit().is_some()) {
             return Some(String::new());
         }
         let answer = match query("hook-claims", json!({"session":hook.session})) {

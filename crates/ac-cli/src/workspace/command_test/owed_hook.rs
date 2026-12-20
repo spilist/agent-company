@@ -235,29 +235,18 @@ fn the_bind_part_of_the_history_leaves_the_events_other_readers_loaded() {
 }
 
 #[test]
-fn main_asks_to_claim_input_only_while_the_commander_has_input_for_it() {
+fn main_claims_a_commander_message_committed_while_markers_were_refreshed() {
     let w = Workspace::new();
     start(&w);
     w.apply("handoff", "worker-b", binding(1, "worker-b"));
-    let marker = w
-        .directory
-        .path()
-        .join("run/agent-company/input/fixture-worker-b");
-    for _ in 0..100 {
-        if marker.exists() {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(50));
-    }
-    assert!(
-        marker.exists(),
-        "the commander's first message waits for main"
-    );
-    let handed = said(hook(
-        &w,
-        "PostToolBatch",
-        json!({"session_id":"fixture-worker-b"}),
-    ));
+    let claim = || {
+        said(hook(
+            &w,
+            "PostToolBatch",
+            json!({"session_id":"fixture-worker-b"}),
+        ))
+    };
+    let handed = claim();
     assert!(
         handed.contains("Own this product's first-use journey"),
         "{handed}"
@@ -268,128 +257,7 @@ fn main_asks_to_claim_input_only_while_the_commander_has_input_for_it() {
         "worker-b",
         json!({"operation":"acknowledge","thread":owed[0]["thread"],"comment":owed[0]["comment"],"digest":owed[0]["digest"]}),
     );
-    assert!(!marker.exists(), "nothing waits once main has read it");
-    assert_eq!(
-        said(hook(
-            &w,
-            "PostToolBatch",
-            json!({"session_id":"fixture-worker-b"})
-        )),
-        ""
-    );
-    w.apply(
-        "again",
-        "commander",
-        json!({"operation":"comment","thread":owed[0]["thread"],"body":"One more."}),
-    );
-    assert!(
-        marker.exists(),
-        "a new message is waiting by the time the receipt returns"
-    );
-}
-
-#[test]
-fn main_still_claims_input_unless_this_controller_published_that_none_waits() {
-    let w = Workspace::new();
-    start(&w);
-    w.apply("handoff", "worker-b", binding(1, "worker-b"));
-    let run = w.directory.path().join("run/agent-company");
-    let (marker, published) = (
-        run.join("input/fixture-worker-b"),
-        run.join("input-published"),
-    );
-    for _ in 0..100 {
-        if marker.exists() {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(50));
-    }
-    assert!(marker.exists() && published.is_dir());
-    fs::remove_file(&marker).unwrap();
-    fs::remove_dir_all(&published).unwrap();
-    let handed = said(hook(
-        &w,
-        "PostToolBatch",
-        json!({"session_id":"fixture-worker-b"}),
-    ));
-    assert!(
-        handed.contains("Own this product's first-use journey"),
-        "pending commander input must not be skipped: {handed}"
-    );
-}
-
-#[test]
-fn main_skips_the_claim_when_this_controller_published_that_nothing_waits_for_it() {
-    let w = Workspace::new();
-    start(&w);
-    w.apply("handoff", "worker-b", binding(1, "worker-b"));
-    let run = w.directory.path().join("run/agent-company");
-    let (marker, published) = (
-        run.join("input/fixture-worker-b"),
-        run.join("input-published"),
-    );
-    for _ in 0..100 {
-        if marker.exists() {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(50));
-    }
-    assert!(published.is_dir());
-    fs::remove_file(&marker).unwrap();
-    assert_eq!(
-        said(hook(
-            &w,
-            "PostToolBatch",
-            json!({"session_id":"fixture-worker-b"})
-        )),
-        "",
-        "published, and no input waits"
-    );
-}
-
-#[test]
-fn main_still_claims_a_commander_message_committed_after_a_refresh_read_no_input() {
-    let w = Workspace::new();
-    start(&w);
-    w.apply("handoff", "worker-b", binding(1, "worker-b"));
-    let run = w.directory.path().join("run/agent-company");
-    let (marker, published) = (
-        run.join("input/fixture-worker-b"),
-        run.join("input-published"),
-    );
-    for _ in 0..100 {
-        if marker.exists() {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(50));
-    }
-    let handed = said(hook(
-        &w,
-        "PostToolBatch",
-        json!({"session_id":"fixture-worker-b"}),
-    ));
-    assert!(handed.contains("Own this product's first-use journey"));
-    let owed = shown(&w, "worker-b");
-    w.apply(
-        "read",
-        "worker-b",
-        json!({"operation":"acknowledge","thread":owed[0]["thread"],"comment":owed[0]["comment"],"digest":owed[0]["digest"]}),
-    );
-    let stale = fs::read_dir(&published)
-        .unwrap()
-        .map(|entry| entry.unwrap().path())
-        .find(|path| path.extension().is_none())
-        .unwrap();
-    let before = fs::read_to_string(&stale).unwrap();
-    assert_eq!(
-        said(hook(
-            &w,
-            "PostToolBatch",
-            json!({"session_id":"fixture-worker-b"})
-        )),
-        "",
-        "nothing waits and the publication is current"
-    );
+    assert_eq!(claim(), "", "nothing waits once main has read it");
     rusqlite::Connection::open(w.store.join("journal.sqlite3"))
         .unwrap()
         .execute_batch("UPDATE workspace_deliveries SET seen_at=sent_at WHERE seen_at IS NULL")
@@ -399,15 +267,14 @@ fn main_still_claims_a_commander_message_committed_after_a_refresh_read_no_input
         "commander",
         json!({"operation":"comment","thread":owed[0]["thread"],"body":"One more."}),
     );
-    fs::remove_file(&marker).unwrap();
-    fs::write(&stale, &before).unwrap();
-    let claimed = said(hook(
-        &w,
-        "PostToolBatch",
-        json!({"session_id":"fixture-worker-b"}),
-    ));
+    // A folder or record an older controller left cannot hide it.
+    let run = w.directory.path().join("run/agent-company");
+    for stale in ["input", "input-published"] {
+        fs::create_dir_all(run.join(stale)).unwrap();
+    }
+    let claimed = claim();
     assert!(
         claimed.contains("One more."),
-        "a publication computed before the commit must not hide it: {claimed}"
+        "main's hook claims on every call: {claimed}"
     );
 }
