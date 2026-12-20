@@ -186,7 +186,7 @@ pub(in crate::workspace) fn screen_value(shown: View, selected: Option<&str>) ->
                     let mut short: String = text.chars().take(512).collect();
                     short.push('…');
                     row.insert(key.into(), Value::String(short));
-                    row.insert(format!("{key}_preview").into(), Value::Bool(true));
+                    row.insert(format!("{key}_preview"), Value::Bool(true));
                 }
             }
             for (key, marker) in [
@@ -218,7 +218,7 @@ pub(in crate::workspace) fn screen_value(shown: View, selected: Option<&str>) ->
                     let mut short: String = text.chars().take(512).collect();
                     short.push('…');
                     row.insert(key.into(), Value::String(short));
-                    row.insert(format!("{key}_preview").into(), Value::Bool(true));
+                    row.insert(format!("{key}_preview"), Value::Bool(true));
                 }
             }
         };
@@ -239,11 +239,10 @@ pub(in crate::workspace) fn screen_value(shown: View, selected: Option<&str>) ->
                     }
                     if section == "proposals"
                         && row.get("content").and_then(Value::as_str) == Some("")
+                        && let Some(proposal) = row.as_object_mut()
                     {
-                        if let Some(proposal) = row.as_object_mut() {
-                            proposal.insert("content_omitted".into(), Value::Bool(true));
-                            proposal.insert("html_omitted".into(), Value::Bool(true));
-                        }
+                        proposal.insert("content_omitted".into(), Value::Bool(true));
+                        proposal.insert("html_omitted".into(), Value::Bool(true));
                     }
                 }
             }
