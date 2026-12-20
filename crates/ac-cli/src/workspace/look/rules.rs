@@ -106,7 +106,7 @@ struct Control {
 }
 
 /// Writes `rules.json` and `rules.md` and returns the failed rules; the caller decides whether to print them.
-pub(super) fn report(
+pub(crate) fn report(
     origin: &str,
     out: &Path,
     input: &Path,

@@ -116,6 +116,5 @@ mod tests {
         let row = task_view(&task);
         assert_eq!(row["reports"][0]["id"], "r1");
         assert_eq!(row["reports"][0]["commit"], "1".repeat(40));
-        assert_eq!("1111111111111111111111111111111111111111".len(), 40);
     }
 }

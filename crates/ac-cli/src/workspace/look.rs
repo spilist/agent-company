@@ -1,5 +1,5 @@
 pub(in crate::workspace) mod png;
-pub(in crate::workspace) mod rules;
+pub(crate) mod rules;
 use super::Result;
 use std::{
     fmt, fs,
@@ -285,7 +285,6 @@ pub(super) struct Fixture<'a> {
     pub repositories: &'a Path,
     pub checkout: &'a Path,
     pub automatic: bool,
-    pub enforce: bool,
 }
 
 pub(super) fn serve_and_capture(
@@ -344,7 +343,6 @@ pub(super) fn serve_and_capture_evidence(
     }
     let automatic = fixture.as_ref().is_some_and(|f| f.automatic);
     let landing = fixture.is_some();
-    let enforce = fixture.as_ref().is_some_and(|f| f.enforce);
     let server_error = super::landing::BoundedTail::default();
     command.stderr(Stdio::piped());
     if let Some(fixture) = &fixture {
@@ -413,12 +411,14 @@ pub(super) fn serve_and_capture_evidence(
             )
             .into());
         }
-        let failed = finish_capture(&origin, out, &measurements, landing, enforce)?;
+        let failed = rules::report(&origin, out, &measurements, landing)?;
         if !automatic {
             for line in failed {
                 println!("{line}");
             }
-            println!("Captured into {}", out.display());
+            if fixture.is_none() {
+                println!("Captured into {}", out.display());
+            }
         }
         Ok(())
     })();
@@ -428,20 +428,6 @@ pub(super) fn serve_and_capture_evidence(
         Err(error) if validating => Err(CaptureFailure::invalid(error)),
         Err(error) => Err(CaptureFailure::unavailable(error)),
     }
-}
-
-fn finish_capture(
-    origin: &str,
-    out: &Path,
-    measurements: &Path,
-    complete: bool,
-    enforce: bool,
-) -> Result<Vec<String>> {
-    let failed = rules::report(origin, out, measurements, complete)?;
-    if enforce && !failed.is_empty() {
-        return Err(format!("Screen rules failed: {}", failed.join("; ")).into());
-    }
-    Ok(failed)
 }
 
 #[cfg(test)]

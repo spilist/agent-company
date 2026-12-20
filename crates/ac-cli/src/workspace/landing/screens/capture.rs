@@ -190,10 +190,6 @@ fn admit(parent: &Path, merge: &str) -> Result<tempfile::TempDir> {
         .tempdir_in(parent)?)
 }
 
-fn enforce_rules(side: &str) -> bool {
-    side == "after"
-}
-
 fn compare(
     repo: &Path,
     pair: &Pair,
@@ -252,7 +248,6 @@ fn compare(
                         repositories: &repositories,
                         checkout: repo,
                         automatic,
-                        enforce: enforce_rules(side),
                     }),
                 )
                 .map_err(|error| match error {
@@ -296,12 +291,6 @@ fn compare(
         "directory": dir.strip_prefix(repo).map_err(CaptureFailure::unavailable)?,
         "screens":evidence
     }))
-}
-
-#[test]
-fn only_the_candidate_side_enforces_rules() {
-    assert!(!enforce_rules("before"));
-    assert!(enforce_rules("after"));
 }
 
 #[test]
