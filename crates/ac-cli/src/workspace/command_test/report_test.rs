@@ -210,7 +210,13 @@ fn intake_preserves_original_and_only_assigned_session_can_report_for_commander_
     );
     let take = json!({"operation":"take","task":"ws-request-task","expected":w.basis()});
     w.reject("wrong-worker", "worker-b", take.clone());
-    w.reject("unknown-worker", "unknown", take.clone());
+    w.unchanged(|| {
+        let refused = w
+            .command("unknown-worker", "unknown", take.clone())
+            .output()
+            .unwrap();
+        assert_eq!(refused.status.code(), Some(2));
+    });
     w.apply("pickup", "worker-a", take.clone());
     w.apply("pickup", "worker-a", take);
     assert_eq!(

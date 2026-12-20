@@ -29,7 +29,8 @@ fn a_stored_failed_gate_gets_one_retry_per_task_and_commit() {
     .unwrap();
     db.execute_batch(
         "INSERT INTO workspace_report_gates VALUES('r1','fail','cargo xtask verify failed under load','2026-12-19');
-         INSERT INTO workspace_report_gates VALUES('r2','fail','cargo xtask verify failed under load','2026-12-19');",
+         INSERT INTO workspace_report_gates VALUES('r2','fail','cargo xtask verify failed under load','2026-12-19');
+         INSERT INTO workspace_report_gates VALUES('r3','fail','cargo xtask verify failed under load','2026-12-19');",
     )
     .unwrap();
     let item = json!({"evidence":[{"reference":"ac:queue","observation":"routine"}]});
@@ -45,9 +46,14 @@ fn a_stored_failed_gate_gets_one_retry_per_task_and_commit() {
     );
     assert!(!retry("r2", &first, &item), "same commit is capped");
     assert!(retry("r2", &second, &item), "new commit resets the cap");
+    let third = "3".repeat(40);
     assert!(
-        !retry("r1", &first, &json!({"evidence":[]})),
+        !retry("r3", &third, &json!({"evidence":[]})),
         "manual report has no queue mode"
+    );
+    assert!(
+        retry("r3", &third, &item),
+        "the same report retries once it is a queue report"
     );
     let comments: i64 = db
         .query_row(
@@ -56,5 +62,5 @@ fn a_stored_failed_gate_gets_one_retry_per_task_and_commit() {
             |r| r.get(0),
         )
         .unwrap();
-    assert_eq!(comments, 2);
+    assert_eq!(comments, 3);
 }

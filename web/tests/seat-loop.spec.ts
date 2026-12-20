@@ -168,7 +168,7 @@ for (const width of [390, 1280]) {
       await expect(cell('server Codex')).toHaveText('Ready');
       await expect(cell('server OpenCode')).toHaveText('Missing');
       await expect(cell('local Claude')).toHaveText('At limit');
-      await expect(table.getByRole('row', { name: /agy/i })).toHaveCount(0);
+      await expect(cell('local agy')).toHaveText('Missing');
       await expect(table.getByRole('row', { name: /^OpenCode/ }).locator('td').first()).toBeEmpty();
       const mark = table.locator('th .agent-chip.go .mark');
       await expect(mark).toBeVisible();
@@ -311,8 +311,6 @@ for (const width of [390, 1280]) {
       expect(await table.evaluate(el => el.getBoundingClientRect().right <= innerWidth && el.parentElement!.scrollWidth <= el.parentElement!.clientWidth)).toBe(true);
       await page.mouse.move(0, 0);
       await shot(page, info, `machines-${width}`);
-      // No starter executable or history for agy anywhere. Only this peer's
-      // current daemon failure can make its row visible, even with Auto off.
       const reportMissingCli = (checked_at: number, missing_cli_at: number) => write('worker-peers.json', {
         laptop: { ...refreshed, checked_at, agents: { ...refreshed.agents, agy: { ...missing, missing_cli_at } } }, server
       });
@@ -338,14 +336,14 @@ for (const width of [390, 1280]) {
       await expect(code).toHaveAccessibleName(/Ready/);
       await shot(page, info, `missing-cli-${width}`);
       if (phone) {
-        await expect(problem).toHaveCount(0, { timeout: 15000 });
-        await expect(detail).toHaveCount(0);
+        await expect(problem).toHaveText('Missing', { timeout: 15000 });
+        await expect(detail).toContainText('laptop · agy · Missing');
         reportMissingCli(Date.now(), Date.now());
       } else reportMissingCli(nearExpiry(), 1);
       await f.apply('commander', { operation: 'seat_loop', enabled: true, skip: [], reason: 'Check peer status', expected: 0 });
       await nextPoll(page);
-      if (phone) await expect(problem).toHaveAttribute('aria-pressed', 'false');
-      else await expect(problem).toHaveCount(0);
+      if (phone) await expect(problem).toHaveAttribute('aria-pressed', 'true');
+      else await expect(problem).toHaveText('Missing');
       await code.click();
       await expect(code).toHaveAccessibleName(/Ready, Last report .* · Automatic, Auto unconfirmed$/);
       await expect(detail.locator('.meta')).toContainText('Auto unconfirmed');
@@ -411,7 +409,7 @@ for (const width of [390, 1280]) {
       const panel = page.locator('.machines');
       await expect(panel.getByText('Ready', { exact: true })).toHaveCount(2);
       await expect(panel.getByText('No reading', { exact: true })).toHaveCount(2);
-      await expect(panel).not.toContainText('Missing');
+      await expect(panel.getByRole('button', { name: /, Missing,/ })).toHaveCount(2);
       const ownCell = panel.getByRole('button', { name: /Muse, Profile\?/ }).first();
       await expect(ownCell).toContainText('Profile?');
       await expect(ownCell).toHaveAttribute('title', /overridden in config\.toml by a profile, provider, endpoint, login or workspace setting/);
@@ -556,7 +554,7 @@ test('local usage without a quota connection on a phone', async ({ page }, info)
     await summary.click();
     expect(await (await response).text()).not.toContain('never render');
     const panel = page.getByRole('region', { name: 'Usage breakdown' });
-    await expect(panel).toContainText('143 observed tokens');
+    await expect(panel).toContainText('≥ 143 observed tokens');
     await panel.getByText(/2 accepted/).click();
     await expect(panel).toContainText('Tokens per change unavailable');
     const totals = panel.locator('.total');
@@ -567,7 +565,7 @@ test('local usage without a quota connection on a phone', async ({ page }, info)
     await expect(panel).toContainText('Missing fields');
     await expect(panel).toContainText('codex · 1 source · 0 unavailable · 0 incomplete reads');
     await expect(panel).toContainText('No weekly readings');
-    await expect(totals).toHaveText(['main47', 'worker32', 'subagent32', 'unknown32']);
+    await expect(totals).toHaveText(['main≥ 47', 'worker32', 'subagent32', 'unknown32']);
     await expect(panel).toContainText('Of worker 32');
     await expect(panel).toContainText('claude · anthropic / example · of worker');
     await totals.nth(0).scrollIntoViewIfNeeded();
@@ -582,13 +580,24 @@ test('local usage without a quota connection on a phone', async ({ page }, info)
     db.exec("INSERT INTO accounts VALUES (1,'codex','private')");
     const insert = db.prepare('INSERT INTO samples VALUES (?,?,?,?,?)');
     for (const [age, used] of [[90000, 48], [10000, 50]]) insert.run('codex', 'private', now - age, now + 3600000, used);
+    const localSurvey = { host: 'localbox', checked_at: now, agents: { codex: { profile: 'recognized', observer: true, configured: true,
+      quota: { positive: true, updated_at: now - 7200000, reset_at: now + 3600000 } } } };
+    writeFileSync(join(f.store, 'worker-local.json'), JSON.stringify([localSurvey, ['peerbox']]));
+    const peerSurvey = { host: 'peerbox', checked_at: now - 1000, agents: { claude: { profile: 'recognized', observer: true, configured: true,
+      quota: { positive: false, updated_at: now - 1000, reset_at: now + 3600000 } } } };
+    writeFileSync(join(f.store, 'worker-peers.json'), JSON.stringify({ peerbox: peerSurvey }));
     await f.restart();
     const hour = panel.getByRole('button', { name: '1h', exact: true });
     db.exec('BEGIN IMMEDIATE');
     await hour.click();
     await expect(panel.getByText(/Refresh blocked/)).toBeInViewport();
-    await expect(panel).toContainText('111 observed tokens');
-    await expect(panel).toContainText('Of worker 32');
+    await expect(panel).toContainText('≥ 111 observed tokens');
+    await expect(panel).toContainText('Of worker ≥ 32');
+    const rows = panel.locator('.device');
+    await expect(rows).toHaveCount(2);
+    await expect(rows.filter({ hasText: 'localbox · this machine' })).toContainText('≥ 111 observed tokens');
+    await expect(rows.filter({ hasText: 'peerbox' })).toContainText('— tokens unobserved');
+    await expect(panel).toContainText('claude · At limit');
     db.exec('ROLLBACK');
     // Hold the provider read until the old request owns the usage writer.
     const provider = new DatabaseSync(join(codex, 'state_5.sqlite'));
@@ -619,8 +628,11 @@ test('local usage without a quota connection on a phone', async ({ page }, info)
     await expect(panel).not.toContainText('Refresh blocked');
     await expect(panel).toContainText('111 observed tokens');
     await expect(panel).toContainText('50% · +2 pp');
+    await expect(panel).toContainText('codex · Expired');
+    await expect(panel).toContainText('before this period');
     await panel.getByText(/2 accepted/).click();
-    await expect(panel).toContainText('56 observed tokens per verified change');
+    await expect(panel).toContainText('2 consumer-named product outcomes');
+    await expect(panel).toContainText('≥ 55.5 observed tokens per verified change');
     await expect(panel.getByRole('link', { name: 'Search the guide' })).toHaveAttribute('href', new RegExp(search.task + '$'));
     await expect(panel).not.toContainText('private');
     expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);

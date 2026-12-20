@@ -39,6 +39,9 @@ Cargo-deny has no upstream Intel macOS archive for the selected release, so that
 Rust and Lean versions come from their repository toolchain files.
 Linux and macOS archive recipes cover x86_64 and ARM64; the verified host and CI runner are Linux x86_64.
 The [CI workflow](../.github/workflows/verify.yml) classifies changes before running formal proofs, Rust with native observers, documentation and web in parallel. The `verify` job checks their results.
+Open the workflow run summary to see command-relative phase timelines with elapsed seconds and pass or fail.
+Parallel or nested rows overlap and must not be added together; GitHub job duration includes setup outside xtask.
+Local verification prints the same phase report to stderr, including CPU reservation time when applicable.
 The Formal job restores only the pinned Lean and TLC tools, Cargo registry and xtask build directory, separately from the Lean build cache. It never falls back to the shared workspace archive; only a successful Formal job on main seeds its tool cache. A miss still runs proofs, generated freshness and both successful and intentionally broken TLC cases.
 Draft pull requests skip the suites; marking them ready triggers verification without a new commit.
 The plan rejects a pull request when the checked-out merge parents do not match the event; only a verified pair can proceed to the suites.
@@ -54,19 +57,29 @@ The [CI speed design](<design/CI Speed.md>) records the timing baseline behind t
 On full runs the documentation job also cross-checks the macOS xtask build and runs `cargo xtask ci-static` for Rust formatting, context hook preparation and Clippy alongside the Rust test job.
 The hook build reuses the local executable built for documentation. Rust process tests prepare their own hook fixtures.
 Run `cargo xtask-meta ci-test` for the same scope, aggregate and cache cases as the plan job.
+Hosted verification runs those cases in Plan only; local full verification runs them explicitly, apart from the hook fixture.
 The [verification efficiency design](<design/Verification Efficiency.md>) records its timing, cache and model scheduling choices.
 Local verification checks Rust formatting for the workspace and tools after isolation and slot setup.
 It runs the documentation and structural checks right after the tool doctor, so a document, source language or file length error fails before the Lean build, models and test suites.
 On Linux with at least ten available CPUs and no explicit `RUST_TEST_THREADS`, local verification overlaps the model checks with hook tests, Clippy and web preparation after Lean and generated freshness pass.
 Both sides must finish successfully before Rust tests and Playwright run concurrently.
+Local verification and [the CI plan](../tools/xtask/ci.rs) share a handwritten rule for Playwright.
+Changes confined to Lean specifications, their toolchain or Markdown under `docs/design/reviews/` skip the browser suite.
+Editing existing or adding new top-level `web/tests/*.spec.ts` files with simple names runs those specs, even alongside the exempt paths.
+Other changes, including Rust, shared styles, fixtures, most documentation and unknown paths, run the full suite. An empty or unavailable diff also selects the full suite.
+Local verification includes untracked files and changes since the merge base with `origin/main` and records the selection in its reuse fingerprint.
+The CI web job skips browser setup and execution for an empty selection while retaining its other checks. A main push that needs verification selects the full suite.
 Local verification reserves four browser workers and uses [six to twelve Rust test threads](<design/Verification Efficiency.md#local-verification>) according to the available CPUs.
 An explicit thread setting keeps both pairs serial.
 A successful local run starting and ending on the same clean Git tree records the full tree ID and elapsed milliseconds in the shared Git directory under `ac-verify/`.
 The first two hex digits select one of 256 files. Installation reads the last successful local measurement only when the full tree matches. A collision leaves the displaced tree unmeasured.
 It measures the checks inside xtask and excludes Cargo startup and building xtask itself.
 These disposable timings can be removed without affecting verification or installation.
+Use `cargo xtask web-lint` for notices, rendered style tokens and web source lint.
+The web validation entry builds or obtains `ac` once and passes it to the consumers; local full verification passes along the executable it already used for documentation.
 A worker pushes its commit on the `worker/<session>` ref before reporting so another machine can fetch and continue it; the queue and started workers fetch missing commits from those refs when needed.
 A passing run with stable inputs records a reuse marker under `ac-verify/reuse/` with the tree, elapsed milliseconds and a fingerprint of OS, architecture, slot-vs-main mode, explicit thread setting and tool versions (rustc, cargo, node, npm, lake, bwrap, strace, java, Playwright).
+Both Linux and macOS require a successful, nonempty Playwright CLI version observation. The macOS web checks use the package without launching a browser.
 On Linux the key includes names, modes and contents of the installed Chromium headless shell selected by the Playwright manifest under the isolated launcher’s browser root. Missing, unreadable or unsupported browser inputs prevent reuse. The observations before and after a run must agree to save a marker.
 A later `cargo xtask verify` on the same clean unchanged tree and matching fingerprint returns immediately with a reuse line; a different tree, dirty tree, changed tool/environment or `AC_VERIFY_NO_REUSE=1` runs the full checks. The marker is written only after a complete pass, and CI still verifies the integrated merge tree.
 
@@ -276,7 +289,7 @@ The same comparison covers vendored Overlord files.
 
 Before asking the commander, make the observation yourself: read the log, run the command, build, or start the session; ask only for a decision reserved to them.
 Read the commander's original statements, not a summary of them, before acting on what they asked.
-`ac conversations statements STORE SESSION` prints them from the conversation archive; nothing imports a session automatically yet, so run `ac conversations import AGENT` on that session's log first, per session.
+`ac conversations statements STORE SESSION` prints them from the conversation archive; the workspace imports a main's log itself when Recent needs it, but this command reads only the archive, so run `ac conversations import AGENT` on that session's log first, per session.
 Pieces of work that share no files run at the same time, each delegated into its own work slot; sequence only what touches the same files, and say which.
 The session that delegates reads the result, has it reviewed at a consequential boundary, and owns its merge.
 A piece of work ends with what it left behind removed: its slot released, its branch deleted locally and on the remote after merge, its temporary files purged, and anything deliberately kept named in the report.

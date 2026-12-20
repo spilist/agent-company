@@ -472,3 +472,6 @@ fn goal_placement_follows_the_record_across_corrections_and_catalog_changes() {
 
 #[path = "stats_refresh.rs"]
 mod stats_refresh;
+
+#[path = "device_read.rs"]
+mod device_read;
