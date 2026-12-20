@@ -19,6 +19,7 @@ pub(crate) struct Completion {
     mains: HashSet<String>,
     engines: HashMap<String, String>,
     sessions: HashMap<String, String>,
+    thread_tasks: HashMap<String, String>,
 }
 
 fn is_decision(comment: &Comment, questions: &[QuestionView]) -> bool {
@@ -121,6 +122,10 @@ impl Completion {
             .prepare("SELECT id,session FROM workspace_threads WHERE session IS NOT NULL")?
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
             .collect::<rusqlite::Result<_>>()?;
+        let thread_tasks: HashMap<String, String> = db
+            .prepare("SELECT id,json_extract(target,'$.id') FROM workspace_threads WHERE json_extract(target,'$.kind')='task' AND json_extract(target,'$.id') IS NOT NULL")?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
         let phases = tasks
             .iter()
             .map(|task| (task.id.clone(), task.state.phase))
@@ -137,6 +142,7 @@ impl Completion {
             mains,
             engines,
             sessions,
+            thread_tasks,
         })
     }
 
@@ -159,6 +165,10 @@ impl Completion {
         }
         for (thread, indexes) in by_thread {
             let first = first_ordinary(&thread, comments);
+            let open_task_thread = self
+                .thread_tasks
+                .get(&thread)
+                .is_some_and(|task| self.open_tasks.contains(task));
             let mut responders = self.mains.clone();
             if let Some(session) = self.sessions.get(&thread) {
                 responders.insert(session.clone());
@@ -170,8 +180,7 @@ impl Completion {
                     pending = None;
                     if is_decision(&comments[index], questions)
                         || is_question_body(&comments[index], questions)
-                        || (self.open_tasks.contains(&thread)
-                            && first.as_deref() == Some(id.as_str()))
+                        || (open_task_thread && first.as_deref() == Some(id.as_str()))
                     {
                         continue;
                     }

@@ -233,6 +233,13 @@ test('Recent pairs each answer with its remark, distinguishes work and declined,
     card = page.locator(`[data-recent="${openedTask}"]`);
     await expect(card).toContainText('Work · Complete');
     await expect(card).not.toContainText('No outcome yet');
+    const legacyThread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'task', id: openedTask }, body: 'Legacy opening request', session: 'fixture-codex' })).result.thread as string;
+    expect(legacyThread).not.toBe(openedTask);
+    await recent();
+    await page.locator('details.finished summary').click();
+    card = page.locator(`[data-recent="${legacyThread}"]`);
+    await expect(card).toContainText('Work · Complete');
+    await expect(card).not.toContainText('No outcome yet');
     await page.locator('details.finished summary').click();
 
     const declinedThread = await start('commander', 'Decline ask');

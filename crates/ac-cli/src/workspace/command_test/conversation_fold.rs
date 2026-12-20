@@ -202,6 +202,27 @@ fn task_opening_identity_and_followups_and_unseen_read_cannot_fold() {
     let direct = opened["result"]["object"].as_str().unwrap().to_owned();
     accept(&w, &direct, "direct");
     assert_eq!(thread_view(&w, &direct)["finished"], json!(true));
+    let legacy = w.apply("legacy-thread", "commander", json!({"operation":"discuss","target":{"kind":"task","id":direct},"body":"Legacy opening request","session":"worker-a"}))["result"]["thread"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_ne!(legacy, direct);
+    let legacy_reply = say(
+        &w,
+        "legacy-reply",
+        "worker-a",
+        &legacy,
+        "A reply in the legacy thread",
+    );
+    let legacy_view = w.show();
+    let legacy_said = legacy_view["comments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == legacy_reply)
+        .unwrap();
+    assert_eq!(legacy_said.get("reply_to"), None);
+    assert_eq!(thread_view(&w, &legacy)["finished"], json!(true));
     let opened_by_agent = w.apply("open-agent", "worker-a", json!({"operation":"open","title":"Agent task","body":"Agent opening","requirements":"Finish it.","session":"worker-a","consumer":"worker-a"}));
     let agent_task = opened_by_agent["result"]["object"]
         .as_str()
@@ -401,4 +422,65 @@ fn explicit_outcome_digest_is_current_only_for_the_amended_text() {
     assert_eq!(thread_view(&w, &main)["finished"], json!(true));
     db.execute("UPDATE workspace_requests SET request=json_set(request,'$.command.reply_digest','old-digest') WHERE key='reply'", []).unwrap();
     assert_eq!(thread_view(&w, &main)["finished"], json!(false));
+}
+
+#[test]
+fn attribution_excludes_non_reply_notices_reviews_and_non_responders() {
+    let w = Workspace::new();
+    let main = start(&w);
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    let insert = |id: &str, actor: &str, source: &str, report: Option<&str>| {
+        db.execute(
+            "INSERT INTO workspace_comments(id,thread,actor,body,recorded_at,source,digest,report) SELECT ?1,thread,?2,'Automatic record',recorded_at,?3,digest,?4 FROM workspace_comments WHERE id='intent'",
+            rusqlite::params![id, actor, source, report],
+        ).unwrap();
+    };
+    let kinds: Vec<String> = db
+        .prepare("SELECT source FROM workspace_comments WHERE id='intent'")
+        .unwrap()
+        .query_map([], |r| r.get::<_, String>(0))
+        .unwrap()
+        .map(|r| r.unwrap())
+        .collect();
+    let source = kinds.first().unwrap().clone();
+    let mut notice_value: Value = serde_json::from_str(&source).unwrap();
+    notice_value["kind"] = json!("report_notice");
+    let notice = notice_value.to_string();
+    insert("landing-review-legacy", "worker-a", &source, None);
+    insert("auto-close-one", "worker-a", &source, None);
+    insert("duty-occurrence-one", "worker-a", &source, None);
+    insert("premortem-one", "worker-a", &source, None);
+    insert("main-pm-one", "worker-a", &source, None);
+    insert("report-card-one", "worker-a", &source, Some("report"));
+    insert("controller-one", "controller", &source, None);
+    insert("watcher-one", "unregistered-watcher", &source, None);
+    insert("notice-one", "worker-a", &notice, None);
+    let reply = say(&w, "reply", "worker-a", &main, "The real reply");
+    let view = w.show();
+    for id in [
+        "landing-review-legacy",
+        "auto-close-one",
+        "duty-occurrence-one",
+        "premortem-one",
+        "main-pm-one",
+        "report-card-one",
+        "controller-one",
+        "watcher-one",
+        "notice-one",
+    ] {
+        let row = view["comments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["id"] == id)
+            .unwrap();
+        assert_eq!(row.get("reply_to"), None, "{id}");
+    }
+    let actual = view["comments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == reply)
+        .unwrap();
+    assert_eq!(actual["reply_to"], json!("intent"));
 }

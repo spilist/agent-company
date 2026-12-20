@@ -84,7 +84,9 @@ export function messageHandling(data: Workspace, comment: Comment): { decision?:
     const view = questionView(data, comment, question);
     return { current: [view], earlier: [], handled: view.handled };
   }
-  const task = data.journal.tasks.find(t => t.id === comment.thread);
+  const parent = data.threads?.find(t => t.id === comment.thread);
+  const taskId = parent?.target.kind === 'task' ? parent.target.id : undefined;
+  const task = taskId ? data.journal.tasks.find(t => t.id === taskId) : undefined;
   const firstOrdinary = data.comments.find(c => c.thread === comment.thread && c.actor !== 'controller' && !isLandingRecord(c));
   if (comment.actor === 'commander' && task && task.reference == null && !comment.amended && firstOrdinary?.id === comment.id) {
     const finished = phaseFinished(task.state.phase);
