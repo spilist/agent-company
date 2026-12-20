@@ -107,8 +107,8 @@ Keep the existing [Lean translator and sample comparison](<design/Proofs Replace
 2. Build the reading side: compare each existing rule's generated sample rows before and after and attach only changed rows as a Korean table to the installation decision.
    Pilot the judge-seat rule; the entire Korean changed-row table must fit on one phone screen, and overflow fails the check.
    A person must recognize the changed seat.
-3. Extend proof through fact computation, starting with delivery receipt evidence: the receipt source, generated sample rows, Lean theorem and stored-record SQL correspondence are connected and recorded in [Delivery Receipt Facts](<design/reviews/Delivery Receipt Facts.md>).
-   Its proof boundary still excludes arbitrary-list SQL equivalence, SQLite execution and the real HTTP/overlord path; apply the same connection to another product with the prompt's [small reproduction](<Lean and TLA+ Verification Prompt.md#apply-the-connection-to-another-product>).
+3. Extend proof through fact computation beyond the delivered delivery receipt step: the receipt source, generated sample rows, Lean theorem and stored-record SQL correspondence are connected and recorded in [Delivery Receipt Facts](<design/reviews/Delivery Receipt Facts.md>), which owns the current proof boundary and remaining measurements.
+   Apply the same connection to another product with the prompt's [small reproduction](<Lean and TLA+ Verification Prompt.md#apply-the-connection-to-another-product>).
 4. Model adapter event order in TLA+, starting with token revalidation around wait and execution and stopped-machine progress.
    Reintroduce each defect and check the model property and its correspondence to the actual adapter, with fairness and failure assumptions stated.
 5. Cache TLC results by the hashes of the model, configuration, tool version and every transitive module input, including generated modules imported by the model.

@@ -1,6 +1,6 @@
 The delivery receipt condition now has a Lean fact definition and a generated correspondence check against the real stored-record query.
 This record owns the current delivery receipt fact verification and its historical observations.
-When the rule, generated rows, connected check or proof boundary changes, update Claim and owner, Generated coverage and mutations, and Proof boundary in place; keep the revision-specific Cost measurements as observations on the named commits and append new dated measurements instead of rewriting them.
+When the rule, generated rows, connected check or proof boundary changes, update Claim and owner, Generated coverage and mutations, Proof boundary and Deletion decision in place; keep the revision-specific Cost measurements and dated reconfirmations as observations on the named commits and dates, and append new dated observations instead of rewriting them.
 The [delivery contract](<../../../crates/ac-cli/src/workspace/delivery/Delivery Contract.md#main-handoff>) owns handoff selection; the [verification prompt](<../../Lean and TLA+ Verification Prompt.md#connect-the-proof-to-observed-defects>) names the delivery backlog defect and the [small reproduction for another product](<../../Lean and TLA+ Verification Prompt.md#apply-the-connection-to-another-product>).
 
 ## Claim and owner
