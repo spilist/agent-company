@@ -3,10 +3,20 @@
 const BUDGET: usize = 1600;
 const SHOWN: usize = 5;
 const EXCERPT: usize = 240;
-const MARKERS: [&str; 14] = [
-    "verified", "observed", "measured", "passed", "failed", "result", "ran ", "tested", "확인",
-    "실험", "결과", "통과", "실패", "측정",
+const WORDS: [&str; 8] = [
+    "verified", "observed", "measured", "passed", "failed", "tested", "ran", "result",
 ];
+const HANGUL: [&str; 5] = ["실험", "결과", "측정", "통과", "실패"];
+const FOOTER: usize = 200;
+
+/// Whole-word match, so "unverified", "Iran" and "task-" do not count.
+fn claims_work(text: &str) -> bool {
+    let lower = text.to_lowercase();
+    lower
+        .split(|c: char| !c.is_alphanumeric())
+        .any(|w| WORDS.contains(&w) || w == "results")
+        || HANGUL.iter().any(|h| lower.contains(h))
+}
 
 #[derive(Debug, Default, PartialEq)]
 pub(super) struct Claims {
@@ -28,6 +38,7 @@ fn looks_secret(text: &str) -> bool {
             lower[i + w.len()..]
                 .trim_start_matches(['"', '\'', ' '])
                 .starts_with([':', '=', '+'])
+                || lower[i + w.len()..].trim_start().starts_with("is ")
         })
     };
     let words = [
@@ -40,9 +51,32 @@ fn looks_secret(text: &str) -> bool {
         "authorization",
         "bearer",
     ];
+    let prefixed = [
+        "sk-",
+        "ghp_",
+        "gho_",
+        "glpat-",
+        "xox",
+        "akia",
+        "github_pat_",
+        "eyj",
+        "bearer ",
+    ];
+    let starts = |p: &str| {
+        lower.match_indices(p).any(|(i, _)| {
+            lower[..i]
+                .chars()
+                .next_back()
+                .is_none_or(|c| !c.is_alphanumeric())
+        })
+    };
     words.iter().any(|w| assigned(w))
-        || lower.contains("sk-")
-        || lower.contains("ghp_")
+        || prefixed.iter().any(|p| starts(p))
+        || lower.split("://").skip(1).any(|rest| {
+            rest.split(['/', ' '])
+                .next()
+                .is_some_and(|h| h.contains('@'))
+        })
         || lower.contains("-----begin")
         || text
             .split(|c: char| !(c.is_ascii_alphanumeric() || "+=-_".contains(c)))
@@ -50,13 +84,7 @@ fn looks_secret(text: &str) -> bool {
 }
 
 pub(super) fn select(earlier: &[String]) -> Claims {
-    let claiming: Vec<&String> = earlier
-        .iter()
-        .filter(|text| {
-            let lower = text.to_lowercase();
-            MARKERS.iter().any(|m| lower.contains(m))
-        })
-        .collect();
+    let claiming: Vec<&String> = earlier.iter().filter(|text| claims_work(text)).collect();
     let printable: Vec<&&String> = claiming.iter().filter(|t| !looks_secret(t)).collect();
     let withheld = claiming.len() - printable.len();
     let skipped = printable.len().saturating_sub(SHOWN);
@@ -85,7 +113,7 @@ pub(super) fn render(claims: &Claims) -> String {
         return String::new();
     }
     let mut out = format!(
-        "Earlier assistant statements in the observed window: {} before the last reply; anything older than the window is not visible, so earlier work may exist: search before proposing an experiment as new. Results left only in tool output, and results with no statement, are not observable here; check the task's reports and comments (ac workspace task) for evidence, scope and owner.\n",
+        "Earlier assistant statements in the observed window: {} before the last reply; anything older than the window is not visible, so earlier work may exist: search before proposing an experiment as new. Results left only in tool output, results with no statement, reruns and a changed baseline are not observable here; check the task's reports and comments (ac workspace task) for evidence, scope and owner.\n",
         claims.window
     );
     let lines: Vec<String> = claims
@@ -93,7 +121,7 @@ pub(super) fn render(claims: &Claims) -> String {
         .iter()
         .map(|text| format!("Claim in the source (not verified, not evidence): {text}\n"))
         .collect();
-    let mut room = BUDGET.saturating_sub(out.len());
+    let mut room = BUDGET.saturating_sub(out.len() + FOOTER);
     let mut kept = 0;
     for line in lines.iter().rev() {
         if line.len() > room {
@@ -156,11 +184,27 @@ mod tests {
             .collect();
         let claims = select(&all);
         let text = render(&claims);
-        assert!(text.len() <= BUDGET + 200, "{}", text.len());
+        assert!(text.len() <= BUDGET, "{}", text.len());
         assert_eq!(claims.shown.len(), SHOWN);
         assert_eq!(claims.omitted, 35);
         assert!(text.contains("older claiming statements left out"));
         assert!(text.contains("result 39") && !text.contains("result 0 "));
+    }
+
+    #[test]
+    fn more_credential_shapes_and_lookalikes() {
+        let claims = select(&said(&[
+            "verified, the password is hunter2",
+            "tested with Bearer abcdef",
+            "verified AKIAABCDEFGHIJKLMNOP works",
+            "tested git clone https://user:pw@host/x",
+            "tested glpat-abc",
+            "tested task-123 and a disk-backed run",
+            "this was unverified",
+            "I ran Iran tests: passed",
+        ]));
+        assert_eq!(claims.withheld, 5);
+        assert_eq!(claims.shown.len(), 2, "{:?}", claims.shown);
     }
 
     #[test]

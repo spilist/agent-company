@@ -87,10 +87,11 @@ The separate observations do not establish model comprehension, arbitrary mid-ef
 ## Earlier claims after compaction
 
 The recovery text used to carry only the last assistant message, so an experiment claimed earlier in the same window was invisible and could be proposed again as new.
-It now adds, from the same 8 MiB window, up to five earlier assistant messages that claim finished work, chosen by content and not recency, each labelled as a claim that is neither verified nor evidence, within 1,600 characters shared by every start kind.
-It also states the number of assistant messages in the window, how many claims were left out for size, and that anything older than the window is not visible.
-A message that looks as if it holds a credential is counted and never printed, because a pattern list cannot redact unknown formats; the check is a heuristic and also withholds some harmless messages.
+Compact and resume starts now add, from the same 8 MiB window, up to five earlier assistant messages that use a whole-word result marker (verified, observed, measured, passed, failed, tested, ran, result, or a Korean equivalent), the newest matches when more exist, each labelled as a claim that is neither verified nor evidence, within 1,600 characters in total.
+Matching is by wording, so a plan that says "result" can still be selected and displace an older real claim; it is a heuristic, not a judgment of what was done.
+The text states the number of assistant messages in the window, how many claims were left out for size, and that anything older than the window is not visible.
+A claiming message that looks as if it holds a credential is counted and never printed, because a pattern list cannot redact unknown formats; the check misses shapes it does not know and withholds some harmless messages. It covers only this section: the last reply and the input excerpts printed before it keep their earlier, unscreened behavior.
 Command heads and tool output are not printed.
 Results left only in tool output, reruns and a changed baseline are not recoverable from this source: Codex main runs most commands inside `exec` code cells (320 of 335 calls in one rollout), so a command list would look complete for Claude and be empty for Codex. The text says so and points to the task's reports and comments for evidence, scope and owner, which this hook does not duplicate.
-A run of the built hook on the previous Claude session's transcript added about 650 characters to a 3,200-character text and withheld one message.
-Unit tests cover selection after later narration, withholding, the size cap and an end-to-end compact start; a person's judgment of sufficiency is unobserved.
+Nothing here removes repetition across successive compactions; each recovery re-emits the same claims, at a cost of roughly 650 characters in one observed run of the built hook on a 3,200-character text, which is a single unrepeated measurement.
+Unit tests cover selection after later narration, credential shapes and lookalikes, the size cap and one end-to-end compact start; a fresh reader given that one real text separated claims from evidence and named the next check, and a person's judgment of sufficiency is unobserved.
