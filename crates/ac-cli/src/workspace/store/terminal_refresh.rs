@@ -81,13 +81,11 @@ impl Budget {
         }
     }
 
-    /// Bytes of terminal log actually read so far against this budget.
     #[cfg(test)]
     pub fn read(&self) -> u64 {
         self.read
     }
 
-    /// Reserve `bytes` before reading them; refuses a read that does not fit.
     pub(super) fn spend(&mut self, bytes: u64) -> bool {
         let Some(left) = self.remaining.checked_sub(bytes) else {
             return false;
@@ -112,8 +110,6 @@ pub(super) struct Watch {
 impl Watch {
     pub fn new(root: &Path, session: &str, path: &Path, budget: &mut Budget) -> Self {
         let observed = stamp(path);
-        // Admission only: a log that fits may be read inline; every byte
-        // actually read is debited by `spend` at the read.
         let inline = observed.filter(|(len, _)| *len <= budget.remaining);
         let key = (root.to_owned(), session.to_owned());
         let trusted = observed.is_some()
@@ -143,8 +139,6 @@ impl Watch {
         let state = if length < head.source_bytes {
             Log::Changed
         } else if self.imported && head.source_bytes == length {
-            // The import just archived this very log: reuse that evidence
-            // instead of hashing the prefix a second time.
             Log::Matches
         } else if self.inline {
             if !budget.spend(head.source_bytes) {
@@ -194,8 +188,6 @@ impl Watch {
             return false;
         }
         let (done, finished) = mpsc::channel();
-        // The import re-reads the whole log, so waiting for it inline is
-        // only allowed when that read still fits the shared budget.
         let wait = self.inline && self.length().is_some_and(|len| budget.spend(len));
         if QUEUE
             .try_send(Job {

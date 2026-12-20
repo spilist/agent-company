@@ -69,7 +69,5 @@ fn a_near_budget_log_that_imports_inline_reads_no_more_than_the_budget() {
         "read {} bytes against a {MIB} byte budget",
         budget.read()
     );
-    // prefix hash + tail + inline import; the old second hash would add
-    // another `length` and pass the bound.
     assert!(budget.read() >= archived + (length - archived) + length);
 }
