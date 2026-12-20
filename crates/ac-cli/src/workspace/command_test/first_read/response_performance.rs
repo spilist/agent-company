@@ -27,7 +27,7 @@ fn response_performance_counts_completed_gzip_and_ignores_not_modified() {
         .unwrap();
     let report = || -> Value {
         client
-            .get(format!("{}/api/response-performance", w.endpoint))
+            .get(format!("{}/api/response-performance/trend", w.endpoint))
             .header("authorization", &auth)
             .call()
             .unwrap()
@@ -38,7 +38,7 @@ fn response_performance_counts_completed_gzip_and_ignores_not_modified() {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     let sample = loop {
         let value = report();
-        if let Some(row) = value["samples"].as_array().unwrap().last() {
+        if let Some(row) = value["trend"].as_array().unwrap().last() {
             break row.clone();
         }
         assert!(
@@ -51,9 +51,28 @@ fn response_performance_counts_completed_gzip_and_ignores_not_modified() {
     assert_eq!(sample["encoding"], "gzip");
     assert_eq!(sample["raw_bytes"], raw.len());
     assert_eq!(sample["encoded_bytes"], encoded.len());
+    let status: Value = client
+        .get(format!("{}/api/response-performance", w.endpoint))
+        .header("authorization", &auth)
+        .call()
+        .unwrap()
+        .body_mut()
+        .read_json()
+        .unwrap();
+    assert_eq!(
+        status.as_object().unwrap().len(),
+        2,
+        "status poll: {status}"
+    );
     let worker_key = fs::read_to_string(w.credential("worker-a")).unwrap();
     let denied = client
         .get(format!("{}/api/response-performance", w.endpoint))
+        .header("authorization", format!("Bearer {}", worker_key.trim()))
+        .call()
+        .unwrap();
+    assert_eq!(denied.status().as_u16(), 403);
+    let denied = client
+        .get(format!("{}/api/response-performance/trend", w.endpoint))
         .header("authorization", format!("Bearer {}", worker_key.trim()))
         .call()
         .unwrap();
@@ -67,7 +86,7 @@ fn response_performance_counts_completed_gzip_and_ignores_not_modified() {
         .call()
         .unwrap();
     assert_eq!(unchanged.status().as_u16(), 304);
-    assert_eq!(report()["samples"].as_array().unwrap().len(), 1);
+    assert_eq!(report()["trend"].as_array().unwrap().len(), 1);
     let mut no_gzip = client
         .get(format!("{}/api/state", w.endpoint))
         .header("authorization", &auth)
@@ -80,7 +99,7 @@ fn response_performance_counts_completed_gzip_and_ignores_not_modified() {
     w.stop();
     w.start();
     let restored: Value = client
-        .get(format!("{}/api/response-performance", w.endpoint))
+        .get(format!("{}/api/response-performance/trend", w.endpoint))
         .header("authorization", &auth)
         .call()
         .unwrap()
@@ -88,7 +107,7 @@ fn response_performance_counts_completed_gzip_and_ignores_not_modified() {
         .read_json()
         .unwrap();
     assert!(
-        restored["samples"]
+        restored["trend"]
             .as_array()
             .unwrap()
             .iter()

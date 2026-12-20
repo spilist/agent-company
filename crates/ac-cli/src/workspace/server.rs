@@ -205,6 +205,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
                 )),
         )
         .route("/response-performance", get(response_perf::report))
+        .route("/response-performance/trend", get(response_perf::trend))
         .route("/sidebar", get(sidebar::snapshot))
         .route("/reach", get(sidebar::reach))
         .route("/quotas", get(sidebar::quotas))

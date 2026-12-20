@@ -773,17 +773,21 @@ test('commander sees a budget warning, its trend and recovery on a phone', async
   const f = new Fixture();
   await f.start();
   let level = 'attention';
-  await page.route('**/api/response-performance', route => route.fulfill({ json: {
+  const reads: string[] = [];
+  await page.route('**/api/response-performance', route => { reads.push('status'); return route.fulfill({ json: { level, stale: false } }); });
+  await page.route('**/api/response-performance/trend', route => { reads.push('trend'); return route.fulfill({ json: {
     level, stale: false,
-    samples: [{ at: 1797672676, view: 'first', encoding: 'gzip', build_ms: 400, first_ms: 420, raw_bytes: 2000000, encoded_bytes: 1100000 }],
-  } }));
+    trend: [{ at: 1797672676, view: 'first', encoding: 'gzip', build_ms: 400, first_ms: 420, raw_bytes: 2000000, encoded_bytes: 1100000 }],
+  } }); });
   try {
     await page.clock.install();
     await f.connect(page);
     const summary = page.getByText('Board performance · Over budget', { exact: true });
     await expect(summary).toBeVisible();
+    expect(reads).not.toContain('trend');
     await summary.click();
-    await expect(page.getByText(/420 ms first byte/)).toBeVisible();
+    await expect(page.getByText(/420 ms server headers ready/)).toBeVisible();
+    expect(reads.filter(read => read === 'trend')).toHaveLength(1);
     expect(await page.locator('main.workspace').evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
     level = 'unknown';
     await page.clock.fastForward(30000);

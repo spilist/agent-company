@@ -43,11 +43,12 @@ impl Monitor {
     fn record(&self, sample: Sample) {
         let _ = self.sender.try_send(sample);
     }
-    fn view(&self) -> serde_json::Value {
+    fn read(&self, trend: bool) -> serde_json::Value {
+        let view = |r: &Report| if trend { r.trend(now()) } else { r.view(now()) };
         self.report
             .lock()
-            .map(|d| d.view(now()))
-            .unwrap_or_else(|_| Report::default().view(now()))
+            .map(|d| view(&d))
+            .unwrap_or_else(|_| view(&Report::default()))
     }
 }
 
@@ -214,12 +215,25 @@ impl HttpBody for Counted {
     }
 }
 
+/// The status the collapsed board panel polls.
 pub(super) async fn report(
     State(app): State<Arc<App>>,
     Extension(actor): Extension<Actor>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
+    read(&app, &actor, false)
+}
+
+/// The status with one capped daily trend, read when the panel is opened.
+pub(super) async fn trend(
+    State(app): State<Arc<App>>,
+    Extension(actor): Extension<Actor>,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    read(&app, &actor, true)
+}
+
+fn read(app: &App, actor: &Actor, trend: bool) -> Result<Json<serde_json::Value>, StatusCode> {
     if actor.0 != "commander" {
         return Err(StatusCode::FORBIDDEN);
     }
-    Ok(Json(app.response_perf.view()))
+    Ok(Json(app.response_perf.read(trend)))
 }

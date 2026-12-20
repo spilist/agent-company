@@ -4,6 +4,7 @@ const LIMIT: usize = 120;
 const SPACING: i64 = 10;
 const STALE: i64 = 48 * 3600;
 const DAILY_LIMIT: usize = 540;
+const TREND_LIMIT: usize = 180;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub(super) struct Sample {
@@ -142,7 +143,14 @@ impl Report {
     }
 
     pub(super) fn view(&self, now: i64) -> serde_json::Value {
-        serde_json::json!({"level": self.aggregate_level(), "stale": self.stale(now), "samples": self.samples, "daily": self.daily})
+        serde_json::json!({"level": self.aggregate_level(), "stale": self.stale(now)})
+    }
+
+    pub(super) fn trend(&self, now: i64) -> serde_json::Value {
+        let mut view = self.view(now);
+        let skip = self.daily.len().saturating_sub(TREND_LIMIT);
+        view["trend"] = serde_json::json!(self.daily[skip..]);
+        view
     }
 }
 
