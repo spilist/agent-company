@@ -71,22 +71,46 @@ inductive SampleAction where
   | skip | openWork | evidence | recover
   deriving DecidableEq, Repr
 
-def sampleAction (configured active measured slow : Bool) : SampleAction :=
-  if !measured || (!configured && slow) then .skip
-  else if active then if slow then .evidence else .recover
-  else if slow then .openWork else .skip
+def sampleAction (configured active measured confirmed slow : Bool) : SampleAction :=
+  if !measured then .skip
+  else if active then
+    if !confirmed then .skip
+    else if slow then (if configured then .evidence else .skip) else .recover
+  else if confirmed && slow && configured then .openWork else .skip
 
 theorem repeated_delay (active : Bool) :
-    sampleAction true active true true = (if active then .evidence else .openWork) := by
+  sampleAction true active true true true = (if active then .evidence else .openWork) := by
   cases active <;> decide
 
-theorem no_sample_no_recovery (configured active slow : Bool) :
-    sampleAction configured active false slow = .skip := by
-  cases configured <;> cases active <;> cases slow <;> decide
+theorem no_sample_no_recovery (configured active confirmed slow : Bool) :
+  sampleAction configured active false confirmed slow = .skip := by
+  cases configured <;> cases active <;> cases confirmed <;> cases slow <;> decide
 
-theorem unset_only_finishes_active (active measured slow : Bool) :
-    sampleAction false active measured slow =
-      (if active && measured && !slow then .recover else .skip) := by
-  cases active <;> cases measured <;> cases slow <;> decide
+theorem unset_only_finishes_active (active measured confirmed slow : Bool) :
+  sampleAction false active measured confirmed slow =
+    (if active && measured && confirmed && !slow then .recover else .skip) := by
+  cases active <;> cases measured <;> cases confirmed <;> cases slow <;> decide
+
+theorem single_candidate_does_not_open (configured : Bool) :
+  sampleAction configured false true false true = .skip := by
+  cases configured <;> decide
+
+theorem confirmed_probation_does_not_open (configured : Bool) :
+  sampleAction configured false true true false = .skip := by
+  cases configured <;> decide
+
+/-- A budget state is unknown (0), healthy (1), warning (2) or abnormal (3). -/
+def budgetStep (level : Nat) (valid over warning healthy : Bool) : Nat :=
+  if !valid then level
+  else if over then 3
+  else if healthy then 1
+  else if warning && !(level == 3) then 2
+  else level
+
+theorem missing_budget_samples_keep_state (level : Nat) (over warning healthy : Bool) :
+    budgetStep level false over warning healthy = level := by
+  cases over <;> cases warning <;> cases healthy <;> rfl
+
+theorem abnormal_does_not_clear_above_half : budgetStep 3 true false true false = 3 := by decide
 
 end AcDuty

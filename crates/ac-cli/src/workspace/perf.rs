@@ -9,8 +9,11 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+mod confirmation;
 mod incident;
+mod origin;
 mod timing;
+pub(super) use incident::recovery::{check_recovery, recovery_guard};
 pub(crate) use incident::{automatic, tick};
 pub(super) use timing::Phase;
 
@@ -212,7 +215,15 @@ pub(crate) fn mark_pending(store: &Path, revision: &str) -> Result<()> {
 /// Never fails the install: callers print the error and keep going.
 #[cfg(test)]
 fn append(store: &Path, revision: &str, ms: f64, origin: Option<&str>) -> Result<()> {
-    append_with_validation(store, revision, ms, origin, false, false, None)
+    append_with_validation(
+        store,
+        revision,
+        ms,
+        origin,
+        false,
+        false,
+        Some(timing::Build::fixture(true)),
+    )
 }
 
 fn append_with_validation(
@@ -246,9 +257,23 @@ fn append_with_validation(
         .last_mut()
         .and_then(|row| row.state.take())
         .unwrap_or_default();
+    let observation = build
+        .as_ref()
+        .and_then(|build| build.confirmation.as_ref())
+        .and_then(|confirmation| confirmation.observation());
     let mut transient = transient;
+    if let Err(error) = state.supersede_recovery(store, ms, observation) {
+        eprintln!("Could not check pending performance recovery: {error}");
+        state.suspend();
+        transient = true;
+    }
     if let Err(error) = state.retry_validation(store) {
         eprintln!("Could not retry performance origin validation: {error}");
+        transient = true;
+    }
+    if let Err(error) = state.supersede_recovery(store, ms, observation) {
+        eprintln!("Could not check replayed performance recovery: {error}");
+        state.suspend();
         transient = true;
     }
     rows.retain(|r| (-3600..=MAX_AGE_SECS).contains(&now.saturating_sub(r.at)));
@@ -281,14 +306,20 @@ fn append_with_validation(
 /// Upgrade hook: measure and append, degrading to a printed unknown on failure.
 /// The pending marker was written before the units started serving and is
 /// cleared only on success, so a repeat install reads unknown until its sample arrives.
-pub(crate) fn measure_and_append(store: &Path, revision: &str, origin: Option<&str>) {
-    let (ms, build) = match timing::measure(store) {
+pub(crate) fn measure_and_append(
+    store: &Path,
+    revision: &str,
+    origin: Option<&str>,
+    previous: Option<&Path>,
+) {
+    let (ms, mut build) = match timing::measure(store) {
         Ok(sample) => sample,
         Err(error) => {
             eprintln!("perf measure skipped: {error}");
             return;
         }
     };
+    build.confirmation = confirmation::measure(store, previous, &store.join("runtime/current/ac"));
     let (origin, invalid, transient) = match origin {
         Some(id) => match incident::validate_origin(store, id) {
             Ok(true) => (Some(id), false, false),
@@ -317,6 +348,10 @@ pub(crate) fn measure_and_append(store: &Path, revision: &str, origin: Option<&s
 /// A sample recorded for another revision never reads as current.
 pub(crate) fn status(store: &Path) -> Perf {
     let mut history = read_rows(&series_file(store)).unwrap_or_default();
+    let active_incident = history
+        .last()
+        .and_then(|r| r.state.as_ref())
+        .is_some_and(incident::State::active);
     let retry_overflow = history
         .last()
         .and_then(|r| r.state.as_ref())
@@ -326,6 +361,12 @@ pub(crate) fn status(store: &Path) -> Perf {
         .and_then(|r| r.state.as_ref())
         .and_then(incident::State::overflow_boundary)
         .cloned();
+    let confirmed = history
+        .last()
+        .and_then(|row| row.build.as_deref())
+        .and_then(|build| serde_json::from_str::<timing::Build>(build.get()).ok())
+        .and_then(|build| build.confirmation)
+        .and_then(|confirmation| confirmation.observation());
     history.reverse();
     history.truncate(12);
     let current_id = history
@@ -404,9 +445,19 @@ pub(crate) fn status(store: &Path) -> Perf {
         cur.rev, cur.ms, prev.rev, prev.ms
     );
     let (level, summary) = match ratio {
-        Some(r) if slow(ratio) => (
+        _ if active_incident => (
+            Level::Attention,
+            format!("state-build: active regression; latest {pair}"),
+        ),
+        Some(r) if slow(ratio) && confirmed == Some(true) => (
             Level::Attention,
             format!("state-build: regression {pair} = {r:.1}x (quiet store, show once)"),
+        ),
+        Some(r) if slow(ratio) => (
+            Level::Unknown,
+            format!(
+                "state-build: unconfirmed slowdown {pair} = {r:.1}x (same-host comparison unavailable or not reproduced)"
+            ),
         ),
         Some(r) => (Level::Ok, format!("state-build: {pair} = {r:.1}x")),
         None => (
