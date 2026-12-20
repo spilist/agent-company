@@ -53,6 +53,11 @@ Local verification checks references at both the branch head and `origin/main`.
 The [ownership rule](Documentation.md#ownership) keeps directory readers outside this boundary.
 Decision records, agent prompts, reviewer configuration and workflow YAML all require full verification.
 An empty or unreadable diff or a dirty local tree also runs full verification.
+On a new pull request event for an unchanged head, the plan can reuse the latest prior Verify run for that pull request if it passed on the same base and merged tree. Manual reruns keep the original scope checks.
+The recorded attempt must have passed all four suites. The new run checks documentation again and names the earlier run in the step summary.
+A skipped suite, missing receipt or API failure prevents reuse.
+When the base moves, even a disjoint edit to review prose can change an input read by new code. Code changes therefore run in full again, while review prose alone still gets the documentation check.
+A base update alone does not trigger a pull request event.
 The ADR profile and its Rust–Lean comparison share the same file selection.
 The documentation job uses Rust, Node and its structural tools without checking Java or provisioning Lean and TLC.
 Docs and Web share only cached Cargo downloads and the registry index; neither restores the workspace tool archive or compiled outputs.
