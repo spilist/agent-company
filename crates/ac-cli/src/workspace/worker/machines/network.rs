@@ -22,7 +22,6 @@ fn observe() -> Option<Reading> {
 
 #[cfg(target_os = "linux")]
 fn observe() -> Option<Reading> {
-    // One local snapshot of the primary connection. Never activate a missing daemon.
     let output = std::process::Command::new("/usr/bin/busctl")
         .args([
             "--system",
@@ -52,17 +51,19 @@ fn network_manager(bytes: &[u8]) -> Option<Reading> {
         (property["type"] == "u").then_some(())?;
         property["data"].as_u64()
     };
-    // NM_METERED_YES / GUESS_YES are restrictions. GUESS_NO is not clearance.
+    const NM_STATE_CONNECTED_GLOBAL: u64 = 70;
+    const NM_METERED_YES: u64 = 1;
+    const NM_METERED_NO: u64 = 2;
+    const NM_METERED_GUESS_YES: u64 = 3;
     let state = number("State");
     let expensive = match number("Metered") {
-        Some(1 | 3) => true,
-        Some(2) => false,
-        // Missing cost cannot erase a known offline, local or site-only path.
+        Some(NM_METERED_YES | NM_METERED_GUESS_YES) => true,
+        Some(NM_METERED_NO) => false,
         _ if matches!(state, Some(10 | 20 | 30 | 40 | 50 | 60)) => false,
         _ => return None,
     };
     Some(Reading {
-        satisfied: state == Some(70), // NM_STATE_CONNECTED_GLOBAL
+        satisfied: state == Some(NM_STATE_CONNECTED_GLOBAL),
         expensive,
         constrained: false,
     })
@@ -103,7 +104,7 @@ pub(in crate::workspace::worker) fn before_start(record: &Value) -> super::Resul
 
 pub(super) fn hold(store: &Path) -> Option<Value> {
     #[cfg(target_os = "macos")]
-    let mobility = Mobility::Unknown; // All Macs require a fresh path.
+    let mobility = Mobility::Unknown;
     #[cfg(not(target_os = "macos"))]
     let mobility = super::facts::mobility_now();
     #[cfg(any(target_os = "linux", target_os = "macos"))]
