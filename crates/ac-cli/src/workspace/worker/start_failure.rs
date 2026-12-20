@@ -1,0 +1,54 @@
+#[derive(Debug)]
+pub(crate) struct StartFailure {
+    pub message: String,
+}
+
+impl StartFailure {
+    pub(super) fn pre(message: String) -> Self {
+        Self { message }
+    }
+
+    pub(super) fn held<E: std::fmt::Display>(error: E) -> Self {
+        Self {
+            message: error.to_string(),
+        }
+    }
+}
+
+impl std::fmt::Display for StartFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for StartFailure {}
+
+impl From<String> for StartFailure {
+    fn from(message: String) -> Self {
+        Self::pre(message)
+    }
+}
+
+impl From<&str> for StartFailure {
+    fn from(message: &str) -> Self {
+        Self::pre(message.to_owned())
+    }
+}
+
+impl From<std::io::Error> for StartFailure {
+    fn from(error: std::io::Error) -> Self {
+        Self::pre(error.to_string())
+    }
+}
+
+impl From<serde_json::Error> for StartFailure {
+    fn from(error: serde_json::Error) -> Self {
+        Self::pre(error.to_string())
+    }
+}
+
+impl From<Box<dyn std::error::Error>> for StartFailure {
+    fn from(error: Box<dyn std::error::Error>) -> Self {
+        Self::pre(error.to_string())
+    }
+}

@@ -100,6 +100,7 @@ fn check_installation(key: &str, legacy: bool) {
     // A missing boundary silently rolls its time into the next interval.
     let phases = [
         "open",
+        "inputs",
         "journal",
         "conversations",
         "wiki",
