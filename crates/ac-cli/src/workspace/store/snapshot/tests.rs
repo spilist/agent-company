@@ -1,0 +1,66 @@
+
+use super::*;
+
+#[test]
+fn a_writer_between_tag_and_body_does_not_mix_journal_versions() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    if std::env::var_os("AC_SNAPSHOT_FIXTURE").is_none() {
+        let test = std::thread::current();
+        let child = std::process::Command::new(std::env::current_exe()?)
+            .args(["--exact", test.name().unwrap(), "--nocapture"])
+            .env("AC_SNAPSHOT_FIXTURE", "1")
+            .env("AC_REPOSITORIES", root.path().join("repositories.json"))
+            .env("AC_SLOTS", root.path().join("slots"))
+            .output()?;
+        assert!(
+            child.status.success() && String::from_utf8_lossy(&child.stdout).contains("1 passed"),
+            "{child:?}"
+        );
+        return Ok(());
+    }
+    super::super::initialize(root.path())?;
+    let db = storage::database(&root.path().join("journal.sqlite3"))?;
+    db.query_row("PRAGMA journal_mode=WAL", [], |_| Ok(()))?;
+    let selection = |task| Selection {
+        session: None,
+        viewer: Some("commander"),
+        task,
+        kind: SnapshotKind::Full,
+    };
+    let revision = || db.query_row("PRAGMA data_version", [], |row| row.get(0));
+    let writer = storage::database(&root.path().join("journal.sqlite3"))?;
+    let (old_tag, old) = conditional_snapshot(
+        root.path(),
+        selection(None),
+        "board",
+        Some(revision()?),
+        |_| {
+            writer
+                .execute(
+                    "UPDATE workspace_settings SET value=91 WHERE key='max_open_goals'",
+                    [],
+                )
+                .unwrap();
+            false
+        },
+    )?;
+    assert_ne!(old.unwrap().wip.max_open_goals, 91);
+    let (tag, fresh) = conditional_snapshot(
+        root.path(),
+        selection(None),
+        "board",
+        Some(revision()?),
+        |tag| tag == old_tag,
+    )?;
+    assert_ne!(tag, old_tag);
+    assert_eq!(fresh.unwrap().wip.max_open_goals, 91);
+    let (_, hit) = conditional_snapshot(
+        root.path(),
+        selection(Some("absent")),
+        "board",
+        Some(revision()?),
+        |candidate| candidate == tag,
+    )?;
+    assert!(hit.is_none());
+    Ok(())
+}
