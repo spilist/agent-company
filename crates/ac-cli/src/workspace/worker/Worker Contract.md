@@ -532,7 +532,12 @@ The worker compares the account digest and profile format again before spawning.
 Both the collector and the selector require the full set of rolling, weekly and monthly Go meters.
 A missing meter, failed refresh or invalid window prevents selection even if previously cached windows remain visible.
 
-Ready (`Fit` in the API) requires recognition, an enabled matching configuration, an observer, a current positive quota and no skip.
+Ready (`Fit` in the API) requires recognition, an enabled matching configuration, an observer, no skip and [usage admission](machines/reading.rs#Reading::fit).
+When readiness depends on a current positive quota, the agent in `seat.machines` carries [quota_basis](machines/reading.rs#Reading::quota_basis) with the sample’s `updated_at` and earliest `reset_at` in Unix milliseconds.
+`reset_at` is null when no reset time is known.
+These times are independent of the survey’s `checked_at`.
+The field is absent for all other results, including a free route or an explicitly allowed unreadable route that would qualify without the positive sample.
+The [state test](../command_test/seat_loop.rs#fit_carries_only_the_quota_clock_it_needs) compares those routes against paid starts and the paid fallback after free usage runs out.
 The check and the quota sample each expire after twenty minutes, with at most two minutes of future clock skew.
 A reset ends the quota sample earlier.
 The board never invokes a coding CLI to obtain a quota.

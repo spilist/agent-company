@@ -17,6 +17,7 @@
   const accounts = $derived(!!data.overlord || data.actor === 'commander');
   let quotas = $state.raw<ReturnType<typeof limits>>();
   let usage = $state(false);
+  let showDecision = $state(false);
   let quotaError = $state('');
   let now = $state(Date.now());
   let roster = $state.raw<Roster>();
@@ -44,6 +45,7 @@
     quotas = undefined;
     quotaError = '';
     usage = false;
+    showDecision = false;
     if (!active) return;
     if (!source) {
       refreshTime();
@@ -106,13 +108,14 @@
 {/snippet}
 
 {#snippet evidence(m: Machine, cli: string)}
+  {@const agent = m.agents.find(a => a.name === cli)}
   {@const sample = quotas?.surveys.find(s => s.host === m.host && s.cli === cli && s.checked === m.checked_at)}
   {#if sample}
-    {@const stale = quotaError || !sample.fresh || !m.fresh || elapsed(sample.at, now) || elapsed(sample.checked, now) || (sample.reset && sample.reset <= now)}
+    {@const stale = quotaError || agent?.availability === 'Quota expired' || !sample.fresh || !m.fresh || elapsed(sample.at, now) || elapsed(sample.checked, now) || (sample.reset && sample.reset <= now)}
     <span class="sample" class:expired={!!stale} title={'Survey · ' + new Date(sample.at).toLocaleString()}>
       {stale ? 'Stale' : sample.positive ? 'OK' : 'Limit'} {new Date(sample.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })}
     </span>
-  {:else if m.agents.find(a => a.name === cli)?.availability === 'Fit'}
+  {:else if agent?.availability === 'Fit' || (agent?.quota_basis && agent.availability === 'Quota expired')}
     <span class="sample">Unconfirmed</span>
   {/if}
 {/snippet}
@@ -170,6 +173,12 @@
           <h2>Agents</h2>
           {#if source}<p>Quota shows the account’s lowest remaining percentage. OK means this machine had quota at the time shown.</p>{/if}
         </div>
+        {#if data.actor === 'commander' && seat?.reason}
+          <details class="decision" bind:open={showDecision}>
+            <summary>Last automatic start check</summary>
+            {#if showDecision}<p>{seat.reason}</p>{/if}
+          </details>
+        {/if}
         <Machines summary={source ? summary : undefined} evidence={source ? evidence : undefined}
           data={{ ...data, seat }} {open} reach={root.replace(/\/$/, '') + '/api/reach'} {token} />
       </section>
@@ -215,8 +224,10 @@
   .guide { display: flex; align-items: baseline; flex-wrap: wrap; column-gap: var(--g7); margin-bottom: var(--g5); }
   .guide h2, .guide p { margin: 0; }
   .guide p { font-size: var(--fs-ui); color: var(--fg-muted); }
+  .decision { font-size: var(--fs-ui); color: var(--fg-muted); }
+  .decision p { margin: 0 0 var(--g5); overflow-wrap: anywhere; }
   .tokens details { margin-top: var(--g5); }
-  .tokens summary { cursor: pointer; min-height: var(--tap); padding-block: var(--g5); }
+  .tokens summary, .decision summary { cursor: pointer; min-height: var(--tap); padding-block: var(--g5); }
   .tokens p, .tokens :global(.tokens-line) { margin: 0; padding-block: var(--g2); font-size: var(--fs-body); color: var(--fg-muted); }
   .tokens :global(.refresh), .expired, .brief.expired { color: var(--err); }
   .brief { display: grid; width: 100%; overflow-wrap: anywhere; min-height: var(--tap); align-content: center; background: transparent; color: var(--fg); padding: 0; text-align: left; cursor: pointer; }

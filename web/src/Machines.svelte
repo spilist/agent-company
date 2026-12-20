@@ -48,7 +48,7 @@
   type Reach = { host: string; at: number; reached?: boolean; error?: string | null; strangers?: Pane[]; request?: Kept | null; refusal?: Kept | null; problem?: string; failed?: { at: number; problem: string } };
   type Kept = { ok: boolean; problem: string | null; at: number; age_seconds: number; act?: string; reason?: string; task?: string };
   let reading = $state<Reach>();
-  const reachHost = $derived(reach && data.actor === 'commander' && selection && !selection.cli ? selection.host : '');
+  const reachHost = $derived(reach && data.actor === 'commander' && host && !host.departed && !cliName ? host.host : '');
   const reachKey = $derived(`${host?.checked_at}|${data.seat?.version}`);
   $effect(() => {
     const name = reachHost;
@@ -146,7 +146,7 @@
 
 {#snippet machine(m: Machine)}
   {@const active = host === m && !cliName}
-  {@const issue = m.checked_at == null ? 'No reading' : 'Stale'}
+  {@const issue = m.departed && m.checked_at == null ? 'Unavailable' : m.checked_at == null ? 'No reading' : 'Stale'}
   <button class="host" data-machine={m.host} aria-pressed={active} onclick={() => selected = active ? undefined : { host: m.host }}
     aria-label={m.host + ' ' + (m.fresh && m.checked_at ? 'Checked ' + stamp(m.checked_at) : issue)}>
     <strong>{m.host}</strong>
@@ -219,12 +219,14 @@
         {#if agent}
           <p>{status(agent)[1]}</p>
           {#if agent.route}<p>{route(agent)}</p>{/if}
+        {:else if host.departed}
+          <Notice id="machines-stale" class="machine-line line-stale">No longer in the current machine list.</Notice>
         {:else if host.local && host.checked_at == null}
           <p>The workspace has no local CLI check. Check the connection to Overlord.</p>
         {:else if host.checked_at == null}
           <p>Overlord lists this machine, but the workspace has no CLI survey for it. The operator can import its survey to show availability.</p>
         {:else if !host.fresh}
-          <Notice id="machines-stale" class="machine-line line-stale">{host.agents.some(a => a.availability === 'Left roster') ? 'No longer in the current machine list.' : 'The last check expired or the machine clocks disagree.'}</Notice>
+          <Notice id="machines-stale" class="machine-line line-stale">The last check expired or the machine clocks disagree.</Notice>
         {:else}
           {@const missing = host.agents.filter(a => a.profile === 'missing').map(a => a.label)}
           {#if missing.length}<Notice id="machines-pane-problem" class="machine-line">Missing from PATH and login shell · {missing.join(', ')}</Notice>{/if}
@@ -238,7 +240,7 @@
           {#if host.checked_at != null}<div>Checked {stamp(host.checked_at)}</div>{/if}
           {#if !agent && host.facts}<div>{host.facts.fresh ? 'Observed' : 'Stale, observed'} {stamp(host.facts.observed_at)}</div>{/if}
         </div>
-        {#if reading?.host === host.host && !agent}
+        {#if reading?.host === reachHost && reading && !agent}
           <div aria-label="Sessions ac cannot reach">
             {#if reading.failed}<Notice id="machines-stale" class="machine-line line-stale">A later reading at {stamp(reading.failed.at)} failed: {reading.failed.problem} The sessions below were read before it, and what its worker loop last asked is not shown.</Notice>{/if}
             {#if reading.problem}<Notice id="machines-pane-problem" class="machine-line line-stale">{reading.problem}</Notice>

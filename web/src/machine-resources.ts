@@ -53,19 +53,27 @@ export function resources(raw: unknown) {
 
 export type Roster = Pick<Machine, 'host' | 'local'>[];
 
+function currentAgent(agent: Machine['agents'][number], at: number, issue?: string): Machine['agents'][number] {
+  const pickup = agent.pickup === 'off' ? 'off' : 'unobserved';
+  if (issue) return { ...agent, profile: null, route: null, availability: issue, pickup };
+  const basis = agent.quota_basis;
+  if (agent.availability === 'Fit' && basis &&
+      (elapsed(basis.updated_at, at) || (basis.reset_at != null && basis.reset_at <= at))) {
+    return { ...agent, availability: 'Quota expired', pickup };
+  }
+  return agent;
+}
+
 export function surveySeat(seat: Listing['seat'], at: number, roster?: Roster) {
   if (!seat?.machines) return seat;
   const machines = seat.machines.map((m): Machine => {
-    const listed = !roster || roster.some(h => h.host === m.host && h.local === m.local);
-    const valid = listed && m.checked_at != null && !elapsed(m.checked_at, at);
-    const facts = m.facts && (!listed || elapsed(m.facts.observed_at, at)) ? { ...m.facts, fresh: false } : m.facts;
-    if (!m.fresh || valid) return m.facts === facts ? m : { ...m, facts };
+    const departed = roster !== undefined && !roster.some(h => h.host === m.host && h.local === m.local);
+    const expired = m.fresh && (m.checked_at == null || elapsed(m.checked_at, at));
+    const issue = departed ? 'Left roster' : expired ? 'Stale or clock mismatch' : undefined;
+    const facts = m.facts && (departed || elapsed(m.facts.observed_at, at)) ? { ...m.facts, fresh: false } : m.facts;
     return {
-      ...m, fresh: false, facts,
-      agents: m.agents.map(a => ({
-        ...a, profile: null, route: null, availability: listed ? 'Stale or clock mismatch' : 'Left roster',
-        pickup: a.pickup === 'off' ? 'off' : 'unobserved',
-      })),
+      ...m, departed, fresh: m.fresh && !issue, facts,
+      agents: m.agents.map(a => currentAgent(a, at, issue)),
     };
   });
   return { ...seat, machines };

@@ -53,7 +53,7 @@
             <h3>{h.host}</h3>
             {#if !latest || stale}
               <Notice id="machine-resource-failure" class="problem" tag="span">
-                {#if !metrics}No response{:else if !latest}No samples{:else if latest.at > end}Clock ahead{:else}Stale · {clock(latest.at)}{/if}
+                {#if !metrics}{h.activity ? 'Metrics unavailable' : 'No response'}{:else if !latest}No samples{:else if latest.at > end}Clock ahead{:else}Stale · {clock(latest.at)}{/if}
               </Notice>
             {:else}
               <span>{clock(latest.at)}</span>

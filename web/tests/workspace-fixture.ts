@@ -1,3 +1,4 @@
+import type { Machine } from '../src/workspace.ts';
 import type { Journal } from '../src/journal.ts';
 import { test as base, expect, type Page, type Request, type Route } from '@playwright/test';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
@@ -365,3 +366,123 @@ export const workspaceTest = base.extend<{ workspace: Fixture; workspaceSessions
     try { await use(fixture); } finally { await fixture.close(); }
   },
 });
+
+export function machineBoard() {
+  const names = ['desk', 'server', 'team-macbookpro'];
+  const clis = ['pi', 'agy', 'codex'];
+  const now = Date.now();
+  const sample = (minutes: number, cpu: number | null, end = now) =>
+    ({ at: end - minutes * 60_000, seq: 100 - minutes, cpu, mem: 61, gpu: null });
+  const feed = (free = 9, end = now, roster = names) => ({
+    read_at_ms: end,
+    hosts: roster.map((host, i) => ({
+      host, local: i === 0,
+      slots: i === 0 ? { held: 7, total: 10 } : null,
+      peer_starts: i === 0 ? null : { registered: 3, reserved: i - 1 },
+      metrics: {
+        mem_total: 32e9, disk: { available: free * 1e9, total: 100e9 },
+        samples: [sample(15, 5, end), sample(14, 45, end), sample(10, 31, end),
+          ...i === 1 ? [] : [sample(1, null, end), sample(0, i ? 0 : 51, end)]],
+      },
+    })),
+  });
+
+  function survey(checked_at: number, withHistory = false): Machine[] {
+    return names.map((host, i) => ({
+      host, local: i === 0, checked_at, fresh: true,
+      agents: clis.map(name => ({
+        name, label: name, availability: 'Fit', profile: 'recognized', pickup: 'off', test: null,
+        last: withHistory && i === 2 && name === 'pi'
+          ? { task: 'earlier', report: 'old-report', reported_at: new Date(checked_at - 60000).toISOString(), seat_start: null }
+          : null,
+      })),
+    }));
+  }
+
+  async function connect(page: Page, f: Fixture, handle: (route: Route) => Promise<void>,
+    machinesAtRead = () => survey(Date.now()), reason: string | null = null) {
+    const state = await f.state();
+    await page.route('**/api/state', async route => {
+      const machines = machinesAtRead();
+      const seat = { machines, enabled: true, skip: [], version: 1, reason };
+      await route.fulfill({ json: { ...state, seat, overlord: f.origin } });
+    });
+    await page.route('**/api/sidebar', route => route.fulfill({ json: { hosts: [] } }));
+    await page.route('**/api/quotas', route => route.fulfill({ json: { updated_at: now, accounts: [] } }));
+    await page.route('**/api/machine-resources', route => {
+      const req = route.request();
+      expect(req.headers()['authorization'] === 'Bearer ' + f.token).toBe(true);
+      expect(req.url()).toBe(f.origin + '/agent-company/api/machine-resources');
+      return handle(route);
+    });
+    await f.connect(page);
+    return page.getByRole('button', { name: 'Machines', exact: true });
+  }
+
+  function visible(page: Page, active: boolean) {
+    return page.evaluate(on => {
+      Object.defineProperty(document, 'hidden', { value: !on, configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, active);
+  }
+
+  function allowances(checked_at: number) {
+    return {
+      updated_at: checked_at, accounts: [],
+      surveys: names.flatMap((host, i) => clis.filter((_, j) => i !== j).map(cli => ({
+        host, cli, checked_at, fresh: true, quota: { updated_at: checked_at, positive: true },
+      }))),
+    };
+  }
+
+  const agents = (page: Page) => page.locator('[data-navigation="Agents"]');
+  const inventory = (page: Page) => agents(page).locator('tbody td button');
+  const assignments = (page: Page) => page.locator('[data-resource] .assignment');
+
+  async function checkEvidence(page: Page, phase: string, confirmed: 'OK' | 'Unconfirmed' | 'Stale') {
+    const cells = inventory(page);
+    await expect(cells).toHaveCount(9);
+    const observed = await cells.evaluateAll(buttons => Object.fromEntries(buttons.map(button => {
+      const [key, status] = button.getAttribute('aria-label')!.split(', ');
+      const mark = button.querySelector<HTMLElement>('.sample');
+      const described = document.getElementById(button.getAttribute('aria-describedby') ?? '');
+      const statusText = mark?.checkVisibility() ? mark.innerText.trim().split(/\s+/)[0] : 'Missing';
+      return [key, [status, statusText, !!mark && described?.contains(mark)]];
+    })));
+    const expected = Object.fromEntries(names.flatMap((host, i) => clis.map((cli, j) =>
+      [host + ' ' + cli, ['Ready', i === j ? 'Unconfirmed' : confirmed, true]])));
+    expect.soft(observed, phase).toEqual(expected);
+  }
+
+  function quotaChecks(at: number) {
+    const machines = survey(at);
+    const surveys = machines.map((m, i) => {
+      const [pi, free, codex] = m.agents;
+      pi!.route = { profile: 'pi', provider: 'opengateway', readable: false, listed: true };
+      free!.name = free!.label = 'opencode';
+      const basis = { updated_at: i === 0 ? at - 19 * 60_000 : at, reset_at: i === 1 ? at + 60_000 : null };
+      codex!.quota_basis = basis;
+      codex!.pickup = m.local ? 'in_use' : 'unobserved';
+      return { host: m.host, checked_at: at, cli: 'codex', fresh: true, quota: { ...basis, positive: true } };
+    });
+    return { machines, surveys };
+  }
+
+  async function holdWorkspace(page: Page) {
+    const held = Promise.withResolvers<void>();
+    let pending = false;
+    await page.route('**/api/state', async route => {
+      pending = true;
+      await held.promise;
+      await route.fallback();
+    });
+    await wake(page);
+    await expect.poll(() => pending).toBe(true);
+    return held.resolve;
+  }
+
+  return {
+    names, clis, now, sample, feed, survey, connect, allowances, quotaChecks,
+    visible, agents, inventory, assignments, checkEvidence, holdWorkspace,
+  };
+}

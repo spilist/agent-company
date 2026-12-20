@@ -123,6 +123,7 @@ The [activity counts](../crates/ac-cli/src/workspace/delivery/store/hosts/reach.
 Registered windows can be working, waiting for a response or idle.
 Uncertain observations and unregistered windows have separate counts.
 **No agent windows** means the machine answered with none, while **Activity unknown** means the reading is missing.
+**Metrics unavailable** leaves any observed activity visible when the resource measurements are missing.
 Local slots show held claims within the configured range.
 The controller counts reserved and registered starts for peers, whose capacity and active work cannot be inferred from those counts.
 **Ready** counts eligible CLIs in the last fresh survey.
@@ -131,9 +132,16 @@ Closing the dialog or hiding the page cancels pending reads.
 Failed resource reads clear resource values and successful host readings remain visible when another host fails.
 The [survey view](src/machine-resources.ts#surveySeat) checks machine names and local or peer roles against the latest successful resource list.
 A departed machine can keep its earlier reports but loses readiness.
+Even a machine that never returned a survey becomes unavailable when it leaves the list.
+Selecting its heading explains the change and stops requests for agent sessions.
 Closing the dialog or changing the connection clears that list.
 The dialog rechecks [survey age](src/limits.ts#elapsed) before waiting for new readings on return from the background.
 A check older than twenty minutes or more than two minutes ahead loses readiness in both Resources and Agents, even if the workspace reply is late.
+When a CLI needs positive quota to start, its survey may include the measurement and reset times in `quota_basis`.
+The [agent check](src/machine-resources.ts#currentAgent) withdraws readiness and automatic start confirmation for that CLI when the measurement expires or its reset passes.
+Older surveys without these times keep their original eligibility until the survey expires.
+Expand **Last automatic start check** in Agents to read the controller’s latest assessment from Settings.
+This assessment applies to the whole seat loop and stays separate from the activity on each machine.
 
 With Overlord configured, the commander sees [account limits](src/Limits.svelte) and the machine survey together.
 For each CLI, Agents selects the most recently updated account with a current reading.
@@ -145,7 +153,7 @@ A machine cell shows quota status and local measurement time only when the host,
 It also appears while the first request is pending or after it fails.
 A [ready CLI](../crates/ac-cli/src/workspace/worker/machines/reading.rs#fit) can qualify without measured quota through a free route or an explicitly listed account whose usage cannot be read.
 **Stale** marks a retained reading after a refresh fails, its reset time passes or its survey loses freshness.
-The [browser checks](tests/machine-resources.spec.ts) distinguish nine ready CLIs from six positive readings and exercise delayed replies, background expiry and a change of machines.
+The [browser checks](tests/orch-style.spec.ts) distinguish nine ready CLIs from six positive readings and exercise delayed replies, background expiry and a change of machines.
 The commander can also open **Machines → Account limits → AC usage & weekly change** without Overlord.
 Choose the last hour, day or seven days and use **Refresh** to read new records.
 The first read indexes local Codex and Claude logs for registered sessions and their discovered children, and reads OpenCode messages from its local database.
