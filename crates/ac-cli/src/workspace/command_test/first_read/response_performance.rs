@@ -107,7 +107,12 @@ fn budget_status_reaches_workspace_show_and_clears() {
         .as_secs();
     let write = |level: &str| {
         let reading = json!({"at":at,"view":"first","encoding":"gzip","build_ms":3,"first_ms":400,"raw_bytes":2000000,"encoded_bytes":1100000});
-        fs::write(&file, json!({"level":level,"latency_level":3,"size_level":3,"board_size_level":0,"changed_at":at,"last_first":at,"last_first_gzip":at,"last_board_gzip":0,"samples":[reading]}).to_string()).unwrap();
+        let budget_level = match level {
+            "attention" => 3,
+            "ok" => 1,
+            _ => 0,
+        };
+        fs::write(&file, json!({"level":level,"latency_level":budget_level,"size_level":budget_level,"board_size_level":budget_level,"changed_at":at,"last_first":at,"last_first_gzip":at,"last_board_gzip":at,"samples":[reading]}).to_string()).unwrap();
     };
     let level = || {
         w.show()["conditions"]
