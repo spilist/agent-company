@@ -33,7 +33,7 @@
   import Reader, { readerRoute } from '../Reader.svelte';
   import { downloadWiki } from '../wikiLinks.ts';
   import ThreadPane from '../ThreadPane.svelte'; import TerminalPanel from '../TerminalPanel.svelte'; import { terminals } from '../terminal.svelte.ts';
-  import { workspaceAccessKey, actorName, addressOf, isFirst, isScreen, keyOfTarget, mergeScreen, outgoingComments, placeOf, pressed, repositoryAddress, repositoryOf, segmentOf, type Departing, type Draft, type First, type Outbox, type Question, type Submission, type SavedSubmission, type Target, type Workspace, cachedRead, composing, draftStore, narrow } from '../workspace.ts';
+  import { workspaceAccessKey, actorName, addressOf, isFirst, isScreen, keyOfTarget, mergeScreen, screenHeaders, outgoingComments, placeOf, pressed, repositoryAddress, repositoryOf, segmentOf, type Departing, type Draft, type First, type Outbox, type Question, type Submission, type SavedSubmission, type Target, type Workspace, cachedRead, composing, draftStore, narrow } from '../workspace.ts';
   const dock = setContext(KeyboardDock, new KeyboardDock(() => wide));
   let data = $state.raw<Workspace | null>(null);
   // A phone at the company's own address first reads only its decisions and boards; what needs the full board asks for it once, and the first read is never drawn after it.
@@ -189,9 +189,9 @@
     const sent = token, firstOnly = !data && firstWanted(first), known = firstOnly ? first && firstTag : data && tag;
     const observationEpoch = commitEpoch, drafted = draftEpoch, controller = new AbortController(); observation = controller; let answered = false;
     try {
-      const refresh = !firstOnly && !!data && !nextFull; nextFull = false;
-      const after = selected && data ? Math.max(0, ...data.comments.filter(comment => comment.thread === selected).map(comment => comment.sequence)) : 0;
-      const response = await fetch(`${endpoint}/state`, { headers: { 'AC-View': firstOnly ? 'first' : 'board', Authorization: `Bearer ${sent}`, ...(known ? { 'If-None-Match': known } : {}), ...(refresh ? { 'AC-Refresh': '1', ...(selected ? { 'AC-Thread': selected, ...(after > 0 ? { 'AC-After': String(after) } : {}) } : {}) } : {}) }, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]) });
+      const refresh = !firstOnly && data && !nextFull ? screenHeaders(data, selected) : {}; nextFull = false;
+      const headers = { 'AC-View': firstOnly ? 'first' : 'board', Authorization: `Bearer ${sent}`, ...(known ? { 'If-None-Match': known } : {}), ...refresh };
+      const response = await fetch(`${endpoint}/state`, { headers, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]) });
       // An answer to a key no longer in use belongs to nobody on this page.
       if (controller.signal.aborted || token !== sent) return;
       if (response.status === 401) { rejected = true; clearAccess(); }

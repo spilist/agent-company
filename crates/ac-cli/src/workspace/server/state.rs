@@ -22,6 +22,7 @@ enum Prepared {
 
 /// How long the stats view keeps one answer: the waits are shown to the minute.
 const STATS_REFRESH_SECONDS: u64 = 60;
+const VARY: &str = "AC-View, AC-Refresh, AC-Thread, AC-After, AC-After-Amendment";
 
 fn stats_refresh_seconds() -> u64 {
     std::env::var("AC_STATS_REFRESH_SECONDS")
@@ -95,6 +96,10 @@ pub(super) async fn snapshot(
         .get("ac-after")
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.parse::<i64>().ok());
+    let amended_after = headers
+        .get("ac-after-amendment")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse::<u64>().ok());
     let prepared = blocking_value(move || {
         // The board's statistics follow the clock: this view's tag changes once per refresh
         // interval and with nothing else, so an unchanged interval answers 304 without reading
@@ -128,7 +133,7 @@ pub(super) async fn snapshot(
         };
         let chosen = delivery::chosen(&app.root, &panes)?;
         let view = format!(
-            "{:?}{}{session:?}{overlord:?}{chosen:?}{kind}{:?}{omit:?}{}{:?}",
+            "{:?}{}{session:?}{overlord:?}{chosen:?}{kind}{:?}{omit:?}{}{:?}{after:?}{amended_after:?}",
             app.started, actor.0, selection.task,
             if screen_refresh { "screen" } else { "" },
             selected
@@ -138,7 +143,7 @@ pub(super) async fn snapshot(
             return Ok(Prepared::NotModified { tag });
         }
         if screen_refresh && kind == "board" && selection.task.is_none() && selection.session.is_none() && omit.is_none() {
-            let mut value = store::screen_view(&app.root, &actor.0, selected.as_deref(), after)?;
+            let mut value = store::screen_view(&app.root, &actor.0, selected.as_deref(), after, amended_after)?;
             if let Some(((_, page), host)) = overlord {
                 value["files"] = json!(format!("{page}/f/{host}"));
                 value["overlord"] = json!(page);
@@ -228,6 +233,9 @@ pub(super) async fn snapshot(
             std::mem::take(&mut shown.journal.missions)
         });
         let mut view = serde_json::to_value(&shown)?;
+        if kind == "board" {
+            view["amendment_cursors"] = store::amendment_cursors(&shown.comments, None, 0);
+        }
         if let Some(missions) = missions {
             let journal = view["journal"].as_object_mut().ok_or("Missing journal")?;
             journal.remove("entries");
@@ -288,29 +296,21 @@ pub(super) async fn snapshot(
     })
     .await?;
     Ok(match prepared {
-        Prepared::Json { tag, value } => (
-            [
-                ("etag", tag),
-                ("vary", "AC-View, AC-Refresh, AC-Thread".into()),
-            ],
-            Json(value),
-        )
-            .into_response(),
+        Prepared::Json { tag, value } => {
+            ([("etag", tag), ("vary", VARY.into())], Json(value)).into_response()
+        }
         Prepared::Bytes { tag, body } => (
             [
                 ("content-type", "application/json".into()),
                 ("etag", tag),
-                ("vary", "AC-View, AC-Refresh, AC-Thread".into()),
+                ("vary", VARY.into()),
             ],
             body,
         )
             .into_response(),
         Prepared::NotModified { tag } => (
             StatusCode::NOT_MODIFIED,
-            [
-                ("etag", tag),
-                ("vary", "AC-View, AC-Refresh, AC-Thread".into()),
-            ],
+            [("etag", tag), ("vary", VARY.into())],
         )
             .into_response(),
     })

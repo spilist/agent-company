@@ -1,6 +1,18 @@
 use super::*;
 
 fn read_headers(w: &Workspace, actor: &str, route: &str, extra: &[(&str, &str)]) -> (u16, Vec<u8>) {
+    let mut response = with_headers(w, actor, route, extra);
+    let status = response.status().as_u16();
+    let body = response.body_mut().read_to_vec().unwrap();
+    (status, body)
+}
+
+fn with_headers(
+    w: &Workspace,
+    actor: &str,
+    route: &str,
+    extra: &[(&str, &str)],
+) -> ureq::http::Response<ureq::Body> {
     let key = fs::read_to_string(w.credential(actor)).unwrap();
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .http_status_as_error(false)
@@ -13,10 +25,7 @@ fn read_headers(w: &Workspace, actor: &str, route: &str, extra: &[(&str, &str)])
     for &(name, value) in extra {
         request = request.header(name, value);
     }
-    let mut response = request.call().unwrap();
-    let status = response.status().as_u16();
-    let body = response.body_mut().read_to_vec().unwrap();
-    (status, body)
+    request.call().unwrap()
 }
 
 #[test]
@@ -265,4 +274,98 @@ fn the_screen_refresh_matches_the_board_on_derived_rows_wiki_and_links() {
     assert_eq!(screen["panes"], full["panes"]);
     assert_eq!(screen["terminal_openings"], full["terminal_openings"]);
     assert_eq!(screen["read_publications"], full["read_publications"]);
+}
+
+#[test]
+fn the_screen_only_replays_new_edits_of_the_open_thread() {
+    let w = Workspace::new();
+    let discuss = |session: &str| {
+        w.apply(
+            &format!("open-{session}"),
+            "commander",
+            json!({"operation":"discuss","target":{"kind":"session","id":session},"body":"Opening","session":session}),
+        )["result"]["thread"].as_str().unwrap().to_owned()
+    };
+    let (thread, other) = (discuss("worker-a"), discuss("worker-b"));
+    for (id, t) in [("a", &thread), ("b", &other)] {
+        for n in 0..6 {
+            w.apply(
+                &format!("{id}-{n}"),
+                "worker-a",
+                json!({"operation":"comment","thread":t,"body":if n==3 {"x".repeat(40_000)} else {format!("row-{n}")}}),
+            );
+        }
+    }
+    let amend = |key: &str, t: &str, comment: &str, body: &str| {
+        w.apply(
+            key,
+            "worker-a",
+            json!({"operation":"amend","thread":t,"comment":comment,"body":body}),
+        );
+    };
+    let board = [("ac-view", "board")];
+    let read = |route: &str, headers: &[(&str, &str)]| {
+        let (status, wire) = read_headers(&w, "commander", route, headers);
+        assert_eq!(status, 200);
+        serde_json::from_slice::<Value>(&wire).unwrap()
+    };
+    amend("already-read", &thread, "a-2", &"h".repeat(40_000));
+    let full = read("state", &board);
+    let latest = full["comments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .rev()
+        .find(|c| c["thread"] == thread)
+        .unwrap()["sequence"]
+        .to_string();
+    let refresh = |cursor: &'static str| {
+        [
+            ("ac-view", "board"),
+            ("ac-refresh", "1"),
+            ("ac-thread", thread.as_str()),
+            ("ac-after", latest.as_str()),
+            ("ac-after-amendment", cursor),
+        ]
+    };
+    amend("first-edit", &thread, "a-1", "transient");
+    amend("latest-edit", &thread, "a-1", "corrected");
+    amend("other-edit", &other, "b-1", "different thread");
+    let changes = read("state", &refresh("1"));
+    let contains = |view: &Value, id: &str| {
+        view["comments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["id"] == id)
+    };
+    let corrected: Vec<_> = changes["comments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|c| c["id"] == "a-1")
+        .collect();
+    assert_eq!(corrected.len(), 1);
+    assert_eq!(corrected[0]["body"], "corrected");
+    assert_eq!(corrected[0]["amended"]["original"], "row-1");
+    assert!(!contains(&changes, "a-2") && !contains(&changes, "b-1"));
+    assert_eq!(full["amendment_cursors"][&thread], "1");
+    assert_eq!(changes["amendment_cursors"], json!({&thread:"3"}));
+    assert!(!contains(&read("state", &refresh("3")), "a-1"));
+    let cached = |cursor: &'static str, tag: &str| {
+        let mut headers = refresh(cursor).to_vec();
+        headers.push(("if-none-match", tag));
+        let response = with_headers(&w, "commander", "state", &headers);
+        (
+            response.status().as_u16(),
+            response.headers()["etag"].to_str().unwrap().to_owned(),
+        )
+    };
+    let (code, tag) = cached("3", "nothing");
+    assert_eq!(code, 200);
+    assert_eq!(cached("3", &tag).0, 304);
+    assert_eq!(cached("1", &tag).0, 200);
+    let scoped = read("state?session=worker-b", &refresh("0"));
+    assert!(!contains(&scoped, "a-1") && contains(&scoped, "b-1"));
+    assert!(scoped["amendment_cursors"].get(&thread).is_none());
 }

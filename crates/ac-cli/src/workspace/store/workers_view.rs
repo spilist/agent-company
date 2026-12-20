@@ -8,7 +8,7 @@ pub(in crate::workspace) fn workers_view(root: &Path, viewer: &str) -> Result<Va
     super::schema(&tx)?;
     let threads = threads::all(&tx)?;
     let questions = conversation::questions(&tx, &threads, Some(viewer))?;
-    let journal = super::read_journal(&tx, root)?;
+    let journal = super::history::journal_current(&tx, root)?;
     let mut conditions = standing(&tx, root)?;
     crate::workspace::duty::attach(&tx, &mut conditions)?;
     board::order(&mut conditions);

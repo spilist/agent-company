@@ -19,7 +19,7 @@ mod workers_view;
 pub(super) use comments::{comments_for, read_comments};
 pub(super) use history::journal as read_journal;
 use replay::replay;
-pub(super) use screen::screen_view;
+pub(super) use screen::{amendment_cursors, screen_view};
 pub(super) use seat_view::seat_view;
 pub use session_list::load_session;
 pub(super) use session_list::schema;
@@ -176,6 +176,7 @@ pub(super) fn snapshot(
 struct Screen<'a> {
     selected: Option<&'a str>,
     after: Option<i64>,
+    amended_after: Option<u64>,
 }
 
 fn build(
@@ -220,7 +221,7 @@ fn build(
         task.map(|task| task_view::thread_ids(&every, &interpretations, &journal, task));
     let threads = task_view::visible_threads(&every, session, task_threads.as_deref());
     let mut comments = match screen {
-        Some(screen) => comments::preview(&tx, &threads, screen.selected, screen.after)?,
+        Some(screen) => comments::preview(&tx, &threads, screen)?,
         None => read_comments(&tx, &threads)?,
     };
     task_view::drop_controller_notices(viewer, &mut comments);

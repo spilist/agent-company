@@ -65,13 +65,14 @@ pub(in crate::workspace) fn comments_for(tx: &Connection, ids: &[&str]) -> Resul
     Ok(comments)
 }
 
-pub(in crate::workspace) fn preview(
+pub(super) fn preview(
     tx: &Connection,
-    _threads: &[Thread],
-    selected: Option<&str>,
-    after: Option<i64>,
+    threads: &[Thread],
+    screen: super::Screen<'_>,
 ) -> Result<Vec<Comment>> {
     use std::collections::{BTreeMap, BTreeSet};
+    let visible: BTreeSet<&str> = threads.iter().map(|t| t.id.as_str()).collect();
+    let selected = screen.selected.filter(|id| visible.contains(id));
     #[derive(Default)]
     struct Preview {
         head: Vec<String>,
@@ -87,7 +88,7 @@ pub(in crate::workspace) fn preview(
         let id: String = row.get(1)?;
         let thread: String = row.get(2)?;
         let actor: String = row.get(3)?;
-        if selected == Some(thread.as_str()) {
+        if selected == Some(thread.as_str()) || !visible.contains(thread.as_str()) {
             continue;
         }
         let entry = order.entry(thread.clone()).or_default();
@@ -112,43 +113,44 @@ pub(in crate::workspace) fn preview(
     if let Some(thread) = selected {
         let mut selected_rows = Vec::new();
         let mut statement = tx.prepare(
-            "SELECT id,actor,sequence,length(body) FROM workspace_comments WHERE thread=?1 ORDER BY sequence",
+            "SELECT c.id,c.actor,c.sequence,
+                    length(CAST(c.body AS BLOB))+coalesce(length(CAST(a.body AS BLOB)),0),
+                    coalesce(a.sequence,0)
+             FROM workspace_comments c LEFT JOIN workspace_amendments a
+               ON a.sequence=(SELECT MAX(sequence) FROM workspace_amendments WHERE comment=c.id)
+             WHERE c.thread=?1 ORDER BY c.sequence",
         )?;
         let mut rows = statement.query([thread])?;
         while let Some(row) = rows.next()? {
-            selected_rows.push((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, i64>(2)?,
-                row.get::<_, i64>(3)?,
-            ));
+            let id: String = row.get(0)?;
+            let sequence: i64 = row.get(2)?;
+            let amendment = u64::try_from(row.get::<_, i64>(4)?)?;
+            if screen.after.is_some_and(|after| sequence > after)
+                || screen.amended_after.is_some_and(|after| amendment > after)
+            {
+                chosen.insert(id.clone());
+            }
+            selected_rows.push((id, row.get::<_, String>(1)?, row.get::<_, i64>(3)?));
         }
         let mut first = 0;
-        for (id, actor, _, _) in &selected_rows {
+        for (id, actor, _) in &selected_rows {
             if actor != "controller" && first < 2 {
                 chosen.insert(id.clone());
                 first += 1;
             }
         }
-        if let Some((id, _, _, _)) = selected_rows
+        if let Some((id, _, _)) = selected_rows
             .iter()
             .rev()
-            .find(|(_, actor, _, _)| actor == "commander")
+            .find(|(_, actor, _)| actor == "commander")
         {
             chosen.insert(id.clone());
         }
-        if let Some((id, _, _, _)) = selected_rows.last() {
+        if let Some((id, _, _)) = selected_rows.last() {
             chosen.insert(id.clone());
         }
-        if let Some(after) = after {
-            for (id, _, sequence, _) in &selected_rows {
-                if *sequence > after {
-                    chosen.insert(id.clone());
-                }
-            }
-        }
         let mut budget: i64 = 32 * 1024;
-        for (id, _, _, bytes) in selected_rows.iter().rev() {
+        for (id, _, bytes) in selected_rows.iter().rev() {
             if chosen.contains(id) {
                 continue;
             }
@@ -160,10 +162,14 @@ pub(in crate::workspace) fn preview(
             }
         }
     }
-    let mut answers = tx.prepare("SELECT id FROM workspace_answers ORDER BY id")?;
+    let mut answers = tx.prepare(
+        "SELECT c.id,c.thread FROM workspace_answers a JOIN workspace_comments c ON c.id=a.id",
+    )?;
     let mut answer_rows = answers.query([])?;
     while let Some(row) = answer_rows.next()? {
-        chosen.insert(row.get(0)?);
+        if visible.contains(row.get_ref(1)?.as_str()?) {
+            chosen.insert(row.get(0)?);
+        }
     }
     let mut comments = Vec::new();
     if chosen.is_empty() {

@@ -239,6 +239,28 @@ fn the_worker_read_does_not_read_comments_wiki_or_history() {
 }
 
 #[test]
+fn the_worker_read_skips_the_audit_trail_and_keeps_current_amendments() {
+    let w = Workspace::new();
+    let thread = start(&w);
+    create_work(&w, &thread);
+    let edit = json!({"operation":"amend","thread":thread,"comment":"intent","body":"New scope"});
+    w.apply("fix", "commander", edit);
+    let full = w.show();
+    let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    let damage =
+        "UPDATE journal SET receipt='{}' WHERE sequence=(SELECT min(sequence) FROM journal)";
+    assert_eq!(db.execute(damage, []).unwrap(), 1);
+    assert_ne!(read(&w, "commander", "state").0, 200);
+    let (status, view) = read(&w, "commander", "state?workers=true");
+    assert_eq!(status, 200);
+    let journal = &view["journal"];
+    let revision = &journal["missions"][0]["revisions"][0];
+    assert_eq!(revision["amended"]["id"], "fix");
+    assert_eq!(journal["tasks"], full["journal"]["tasks"]);
+    assert_eq!(journal["missions"], full["journal"]["missions"]);
+}
+
+#[test]
 fn a_reader_over_the_bound_can_leave_sections_out_and_the_answer_names_them() {
     let w = Workspace::new();
     w.open();
