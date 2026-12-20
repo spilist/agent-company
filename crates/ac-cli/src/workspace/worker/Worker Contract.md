@@ -21,7 +21,8 @@ In ac it also names the `member` skill in `.agents/skills/member`, which owns wh
 For up to eight seconds after launch, `start` checks the recorded live agent pane for a recognized Codex or Claude folder trust dialog; `pass` checks again while the session is unregistered. On detection, it uses the starter’s manage authority to record one commander question on the task, shown in Decisions. A failed publication appears in `trust_notice` and can be retried with `pass`. A slow launch or an unrecognized dialog remains `unseen`; absence of a session alone does not establish why it stopped.
 `enter` starts the CLI with only `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TERM`, `COLORTERM`, `TERM_PROGRAM`, `LANG`, `LC_*`, `TMUX`, `TMUX_PANE` and the names its adapter lists, `CODEX_HOME` or `CLAUDE_CONFIG_DIR`.
 A pane is the recorded one while overlord lists its id with the recorded shell's pid and start time or, until the exit status is written, with the pid in the `agent` mark; overlord lists the agent's own pid and start time while one runs.
-The exit mark is written only when overlord accepted the typed exit, the agent had already exited, or `pass` closed a pane whose composer overlord cannot read after the report, and a pane is closed only after a second reading still shows it as recorded.
+An exit mark can record an accepted exit request, an observed exit or a permitted pane close.
+For [managed Pi](#pi-and-opengateway), an unreadable composer blocks the request and the slot stays held until the worker exits and its pane disappears.
 
 ## Exit warnings
 
@@ -216,12 +217,16 @@ This assumes the managed extension set and Pi 1.10.0 events.
 Upgrade the [native observer](<../../../../../docs/design/reviews/Native Worker Observations.md>) and run `ac worker install-pi` on each worker host for new sessions.
 An unowned or locally edited policy needs its owner's attention.
 
-After registration, take or report, [afterEntry](../../journal/spec/Worker.lean) keeps both local and peer Pi entries from closing the pane.
+After registration with a worker key and grant, take or report, [afterEntry](../../journal/spec/Worker.lean) keeps both local and peer Pi entries from closing the pane.
 The worker runs through `exec`.
 A successful Ctrl-D request records an exit request only.
-Release requires the recorded child status and a missing original pane, then [a fresh query](../../../../../vendor/overlord/src/daemon/routes.rs) of pane ids and working directories on the worker host.
-The same pane id, any pane in the slot directory or its descendants, an old daemon, or an incomplete or failed query keeps the claim.
-The [occupancy check](reclaim.rs) observes one instant and cannot prevent a new occupant after the query.
+Release requires the recorded child status and a missing original pane, then [a fresh query](../../../../../vendor/overlord/src/daemon/routes.rs) of pane IDs and working directories on the worker host.
+The [tmux query](../../../../../vendor/overlord/src/tmux.rs#occupancy) bypasses the session cache, gives the child one second and requires the final marker after all rows.
+The same pane ID, any pane in the slot directory or its descendants, an old daemon, or an incomplete or failed query keeps the claim.
+The [last check](window.rs#require_vacancy) repeats the query before local credential removal or the peer's finish request.
+If a pane appears during cleanup the claim stays held and no close keys are sent.
+The local grant may already have been revoked.
+A new occupant can still arrive after the last query.
 A failed startup before registration retains the existing cleanup path.
 
 Pi's `--no-session` subagents report usage in their parent tool result together with a stable response identity, provider and model, request timestamp and counters for each assistant response. Tokens validates those response sums against the aggregate, stores each response at its own request time so parallel and boundary-crossing children are not charged to the parent result time, and withholds aggregates that lack that evidence. It reads records with a stable call/result identity, preserves valid siblings, derives outstanding calls from persisted assistant tool calls and requires their recorded mode, ordered agents and consecutive one-based chain step identities, and marks missing, malformed, empty, partial or interrupted results as incomplete instead of estimating them. Persisted Pi auxiliary usage with provider, model and counters is charged under its stable record id; compaction and branch-summary usage without attribution, and unknown usage-bearing records, become gaps. Opengateway reports tokens but no provider cost, so Tokens retains the same token basis without inventing a price. `AC_WORKER_CONCURRENCY_PI` is validated from 1 through 1024 when selection records the worker and that recorded effective limit, rather than the later pane environment, controls every named, automatic and resumed start (default one). One user-owned host database holds the policy state, so separate Pi configuration directories share capacity. A SQLite immediate transaction reads the maximum outstanding cooldown, rejects participating workers with different configured limits, and admits or waits under one lock; live claims remain until release and abandoned or PID-reused claims are removed inside that same transaction. A typed 429 with a usable Retry-After records its deadline; a headerless or invalid-header 429 records a bounded shared fallback cooldown so waiting workers do not immediately repeat it. Provider-level retries are refused so every Pi retry returns through admission, cache warming is stopped before dispatch, and automatic and manual compaction and summary-producing tree navigation are cancelled because Pi's summary requests bypass provider admission and persisted message usage. Capacity claims record the Linux process birth token with the PID and recover a claim only while both still identify the claimant, so PID reuse cannot retain abandoned capacity. The installed policy is inactive outside an ac worker, which selects it with an environment marker inherited only by that worker's managed children. A refused model, admission, cooldown write or claim release exits the request process instead of returning after Pi catches an extension exception.
@@ -364,7 +369,7 @@ Claude Code shows a confirmation for its no-ask mode unless the user's settings 
 A worker's CLI is always started in its no-ask mode, and what cannot be undone is raised as the commander's decision; in a product only the commander uses, such as ac developed with ac, anything else goes (workspace comment `fb12748a-e941-4059-9ee3-2649983791fd`).
 The launchers use `claude --dangerously-skip-permissions`, `codex --dangerously-bypass-approvals-and-sandbox`, `muse --yolo --workspace TREE`, `opencode --auto --standalone --prompt` or [`agy --dangerously-skip-permissions -i`](https://antigravity.google/docs/learn/permissions-and-unattended-runs/).
 These workers have the access of the local user.
-To exit, ac sends `/exit` for Muse, Codex and Claude, `exit` for OpenCode and [Ctrl+D](https://antigravity.google/docs/cheatsheet/) for agy, with a matching idle session required.
+To exit, ac requests `/exit` for Muse, Codex and Claude, `exit` for OpenCode and Ctrl+D for [agy](https://antigravity.google/docs/cheatsheet/) and [managed Pi](#pi-and-opengateway), with a matching idle session required.
 Overlord refuses that text for OpenCode, whose input it cannot vouch for, so a local `pass` closes its pane instead and a person quits a peer or restarting OpenCode worker.
 The automated launcher tests use stand-ins for agy and OpenCode.
 What remains is the allowlisted environment above, the grant of `work` on the one task, and the member skill's rule to stop and raise an act that cannot be undone, which is an instruction to the worker and not an enforced bound.
@@ -414,7 +419,9 @@ A screen reader cannot replace that check. OpenCode 2.5.1 keeps an unsent draft 
 On a Mac, main saw a draft scrolled above blank visible rows reappear with Up, so blank rows on screen do not prove an empty prompt.
 Overlord's input lock also excludes only its own requests, not a person typing into the pane between its check and the Enter that follows a paste by 150 ms, and main saw a simulated keypress joined as `exitHUMAN567`.
 A reader of the visible box was therefore withdrawn (main's review of PR #567).
-What is guaranteed: no exit, delivery or nudge is typed into OpenCode; its pane is closed after its own exit, a refused registration, or, for a local worker, once its report is recorded and Overlord refuses the guarded exit because it cannot read the composer (as for agy and Pi).
+Overlord types no exit, delivery or nudge into OpenCode.
+It closes the pane after its own exit, a refused registration, or, for a local worker, once its report is recorded and Overlord refuses the guarded exit because it cannot read the composer.
+This last fallback also applies to agy.
 That close discards any unsent composer text and is not done for an exact restart or for a peer worker, whose OpenCode pane keeps its slot until a person copies out any unsent text and quits the agent in its pane. `enter` then writes the exit status and the pane ends, and the next `pass` or peer tick releases the slot (`stand` in [Worker.lean](../../journal/spec/Worker.lean)), unless the slot holds uncommitted work.
 After a take or report with no exit mark, a missing pane without that status releases nothing regardless of who holds the conversation, because a tmux error gives Overlord an empty listing while the agent still runs. So closing the window, which kills `enter` first, leaves the slot held as `vanished`.
 Confirm a real provider turn, the session ID and exit behavior on the target host before enabling unattended use.
@@ -762,9 +769,10 @@ The peer has no workspace server, so its timer does not compete with the control
 
 A tick follows every worker the peer started, then reserves:
 
-- The peer follows each slot holding a worker it started with the same [standing](../../journal/spec/Worker.lean) as `pass`: it types the exit text and closes the pane itself, and sends the registration and the final release to the controller.
+- The peer follows each slot holding a worker it started with the same [standing](../../journal/spec/Worker.lean) as `pass`.
+  It handles exit locally, waits for [managed Pi](#pi-and-opengateway) to exit naturally and sends registration and final release to the controller.
   Once the worker's key is kept, each follow reads `GET /api/worker-facts?task=TASK` with that key instead of the whole `state`.
-  Before ordinary exit, pane close or release the peer reads the same facts again, after any final pane or live agent check.
+  Before ordinary exit, pane close or release the peer reads the same facts again, after checking for a live pane or agent.
   For OpenCode release the second read adds `release=true`. The controller returns `limit_sequence` for the worker's own free-limit reading, or null if absent. The peer compares the remaining facts as usual and retracts only a present reading before finish. A keyed OpenCode peer keeps the slot if an older controller omits the field.
   A changed reply, a lost key between reads or a failed read keeps the slot without sending keys, marking exit or requesting release.
   A worker still awaiting its first key keeps the existing registration and cleanup rules.

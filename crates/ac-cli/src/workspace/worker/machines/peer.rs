@@ -211,7 +211,8 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
         alive: agent.is_some(),
     };
     let standing = generated::peer_stand(&facts, seen["retiring"] == true);
-    let standing = generated::after_entry(&facts, record["agent"] == "pi", standing);
+    let natural = generated::natural_exit(&facts, record["agent"] == "pi");
+    let standing = generated::after_entry(natural, facts.exited, facts.gone, standing);
     let (pre_take, pre_limit) =
         super::super::limit_peer::peer_pre_take(&seen, key.exists(), facts.rested, agent);
     let mut act = generated::standing_act(standing);
@@ -316,7 +317,7 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
             overlord::close(base, pane_id)?;
         }
         (generated::Act::Release, ..) => {
-            if let Some((live, program)) = reclaim::live_in_slot(base, &record, &facts, &tree)? {
+            if let Some((live, program)) = reclaim::live_in_slot(base, &record, natural, &tree)? {
                 act = generated::Act::Look;
                 says = format!("Look: pane {live} still runs {program} in the slot of {name}");
             } else {
@@ -327,7 +328,12 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
                     name,
                     || recheck(agent_name == "opencode"),
                 ) {
-                    Ok(_guard) => finish(store, command, name, &token)?,
+                    Ok(_guard) => {
+                        if natural {
+                            window::require_vacancy(base, &record, &tree)?;
+                        }
+                        finish(store, command, name, &token)?;
+                    }
                     Err(error) => {
                         act = generated::Act::Look;
                         says = format!(

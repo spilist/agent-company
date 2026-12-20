@@ -445,15 +445,13 @@ pub(super) fn clear_exit_refusals(
 pub(super) fn live_in_slot(
     base: &str,
     record: &Value,
-    facts: &super::generated::Facts,
+    natural: bool,
     tree: &Path,
 ) -> Result<Option<(String, String)>> {
-    if super::generated::natural_exit(facts, record["agent"] == "pi") {
-        let slot = tree.parent().ok_or("slot has no directory")?;
-        return Ok(super::overlord::occupancy(base)?
-            .into_iter()
-            .find(|(id, cwd)| record["pane"] == *id || Path::new(cwd).starts_with(slot))
-            .map(|(id, _)| (id, "a process".to_owned())));
+    if natural {
+        return Ok(
+            super::window::occupant(base, record, tree)?.map(|id| (id, "a process".to_owned()))
+        );
     }
     let record_cwd = record["cwd"].as_str().unwrap_or_default();
     let sessions = super::overlord::sessions(base)?;

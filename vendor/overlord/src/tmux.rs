@@ -69,7 +69,23 @@ fn ensure_bell_hook(server_pid: u64) {
 
 /// Releasing a checkout needs a fresh, complete answer. A failed scan is not vacancy.
 pub(crate) fn occupancy() -> Result<Vec<(String, String)>, String> {
-    parse_occupancy(&run(&["list-panes", "-a", "-F", "#{pane_id}\t#{pane_current_path}"])?)
+    // The caller gives up after two seconds. A stalled server must also release this HTTP worker.
+    let out = crate::daemon::output_within(
+        Command::new(tmux_bin())
+            .args(["-u", "list-panes", "-a", "-F", "#{pane_id}\t#{pane_current_path}"])
+            .args([";", "display-message", "-p", "end-of-panes"])
+            .stdin(Stdio::null()),
+        std::time::Duration::from_secs(1),
+    )
+    .map_err(|e| e.to_string())?;
+    // A bounded pipe drain may return a prefix, including a whole number of rows.
+    let raw = std::str::from_utf8(&out.stdout)
+        .ok()
+        .filter(|_| out.status.success())
+        .and_then(|s| s.strip_suffix("end-of-panes\n"))
+        .filter(|s| s.is_empty() || s.ends_with('\n'))
+        .ok_or_else(|| "incomplete pane occupancy".to_string())?;
+    parse_occupancy(raw)
 }
 
 fn parse_occupancy(raw: &str) -> Result<Vec<(String, String)>, String> {

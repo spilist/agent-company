@@ -2,7 +2,9 @@
 profile: design
 ---
 
-A worker holds a tmux window and a work slot from its start until someone types an exit into the window, and a CLI whose composer ac cannot read (OpenCode, agy, Pi) was never exited by ac before the narrow close described under Smaller alternative.
+When this design was written, a worker held a tmux window and a work slot from its start until someone typed an exit into the window.
+At that time ac could not read the composer for OpenCode, agy or Pi.
+The current [managed Pi contract](<../../crates/ac-cli/src/workspace/worker/Worker Contract.md#pi-and-opengateway>) supersedes the Pi close behavior recorded below.
 The commander asked, in the words the task's requirements quote, on 2026-12-19 07:00 KST "지금 보니 tmux 가 켜지기만 하고 꺼지지 않는 것 같은데 내 착각인가? 대원들 깨우는 구조가 최적인가?" and earlier "non interactive mode 로 뜨든가 해야 하는 거 아닌가? 냄새 나네" (task `ws-main-1219-wake`, requirement 2).
 Required outcome: a worker that has reported or is waiting holds no window, no process and no slot, and the commander sees a worker's screen only when they ask for it; what must survive is delivery and `seen` of mid-work messages, resuming the same conversation, the web Terminal view, rotation and account choices, slot isolation and the member workflow.
 This note is the design and the measured per-CLI evidence; its one code change is the narrow close of an unreadable-composer pane after a report or wait (see Smaller alternative). At the CLI level, a Codex task was done in two turns with a correction between them and no process left behind, and the other three CLIs were shown to remember turn 1 in turn 2 (none was given a correction); nothing runs through ac, and the after-count is unmeasured until step 2 ships.

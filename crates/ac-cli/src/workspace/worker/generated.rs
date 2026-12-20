@@ -395,12 +395,12 @@ pub fn natural_exit(f: &Facts, pi: bool) -> bool {
 
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn after_entry(f: &Facts, pi: bool, s: Standing) -> Standing {
-    if natural_exit(f, pi) {
+pub fn after_entry(natural: bool, exited: bool, gone: bool, s: Standing) -> Standing {
+    if natural {
         match s {
             Standing::Ended => Standing::Retiring,
             Standing::Released => {
-                if f.exited && f.gone {
+                if exited && gone {
                     Standing::Released
                 } else {
                     Standing::Retiring
@@ -750,7 +750,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "exit_refusal" => exit_refusal(&<Option<String>>::read(&args[0]), Case::read(&args[1]), &<String>::read(&args[2])).show(),
         "peer_stand" => peer_stand(&<Facts>::read(&args[0]), Case::read(&args[1])).show(),
         "natural_exit" => natural_exit(&<Facts>::read(&args[0]), Case::read(&args[1])).show(),
-        "after_entry" => after_entry(&<Facts>::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "after_entry" => after_entry(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "restart_standing" => restart_standing(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "advance" => advance(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "first_stage" => first_stage(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),

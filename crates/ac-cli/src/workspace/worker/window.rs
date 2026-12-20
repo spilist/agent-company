@@ -41,6 +41,21 @@ pub(super) fn launch_dir(tree: &Path, cwd: &str) -> bool {
     dir == tree || tree.parent() == Some(dir)
 }
 
+pub(super) fn occupant(base: &str, record: &Value, tree: &Path) -> Result<Option<String>> {
+    let slot = tree.parent().ok_or("slot has no directory")?;
+    Ok(overlord::occupancy(base)?
+        .into_iter()
+        .find(|(id, cwd)| record["pane"] == *id || Path::new(cwd).starts_with(slot))
+        .map(|(id, _)| id))
+}
+
+pub(super) fn require_vacancy(base: &str, record: &Value, tree: &Path) -> Result<()> {
+    if let Some(id) = occupant(base, record, tree)? {
+        return Err(format!("Pane {id} appeared before release. Keeping the slot.").into());
+    }
+    Ok(())
+}
+
 /// A worker already running during upgrade keeps its original control directory.
 pub(super) fn control(tree: &Path) -> std::io::Result<PathBuf> {
     let work = tree.join(".worker");

@@ -392,7 +392,7 @@ fn a_reported_pi_waits_for_child_exit_and_a_fresh_vacancy() {
     assert!(w.credential("w5").exists());
     std::fs::remove_file(wait).unwrap();
     assert!(child.wait().unwrap().success());
-    stand.set(vec![shell]);
+    stand.set(vec![shell.clone()]);
     assert_eq!(pass(&w), "retiring");
     for live in [
         json!({"pane":"%5","cwd":"/other"}),
@@ -405,6 +405,14 @@ fn a_reported_pi_waits_for_child_exit_and_a_fresh_vacancy() {
         assert!(!refused.status.success());
         assert!(files.exists() && w.credential("w5").exists());
     }
+    stand.set(vec![]);
+    stand.then(vec![]);
+    stand.then(vec![shell]);
+    let returned = pass_command(&w).output().unwrap();
+    let posts = stand.posts(200);
+    assert_eq!(posts.len(), before + 1, "{:?}", &posts[before..]);
+    assert!(!returned.status.success());
+    assert!(files.exists() && w.credential("w5").exists());
     stand.set(vec![]);
     assert_eq!(pass(&w), "released");
     assert!(!files.exists() && !w.credential("w5").exists());

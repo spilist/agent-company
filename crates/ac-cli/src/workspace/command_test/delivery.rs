@@ -19,7 +19,7 @@ struct Stand {
     panes: Vec<Value>,
     peers: Vec<Value>,
     base: String,
-    then: Option<Vec<Value>>,
+    then: std::collections::VecDeque<Vec<Value>>,
     answer: Option<(u16, &'static str)>,
     lost: Option<Value>,
     held: bool,
@@ -177,7 +177,7 @@ impl Overlord {
         self.0.lock().unwrap().extensions = extensions;
     }
     fn then(&self, panes: Vec<Value>) {
-        self.0.lock().unwrap().then = Some(panes);
+        self.0.lock().unwrap().then.push_back(panes);
     }
     pub(super) fn answers(&self, answer: Option<(u16, &'static str)>) {
         self.0.lock().unwrap().answer = answer;

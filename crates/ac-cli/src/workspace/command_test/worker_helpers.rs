@@ -333,20 +333,20 @@ pub(crate) fn check_limits(
 
 impl super::Stand {
     pub(super) fn sessions(&mut self, head: &str) -> Option<Value> {
-        if head.starts_with("get /api/sessions?watcher=1&occupancy=1 ") {
+        let listed = if head.starts_with("get /api/sessions?watcher=1&occupancy=1 ") {
             let live: Vec<_> = self
                 .panes
                 .iter()
                 .map(|p| serde_json::json!([p["pane"], p["cwd"]]))
                 .collect();
-            return Some(serde_json::json!({"occupancy":live}));
-        }
-        if !head.starts_with("get /api/sessions?watcher=1 ") {
+            serde_json::json!({"occupancy":live})
+        } else if head.starts_with("get /api/sessions?watcher=1 ") {
+            self.observations += 1;
+            serde_json::json!({"host":"fixture","now":0,"sessions":self.panes})
+        } else {
             return None;
-        }
-        self.observations += 1;
-        let listed = serde_json::json!({"host":"fixture","now":0,"sessions":self.panes});
-        if let Some(next) = self.then.take() {
+        };
+        if let Some(next) = self.then.pop_front() {
             self.panes = next;
         }
         Some(listed)

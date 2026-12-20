@@ -115,7 +115,8 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
     } else {
         super::generated::stand(&facts)
     };
-    let standing = super::generated::after_entry(&facts, record["agent"] == "pi", standing);
+    let natural = super::generated::natural_exit(&facts, record["agent"] == "pi");
+    let standing = super::generated::after_entry(natural, facts.exited, facts.gone, standing);
     let worker_key = credentials::path(store, Some(name))?;
     let registered = named(&view["sessions"], "id", &json!(name))
         .filter(|s| s["engine"] == record["agent"])
@@ -337,12 +338,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
                         overlord::keys(&base, pane, Some(session), &request, exit)?
                     };
                     typed = json!(refused.as_deref().unwrap_or(exit));
-                    // An agent that cannot report a clear composer is never asked to exit;
-                    // its report or wait is recorded, so the pane is closed instead.
-                    if refused.as_deref() == Some(UNREADABLE_COMPOSER)
-                        && !displaced
-                        && agent != "pi"
-                    {
+                    if refused.as_deref() == Some(UNREADABLE_COMPOSER) && !displaced && !natural {
                         if !overlord::sessions(&base)?.iter().any(|p| here(&p)) {
                             return Err("The pane changed; nothing was closed".into());
                         }
@@ -390,7 +386,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
             overlord::close(&base, pane)?;
         }
         (Act::Release, ..) => {
-            let live = super::reclaim::live_in_slot(&base, &record, &facts, &tree)?;
+            let live = super::reclaim::live_in_slot(&base, &record, natural, &tree)?;
             if let Some((pane_id, agent_name)) = live {
                 let _ = super::reclaim::show_live_agent(
                     endpoint,
@@ -450,7 +446,9 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
                         recheck()?;
                     } else {
                         super::reclaim::return_to_ready(endpoint, starter, name, &record["task"])?;
-                        if let Some(pane_id) = record["pane"].as_str()
+                        if natural {
+                            window::require_vacancy(&base, &record, &tree)?;
+                        } else if let Some(pane_id) = record["pane"].as_str()
                             && overlord::sessions(&base)?.iter().any(|p| here(&p))
                         {
                             overlord::close(&base, pane_id)?;
