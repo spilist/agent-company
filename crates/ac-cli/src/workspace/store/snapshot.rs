@@ -328,7 +328,7 @@ fn project(
         .devices
         .as_ref()
         .map(|state| (state.registered, state.enabled));
-    Ok(board::flow::attach(
+    Ok(board::flow::attach_to_whole_view(
         View {
             task: task.map(str::to_owned),
             history,

@@ -45,8 +45,7 @@ fn reason(w: &GoalWork, report: Option<&Report>) -> String {
     short(&w.standing)
 }
 
-/// Gives the whole-workspace view its work flow; a task or session view stays narrowed.
-pub(in crate::workspace) fn attach(mut view: View, whole: bool) -> View {
+pub(in crate::workspace) fn attach_to_whole_view(mut view: View, whole: bool) -> View {
     if whole {
         view.home.flow = Some(project(&view));
     }

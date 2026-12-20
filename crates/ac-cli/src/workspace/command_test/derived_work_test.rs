@@ -273,7 +273,6 @@ fn flagged(w: &Workspace, thread: &str) -> bool {
         .as_array()
         .unwrap()
         .contains(&json!(thread));
-    // The count and the list come from one projection, so they must agree.
     let all = flow["requests"].as_array().unwrap().len();
     let counted = flow["summary"]
         .as_str()
@@ -292,12 +291,10 @@ fn an_edited_request_with_no_new_comment_returns_to_the_threads_to_check() {
     assert_eq!(flagged(&w, &other), true, "unworked request");
     made(&w, "first", (&other, &mission), "Show why work stalls");
     assert_eq!(flagged(&w, &other), false, "worked request");
-    // The commander corrects the same message; no new comment is posted.
     let before = messages(&w, &other);
     w.apply("edit","commander",json!({"operation":"amend","thread":other,"comment":"request","body":"Show why work stalls and who is idle."}));
     assert_eq!(messages(&w, &other), before);
     assert_eq!(flagged(&w, &other), true, "edited after the work");
-    // The next reading of the edited request clears the alert again.
     made(&w, "second", (&other, &mission), "Show who is idle");
     assert_eq!(flagged(&w, &other), false, "re-read after the edit");
 }
