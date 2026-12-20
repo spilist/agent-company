@@ -96,7 +96,7 @@
   let observation: AbortController | undefined;
   let refreshing = false, refreshAfterCommit = false, refreshEpoch = 0;
   type RefreshKind = 'normal' | 'click' | 'confirm' | 'speculative';
-  let activeRefreshKind: RefreshKind | null = null, queuedPrepare = '', observedSpeculatively = $state(false);
+  let activeRefreshKind: RefreshKind | null = null, queuedPrepare = '', queuedConfirm = false, observedSpeculatively = $state(false);
   let targetLoading = $state(false), targetRefreshing = $state(false);
   let commitEpoch = 0;
   const imageUrls = new Set<string>(), endpoint = `${root.replace(/\/$/, '')}/api`;
@@ -168,7 +168,9 @@
     } finally { departing = []; sending = false; if (first) void refresh('confirm'); release.settled(!written.length && (!pending || !!pending.committed)); }
   }
   async function refresh(kind: RefreshKind = 'normal') {
-    if (!token || refreshing || (first && sending)) return;
+    if (!token || (first && sending)) return;
+    if (refreshing) { if (kind === 'confirm') { queuedConfirm = true; refreshAfterCommit = true; } return; }
+    if (queuedConfirm && kind !== 'click') { kind = 'confirm'; queuedConfirm = false; }
     const speculative = kind === 'speculative';
     const epoch = ++refreshEpoch;
     if (first && needsRecovery(first)) restoring = true;
@@ -216,7 +218,9 @@
         connectionKind = network ? 'network' : 'read'; connectionError = cause instanceof Error ? cause.message : String(cause); targetLoading = false; }
     } finally { // The first call waits for the full board it led to, so nothing asks for a key meanwhile.
       if (refreshEpoch === epoch) { refreshing = false; activeRefreshKind = null;
-        if (refreshAfterCommit) void refresh(kind); else { targetRefreshing = false; if (again(firstOnly, !data && firstWanted(first)) || (!!token && token !== sent)) await refresh(kind); }
+        if (queuedConfirm) { queuedConfirm = false; void refresh('confirm'); }
+        else if (refreshAfterCommit) void refresh(kind);
+        else { targetRefreshing = false; if (again(firstOnly, !data && firstWanted(first)) || (!!token && token !== sent)) await refresh(kind); }
         drainPreparedPush(); } }
     if (rejected) { rejected = false; ++connection; restoring = false; first = null; firstTag = ''; queued = undefined; carried = []; asked = false; if (!await identify() && !token) needsLogin = true; }
   }

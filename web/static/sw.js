@@ -12,6 +12,7 @@ function prepareOpenPages(url, click) {
       cancelPrepare = null;
       if (latestClick !== click) return finish();
       const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+      if (latestClick !== click) return finish();
       await Promise.all(clients.filter(workspaceClient).map(client => ask(client, 'ac-push-prepare', url)));
       finish();
     }, 75);

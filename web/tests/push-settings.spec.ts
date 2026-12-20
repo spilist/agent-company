@@ -309,6 +309,35 @@ async function pushPath(f: Fixture, thread: string) {
 }
 
 
+test('a notification click cancels a pending push preparation even while client enumeration is pending', async () => {
+  const code = await readFile('static/sw.js', 'utf8');
+  const origin = 'https://ac.test';
+  const target = origin + '/agent-company/ac/mission:test/thread';
+  const actions: string[] = [];
+  const handlers: Record<string, (event: any) => void> = {};
+  const page = { url: target, postMessage: (message: { type: string; url: string }, [port]: MessagePort[]) => { actions.push(message.type); port.postMessage(true); port.close(); }, focus: async () => { actions.push('focus'); } };
+  let release!: (clients: unknown[]) => void, calls = 0;
+  const fake = {
+    location: { origin },
+    clients: {
+      matchAll: () => { calls++; return calls === 1 ? new Promise(resolve => { release = resolve; }) : Promise.resolve([page]); },
+      openWindow: async (to: string) => { actions.push('window:' + to); },
+    },
+    registration: { showNotification: async () => { actions.push('shown'); } },
+    addEventListener: (type: string, callback: (event: any) => void) => { handlers[type] = callback; },
+  };
+  new Function('self', code)(fake);
+  let pushDone: Promise<unknown> | undefined, clickDone: Promise<unknown> | undefined;
+  handlers.push({ data: { json: () => ({ title: 'Decision', body: 'Choose one', url: target }) }, waitUntil: (work: Promise<unknown>) => { pushDone = work; } });
+  await new Promise(resolve => setTimeout(resolve, 90));
+  handlers.notificationclick({ notification: { data: { url: target }, close() {} }, waitUntil: (work: Promise<unknown>) => { clickDone = work; } });
+  release([page]);
+  await Promise.all([pushDone, clickDone]);
+  expect(actions).not.toContain('ac-push-prepare');
+  expect(actions).toContain('ac-push-open');
+  expect(actions).toContain('focus');
+});
+
 test('worker shows a push notification and silently prepares only workspace pages', async () => {
   const code = await readFile('static/sw.js', 'utf8');
   const origin = 'https://ac.test';
@@ -612,12 +641,13 @@ test.describe('push notification open', () => {
       await expect(page.locator('[data-notice="workspace-target-loading"]')).toHaveCount(0);
       await expect(keyboard).toBeVisible();
       expect(secondReads).toBe(0);
-      await key('ㄴ').tap();
-      await expect(field).toHaveValue('A한');
+      await expect(field).toHaveValue('A하');
       held.resolve();
       await expect(pane).toContainText('Prepared decision marker');
       expect(await beforeNode!.evaluate(el => el === document.activeElement && el.isConnected)).toBe(true);
-      expect(await field.inputValue()).toBe('A한');
+      expect(await field.inputValue()).toBe('A하');
+      await key('ㄴ').tap();
+      await expect(field).toHaveValue('A한');
       await key('ㄱ').tap();
       await expect(field).toHaveValue('A한ㄱ');
       await page.clock.fastForward(500);
@@ -628,6 +658,7 @@ test.describe('push notification open', () => {
       await page.unroute('**/api/state');
       // A silent prepare failure keeps the composer editable and does not disable actions or claim disconnection.
       await page.route('**/api/state', route => route.fulfill({ status: 503, json: { error: 'Unavailable' } }));
+      const failed = page.waitForResponse(r => r.url().endsWith('/api/state') && r.status() === 503);
       await worker.evaluate(async ({ url, body }) => {
         await new Promise<void>(resolve => {
           const event = new Event('push');
@@ -635,6 +666,8 @@ test.describe('push notification open', () => {
           self.dispatchEvent(event);
         });
       }, { url: f.origin + pathA, body: 'Prepared decision marker' });
+      await failed;
+      await new Promise(resolve => setTimeout(resolve, 50));
       await expect.poll(() => form.getByRole('button', { name: /^Send/, exact: false }).isEnabled()).toBe(true);
       await expect(form.getByRole('button', { name: 'Attach an image', exact: true })).toBeEnabled();
       await expect(field).toBeFocused();
