@@ -332,6 +332,26 @@ pub(crate) fn check_limits(
 }
 
 impl super::Stand {
+    pub(super) fn sessions(&mut self, head: &str) -> Option<Value> {
+        let listed = if head.starts_with("get /api/sessions?watcher=1&occupancy=1 ") {
+            let live: Vec<_> = self
+                .panes
+                .iter()
+                .map(|p| serde_json::json!([p["pane"], p["cwd"]]))
+                .collect();
+            serde_json::json!({"occupancy":live})
+        } else if head.starts_with("get /api/sessions?watcher=1 ") {
+            self.observations += 1;
+            serde_json::json!({"host":"fixture","now":0,"sessions":self.panes})
+        } else {
+            return None;
+        };
+        if let Some(next) = self.then.pop_front() {
+            self.panes = next;
+        }
+        Some(listed)
+    }
+
     pub(super) fn quota_reply(&self) -> Option<Value> {
         if let Some(feed) = &self.quota {
             return feed();

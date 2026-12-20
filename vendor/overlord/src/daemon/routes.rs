@@ -341,6 +341,12 @@ impl Http {
             crate::push::note_client_active();
         }
         let is_watcher = q.get("watcher").is_some_and(|v| v == "1");
+        if is_watcher && q.get("occupancy").is_some_and(|v| v == "1") {
+            return match tmux::occupancy() {
+                Ok(panes) => json_resp(200, &json!({"occupancy":panes})),
+                Err(_) => err(503, "tmux pane occupancy unavailable"),
+            };
+        }
         let client_tag = q
             .get("etag")
             .map(String::as_str)

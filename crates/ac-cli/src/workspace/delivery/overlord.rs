@@ -41,6 +41,22 @@ struct Sessions {
     sessions: Vec<Pane>,
 }
 
+pub(in crate::workspace) fn occupancy(base: &str) -> Result<Vec<(String, String)>> {
+    #[derive(Deserialize)]
+    struct Snapshot {
+        occupancy: Vec<(String, String)>,
+    }
+    let snapshot: Snapshot = read(base, "sessions?watcher=1&occupancy=1")?;
+    if snapshot
+        .occupancy
+        .iter()
+        .any(|(id, cwd)| !pane_id(id) || !std::path::Path::new(cwd).is_absolute())
+    {
+        return Err("incomplete tmux pane occupancy".into());
+    }
+    Ok(snapshot.occupancy)
+}
+
 fn agent(seconds: u64) -> ureq::Agent {
     ureq::Agent::config_builder()
         .max_redirects(0)
