@@ -83,8 +83,11 @@ pub(super) fn render_changes(before: &Value, after: &Value) -> Result<Option<Str
         .iter()
         .filter(|name| name.starts_with("generated-output::"))
     {
-        if !before.contains_key(name)
-            || super::audit::consumer_presence_changed(&before, &after, name)
+        if !before.contains_key(name) {
+            continue;
+        }
+        if super::audit::consumer_presence_changed(&before, &after, name)
+            && super::audit::consumer_identical_move(&before, &after, name)
         {
             continue;
         }

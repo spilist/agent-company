@@ -103,6 +103,83 @@ fn a_moved_generated_rule_consumer_records_presence_and_absent_sides() {
 }
 
 #[test]
+fn a_moved_generated_rule_consumer_with_changed_code_requires_review() {
+    let temp = tempfile::tempdir().unwrap();
+    let repo = temp.path().join("repo");
+    init(&repo);
+    fs::create_dir_all(repo.join("crates/ac-cli/src/slots")).unwrap();
+    fs::write(
+        repo.join("crates/ac-cli/src/slots/generated.rs"),
+        "pub fn valid() -> bool { true }\n",
+    )
+    .unwrap();
+    let old = repo.join("crates/ac-cli/src/slots/old_module.rs");
+    fs::write(&old, "fn old() -> bool { generated::valid() }\n").unwrap();
+    let base = commit(&repo, "Base");
+    git(
+        &repo,
+        &[
+            "mv",
+            "crates/ac-cli/src/slots/old_module.rs",
+            "crates/ac-cli/src/slots/new_module.rs",
+        ],
+    )
+    .unwrap();
+    fs::write(
+        repo.join("crates/ac-cli/src/slots/new_module.rs"),
+        "fn old() -> bool { generated::valid() && true }\n",
+    )
+    .unwrap();
+    let head = commit(&repo, "Move and edit the consumer module");
+    let found = inputs(&[format!("Install {head}")], &repo)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        found.consumer_paths(),
+        vec![
+            "crates/ac-cli/src/slots/new_module.rs",
+            "crates/ac-cli/src/slots/old_module.rs",
+        ]
+    );
+    let base_tree = sampling::worktree(&repo, &base).unwrap();
+    let head_tree = sampling::worktree(&repo, &head).unwrap();
+    let mut before =
+        sampling::consumer_cases(&base_tree.path, &found.consumers, Side::Base).unwrap();
+    let mut after =
+        sampling::consumer_cases(&head_tree.path, &found.consumers, Side::Commit).unwrap();
+    let old_at = found
+        .consumers
+        .iter()
+        .position(|consumer| consumer.path.ends_with("old_module.rs"))
+        .unwrap();
+    let new_at = found
+        .consumers
+        .iter()
+        .position(|consumer| consumer.path.ends_with("new_module.rs"))
+        .unwrap();
+    assert_eq!(
+        before[old_at][1][0][0],
+        "fn old() -> bool { generated::valid() }"
+    );
+    assert_eq!(before[new_at][1][0][0], Value::Null);
+    assert_eq!(after[old_at][1][0][0], Value::Null);
+    assert_eq!(
+        after[new_at][1][0][0],
+        "fn old() -> bool { generated::valid() && true }"
+    );
+    let unchanged = json!(["workspace::judges", [[true, false, false, false, true]]]);
+    before.push(unchanged.clone());
+    after.push(unchanged);
+    let error = render_changes(&Value::Array(before), &Value::Array(after))
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("changed without a changed sampled rule for consumers"),
+        "{error}"
+    );
+}
+
+#[test]
 fn a_one_sided_added_consumer_emits_an_absent_side() {
     let temp = tempfile::tempdir().unwrap();
     let repo = temp.path().join("repo");
@@ -133,9 +210,12 @@ fn a_one_sided_added_consumer_emits_an_absent_side() {
         after[0][1][0][0],
         "fn added() -> bool { generated::valid() }"
     );
-    assert_eq!(
-        render_changes(&Value::Array(before), &Value::Array(after)).unwrap(),
-        None
+    let error = render_changes(&Value::Array(before), &Value::Array(after))
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("changed without a changed sampled rule for consumers"),
+        "{error}"
     );
 }
 

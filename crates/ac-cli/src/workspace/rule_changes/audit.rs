@@ -1,18 +1,55 @@
+use serde_json::Value;
+
 use super::render::Rules;
 
 type Result<T> = super::super::Result<T>;
 
+fn consumer_name(name: &str) -> bool {
+    name.starts_with("generated-output::consumers::consumer_")
+}
+
+fn consumer_result<'a>(rules: &'a Rules, name: &str) -> Option<&'a Value> {
+    rules.get(name)?.values().next().map(|(_, result)| result)
+}
+
+fn consumer_source<'a>(rules: &'a Rules, name: &str) -> Option<&'a str> {
+    consumer_result(rules, name)?.as_str()
+}
+
+fn consumer_absent(rules: &Rules, name: &str) -> bool {
+    consumer_result(rules, name).is_some_and(Value::is_null)
+}
+
 pub(super) fn consumer_presence_changed(before: &Rules, after: &Rules, name: &str) -> bool {
-    if !name.starts_with("generated-output::consumers::consumer_") {
+    if !consumer_name(name) {
         return false;
     }
-    let string = |rules: &Rules| {
-        rules
-            .get(name)
-            .and_then(|rows| rows.values().next())
-            .is_some_and(|(_, result)| result.is_string())
-    };
-    !(string(before) && string(after))
+    !(consumer_source(before, name).is_some() && consumer_source(after, name).is_some())
+}
+
+pub(super) fn consumer_identical_move(before: &Rules, after: &Rules, name: &str) -> bool {
+    if !consumer_name(name) {
+        return false;
+    }
+    match (consumer_source(before, name), consumer_source(after, name)) {
+        (Some(source), None) => {
+            consumer_absent(after, name)
+                && after.iter().any(|(other, _)| {
+                    consumer_name(other)
+                        && consumer_source(after, other) == Some(source)
+                        && consumer_absent(before, other)
+                })
+        }
+        (None, Some(source)) => {
+            consumer_absent(before, name)
+                && before.iter().any(|(other, _)| {
+                    consumer_name(other)
+                        && consumer_source(before, other) == Some(source)
+                        && consumer_absent(after, other)
+                })
+        }
+        _ => false,
+    }
 }
 
 pub(super) fn validate_tla_shells(before: &Rules, after: &Rules) -> Result<()> {
