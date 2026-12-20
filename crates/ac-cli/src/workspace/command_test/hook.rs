@@ -466,8 +466,19 @@ fn owed_reply_blocks_stop_and_overdue_tools_until_a_reply_is_recorded() {
         "the incident's reply command",
     );
     // Send the very command the gate let through, parsed by a real shell.
-    let send = || {
-        Command::new("/bin/bash")
+    // Every shell an agent's Bash tool may use here; the first records, the rest replay.
+    let shells: Vec<_> = ["sh", "bash", "zsh"]
+        .iter()
+        .filter_map(|name| {
+            ["/bin", "/usr/bin"]
+                .iter()
+                .map(|dir| std::path::Path::new(dir).join(name))
+                .find(|path| path.exists())
+        })
+        .collect();
+    assert!(shells.len() >= 2, "sh and bash are required");
+    let send = |shell: &std::path::Path| {
+        Command::new(shell)
             .args(["-c", &incident])
             .env("PATH", w.directory.path().join("hook-bin"))
             .env("XDG_RUNTIME_DIR", w.directory.path().join("run"))
@@ -477,7 +488,7 @@ fn owed_reply_blocks_stop_and_overdue_tools_until_a_reply_is_recorded() {
             .output()
             .unwrap()
     };
-    let output = send();
+    let output = send(&shells[0]);
     assert!(
         output.status.success(),
         "{}",
@@ -497,16 +508,18 @@ fn owed_reply_blocks_stop_and_overdue_tools_until_a_reply_is_recorded() {
         .filter(|c| c["thread"] == thread.as_str())
         .any(|c| c["body"] == "확인했다; 다시 본다 (두 번) it's done");
     assert!(recorded, "the reply text arrives exactly as quoted");
-    let replay = send();
-    assert!(
-        replay.status.success(),
-        "{}",
-        String::from_utf8_lossy(&replay.stderr)
-    );
-    assert_eq!(
-        output.stdout, replay.stdout,
-        "retry recovered the same committed receipt"
-    );
+    for shell in &shells {
+        let replay = send(shell);
+        assert!(
+            replay.status.success(),
+            "{shell:?}: {}",
+            String::from_utf8_lossy(&replay.stderr)
+        );
+        assert_eq!(
+            output.stdout, replay.stdout,
+            "{shell:?} sent the same request, so the retry recovered the same committed receipt"
+        );
+    }
     quiet(
         &w,
         "PreToolUse",

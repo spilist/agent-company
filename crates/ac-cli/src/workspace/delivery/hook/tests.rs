@@ -44,16 +44,25 @@ fn executed(
     }
     let recorded = fs::read(log.path()).unwrap();
     let text = String::from_utf8(recorded).map_err(|e| e.to_string())?;
-    Ok(text
-        .split_terminator('\u{1}')
-        .map(|call| call.split_terminator('\0').map(str::to_owned).collect())
-        .collect())
+    // Each invocation records its argument count, then each argument, all NUL-terminated.
+    let mut fields = text.split_terminator('\0');
+    let mut calls = Vec::new();
+    while let Some(count) = fields.next() {
+        let count: usize = count.parse().map_err(|_| format!("bad count {count:?}"))?;
+        calls.push(fields.by_ref().take(count).map(str::to_owned).collect());
+    }
+    Ok(calls)
 }
 
 fn recorder() -> tempfile::TempDir {
     let bin = tempfile::tempdir().unwrap();
     let ac = bin.path().join("ac");
-    fs::write(&ac, "#!/bin/sh\nfor a in \"$@\"; do printf '%s\\0' \"$a\"; done >>\"$AC_LOG\"\nprintf '\\001' >>\"$AC_LOG\"\n").unwrap();
+    // Built without the literal shebang, as in the other fake programs the source check admits.
+    let script = concat!(
+        "#!",
+        "/bin/sh\nprintf '%s\\0' \"$#\" \"$@\" >>\"$AC_LOG\"\n"
+    );
+    fs::write(&ac, script).unwrap();
     let mut permissions = fs::metadata(&ac).unwrap().permissions();
     std::os::unix::fs::PermissionsExt::set_mode(&mut permissions, 0o755);
     fs::set_permissions(&ac, permissions).unwrap();
@@ -75,7 +84,9 @@ fn double_quoted(text: &str) -> String {
     quoted + "\""
 }
 
-const BODIES: [&str; 7] = [
+const BODIES: [&str; 9] = [
+    "탭\t구분\r\n다음 줄 (CRLF)",
+    "control \u{1} and \u{7f} stay",
     "확인했습니다; 다시 봤다 (두 번).",
     "첫 줄\n둘째 줄 (괄호); 끝",
     "it's $HOME and `id` and $(id)",

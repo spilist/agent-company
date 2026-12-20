@@ -147,7 +147,7 @@ pub fn replies(root: &Path, actor: &str, provider: &str, peer_replies: bool) -> 
 }
 
 /// The one command form the overdue-reply gate lets through, stated to the agent it blocks.
-const REPLY_FORM: &str = "While a reply is overdue, only one plain `ac workspace reply|resolve|ask|show ...` command runs. Quote the text in single quotes, which keep every character including ; ( ) $ \" and newlines (write a single quote as '\\''), or in double quotes without an unescaped $ or backtick. Do not add a second command, pipe, redirection or substitution, for example: ac workspace reply THREAD 'Done; checked (twice).'";
+const REPLY_FORM: &str = "While a commander message is overdue, only one plain `ac workspace reply|resolve|ask|show ...` command runs. Quote the text in single quotes, which keep every character including ; ( ) $ \" and newlines (write a single quote as '\\''), or in double quotes without an unescaped $ or backtick. Do not add a second command, pipe, redirection or substitution, for example: ac workspace reply THREAD 'Done; checked (twice).'";
 
 /// The words one simple command passes to its program in sh, bash and zsh, or `None`
 /// when any unquoted character could chain, redirect, substitute, expand or glob.
@@ -207,9 +207,14 @@ fn safe_command(event: &Value) -> bool {
         return false;
     };
     literal_words(command).is_some_and(|words| {
+        let mut words = words.iter().map(String::as_str);
         matches!(
-            words.iter().map(String::as_str).collect::<Vec<_>>()[..],
-            ["ac", "workspace", "reply" | "ask" | "resolve" | "show", ..]
+            (words.next(), words.next(), words.next()),
+            (
+                Some("ac"),
+                Some("workspace"),
+                Some("reply" | "ask" | "resolve" | "show")
+            )
         )
     })
 }
