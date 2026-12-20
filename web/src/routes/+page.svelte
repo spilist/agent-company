@@ -411,12 +411,12 @@
     <Notice id="workspace-pending" tag="div" class={`notice${recovery ? ' recovery' : ''}`}>
       <p>{pending.committed ? 'Message saved; waiting for the workspace to update.' : 'A message has no confirmed receipt. Your original input is saved.'}</p>
       {#if !pending.committed}<button type="button" disabled={busy || !connected} onclick={() => void retry()}>Retry saved submission</button>{/if}
-      {#if !connected && (shown || (readingPage && token && !needsLogin))}<button type="button" onclick={() => void refresh()}>Reconnect</button>{/if}
+      {#if !connected && (shown || (readingPage && token && !needsLogin))}<button type="button" onclick={() => void refresh('confirm')}>Reconnect</button>{/if}
     </Notice>
   {:else if !connected && connectionAlert && (shown || (readingPage && token && !needsLogin))}
     <Notice id="workspace-disconnected" tag="div" class={`notice${recovery ? ' recovery' : ''}`}>
       <p>{shown ? 'Disconnected · showing last observation. ' : ''}{error || connectionError}</p>
-      <button type="button" onclick={() => void refresh()}>Reconnect</button>
+      <button type="button" onclick={() => void refresh('confirm')}>Reconnect</button>
       {#if error}<button aria-label="Dismiss notice" onclick={() => error = ''}>×</button>{/if}
     </Notice>
   {:else if error || (connectionAlert && connectionError)}

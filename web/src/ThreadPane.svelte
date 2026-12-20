@@ -42,13 +42,14 @@
       if (!latest || latest.actor === data.actor) return;
     }
     marked = key;
+    const speculative = observedSpeculatively;
     try {
       const response = await fetch(`${root.replace(/\/$/, '')}/api/conversation-fold`, {
         method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({ thread: thread.id, digest: thread.coverage.digest, revision: thread.fold_revision ?? 0 }),
         signal: AbortSignal.timeout(15000)
       });
-      if (response.ok) await refresh(observedSpeculatively);
+      if (response.ok) await refresh(speculative);
       else if (response.status === 409) marked = '';
     } catch { marked = ''; }
   }

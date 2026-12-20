@@ -678,6 +678,80 @@ test.describe('push notification open', () => {
     } finally { await second.close(); await f.close(); }
   });
 
+  test('a confirmation requested during a held prepare stays authoritative', async ({ page }) => {
+    await pauseClock(page);
+    const f = new Fixture();
+    try {
+      await f.start();
+      const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Confirmation target', session: 'fixture-codex' })).result.thread as string;
+      const path = await pushPath(f, thread);
+      await f.openAuthenticated(page, path);
+      const pane = page.locator('[aria-label="Selected conversation"]');
+      await expect(pane).toContainText('Confirmation target');
+      await page.evaluate(async () => { await navigator.serviceWorker.register('/agent-company/sw.js', { scope: '/agent-company/' }); await navigator.serviceWorker.ready; });
+      const old = await f.state();
+      const held = Promise.withResolvers<void>();
+      let reads = 0;
+      await page.route('**/api/state', async route => {
+        reads++;
+        if (reads === 1) { await held.promise; await route.fulfill({ json: old, headers: { ETag: '"old"' } }); }
+        else await route.fulfill({ status: 503, json: { error: 'Unavailable' } });
+      });
+      await page.evaluate(target => navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { type: 'ac-push-prepare', url: target } })), f.origin + path);
+      await expect.poll(() => reads).toBe(1);
+      const field = pane.getByRole('textbox', { name: 'Message', exact: true });
+      await field.fill('Confirm during prepare');
+      const sent = page.waitForResponse(response => response.url().endsWith('/api/commands') && response.request().method() === 'POST');
+      await pane.getByRole('button', { name: 'Send', exact: true }).click();
+      await sent;
+      held.resolve();
+      await expect.poll(() => reads).toBe(2);
+      await expect(pane.locator('form[aria-label="Message composer"]').getByRole('button', { name: 'Attach an image', exact: true })).toBeDisabled();
+      await page.unroute('**/api/state');
+    } finally { await f.close(); }
+  });
+
+  test('a completed prepare still lets a later click load a newer decision', async ({ page, context }) => {
+    const f = new Fixture();
+    try {
+      await f.start();
+      const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Newer decision target', session: 'fixture-codex' })).result.thread as string;
+      await f.enroll();
+      let questionKey = (await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Old decision', options: ['A'], respondent: 'commander', affects: [], supersedes: null })).key as string;
+      const path = await pushPath(f, thread);
+      await f.openAuthenticated(page, path);
+      const pane = page.locator('[aria-label="Selected conversation"]');
+      await expect(pane).toContainText('Old decision');
+      await page.evaluate(async () => { await navigator.serviceWorker.register('/agent-company/sw.js', { scope: '/agent-company/' }); await navigator.serviceWorker.ready; });
+      const worker = context.serviceWorkers().find(w => w.url().endsWith('/sw.js'))!;
+      const prepared = await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Prepared decision', options: ['A'], respondent: 'commander', affects: [], supersedes: questionKey });
+      questionKey = prepared.key;
+      await worker.evaluate(async ({ url, body }) => {
+        await new Promise<void>(resolve => {
+          const event = new Event('push');
+          Object.defineProperties(event, { data: { value: { json: () => ({ title: 'Agent Company', body, url, tag: 'ac-' + body }) } }, waitUntil: { value: (p: Promise<unknown>) => { void Promise.resolve(p).then(() => resolve(), () => resolve()); } } });
+          self.dispatchEvent(event);
+        });
+      }, { url: f.origin + path, body: 'Prepared decision' });
+      await expect(pane).toContainText('Prepared decision');
+      await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Newer decision after prepare', options: ['A'], respondent: 'commander', affects: [], supersedes: questionKey });
+      const held = Promise.withResolvers<void>();
+      let reads = 0;
+      await page.route('**/api/state', async route => { reads++; await held.promise; await route.continue(); });
+      await worker.evaluate(({ url }) => {
+        const event = new Event('notificationclick');
+        Object.defineProperties(event, { notification: { value: { data: { url }, close() {} } }, waitUntil: { value: () => {} } });
+        self.dispatchEvent(event);
+      }, { url: f.origin + path });
+      await expect.poll(() => reads).toBe(1);
+      await expect(pane).toContainText('Prepared decision');
+      held.resolve();
+      await expect(pane).toContainText('Newer decision after prepare');
+      await expect(page.locator('[data-notice="workspace-target-updating"]')).toHaveCount(0);
+      await page.unroute('**/api/state');
+    } finally { await f.close(); }
+  });
+
   test('a slow older state response cannot replace fresh push content or live Hangul composition', async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem('overlord:vkb:lang', 'ko'));
     const f = new Fixture();
