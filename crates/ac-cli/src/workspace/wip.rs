@@ -63,9 +63,9 @@ pub fn require_room(db: &Connection) -> Result<()> {
 
 /// The snapshot view of the limit: how many goals are open, the limit, and whether
 /// a new goal is now refused.
-pub fn view(db: &Connection) -> Result<super::types::Wip> {
+pub fn view(db: &Connection, goals: &[super::board::Goal]) -> Result<super::types::Wip> {
     let limit = limit(db)?;
-    let open = open_count(db)?;
+    let open = goals.iter().filter(|goal| !goal.closed).count() as u64;
     Ok(super::types::Wip {
         max_open_goals: limit,
         open_goals: open,
