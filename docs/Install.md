@@ -257,6 +257,13 @@ Keep the executable and its runtime visible to both services and repeat the [loc
 
 Use [machine evidence](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#machine-evidence>) to refresh the peer reading and identify each manually registered trial on the board.
 
+## Wake members on a timer
+
+Install the [member service](../deploy/agent-company-member@.service) and [member timer](../deploy/agent-company-member@.timer) in `~/.config/systemd/user/`, then run `systemctl --user daemon-reload`.
+Each instance is one wake that starts at most one member; enable one instance per work slot, for example `systemctl --user enable --now agent-company-member@{1..16}.timer` with `AC_SLOT_COUNT=16`.
+An instance starts a member only while a slot is free and the ready tasks outnumber the members already running, so a machine runs as many members at once as it has slots and ready work.
+Set `AC_SLOT_COUNT` in the service when the machine's slot count differs, and remove the old single `agent-company-member.timer` when switching.
+
 ## Let NEW start workers itself
 
 Enroll `NEW` once for [peer starts](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#peer-starts>): an SSH key on `NEW` restricted on `MAIN` to `ac worker pull … --host NEW`, and a timer on `NEW` that runs `ac worker peer` every thirty seconds.

@@ -1,10 +1,10 @@
 [Unit]
-Description=Agent Company member wake
+Description=Agent Company member wake %i
 
 [Timer]
 OnCalendar=*:0/10
 Persistent=false
-Unit=agent-company-member.service
+Unit=agent-company-member@%i.service
 
 [Install]
 WantedBy=timers.target
