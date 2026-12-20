@@ -115,7 +115,7 @@ fn index(view: &Value, page: usize, who: &[&str]) -> Result<String> {
 #[test]
 fn lookup_keeps_tied_records_and_excludes_bodies_and_other_actors() {
     let mut snapshot = json!({
-        "sessions":[{"id":"own","provider_session":"s","engine":"codex"}],
+        "sessions":[{"id":"own","provider_session":"s","engine":"sample"}],
         "journal":{"tasks":[{"id":"task","revisions":[{"title":"old"},{"title":"new"}],
           "reports":[{"actor":"own","outcome":"waiting","id":"wait","summary":"private"}]}]},
         "threads":[{"id":"t","target":{"kind":"task","id":"task"}}],
@@ -123,7 +123,7 @@ fn lookup_keeps_tied_records_and_excludes_bodies_and_other_actors() {
         "comments":[{"id":"p","actor":"own","thread":"t"},{"id":"a","actor":"own","thread":"t"},
                     {"id":"b","actor":"own","thread":"t"},{"id":"z","actor":"other","thread":"t"}]
     });
-    let page = index(&snapshot, 0, &["codex", "s"]).unwrap();
+    let page = index(&snapshot, 0, &["sample", "s"]).unwrap();
     assert_eq!(page, index(&snapshot, 0, &["own"]).unwrap());
     assert_eq!(page.matches("\"new\"").count(), 3);
     assert!(page.contains("\"b\"") && page.contains("\"wait\"") && !page.contains("private"));
@@ -131,9 +131,9 @@ fn lookup_keeps_tied_records_and_excludes_bodies_and_other_actors() {
     snapshot["sessions"]
         .as_array_mut()
         .unwrap()
-        .push(json!({"id":"other","provider_session":"s","engine":"codex"}));
+        .push(json!({"id":"other","provider_session":"s","engine":"sample"}));
     assert!(
-        index(&snapshot, 0, &["codex", "s"])
+        index(&snapshot, 0, &["sample", "s"])
             .unwrap()
             .contains("unknown")
     );
