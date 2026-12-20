@@ -192,6 +192,12 @@ fn only_the_commander_sets_the_seat_switch_and_skip_list() {
 #[path = "machine_facts.rs"]
 mod machine_facts;
 
+#[path = "omitted_workers.rs"]
+mod omitted_workers;
+
+#[path = "pi_credits.rs"]
+mod pi_credits;
+
 #[path = "peer_pull.rs"]
 mod peer_pull;
 

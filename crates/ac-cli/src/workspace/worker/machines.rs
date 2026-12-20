@@ -7,7 +7,6 @@ use super::{
 use crate::{journal::Journal, storage, workspace::types::Session};
 use ac_agents::{account::RouteProblem, worker::WORKERS};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use std::{
     collections::BTreeMap,
     path::Path,
@@ -93,17 +92,13 @@ pub(super) struct Survey {
     machine: Option<facts::Facts>,
 }
 
-fn skip_off_unless_true(off: &Option<bool>) -> bool {
-    *off != Some(true)
-}
-
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Reading {
     profile: Profile,
     observer: Option<bool>,
     configured: Option<bool>,
-    #[serde(default, skip_serializing_if = "skip_off_unless_true")]
+    #[serde(default, skip_serializing_if = "reading::skip_off_unless_true")]
     off: Option<bool>,
     quota: Option<rotation::Quota>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -351,7 +346,7 @@ fn readings(root: &Path) -> (Option<Survey>, BTreeMap<String, Option<Survey>>) {
             }
         }
     }
-    let imported = imported_peers(root);
+    let imported = reading::imported_peers(root);
     for (name, survey) in imported {
         if let Some(slot) = remote.get_mut(&name)
             && name == survey.host
@@ -360,19 +355,6 @@ fn readings(root: &Path) -> (Option<Survey>, BTreeMap<String, Option<Survey>>) {
         }
     }
     (local.map(|v| v.0), remote)
-}
-
-fn imported_peers(root: &Path) -> BTreeMap<String, Survey> {
-    let Some(Value::Object(map)) = load::<Value>(root, PEERS) else {
-        return BTreeMap::new();
-    };
-    map.into_iter()
-        .filter_map(|(name, value)| {
-            serde_json::from_value(value)
-                .ok()
-                .map(|survey| (name, survey))
-        })
-        .collect()
 }
 
 pub(crate) fn tag(root: &Path) -> String {

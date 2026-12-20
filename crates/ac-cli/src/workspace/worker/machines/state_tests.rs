@@ -176,6 +176,6 @@ fn omission_skip_and_other_states_keep_their_precedence() {
         .to_string(),
     )
     .unwrap();
-    let peers = imported_peers(root.path());
+    let peers = super::reading::imported_peers(root.path());
     assert_eq!(peers.keys().cloned().collect::<Vec<_>>(), vec!["good"]);
 }
