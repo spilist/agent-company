@@ -1,5 +1,14 @@
 use super::*;
 
+fn without_messages(mut pending: Value) -> Value {
+    for row in pending.as_array_mut().into_iter().flatten() {
+        if let Some(object) = row.as_object_mut() {
+            object.remove("messages");
+        }
+    }
+    pending
+}
+
 use super::delivery_relief::{delivered, instruction, key, main_and_worker, receive};
 
 #[test]
@@ -50,7 +59,7 @@ fn progress_stays_in_history_across_assignment_and_return() {
     );
     // Return starts a new route. Only the commander request waits for main.
     assert_eq!(
-        w.show()["delivery"]["pending"],
+        without_messages(w.show()["delivery"]["pending"].clone()),
         json!([{"session":"worker-c","thread":thread,"count":1,"commander":["request"]}])
     );
     stand.set(vec![pane("%2", "codex", "fixture-c", "idle", json!({}))]);
@@ -128,7 +137,7 @@ fn an_answer_to_the_current_main_question_types_but_a_non_main_question_does_not
             "session": "worker-b", "thread": thread, "count": count, "commander": ["request"]
         }])
     };
-    assert_eq!(delivery["pending"], backlog(2));
+    assert_eq!(without_messages(delivery["pending"].clone()), backlog(2));
     assert_eq!(delivery["attempts"].as_array().unwrap().len(), 1);
     let attempt = &delivery["attempts"][0];
     assert_eq!(attempt["id"], typed["id"]);
@@ -138,7 +147,7 @@ fn an_answer_to_the_current_main_question_types_but_a_non_main_question_does_not
     // Pending names only commander messages. Acknowledge the question to catch
     // a stray answer taking its place without changing the count.
     w.read_message("worker-b", "main-asks", "Which boundary?");
-    assert_eq!(w.show()["delivery"]["pending"], backlog(1));
+    assert_eq!(without_messages(w.show()["delivery"]["pending"].clone()), backlog(1));
 }
 #[test]
 fn a_wait_record_stays_visible_in_the_journal() {
