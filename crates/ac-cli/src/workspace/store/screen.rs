@@ -150,20 +150,6 @@ pub(in crate::workspace) fn screen_value(shown: View, selected: Option<&str>) ->
                 if row.get("html").is_some_and(Value::is_null) {
                     row.remove("html");
                 }
-                if row
-                    .get("decisions")
-                    .and_then(Value::as_array)
-                    .is_some_and(Vec::is_empty)
-                {
-                    row.remove("decisions");
-                }
-                if row
-                    .get("raised")
-                    .and_then(Value::as_array)
-                    .is_some_and(Vec::is_empty)
-                {
-                    row.remove("raised");
-                }
             }
         }
     }
@@ -337,11 +323,6 @@ pub(in crate::workspace) fn screen_value(shown: View, selected: Option<&str>) ->
     Ok(value)
 }
 
-/// A screen carries the history of open work and of the open conversation only. A finished
-/// conversation keeps its row, its first message (its name), its last message (its last
-/// words on the board) and the commander's last message (Recent); its other
-/// messages, proposals and delivery attempts are read when it is opened (AC-Thread) or from
-/// the whole board. Statistics are read by the Links screen itself (AC-View: stats).
 fn narrow_to_open_work(value: &mut Value, selected: Option<&str>) {
     let finished: std::collections::BTreeSet<String> = value["threads"]
         .as_array()
@@ -387,9 +368,6 @@ fn narrow_to_open_work(value: &mut Value, selected: Option<&str>) {
                 || row["id"].as_str().is_some_and(|id| published.contains(id))
         });
     }
-    if let Some(attempts) = value["delivery"]["attempts"].as_array_mut() {
-        attempts.retain(|row| !finished.contains(row["thread"].as_str().unwrap_or_default()));
-    }
     if let Some(row) = value.as_object_mut() {
         row.remove("stats");
     }
@@ -433,7 +411,7 @@ mod tests {
         assert_eq!(ids(&value["wiki"]["proposals"], "id"), ["a", "kept"]);
         assert_eq!(
             ids(&value["delivery"]["attempts"], "thread"),
-            ["open", "picked"]
+            ["open", "done", "picked"]
         );
         assert_eq!(value["threads"].as_array().unwrap().len(), 3);
         assert!(value.get("stats").is_none());

@@ -325,19 +325,14 @@ pub fn threads(
                         "report_notice" | "wait_notice" | "landing_review"
                     )
             };
+            let by_commander = |c: &Comment| c.actor == "commander";
             let (spoken, opened_by_commander) = comment_facts.map_or_else(
                 || {
-                    (
-                        sources
-                            .comments
-                            .iter()
-                            .any(|c| c.thread == thread.id && c.actor == "commander"),
-                        sources
-                            .comments
-                            .iter()
-                            .find(ordinary)
-                            .is_some_and(|c| c.actor == "commander"),
-                    )
+                    let mut rows = sources.comments.iter();
+                    let spoken = rows
+                        .clone()
+                        .any(|c| c.thread == thread.id && by_commander(c));
+                    (spoken, rows.find(ordinary).is_some_and(by_commander))
                 },
                 |row| (row.spoken, row.opened_by_commander),
             );

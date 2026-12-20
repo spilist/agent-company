@@ -11,20 +11,11 @@ use std::{
 const MAX_STALE: Duration = Duration::from_secs(600);
 const FRESH: Duration = Duration::from_secs(5);
 const REBUILD_WAIT: Duration = Duration::from_millis(200);
-/// Idle entries kept at most; active entries (a build running or a reader waiting) are
-/// never removed, so the bound holds for idle entries and the active ones are bounded by
-/// the readers in flight. Sixteen workers and the commander reading first and look use
-/// about 34 keys, so 128 keeps every active reader warm.
 const MAX_IDLE_ENTRIES: usize = 128;
-/// Compressed bytes of idle held answers kept at most. A look is about 3 MB compressed on
-/// the operating store, so 34 active keys fit with room for growth.
 const MAX_IDLE_BYTES: usize = 256 << 20;
 
 type Failure = (StatusCode, Value);
 
-/// One built answer, serialized and compressed once and held compressed: a warm 200 sends
-/// these bytes as they are, a reader without gzip gets them decompressed, and a warm 304
-/// compares only the tag.
 #[derive(Debug)]
 pub(super) struct Ready {
     pub tag: String,
@@ -52,7 +43,6 @@ impl Ready {
         })
     }
 
-    /// The uncompressed answer, for a reader that does not accept gzip.
     pub fn raw(&self) -> std::io::Result<Vec<u8>> {
         use std::io::Read;
         let mut raw = Vec::with_capacity(self.gzip.len() * 4);
@@ -118,8 +108,6 @@ impl Slot {
         }
     }
 
-    /// Removing an idle slot loses only a held answer: no build publishes into it and
-    /// no reader waits on its signal.
     fn idle(&self) -> bool {
         self.flight.is_none() && self.requested == self.finished && self.waiters == 0
     }
@@ -149,9 +137,6 @@ fn lock(inner: &Inner) -> std::sync::MutexGuard<'_, HashMap<String, Slot>> {
     inner.slots.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Remove idle slots until the idle ones fit both bounds: expired answers first, then the
-/// least recently used. Runs under the lock that publishes and subscribes, so a slot that
-/// becomes active again is never removed.
 fn trim(inner: &Inner, slots: &mut HashMap<String, Slot>) {
     let expired: Vec<String> = slots
         .iter()
@@ -244,8 +229,6 @@ fn run(
     }
 }
 
-/// Counts one reader on a slot from subscription to return, cancellation included, so
-/// trimming never removes a slot someone waits on.
 struct Waiting<'a> {
     inner: &'a Inner,
     key: &'a str,
@@ -339,8 +322,6 @@ impl Views {
     }
 }
 
-/// Build one cacheable view into bytes. The view is built without the reader's tag, so the
-/// held answer always carries a body and the tag comparison happens per reader.
 fn ready(
     app: &Arc<App>,
     actor: &Actor,

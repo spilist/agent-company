@@ -101,7 +101,7 @@
   $effect(() => { if (data?.seat && !seatDirty) { seatOn = data.seat.enabled; seatSkip = data.seat.skip.join(','); seatVersion = data.seat.version; } });
   let needsLogin = $state(false), rejected = false;
   let observation: AbortController | undefined;
-  let refreshing = false, refreshAfterCommit = false, nextFull = false, screenApplied = false, complete = $state(false);
+  let refreshing = false, refreshAfterCommit = false, nextFull = false, screenApplied = false, wholeAt = $state(0), wholeAsked = false; const complete = $derived(!!wholeAt && clockNow - wholeAt < 60000);
   let refreshEpoch = 0;
   let targetLoading = $state(false), targetRefreshing = $state(false);
   let commitEpoch = 0;
@@ -188,13 +188,9 @@
     if (first && needsRecovery(first)) restoring = true;
     refreshing = true; refreshAfterCommit = false;
     const sent = token, firstOnly = !data && firstWanted(first), known = firstOnly ? first && firstTag : data && tag;
-    // A reader page and the recovery of drafts or a saved submission read the whole history, as does a screen that asked for it.
-    const wanted = !firstOnly && (nextFull || readingPage || restoring);
-    const observationEpoch = commitEpoch, drafted = draftEpoch, controller = new AbortController(); observation = controller; let answered = false, wholeRead = false;
+    const wanted = !firstOnly && (nextFull || readingPage || restoring), quiet = nextFull && !!data && !readingPage && !restoring, observationEpoch = commitEpoch, drafted = draftEpoch, controller = new AbortController(); observation = controller; let answered = false;
     try {
-      const headers = { 'AC-View': firstOnly ? 'first' : 'board', Authorization: `Bearer ${sent}`, ...(known ? { 'If-None-Match': known } : {}), ...(!firstOnly && !wanted ? screenHeaders(data, selected) : {}) }; wholeRead = wanted && !!data; nextFull = false;
-      // The whole history is large: its read gets more time and its failure leaves the open board connected.
-      const response = await fetch(`${endpoint}/state`, { headers, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(wholeRead ? 60000 : 10000)]) });
+      const headers = { 'AC-View': firstOnly ? 'first' : 'board', Authorization: `Bearer ${sent}`, ...(known ? { 'If-None-Match': known } : {}), ...(!firstOnly && !wanted ? screenHeaders(data, selected) : {}) }; nextFull = false; const response = await fetch(`${endpoint}/state`, { headers, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(wanted ? 60000 : 10000)]) });
       // An answer to a key no longer in use belongs to nobody on this page.
       if (controller.signal.aborted || token !== sent || epoch !== refreshEpoch) return;
       if (response.status === 401) { rejected = true; clearAccess(); }
@@ -210,9 +206,7 @@
         firstTag = response.headers.get('ETag') ?? ''; first = answer; restoring = false; connected = true; needsLogin = false; connectionError = ''; return;
       }
       if (isFirst(answer)) throw new Error('Expected the full board.');
-      // A screen opens the board with open work and the open conversation; the whole history is read only where a screen needs it (search).
-      const screen = isScreen(answer), fresh = !data || answer.actor !== data.actor; if (screen) screenApplied = true;
-      const snapshot = screen && !fresh ? mergeScreen(data!, answer) : answer, current = drafted === draftEpoch;
+      const screen = isScreen(answer), fresh = !data || answer.actor !== data.actor, snapshot = screen && !fresh ? mergeScreen(data!, answer) : answer, current = drafted === draftEpoch; if (screen) screenApplied = true;
       if (needsLogin || snapshot.actor !== shown?.actor) { ++connection; departing = []; saved = []; failures = {}; pending = loadPending(snapshot.actor); }
       else if (first && !pending) pending = loadPending(snapshot.actor);
       saved = saved.filter(item => !snapshot.comments.some(c => c.id === item.key));
@@ -224,13 +218,12 @@
       }
       if (!data) release.restore(snapshot.actor, v => view = v);
       const pendingLanding = landing;
-      restoring = false; complete = screen ? complete && !fresh : true; data = snapshot; tag = keepsTag(current) ? response.headers.get('ETag') ?? '' : ''; connected = true; needsLogin = false; connectionError = ''; first = null; firstTag = '';
+      restoring = false; if (!screen) { wholeAt = Date.now(); wholeAsked = false; } else if (fresh) wholeAt = 0; data = snapshot; tag = keepsTag(current) ? response.headers.get('ETag') ?? '' : ''; connected = true; needsLogin = false; connectionError = ''; first = null; firstTag = '';
       if (pendingLanding) { landing = null; arrive(pendingLanding); }
       targetLoading = false; if (screen && snapshot.screen_pending) refreshAfterCommit = true;
       const kept = carried.at(-1); carried = []; if (queued) { const { actor, run } = queued; queued = undefined; if (actor === snapshot.actor) void tick().then(run); } else if (kept?.actor === snapshot.actor && view === 'boards' && !(menu && !wide) && !inlinePanel && !terminals.current && !showCompany) void tick().then(() => open(kept.thread, kept.id));
     } catch (cause) {
-      if (controller.signal.aborted || epoch !== refreshEpoch) return; const network = cause instanceof TypeError && !answered;
-      if (wholeRead) return;
+      if (quiet) wholeAsked = false; if (controller.signal.aborted || epoch !== refreshEpoch || quiet) return; const network = cause instanceof TypeError && !answered;
       if (network && connected && !missed) { missed = true; if (targetLoading || targetRefreshing) refreshAfterCommit = true; return; }
       if (connected || !disconnectedSince) disconnectedSince = Date.now(); connected = false;
       connectionKind = network ? 'network' : 'read'; connectionError = cause instanceof Error ? cause.message : String(cause); targetLoading = false;
@@ -329,7 +322,7 @@
     refreshing = false;
     void refresh();
   }
-  /** Runs what needs the board: at once when it is here, otherwise once it is read, for the same identity. `whole` asks for the complete history once, for a screen that searches it. */ function need(action?: () => void, keep = false, whole = false) { if (data && whole && !complete) { nextFull = true; if (action) queued = { actor: data.actor, run: action }; void refresh(); return; } if (data) return action?.(); if (!first) return; asked = true; if (!keep) carried = []; if (action) queued = { actor: first.actor, run: action }; if (landing && !landing.length) landing = null; void refresh(); }
+  /** Runs what needs the full board: at once when it is here, otherwise once it is read, for the same identity. */ function need(action?: () => void, keep = false, whole = false) { if (whole && !complete && !wholeAsked && (data || first)) { wholeAsked = true; nextFull = true; } if (data && whole && !complete) { if (action) queued = { actor: data.actor, run: action }; void refresh(); return; } if (data) return action?.(); if (!first) return; asked = true; if (!keep) carried = []; if (action) queued = { actor: first.actor, run: action }; if (landing && !landing.length) landing = null; void refresh(); }
   const gate = <A extends unknown[]>(action: (...args: A) => void) => (...args: A) => need(() => action(...args));
   $effect(() => { if ((wide || view !== 'boards') && first && !data) need(undefined, wide && view === 'boards'); });
   const readings = new Map<string, { id: string }>(), readingOf = (id: string) => readings.get(id) ?? readings.set(id, { id }).get(id)!; // A card read first opens once at its grounds, like a conversation opened at a decision.
@@ -472,7 +465,7 @@
         <Composer grouped context="board.main" thread={null} target={{ kind: 'main' }} {outbox} {upload} {loadImage} label="New request" placeholder="Request…" />
       {/if}
       {#if !data}<Notice id="workspace-first-read" tag="p" class="scope first-read">{asked ? (connectionError ? `The full board could not be read: ${connectionError}` : 'Loading the full board…') : ''}{#if receipt && !asked}<span>Request received.</span>{/if}<button type="button" disabled={asked} onclick={() => need()}>Open goals and conversations</button></Notice>
-        <Decisions loadHistory={gate(() => fullDecisions?.showHistory())} data={shown} {root} open={gate(open)} visit={gate(visit)} enter={gate(enter)} push={connected && !showCompany && shown.actor === 'commander' ? { endpoint, token } : undefined} grounds={readOnly} follow={(question, on) => { carried = carried.filter(c => c.id !== question.id); if (!on && queued?.from === question.id) queued = undefined; if (on && first) { queued = undefined; carried.push({ actor: first.actor, thread: question.thread, id: question.id }); } }} /><GoalPulses data={shown} {root} open={gate(open)} zoom={gate(zoomTo)} />
+        <Decisions loadHistory={() => need(() => fullDecisions?.showHistory(), false, true)} data={shown} {root} open={gate(open)} visit={gate(visit)} enter={gate(enter)} push={connected && !showCompany && shown.actor === 'commander' ? { endpoint, token } : undefined} grounds={readOnly} follow={(question, on) => { carried = carried.filter(c => c.id !== question.id); if (!on && queued?.from === question.id) queued = undefined; if (on && first) { queued = undefined; carried.push({ actor: first.actor, thread: question.thread, id: question.id }); } }} /><GoalPulses data={shown} {root} open={gate(open)} zoom={gate(zoomTo)} />
       {:else if view === 'links'}
         <Links read={readerNav.open} {data} {root} {endpoint} {token} zoom={zoomTo} />
       {:else}

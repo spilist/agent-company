@@ -16,8 +16,6 @@ pub(super) struct Selection {
     status: Option<String>,
 }
 
-/// The screen headers of one board request: a narrow refresh, the open conversation
-/// and the cursors of what the page already holds.
 #[derive(Clone, Default)]
 pub(super) struct ScreenHeaders {
     refresh: bool,
@@ -395,8 +393,6 @@ pub(super) async fn snapshot(
     })
 }
 
-/// A held first or look answer: 304 for the reader who has its tag, else the bytes built
-/// once, gzip when the reader accepts it, so a warm 200 neither copies nor compresses.
 fn cached(
     ready: &views::Ready,
     known: Option<&axum::http::HeaderValue>,

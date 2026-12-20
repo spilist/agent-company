@@ -10,7 +10,6 @@ struct Gated {
     started: Arc<AtomicUsize>,
 }
 
-/// Hex noise in 64 KiB: gzip's window is 32 KiB, so repeating it still does not compress.
 static NOISE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
     let mut seed = 0x9e37_79b9_7f4a_7c15_u64;
     (0..64 << 10)
@@ -21,7 +20,6 @@ static NOISE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
         .collect()
 });
 
-/// An answer of about `size` bytes that gzip cannot shrink much, so byte bounds see real sizes.
 fn answer(state: i64, size: usize) -> Ready {
     let pad: String = NOISE.chars().cycle().take(size).collect();
     let raw = format!("{{\"state\":{state},\"pad\":\"{pad}\"}}").into_bytes();
