@@ -2,7 +2,6 @@ use super::independent_result_test::{assess, basis, grant, open, report, session
 use super::*;
 use std::process::Command;
 
-/// The Work flow line for the task titled `title`, wherever the first screen files it.
 fn flow_line(w: &Workspace, title: &str) -> String {
     let flow = &w.show()["home"]["flow"];
     let lines: Vec<_> = ["alerts", "tasks"]

@@ -184,7 +184,6 @@ pub(in crate::workspace) fn project(view: &View) -> Flow {
             .get(w.task.as_str())
             .filter(|_| w.phase == Phase::Ready);
         outside += usize::from(missing_handoff(w, report));
-        // Waiting and reported rows name whom the authority-aware wait row names.
         let row = waits.get(w.task.as_str()).copied();
         let main = |who: &str| -> String {
             if view.main_brief.main_session.as_deref() == Some(who) {
