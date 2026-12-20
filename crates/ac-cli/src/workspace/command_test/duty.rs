@@ -431,13 +431,14 @@ fn silence_past_the_limit_is_told_once_per_outage_and_brief_silence_never() {
 fn silence_does_not_count_toward_the_time_a_condition_stays_unknown() {
     let mut w = Workspace::new();
     main(&w);
-    let report = json!({"operation":"observe","valid_seconds":1,"unknown_seconds":4,"settle_seconds":0,"readings":[
+    let mut report = json!({"operation":"observe","valid_seconds":1,"unknown_seconds":4,"settle_seconds":0,"readings":[
         {"subject":"probe","level":"unknown","summary":""}]});
     w.apply("first", "worker-a", report.clone());
     // Force Outage.tla's Return before Tick. Only the returning transaction
     // can notice and announce the silence before overwriting the last reading.
     w.stop();
     age_first_report(&w, 7, [1, 4, 0]);
+    report["valid_seconds"] = json!(30);
     let path = super::requests::write(w.directory.path(), "back", "worker-a", report.clone());
     let mut back = Command::new(env!("CARGO_BIN_EXE_ac"));
     back.args(["workspace", "admin-apply"])
@@ -445,16 +446,16 @@ fn silence_does_not_count_toward_the_time_a_condition_stays_unknown() {
         .arg(path);
     let receipt = super::success(back.output().unwrap());
     assert_eq!(receipt["result"]["readings"], 1);
+    assert_eq!(receipt["result"]["occurrences"]["open"], json!([]));
     let returned = Instant::now();
     w.start();
-    assert_eq!(w.show()["occurrences"]["began"], 0);
     assert_eq!(posts_by(&w, "controller").len(), 1);
-    sustain(
-        returned,
-        4,
-        |key| w.apply(key, "worker-a", report.clone()),
-        || w.show()["occurrences"]["began"] != 0,
-    );
+    let steady = |key: &str| w.apply(key, "worker-a", report.clone());
+    sustain(returned, 4, steady, || {
+        w.show()["occurrences"]["began"] != 0
+    });
+    let age = "SELECT CAST(ROUND((julianday(began_at)-julianday(resumed_at))*86400000) AS INTEGER) FROM workspace_occurrences JOIN workspace_readings USING(source,subject) WHERE kind='condition'";
+    assert!(stored(&w, age) >= 4000);
     assert_eq!(w.show()["conditions"][0]["occurrence"]["cause"], "unknown");
 }
 
