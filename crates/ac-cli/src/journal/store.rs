@@ -4,7 +4,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::de::DeserializeOwned;
 use std::{fs, path::Path};
 
-pub(crate) const SCHEMA_VERSION: u32 = 27;
+pub(crate) const SCHEMA_VERSION: u32 = 28;
 
 pub fn apply(root: &Path, request: &Request) -> Result<Receipt> {
     let _writer = storage::writer_lock(root)?;
@@ -57,6 +57,7 @@ pub(crate) fn begin(connection: &mut Connection) -> Result<rusqlite::Transaction
             include_str!("../workspace/promise_outcome.sql"),
             include_str!("../workspace/report_gate.sql"),
             "CREATE TABLE IF NOT EXISTS workspace_tailscale_plans (question TEXT PRIMARY KEY REFERENCES workspace_questions(id), document TEXT NOT NULL CHECK(json_valid(document))) STRICT; PRAGMA user_version = 27;",
+            "CREATE TABLE IF NOT EXISTS workspace_issue_watches (question TEXT PRIMARY KEY REFERENCES workspace_questions(id), repository TEXT NOT NULL, number INTEGER NOT NULL CHECK(number > 0), baseline TEXT NOT NULL CHECK(json_valid(baseline)), stopped_at TEXT, stop_reason TEXT, attempted_at INTEGER NOT NULL DEFAULT 0, failed_attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT) STRICT; CREATE INDEX IF NOT EXISTS workspace_issue_watches_open ON workspace_issue_watches(stopped_at) WHERE stopped_at IS NULL; PRAGMA user_version = 28;",
         ],
     )
 }

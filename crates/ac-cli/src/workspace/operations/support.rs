@@ -1,4 +1,4 @@
-use super::decision_authority;
+use crate::workspace::authority::decision_authority;
 use crate::workspace::{
     Result, images, store, threads,
     types::{Command, Request},
@@ -13,7 +13,7 @@ pub(crate) fn validate_consumer(db: &Connection, consumer: &str) -> Result<()> {
     }
     Ok(())
 }
-pub(super) fn target_key(db: &Connection, request: &Request) -> Result<Option<String>> {
+pub(crate) fn target_key(db: &Connection, request: &Request) -> Result<Option<String>> {
     match &request.command {
         Command::Discuss { target, .. } => Ok(Some(target.key())),
         _ => request

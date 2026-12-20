@@ -202,7 +202,8 @@ Answers without that evidence remain under **All** with their respondent. Histor
 Each card shows up to three lines of the question, a direct link to its subject when known, a link to the full decision, then the waiting time, repository at company level when known, and goal or board.
 On a phone or touch screen those facts share one row and long names end in an ellipsis, sharing the space that is left evenly; the replacement note takes its own row.
 At 650px and narrower the words Repository, Goal and Board are left to screen readers; a shortened name stays whole in its link text and title, and a repository's also in its address.
-Use `ac workspace ask THREAD "TEXT" --about wiki:PUBLICATION_ID` or `--about thread:THREAD_ID` to name the subject.
+Use `ac workspace ask THREAD "TEXT" --about wiki:PUBLICATION_ID`, `--about thread:THREAD_ID` or `--about issue:https://github.com/OWNER/REPO/issues/NUMBER` to name the subject.
+A linked ordinary GitHub issue question watches the issue while it is current: new or edited comments are recorded once as `controller` issue-comment observations in the question conversation, for its owner and for main when main asked in another conversation, and stop on answer, withdrawal, replacement, staleness, finished work or a closed issue.
 Use the `id` of a published entry in `wiki.publications` or a conversation in `threads` from `ac workspace show`.
 An explicit subject takes precedence. Otherwise a distinct page title in the question or grounds supplies the link.
 An exact page title in a message also becomes a link. Surround it with quotation marks or spaces to separate it from adjacent words. Ambiguous titles stay plain.

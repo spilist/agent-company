@@ -63,9 +63,13 @@ pub fn run(thread: &str, body: &str, tail: &[&str]) -> Result<()> {
                     Some(("thread", id)) if !id.is_empty() => {
                         types::QuestionSubject::Thread(id.into())
                     }
+                    Some(("issue", url)) if !url.is_empty() => {
+                        let reference = issue_watch::parse_issue_url(url)?;
+                        types::QuestionSubject::Issue(issue_watch::canonical_issue_url(&reference))
+                    }
                     _ => {
                         return Err(
-                            "Use --about wiki:PUBLICATION_ID or --about thread:THREAD_ID".into(),
+                            "Use --about wiki:PUBLICATION_ID, thread:THREAD_ID or issue:https://github.com/OWNER/REPO/issues/NUMBER".into(),
                         );
                     }
                 });

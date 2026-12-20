@@ -7,7 +7,7 @@ pub(super) mod checks;
 mod evidence;
 pub mod external;
 pub mod generated;
-mod github;
+pub(crate) mod github;
 pub mod github_provider;
 mod github_publish;
 pub mod installer;

@@ -134,7 +134,7 @@ pub(super) fn apply_action(root: &Path, candidate: &Candidate, action: Action) -
                 command,
             };
             let before = super::super::push::outbox::start(&tx, root, &request.command);
-            conversation::execute(&tx, root, &request, &at)?;
+            conversation::execute(&tx, root, &request, &at, None)?;
             super::super::push::outbox::finish(&tx, root, before, &at);
         }
     }

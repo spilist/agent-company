@@ -63,11 +63,16 @@ pub fn invoke(method: &str, path: &str, input: Option<&Value>) -> Result<Value> 
     Ok(serde_json::from_slice(&output.stdout)?)
 }
 
-pub fn read(repo: &str, number: &str) -> Result<Value> {
-    let result = invoke("GET", &endpoint(repo, Some(number))?, None)?;
-    if result.get("pull_request").is_some() {
+pub(crate) fn ordinary_issue(issue: &Value) -> Result<()> {
+    if issue.get("pull_request").is_some() {
         return Err("target must be an issue, not a pull request".into());
     }
+    Ok(())
+}
+
+pub fn read(repo: &str, number: &str) -> Result<Value> {
+    let result = invoke("GET", &endpoint(repo, Some(number))?, None)?;
+    ordinary_issue(&result)?;
     normalize(&result)?;
     Ok(result)
 }

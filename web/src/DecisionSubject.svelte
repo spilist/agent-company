@@ -6,7 +6,11 @@
   const links = $derived(subjects(data, root, question));
 </script>
 {#each links as link}
-  <a data-sveltekit-reload href={link.href}>{question.about?.kind === 'thread' ? 'Conversation' : 'Wiki'} · {link.title} ↗</a>
+  {#if question.about?.kind === 'issue'}
+    <a href={link.href} target="_blank" rel="noreferrer">Issue · {link.title} ↗</a>
+  {:else}
+    <a data-sveltekit-reload href={link.href}>{question.about?.kind === 'thread' ? 'Conversation' : 'Wiki'} · {link.title} ↗</a>
+  {/if}
 {:else}
   {#if question.about}<Notice id="decision-subject-unavailable" tag="span" class="muted">Decision subject unavailable</Notice>{/if}
 {/each}

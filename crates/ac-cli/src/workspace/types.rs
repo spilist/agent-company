@@ -159,6 +159,7 @@ pub struct Frame {
 pub enum QuestionSubject {
     Wiki(String),
     Thread(String),
+    Issue(String),
 }
 
 #[derive(Debug, Deserialize, Serialize)]

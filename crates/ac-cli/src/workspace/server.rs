@@ -138,6 +138,12 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         },
     );
     every(5, state.clone(), "write daily retros", super::retro::tick);
+    every(
+        5,
+        state.clone(),
+        "watch linked issue comments",
+        super::issue_watch::tick,
+    );
     let login_base = state.overlord.as_ref().map(|(base, _)| base.clone());
     let login_page = (!terminals.is_empty()).then_some(terminals);
     let login_seconds = std::env::var("AC_LOGIN_TICK_SECONDS")

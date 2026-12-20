@@ -79,6 +79,15 @@ pub fn initialize(root: &Path) -> Result<()> {
 }
 
 pub(super) fn apply(root: &Path, request: &Request, boundary: &str) -> Result<Value> {
+    apply_with_gh(root, request, boundary, &super::issue_watch::gh_path())
+}
+
+pub(crate) fn apply_with_gh(
+    root: &Path,
+    request: &Request,
+    boundary: &str,
+    gh: &Path,
+) -> Result<Value> {
     if matches!(request.command, Command::AttestSource { .. })
         && boundary != "authenticated_workspace"
     {
@@ -121,6 +130,26 @@ pub(super) fn apply(root: &Path, request: &Request, boundary: &str) -> Result<Va
             super::report_commit::validate(root, &db, &request.actor, task, Some(commit))?;
         }
     }
+    let issue_baseline = match &request.command {
+        Command::Question {
+            about: Some(QuestionSubject::Issue(url)),
+            ..
+        } => {
+            let exists: bool = db
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM workspace_requests WHERE key=?1)",
+                    [&request.key],
+                    |row| row.get(0),
+                )
+                .unwrap_or(false);
+            if exists || super::conversation::question_reuse(&db, request)? {
+                None
+            } else {
+                Some(super::issue_watch::capture_for_question_with(&db, url, gh))
+            }
+        }
+        _ => None,
+    };
     let tx = journal::store::begin(&mut db)?;
     tx.execute_batch(super::push::outbox::SCHEMA)?;
     tx.execute_batch(include_str!("conversation_fold.sql"))?;
@@ -138,7 +167,8 @@ pub(super) fn apply(root: &Path, request: &Request, boundary: &str) -> Result<Va
     super::drafts::leave(&tx, request)?;
     let authority = operations::decision_authority(&tx, request)?;
     let push_before = super::push::outbox::start(&tx, root, &request.command);
-    let result = operations::execute(&tx, root, request, &at)?;
+    let result = operations::execute(&tx, root, request, &at, issue_baseline)?;
+    super::issue_watch::stop_stale(&tx, &at)?;
     operations::insert_report_or_wait_notice(&tx, request, &at);
     super::push::outbox::finish(&tx, root, push_before, &at);
     let mut receipt = json!({"key":request.key,"actor":request.actor,"boundary":boundary,"authority":authority,"recorded_at":at,"result":result});

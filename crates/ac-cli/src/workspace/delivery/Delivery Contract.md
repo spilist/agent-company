@@ -82,7 +82,8 @@ The interval starts after each pass finishes, so host reads, a busy receiver, an
 The pane and host are never configured, and nothing rebinds a session whose provider session changed.
 A conversation is due when a non-automated author wrote any of its unread input, or its oldest unread message is at least as old as its [hold](<../../../../../docs/design/Delivery Class.md>); a conversation without a hold and a stored time that cannot be read are due.
 An author is automated when its session's engine is one of ac's own reporter kinds, `watch` and `systemd`; these are ac's names, every other engine is an agent, and no agent is listed anywhere.
-Landing decisions and automatic review records have source kind `landing_review`. They stay out of typed delivery, conversation coverage and reply accounting. An ordinary report card reply remains a message. A review request from the controller uses the main-only report notice route.
+Landing decisions and automatic review records have source kind `landing_review`. They stay out of typed delivery, conversation coverage and reply accounting.
+Controller observations of linked issue comments have source kind `issue_comment` and are ordinary messages in coverage and reply accounting; delivery selection omits one while its `workspace_issue_watches` row is stopped (null `stopped_at` is required). An ordinary report card reply remains a message. A review request from the controller uses the main-only report notice route.
 At delivery selection, reconstruct the request from each subsequent main review on that task and report and the review sequence preceding the request.
 Only an unedited pass or blocker matching the exact request retires it from pending and typed delivery.
 A later verdict never revives an answered notification. A changed or restored discussion after an intervening decision gets a distinct request.

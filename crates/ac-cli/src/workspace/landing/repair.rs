@@ -27,7 +27,7 @@ fn record(db: &Connection, root: &Path, request: &Request, encoded: &str) -> Res
     })?;
     drafts::leave(db, request)?;
     let authority = operations::decision_authority(db, request)?;
-    let result = operations::execute(db, root, request, &at)?;
+    let result = operations::execute(db, root, request, &at, None)?;
     let receipt = json!({"key":request.key,"actor":request.actor,"boundary":"authenticated_workspace","authority":authority,"recorded_at":at,"result":result});
     db.execute(
         "INSERT INTO workspace_requests(key,request,receipt) VALUES(?1,?2,?3)",

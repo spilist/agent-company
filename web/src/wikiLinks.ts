@@ -44,6 +44,7 @@ export function subjects(data: Listing, root: string, question: Question) {
     const link = conversation(data, root, about.id);
     return link ? [link] : [];
   }
+  if (about.kind === 'issue') return [{ title: about.id, href: about.id }];
   const page = publication(data, about.id);
   return page ? [{ title: page.title, href: wikiAddress(root, page.id) }] : [];
 }

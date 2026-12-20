@@ -84,15 +84,32 @@ impl GitHub<'_> {
         ])
     }
 
+    pub fn issue(&self, number: u64) -> Result<Value> {
+        if number == 0 {
+            return Err("Issue number must be positive".into());
+        }
+        let issue = self.request(
+            "GET",
+            &format!("repos/{}/issues/{number}", self.repo()?),
+            None,
+        )?;
+        crate::issues::ordinary_issue(&issue)?;
+        Ok(issue)
+    }
+
     /// Issue comments in chronological order; pagination follows `per_page=100`.
     /// A caller that needs the external review treats Err as unknown (never pass)
     /// and never caches unknown.
     pub fn issue_comments(&self, number: u64) -> Result<Vec<Value>> {
+        self.issue_comments_to(number, 5)
+    }
+
+    pub fn issue_comments_to(&self, number: u64, max_pages: u32) -> Result<Vec<Value>> {
         if number == 0 {
-            return Err("Pull request number must be positive".into());
+            return Err("Issue number must be positive".into());
         }
         let mut all = Vec::new();
-        for page in 1..=5u32 {
+        for page in 1..=max_pages {
             let path = format!(
                 "repos/{}/issues/{number}/comments?per_page=100&page={page}",
                 self.repo()?
@@ -105,13 +122,14 @@ impl GitHub<'_> {
             let n = items.len();
             all.extend(items);
             if n < 100 {
-                break;
-            }
-            if page == 5 {
-                return Err("GitHub issue comments listing is incomplete".into());
+                return Ok(all);
             }
         }
-        Ok(all)
+        Err(if max_pages == 5 {
+            "GitHub issue comments listing is incomplete".into()
+        } else {
+            "GitHub issue comments exceed watch bound".into()
+        })
     }
 
     pub(super) fn external(

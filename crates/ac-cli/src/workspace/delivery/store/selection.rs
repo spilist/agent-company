@@ -58,6 +58,10 @@ AND selected(
 AND incoming(main_route(c.route_role IS 'main' AND c.receiver IS ?2,COALESCE(c.receiver=?2,0),"#, main_answer!(), r#"),
     c.main_author,EXISTS(SELECT 1 FROM prior_main p WHERE p.comment=c.id AND p.digest=c.latest_digest
         AND received(c.route_role IS 'main',p.evidence)))
+AND (COALESCE(json_extract(c.source,'$.kind'),'message') <> 'issue_comment'
+    OR EXISTS(SELECT 1 FROM workspace_issue_watches w
+        WHERE w.question=json_extract(c.source,'$.record.issue_comment.question')
+          AND w.stopped_at IS NULL))
 "#)
     };
 }

@@ -30,9 +30,59 @@ fn issue(dir: &Path, method: &str) {
     println!("{}", fs::read_to_string(path).unwrap());
 }
 
+fn issue_watch(dir: &Path, args: &[&str]) {
+    let state: Value =
+        serde_json::from_slice(&fs::read(dir.join("issue-watch.json")).unwrap()).unwrap();
+    let method = flag(args, "--method");
+    let path = args
+        .iter()
+        .find(|arg| arg.starts_with("repos/"))
+        .map(|arg| (*arg).to_owned())
+        .unwrap_or_default();
+    writeln!(
+        super::append(&dir.join("issue-watch-calls")),
+        "{method} {path}"
+    )
+    .unwrap();
+    if let Some(fail) = state["fail"].as_str().filter(|value| !value.is_empty()) {
+        eprintln!("GitHub {fail}");
+        exit(1);
+    }
+    if method != "GET" {
+        exit(1);
+    }
+    let Some((prefix, rest)) = path.split_once("/issues/") else {
+        exit(1);
+    };
+    let repository = prefix.strip_prefix("repos/").unwrap();
+    let (number, comments) = match rest.split_once('/') {
+        Some((number, "comments?per_page=100&page=1")) => (number, true),
+        None => (rest, false),
+        _ => exit(1),
+    };
+    let issue = &state["issues"][&format!("{repository}#{number}")];
+    if issue.is_null() {
+        eprintln!("GitHub HTTP 404: Not Found");
+        exit(1);
+    }
+    if comments {
+        println!("{}", issue["comments"]);
+    } else {
+        let mut out = serde_json::Map::new();
+        out.insert("number".into(), json!(number.parse::<u64>().unwrap()));
+        out.insert("state".into(), issue["state"].clone());
+        out.insert("closed_at".into(), issue["closed_at"].clone());
+        if issue["pull_request"].as_bool() == Some(true) {
+            out.insert("pull_request".into(), json!({}));
+        }
+        println!("{}", Value::Object(out));
+    }
+}
+
 pub fn run(kind: &str, dir: &Path, args: &[&str]) {
     match kind {
         "github-issues" => return issue(dir, flag(args, "--method")),
+        "github-issue-watch" => return issue_watch(dir, args),
         "github-git" if args.starts_with(&["remote", "get-url"]) => {
             return println!("https://github.com/owner/repo.git");
         }
