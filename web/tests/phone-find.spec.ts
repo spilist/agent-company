@@ -201,6 +201,7 @@ test.describe('first screen', () => {
       const place = await stage.evaluate(el => el.scrollTop);
       await tokens.tap();
       await expect(field).toBeFocused();
+      await expect(table.locator('.quota')).toHaveCount(3);
       await expect(table).toBeInViewport({ ratio: 1 });
       expect((await table.boundingBox())!.y).toBe(47);
       const quotaPixels = await table.screenshot();
@@ -236,6 +237,7 @@ test.describe('first screen', () => {
       await expect(bottom).toBeVisible();
       const behindPane = await stage.evaluate(el => el.scrollTop);
       await tokens.tap();
+      await expect(table.locator('.quota')).toHaveCount(3);
       await expect(table).toBeInViewport({ ratio: 1 });
       // An inert composer can still paint over the table without intercepting taps.
       expect((await table.screenshot()).equals(quotaPixels)).toBe(true);

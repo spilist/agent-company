@@ -182,6 +182,44 @@ fn after(db: &Connection, root: &Path, prior: Before, at: &str) -> Result<()> {
     Ok(())
 }
 
+pub fn announce_decision(
+    db: &Connection,
+    root: &Path,
+    question: &str,
+    thread: &str,
+    body: &str,
+    at: &str,
+) {
+    match enabled(root) {
+        Ok(true) => (),
+        Ok(false) => return,
+        Err(error) => {
+            failure(db, &error);
+            return;
+        }
+    }
+    if let Err(error) = db.execute_batch("SAVEPOINT push_capture") {
+        failure(db, &error);
+        return;
+    }
+    if let Err(error) = insert(
+        db,
+        &format!("decision:{question}"),
+        "decision",
+        thread,
+        body,
+        at,
+    ) {
+        if let Err(rollback) = db.execute_batch("ROLLBACK TO push_capture") {
+            failure(db, &rollback);
+        }
+        failure(db, &error);
+    }
+    if let Err(error) = db.execute_batch("RELEASE push_capture") {
+        failure(db, &error);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

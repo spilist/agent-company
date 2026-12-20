@@ -202,9 +202,9 @@ fn interpretation(
         journal,
     );
     let mut entries = vec![];
-    for entry in &sources.journal.entries {
-        if objects.contains(&entry.receipt.object) {
-            entries.push(times.millis(&entry.receipt.recorded_at)?);
+    for receipt in &sources.changes {
+        if objects.contains(&receipt.object) {
+            entries.push(times.millis(&receipt.recorded_at)?);
         }
     }
     Ok(Some(Interpretation {
@@ -221,6 +221,7 @@ pub struct Sources<'a> {
     pub goals: &'a [Goal],
     pub actor: Option<&'a str>,
     pub journal: &'a Journal,
+    pub changes: Vec<&'a crate::journal::types::Receipt>,
     pub frames: &'a [Frame],
     pub interpretations: &'a [Value],
     pub questions: &'a [QuestionView],
@@ -434,14 +435,21 @@ pub fn goals<C>(
     mains: &crate::workspace::lifecycle::Mains,
 ) -> Vec<Goal> {
     let asks = asks(threads, questions);
+    let mut by_mission: HashMap<&str, Vec<_>> = HashMap::new();
+    for task in &journal.tasks {
+        by_mission
+            .entry(task.mission.as_str())
+            .or_default()
+            .push(task);
+    }
     journal
         .missions
         .iter()
         .map(|mission| {
-            let work: Vec<_> = journal
-                .tasks
-                .iter()
-                .filter(|task| task.mission == mission.id)
+            let work: Vec<_> = by_mission
+                .remove(mission.id.as_str())
+                .into_iter()
+                .flatten()
                 .map(|task| {
                     work_row(
                         task,

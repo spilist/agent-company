@@ -44,8 +44,8 @@
   "workspace-target-loading": {
     "role": "status",
     "lifetime": { "kind": "cause" },
-    "where": "routes/+page.svelte: push deep link or notification focus before the target conversation is on screen",
-    "disappears": "Cause: the full board with the target conversation is drawn, or the read fails and the disconnected state replaces it"
+    "where": "routes/+page.svelte: workspace entry, push deep link or notification focus",
+    "disappears": "Cause: the initial view, reader or sign-in form is available, or the targeted refresh finishes or fails"
   },
   "workspace-not-found": {
     "role": "status",
@@ -431,11 +431,17 @@
     "where": "RailPanel.svelte: tokens stale/refresh failed and usage unavailable",
     "disappears": "Cause: the next quota poll succeeds and tokens are fresh"
   },
+  "account-reading": {
+    "role": "none",
+    "lifetime": { "kind": "cause" },
+    "where": "Limits.svelte account measurement and collection failure inside the panel live region",
+    "disappears": "Cause: a fresh reading replaces the failure or the account leaves the feed"
+  },
   "sidebar-tokens": {
     "role": "status",
     "lifetime": { "kind": "cause" },
     "where": "RailPanel.svelte: Tokens panel live region",
-    "disappears": "Cause: the Tokens panel closes or is replaced by another rail panel"
+    "disappears": "Cause: the shared machine and token panel closes"
   },
   "workspace-work-flow": {
     "role": "status",

@@ -706,7 +706,7 @@ test('phone home shows missing company lead, WIP limit and standing checks as vi
     const url = new URL(route.request().url());
     if (url.pathname.startsWith('/agent-company/api/')) return route.fallback();
     const path = url.pathname.slice('/agent-company/'.length);
-    return route.fulfill({ path: resolve('dist/workspace', path.startsWith('_app/') || path === 'theme-init.js' ? path : 'index.html') });
+    return route.fulfill({ path: resolve('dist/workspace', path.startsWith('_app/') ? path : 'index.html') });
   });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('https://stalls.test/agent-company/');
