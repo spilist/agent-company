@@ -138,7 +138,7 @@ pub(super) fn tick(
         .to_owned();
     let _ = fs::write(cursor_path(state), ((index + 1) % clis.len()).to_string());
     let prompt = format!(
-        "{LINE}\nAC is `{}`, ENDPOINT is `{endpoint}` and KEY is {}. Ready now (first {} of {}): {}.",
+        "{LINE}\nAC is `{}`, ENDPOINT is `{endpoint}` and KEY is {}. Write all workspace request files and other temporary files in `{scratch}`, not in the checkout. Ready now (first {} of {}): {}.",
         ac.display(),
         key.display(),
         tasks.len().min(8),

@@ -59,6 +59,32 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
         let found = authority::find(db, &request.actor, target.as_deref(), capability)?;
         Ok((commander || session) && found.is_some())
     };
+    // Only a standing company work grant may pick up work held by the main role.
+    // Explicit assignments, including one to the main person, remain private routes.
+    let main_pickup = if matches!(request.command, Command::Take { .. }) {
+        let main = super::lifecycle::main_session(db)?;
+        let main_route: bool = if let Some(thread) = request.command.thread() {
+            db.query_row(
+                "SELECT route_role IS 'main' FROM workspace_threads WHERE id=?1",
+                [thread],
+                |row| row.get(0),
+            )?
+        } else {
+            false
+        };
+        main_route
+            && main.is_some()
+            && assigned == main
+            && assigned.as_deref() != Some(&request.actor)
+            && authority::grants(db)?.iter().any(|g| {
+                g.revoked_at.is_none()
+                    && g.grant.session == request.actor
+                    && matches!(g.grant.scope, Scope::Company)
+                    && g.grant.capabilities.contains(&Capability::Work)
+            })
+    } else {
+        false
+    };
     let mut facts = Facts {
         authenticated: administrator || session,
         commander,
@@ -70,7 +96,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
         manage: has(Capability::Manage)?,
         assess: has(Capability::Assess)?,
         publish: has(Capability::Publish)?,
-        routed: assigned.as_deref().is_none_or(|id| id == request.actor),
+        routed: assigned.as_deref().is_none_or(|id| id == request.actor) || main_pickup,
         ..Facts::default()
     };
     wiki::authority(db, request, &mut facts)?;
@@ -277,7 +303,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 expected: *expected,
             };
             let mut result = run("", claim)?;
-            if assigned.is_none() {
+            if assigned.is_none() || main_pickup {
                 threads::route(db, task, Some(&request.actor))?;
             }
             super::verdict_delivery::deliver_verdict(db, request, task, at, &mut result)?;
