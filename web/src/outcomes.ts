@@ -138,17 +138,11 @@ export function handlingForTreatment(data: Workspace, treatment: TerminalTreatme
   return { key: `treatment:commissioned:${treatment.reference}`, kind: 'resolved', label: 'Commissioned', detail: 'Main commissioned', actor: null, applies: true, handled: true, tone: 'resolved' };
 }
 
-/** A session name without its long identifier: the part before the first hexadecimal run. */
 export const shortActor = (name: string) => name.replace(/-[0-9a-f]{8,}.*$/i, '') || name;
 
 export type Standing = 'decision' | 'waiting' | 'work' | 'unreadable' | 'done';
 export const standingRank: Record<Standing, number> = { decision: 0, waiting: 1, unreadable: 2, work: 3, done: 4 };
 
-/**
- * The one standing a Recent row shows for a conversation, read from each statement's own handling.
- * It judges nothing itself: a statement is open when `messageHandling` says it is not handled.
- * `said` is newest first.
- */
 export function standingOf(data: Workspace, thread: Thread, said: Comment[]) {
   const views = said.map(message => ({ message, handling: messageHandling(data, message) }));
   const unreadable = views.filter(v => v.handling.current.some(c => !c.handled && c.label.endsWith('source unreadable')));
@@ -162,7 +156,6 @@ export function standingOf(data: Workspace, thread: Thread, said: Comment[]) {
     : standing === 'unreadable' ? 'Source unreadable'
     : standing === 'work' ? 'Work in progress'
     : latest?.label ?? 'Handled';
-  // What is still open: the pending question, else the oldest statement still waiting.
   const lead = standing === 'decision' && asked ? asked.body : (open.at(-1) ?? unreadable.at(-1) ?? running.at(-1))?.message.body ?? '';
   return { standing, label, lead, latest, count: said.length, asked };
 }

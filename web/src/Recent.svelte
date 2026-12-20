@@ -8,7 +8,6 @@
     const question = decisionOf(data, message);
     return question ? `Decision · ${firstLine(question.body, 90)}` : `Reply · ${threadTitle(data, thread)}`;
   };
-  /** Long session identifiers never reach a row: keep the name before the first hexadecimal run. */
   const shortName = (actor: string | null) => shortActor(actorName(data, actor));
   const same = (a: string, b: string) => { const [x, y] = [a, b].map(t => t.toLowerCase().replace(/[\s.。!?]+/g, '')); return !x || !y || x === y || y.startsWith(x) || x.startsWith(y); };
   const stands = (item: Item) => standingOf(data, item.thread, item.said);
