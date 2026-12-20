@@ -311,14 +311,16 @@ fn recover_slot(slot: &Value, owner: &str, ready: &[String]) -> Result<Dispositi
             .ok()
             .and_then(|written| written.elapsed().ok())
             .is_some_and(|age| age < PENDING);
-        // A member that took one of the tasks it was woken for is no longer starting.
+        // A member that took one of the tasks it was woken for is no longer starting; one woken
+        // only for stopped work lists none and is never counted against ready tasks.
         let listed: Vec<&str> = record["ready"]
             .as_array()
             .into_iter()
             .flatten()
             .filter_map(Value::as_str)
             .collect();
-        let pending = young && listed.iter().all(|id| ready.iter().any(|r| r == id));
+        let pending =
+            young && !listed.is_empty() && listed.iter().all(|id| ready.iter().any(|r| r == id));
         return Ok(Disposition::Live { pending });
     }
     slots::release(token, false)?;

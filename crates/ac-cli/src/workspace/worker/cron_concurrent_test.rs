@@ -119,7 +119,7 @@ fn fixture(root: &Path) -> (std::path::PathBuf, std::path::PathBuf, std::path::P
 fn script(bin: &Path, body: &str) {
     use std::os::unix::fs::PermissionsExt;
     let fake = bin.join("codex");
-    fs::write(&fake, format!("#!/bin/sh\n{body}\n")).unwrap();
+    fs::write(&fake, format!(concat!("#!", "/bin/sh\n{}\n"), body)).unwrap();
     fs::set_permissions(&fake, fs::Permissions::from_mode(0o755)).unwrap();
 }
 

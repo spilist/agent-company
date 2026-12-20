@@ -157,7 +157,7 @@ pub(super) fn tick(
     };
     if tasks.len() + stopped.len() <= recovery.pending {
         return Ok(json!({
-            "act": if tasks.is_empty() && waiting.is_empty() { "idle" } else { "covered" }, "ready": tasks.len(),
+            "act": match (tasks.is_empty(), waiting.is_empty()) { (false, _) => "covered", (true, true) => "idle", (true, false) => "waiting" }, "ready": tasks.len(),
             "stopped": waiting.len(), "live": recovery.live, "pending": recovery.pending,
             "recovered": recovery.released, "held": recovery.held, "route_return": early,
         }));
@@ -165,7 +165,7 @@ pub(super) fn tick(
     let cursor = read_cursor(state);
     let Some((index, cli)) = choose(clis, cursor, &on_path) else {
         return Ok(
-            json!({"act": "no_cli", "ready": tasks.len(), "stopped": waiting.len(), "wanted": clis, "held": recovery.held, "route_return": early}),
+            json!({"act": "no_cli", "ready": tasks.len(), "stopped": waiting.len(), "live": recovery.live, "pending": recovery.pending, "wanted": clis, "held": recovery.held, "route_return": early}),
         );
     };
     let ac = std::env::current_exe()?;
@@ -180,7 +180,7 @@ pub(super) fn tick(
                     .contains("could not be prepared and stays free") =>
         {
             return Ok(json!({
-                "act": "no_slot", "ready": tasks.len(), "stopped": waiting.len(), "live": recovery.live,
+                "act": "no_slot", "ready": tasks.len(), "stopped": waiting.len(), "live": recovery.live, "pending": recovery.pending,
                 "recovered": recovery.released, "held": recovery.held, "reason": error.to_string(),
             }));
         }
