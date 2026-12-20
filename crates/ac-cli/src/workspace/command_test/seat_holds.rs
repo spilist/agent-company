@@ -412,3 +412,51 @@ fn flow_reports_hidden_conversations_beyond_twelve() {
     assert!(lines.contains("requests more 1"), "{lines}");
     w.stop();
 }
+
+fn flow_of_passing_report(evidence: serde_json::Value) -> serde_json::Value {
+    let w = Workspace::new();
+    w.open();
+    let task = "ws-request-task";
+    let take = w.apply(
+        "pick",
+        "worker-a",
+        json!({"operation":"take","task":task,"expected":w.basis()}),
+    );
+    let reported = w.apply(
+        "deliver",
+        "worker-a",
+        json!({"operation":"report","task":task,"expected":w.basis(),"sortie":take["result"]["key"],"summary":"Done","commit":"b".repeat(40),"evidence":evidence,"gate":{"status":"pass","observation":"cargo xtask verify passed"}}),
+    );
+    assert!(reported["error"].is_null(), "{reported}");
+    w.show()["home"]["flow"].clone()
+}
+
+#[test]
+fn flow_shows_a_passing_report_whose_queue_row_the_queue_refuses() {
+    let row = |mode: &str| json!({"reference":"ac:queue","observation":mode});
+    for (name, evidence) in [
+        ("typo", json!([row("routne")])),
+        ("duplicate", json!([row("routine"), row("routine")])),
+        (
+            "missing",
+            json!([{"reference":"fixture","observation":"x"}]),
+        ),
+    ] {
+        let flow = flow_of_passing_report(evidence);
+        let text = flow.to_string();
+        assert!(text.contains("outside queue"), "{name}: {text}");
+        assert!(
+            flow["summary"]
+                .as_str()
+                .unwrap()
+                .contains("1 outside queue"),
+            "{name}: {text}"
+        );
+    }
+    let typo = flow_of_passing_report(json!([row("routne")])).to_string();
+    assert!(typo.contains("invalid ac:queue row"), "{typo}");
+    for mode in ["routine", "decision"] {
+        let flow = flow_of_passing_report(json!([row(mode)])).to_string();
+        assert!(!flow.contains("outside queue"), "{mode}: {flow}");
+    }
+}

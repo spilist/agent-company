@@ -1,5 +1,6 @@
+use super::super::landing;
 use super::GoalWork;
-use crate::journal::{generated::Phase, types::Report};
+use crate::journal::{GateStatus, generated::Phase, types::Report};
 use crate::workspace::types::{Level, Target, View};
 use serde::Serialize;
 use std::collections::HashMap;
@@ -25,12 +26,29 @@ fn short(s: &str) -> String {
     line
 }
 
+fn handoff_fault(w: &GoalWork, report: Option<&Report>) -> Option<&'static str> {
+    if w.phase != Phase::Reported || w.repository != "ac" {
+        return None;
+    }
+    let r = report.filter(|r| r.commit.is_some())?;
+    if !r.evidence.iter().any(|e| e.reference == "ac:queue") {
+        return Some("missing ac:queue");
+    }
+    let mode = landing::serial::queue_mode(
+        r.evidence
+            .iter()
+            .map(|e| (Some(e.reference.as_str()), Some(e.observation.as_str()))),
+    );
+    let passed = r
+        .gate
+        .as_ref()
+        .is_some_and(|g| g.status == GateStatus::Pass);
+    (passed && !landing::generated::serial_entry(true, mode.is_some(), &mode))
+        .then_some("invalid ac:queue row")
+}
+
 fn missing_handoff(w: &GoalWork, report: Option<&Report>) -> bool {
-    w.phase == Phase::Reported
-        && w.repository == "ac"
-        && report.is_some_and(|r| {
-            r.commit.is_some() && !r.evidence.iter().any(|e| e.reference == "ac:queue")
-        })
+    handoff_fault(w, report).is_some()
 }
 
 fn reason(w: &GoalWork, report: Option<&Report>, waiting_why: Option<&str>) -> String {
@@ -40,8 +58,8 @@ fn reason(w: &GoalWork, report: Option<&Report>, waiting_why: Option<&str>) -> S
     if w.phase == Phase::Waiting {
         return short(waiting_why.unwrap_or(&w.standing));
     }
-    if missing_handoff(w, report) {
-        return format!("outside queue · missing ac:queue · {}", short(&w.standing));
+    if let Some(fault) = handoff_fault(w, report) {
+        return format!("outside queue · {fault} · {}", short(&w.standing));
     }
     short(&w.standing)
 }
