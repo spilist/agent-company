@@ -189,7 +189,7 @@ You may use subagents for independent parts and for read-only review that does n
         // The pane need not inherit the selecting service's environment.
         record["quota_base"] = json!(base);
     }
-    let (begun, _) = begin(&record, &tree, &files).map_err(StartFailure::held)?;
+    let (begun, _) = begin(&record, &tree, &files, None).map_err(StartFailure::held)?;
     let cwd = begun.cwd.to_string_lossy();
     let save = |record: &Value| write(token, files.join("worker.json"), record.to_string());
     let release_slot = || slots::release(token, false).map_err(StartFailure::held);

@@ -412,7 +412,7 @@ pub(super) fn entry_config(
     let pair = pair?;
     let go_fallback = record["go_fallback"] == true;
     let fallback = pair.entry_fallback(binding, go_fallback, snapshot);
-    let go_first = rotation_generated::go_first(false, fallback);
+    let go_first = rotation_generated::go_first(record["free_exhausted"] == true, fallback);
     Some(if go_first {
         pair.go_config()
     } else {
@@ -439,6 +439,7 @@ pub(super) fn begin(
     record: &Value,
     tree: &Path,
     files: &Path,
+    entry_go_first: Option<bool>,
 ) -> Result<(ac_agents::Start, Option<Pair>)> {
     let worker = ac_agents::worker::worker(record["agent"].as_str().unwrap_or_default())
         .ok_or("AGENT is not a known agent")?;
@@ -456,10 +457,12 @@ pub(super) fn begin(
         )
         .map_err(|e| format!("This automatic OpenCode start has no valid model pair: {e}"))?;
         // The v2 interactive command has no --model; the configuration names it.
-        let go_first = rotation_generated::go_first(
-            record["free_exhausted"] == true,
-            record["go_fallback"] == true,
-        );
+        let go_first = entry_go_first.unwrap_or_else(|| {
+            rotation_generated::go_first(
+                record["free_exhausted"] == true,
+                record["go_fallback"] == true,
+            )
+        });
         let argument = (record["account_binding"]["opencode_db"] != true).then_some(if go_first {
             pair.go.as_str()
         } else {

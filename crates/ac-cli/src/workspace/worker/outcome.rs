@@ -260,12 +260,15 @@ impl Check<'_> {
             key,
         };
         let Some(p) = self.agent else {
+            if let Some(note) = super::limit_recovery::settle_absent(&context) {
+                return Ok(Some(note));
+            }
             super::limit_recovery::cleanup(&context);
             return Ok(None);
         };
         let limit = self.current_limit(p);
         let note = super::limit_recovery::observe(&context, self.record, self.sortie, p, limit);
-        if self.sortie["id"].is_null() {
+        if self.sortie["id"].is_null() || super::limit_recovery::stopping(self.files) {
             return Ok(note);
         }
         let Some(sample) = self.sample(p, true) else {

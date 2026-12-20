@@ -1,7 +1,7 @@
 use super::{
     client,
     launch::{self, Pair},
-    reclaim, rotation_generated, window,
+    limit_stop, reclaim, rotation_generated,
 };
 use crate::workspace::types::WorkerLimit;
 use serde::{Deserialize, Serialize};
@@ -13,15 +13,27 @@ const LOCK: &str = "free-limit.lock";
 const CONTINUE: &str = "Continue from where you left off.";
 
 #[derive(Default, Serialize, Deserialize)]
-struct Saved {
-    episode: String,
-    state: String,
-    reason: String,
+pub(super) struct Saved {
+    pub(super) episode: String,
+    pub(super) state: String,
+    pub(super) reason: String,
     condition: bool,
     #[serde(default)]
     clean: bool,
     #[serde(default)]
     had_uncertain: bool,
+    #[serde(default)]
+    pub(super) task: String,
+    #[serde(default)]
+    pub(super) handoff_branch: String,
+    #[serde(default)]
+    pub(super) handoff_commit: String,
+    #[serde(default)]
+    pub(super) commented: bool,
+    #[serde(default)]
+    pub(super) preserved: bool,
+    #[serde(default)]
+    pub(super) recorded: bool,
 }
 
 pub(super) struct Context<'a> {
@@ -33,7 +45,7 @@ pub(super) struct Context<'a> {
     pub key: &'a Path,
 }
 
-fn clean(text: &str) -> String {
+pub(super) fn clean(text: &str) -> String {
     text.chars()
         .filter(|c| !c.is_control())
         .collect::<String>()
@@ -53,8 +65,7 @@ fn load(files: &Path) -> Saved {
 }
 
 fn save(ctx: &Context<'_>, state: &Saved) -> bool {
-    serde_json::to_vec(state)
-        .is_ok_and(|bytes| window::write(ctx.token, ctx.files.join(STATE), bytes).is_ok())
+    limit_stop::save(ctx.token, ctx.files, state)
 }
 
 fn lock(files: &Path) -> Option<fs::File> {
@@ -63,7 +74,7 @@ fn lock(files: &Path) -> Option<fs::File> {
     Some(file)
 }
 
-fn show_condition(ctx: &Context<'_>, state: &mut Saved, reason: &str) -> bool {
+pub(super) fn show_condition(ctx: &Context<'_>, state: &mut Saved, reason: &str) -> bool {
     state.reason = reason.to_owned();
     state.condition = true;
     state.clean = true;
@@ -104,12 +115,28 @@ fn clear_condition(ctx: &Context<'_>, state: &mut Saved) {
 
 pub(super) fn release_guard(
     files: &Path,
+    token: &str,
+    base: &str,
     endpoint: &str,
     key: &Path,
     name: &str,
     read: impl FnOnce() -> super::Result<Option<u64>>,
 ) -> super::Result<fs::File> {
     let guard = lock(files).ok_or("Free-limit cleanup is busy")?;
+    let mut state = load(files);
+    if matches!(state.state.as_str(), "stopping" | "stopped") {
+        let ctx = Context {
+            name,
+            token,
+            files,
+            endpoint,
+            base,
+            key,
+        };
+        let record: Value = serde_json::from_slice(&fs::read(files.join("worker.json"))?)?;
+        limit_stop::finish_release(&ctx, &record, &mut state)
+            .map_err(|error| format!("Free-limit safe stop is not complete: {error}"))?;
+    }
     if let Some(sequence) = read()? {
         reclaim::retract_limit(endpoint, key, name, sequence)?;
     }
@@ -148,6 +175,27 @@ pub(super) fn note_says(
     says
 }
 
+pub(super) fn settle_absent(ctx: &Context<'_>) -> Option<String> {
+    let _guard = lock(ctx.files)?;
+    let mut state = load(ctx.files);
+    if !matches!(state.state.as_str(), "stopping" | "stopped") {
+        return None;
+    }
+    let record = match fs::read(ctx.files.join("worker.json")) {
+        Ok(bytes) => match serde_json::from_slice::<Value>(&bytes) {
+            Ok(record) => record,
+            Err(_) => return Some(state.reason.clone()),
+        },
+        Err(_) => return Some(state.reason.clone()),
+    };
+    let _ = limit_stop::finish_release(ctx, &record, &mut state);
+    Some(state.reason.clone())
+}
+
+pub(super) fn stopping(files: &Path) -> bool {
+    matches!(load(files).state.as_str(), "stopping" | "stopped")
+}
+
 pub(super) fn cleanup(ctx: &Context<'_>) {
     let Some(_guard) = lock(ctx.files) else {
         return;
@@ -159,7 +207,7 @@ pub(super) fn cleanup(ctx: &Context<'_>) {
     }
 }
 
-fn authorize(
+pub(super) fn authorize(
     view: &Value,
     task: &str,
     sortie: Option<&str>,
@@ -206,6 +254,7 @@ fn ready(
     pane: &super::overlord::Pane,
     limit: &WorkerLimit,
     sortie: &Value,
+    episode: &str,
 ) -> std::result::Result<(Pair, launch::Credit), &'static str> {
     if record["agent"] != "opencode" {
         return Err("the worker is not an OpenCode worker");
@@ -232,18 +281,6 @@ fn ready(
     {
         return Err("the pane no longer runs the recorded OpenCode session");
     }
-    let capabilities = super::overlord::capabilities(ctx.base)
-        .map_err(|_| "the installed Overlord capabilities could not be read before recovery")?;
-    if capabilities["delivery_model"].as_bool() != Some(true) {
-        return Err(
-            "the installed Overlord does not support OpenCode model switches; restart or upgrade it",
-        );
-    }
-    if capabilities["delivery_restore_model"].as_bool() != Some(true) {
-        return Err(
-            "the installed Overlord cannot restore a model after refused continuation; restart or upgrade it",
-        );
-    }
     let binding: ac_agents::account::Binding =
         serde_json::from_value(record["account_binding"].clone())
             .map_err(|_| "no automatic OpenCode login is recorded")?;
@@ -256,6 +293,26 @@ fn ready(
         .verify(super::rotation::PROVIDER_KEYS)
         .map_err(|_| "the OpenCode login no longer matches the start")?;
     let credit = launch::go_credit(&binding, snapshot.as_ref());
+    if !binding.record_free_exhausted(
+        limit.failed_at,
+        &limit.provider_session,
+        limit.after_seq,
+        episode,
+    ) {
+        return Err("the field free-limit observation could not be saved before recovery");
+    }
+    let capabilities = super::overlord::capabilities(ctx.base)
+        .map_err(|_| "the installed Overlord capabilities could not be read before recovery")?;
+    if capabilities["delivery_model"].as_bool() != Some(true) {
+        return Err(
+            "the installed Overlord does not support OpenCode model switches; restart or upgrade it",
+        );
+    }
+    if capabilities["delivery_restore_model"].as_bool() != Some(true) {
+        return Err(
+            "the installed Overlord cannot restore a model after refused continuation; restart or upgrade it",
+        );
+    }
     Ok((pair, credit))
 }
 
@@ -280,6 +337,13 @@ fn free_limit(
             format!("worker-limit-{}", crate::storage::digest(seed.as_bytes()))
         }
     };
+    if state.state == "stopped" {
+        return state.reason.clone();
+    }
+    if state.state == "stopping" {
+        let _ = limit_stop::complete_stop(ctx, record, state);
+        return state.reason.clone();
+    }
     if state.episode != episode {
         clear_condition(ctx, state);
         let condition = state.condition;
@@ -298,7 +362,12 @@ fn free_limit(
         show_condition(ctx, state, &state.reason.clone());
         return state.reason.clone();
     }
-    let (pair, credit) = match ready(ctx, record, pane, limit, sortie) {
+    if let Ok(caps) = super::overlord::capabilities(ctx.base)
+        && limit_stop::no_live_switch(&caps)
+    {
+        return limit_stop::stop_unswitchable(ctx, record, pane, limit, sortie, state, &episode);
+    }
+    let (pair, credit) = match ready(ctx, record, pane, limit, sortie, &episode) {
         Ok(values) => values,
         Err(reason) => {
             state.state = "blocked".into();
@@ -397,95 +466,5 @@ pub(super) fn observe(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn view() -> Value {
-        json!({
-            "journal": {"tasks": [{
-                "id": "task", "state": {"phase": "running", "revision": 2, "generation": 1},
-                "current_sortie": "sortie",
-                "sorties": [{
-                    "id": "sortie", "owner": "w5",
-                    "basis": {"mission_revision": 1, "revision": 2, "generation": 1}
-                }]
-            }]},
-            "threads": [{"id": "task", "target": {"kind": "task", "id": "task"}, "session": "w5"}],
-            "grants": [{"id": "w5-grant", "revoked_at": null}]
-        })
-    }
-
-    #[test]
-    fn authority_requires_the_same_live_task_take_route_and_grant() {
-        assert_eq!(authorize(&view(), "task", Some("sortie"), "w5"), Ok(()));
-        let mut changed = view();
-        changed["journal"]["tasks"][0]["state"]["phase"] = json!("reported");
-        assert_eq!(
-            authorize(&changed, "task", Some("sortie"), "w5"),
-            Err("the worker task or take changed before recovery")
-        );
-        let mut changed = view();
-        changed["journal"]["tasks"][0]["current_sortie"] = json!("other");
-        assert_eq!(
-            authorize(&changed, "task", Some("sortie"), "w5"),
-            Err("the worker task or take changed before recovery")
-        );
-        let mut changed = view();
-        changed["journal"]["tasks"][0]["state"]["revision"] = json!(3);
-        assert_eq!(
-            authorize(&changed, "task", Some("sortie"), "w5"),
-            Err("the worker task or take changed before recovery")
-        );
-        let mut changed = view();
-        changed["journal"]["tasks"][0]["state"]["generation"] = json!(2);
-        assert_eq!(
-            authorize(&changed, "task", Some("sortie"), "w5"),
-            Err("the worker task or take changed before recovery")
-        );
-        let mut changed = view();
-        changed["journal"]["tasks"][0]["sorties"][0]["owner"] = json!("w6");
-        assert_eq!(
-            authorize(&changed, "task", Some("sortie"), "w5"),
-            Err("the worker take owner changed before recovery")
-        );
-        let mut changed = view();
-        changed["journal"]["tasks"][0]["sorties"] = json!([]);
-        assert_eq!(
-            authorize(&changed, "task", Some("sortie"), "w5"),
-            Err("the worker take is no longer present")
-        );
-        let mut changed = view();
-        changed["threads"][0]["session"] = json!("w6");
-        assert_eq!(
-            authorize(&changed, "task", Some("sortie"), "w5"),
-            Err("the task route changed before recovery")
-        );
-        let mut changed = view();
-        changed["grants"][0]["revoked_at"] = json!("2026-01-01T00:00:00Z");
-        assert_eq!(
-            authorize(&changed, "task", Some("sortie"), "w5"),
-            Err("the worker grant was revoked before recovery")
-        );
-        let mut changed = view();
-        changed["grants"] = json!([]);
-        assert_eq!(
-            authorize(&changed, "task", Some("sortie"), "w5"),
-            Err("the worker grant is no longer present")
-        );
-        let mut pre = view();
-        pre["journal"]["tasks"][0]["state"]["phase"] = json!("ready");
-        pre["journal"]["tasks"][0]["current_sortie"] = Value::Null;
-        assert_eq!(authorize(&pre, "task", None, "w5"), Ok(()));
-        pre["journal"]["tasks"][0]["state"]["phase"] = json!("running");
-        assert_eq!(
-            authorize(&pre, "task", None, "w5"),
-            Err("the worker task or take changed before recovery")
-        );
-        pre["journal"]["tasks"][0]["state"]["phase"] = json!("ready");
-        pre["journal"]["tasks"][0]["current_sortie"] = json!("other");
-        assert_eq!(
-            authorize(&pre, "task", None, "w5"),
-            Err("the worker task or take changed before recovery")
-        );
-    }
-}
+#[path = "limit_recovery_tests.rs"]
+mod tests;

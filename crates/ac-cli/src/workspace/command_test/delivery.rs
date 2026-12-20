@@ -31,6 +31,7 @@ struct Stand {
     on_create: Option<Box<dyn FnOnce() + Send>>,
     quota: Option<Box<dyn Fn() -> Option<Value> + Send>>,
     extensions: Vec<Value>,
+    mac: bool,
     posts: Vec<(bool, u16, Value)>,
 }
 
@@ -111,9 +112,19 @@ impl Overlord {
         } else if head.starts_with("get /api/screen?") {
             (200, json!({"text":stand.screen,"cursor":{"x":2,"y":1}}))
         } else if head.starts_with("get /api/capabilities ") {
+            let model = !stand.mac
+                && stand
+                    .extensions
+                    .iter()
+                    .any(|e| e["id"] == "opencode" && e["enabled"] == true);
+            let delivery = if stand.mac {
+                json!(["claude", "codex", "muse"])
+            } else {
+                json!(["claude", "codex", "muse", "opencode"])
+            };
             (
                 200,
-                json!({"extensions":stand.extensions,"delivery":["claude","codex","muse","opencode"],"delivery_model":stand.extensions.iter().any(|e| e["id"] == "opencode" && e["enabled"] == true),"delivery_restore_model":stand.extensions.iter().any(|e| e["id"] == "opencode" && e["enabled"] == true)}),
+                json!({"extensions":stand.extensions,"delivery":delivery,"delivery_model":model,"delivery_restore_model":model}),
             )
         } else if head.starts_with("get /api/quotas ") {
             let Some(snapshot) = stand.quota_reply() else {
@@ -181,6 +192,9 @@ impl Overlord {
     pub(super) fn extensions(&self, extensions: Vec<Value>) {
         self.0.lock().unwrap().extensions = extensions;
     }
+    pub(super) fn mac(&self) {
+        self.0.lock().unwrap().mac = true;
+    }
     fn then(&self, panes: Vec<Value>) {
         self.0.lock().unwrap().then = Some(panes);
     }
@@ -232,36 +246,29 @@ pub(super) fn until<T>(what: &str, mut ready: impl FnMut() -> Option<T>) -> T {
         std::thread::sleep(Duration::from_millis(50));
     }
 }
-
 #[path = "worker_helpers.rs"]
 pub(super) mod worker_helpers;
 fn receiver(w: &Workspace, word: &str) -> Value {
     idle::wait_receiver(w, word, None)
 }
-
 fn seen(w: &Workspace, index: usize) -> bool {
     w.show()["delivery"]["attempts"][index]["seen_at"].is_string()
 }
-
 fn say(w: &Workspace, actor: &str, thread: &str, body: &str) {
     let comment = json!({"operation":"comment","thread":thread,"body":body});
     w.apply(body, actor, comment);
 }
-
 fn sql(w: &Workspace, statement: &str) {
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
     db.busy_timeout(Duration::from_secs(5)).unwrap();
     db.execute_batch(statement).unwrap();
 }
-
 const EXPIRE: &str =
     "UPDATE workspace_deliveries SET sent_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','-31 seconds')";
 const OWN: &str = "thread-worker-a";
-
 fn started(panes: Vec<Value>) -> (Workspace, Overlord, String) {
     begun("codex", panes)
 }
-
 fn begun(engine: &str, panes: Vec<Value>) -> (Workspace, Overlord, String) {
     let mut w = Workspace::empty();
     let stand = Overlord::start(&w, panes);
@@ -276,7 +283,6 @@ fn begun(engine: &str, panes: Vec<Value>) -> (Workspace, Overlord, String) {
     let thread = w.show()["threads"][0]["id"].as_str().unwrap().to_owned();
     (w, stand, thread)
 }
-
 #[test]
 fn input_is_typed_once_through_overlord_to_the_one_ready_pane_of_its_session() {
     let own = |state: &str, more: Value| pane("%1", "codex", OWN, state, more);
@@ -308,7 +314,6 @@ fn input_is_typed_once_through_overlord_to_the_one_ready_pane_of_its_session() {
     let count = std::fs::read_dir(markers).unwrap().count();
     assert_eq!(count, 0, "an agent without the channel");
     assert_eq!(w.show()["delivery"]["pending"][0]["count"], 1);
-
     stand.draft("human is typing");
     stand.set(with(vec![idle(json!({}))]));
     assert_ne!(stand.post(409, 0)["id"], stand.post(409, 1)["id"]);
@@ -322,7 +327,6 @@ fn input_is_typed_once_through_overlord_to_the_one_ready_pane_of_its_session() {
     let waiting = receiver(&w, "ready");
     assert_eq!(waiting["detail"], "overlord: input box is not empty");
     assert_eq!(waiting["label"], "Waiting to deliver");
-
     stand.draft("");
     let first = stand.post(200, 0);
     let view = w.show();
@@ -339,7 +343,6 @@ fn input_is_typed_once_through_overlord_to_the_one_ready_pane_of_its_session() {
     assert!(attempt["sent_at"].is_string() && attempt["seen_at"].is_null());
     assert_eq!(view["delivery"]["pending"], json!([]));
     assert_eq!(view["comments"][0]["acknowledged_by"], json!(["worker-a"]));
-
     say(&w, "commander", &thread, "second");
     stand.rounds();
     assert_eq!(stand.posts(200).len(), 1, "one text in flight");
@@ -349,7 +352,6 @@ fn input_is_typed_once_through_overlord_to_the_one_ready_pane_of_its_session() {
     stand.rounds();
     assert_eq!(stand.posts(200).len(), 1, "a restart types nothing again");
     assert_eq!(w.show()["delivery"]["pending"][0]["count"], 1);
-
     sql(&w, EXPIRE);
     let second = stand.post(200, 1);
     let text = second["text"].as_str().unwrap();
@@ -367,7 +369,6 @@ fn input_is_typed_once_through_overlord_to_the_one_ready_pane_of_its_session() {
     until("the second text seen", || seen(&w, 1).then_some(()));
     assert!(!seen(&w, 0), "the first stays sent, not seen");
 }
-
 #[test]
 fn held_input_leaves_in_bounded_batches_and_an_unanswered_request_is_never_repeated() {
     let own = |more: Value| pane("%1", "codex", OWN, "idle", more);
@@ -392,7 +393,6 @@ fn held_input_leaves_in_bounded_batches_and_an_unanswered_request_is_never_repea
     assert_eq!(text.matches("\nFrom automat at ").count(), 50, "{text}");
     assert!(text.contains(mark) && !text.contains("> person"), "{text}");
     assert_eq!(w.show()["delivery"]["pending"][0]["count"], 2);
-
     stand.answers(Some((500, "broken")));
     sql(&w, EXPIRE);
     let lost = stand.post(500, 0);

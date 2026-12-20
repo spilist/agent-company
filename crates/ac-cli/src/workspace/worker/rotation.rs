@@ -24,7 +24,6 @@ pub(super) struct Entry {
     pub account: String,
     pub enabled: bool,
 }
-
 pub(super) fn discovering(path: &Path) -> Result<bool> {
     if std::env::var_os("AC_WORKER_AGENTS").is_some_and(|v| !v.is_empty()) {
         return Ok(false);
@@ -261,7 +260,8 @@ pub(super) fn select_with(
                         free: bound.is_some_and(|(_, (_, pair), exhausted)| {
                             rotation_generated::free_route_available(pair.is_some(), *exhausted)
                         }),
-                        unreadable: bound.is_some_and(|(b, _, _)| usage_unreadable(b)),
+                        unreadable: bound
+                            .is_some_and(|(b, _, exhausted)| usage_unreadable(b) && !*exhausted),
                         listed: config.as_ref().is_some_and(|entries| {
                             bound.is_some_and(|(b, _, _)| {
                                 enabled_entry_names(entries, agent, b.account())

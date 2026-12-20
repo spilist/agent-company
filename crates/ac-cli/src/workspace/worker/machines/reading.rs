@@ -24,7 +24,7 @@ impl Reading {
             ),
             rules::usage_admits(
                 self.free_route(agent),
-                self.lane(agent).is_some_and(|l| !l.readable),
+                self.lane(agent).is_some_and(|l| !l.readable) && !self.free_exhausted,
                 self.lane(agent).is_some_and(|l| l.listed),
                 self.positive(time),
             ),

@@ -71,19 +71,19 @@ fn only_the_same_model_pair_opens_and_keeps_the_complete_free_name() {
     }
     // A record from an older release names one Go model and no pair: it is refused, not guessed.
     let old = json!({"agent":"opencode","model":"opencode-go/kimi-k3","account_binding":{"opencode_db":true}});
-    assert!(begin(&old, Path::new("/tree"), Path::new("/files")).is_err());
+    assert!(begin(&old, Path::new("/tree"), Path::new("/files"), None).is_err());
     let mut record = json!({"agent":"opencode","model":free,"go_model":go,"go_fallback":false,
                             "account_binding":{"opencode_db":true}});
-    let (start, parsed) = begin(&record, Path::new("/tree"), Path::new("/files")).unwrap();
+    let (start, parsed) = begin(&record, Path::new("/tree"), Path::new("/files"), None).unwrap();
     assert!(!start.argv.contains(&"--model".into()));
     assert_eq!(parsed.unwrap(), pair);
     record["account_binding"]["opencode_db"] = json!(false);
     record["go_fallback"] = json!(true);
-    let (start, parsed) = begin(&record, Path::new("/tree"), Path::new("/files")).unwrap();
+    let (start, parsed) = begin(&record, Path::new("/tree"), Path::new("/files"), None).unwrap();
     assert_eq!(&start.argv[1..3], ["--model", free]);
     assert_eq!(parsed.unwrap(), pair);
     record["free_exhausted"] = json!(true);
-    let (start, parsed) = begin(&record, Path::new("/tree"), Path::new("/files")).unwrap();
+    let (start, parsed) = begin(&record, Path::new("/tree"), Path::new("/files"), None).unwrap();
     assert_eq!(&start.argv[1..3], ["--model", go]);
     assert!(!start.argv.iter().any(|argument| argument == free));
     assert_eq!(parsed.unwrap(), pair);
