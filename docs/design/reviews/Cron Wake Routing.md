@@ -1,4 +1,4 @@
-# Cron wake routing and slot release
+This investigation supplements [Worker Turns](../Worker%20Turns.md).
 
 A real wake read ready work and ran a CLI non-interactively, but take was refused with `The authenticated actor lacks authority, routing or current evidence for this operation`. The worker had a standing company work grant while the ready task was routed to the main role. The same run observed a dirty checkout preventing release, and the service saw the default slot count. The wake did not complete a task; it is not end-to-end proof.
 
