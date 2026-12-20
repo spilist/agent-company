@@ -16,6 +16,7 @@ pub(super) mod holdings;
 mod launch;
 mod limit_peer;
 mod limit_recovery;
+mod limit_stop;
 mod lost_restart;
 mod lost_seat;
 pub(crate) mod machines;
@@ -24,7 +25,7 @@ mod pi_setup;
 mod reclaim;
 mod shortcut;
 mod sweep;
-use launch::{KEPT, begin, entry_config, record_fallback};
+use launch::{KEPT, record_fallback};
 pub(super) use reclaim::repository;
 use reclaim::{base, conversation, held, named, source};
 mod pass;
@@ -43,10 +44,8 @@ mod trust_alert;
 pub(super) mod usage;
 mod window;
 use window::{prompt_tail, window};
-
 mod help;
 use help::HELP;
-
 fn start(
     store: &Path,
     endpoint: &str,
@@ -265,7 +264,6 @@ fn start(
     }
     Ok(record)
 }
-
 fn enter(name: &str) -> Result<()> {
     let (token, tree, files, mut record) = held(name)?;
     record["free_exhausted"] = Value::Null;
@@ -299,13 +297,6 @@ fn enter(name: &str) -> Result<()> {
         record_not_started(error.to_string())?;
         return Err(error.into());
     }
-    let (mut start, pair) = match begin(&record, &tree, &files) {
-        Ok(begun) => begun,
-        Err(error) => {
-            record_not_started(error.to_string())?;
-            return Err(error);
-        }
-    };
     // Keep the parent's slot root stable even when AC_SLOTS is relative.
     let snapshot = launch::entry_quotas(&record);
     let mut provider_key = None;
@@ -329,7 +320,16 @@ fn enter(name: &str) -> Result<()> {
         }
         Some(binding)
     };
-    let entry_config = entry_config(binding.as_ref(), pair.as_ref(), &record, snapshot.as_ref());
+    let (mut start, _pair, entry_config) = limit_stop::enter_setup(
+        &mut record,
+        binding.as_ref(),
+        snapshot.as_ref(),
+        &tree,
+        &files,
+    )
+    .inspect_err(|error| {
+        let _ = record_not_started(error.to_string());
+    })?;
     let mut pi_limit = None;
     let mut pi_root = None;
     if record["agent"] == "pi" {

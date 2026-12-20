@@ -322,6 +322,8 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
             } else {
                 match super::super::limit_recovery::release_guard(
                     &files,
+                    &token,
+                    base,
                     endpoint,
                     &key,
                     name,

@@ -415,6 +415,8 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
                     .then(|| {
                         super::limit_recovery::release_guard(
                             &files,
+                            &token,
+                            &base,
                             endpoint,
                             &worker_key,
                             name,
