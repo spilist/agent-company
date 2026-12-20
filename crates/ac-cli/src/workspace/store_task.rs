@@ -102,6 +102,31 @@ pub(super) fn history_sources(interpretations: &[Value], task: Option<&str>) -> 
     interpretations.iter().filter(keep).cloned().collect()
 }
 
+/// One conversation's comments as `viewer` sees them in its ordinary state: the same rows and
+/// the same [viewer projection](drop_controller_notices), which decides each conversation from
+/// its own comments, so narrowing before projecting equals projecting the whole state and then
+/// narrowing. It reads no board, journal or history.
+pub(in crate::workspace) fn thread_comments(
+    root: &Path,
+    viewer: &str,
+    thread: &str,
+) -> Result<Value> {
+    journal::store::validate_key(thread)?;
+    super::snapshot::read(root, |tx| {
+        let exists: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM workspace_threads WHERE id=?1)",
+            [thread],
+            |row| row.get(0),
+        )?;
+        if !exists {
+            return Err(format!("No thread {thread} is visible in this workspace").into());
+        }
+        let mut comments = comments_for(tx, &[thread])?;
+        drop_controller_notices(Some(viewer), &mut comments);
+        Ok(json!({"thread": thread, "comments": comments}))
+    })
+}
+
 pub(super) fn drop_controller_notices(viewer: Option<&str>, comments: &mut Vec<Comment>) {
     if viewer != Some("commander") {
         return;

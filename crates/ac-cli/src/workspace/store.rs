@@ -18,6 +18,7 @@ pub(super) use history::journal as read_journal;
 pub(super) use history::terminal;
 use replay::replay;
 pub(super) use seat_view::seat_view;
+pub(super) use task_view::thread_comments;
 
 #[derive(Debug)]
 pub struct ReceiptUncertain(pub(crate) String);

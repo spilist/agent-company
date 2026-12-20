@@ -89,7 +89,7 @@ impl Observation {
     }
 }
 
-fn read<T>(root: &Path, consume: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
+pub(super) fn read<T>(root: &Path, consume: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
     let mut db = storage::read_database(&root.join("journal.sqlite3"))?;
     let tx = db.transaction()?;
     super::schema(&tx)?;

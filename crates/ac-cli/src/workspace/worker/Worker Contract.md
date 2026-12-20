@@ -866,7 +866,7 @@ State lives in `STORE/worker-reviewers.sqlite` (bounded to recent terminal rows 
 
 The [publisher](reviewer/mod.rs#post_comment) marks every result part and failure notice as an automatic review comment without a decision report.
 These notices leave human questions open and carry no landing decision authority.
-[Receipt checks](reviewer/seen.rs#Reader::seen) compare the currently displayed body of each part, including any amendments. After posting, one thread-scoped endpoint read checks all parts before a receipt is issued; recovery checks the posted parts again. The endpoint must support this scoped read: an older controller that ignores the thread selector is unconfirmed and must be upgraded before retry.
+[Receipt checks](reviewer/seen.rs#Reader::seen) compare the currently displayed body of each part, including any amendments. After posting, one [thread-scoped endpoint read](../store_task.rs#thread_comments) checks all parts before a receipt is issued; recovery checks the posted parts again. That read returns the conversation's comments as the reading key sees them in its ordinary state, with the same controller-notice projection (it hides some controller notices from the commander only), but without the acknowledgement and mark fields the board computes. The endpoint must support this scoped read: an older controller that ignores the thread selector is unconfirmed and must be upgraded before retry.
 
 The [ledger](reviewer/ledger.rs#insert_started) records the SHA-256 digest of the endpoint with trailing slashes removed in the same transaction that first claims a run ID.
 The digest stays local and expires with the run.

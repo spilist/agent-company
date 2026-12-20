@@ -32,22 +32,9 @@ pub(super) async fn snapshot(
     headers: axum::http::HeaderMap,
 ) -> std::result::Result<Response, (StatusCode, Json<Value>)> {
     if let Some(thread) = selection.thread {
-        return blocking(move || {
-            crate::journal::store::validate_key(&thread)?;
-            let db = crate::storage::database(&app.root.join("journal.sqlite3"))?;
-            let exists: bool = db.query_row(
-                "SELECT EXISTS(SELECT 1 FROM workspace_threads WHERE id=?1)",
-                [&thread],
-                |row| row.get(0),
-            )?;
-            if !exists {
-                return Err(format!("No thread {thread} is visible in this workspace").into());
-            }
-            let comments = store::comments_for(&db, &[&thread])?;
-            Ok(json!({"thread": thread, "comments": comments}))
-        })
-        .await
-        .map(IntoResponse::into_response);
+        return blocking(move || store::thread_comments(&app.root, &actor.0, &thread))
+            .await
+            .map(IntoResponse::into_response);
     }
     if selection.seat == Some(true) {
         return blocking(move || store::seat_view(&app.root, &actor.0))
