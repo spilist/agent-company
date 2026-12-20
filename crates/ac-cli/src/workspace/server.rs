@@ -299,7 +299,11 @@ async fn command(
 ) -> ApiResult {
     blocking(move || {
         super::credentials::acting(&app.root, &headers, &actor.0, input.acting.as_deref())?;
-        let receipt = store::apply(
+        let local = format!("http://{}/agent-company", app.address);
+        if actor.0 == "commander" {
+            super::delivery::withdraw_publication(&local)?;
+        }
+        let applied = store::apply(
             &app.root,
             &Request {
                 key: input.key,
@@ -308,8 +312,10 @@ async fn command(
                 command: input.command,
             },
             "authenticated_workspace",
-        )?;
-        let local = format!("http://{}/agent-company", app.address);
+        );
+        let receipt = applied?;
+        super::delivery::advance_epoch(&local).map_err(|e| store::ReceiptUncertain(format!(
+            "Request committed but the input publication could not be invalidated ({e}); retry the identical request.")))?;
         refresh_markers(&app.root, &local, Mark::Refresh).map_err(|e| store::ReceiptUncertain(
             format!("Request committed but hook marker refresh failed ({e}); retry the identical request.")))?;
         Ok(receipt)

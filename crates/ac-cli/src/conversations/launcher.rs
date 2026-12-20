@@ -9,9 +9,13 @@ use std::{
     process::{Command, Stdio},
 };
 
+mod stamp;
+use stamp::{source_fresh, source_stamp};
+
 const CURRENT: &str = ".tools/context-current";
 const GENERATIONS: &str = ".tools/context-generations";
 const MARK: &str = ".tools/context-verified";
+const SOURCE_MARKS: &str = ".tools/context-sources";
 
 fn selected() -> Result<PathBuf> {
     let target = fs::read_link(CURRENT)?;
@@ -39,7 +43,7 @@ fn entry(path: &Path) -> Result<String> {
     Ok(format!("{:x}  {name}\n", hash.finalize()))
 }
 
-fn sources() -> Result<String> {
+fn source_files() -> Result<Vec<PathBuf>> {
     fn gather(dir: &Path, files: &mut Vec<PathBuf>) -> Result<()> {
         for item in fs::read_dir(dir)? {
             let item = item?;
@@ -79,7 +83,11 @@ fn sources() -> Result<String> {
         ]
         .map(PathBuf::from),
     );
-    files.iter().map(|p| entry(p)).collect()
+    Ok(files)
+}
+
+fn sources() -> Result<String> {
+    source_files()?.iter().map(|p| entry(p)).collect()
 }
 
 fn verified(dir: &Path) -> Result<bool> {
@@ -149,7 +157,7 @@ fn run(provider: &str, pending: bool, event: Option<&str>, warning: impl Fn(&str
         .ok_or("missing checkout")?;
     env::set_current_dir(root)?;
     let checkout = env::current_dir()?;
-    let manifest = sources();
+    let stamp = source_stamp();
     if Path::new(".git").is_file()
         && fs::symlink_metadata(CURRENT).is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
     {
@@ -170,10 +178,7 @@ fn run(provider: &str, pending: bool, event: Option<&str>, warning: impl Fn(&str
     let dir = selected()?;
     let binary = env::current_dir()?.join(&dir).join("ac-context");
     let valid = verified(&dir)?;
-    let fresh = valid
-        && manifest.is_ok_and(|s| {
-            fs::read_to_string(dir.join("source.manifest")).is_ok_and(|saved| saved == s)
-        });
+    let fresh = valid && source_fresh(&dir, &checkout, &stamp);
     let compatible = valid
         && !fresh
         && Command::new(&binary)
