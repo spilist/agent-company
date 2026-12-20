@@ -479,3 +479,5 @@ fn only_the_token_reaches_the_company_board_and_one_conversation_over_http() {
 
 #[path = "mcp_check.rs"]
 mod check;
+#[path = "mcp_switch.rs"]
+mod switch;

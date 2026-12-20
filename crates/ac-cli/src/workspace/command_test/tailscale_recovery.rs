@@ -45,6 +45,16 @@ fn post_412_lost_response_and_service_url_cli_recovery() {
     let grounds = service_q["grounds"].as_str().unwrap();
     assert!(grounds.contains("--bg --service=svc:ac --https=10000"));
     assert!(grounds.contains("https://ac.example.com:10000/mcp"));
+    for expected in [
+        "AC_WORKSPACE_ENDPOINT",
+        "AC_MCP_THREAD",
+        "AC_MCP_MODE",
+        "TOKEN_FILE",
+        "workspace mcp-check",
+        "controller/journal",
+    ] {
+        assert!(grounds.contains(expected), "{expected}: {grounds}");
+    }
     answer(&w, service_json["question"].as_str().unwrap(), "나중에");
 
     seed_vault(&w);
