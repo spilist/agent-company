@@ -1,22 +1,6 @@
 use super::{Lane, Profile, Reading, profiled, routed, rules};
-use std::{collections::BTreeMap, path::Path};
-
 pub(super) fn skip_off_unless_true(off: &Option<bool>) -> bool {
     *off != Some(true)
-}
-
-pub(super) fn imported_peers(root: &Path) -> BTreeMap<String, super::Survey> {
-    let Some(serde_json::Value::Object(map)) = super::load::<serde_json::Value>(root, super::PEERS)
-    else {
-        return BTreeMap::new();
-    };
-    map.into_iter()
-        .filter_map(|(name, value)| {
-            serde_json::from_value(value)
-                .ok()
-                .map(|survey| (name, survey))
-        })
-        .collect()
 }
 
 impl Reading {
