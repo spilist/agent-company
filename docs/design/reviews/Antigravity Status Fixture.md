@@ -20,3 +20,5 @@ Forty traced repetitions passed with the shell as the executable, and the accoun
 The test still checks the selected home, storage setting, account mismatch and redaction.
 The [worker command fixture](../../../crates/ac-cli/src/workspace/command_test/machine_facts.rs) separately exercises discovery by executable name.
 Neither fixture establishes that a deployed host has a valid login.
+
+The [account attribution review](<Agy Account Attribution.md>) records the quota collector two-status boundary and cost.

@@ -190,6 +190,143 @@ fn google_status_failure_never_runs_usage_under_a_different_legacy_account() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[test]
+fn google_usage_is_attributed_only_when_post_usage_status_matches_and_recovers() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::env::temp_dir().join(format!("overlord-google-account-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let bin = dir.join(".local/bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let script = concat!(
+        "#!",
+        "/bin/sh\n",
+        "if [ \"$1 $2\" = \"login --status\" ]; then\n",
+        "  echo status >> \"$HOME/status-calls\"\n",
+        "  if [ -f \"$HOME/status-fail\" ]; then printf 'TOKEN_SECRET_DO_NOT_LEAK\\n' >&2; exit 2; fi\n",
+        "  if [ -f \"$HOME/account\" ]; then printf 'Signed in as %s (Google OAuth).\\n' \"$(cat \"$HOME/account\")\"; exit 0; fi\n",
+        "  exit 1\n",
+        "fi\n",
+        "if [ \"$1 $2\" = \"usage --json\" ]; then\n",
+        "  echo usage >> \"$HOME/usage-calls\"\n",
+        "  if [ -f \"$HOME/usage-fail\" ]; then printf 'TOKEN_SECRET_DO_NOT_LEAK\\n' >&2; exit 1; fi\n",
+        "  cat \"$HOME/usage.json\"\n",
+        "  if [ -f \"$HOME/switch\" ]; then cp \"$HOME/switch\" \"$HOME/account\"; fi\n",
+        "  if [ -f \"$HOME/remove\" ]; then rm -f \"$HOME/account\"; fi\n",
+        "  if [ -f \"$HOME/fail-after\" ]; then touch \"$HOME/status-fail\"; fi\n",
+        "  exit 0\n",
+        "fi\n",
+        "exit 2\n"
+    );
+    let agy = bin.join("agy");
+    std::fs::write(&agy, script).unwrap();
+    std::fs::set_permissions(&agy, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let env = Env {
+        home: dir.clone(),
+        pi_home: dir.join(".pi/agent"),
+        codex_home: dir.join(".codex"),
+        claude_config_dir: None,
+        path_env: format!("{}:/usr/bin:/bin", bin.display()),
+        now_ms: 1000,
+    };
+    let payload = |fraction: f64| {
+        json!({
+            "command": {"name": "usage", "data": {"groups": [
+                {"name": "Gemini Models", "buckets": [
+                    {"name": "Weekly Limit Remaining", "remaining_fraction": fraction, "reset_time": 1800000000},
+                    {"name": "Five Hour Limit Remaining", "remaining_fraction": fraction, "reset_time": 1800000600}
+                ]}
+            ]}}
+        })
+    };
+    let reset_calls = || {
+        let _ = std::fs::remove_file(dir.join("status-calls"));
+        let _ = std::fs::remove_file(dir.join("usage-calls"));
+    };
+    let call_count = |name: &str| {
+        std::fs::read_to_string(dir.join(name))
+            .map(|s| s.lines().count())
+            .unwrap_or(0)
+    };
+    let hide = |out: &Value| {
+        let text = out.to_string();
+        assert!(!text.contains("account-alpha"), "{text}");
+        assert!(!text.contains("account-beta"), "{text}");
+        assert!(!text.contains("TOKEN_SECRET_DO_NOT_LEAK"), "{text}");
+    };
+    let alpha = new_account("google", "account-alpha", 1000)["id"].clone();
+    let beta = new_account("google", "account-beta", 1000)["id"].clone();
+
+    std::fs::write(dir.join("account"), "account-alpha").unwrap();
+    std::fs::write(dir.join("usage.json"), payload(0.25).to_string()).unwrap();
+    reset_calls();
+    let out = google(&env).unwrap();
+    assert_eq!(out["id"], alpha);
+    assert_eq!(out["windows"].as_array().unwrap().len(), 2);
+    assert_eq!(out["windows"][0]["remaining"].as_f64().unwrap().round(), 25.0);
+    assert!(out["error"].is_null());
+    assert_eq!(call_count("status-calls"), 2);
+    assert_eq!(call_count("usage-calls"), 1);
+    hide(&out);
+
+    std::fs::write(dir.join("switch"), "account-beta").unwrap();
+    std::fs::write(dir.join("usage.json"), payload(0.86).to_string()).unwrap();
+    reset_calls();
+    let out = google(&env).unwrap();
+    assert_eq!(out["id"], alpha);
+    assert_eq!(out["windows"], json!([]));
+    assert_eq!(out["error"], "usage unavailable");
+    assert_eq!(call_count("status-calls"), 2);
+    assert_eq!(call_count("usage-calls"), 1);
+    hide(&out);
+
+    std::fs::remove_file(dir.join("switch")).unwrap();
+    reset_calls();
+    let out = google(&env).unwrap();
+    assert_eq!(out["id"], beta);
+    assert_eq!(out["windows"].as_array().unwrap().len(), 2);
+    assert_eq!(out["windows"][0]["remaining"].as_f64().unwrap().round(), 86.0);
+    assert!(out["error"].is_null());
+    assert_eq!(call_count("status-calls"), 2);
+    assert_eq!(call_count("usage-calls"), 1);
+    hide(&out);
+
+    std::fs::write(dir.join("account"), "account-alpha").unwrap();
+    std::fs::write(dir.join("usage.json"), payload(0.25).to_string()).unwrap();
+    std::fs::write(dir.join("remove"), "").unwrap();
+    reset_calls();
+    let out = google(&env).unwrap();
+    assert_eq!(out["id"], alpha);
+    assert_eq!(out["windows"], json!([]));
+    assert_eq!(out["error"], "usage unavailable");
+    assert_eq!(call_count("status-calls"), 2);
+    hide(&out);
+    std::fs::remove_file(dir.join("remove")).unwrap();
+    std::fs::write(dir.join("account"), "account-alpha").unwrap();
+
+    std::fs::write(dir.join("fail-after"), "").unwrap();
+    reset_calls();
+    let out = google(&env).unwrap();
+    assert_eq!(out["id"], alpha);
+    assert_eq!(out["windows"], json!([]));
+    assert_eq!(out["error"], "usage unavailable");
+    assert_eq!(call_count("status-calls"), 2);
+    hide(&out);
+    std::fs::remove_file(dir.join("fail-after")).unwrap();
+    std::fs::remove_file(dir.join("status-fail")).unwrap();
+
+    std::fs::write(dir.join("usage-fail"), "").unwrap();
+    reset_calls();
+    let out = google(&env).unwrap();
+    assert_eq!(out["id"], alpha);
+    assert_eq!(out["windows"], json!([]));
+    assert_eq!(out["error"], "usage unavailable");
+    assert_eq!(call_count("status-calls"), 1);
+    assert_eq!(call_count("usage-calls"), 1);
+    hide(&out);
+    std::fs::remove_file(dir.join("usage-fail")).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 fn setup_expired_claude_fixture(dir: &Path, now_ms: u64) -> Env {
     let _ = std::fs::remove_dir_all(dir);
     std::fs::create_dir_all(dir.join(".overlord")).unwrap();

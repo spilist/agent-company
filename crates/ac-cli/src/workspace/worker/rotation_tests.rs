@@ -222,3 +222,50 @@ fn enabled_unreadable_pi_rotates_without_quota_but_a_mismatched_account_does_not
     assert_eq!(pick("opengateway:listed").unwrap().0, "pi");
     assert!(pick("opengateway:other").is_err());
 }
+
+#[test]
+fn google_usage_is_assignable_only_with_matching_account_windows() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("config.json");
+    let id = "google:1a40d318853e04e906f7";
+    fs::write(
+        &config,
+        json!([{"agent":"agy","account":id,"enabled":true}]).to_string(),
+    )
+    .unwrap();
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64;
+    let sample = |remaining: f64, updated_at: u64| {
+        json!({"accounts":[{
+            "id":id,
+            "provider":"google",
+            "updated_at":updated_at,
+            "windows":[
+                {"label":"7d","remaining":remaining,"resets_at":now / 1000 + 3600},
+                {"label":"5h","remaining":remaining,"resets_at":now / 1000 + 600}
+            ]
+        }]})
+    };
+    let mismatched = json!({"accounts":[{
+        "id":id,
+        "provider":"google",
+        "updated_at":now,
+        "windows":[],
+        "error":"usage unavailable"
+    }]});
+    let error = choose(dir.path(), &config, &mismatched).unwrap_err();
+    assert!(
+        error.to_string().contains("0 exhausted, 1 unknown"),
+        "{error}"
+    );
+    assert_eq!(
+        choose(dir.path(), &config, &sample(25.0, now)).unwrap(),
+        "agy"
+    );
+    assert_eq!(
+        choose(dir.path(), &config, &sample(86.0, now + 1)).unwrap(),
+        "agy"
+    );
+}

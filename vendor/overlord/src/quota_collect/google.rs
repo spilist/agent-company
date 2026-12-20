@@ -147,7 +147,7 @@ pub(super) fn google(env: &Env) -> Option<Value> {
         return Some(out);
     };
     let mut out = new_account("google", &active, env.now_ms);
-    let mut cmd = Command::new(bin);
+    let mut cmd = Command::new(&bin);
     cmd.args(["usage", "--json"])
         .current_dir(&env.home)
         .env_clear()
@@ -166,6 +166,10 @@ pub(super) fn google(env: &Env) -> Option<Value> {
     match serde_json::from_slice::<Value>(&output.stdout) {
         Ok(v) if v.is_object() => parse_google_payload(&mut out, &v),
         _ => out["error"] = json!("usage unavailable"),
+    }
+    if status_account(&bin, env).as_deref() != Some(active.as_str()) {
+        out["windows"] = json!([]);
+        out["error"] = json!("usage unavailable");
     }
     Some(out)
 }
