@@ -1,4 +1,3 @@
-//! What the operations-officer seat owes, read whether or not anyone holds it.
 use super::{
     Result,
     brief::{OpenWork, latest_text, outcome_id},
@@ -8,18 +7,12 @@ use crate::journal;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 
-/// The label `record_statement` puts first in the comment body of a relayed, unverified quote.
 pub const QUOTE_LABEL: &str = "Unverified user quote relayed by a session";
 
-/// What the operations-officer seat owes, readable whether or not anyone holds it.
 #[derive(Serialize)]
 pub struct Officer {
-    /// `seated` while a main is bound, `vacant` otherwise.
     pub state: &'static str,
-    /// Every input and routine check no main has held at its latest text, once each, whether or
-    /// not the seat is held; a seated main's typed but unacknowledged input is still listed.
     pub left: Vec<Left>,
-    /// The newest request from the commander or a relayed quote, with its first source and reply.
     pub latest: Option<Latest>,
 }
 
@@ -28,7 +21,6 @@ pub struct Left {
     pub thread: String,
     pub comment: String,
     pub digest: String,
-    /// `commander`, `unverified_quote` or `routine`.
     pub origin: &'static str,
     pub recorded_at: String,
 }
@@ -39,13 +31,10 @@ pub struct Latest {
     pub comment: String,
     pub digest: String,
     pub origin: &'static str,
-    /// An outcome such as an answer or a decline already settles this text.
     pub settled: bool,
     pub body: String,
-    /// The comment's recorded source, which names where its words first came from.
     pub source: serde_json::Value,
     pub reply: Option<Reply>,
-    /// Work opened from the thread with its phase.
     pub work: Vec<OpenWork>,
 }
 
@@ -72,7 +61,6 @@ pub(super) fn project(
     main: Option<&str>,
 ) -> Result<Officer> {
     delivery::main_history::ensure(db)?;
-    // Only a bound main's hold ends an input; a read by any other session discharges nothing.
     let mut stmt = db.prepare(
         "SELECT c.id,c.thread,c.actor,c.sequence,c.recorded_at,c.latest_digest,c.body,c.source,
                 (c.actor='commander' OR (c.actor<>'controller' AND substr(c.body,1,length(?1))=?1)) AS request,
@@ -102,7 +90,6 @@ pub(super) fn project(
                 row.get::<_, String>(7)?,
             ));
         }
-        // An outcome recorded for the text, such as an answer or a decline, settles it.
         if row.get::<_, bool>(9)? && outcome_id(db, &thread, &id)?.is_none() {
             left.push(Left {
                 thread,

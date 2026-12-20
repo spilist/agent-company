@@ -172,7 +172,6 @@ fn a_vacant_officer_seat_keeps_what_is_left_once_and_clears_only_when_a_main_hol
         .as_str()
         .unwrap()
         .to_owned();
-    // Nobody holds the seat: the commander's request is left, once, and is the latest request.
     let view = officer(&w);
     assert_eq!(view["state"], "vacant");
     assert_eq!(left(&w).len(), 1);
@@ -180,7 +179,6 @@ fn a_vacant_officer_seat_keeps_what_is_left_once_and_clears_only_when_a_main_hol
     assert_eq!(left(&w)[0].1, "commander");
     assert_eq!(view["latest"]["comment"], "seat-open");
     assert_eq!(view["latest"]["reply"], json!(null));
-    // A relayed quote is told apart from the commander, and is not a later commander request.
     w.apply(
         "seat-quote",
         "worker-a",
@@ -192,7 +190,6 @@ fn a_vacant_officer_seat_keeps_what_is_left_once_and_clears_only_when_a_main_hol
     assert_eq!(rows[1].1, "unverified_quote");
     assert_eq!(officer(&w)["latest"]["comment"], "seat-quote");
     assert_eq!(officer(&w)["latest"]["origin"], "unverified_quote");
-    // A correction replaces the text; it never adds a second row.
     let digest_of_first = left(&w)[0].2.clone();
     w.apply(
         "seat-amend",
@@ -202,7 +199,6 @@ fn a_vacant_officer_seat_keeps_what_is_left_once_and_clears_only_when_a_main_hol
     let rows = left(&w);
     assert_eq!(rows.len(), 2);
     assert_ne!(rows[0].2, digest_of_first);
-    // Reading by a session that is not main discharges nothing; a bound main sees the same facts as its delivery.
     let before = left(&w);
     w.show();
     assert_eq!(left(&w), before);
@@ -225,9 +221,7 @@ fn a_vacant_officer_seat_keeps_what_is_left_once_and_clears_only_when_a_main_hol
         json!({"operation":"bind","commission":"seat-commission","generation":0,"session":"worker-a","reason":"Fixture main","evidence":[{"reference":"fixture","observation":"Session enrolled"}]}),
     );
     assert_eq!(officer(&w)["state"], "seated");
-    // A bound main that has not held the texts still leaves them listed, connected or not.
     assert_eq!(left(&w).len(), 3);
-    // The main holds the corrected text by hand and replies; relief then leaves nothing behind.
     let digest = before[0].2.clone();
     w.apply(
         "seat-ack",
@@ -249,7 +243,6 @@ fn a_vacant_officer_seat_keeps_what_is_left_once_and_clears_only_when_a_main_hol
     let rows = left(&w);
     assert!(rows.iter().all(|r| r.0 != "seat-open"), "{rows:?}");
     assert!(rows.iter().any(|r| r.0 == "seat-second"), "{rows:?}");
-    // A correction after the hold reopens the item exactly once.
     w.apply(
         "seat-amend-2",
         "commander",

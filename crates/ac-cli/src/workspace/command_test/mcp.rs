@@ -91,7 +91,6 @@ fn session_tools_preserve_provenance_retry_keys_and_the_deciding_actor() {
         ],
     );
     assert_eq!(data(&out[0])["thread"]["id"], main);
-    // The seat's remainder reaches the bridge; another conversation's words do not.
     let officer = &data(&out[0])["officer"];
     assert_eq!(officer["latest"]["thread"], "ws-other-thread");
     assert!(officer["latest"].get("body").is_none());

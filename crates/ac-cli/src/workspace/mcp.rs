@@ -112,10 +112,7 @@ impl Bridge<'_> {
         let (identity, label) = match tool.name {
             "status" => {
                 let mut status = json!({"thread":thread,"frames":related("frames").collect::<Vec<_>>(),"interpretations":related("interpretations").collect::<Vec<_>>()});
-                // The seat's remainder is company-wide and holds the commander's words, so it is
-                // shown with the words of its newest request only for the connected thread.
                 let mut officer = state["main_brief"]["officer"].clone();
-                // The words of a request from another conversation stay there; the ids still point to it.
                 if officer["latest"]["thread"] != self.thread
                     && let Some(latest) = officer["latest"].as_object_mut()
                 {
