@@ -83,3 +83,14 @@ Sessions captured before the provider columns existed take their checkout from C
 The input log has unknown selection, and the workspace and journal remain the owners of current assignments, receipts and task status.
 The new project-hook definitions need user trust, and a missing or incompatible verified executable explicitly leaves capture or recovery uncertain.
 The separate observations do not establish model comprehension, arbitrary mid-effect failure recovery, provider-wide compatibility, human acceptance or a productivity improvement.
+
+## Earlier claims after compaction
+
+The recovery text used to carry only the last assistant message, so an experiment claimed earlier in the same window was invisible and could be proposed again as new.
+It now adds, from the same 8 MiB window, up to five earlier assistant messages that claim finished work, chosen by content and not recency, each labelled as a claim that is neither verified nor evidence, within 1,600 characters shared by every start kind.
+It also states the number of assistant messages in the window, how many claims were left out for size, and that anything older than the window is not visible.
+A message that looks as if it holds a credential is counted and never printed, because a pattern list cannot redact unknown formats; the check is a heuristic and also withholds some harmless messages.
+Command heads and tool output are not printed.
+Results left only in tool output, reruns and a changed baseline are not recoverable from this source: Codex main runs most commands inside `exec` code cells (320 of 335 calls in one rollout), so a command list would look complete for Claude and be empty for Codex. The text says so and points to the task's reports and comments for evidence, scope and owner, which this hook does not duplicate.
+A run of the built hook on the previous Claude session's transcript added about 650 characters to a 3,200-character text and withheld one message.
+Unit tests cover selection after later narration, withholding, the size cap and an end-to-end compact start; a person's judgment of sufficiency is unobserved.
