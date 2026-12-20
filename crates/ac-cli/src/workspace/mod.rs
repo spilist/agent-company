@@ -16,7 +16,6 @@ mod drafts;
 pub(crate) mod duty;
 mod evidence;
 mod generated;
-
 mod idle_offer;
 mod images;
 mod landing;
@@ -40,6 +39,7 @@ mod repository_rules;
 pub(crate) use repository_rules::return_rules;
 mod repositories;
 mod retro;
+mod rule_changes;
 mod schedule;
 mod server;
 mod settings;
@@ -111,6 +111,7 @@ const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN [--exi
        ac workspace reply --promise THREAD SOURCE UTC_DEADLINE TEXT
        ac workspace reply --to THREAD COMMENT DIGEST TEXT
        ac workspace ask THREAD TEXT [--about wiki:PUBLICATION_ID | --about thread:THREAD_ID] [--option TEXT]... [--grounds TEXT | --grounds-file FILE] [--evidence-file FILE] [--image DIGEST]... [--image-file FILE]... [--respondent SESSION]
+       ac workspace rule-changes ENDPOINT CREDENTIAL_FILE THREAD --option TEXT [--option TEXT]...
        ac workspace resolve THREAD COMMENT DIGEST REASON
        ac workspace show ENDPOINT CREDENTIAL_FILE
        ac workspace task ENDPOINT CREDENTIAL_FILE TASK
@@ -305,6 +306,19 @@ pub fn run(args: &[String]) -> Result<()> {
         )?,
         ["ask", thread, body, tail @ ..] => {
             ask_command::run(thread, body, tail)?;
+        }
+        ["rule-changes", endpoint, credential, thread, tail @ ..] => {
+            crate::journal::store::validate_key(thread)?;
+            let (pairs, rest) = tail.as_chunks::<2>();
+            if !rest.is_empty() || pairs.iter().any(|pair| pair[0] != "--option") {
+                return Err("usage: ac workspace rule-changes ENDPOINT CREDENTIAL_FILE THREAD --option TEXT [--option TEXT]...".into());
+            }
+            let options = pairs
+                .iter()
+                .map(|pair| pair[1].to_owned())
+                .collect::<Vec<_>>();
+            let response = ask_command::prepare(endpoint, Path::new(credential), thread, &options)?;
+            print(&serde_json::json!({"rule_changes": response}))?;
         }
         ["ask", ..] => {
             return Err(HELP.into());

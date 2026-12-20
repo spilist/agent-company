@@ -174,20 +174,29 @@ theorem a_path_in_a_checkout_stays_in_that_checkout (indexed : Bool) :
 
 def bools : List Bool := [false, true]
 
-def tsSource : String :=
-  "// Generated from journal/spec/Repository.lean.\n" ++
+def segmentTs : String :=
   "export const segments = [" ++ String.intercalate ", " (bools.flatMap fun l => bools.map fun b => "'" ++ (segment l b).name ++ "'") ++ "] as const;\n" ++
   "export type Segment = typeof segments[number];\n" ++
   "/** What the first segment of an address is: a registered repository, a board of an old address, or neither. */\n" ++
   "export function segment(listed: boolean, board: boolean): Segment {\n" ++
-  "  return segments[Number(listed) * 2 + Number(board)]!;\n}\n" ++
+  "  return segments[Number(listed) * 2 + Number(board)]!;\n}\n"
+
+def inferPageTs : String :=
   "const inferred = [" ++ String.intercalate ", " (bools.flatMap fun e => bools.map fun u => toString (inferPage e u)) ++ "] as const;\n" ++
   "export function inferPage(explicitSubject: boolean, uniqueTitle: boolean): boolean {\n" ++
-  "  return inferred[Number(explicitSubject) * 2 + Number(uniqueTitle)]!;\n}\n" ++
+  "  return inferred[Number(explicitSubject) * 2 + Number(uniqueTitle)]!;\n}\n"
+
+def codeReferenceTs : String :=
   "const references = [" ++ String.intercalate ", " (bools.flatMap fun c => bools.flatMap fun p => bools.map fun i => "'" ++ codeReference c p i ++ "'") ++ "] as const;\n" ++
   "export function codeReference(inCheckout: boolean, path: boolean, indexed: boolean) {\n" ++
-  "  return references[Number(inCheckout) * 4 + Number(path) * 2 + Number(indexed)]!;\n}\n" ++
+  "  return references[Number(inCheckout) * 4 + Number(path) * 2 + Number(indexed)]!;\n}\n"
+
+def homeTs : String :=
   "export const home = '" ++ home ++ "';\n"
+
+def tsSource : String :=
+  "// Generated from journal/spec/Repository.lean.\n" ++ segmentTs ++ inferPageTs ++
+    codeReferenceTs ++ homeTs
 
 def rustSource : String :=
   "// Generated from journal/spec/Repository.lean.\n" ++ rules.rust

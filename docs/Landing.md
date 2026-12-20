@@ -511,6 +511,8 @@ For main's own choice set `RESPONDENT="$ME"`; to ask the commander set `RESPONDE
 In `GROUNDS`, say what was checked and why the change is routine or why the commander must decide. The decision history shows these grounds.
 Save the question receipt in a new file `ASK` outside the checkout.
 
+For an option exactly `Install <commit>`, `workspace ask` compares the Lean rule sample rows generated from the commit and its first parent when the rule specification changed. It adds only the changed rows to the question as a Korean table, before the choices; the boolean inputs that identify the pilot judge seat use human labels rather than code values. The comparison runs in disposable Git worktrees, does not use the worker tree, and refuses to send the question if a required comparison cannot be read. Other installations and non-rule changes do not run Lean. The 390×844 decision check requires the table to fit without horizontal or vertical overflow; adding rows until it overflows must fail that check.
+
 ```sh
 AC_WORKSPACE_ENDPOINT="$ENDPOINT" AC_SESSION_CREDENTIAL="$KEY" \
   "$AC" workspace ask "$TASK" "Install this change?" --grounds-file "$GROUNDS" \

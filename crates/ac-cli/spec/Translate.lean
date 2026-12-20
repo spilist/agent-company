@@ -44,6 +44,7 @@ structure Emitted where
   tests : String := ""
   arms : List String := []
   cases : List String := []
+  parts : List (String × Bool × String) := []
 
 /-- The style lints translated text trips; correctness lints stay on. -/
 def allowed : String := "#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]\n"
@@ -54,14 +55,15 @@ def emitFn (declName : Name) : MetaM (Emitted × Rule) := do
   let prefixed := !declName.getPrefix.isAnonymous && (env.find? declName.getPrefix).any (· matches .inductInfo _)
   let rust := (if prefixed then snake declName.getPrefix.getString! ++ "_" else "") ++ snake declName.getString!
   let unfolded ← if ← isRecursiveDefinition declName then getUnfoldEqnFor? declName else pure none
-  let over (k : Array Expr → Expr → M (String × String × Bool × Bool)) : M (String × String × Bool × Bool) :=
+  let over (k : Array Expr → Expr → M (String × String × Bool × Bool × String)) :
+      M (String × String × Bool × Bool × String) :=
     match unfolded with
     | some equation => do
       forallTelescope (← getConstInfo equation).type fun params statement => do
         let some (_, _, body) := statement.eq? | throwError "Translate: {equation} is not an equation"
         k params body
     | none => lambdaTelescope info.value k
-  let run : M (String × String × Bool × Bool) := over fun params body => do
+  let run : M (String × String × Bool × Bool × String) := over fun params body => do
     let types ← params.mapM typeOf
     let names ← (params.zip types).mapM fun (param, type) => bind param (if type.copy then .owned else .ref)
     let signature := ", ".intercalate ((names.zip types).toList.map fun (name, type) => s!"{name}: {type.param}")
@@ -69,8 +71,8 @@ def emitFn (declName : Name) : MetaM (Emitted × Rule) := do
     let text := s!"pub fn {rust}({signature}) -> {result.owned} \{\n{← tail body}\n}\n"
     let call := ", ".intercalate (types.toList.zipIdx.map fun (type, i) => reader type s!"args[{i}]")
     let reads (leaf : Name) := params.anyM fun param => do holds (← inferType param) leaf
-    return (text, s!"{quote rust} => {rust}({call}).show(),", ← reads ``Nat, ← reads ``String)
-  let ((text, arm, readsNats, readsStrs), state) ← run.run { self := some (declName, rust) }
+    return (text, s!"{quote rust} => {rust}({call}).show(),", ← reads ``Nat, ← reads ``String, rust)
+  let ((text, arm, readsNats, readsStrs, rust), state) ← run.run { self := some (declName, rust) }
   let called := (info.value.getUsedConstants.toList.filterMap (ruleExt.getState env).find?)
   let nats := (state.nats ++ called.flatMap (·.nats)).eraseDups
   let strs := (state.strs ++ called.flatMap (·.strs)).eraseDups
@@ -87,7 +89,7 @@ def emitFn (declName : Name) : MetaM (Emitted × Rule) := do
   let around := if around.length > 12 then List.range 256 ++ around.filter (· ≥ 256) else around
   let pool := s!"\{ nats := {around}, strs := {repr words} }"
   let source := (← docs declName) ++ "#[rustfmt::skip]\n" ++ allowed ++ indent text
-  return ({ source := source, arms := [arm],
+  return ({ source := source, arms := [arm], parts := [(rust, true, source)],
             cases := [s!"({quote rust}, Translate.Cases.rows {pool} (@_root_.{declName}))"] },
     { rust, nats, strs })
 
@@ -161,7 +163,8 @@ def emitType (type : Name) (attributes : String) : CommandElabM Emitted := do
         return (← liftTermElabM (docs ctor "    ")) ++ s!"    {variant ctor}" ++
           (if fields.isEmpty then "" else s!"({", ".intercalate (fields.map (·.owned))})") ++ ",\n"
       pure (s!"pub enum {rust} \{\n" ++ String.join lines ++ "}\n\n")
-  return { source := header ++ body, tests := ← emitCase type }
+  let source := header ++ body
+  return { source, tests := ← emitCase type, parts := [(rust, false, source)] }
 
 /-- The Rust struct holding one fact per constructor of an enumeration, for rules that read facts
 as a function from it, with the Lean samples of such functions. -/
@@ -184,7 +187,7 @@ def emitFacts (guard : Name) : CommandElabM Emitted := do
   let tests := "#[cfg(test)]\n#[rustfmt::skip]\n" ++ indent ("impl crate::test_lean::Case for Facts {\n" ++
     s!"fn read(value: &serde_json::Value) -> Self \{\nSelf \{ {", ".intercalate (fields.zipIdx.map fun (f, i) => s!"{f}: crate::test_lean::Case::read(&value[{i}])")} }\n}\n" ++
     s!"fn show(&self) -> serde_json::Value \{\nserde_json::json!([{", ".intercalate (fields.map fun f => s!"self.{f}")}])\n}\n}\n")
-  return { source, tests }
+  return { source, tests, parts := [("facts_" ++ rust, false, source)] }
 
 declare_syntax_cat rust_item
 /-- Declares the Rust `Facts` struct of an enumeration of guards. -/
@@ -219,7 +222,8 @@ elab "rust_module " module:ident " where " items:rust_item* : command => do
     if let some arm := emitted.arms.find? fun arm => all.arms.any fun known => (known.splitOn " =>").head! == (arm.splitOn " =>").head! then
       throwError "Translate: two definitions share the Rust name in {arm}"
     all := { source := all.source ++ emitted.source, tests := all.tests ++ emitted.tests,
-             arms := all.arms ++ emitted.arms, cases := all.cases ++ emitted.cases }
+             arms := all.arms ++ emitted.arms, cases := all.cases ++ emitted.cases,
+             parts := all.parts ++ emitted.parts }
   let tests := all.tests ++ "#[cfg(test)]\n#[rustfmt::skip]\n" ++ indent (
     "pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value> {\n" ++
     "use crate::test_lean::Case;\nSome(match name {\n" ++ "\n".intercalate all.arms ++ "\n_ => return None,\n})\n}")
@@ -228,7 +232,11 @@ elab "rust_module " module:ident " where " items:rust_item* : command => do
     | .error message => throwError "Translate: {message}"
   let source := Syntax.mkStrLit all.source
   let tests := Syntax.mkStrLit tests
+  let parts := s!"[{", ".intercalate (all.parts.map fun (name, sampled, source) => s!"({repr name}, {sampled}, {repr source})")}]"
+  let parts ← match Parser.runParserCategory (← getEnv) `term parts with
+    | .ok parsed => pure (⟨parsed⟩ : TSyntax `term)
+    | .error message => throwError "Translate: {message}"
   elabCommand (← `(def $module : Translate.Module :=
-    { source := $source, tests := $tests, cases := fun _ => $cases }))
+    { source := $source, tests := $tests, cases := fun _ => $cases, parts := $parts }))
 
 end Translate
