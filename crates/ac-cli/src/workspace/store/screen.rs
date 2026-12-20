@@ -237,12 +237,21 @@ pub(in crate::workspace) fn screen_value(shown: View, selected: Option<&str>) ->
                             cap(decision);
                         }
                     }
-                    if section == "proposals"
-                        && row.get("content").and_then(Value::as_str) == Some("")
-                        && let Some(proposal) = row.as_object_mut()
-                    {
-                        proposal.insert("content_omitted".into(), Value::Bool(true));
-                        proposal.insert("html_omitted".into(), Value::Bool(true));
+                    if section == "proposals" {
+                        for (field, marker) in
+                            [("content", "content_omitted"), ("html", "html_omitted")]
+                        {
+                            if row
+                                .get(field)
+                                .and_then(Value::as_str)
+                                .is_some_and(|text| text.len() > 64 * 1024)
+                            {
+                                if let Some(proposal) = row.as_object_mut() {
+                                    proposal.remove(field);
+                                    proposal.insert(marker.into(), Value::Bool(true));
+                                }
+                            }
+                        }
                     }
                 }
             }

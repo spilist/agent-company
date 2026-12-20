@@ -49,10 +49,15 @@ pub(in crate::workspace) fn preview(
         let current = current_and_covered(task, thread, basis, standing)
             && basis.is_some_and(|b| b.previous == thread.context.basis.previous);
         let (review_ready, reviews) = super::reviews::assessed(db, &proposal, task)?;
+        let chosen = selected == Some(thread.id.as_str());
         let raised = raised_for(&follow_ups, threads, &proposal);
         proposals.push(ProposalView {
             current,
-            html: String::new(),
+            html: if chosen {
+                render(&proposal.content, false)?
+            } else {
+                String::new()
+            },
             review_ready,
             status: generated::proposal_label(standing, current, review_ready),
             critique_status: generated::critique_label(
@@ -63,7 +68,11 @@ pub(in crate::workspace) fn preview(
             decisions: decisions_made[decisions.clone()].to_vec(),
             raised,
             proposal: Proposal {
-                content: String::new(),
+                content: if chosen {
+                    proposal.content
+                } else {
+                    String::new()
+                },
                 ..proposal
             },
         });

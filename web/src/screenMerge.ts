@@ -35,11 +35,15 @@ export const mergeDecisions = (before: unknown, after: unknown) => {
 };
 export const mergeWikiRow = (before: Record<string, unknown>, row: Record<string, unknown>, incoming: Record<string, unknown>) => {
   const out = { ...before, ...row };
-  if (incoming.content_omitted === true && before.digest === incoming.digest && typeof before.content === 'string') {
-    out.content = before.content;
-    if (typeof before.html === 'string') out.html = before.html;
-    delete out.content_omitted;
-    delete out.html_omitted;
+  if (before.digest === incoming.digest) {
+    if (incoming.content_omitted === true && typeof before.content === 'string') {
+      out.content = before.content;
+      delete out.content_omitted;
+    }
+    if (incoming.html_omitted === true && typeof before.html === 'string') {
+      out.html = before.html;
+      delete out.html_omitted;
+    }
   }
   if (Array.isArray(incoming.decisions)) out.decisions = mergeDecisions(before.decisions, incoming.decisions);
   return out;
