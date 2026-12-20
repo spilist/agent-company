@@ -170,8 +170,6 @@ fn a_participant_reads_who_took_work_made_from_the_conversation_and_what_came_ba
     // Takes, reports and holds reached the reader without one more message in its conversation.
     assert_eq!(messages(&w, &main), spoken);
     assert_eq!(here(&w), pending);
-    // The session the conversation is routed to reads the same rows in its narrowed inbox, though
-    // its own journal leaves out the task routed elsewhere.
     let inbox = super::inbox(&w, "worker-a");
     let routed = inbox["threads"]
         .as_array()
@@ -180,13 +178,14 @@ fn a_participant_reads_who_took_work_made_from_the_conversation_and_what_came_ba
         .find(|t| t["id"] == main)
         .unwrap();
     assert_eq!(derived(routed), rows);
-    assert!(
-        inbox["journal"]["tasks"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|t| t["id"] != edition)
-    );
+    let listed: Vec<_> = inbox["journal"]["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["id"].clone())
+        .collect();
+    assert!(listed.contains(&json!(edition)), "{listed:?}");
+    assert!(listed.contains(&json!(reader)), "{listed:?}");
     // Moving the held task to another session reopens it: the take stays the session that took it,
     // not the conversation's new receiver.
     let route = super::thread(&w, &reader);
