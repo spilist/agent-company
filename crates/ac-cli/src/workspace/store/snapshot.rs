@@ -26,6 +26,9 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
         &mut |_| {},
     )
 }
+mod conditional;
+pub(in crate::workspace) use conditional::conditional_snapshot;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(in crate::workspace) enum SnapshotKind {
     Full,
@@ -50,25 +53,6 @@ pub(in crate::workspace) fn snapshot(
         project(tx, root, selection, observed, measured)
     })
 }
-pub(in crate::workspace) fn conditional_snapshot(
-    root: &Path,
-    selection: Selection<'_>,
-    view: &str,
-    revision: Option<i64>,
-    matches: impl FnOnce(&str) -> bool,
-) -> Result<(String, Option<View>)> {
-    read(root, |tx| {
-        let observed = Observation::read(tx, root)?;
-        let tag = format!("\"{}\"", tag(tx, root, view, revision, &observed)?);
-        let body = if matches(&tag) {
-            None
-        } else {
-            Some(project(tx, root, selection, observed, &mut |_| {})?)
-        };
-        Ok((tag, body))
-    })
-}
-
 struct Observation {
     conditions: Vec<Condition>,
     occurrences: duty::Count,
