@@ -1,0 +1,124 @@
+use super::{BTreeMap, Path, now, readings, rotation, rules};
+use serde_json::{Value, json};
+
+pub(crate) fn panel(root: &Path, snapshot: &Value) -> Value {
+    let at = now();
+    let (local, peers) = readings(root);
+    let mut surveys = Vec::new();
+    for survey in local.iter().chain(peers.values().flatten()) {
+        for (cli, reading) in &survey.agents {
+            if let Some(q) = &reading.quota {
+                surveys.push(json!({
+                    "host": survey.host, "checked_at": survey.checked_at, "cli": cli,
+                    "quota": q, "fresh": q.fresh(at) && rules::reading_fresh(survey.checked_at, at, None)
+                }));
+            }
+        }
+    }
+    let ledger = crate::storage::read_database(&root.join("usage.sqlite3"))
+        .and_then(|db| {
+            db.busy_timeout(std::time::Duration::ZERO)?;
+            Ok(db)
+        })
+        .ok();
+    json!({"updated_at":snapshot["updated_at"].as_u64().unwrap_or_default(),
+           "accounts":accounts(snapshot, at, ledger.as_ref()), "surveys":surveys})
+}
+
+fn accounts(snapshot: &Value, at: u64, ledger: Option<&rusqlite::Connection>) -> Vec<Value> {
+    let mut groups = BTreeMap::new();
+    for source in ["accounts", "shared_accounts"] {
+        for a in snapshot[source].as_array().into_iter().flatten() {
+            let Some(worker) = a["provider"].as_str().and_then(|p| {
+                super::WORKERS
+                    .iter()
+                    .find(|w| w.provider == p || w.name == p)
+            }) else {
+                continue;
+            };
+            let Some(id) = a["id"].as_str().filter(|id| !id.trim().is_empty()) else {
+                continue;
+            };
+            let origin = if source == "accounts" {
+                "Local"
+            } else {
+                "Shared"
+            };
+            groups
+                .entry((worker.provider, id, worker.name))
+                .or_insert_with(Vec::new)
+                .push((origin, a));
+        }
+    }
+    groups
+        .into_iter()
+        .enumerate()
+        .map(|(index, ((provider, id, cli), rows))| {
+            if let Some((_, local)) = rows.iter().find(|(source, _)| *source == "Local")
+                && rotation::matching_account(rotation::accounts(snapshot), id, local["provider"].as_str().unwrap_or_default()).is_none()
+            {
+                return json!({"provider":provider,"cli":cli,"id":index.to_string(),
+                    "source":"Local","updated_at":0,"current":false,"windows":[],
+                    "error":"Conflicting local readings"});
+            }
+            let mut failures = Vec::new();
+            let mut best = None;
+            for (source, a) in rows {
+                let updated = a["updated_at"].as_u64().unwrap_or_default();
+                let valid = rotation::observed(a, at).is_some();
+                if !a["error"].is_null() {
+                    let why = match a["error"].as_str() {
+                        Some("login required") => "login required",
+                        Some(s) if s.ends_with(" CLI not found by the service") => "CLI missing",
+                        _ => "collection failed",
+                    };
+                    failures.push(format!("{source} {why}"));
+                }
+                let rank = (
+                    valid,
+                    rules::reading_fresh(updated, at, None),
+                    updated,
+                    source == "Local",
+                );
+                if best.is_none_or(|(old, _, _)| rank > old) {
+                    best = Some((rank, source, a));
+                }
+            }
+            let ((current, _, updated, _), source, a) = best.expect("nonempty account group");
+            let windows: Vec<_> = a["windows"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .enumerate()
+                .filter_map(|(i, w)| {
+                    let remaining = w["remaining"]
+                        .as_f64()
+                        .filter(|n| (0.0..=100.0).contains(n))?;
+                    Some(
+                        json!({"label":ac_agents::account::display_period(w["label"].as_str()?,i),"remaining":remaining,
+                "resets_at":w["resets_at"].as_u64().filter(|&t|t>0)}),
+                    )
+                })
+                .collect();
+            let expiries: Vec<_> = a["banked_expiries"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(Value::as_u64)
+                .collect();
+            let number = ledger.and_then(|db| db.query_row(
+                "SELECT number FROM accounts WHERE provider=? AND account=?",
+                rusqlite::params![provider, crate::storage::digest(id.as_bytes())],
+                |row| row.get::<_, i64>(0),
+            ).ok());
+            json!({"provider":provider,"cli":cli,"number":number,"id":index.to_string(),"updated_at":updated,"source":source,
+            "current":current,"error":failures.join(" · "),"windows":windows,
+            "banked":a["banked"].as_u64(),"banked_expires_at":a["banked_expires_at"].as_u64(),
+            "banked_expiries":expiries})
+        })
+        .collect()
+}
+
+#[cfg(test)]
+#[path = "limits_test.rs"]
+mod tests;
