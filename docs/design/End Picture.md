@@ -8,7 +8,7 @@ The [roadmap](../Roadmap.md) owns the current end picture, including later corre
 ## One memory across conversations
 
 The [daily conversation and continuity goal](../Roadmap.md#one-memory-across-conversations) and [staffing criteria](../Roadmap.md#smallest-company) supersede the assumptions below.
-The [progress while main is closed](../Roadmap.md#progress-while-main-is-closed) section also supersedes the sentence below that periodic devices do not wake main: goal premortem and daily retro are tasks meant to wake main, while the current code only posts to a main conversation and does not start a closed main; Grok Bot is the intended fallback when main is off. Authority and judging seats are unchanged.
+The [progress while main is closed](../Roadmap.md#progress-while-main-is-closed) section records the desired wake and fallback outcomes alongside this non-waking decision. Adopting those mechanisms requires a separate authorized decision and safe verification; authority and judging seats remain unchanged.
 
 ## Original board proposal
 
