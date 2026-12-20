@@ -16,9 +16,7 @@ pub(super) fn lock() -> Result<fs::File> {
         .create(true)
         .truncate(false)
         .open(root.join("cron.lock"))?;
-    file.try_lock()
-        .map_err(|_| "Another cron wake or its child still holds the slot lock")?;
-    rustix::io::fcntl_setfd(&file, rustix::io::FdFlags::empty())?;
+    file.lock()?;
     Ok(file)
 }
 
@@ -175,9 +173,52 @@ fn tree_idle(tree: &Path, record: &Value) -> Result<bool> {
     Ok(true)
 }
 
-pub(super) fn recover() -> Result<Vec<String>> {
+pub(super) struct Recovery {
+    pub released: Vec<String>,
+    pub held: Vec<Value>,
+    pub live: usize,
+    pub pending: usize,
+}
+
+const PENDING: std::time::Duration = std::time::Duration::from_secs(300);
+
+#[derive(Debug, PartialEq)]
+pub(super) enum Disposition {
+    Released,
+    Live { pending: bool },
+    Kept(String),
+}
+
+fn dispose(slot: &Value, owner: &str) -> Disposition {
+    match recover_slot(slot, owner) {
+        Ok(disposition) => disposition,
+        Err(reason) => Disposition::Kept(reason.to_string()),
+    }
+}
+
+pub(super) fn settle(token: &str) -> Result<Disposition> {
     let inventory = slots::list()?;
-    let mut released = Vec::new();
+    let slot = inventory["slots"]
+        .as_array()
+        .ok_or("Slot list is unreadable")?
+        .iter()
+        .find(|slot| slot["token"] == token);
+    Ok(
+        match slot.and_then(|slot| Some((slot, slot["owner"].as_str()?))) {
+            Some((slot, owner)) if owner.starts_with("cron2-") => dispose(slot, owner),
+            _ => Disposition::Released,
+        },
+    )
+}
+
+pub(super) fn recover() -> Result<Recovery> {
+    let inventory = slots::list()?;
+    let mut recovery = Recovery {
+        released: Vec::new(),
+        held: Vec::new(),
+        live: 0,
+        pending: 0,
+    };
     for slot in inventory["slots"]
         .as_array()
         .ok_or("Slot list is unreadable")?
@@ -185,52 +226,72 @@ pub(super) fn recover() -> Result<Vec<String>> {
         let Some(owner) = slot["owner"].as_str().filter(|o| o.starts_with("cron2-")) else {
             continue;
         };
-        let token = slot["token"].as_str().ok_or("Cron slot has no token")?;
-        let tree = Path::new(slot["tree"].as_str().ok_or("Cron slot has no tree")?);
-        let path = marker(tree)?;
-        let mut record: Value = match fs::read(&path) {
-            Ok(bytes) => serde_json::from_slice(&bytes)?,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                let mut parts = owner.trim_start_matches("cron2-").split(':');
-                let boot = parts.next().ok_or("Cron owner has no boot identity")?;
-                let start: u64 = parts
-                    .next()
-                    .ok_or("Cron owner has no start time")?
-                    .parse()?;
-                if parts.next().is_none() || parts.next().is_some() || group_file(tree)?.exists() {
-                    return Err(format!("Cron slot {token} has uncertain ownership").into());
-                }
-                json!({"owner":owner,"token":token,"phase":"starting","boot":boot,"start":start})
+        let token = slot["token"].as_str().unwrap_or("unknown");
+        match dispose(slot, owner) {
+            Disposition::Released => recovery.released.push(token.to_owned()),
+            Disposition::Live { pending } => {
+                recovery.live += 1;
+                recovery.pending += usize::from(pending);
+                recovery
+                    .held
+                    .push(json!({"token": token, "reason": "still has a live process"}));
             }
-            Err(e) => return Err(e.into()),
-        };
-        if record["owner"] != owner || record["token"] != token || record["phase"] != "starting" {
-            return Err(
-                format!("Cron slot {token} has uncertain ownership or launch state").into(),
-            );
+            Disposition::Kept(reason) => recovery
+                .held
+                .push(json!({"token": token, "reason": reason})),
         }
-        let group = group_file(tree)?;
-        let has_group = match fs::read_to_string(&group) {
-            Ok(pid) => {
-                record["group"] = json!(pid.trim().parse::<i32>()?);
-                true
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
-            Err(e) => return Err(e.into()),
-        };
-        if (has_group && !group_absent(&record)?) || !tree_idle(tree, &record)? {
-            return Err(format!("Cron slot {token} still has a live process").into());
-        }
-        slots::release(token, false)?;
-        if path.exists() {
-            fs::remove_file(path)?;
-        }
-        if group.exists() {
-            fs::remove_file(group)?;
-        }
-        released.push(token.to_owned());
     }
-    Ok(released)
+    Ok(recovery)
+}
+
+fn recover_slot(slot: &Value, owner: &str) -> Result<Disposition> {
+    let token = slot["token"].as_str().ok_or("Cron slot has no token")?;
+    let tree = Path::new(slot["tree"].as_str().ok_or("Cron slot has no tree")?);
+    let path = marker(tree)?;
+    let mut record: Value = match fs::read(&path) {
+        Ok(bytes) => serde_json::from_slice(&bytes)?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            let mut parts = owner.trim_start_matches("cron2-").split(':');
+            let boot = parts.next().ok_or("Cron owner has no boot identity")?;
+            let start: u64 = parts
+                .next()
+                .ok_or("Cron owner has no start time")?
+                .parse()?;
+            if parts.next().is_none() || parts.next().is_some() || group_file(tree)?.exists() {
+                return Err(format!("Cron slot {token} has uncertain ownership").into());
+            }
+            json!({"owner":owner,"token":token,"phase":"starting","boot":boot,"start":start})
+        }
+        Err(e) => return Err(e.into()),
+    };
+    if record["owner"] != owner || record["token"] != token || record["phase"] != "starting" {
+        return Err(format!("Cron slot {token} has uncertain ownership or launch state").into());
+    }
+    let group = group_file(tree)?;
+    let has_group = match fs::read_to_string(&group) {
+        Ok(pid) => {
+            record["group"] = json!(pid.trim().parse::<i32>()?);
+            true
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+        Err(e) => return Err(e.into()),
+    };
+    if (has_group && !group_absent(&record)?) || !tree_idle(tree, &record)? {
+        let pending = fs::metadata(&path)
+            .and_then(|meta| meta.modified())
+            .ok()
+            .and_then(|written| written.elapsed().ok())
+            .is_some_and(|age| age < PENDING);
+        return Ok(Disposition::Live { pending });
+    }
+    slots::release(token, false)?;
+    if path.exists() {
+        fs::remove_file(path)?;
+    }
+    if group.exists() {
+        fs::remove_file(group)?;
+    }
+    Ok(Disposition::Released)
 }
 
 #[cfg(test)]
@@ -247,11 +308,8 @@ mod tests {
             return;
         };
         let root = std::path::PathBuf::from(std::env::var_os("AC_CRON_TEST_ROOT").unwrap());
-        if mode == "start" || mode == "start-without-inherited-lock" {
-            let guard = lock().unwrap();
-            if mode == "start-without-inherited-lock" {
-                rustix::io::fcntl_setfd(&guard, rustix::io::FdFlags::CLOEXEC).unwrap();
-            }
+        if mode == "start" {
+            let _guard = lock().unwrap();
             let owner = owner(ac_agents::worker::TURNS[0].0).unwrap();
             let claim = slots::claim(&root.join("repo"), &owner, "HEAD").unwrap();
             let tree = Path::new(claim["tree"].as_str().unwrap());
@@ -268,13 +326,35 @@ mod tests {
             spawned(tree, child.id()).unwrap();
             std::process::exit(0);
         }
-        if mode == "busy" {
-            assert!(lock().is_err());
+        if mode == "own-edit" {
+            let _guard = lock().unwrap();
+            let owner = owner(ac_agents::worker::TURNS[0].0).unwrap();
+            let claim = slots::claim(&root.join("repo"), &owner, "HEAD").unwrap();
+            let token = claim["token"].as_str().unwrap();
+            let tree = Path::new(claim["tree"].as_str().unwrap());
+            starting(tree, token, &owner).unwrap();
+            spawned(tree, i32::MAX as u32).unwrap();
+            fs::write(tree.join("left-by-the-turn"), "edit").unwrap();
+            let Disposition::Kept(reason) = settle(token).unwrap() else {
+                panic!("a slot with the turn's own edit was reported released");
+            };
+            assert!(reason.contains("left-by-the-turn"), "{reason}");
+            let listed = slots::list().unwrap();
+            assert!(
+                listed["slots"][0]["owner"]
+                    .as_str()
+                    .unwrap()
+                    .starts_with("cron2-")
+            );
+            fs::remove_file(tree.join("left-by-the-turn")).unwrap();
+            assert_eq!(settle(token).unwrap(), Disposition::Released);
+            assert!(slots::list().unwrap()["slots"][0]["owner"].is_null());
             return;
         }
         if mode == "live-group" {
             let _guard = lock().unwrap();
-            assert!(recover().is_err());
+            let held = recover().unwrap().held;
+            assert_eq!(held.len(), 1, "{held:?}");
             assert!(
                 slots::list().unwrap()["slots"][0]["owner"]
                     .as_str()
@@ -291,10 +371,12 @@ mod tests {
             starting(tree, claim["token"].as_str().unwrap(), &owner).unwrap();
             spawned(tree, i32::MAX as u32).unwrap();
             fs::write(tree.join("uncommitted"), "keep me").unwrap();
-            assert!(recover().is_err());
+            let held = recover().unwrap().held;
+            assert_eq!(held.len(), 1, "{held:?}");
+            assert!(held[0]["reason"].as_str().unwrap().contains("uncommitted"));
             assert!(tree.join("uncommitted").exists());
             fs::remove_file(tree.join("uncommitted")).unwrap();
-            assert_eq!(recover().unwrap().len(), 1);
+            assert_eq!(recover().unwrap().released.len(), 1);
             return;
         }
         if mode == "starting" || mode == "unmarked" {
@@ -305,21 +387,20 @@ mod tests {
             if mode == "starting" {
                 starting(tree, claim["token"].as_str().unwrap(), &owner).unwrap();
             }
-            assert_eq!(recover().unwrap().len(), 1);
+            assert_eq!(recover().unwrap().released.len(), 1);
             assert!(slots::list().unwrap()["slots"][0]["owner"].is_null());
             return;
         }
         if mode == "recover" {
             let _guard = lock().unwrap();
-            assert_eq!(recover().unwrap().len(), 1);
+            assert_eq!(recover().unwrap().released.len(), 1);
             assert!(slots::list().unwrap()["slots"][0]["owner"].is_null());
         }
     }
 
     #[test]
-    fn a_surviving_child_keeps_the_slot_until_it_exits_even_after_chdir() {
-        exercise("start", "busy");
-        exercise("start-without-inherited-lock", "live-group");
+    fn a_surviving_child_keeps_the_slot_until_it_exits_and_a_turns_own_edit_keeps_it_held() {
+        exercise("start", "live-group");
     }
 
     fn exercise(start_mode: &str, active_mode: &str) {
@@ -392,7 +473,7 @@ mod tests {
             String::from_utf8_lossy(&dirty.stdout),
             String::from_utf8_lossy(&dirty.stderr)
         );
-        for mode in ["starting", "unmarked"] {
+        for mode in ["own-edit", "starting", "unmarked"] {
             let result = helper(mode);
             assert!(
                 result.status.success(),

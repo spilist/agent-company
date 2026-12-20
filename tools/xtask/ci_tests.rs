@@ -1,6 +1,7 @@
 use super::*;
 
 pub fn cases() -> Result {
+    super::reuse::workflow_cases()?;
     let temp = tempfile::tempdir()?;
     let dir = temp.path();
     let assets = dir.join("assets");
@@ -86,8 +87,18 @@ pub fn cases() -> Result {
     git(&["checkout", "--detach", &code])?;
     let mixed = commit("src/consumer.rs", "changed code")?;
     let mixed_merge = merge(&advanced, &mixed)?;
+    git(&["checkout", "--detach", &docs])?;
+    let reader = commit(
+        "src/read.rs",
+        r#"fn main() { assert_eq!(include_str!("../docs/design/reviews/Plain Notes.md"), "text"); }"#,
+    )?;
+    let before = merge(&docs, &reader)?;
+    git(&["checkout", "--detach", &docs])?;
+    let prose = commit("docs/design/reviews/Plain Notes.md", "changed")?;
+    let after = merge(&prose, &reader)?;
+    super::reuse::reuse_cases(dir, &docs, &reader, &before, &prose, &after)?;
     let pull = |draft, a: &str, b: &str, checkout: &str| {
-        classify(dir, "pull_request", draft, a, b, checkout, false)
+        classify(dir, "pull_request", draft, (a, b, checkout), false, || None)
     };
     assert_eq!(pull(true, &base, &code, &code_merge)?["run"], false);
     assert_eq!(pull(false, &base, &code, &code_merge)?["profile"], "full");
@@ -156,10 +167,9 @@ pub fn cases() -> Result {
             shallow.path(),
             "pull_request",
             false,
-            &advanced,
-            &docs,
-            &docs_merge,
-            false
+            (&advanced, &docs, &docs_merge),
+            false,
+            || unreachable!()
         )?["profile"],
         "docs-only"
     );
@@ -184,14 +194,15 @@ pub fn cases() -> Result {
             receipt.path(),
             "pull_request",
             false,
-            &advanced,
-            &docs,
-            &docs_merge,
-            false
+            (&advanced, &docs, &docs_merge),
+            false,
+            || unreachable!()
         )?["profile"],
         "full"
     );
-    let push = |a: &str, b: &str, verified| classify(dir, "push", false, a, b, b, verified);
+    let push = |a: &str, b: &str, verified| {
+        classify(dir, "push", false, (a, b, b), verified, || unreachable!())
+    };
     assert_eq!(
         push(&base, &code, true)?,
         json!({"profile":"full","run":false,"skip":true,"seed":false,"playwright":"all"})

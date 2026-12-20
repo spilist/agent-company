@@ -255,7 +255,7 @@ pub(super) fn verify_macos() -> Result {
         super::prepare::tools_share()?;
     }
     super::phase("Rust format", super::format_rust)?;
-    let binary = super::verify_docs()?;
+    let binary = super::verify_docs(false)?;
     super::phase("Web checks", || super::web::checks_with(&binary))?;
     eprintln!("Passed {}", full_scope());
     Ok(())

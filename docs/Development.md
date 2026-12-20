@@ -53,6 +53,11 @@ Local verification checks references at both the branch head and `origin/main`.
 The [ownership rule](Documentation.md#ownership) keeps directory readers outside this boundary.
 Decision records, agent prompts, reviewer configuration and workflow YAML all require full verification.
 An empty or unreadable diff or a dirty local tree also runs full verification.
+On a new pull request event for an unchanged head, the plan can reuse the latest prior Verify run for that pull request if it passed on the same base and merged tree. Manual reruns keep the original scope checks.
+The recorded attempt must have passed all four suites. The new run checks documentation again and names the earlier run in the step summary.
+A skipped suite, missing receipt or API failure prevents reuse.
+When the base moves, even a disjoint edit to review prose can change an input read by new code. Code changes therefore run in full again, while review prose alone still gets the documentation check.
+A base update alone does not trigger a pull request event.
 The ADR profile and its Rust–Lean comparison share the same file selection.
 The documentation job uses Rust, Node and its structural tools without checking Java or provisioning Lean and TLC.
 Docs and Web share only cached Cargo downloads and the registry index; neither restores the workspace tool archive or compiled outputs.
@@ -331,10 +336,9 @@ Nose's [configuration](../nose.toml) selects syntax and semantic comparison and 
 Nose is advisory only: `cargo xtask structural` prints the full-surface report (`nose query crates all`) for the reviewer and never fails on findings, since 2026-12-11 (commander, terminal: "아 그래 목록을 어떻게든 아예 없앴었군. 주석은 어노테이션만 하고.", "즉 nose는 차단 사유가 아니게 하고 리뷰 잘 한다.").
 The former `nose.ignore.json` exception list held line-position hashes (`family_id`) that had to be rewritten whenever lines moved and conflicted on merge, with 8 of 14 entries already pointing at nothing, so both it and the empty `nose-baseline.json` were removed; ceal retired its blocking duplicate gate the same way (`2f85ee3888`, ceal `docs/implementation-quality-gates.md`: "Source copy detection no longer blocks lint or pre-push").
 Repeated source bodies alone do not establish one semantic owner: the reviewer judges sharing from the diff and semantics, and any retention rationale is recorded as a review annotation rather than a tracked list; use the selected executable with `query crates 'all' id=ID full` to open one finding's source comparison.
-To pin a local build, install it at `~/.cargo/bin/nose` and store its verified SHA-256 alone in `~/.config/agent-company/nose.sha256`.
-Bootstrap and doctor require that executable while the pin exists. Structural checks use it directly, even when a checkout already contains another version.
+Local installation and verification require the approved private Nose at `~/.cargo/bin/nose` and its independently approved SHA-256 alone in `~/.config/agent-company/nose.sha256`. Obtain the approved build and digest independently; do not derive approval from an arbitrary executable. Missing or mismatched preparation stops the local command. Hosted CI skips Nose and reports that the local gate covers it.
+Bootstrap and doctor require that executable and pin. Structural checks use it directly, even when a checkout already contains another version.
 A missing or mismatched executable, or one the current user cannot execute, stops the check. Findings remain advisory.
-Hosts without a local pin use the release archive.
 Cargo-shear checks dependency declarations without rewriting them; it does not establish architecture boundaries between future crates.
 Cargo-deny checks the locked dependency graph with all features enabled against RustSec advisories and the declared registry/Git sources; a failed fetch is not a passing advisory check.
 The web lint command adds Oxlint correctness checks and rev-dep cycle, unresolved-import and source-to-test/build boundary checks.
@@ -357,6 +361,7 @@ Run `cargo xtask context-hook-build` after changes to the CLI; bootstrap and `ca
 On Linux, builds serialize with `flock` and atomically select one generation.
 A build keeps the three newest generations, turns each older one into a link to the selected generation so that a path a session cites keeps running, and removes all but the thirty newest of those links.
 The hook verifies the selected executable before running it, hashing it once and again only when its size, time or inode differs from the record in `.tools/context-verified`; while sources differ, it uses a compatible last verified executable for prompt capture and labeled recovery, and reports the stale state until rebuilt.
+Whether the sources match that build is remembered per checkout under `.tools/context-sources`: while every source file's size, inode, modification time and change time stand still, the hook does not hash them again, and a changed stamp hashes them once more.
 An absent or unverified executable is not run, and the hook reports that capture may be incomplete without blocking user input.
 A hook that fails while running is reported the same way in both CLIs.
 Before building, it drops the crate's accumulated build output once `target/debug` passes six gibibytes.

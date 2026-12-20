@@ -64,3 +64,24 @@ fn a_stored_failed_gate_gets_one_retry_per_task_and_commit() {
         .unwrap();
     assert_eq!(comments, 3);
 }
+
+#[test]
+fn one_remote_main_observation_judges_every_block_base() {
+    let main: Result<String> = Ok("b".repeat(40));
+    let stale = json!({"review":"blocker","base":"a".repeat(40)});
+    let current = json!({"review":"blocker","base":"b".repeat(40)});
+    assert_eq!(
+        arrival_block_reason(&main, &stale).as_deref(),
+        Some("main moved")
+    );
+    assert_eq!(arrival_block_reason(&main, &current), None);
+    assert_eq!(
+        arrival_block_reason(&main, &json!({"review":"blocker"})).as_deref(),
+        Some("Block lacks its base")
+    );
+    let failed: Result<String> = Err("remote unreadable".into());
+    assert_eq!(
+        arrival_block_reason(&failed, &current).as_deref(),
+        Some("remote unreadable")
+    );
+}
