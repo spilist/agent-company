@@ -2,6 +2,8 @@ mod actions;
 #[cfg(test)]
 mod clock_tests;
 mod friction;
+#[cfg(test)]
+mod sequence_tests;
 mod summary;
 
 use super::{
@@ -209,41 +211,59 @@ fn in_window(at: &str, start: &str, end: &str) -> bool {
     at[..19.min(at.len())] >= start[..19] && at[..19.min(at.len())] <= end[..19]
 }
 
+pub(super) struct Checkpoints {
+    pub(super) journal: Option<i64>,
+    pub(super) request: Option<i64>,
+    pub(super) comment: Option<i64>,
+}
+
+impl Checkpoints {
+    pub(super) fn read(db: &Connection) -> Result<Self> {
+        let cursor = |key: &str| -> Result<Option<i64>> {
+            Ok(db
+                .query_row(
+                    "SELECT value FROM workspace_settings WHERE key=?1",
+                    [key],
+                    |r| r.get(0),
+                )
+                .optional()?)
+        };
+        let journal = cursor(JOURNAL_CURSOR)?;
+        let request = cursor(REQUEST_CURSOR)?;
+        let saved_comment = cursor(COMMENT_CURSOR)?;
+        let body: Option<i64> = db.query_row(
+            "SELECT max(c.sequence) FROM workspace_retros r JOIN workspace_comments c ON c.id=r.id||'-body'",
+            [],
+            |r| r.get(0),
+        )?;
+        let comment = match (saved_comment, body) {
+            (Some(saved), Some(body)) => Some(saved.max(body)),
+            (saved, body) => saved.or(body),
+        };
+        Ok(Self {
+            journal,
+            request,
+            comment,
+        })
+    }
+
+    pub(super) fn legacy(&self) -> bool {
+        self.journal.is_none() || self.request.is_none() || self.comment.is_none()
+    }
+}
+
 /// Only recorded items in the window are listed, each with its id and time;
 /// a kind with nothing recorded says so instead of inventing a number.
-fn collect(db: &Connection, start: &str, end: &str) -> Result<Retrospective> {
+fn collect(db: &Connection, end: &str) -> Result<Retrospective> {
     let tasks: Vec<Task> =
         crate::journal::store::query(db, "SELECT document FROM tasks ORDER BY id", [])?;
-    let journal_cursor: Option<i64> = db
-        .query_row(
-            "SELECT value FROM workspace_settings WHERE key=?1",
-            [JOURNAL_CURSOR],
-            |r| r.get(0),
-        )
-        .optional()?;
-    let request_cursor: Option<i64> = db
-        .query_row(
-            "SELECT value FROM workspace_settings WHERE key=?1",
-            [REQUEST_CURSOR],
-            |r| r.get(0),
-        )
-        .optional()?;
-    let last_body: Option<i64> = db.query_row(
-        "SELECT max(c.sequence) FROM workspace_retros r JOIN workspace_comments c ON c.id=r.id||'-body'", [], |r| r.get(0),
-    )?;
-    let legacy = install_unix(db)? != 0 && (journal_cursor.is_none() || request_cursor.is_none());
-    let comment_cursor: Option<i64> = db
-        .query_row(
-            "SELECT value FROM workspace_settings WHERE key=?1",
-            [COMMENT_CURSOR],
-            |r| r.get(0),
-        )
-        .optional()?;
-    let last_body = last_body.or(comment_cursor);
+    let checkpoints = Checkpoints::read(db)?;
+    let legacy = checkpoints.legacy();
     let changed = |id: &str| -> Result<bool> {
-        let Some(cursor) = journal_cursor else {
-            return Ok(legacy);
-        };
+        if legacy {
+            return Ok(true);
+        }
+        let cursor = checkpoints.journal.unwrap_or(0);
         Ok(db.query_row(
             "SELECT EXISTS(SELECT 1 FROM journal WHERE key=?1 AND sequence>?2)",
             params![id, cursor],
@@ -255,16 +275,12 @@ fn collect(db: &Connection, start: &str, end: &str) -> Result<Retrospective> {
     for task in &tasks {
         let title = &task.requirements().title;
         for a in &task.assessments {
-            if a.verdict == crate::journal::types::Verdict::Accept
-                && (in_window(&a.recorded_at, start, end) || changed(&a.id)?)
-            {
+            if a.verdict == crate::journal::types::Verdict::Accept && changed(&a.id)? {
                 completed.push(format!("{} ({}, {})", title, task.id, a.recorded_at));
             }
         }
         for r in &task.reports {
-            if r.outcome == crate::journal::types::Outcome::Waiting
-                && (in_window(&r.recorded_at, start, end) || changed(&r.id)?)
-            {
+            if r.outcome == crate::journal::types::Outcome::Waiting && changed(&r.id)? {
                 blocked.push(format!("{} ({}, {})", title, task.id, r.recorded_at));
             }
         }
@@ -288,12 +304,11 @@ fn collect(db: &Connection, start: &str, end: &str) -> Result<Retrospective> {
         .map(|r| r.map_err(Into::into))
         .collect::<Result<Vec<_>>>()?
         .into_iter()
-        .filter(|(_, at, _, sequence, recognition)| {
+        .filter(|(_, _, _, sequence, recognition)| {
             legacy
-                || in_window(at, start, end)
-                || last_body.is_some_and(|last| *sequence > last)
+                || checkpoints.comment.is_some_and(|last| *sequence > last)
                 || recognition
-                    .zip(request_cursor)
+                    .zip(checkpoints.request)
                     .is_some_and(|(seq, last)| seq > last)
         })
         .map(|(body, at, id, _, _)| {
@@ -405,11 +420,8 @@ fn tick_at(root: &Path, clock: &str) -> Result<Option<Duration>> {
 fn publish(tx: &Connection, start: &str, end: &str, at: &str) -> Result<()> {
     let id = retro_id(end);
     let thread = format!("{id}-thread");
-    let legacy: bool = tx.query_row(
-        "SELECT NOT EXISTS(SELECT 1 FROM workspace_settings WHERE key=?1) OR NOT EXISTS(SELECT 1 FROM workspace_settings WHERE key=?2)",
-        params![JOURNAL_CURSOR, REQUEST_CURSOR], |r| r.get(0),
-    )?;
-    let r = collect(tx, start, end)?;
+    let legacy = Checkpoints::read(tx)?.legacy();
+    let r = collect(tx, end)?;
     let limit = super::wip::limit(tx)?;
     let open = super::wip::open_count(tx)?;
     let summary = format!(

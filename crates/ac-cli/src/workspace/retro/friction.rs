@@ -1,12 +1,11 @@
-use super::{Connection, Result, in_window};
+use super::{Checkpoints, Connection, Result, in_window};
 
 /// Only the first comment per task and cause counts. After the first window,
 /// the body posted in the same transaction separates runs even within a second.
 pub(super) fn lines(db: &Connection, start: &str, end: &str) -> Result<Vec<String>> {
+    let boundary = Checkpoints::read(db)?.comment;
     let mut query = db.prepare(
-        "SELECT substr(t.target_key,6), c.id, c.body, c.recorded_at, c.sequence >
-            (SELECT max(p.sequence) FROM workspace_retros r JOIN workspace_comments p
-             ON p.thread=r.thread AND p.id=r.id||'-body')
+        "SELECT substr(t.target_key,6), c.id, c.body, c.recorded_at, c.sequence
          FROM workspace_comments c JOIN workspace_threads t ON t.id=c.thread
          WHERE t.target_key GLOB 'task:*' AND c.body GLOB 'ac:friction:*'
          ORDER BY c.sequence",
@@ -31,7 +30,8 @@ pub(super) fn lines(db: &Connection, start: &str, end: &str) -> Result<Vec<Strin
         }
         let task: String = row.get(0)?;
         let at: String = row.get(3)?;
-        let after_body: Option<bool> = row.get(4)?;
+        let sequence: i64 = row.get(4)?;
+        let after_body = boundary.map(|last| sequence > last);
         if after_body.is_none() && at[..19.min(at.len())] > end[..19] {
             continue;
         }
