@@ -51,7 +51,16 @@ pub fn statements(root: &Path, deliveries: &Path, session: &str, sender: Sender)
     let entries: Vec<_> = conversation.entries.iter().filter(user).collect();
     let events: Vec<&Event> = entries.iter().map(|entry| &entry.event).collect();
     let texts: Vec<String> = events.iter().map(|event| text(event)).collect();
-    let archived_through = events.iter().map(|event| event.timestamp.clone()).max();
+    // The latest instant, not the last row or the greatest string: offsets and fractions differ.
+    let archived_through = events
+        .iter()
+        .enumerate()
+        .max_by(|(left_at, left), (right_at, right)| {
+            super::reader::instant(&left.timestamp)
+                .cmp(&super::reader::instant(&right.timestamp))
+                .then(left_at.cmp(right_at))
+        })
+        .map(|(_, event)| event.timestamp.clone());
     let (deliveries_read, mentions) = delivery_mentions(deliveries, session, &texts)?;
     let rows: Vec<origin::Row> = entries
         .iter()
