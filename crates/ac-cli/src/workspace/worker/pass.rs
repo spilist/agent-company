@@ -7,9 +7,6 @@ use super::generated::{Act, Facts};
 use super::lost_seat::{lost_to_other, route_left};
 use super::reclaim::{base, conversation, held, named, source};
 
-/// The refusal of an agent whose composer overlord cannot read, such as OpenCode.
-const UNREADABLE_COMPOSER: &str = "overlord: agent does not report whether its input is clear";
-
 pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> Result<Value> {
     let (token, tree, files, record) = held(name)?;
     let (base, admin) = (base()?, store.join("administration.key"));
@@ -49,7 +46,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
     let agent = pane.filter(|p| p.agent != "shell" && !p.state_approx);
     let certain = agent.and_then(|p| p.session_id.as_deref());
     let alive = agent.is_some();
-    let dirty = !slots::uncommitted(&tree)?.is_empty();
+    let dirty = window::unsaved(&tree, marked || status.is_some())?;
     let facts = Facts {
         gone: pane.is_none(),
         matching: pane.as_ref().is_some_and(here),
@@ -330,15 +327,18 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
                         slots::with_claim(&token, |_| fs::File::create_new(&pending))??
                             .sync_all()?;
                     }
-                    let refused = if worker.exit_key {
-                        overlord::exit_key(&base, pane, session, &request, exit)?
-                    } else {
-                        overlord::keys(&base, pane, Some(session), &request, exit)?
-                    };
+                    let refused = window::guarded_exit(agent, &token, &files, || {
+                        if worker.exit_key {
+                            overlord::exit_key(&base, pane, session, &request, exit)
+                        } else {
+                            overlord::keys(&base, pane, Some(session), &request, exit)
+                        }
+                    })?;
                     typed = json!(refused.as_deref().unwrap_or(exit));
-                    // An agent that cannot report a clear composer is never asked to exit;
-                    // its report or wait is recorded, so the pane is closed instead.
-                    if refused.as_deref() == Some(UNREADABLE_COMPOSER) && !displaced {
+                    if agent != "opencode"
+                        && refused.as_deref() == Some(window::UNREADABLE_COMPOSER)
+                        && !displaced
+                    {
                         if !overlord::sessions(&base)?.iter().any(|p| here(&p)) {
                             return Err("The pane changed; nothing was closed".into());
                         }
