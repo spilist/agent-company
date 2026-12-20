@@ -57,15 +57,20 @@ fn subprocess_helper() {
     if mode == "live-group" {
         let _guard = lock().unwrap();
         let both = ["a".to_owned(), "b".to_owned()];
-        let recovered = recover(&both).unwrap();
+        let covering = |ready: &[String]| {
+            let mut found = recover().unwrap();
+            found.cover(ready);
+            found
+        };
+        let recovered = covering(&both);
         assert_eq!(
             (recovered.live, recovered.pending, recovered.held.len()),
             (1, 1, 0)
         );
-        let taken = recover(&both[..1]).unwrap();
+        let taken = covering(&both[..1]);
         assert_eq!((taken.live, taken.pending), (1, 0));
         let more = ["a".to_owned(), "b".to_owned(), "c".to_owned()];
-        assert_eq!(recover(&more).unwrap().pending, 1);
+        assert_eq!(covering(&more).pending, 1);
         let marker = marker(Path::new(
             slots::list().unwrap()["slots"][0]["tree"].as_str().unwrap(),
         ))
@@ -77,7 +82,7 @@ fn subprocess_helper() {
             .unwrap()
             .set_modified(std::time::SystemTime::now() - hour)
             .unwrap();
-        let old = recover(&both).unwrap();
+        let old = covering(&both);
         assert_eq!(
             (old.live, old.pending),
             (1, 0),
@@ -105,12 +110,12 @@ fn subprocess_helper() {
         starting(tree, claim["token"].as_str().unwrap(), &owner, &[]).unwrap();
         spawned(tree, i32::MAX as u32).unwrap();
         fs::write(tree.join("uncommitted"), "keep me").unwrap();
-        let held = recover(&[]).unwrap().held;
+        let held = recover().unwrap().held;
         assert_eq!(held.len(), 1, "{held:?}");
         assert!(held[0]["reason"].as_str().unwrap().contains("uncommitted"));
         assert!(tree.join("uncommitted").exists());
         fs::remove_file(tree.join("uncommitted")).unwrap();
-        assert_eq!(recover(&[]).unwrap().released.len(), 1);
+        assert_eq!(recover().unwrap().released.len(), 1);
         return;
     }
     if mode == "starting" || mode == "unmarked" {
@@ -121,13 +126,13 @@ fn subprocess_helper() {
         if mode == "starting" {
             starting(tree, claim["token"].as_str().unwrap(), &owner, &[]).unwrap();
         }
-        assert_eq!(recover(&[]).unwrap().released.len(), 1);
+        assert_eq!(recover().unwrap().released.len(), 1);
         assert!(slots::list().unwrap()["slots"][0]["owner"].is_null());
         return;
     }
     if mode == "recover" {
         let _guard = lock().unwrap();
-        assert_eq!(recover(&[]).unwrap().released.len(), 1);
+        assert_eq!(recover().unwrap().released.len(), 1);
         assert!(slots::list().unwrap()["slots"][0]["owner"].is_null());
     }
 }
@@ -262,4 +267,33 @@ fn only_an_older_process_outside_the_turn_is_called_unrelated() {
     let text = unrelated(false, Some((pid, ticks)), ticks + 1).unwrap();
     assert!(text.starts_with(&format!("pid {pid} (")), "{text}");
     assert!(!text.contains("unknown"), "{text}");
+}
+
+#[test]
+fn a_task_taken_clears_only_the_wake_that_listed_it_first() {
+    let ids = |names: &[&str]| names.iter().map(|id| (*id).to_owned()).collect::<Vec<_>>();
+    let recovery = |starting: Vec<(u64, Vec<String>)>| Recovery {
+        released: Vec::new(),
+        held: Vec::new(),
+        unrelated: Vec::new(),
+        live: starting.len(),
+        pending: 0,
+        starting,
+    };
+    let mut two = recovery(vec![(2, ids(&["a", "b"])), (1, ids(&["a", "b"]))]);
+    two.cover(&ids(&["a", "b"]));
+    assert_eq!(two.pending, 2);
+    two.cover(&ids(&["b"]));
+    assert_eq!(
+        two.pending, 1,
+        "one take clears one wake, the other still waits for b"
+    );
+    two.cover(&[]);
+    assert_eq!(two.pending, 0);
+    let mut apart = recovery(vec![(1, ids(&["a"])), (2, ids(&["b"]))]);
+    apart.cover(&ids(&["b"]));
+    assert_eq!(
+        apart.pending, 1,
+        "a take of a leaves the wake for b waiting"
+    );
 }

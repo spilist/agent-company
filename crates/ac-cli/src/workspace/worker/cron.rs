@@ -140,9 +140,10 @@ pub(super) fn tick(
     if fs::canonicalize(state)?.starts_with(fs::canonicalize(slots::root()?)?) {
         return Err("Cron STATE must be outside the slot root so logs survive release".into());
     }
+    let mut recovery = super::cron_recovery::recover()?;
     let board = client::json_call(endpoint, key, "state", None)?;
     let tasks = ready(&board);
-    let recovery = super::cron_recovery::recover(&tasks)?;
+    recovery.cover(&tasks);
     let early = super::cron_work::give_back(endpoint, key, &board);
     let early = match early {
         Ok((_, refused)) => refused,

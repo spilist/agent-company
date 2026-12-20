@@ -244,6 +244,30 @@ pub(super) struct Recovery {
     pub unrelated: Vec<Value>,
     pub live: usize,
     pub pending: usize,
+    starting: Vec<(u64, Vec<String>)>,
+}
+
+impl Recovery {
+    /// Counts the young wakes still waiting for a task they were woken for.
+    /// A listed task that left the ready list is charged to the oldest wake
+    /// listing it, and only that wake stops waiting; the others keep waiting
+    /// for what remains ready.
+    pub(super) fn cover(&mut self, ready: &[String]) {
+        self.starting.sort();
+        let mut taken: Vec<&String> = Vec::new();
+        let mut pending = 0;
+        for (_, listed) in &self.starting {
+            let own = listed
+                .iter()
+                .find(|id| !ready.contains(id) && !taken.contains(id));
+            if let Some(id) = own {
+                taken.push(id);
+            } else if listed.iter().any(|id| ready.contains(id)) {
+                pending += 1;
+            }
+        }
+        self.pending = pending;
+    }
 }
 
 const PENDING: std::time::Duration = std::time::Duration::from_secs(300);
@@ -252,14 +276,14 @@ const PENDING: std::time::Duration = std::time::Duration::from_secs(300);
 pub(super) enum Disposition {
     Released,
     Live {
-        pending: bool,
+        starting: Option<(u64, Vec<String>)>,
         unrelated: Option<String>,
     },
     Kept(String),
 }
 
-fn dispose(slot: &Value, owner: &str, ready: &[String]) -> Disposition {
-    match recover_slot(slot, owner, ready) {
+fn dispose(slot: &Value, owner: &str) -> Disposition {
+    match recover_slot(slot, owner) {
         Ok(disposition) => disposition,
         Err(reason) => Disposition::Kept(reason.to_string()),
     }
@@ -274,13 +298,13 @@ pub(super) fn settle(token: &str) -> Result<Disposition> {
         .find(|slot| slot["token"] == token);
     Ok(
         match slot.and_then(|slot| Some((slot, slot["owner"].as_str()?))) {
-            Some((slot, owner)) if owner.starts_with("cron2-") => dispose(slot, owner, &[]),
+            Some((slot, owner)) if owner.starts_with("cron2-") => dispose(slot, owner),
             _ => Disposition::Released,
         },
     )
 }
 
-pub(super) fn recover(ready: &[String]) -> Result<Recovery> {
+pub(super) fn recover() -> Result<Recovery> {
     let inventory = slots::list()?;
     let mut recovery = Recovery {
         released: Vec::new(),
@@ -288,6 +312,7 @@ pub(super) fn recover(ready: &[String]) -> Result<Recovery> {
         unrelated: Vec::new(),
         live: 0,
         pending: 0,
+        starting: Vec::new(),
     };
     for slot in inventory["slots"]
         .as_array()
@@ -297,16 +322,19 @@ pub(super) fn recover(ready: &[String]) -> Result<Recovery> {
             continue;
         };
         let token = slot["token"].as_str().unwrap_or("unknown");
-        match dispose(slot, owner, ready) {
+        match dispose(slot, owner) {
             Disposition::Released => recovery.released.push(token.to_owned()),
-            Disposition::Live { pending, unrelated } => {
+            Disposition::Live {
+                starting,
+                unrelated,
+            } => {
                 recovery.live += 1;
+                recovery.starting.extend(starting);
                 if let Some(process) = unrelated {
                     recovery
                         .unrelated
                         .push(json!({"token": token, "process": process}));
                 }
-                recovery.pending += usize::from(pending);
             }
             Disposition::Kept(reason) => recovery
                 .held
@@ -316,7 +344,7 @@ pub(super) fn recover(ready: &[String]) -> Result<Recovery> {
     Ok(recovery)
 }
 
-fn recover_slot(slot: &Value, owner: &str, ready: &[String]) -> Result<Disposition> {
+fn recover_slot(slot: &Value, owner: &str) -> Result<Disposition> {
     let token = slot["token"].as_str().ok_or("Cron slot has no token")?;
     let tree = Path::new(slot["tree"].as_str().ok_or("Cron slot has no tree")?);
     let path = marker(tree)?;
@@ -362,8 +390,12 @@ fn recover_slot(slot: &Value, owner: &str, ready: &[String]) -> Result<Dispositi
             .flatten()
             .filter_map(Value::as_str)
             .collect();
-        let pending =
-            young && !listed.is_empty() && listed.iter().all(|id| ready.iter().any(|r| r == id));
+        let starting = (young && !listed.is_empty()).then(|| {
+            (
+                record["start"].as_u64().unwrap_or(0),
+                listed.iter().map(|id| (*id).to_owned()).collect(),
+            )
+        });
         let same_boot = record["boot"].as_str()
             == Some(fs::read_to_string("/proc/sys/kernel/random/boot_id")?.trim());
         let wake_start = if same_boot {
@@ -372,7 +404,10 @@ fn recover_slot(slot: &Value, owner: &str, ready: &[String]) -> Result<Dispositi
             u64::MAX
         };
         let unrelated = unrelated(own, holder, wake_start);
-        return Ok(Disposition::Live { pending, unrelated });
+        return Ok(Disposition::Live {
+            starting,
+            unrelated,
+        });
     }
     slots::release(token, false)?;
     if path.exists() {

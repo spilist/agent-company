@@ -202,3 +202,62 @@ fn a_turn_that_leaves_an_edit_ends_but_its_slot_is_kept_and_said_so() {
     );
     assert_eq!(result["others"]["live"], 0, "{result}");
 }
+
+fn markers(root: &Path) -> Vec<std::path::PathBuf> {
+    fs::read_dir(root.join("slots"))
+        .unwrap()
+        .map(|slot| slot.unwrap().path().join("cron-wake.json"))
+        .filter(|marker| marker.exists())
+        .collect()
+}
+
+fn kill(pid: &str) {
+    Command::new("kill").args(["-9", pid]).status().unwrap();
+}
+
+#[test]
+fn an_abandoned_slot_is_released_even_when_the_controller_does_not_answer() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let (_repo, bin, events) = fixture(root);
+    script(
+        &bin,
+        &format!(
+            "echo \"start $(pwd)\" >> {}\necho $$ > {}\nexec sleep 600",
+            events.display(),
+            root.join("member.pid").display()
+        ),
+    );
+    let port = serve(Arc::new(AtomicUsize::new(1)));
+    let mut claimed = wake(root, port);
+    await_starts(&events, 1, "the member never started");
+    let began = Instant::now();
+    while markers(root)
+        .iter()
+        .all(|m| !m.with_extension("group").exists())
+    {
+        assert!(
+            began.elapsed() < Duration::from_secs(30),
+            "no process group"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let marker = markers(root).remove(0);
+    kill(
+        fs::read_to_string(marker.with_extension("group"))
+            .unwrap()
+            .trim(),
+    );
+    kill(fs::read_to_string(root.join("member.pid")).unwrap().trim());
+    claimed.kill().unwrap();
+    claimed.wait().unwrap();
+    let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let unreachable = closed.local_addr().unwrap().port();
+    drop(closed);
+    let out = wake(root, unreachable).wait_with_output().unwrap();
+    assert!(!out.status.success(), "an unanswered board is an error");
+    assert!(
+        markers(root).is_empty(),
+        "the abandoned slot stayed held during the outage"
+    );
+}
