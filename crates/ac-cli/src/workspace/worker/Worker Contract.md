@@ -225,7 +225,8 @@ The worker runs through `exec`.
 A successful Ctrl-D request records an exit request only.
 Release requires the recorded child status and a missing original pane, then [a fresh query](../../../../../vendor/overlord/src/daemon/routes.rs) of pane IDs and working directories on the worker host.
 The [tmux query](../../../../../vendor/overlord/src/tmux.rs#occupancy) bypasses the session cache, gives the child one second and requires the final marker after all rows.
-The same pane ID, any pane in the slot directory or its descendants, an old daemon, or an incomplete or failed query keeps the claim.
+When the last session ends, the daemon also accepts tmux reporting no server on the same unchanged socket if it observed that server alive and its PID is now gone.
+The same pane ID, any pane in the slot directory or its descendants, an old daemon, an unknown server or any other failed or incomplete query keeps the claim.
 The [last check](window.rs#require_vacancy) repeats the query before local release and on both sides of the peer's finish request.
 If a pane appears during cleanup the claim stays held and no close keys are sent.
 The local grant may already have been revoked, or both peer keys removed.
