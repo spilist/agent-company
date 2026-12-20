@@ -164,7 +164,7 @@ pub(super) fn tick(
     let cursor = read_cursor(state);
     let Some((index, cli)) = choose(clis, cursor, &on_path) else {
         return Ok(
-            json!({"act": "no_cli", "ready": tasks.len(), "stopped": waiting.len(), "live": recovery.live, "pending": recovery.pending, "wanted": clis, "held": recovery.held, "route_return": early}),
+            json!({"act": "no_cli", "ready": tasks.len(), "stopped": waiting.len(), "live": recovery.live, "pending": recovery.pending, "unrelated": recovery.unrelated, "wanted": clis, "held": recovery.held, "route_return": early}),
         );
     };
     let ac = std::env::current_exe()?;
@@ -180,7 +180,7 @@ pub(super) fn tick(
         {
             return Ok(json!({
                 "act": "no_slot", "ready": tasks.len(), "stopped": waiting.len(), "live": recovery.live, "pending": recovery.pending,
-                "recovered": recovery.released, "held": recovery.held, "reason": error.to_string(),
+                "unrelated": recovery.unrelated, "recovered": recovery.released, "held": recovery.held, "reason": error.to_string(),
             }));
         }
         Err(error) => return Err(error),

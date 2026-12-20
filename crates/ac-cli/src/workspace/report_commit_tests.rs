@@ -26,16 +26,16 @@ fn a_reported_commit_must_match_the_existing_worker_branch_tip() {
     git(repo, &["commit", "-qm", "a"]);
     git(repo, &["switch", "-qc", "worker/alice"]);
     let tip = git(repo, &["rev-parse", "HEAD"]);
-    assert!(check(repo, "alice", &tip).is_ok());
+    assert!(check(repo, "alice", None, &tip).is_ok());
     let typo = format!("{}{}", &tip[..8], "0".repeat(tip.len() - 8));
     assert!(
-        check(repo, "alice", &typo).is_err(),
+        check(repo, "alice", None, &typo).is_err(),
         "prefix-only match is refused"
     );
-    assert!(check(repo, "alice", "HEAD").is_err());
-    assert!(check(repo, "alice", &tip[..8]).is_err());
-    assert!(check(repo, "bob", &typo).is_err());
-    assert!(check(repo, "bob", &tip).is_err());
+    assert!(check(repo, "alice", None, "HEAD").is_err());
+    assert!(check(repo, "alice", None, &tip[..8]).is_err());
+    assert!(check(repo, "bob", None, &typo).is_err());
+    assert!(check(repo, "bob", None, &tip).is_err());
 }
 
 #[test]
@@ -73,7 +73,27 @@ fn a_pushed_origin_worker_branch_is_fetched_and_must_match_the_commit() {
         &primary,
         &["remote", "add", "origin", origin.to_str().unwrap()],
     );
-    check(&primary, "alice", &tip).unwrap();
+    check(&primary, "alice", None, &tip).unwrap();
     let typo = format!("{}{}", &tip[..8], "0".repeat(tip.len() - 8));
-    assert!(check(&primary, "alice", &typo).is_err());
+    assert!(check(&primary, "alice", None, &typo).is_err());
+}
+
+#[test]
+fn a_task_suffixed_worker_branch_also_carries_the_report_commit() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path();
+    git(repo, &["init", "-qb", "main"]);
+    git(repo, &["config", "user.name", "Worker"]);
+    git(
+        repo,
+        &["config", "user.email", concat!("worker@", "example.test")],
+    );
+    fs::write(repo.join("f"), "a").unwrap();
+    git(repo, &["add", "f"]);
+    git(repo, &["commit", "-qm", "a"]);
+    git(repo, &["switch", "-qc", "worker/cron-t1"]);
+    let tip = git(repo, &["rev-parse", "HEAD"]);
+    assert!(check(repo, "cron", Some("t1"), &tip).is_ok());
+    assert!(check(repo, "cron", Some("t2"), &tip).is_err());
+    assert!(check(repo, "cron", None, &tip).is_err());
 }

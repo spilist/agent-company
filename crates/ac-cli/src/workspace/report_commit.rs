@@ -14,11 +14,17 @@ fn rev_parse(checkout: &Path, reference: &str) -> Option<String> {
 }
 
 #[cfg(test)]
-pub(super) fn check(checkout: &Path, actor: &str, commit: &str) -> Result<()> {
-    verify(checkout, actor, commit, true)
+pub(super) fn check(checkout: &Path, actor: &str, task: Option<&str>, commit: &str) -> Result<()> {
+    verify(checkout, actor, task, commit, true)
 }
 
-fn verify(checkout: &Path, actor: &str, commit: &str, require_branch: bool) -> Result<()> {
+fn verify(
+    checkout: &Path,
+    actor: &str,
+    task: Option<&str>,
+    commit: &str,
+    require_branch: bool,
+) -> Result<()> {
     if !super::landing::oid(commit) {
         return Err(
             format!("Report commit {commit} must be a full lowercase Git object ID").into(),
@@ -33,30 +39,35 @@ fn verify(checkout: &Path, actor: &str, commit: &str, require_branch: bool) -> R
         )
         .into());
     };
-    let branch = format!("worker/{actor}");
+    let branches: Vec<String> = std::iter::once(format!("worker/{actor}"))
+        .chain(task.map(|task| format!("worker/{actor}-{task}")))
+        .collect();
     let refreshed = crate::workspace::landing::share::fetch_worker_refs(
         checkout,
         std::time::Duration::from_secs(10),
     )
     .is_ok();
-    if refreshed
-        && rev_parse(checkout, &format!("refs/remotes/origin/{branch}")).as_deref()
-            == Some(&resolved)
-    {
+    let at = |reference: String| rev_parse(checkout, &reference);
+    if branches.iter().any(|branch| {
+        (refreshed && at(format!("refs/remotes/origin/{branch}")).as_deref() == Some(&resolved))
+            || at(format!("refs/heads/{branch}")).as_deref() == Some(&resolved)
+    }) {
         return Ok(());
     }
-    if rev_parse(checkout, &format!("refs/heads/{branch}")).as_deref() == Some(&resolved) {
-        return Ok(());
-    }
-    if rev_parse(checkout, &format!("refs/remotes/origin/{branch}")).is_some()
-        || rev_parse(checkout, &format!("refs/heads/{branch}")).is_some()
-    {
+    if let Some(branch) = branches.iter().find(|branch| {
+        at(format!("refs/remotes/origin/{branch}")).is_some()
+            || at(format!("refs/heads/{branch}")).is_some()
+    }) {
         return Err(
             format!("Report commit {commit} must equal the reported branch {branch} tip").into(),
         );
     }
     if require_branch {
-        Err(format!("Report commit {commit} requires an existing {branch} branch tip").into())
+        Err(format!(
+            "Report commit {commit} requires an existing {} branch tip",
+            branches.join(" or ")
+        )
+        .into())
     } else {
         Ok(())
     }
@@ -80,6 +91,7 @@ pub(super) fn validate(
             format!("Report commit {commit} must be a full lowercase Git object ID").into(),
         );
     }
+    let task_id = task;
     let task_doc: Option<String> = db
         .query_row("SELECT document FROM tasks WHERE id=?1", [task], |r| {
             r.get(0)
@@ -113,7 +125,7 @@ pub(super) fn validate(
     let checkout = super::repositories::checkout(&slug).ok_or_else(|| {
         format!("Report repository {slug} has no checkout to validate its commit")
     })?;
-    verify(&checkout, actor, commit, true)?;
+    verify(&checkout, actor, Some(task_id), commit, true)?;
     Ok(())
 }
 

@@ -193,6 +193,7 @@ fn tree_holder(tree: &Path, record: &Value) -> Result<Option<(u32, u64)>> {
     {
         start = 0;
     }
+    let mut oldest = None;
     for entry in fs::read_dir("/proc")? {
         let entry = entry?;
         if entry.file_name().to_string_lossy().parse::<u32>().is_err() {
@@ -209,8 +210,15 @@ fn tree_holder(tree: &Path, record: &Value) -> Result<Option<(u32, u64)>> {
         match fs::read_link(entry.path().join("cwd")) {
             Ok(cwd) if cwd.starts_with(tree) => {
                 let pid = entry.file_name().to_string_lossy().parse()?;
-                let ticks = start_ticks(&fs::read_to_string(entry.path().join("stat"))?)?;
-                return Ok(Some((pid, ticks)));
+                let stat = match fs::read_to_string(entry.path().join("stat")) {
+                    Ok(stat) => stat,
+                    Err(gone) if disappeared(&gone) => continue,
+                    Err(other) => return Err(other.into()),
+                };
+                let ticks = start_ticks(&stat)?;
+                if oldest.is_none_or(|(_, seen)| ticks < seen) {
+                    oldest = Some((pid, ticks));
+                }
             }
             Ok(_) => (),
             Err(e) if disappeared(&e) => (),
@@ -227,7 +235,7 @@ fn tree_holder(tree: &Path, record: &Value) -> Result<Option<(u32, u64)>> {
             Err(e) => return Err(e.into()),
         }
     }
-    Ok(None)
+    Ok(oldest)
 }
 
 pub(super) struct Recovery {
@@ -356,7 +364,13 @@ fn recover_slot(slot: &Value, owner: &str, ready: &[String]) -> Result<Dispositi
             .collect();
         let pending =
             young && !listed.is_empty() && listed.iter().all(|id| ready.iter().any(|r| r == id));
-        let wake_start = record["start"].as_u64().unwrap_or(0);
+        let same_boot = record["boot"].as_str()
+            == Some(fs::read_to_string("/proc/sys/kernel/random/boot_id")?.trim());
+        let wake_start = if same_boot {
+            record["start"].as_u64().unwrap_or(0)
+        } else {
+            u64::MAX
+        };
         let unrelated = unrelated(own, holder, wake_start);
         return Ok(Disposition::Live { pending, unrelated });
     }
