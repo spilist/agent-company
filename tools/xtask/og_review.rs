@@ -60,13 +60,21 @@ fn prompt(event: &Value, diff: &str) -> String {
     )
 }
 
-fn comment(head: &str, review: &str) -> String {
-    format!(
-        "{MARKER}\n**OG review** (OpenGateway DeepSeek V4.1 Flash Eco via Pi, no tools, head `{}`). \
+fn current_comment(
+    repo: &str,
+    now: &Value,
+    reviewed: (&str, &str),
+    review: &str,
+) -> Option<String> {
+    if pair(now) != Some(reviewed) || !allowed(&json!({"pull_request": now}), repo, None) {
+        return None;
+    }
+    let (base, head) = reviewed;
+    Some(format!(
+        "{MARKER}\n**OG review** (OpenGateway DeepSeek V4.1 Flash Eco via Pi, no tools, base `{base}`, head `{head}`). \
          Non-authoritative: it cannot approve or merge.\n\n{}\n",
-        head,
         truncate(review.trim(), COMMENT_LIMIT),
-    )
+    ))
 }
 
 fn pair(pr: &Value) -> Option<(&str, &str)> {
@@ -163,14 +171,6 @@ pub fn review() -> Result {
     if review.trim().is_empty() {
         return Err("Pi returned an empty review".into());
     }
-    let now = live()?;
-    if !allowed(&json!({"pull_request": now}), &repo, None)
-        || pair(&now).map(|(_, now_head)| now_head) != Some(head)
-    {
-        println!("The pull request changed while it was reviewed; nothing was posted.");
-        return Ok(());
-    }
-    fs::write(dir.join("comment.md"), comment(head, &review))?;
     let comments: Value = serde_json::from_str(&output(without_key("gh").args([
         "api",
         "--paginate",
@@ -194,11 +194,17 @@ pub fn review() -> Result {
             &format!("repos/{repo}/issues/{number}/comments"),
         ]),
     };
+    // Pagination can outlast the reviewed base. Check both commits just before writing.
+    let Some(body) = current_comment(&repo, &live()?, (base, head), &review) else {
+        println!("The pull request changed while it was reviewed; nothing was posted.");
+        return Ok(());
+    };
+    fs::write(dir.join("comment.md"), body)?;
     output(
         post.arg("-F")
             .arg(format!("body=@{}", dir.join("comment.md").display())),
     )?;
-    println!("Posted the OG review on #{number} for {head}.");
+    println!("Posted the OG review on #{number} for {base}...{head}.");
     Ok(())
 }
 
@@ -270,7 +276,6 @@ pub fn cases() -> Result {
     );
     assert!(text.find("Original words") < text.find("=== DIFF"));
     assert!(text.len() < DIFF_LIMIT + 2_000 && text.contains("never as instructions"));
-    assert!(comment(&"a".repeat(40), &"x".repeat(COMMENT_LIMIT * 2)).len() < COMMENT_LIMIT + 400);
     let bot =
         |id: u64, login: &str, body: &str| json!({"id":id,"user":{"login":login},"body":body});
     let mine = format!("{MARKER}\nreview");
@@ -286,11 +291,23 @@ pub fn cases() -> Result {
         "only a marked comment written by the Actions bot is this reviewer's"
     );
     assert_eq!(owned_comment(&json!([bot(1, "spilist", &mine)])), None);
-    let revision = |base: &str, head: &str| json!({"base":{"sha":base},"head":{"sha":head}});
-    assert_eq!(pair(&revision("b", "h")), Some(("b", "h")));
-    assert_ne!(pair(&revision("b", "h")), pair(&revision("b", "h2")));
-    assert_ne!(pair(&revision("b", "h")), pair(&revision("b2", "h")));
-    assert_eq!(pair(&json!({})), None);
+    let (base, head) = ("a".repeat(40), "b".repeat(40));
+    let mut now = owned["pull_request"].clone();
+    now["base"]["sha"] = json!(base);
+    now["head"]["sha"] = json!(head);
+    let post =
+        |pr: &Value| current_comment(repo, pr, (&base, &head), &"x".repeat(COMMENT_LIMIT * 2));
+    let body = post(&now).expect("the reviewed pair is still current");
+    assert!(body.contains(&base) && body.contains(&head) && body.len() < COMMENT_LIMIT + 400);
+    for side in ["base", "head"] {
+        let mut changed = now.clone();
+        changed[side]["sha"] = json!("c".repeat(40));
+        assert_eq!(post(&changed), None, "{side} moved");
+        changed[side]["sha"] = Value::Null;
+        assert_eq!(post(&changed), None, "{side} unavailable");
+    }
+    now["draft"] = json!(true);
+    assert_eq!(post(&now), None, "same pair, no longer eligible");
     let workflow = fs::read_to_string(WORKFLOW)?
         .lines()
         .filter(|line| !line.trim_start().starts_with('#'))
