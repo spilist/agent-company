@@ -711,6 +711,6 @@ The [input-visibility design](<../docs/design/Input Delivery Visibility.md>) spe
 
 The board uses [Overlord’s palette and the workspace layout rules](<../docs/design/Workspace Visual Language.md>) from `src/tokens.css`.
 Open `/agent-company/design/?only=stack&theme=light` or choose Dark in the atlas to compare the request, decisions, goals and waiting rows together.
-Run `npm --prefix web run lint` to check component styles and `cargo xtask web-verify` to check the rendered page.
+Run `cargo xtask web-lint` to check component styles, notices and web sources, or `cargo xtask web-verify` to also check the rendered page.
 
 The [mobile conversation input diagnosis](<../docs/design/reviews/Mobile Conversation Input.md>) records the phone composer focus and sizing boundary.
