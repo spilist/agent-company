@@ -1,4 +1,4 @@
-# Independent result currency
+The [workspace contract](<../../../crates/ac-cli/src/workspace/Workspace Contract.md>) owns the authority and delivery boundaries.
 
 An independent review could accept a report after its linked request was amended, retain assessment guidance after the reviewer's grant was revoked, or stop scheduling after two distinct rejections. The rejected candidate was `f6aefb0f`; the expected outcome is a fresh report after a correction, guidance only for a currently authorized judge, and a new attempt for a different rejected report without preempting an assigned worker.
 
