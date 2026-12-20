@@ -101,7 +101,7 @@
   $effect(() => { if (data?.seat && !seatDirty) { seatOn = data.seat.enabled; seatSkip = data.seat.skip.join(','); seatVersion = data.seat.version; } });
   let needsLogin = $state(false), rejected = false;
   let observation: AbortController | undefined;
-  let refreshing = false, refreshAfterCommit = false, nextFull = false, screenApplied = false, wholeAt = $state(0), wholeAsked = false; const complete = $derived(!!wholeAt && clockNow - wholeAt < 60000);
+  let refreshing = false, refreshAfterCommit = false, nextFull = false, screenApplied = false, wholeAt = $state(0), wholeAsked = false; const complete = $derived(!!wholeAt), stale = () => !wholeAt || Date.now() - wholeAt >= 60000;
   let refreshEpoch = 0;
   let targetLoading = $state(false), targetRefreshing = $state(false);
   let commitEpoch = 0;
@@ -188,7 +188,7 @@
     if (first && needsRecovery(first)) restoring = true;
     refreshing = true; refreshAfterCommit = false;
     const sent = token, firstOnly = !data && firstWanted(first), known = firstOnly ? first && firstTag : data && tag;
-    const wanted = !firstOnly && (nextFull || readingPage || restoring), quiet = nextFull && !!data && !readingPage && !restoring, observationEpoch = commitEpoch, drafted = draftEpoch, controller = new AbortController(); observation = controller; let answered = false;
+    const wanted = !firstOnly && (nextFull || readingPage || restoring), quiet = nextFull && !!data && !readingPage && !restoring, narrowed = !firstOnly && !wanted, observationEpoch = commitEpoch, drafted = draftEpoch, controller = new AbortController(); observation = controller; let answered = false;
     try {
       const headers = { 'AC-View': firstOnly ? 'first' : 'board', Authorization: `Bearer ${sent}`, ...(known ? { 'If-None-Match': known } : {}), ...(!firstOnly && !wanted ? screenHeaders(data, selected) : {}) }; nextFull = false; const response = await fetch(`${endpoint}/state`, { headers, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(wanted ? 60000 : 10000)]) });
       // An answer to a key no longer in use belongs to nobody on this page.
@@ -206,7 +206,7 @@
         firstTag = response.headers.get('ETag') ?? ''; first = answer; restoring = false; connected = true; needsLogin = false; connectionError = ''; return;
       }
       if (isFirst(answer)) throw new Error('Expected the full board.');
-      const screen = isScreen(answer), fresh = !data || answer.actor !== data.actor, snapshot = screen && !fresh ? mergeScreen(data!, answer) : answer, current = drafted === draftEpoch; if (screen) screenApplied = true;
+      const screen = narrowed || isScreen(answer), fresh = !data || answer.actor !== data.actor, snapshot = isScreen(answer) && !fresh ? mergeScreen(data!, answer) : answer, current = drafted === draftEpoch; if (screen) screenApplied = true;
       if (needsLogin || snapshot.actor !== shown?.actor) { ++connection; departing = []; saved = []; failures = {}; pending = loadPending(snapshot.actor); }
       else if (first && !pending) pending = loadPending(snapshot.actor);
       saved = saved.filter(item => !snapshot.comments.some(c => c.id === item.key));
@@ -223,7 +223,7 @@
       targetLoading = false; if (screen && snapshot.screen_pending) refreshAfterCommit = true;
       const kept = carried.at(-1); carried = []; if (queued) { const { actor, run } = queued; queued = undefined; if (actor === snapshot.actor) void tick().then(run); } else if (kept?.actor === snapshot.actor && view === 'boards' && !(menu && !wide) && !inlinePanel && !terminals.current && !showCompany) void tick().then(() => open(kept.thread, kept.id));
     } catch (cause) {
-      if (quiet) wholeAsked = false; if (controller.signal.aborted || epoch !== refreshEpoch || quiet) return; const network = cause instanceof TypeError && !answered;
+      if (wanted) wholeAsked = false; if (controller.signal.aborted || epoch !== refreshEpoch || quiet) return; const network = cause instanceof TypeError && !answered;
       if (network && connected && !missed) { missed = true; if (targetLoading || targetRefreshing) refreshAfterCommit = true; return; }
       if (connected || !disconnectedSince) disconnectedSince = Date.now(); connected = false;
       connectionKind = network ? 'network' : 'read'; connectionError = cause instanceof Error ? cause.message : String(cause); targetLoading = false;
@@ -322,7 +322,7 @@
     refreshing = false;
     void refresh();
   }
-  /** Runs what needs the full board: at once when it is here, otherwise once it is read, for the same identity. */ function need(action?: () => void, keep = false, whole = false) { if (whole && !complete && !wholeAsked && (data || first)) { wholeAsked = true; nextFull = true; } if (data && whole && !complete) { if (action) queued = { actor: data.actor, run: action }; void refresh(); return; } if (data) return action?.(); if (!first) return; asked = true; if (!keep) carried = []; if (action) queued = { actor: first.actor, run: action }; if (landing && !landing.length) landing = null; void refresh(); }
+  /** Runs what needs the full board: at once when it is here, otherwise once it is read, for the same identity. */ function need(action?: () => void, keep = false, whole = false) { if (whole && stale() && !wholeAsked && (data || first)) { wholeAsked = true; nextFull = true; } if (data && whole && !complete) { if (action) queued = { actor: data.actor, run: action }; void refresh(); return; } if (data && whole && wholeAsked) void refresh(); if (data) return action?.(); if (!first) return; asked = true; if (!keep) carried = []; if (action) queued = { actor: first.actor, run: action }; if (landing && !landing.length) landing = null; void refresh(); }
   const gate = <A extends unknown[]>(action: (...args: A) => void) => (...args: A) => need(() => action(...args));
   $effect(() => { if ((wide || view !== 'boards') && first && !data) need(undefined, wide && view === 'boards'); });
   const readings = new Map<string, { id: string }>(), readingOf = (id: string) => readings.get(id) ?? readings.set(id, { id }).get(id)!; // A card read first opens once at its grounds, like a conversation opened at a decision.
