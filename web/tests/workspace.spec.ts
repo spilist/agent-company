@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { createHash, randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
-import { mergeScreen, workspaceAccessKey, type Workspace } from '../src/workspace.ts';
+import { mergeScreen, screenHeaders, workspaceAccessKey, type Workspace } from '../src/workspace.ts';
 import { join } from 'node:path';
 import { Fixture, wake } from './workspace-fixture.ts';
 
@@ -534,12 +534,13 @@ test('merging a preview keeps the full message and report text already held', ()
   const long = 'x'.repeat(700);
   const before = {
     comments: [{ id: 'c', sequence: 1, thread: 't', actor: 'commander', body: long, images: [{ id: 'i' }], acknowledged_by: ['main'] }],
-    journal: { tasks: [{ id: 'task', mission: 'm', reports: [{ id: 'r', summary: long, evidence: [{ reference: 'r', observation: 'kept' }] }], revisions: [], assessments: [], sorties: [] }] },
+    journal: { tasks: [{ id: 'task', mission: 'm', reports: [{ id: 'r', summary: long, evidence: [{ reference: 'r', observation: 'kept' }] }], revisions: [{ revision: 1, mission_revision: 1, title: 'old one' }, { revision: 2, mission_revision: 1, title: 'old two' }], assessments: [], sorties: [] }] },
   } as unknown as Workspace;
   const after = {
     screen: true,
+    comment_cursors: { t: '4' },
     comments: [{ id: 'c', sequence: 1, thread: 't', actor: 'commander', body: 'x'.repeat(512) + '…', preview: true, images: [], acknowledged_by: [] }],
-    journal: { tasks: [{ id: 'task', mission: 'm', reports: [{ id: 'r', summary: 'x'.repeat(500), summary_preview: true }], revisions: [], assessments: [], sorties: [] }] },
+    journal: { tasks: [{ id: 'task', mission: 'm', reports: [{ id: 'r', summary: 'x'.repeat(500), summary_preview: true }], revisions: [{ revision: 2, mission_revision: 1, title: 'new two' }], assessments: [], sorties: [] }] },
   } as unknown as Workspace & { screen: true };
   const merged = mergeScreen(before, after);
   expect(merged.comments[0]!.body).toBe(long);
@@ -547,4 +548,18 @@ test('merging a preview keeps the full message and report text already held', ()
   expect(merged.comments[0]!.acknowledged_by).toEqual([]);
   expect(merged.journal.tasks[0]!.reports[0]!.summary).toBe(long);
   expect(merged.journal.tasks[0]!.reports[0]!.evidence).toEqual([{ reference: 'r', observation: 'kept' }]);
+  expect(merged.journal.tasks[0]!.revisions.map(row => row.revision)).toEqual([1, 2]);
+  expect(merged.journal.tasks[0]!.revisions.at(-1)!.title).toBe('new two');
+  expect(merged.comment_cursors).toEqual({ t: '4' });
+});
+
+
+test('screen headers take the last full comment cursor, not a preview row', () => {
+  const data = {
+    comments: [{ id: 'late', sequence: 99, thread: 't', body: 'preview' }],
+    comment_cursors: { t: '4' },
+    amendment_cursors: { t: '2' },
+  } as unknown as Workspace;
+  expect(screenHeaders(data, 't')).toMatchObject({ 'AC-After': '4', 'AC-After-Amendment': '2' });
+  expect(screenHeaders({ comments: data.comments } as unknown as Workspace, 't')).not.toHaveProperty('AC-After');
 });

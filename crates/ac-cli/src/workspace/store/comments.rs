@@ -125,32 +125,46 @@ pub(super) fn preview(
             let id: String = row.get(0)?;
             let sequence: i64 = row.get(2)?;
             let amendment = u64::try_from(row.get::<_, i64>(4)?)?;
-            if screen.after.is_some_and(|after| sequence > after)
-                || screen.amended_after.is_some_and(|after| amendment > after)
-            {
+            let new = screen.after.is_some_and(|after| sequence > after);
+            let amended = screen.amended_after.is_some_and(|after| amendment > after);
+            selected_rows.push((
+                id,
+                row.get::<_, String>(1)?,
+                row.get::<_, i64>(3)?,
+                new,
+                amended,
+            ));
+        }
+        let new_bytes: i64 = selected_rows
+            .iter()
+            .filter(|(_, _, _, new, amended)| *new && !*amended)
+            .map(|(_, _, bytes, _, _)| *bytes)
+            .sum();
+        let all_new = new_bytes <= 64 * 1024;
+        for (id, _, _, new, amended) in &selected_rows {
+            if *amended || (*new && all_new) {
                 chosen.insert(id.clone());
             }
-            selected_rows.push((id, row.get::<_, String>(1)?, row.get::<_, i64>(3)?));
         }
         let mut first = 0;
-        for (id, actor, _) in &selected_rows {
+        for (id, actor, _, _, _) in &selected_rows {
             if actor != "controller" && first < 2 {
                 chosen.insert(id.clone());
                 first += 1;
             }
         }
-        if let Some((id, _, _)) = selected_rows
+        if let Some((id, _, _, _, _)) = selected_rows
             .iter()
             .rev()
-            .find(|(_, actor, _)| actor == "commander")
+            .find(|(_, actor, _, _, _)| actor == "commander")
         {
             chosen.insert(id.clone());
         }
-        if let Some((id, _, _)) = selected_rows.last() {
+        if let Some((id, _, _, _, _)) = selected_rows.last() {
             chosen.insert(id.clone());
         }
         let mut budget: i64 = 32 * 1024;
-        for (id, _, bytes) in selected_rows.iter().rev() {
+        for (id, _, bytes, _, _) in selected_rows.iter().rev() {
             if chosen.contains(id) {
                 continue;
             }

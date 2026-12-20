@@ -2,6 +2,25 @@ use super::Result;
 use crate::workspace::types::View;
 use serde_json::{Value, json};
 
+pub(in crate::workspace) fn comment_cursors(
+    comments: &[super::Comment],
+    selected: Option<&str>,
+) -> Value {
+    let mut latest = std::collections::BTreeMap::<&str, i64>::new();
+    for row in comments {
+        if selected.is_none_or(|thread| thread == row.thread) {
+            let value = latest.entry(&row.thread).or_default();
+            *value = (*value).max(row.sequence);
+        }
+    }
+    Value::Object(
+        latest
+            .into_iter()
+            .map(|(id, seq)| (id.to_owned(), Value::String(seq.to_string())))
+            .collect(),
+    )
+}
+
 pub(in crate::workspace) fn amendment_cursors(
     comments: &[super::Comment],
     selected: Option<&str>,
@@ -32,8 +51,11 @@ pub(in crate::workspace) fn screen_value(
 ) -> Result<Value> {
     let mut value = serde_json::to_value(&shown)?;
     value["screen"] = serde_json::json!(true);
-    if let (Some(thread), Some(cursor)) = (selected, amended_after) {
-        value["amendment_cursors"] = amendment_cursors(&shown.comments, Some(thread), cursor);
+    if let Some(thread) = selected {
+        value["comment_cursors"] = comment_cursors(&shown.comments, Some(thread));
+        if let Some(cursor) = amended_after {
+            value["amendment_cursors"] = amendment_cursors(&shown.comments, Some(thread), cursor);
+        }
     }
     if let Some(brief) = value["main_brief"].as_object_mut() {
         let possible = brief.remove("possible_answers");

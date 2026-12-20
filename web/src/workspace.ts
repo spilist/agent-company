@@ -113,6 +113,7 @@ export interface HomeStalled { main_missing: boolean; wip_full: boolean; wip_ope
 export interface Home { promises: HomePromise[]; recent: HomeResult | null; goals: HomeGoal[]; blocked: HomeBlock[]; stalled: HomeStalled; installed: Installed | null }
 export interface Workspace {
   amendment_cursors?: Record<string, string>;
+  comment_cursors?: Record<string, string>;
   home?: Home;
   read_publications?: string[];
   waiting?: BoardWait[];
@@ -169,23 +170,25 @@ export function screenHeaders(data: Workspace, selected: string): Record<string,
   if (!selected) return headers;
   headers['AC-Thread'] = selected;
   headers['AC-After-Amendment'] = data.amendment_cursors?.[selected] ?? '0';
-  let after = 0;
-  for (const row of data.comments) if (row.thread === selected) after = Math.max(after, row.sequence);
-  if (after > 0) headers['AC-After'] = String(after);
+  const after = data.comment_cursors?.[selected];
+  if (after && after !== '0') headers['AC-After'] = after;
   return headers;
 }
 const rowsById = <T extends Record<string, unknown>>(oldRows: T[], newRows: T[], key: string, merge?: (before: T, row: T) => T): T[] => {
-  const old = new Map(oldRows.map(row => [JSON.stringify(row[key]), row]));
-  const seen = new Set<string>();
-  const merged = newRows.map(row => {
+  const merged = [...oldRows];
+  const at = new Map(merged.map((row, index) => [JSON.stringify(row[key]), index]));
+  for (const row of newRows) {
     const id = JSON.stringify(row[key]);
-    seen.add(id);
-    const before = old.get(id);
-    if (!before) return row;
+    const index = at.get(id);
+    if (index === undefined) {
+      at.set(id, merged.length);
+      merged.push(row);
+      continue;
+    }
+    const before = merged[index]!;
     const both = { ...before, ...row } as T;
-    return merge ? merge(before, both) : both;
-  });
-  for (const [id, row] of old) if (!seen.has(id)) merged.push(row);
+    merged[index] = merge ? merge(before, both) : both;
+  }
   return merged;
 };
 const keptSummary = (before: Record<string, unknown>, row: Record<string, unknown>) => {
@@ -237,6 +240,7 @@ export function mergeScreen(current: Workspace, next: Workspace & { screen?: tru
     }
   }
   if (next.amendment_cursors) merged.amendment_cursors = { ...current.amendment_cursors, ...next.amendment_cursors };
+  if (next.comment_cursors) merged.comment_cursors = { ...current.comment_cursors, ...next.comment_cursors };
   if (Array.isArray(update.comments)) {
     merged.comments = rowsById(current.comments as unknown as Record<string, unknown>[], update.comments as Record<string, unknown>[], 'id', mergeComment)
       .sort((a, b) => Number(a.sequence) - Number(b.sequence));

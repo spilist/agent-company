@@ -381,12 +381,17 @@ test('another session corrects a middle message on the mounted board and while i
     await expect(shown('New visible reply')).toBeVisible();
     await expect(shown('Middle version two')).toBeVisible();
     await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
+    await post('Closed reply A');
+    await post('z'.repeat(40_000));
+    await post('Closed reply C');
     await amend('Middle version one', 'Middle version three');
     await amend('End row', 'Newer preview edit');
     const closed = page.waitForResponse(r => r.url().endsWith('/api/state') && r.request().headers()['ac-refresh'] === '1' && !r.request().headers()['ac-thread'] && r.status() === 200);
     await wake(page);
     await (await closed).finished();
     await open(page, 'Review text');
+    await expect(shown('Closed reply A')).toBeVisible();
+    await expect(shown('Closed reply C')).toBeVisible();
     await expect(shown('Middle version three')).toBeVisible();
     await expect(shown('Newer preview edit')).toBeVisible();
     await expect(shown('Middle version two')).toHaveCount(0);

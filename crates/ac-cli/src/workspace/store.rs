@@ -19,7 +19,7 @@ mod workers_view;
 pub(super) use comments::{comments_for, read_comments};
 pub(super) use history::journal as read_journal;
 use replay::replay;
-pub(super) use screen::{amendment_cursors, screen_value};
+pub(super) use screen::{amendment_cursors, comment_cursors, screen_value};
 pub(super) use seat_view::seat_view;
 pub use session_list::load_session;
 pub(super) use session_list::schema;

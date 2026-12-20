@@ -252,6 +252,7 @@ pub(super) async fn snapshot(
         let mut view = serde_json::to_value(&shown)?;
         if kind == "board" {
             view["amendment_cursors"] = store::amendment_cursors(&shown.comments, None, 0);
+            view["comment_cursors"] = store::comment_cursors(&shown.comments, None);
         }
         if let Some(missions) = missions {
             let journal = view["journal"].as_object_mut().ok_or("Missing journal")?;

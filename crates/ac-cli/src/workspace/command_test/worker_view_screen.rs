@@ -319,6 +319,7 @@ fn the_screen_only_replays_new_edits_of_the_open_thread() {
         .find(|c| c["thread"] == thread)
         .unwrap()["sequence"]
         .to_string();
+    assert_eq!(full["comment_cursors"][&thread], latest.as_str());
     let refresh = |cursor: &'static str| {
         [
             ("ac-view", "board"),
@@ -351,6 +352,9 @@ fn the_screen_only_replays_new_edits_of_the_open_thread() {
     assert!(!contains(&changes, "a-2") && !contains(&changes, "b-1"));
     assert_eq!(full["amendment_cursors"][&thread], "1");
     assert_eq!(changes["amendment_cursors"], json!({&thread:"3"}));
+    assert_eq!(changes["comment_cursors"][&thread], latest.as_str());
+    let closed = read("state", &[("ac-view", "board"), ("ac-refresh", "1")]);
+    assert!(closed.get("comment_cursors").is_none() && closed.get("amendment_cursors").is_none());
     assert!(!contains(&read("state", &refresh("3")), "a-1"));
     let cached = |cursor: &'static str, tag: &str| {
         let mut headers = refresh(cursor).to_vec();
