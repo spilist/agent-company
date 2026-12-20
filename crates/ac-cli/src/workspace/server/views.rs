@@ -12,7 +12,6 @@ const REBUILD_WAIT: Duration = Duration::from_millis(200);
 
 type Failure = (StatusCode, Value);
 
-/// What one entry is built from: the journal revision to tag it with and the build itself.
 struct Source {
     revision: Box<dyn Fn() -> Option<i64> + Send + Sync>,
     build: Box<dyn Fn() -> Result<Value, Failure> + Send + Sync>,
@@ -30,9 +29,6 @@ struct Flight {
     revision: Option<i64>,
 }
 
-/// One reader's and view's entry. At most one build runs for it, and only that build publishes,
-/// so an older build can never replace a newer answer. A read takes a number and waits for the
-/// build covering it, never for another entry's build.
 struct Slot {
     held: Option<Held>,
     flight: Option<Flight>,
@@ -83,7 +79,6 @@ fn lock(inner: &Inner) -> std::sync::MutexGuard<'_, HashMap<String, Slot>> {
     inner.slots.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Starts the build for tickets up to `covers`; the caller holds the slots lock.
 fn start(inner: &Arc<Inner>, key: &str, source: &Arc<Source>, slot: &mut Slot, covers: u64) {
     let revision = (source.revision)();
     slot.flight = Some(Flight { covers, revision });
@@ -144,9 +139,6 @@ impl Views {
         }))
     }
 
-    /// The answer for `key` as of the reader's journal revision `seen`: a current one as it is,
-    /// else the build started for this read; a slightly stale answer is served when that build
-    /// does not finish within the wait, and a missing or expired one waits for it.
     async fn read(
         &self,
         key: &str,
@@ -258,8 +250,6 @@ mod tests {
         assert_eq!(answer(&held, None), held);
     }
 
-    /// A view whose builds are held until the test lets each one go. A build reads the store
-    /// state when it starts, as the real build reads the journal, and answers with it.
     struct Gated {
         source: Arc<Source>,
         release: mpsc::Sender<()>,
