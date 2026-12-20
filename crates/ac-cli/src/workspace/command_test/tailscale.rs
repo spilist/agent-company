@@ -76,19 +76,20 @@ fn wait_until(mut ready: impl FnMut() -> bool) -> bool {
 }
 
 fn wait_for_acl(w: &Workspace, api: &FakeApi, thread: &str, count: usize, port: u16, text: &str) {
-    let ip = json!([format!("tcp:{port}")]);
+    let grant = json!({"src": ["tag:grokbot"], "dst": ["svc:ac"], "ip": [format!("tcp:{port}")]});
     let shown = format!("`tcp:{port}`");
     assert!(
         wait_until(|| {
-            api.policy()["grants"].as_array().is_some_and(|grants| {
-                grants.len() == count && grants.iter().any(|grant| grant["ip"] == ip)
-            }) && w.show()["comments"].as_array().unwrap().iter().any(|c| {
-                let body = c["body"].as_str().unwrap();
-                c["actor"] == "controller"
-                    && c["thread"] == thread
-                    && body.contains(&shown)
-                    && body.contains(text)
-            })
+            api.policy()["grants"]
+                .as_array()
+                .is_some_and(|grants| grants.len() == count && grants.contains(&grant))
+                && w.show()["comments"].as_array().unwrap().iter().any(|c| {
+                    let body = c["body"].as_str().unwrap();
+                    c["actor"] == "controller"
+                        && c["thread"] == thread
+                        && body.contains(&shown)
+                        && body.contains(text)
+                })
         }),
         "expected {count} grants with {shown} and a controller notice \"{text}\" on {thread}"
     );
