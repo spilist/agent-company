@@ -489,7 +489,7 @@ The controller samples its own CLI environment and the Overlord peer roster at s
 It replaces `STORE/worker-local.json` atomically on success.
 A failed roster read leaves the previous check time intact.
 A survey from a machine with `worker-agents.json` records `off` when that CLI has no enabled entry there; an older peer omits it and is read as not off, so upgrade the controller before peers that send it.
-Missing or stale readings leave recognition unknown.
+Missing or stale readings leave recognition unknown; a central CLI or CLI@HOST skip shows **Skipped** even when that machine's survey has no row for the CLI.
 The table includes a CLI when at least one machine has an installed profile observation, a current service lookup failure, a recorded delivery, or is Off or Skipped there.
 **CLI error** (the API's **CLI not found by the service**) means the local quota collector could identify the profile but could not locate that executable.
 The survey matches the named error to a unique local provider and account, even when the starter also lacks the executable.

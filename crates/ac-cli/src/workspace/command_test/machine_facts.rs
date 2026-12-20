@@ -172,7 +172,6 @@ fn omitted_workers_are_quiet_and_follow_the_machine_switch() {
         json!([{"host":"fixture","checked_at":at,"agents":{
             "codex":{"profile":"recognized","observer":true,"configured":true,"off":true,"quota":quota},
             "claude":{"profile":"unverified","observer":false,"configured":false,"off":false,"quota":null},
-            "muse":{"profile":"missing","observer":false,"configured":false,"quota":null},
             "pi":{"profile":"recognized","observer":true,"configured":true,"off":false,"quota":quota}
         }},["peer"]]).to_string(),
     )
@@ -185,7 +184,7 @@ fn omitted_workers_are_quiet_and_follow_the_machine_switch() {
         .to_string(),
     )
     .unwrap();
-    w.apply("skip","commander",json!({"operation":"seat_loop","enabled":false,"skip":["muse@fixture"],"reason":"Fixture","expected":0}));
+    w.apply("skip","commander",json!({"operation":"seat_loop","enabled":false,"skip":["muse@fixture","opencode@peer"],"reason":"Fixture","expected":0}));
     let machines = w.show()["seat"]["machines"].clone();
     let agent = |host: &str, cli: &str| {
         machines
@@ -216,6 +215,31 @@ fn omitted_workers_are_quiet_and_follow_the_machine_switch() {
     assert_eq!(
         (muse["availability"].clone(), muse["skipped"].clone()),
         (json!("Skipped"), json!(true))
+    );
+    let absent = agent("fixture", "opencode");
+    assert_eq!(
+        (
+            absent["availability"].clone(),
+            absent["off"].clone(),
+            absent["skipped"].clone()
+        ),
+        (json!("No reading"), json!(false), json!(false))
+    );
+    let peer_skipped = agent("peer", "opencode");
+    assert_eq!(
+        (
+            peer_skipped["availability"].clone(),
+            peer_skipped["skipped"].clone()
+        ),
+        (json!("Skipped"), json!(true))
+    );
+    let peer_absent = agent("peer", "agy");
+    assert_eq!(
+        (
+            peer_absent["availability"].clone(),
+            peer_absent["skipped"].clone()
+        ),
+        (json!("No reading"), json!(false))
     );
     assert_eq!(agent("fixture", "pi")["availability"], "Fit");
     let old = agent("peer", "codex");

@@ -38,13 +38,13 @@ pub(super) fn availability(
     at: u64,
     fit: bool,
 ) -> &'static str {
-    let Some(r) = read else { return "No reading" };
     if fit {
         return "Fit";
     }
     if skipped {
         return "Skipped";
     }
+    let Some(r) = read else { return "No reading" };
     if !current {
         return "Stale or clock mismatch";
     }

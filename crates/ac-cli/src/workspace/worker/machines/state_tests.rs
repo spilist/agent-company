@@ -15,6 +15,18 @@ fn omission_skip_and_other_states_keep_their_precedence() {
         "Off"
     );
     assert_eq!(
+        availability("claude", None, true, true, at, false),
+        "Skipped"
+    );
+    assert_eq!(
+        availability("claude", None, false, true, at, false),
+        "No reading"
+    );
+    assert_eq!(
+        availability("claude", None, true, false, at, false),
+        "Skipped"
+    );
+    assert_eq!(
         availability("claude", Some(&omitted), true, true, at, false),
         "Skipped"
     );

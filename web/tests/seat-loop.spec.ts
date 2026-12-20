@@ -644,7 +644,6 @@ test('omitted and skipped CLIs stay quiet beside other readiness states', async 
       pi: { profile: 'missing', observer: false, configured: false, off: true, quota: null },
       codex: ready,
       claude: { profile: 'unverified', observer: false, configured: false, off: false, quota: null },
-      muse: { profile: 'missing', observer: false, configured: false, quota: null },
       opencode: { ...ready, free: true, quota: { positive: false, updated_at: checked_at, reset_at: null } },
       agy: ready,
     };
@@ -663,7 +662,7 @@ test('omitted and skipped CLIs stay quiet beside other readiness states', async 
       } },
     }));
     await f.connect(page);
-    await f.apply('commander', { operation: 'seat_loop', enabled: true, skip: ['muse@dev', 'agy@dev'], reason: 'Fixture', expected: 0 });
+    await f.apply('commander', { operation: 'seat_loop', enabled: true, skip: ['muse@dev', 'agy@dev', 'opencode@peer'], reason: 'Fixture', expected: 0 });
     await page.getByRole('button', { name: 'Machines', exact: true }).click();
     const table = page.getByRole('table', { name: 'Machines and CLIs' });
     const cell = (name: string) => table.getByRole('button', { name: new RegExp('^' + name + ',') });
@@ -677,6 +676,8 @@ test('omitted and skipped CLIs stay quiet beside other readiness states', async 
     await expect(cell('dev Claude')).toHaveText('Login?');
     await expect(cell('dev OpenCode')).toHaveText('Ready');
     await expect(cell('peer Pi')).toHaveText('Off');
+    await expect(cell('peer OpenCode')).toHaveText('Skipped');
+    await expect(cell('peer OpenCode')).not.toHaveClass(/warn|ready/);
     await expect(cell('peer Codex')).toHaveText('Config');
     await expect(cell('peer Codex')).toHaveAttribute('title', 'Could not read the worker configuration.');
     await expect(cell('peer Claude')).toHaveText('No data');
@@ -686,6 +687,9 @@ test('omitted and skipped CLIs stay quiet beside other readiness states', async 
     const detail = page.getByRole('region', { name: 'CLI details' });
     await expect(detail).toContainText('dev · Pi · Off');
     await expect(detail).toContainText('Not enabled on this machine by its worker configuration or allowlist.');
+    await cell('dev Muse').click();
+    await expect(detail).toContainText('dev · Muse · Skipped');
+    await expect(detail).toContainText('Excluded for this machine or for every machine in Settings → Seat loop.');
     await table.getByRole('button', { name: /^dev Checked/ }).click();
     const machine = page.getByRole('region', { name: 'Machine details' });
     await expect(machine).not.toContainText('Missing from PATH and login shell');

@@ -106,10 +106,14 @@ fn a_profile_only_codex_is_found_bound_to_its_provider_and_entered_with_its_key(
     seat_loop::project(&root);
     fixture(&root);
     let stand = Overlord::start(&w, vec![]);
-
     let found = row(&root, |_| {});
     assert_eq!(found["recognized"], true, "{found}");
-    assert_eq!(found["off"], Value::Null);
+    assert_eq!(found["off"], false);
+    assert_eq!(found["listed"], false);
+    let unconfigured = row(&root, |c| {
+        c.env_remove("AC_WORKER_AGENTS");
+    });
+    assert_eq!(unconfigured["off"], Value::Null);
     assert_eq!(
         found["route"],
         json!({"profile":"og","provider":"gate","readable":false,"key":"GATE_KEY"})
