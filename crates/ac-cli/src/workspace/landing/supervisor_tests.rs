@@ -51,7 +51,10 @@ fn a_stored_failed_gate_gets_one_retry_per_task_and_commit() {
         !retry("r3", &third, &json!({"evidence":[]})),
         "manual report has no queue mode"
     );
-    assert!(retry("r3", &third, &item), "the same report retries once it is a queue report");
+    assert!(
+        retry("r3", &third, &item),
+        "the same report retries once it is a queue report"
+    );
     let comments: i64 = db
         .query_row(
             "SELECT count(*) FROM workspace_comments WHERE thread='ws-open-task' AND id LIKE 'repair-%'",
