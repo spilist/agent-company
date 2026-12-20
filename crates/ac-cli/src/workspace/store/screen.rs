@@ -368,9 +368,6 @@ fn narrow_to_open_work(value: &mut Value, selected: Option<&str>) {
                 || row["id"].as_str().is_some_and(|id| published.contains(id))
         });
     }
-    if let Some(row) = value.as_object_mut() {
-        row.remove("stats");
-    }
 }
 
 #[cfg(test)]
@@ -414,6 +411,6 @@ mod tests {
             ["open", "done", "picked"]
         );
         assert_eq!(value["threads"].as_array().unwrap().len(), 3);
-        assert!(value.get("stats").is_none());
+        assert!(value.get("stats").is_some());
     }
 }
