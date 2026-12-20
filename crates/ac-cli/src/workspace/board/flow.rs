@@ -45,6 +45,14 @@ fn reason(w: &GoalWork, report: Option<&Report>) -> String {
     short(&w.standing)
 }
 
+/// Gives the whole-workspace view its work flow; a task or session view stays narrowed.
+pub(in crate::workspace) fn attach(mut view: View, whole: bool) -> View {
+    if whole {
+        view.home.flow = Some(project(&view));
+    }
+    view
+}
+
 pub(in crate::workspace) fn project(view: &View) -> Flow {
     let records: HashMap<_, _> = view
         .journal
@@ -286,12 +294,21 @@ pub(in crate::workspace) fn project(view: &View) -> Flow {
                 )
             }),
     );
-    let latest: HashMap<_, _> = view
+    let latest: HashMap<&str, &str> = view
         .comments
         .iter()
         .filter(|c| c.actor == "commander")
-        .map(|c| (c.thread.as_str(), c.recorded_at.as_str()))
-        .collect();
+        .map(|c| {
+            let edited = c.amended.as_ref().map_or("", |a| a.at.as_str());
+            (c.thread.as_str(), c.recorded_at.as_str().max(edited))
+        })
+        .fold(HashMap::new(), |mut latest, (thread, at)| {
+            latest
+                .entry(thread)
+                .and_modify(|seen: &mut &str| *seen = (*seen).max(at))
+                .or_insert(at);
+            latest
+        });
     let requests: Vec<_> =
         view.threads
             .iter()

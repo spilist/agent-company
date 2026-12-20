@@ -266,3 +266,38 @@ fn a_participant_reads_who_took_work_made_from_the_conversation_and_what_came_ba
     assert_eq!(messages(&w, &main), spoken);
     assert_eq!(here(&w), pending);
 }
+
+fn flagged(w: &Workspace, thread: &str) -> bool {
+    let flow = &w.show()["home"]["flow"];
+    let listed = flow["requests"]
+        .as_array()
+        .unwrap()
+        .contains(&json!(thread));
+    // The count and the list come from one projection, so they must agree.
+    let all = flow["requests"].as_array().unwrap().len();
+    let counted = flow["summary"]
+        .as_str()
+        .unwrap()
+        .ends_with(&format!("check {all}"));
+    assert!(counted, "{}", flow["summary"]);
+    listed
+}
+
+#[test]
+fn an_edited_request_with_no_new_comment_returns_to_the_threads_to_check() {
+    let w = Workspace::new();
+    let main = start(&w);
+    let mission = create_mission(&w, &main);
+    let other = w.apply("request","commander",json!({"operation":"discuss","target":{"kind":"mission","id":mission},"session":null,"body":"Show why work stalls."}))["result"]["thread"].as_str().unwrap().to_owned();
+    assert_eq!(flagged(&w, &other), true, "unworked request");
+    made(&w, "first", (&other, &mission), "Show why work stalls");
+    assert_eq!(flagged(&w, &other), false, "worked request");
+    // The commander corrects the same message; no new comment is posted.
+    let before = messages(&w, &other);
+    w.apply("edit","commander",json!({"operation":"amend","thread":other,"comment":"request","body":"Show why work stalls and who is idle."}));
+    assert_eq!(messages(&w, &other), before);
+    assert_eq!(flagged(&w, &other), true, "edited after the work");
+    // The next reading of the edited request clears the alert again.
+    made(&w, "second", (&other, &mission), "Show who is idle");
+    assert_eq!(flagged(&w, &other), false, "re-read after the edit");
+}
