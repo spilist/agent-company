@@ -36,39 +36,18 @@ pub(super) fn changed(dir: &Path, base: &str, head: &str) -> Result<Vec<String>>
 }
 
 fn document_path(path: &str) -> bool {
-    let ext = Path::new(path).extension().and_then(|e| e.to_str());
-    if !matches!(ext, Some("md" | "yaml" | "yml")) {
-        return false;
-    }
-    if matches!(path, "AGENTS.md" | "README.md") {
-        return true;
-    }
-    let root = if path.starts_with("docs/") {
-        "docs/"
-    } else if path.starts_with(".agents/") {
-        ".agents/"
-    } else {
+    let Some(name) = path.strip_prefix("docs/design/reviews/") else {
         return false;
     };
-    let rest = &path[root.len()..];
-    if rest.split('/').any(|part| part.starts_with('.')) {
-        return false;
-    }
-    if root == "docs/" {
-        if rest
-            .split('/')
-            .any(|part| matches!(part, "fixtures" | "prompts" | "skills" | "specs" | "tests"))
-        {
-            return false;
-        }
-        if [".spec.md", ".fixture.md", ".test.md"]
+    !name.contains('/')
+        && !name.starts_with('.')
+        && matches!(
+            Path::new(name).extension().and_then(|ext| ext.to_str()),
+            Some("md" | "yaml" | "yml")
+        )
+        && ![".spec.md", ".fixture.md", ".test.md"]
             .iter()
-            .any(|suffix| path.ends_with(suffix))
-        {
-            return false;
-        }
-    }
-    true
+            .any(|suffix| name.ends_with(suffix))
 }
 
 fn clear_at(dir: &Path, head: &str, files: &[String]) -> bool {
@@ -77,19 +56,7 @@ fn clear_at(dir: &Path, head: &str, files: &[String]) -> bool {
         args.push("-e");
         args.push(path);
     }
-    args.extend([
-        head,
-        "--",
-        ".",
-        ":(exclude)AGENTS.md",
-        ":(exclude)README.md",
-        ":(exclude,glob)docs/**/*.md",
-        ":(exclude,glob)docs/**/*.yaml",
-        ":(exclude,glob)docs/**/*.yml",
-        ":(exclude,glob).agents/**/*.md",
-        ":(exclude,glob).agents/**/*.yaml",
-        ":(exclude,glob).agents/**/*.yml",
-    ]);
+    args.extend([head, "--", "."]);
     command("git")
         .current_dir(dir)
         .args(&args)
@@ -181,7 +148,7 @@ pub(super) fn cases() -> Result {
         ),
         (
             ".agents/config.yaml",
-            "reference: docs/design/reviews/consumed.md",
+            "reference: docs/design/reviews/config-input.md",
         ),
         (
             "crates/contract.md",
@@ -196,10 +163,10 @@ pub(super) fn cases() -> Result {
         git(&["checkout", "--detach", &base])?;
         commit(paths)
     };
+    git(&["update-ref", "refs/remotes/origin/main", &base])?;
+    from_base(&[("docs/adr/New Decision.md", "ordinary record")])?;
+    assert_eq!(local(dir, true)?, None);
     let docs = from_base(&[
-        (".agents/example-adapter.yaml", "version: 1"),
-        (".agents/skills/example/SKILL.md", "text"),
-        ("docs/design/Fixture.md", "text"),
         ("docs/design/reviews/Fixture.md", "text"),
         ("docs/design/reviews/owner.yaml", "name: owner"),
     ])?;
@@ -208,25 +175,18 @@ pub(super) fn cases() -> Result {
         Some(Documents {
             base: base.clone(),
             files: vec![
-                ".agents/example-adapter.yaml".into(),
-                ".agents/skills/example/SKILL.md".into(),
-                "docs/design/Fixture.md".into(),
                 "docs/design/reviews/Fixture.md".into(),
                 "docs/design/reviews/owner.yaml".into(),
             ],
         })
     );
-    git(&["checkout", "--detach", &docs])?;
-    git(&["update-ref", "refs/remotes/origin/main", &base])?;
+
     assert_eq!(local(dir, false)?, None);
     assert_eq!(
         local(dir, true)?,
         Some(Documents {
             base: base.clone(),
             files: vec![
-                ".agents/example-adapter.yaml".into(),
-                ".agents/skills/example/SKILL.md".into(),
-                "docs/design/Fixture.md".into(),
                 "docs/design/reviews/Fixture.md".into(),
                 "docs/design/reviews/owner.yaml".into(),
             ],
@@ -253,7 +213,16 @@ pub(super) fn cases() -> Result {
             false,
         ),
         (&[("docs/design/reviews/json-consumed.md", "text")], false),
-        (&[(".agents/other.yaml", "config")], true),
+        (&[("AGENTS.md", "instructions")], false),
+        (&[("README.md", "readme")], false),
+        (&[("docs/Guide.md", "text")], false),
+        (&[("docs/design/Fixture.md", "text")], false),
+        (&[(".agents/example-adapter.yaml", "version: 1")], false),
+        (&[(".agents/skills/example/SKILL.md", "text")], false),
+        (&[(".agents/other.yaml", "config")], false),
+        (&[("docs/design/reviews/nested/Note.md", "text")], false),
+        (&[("docs/design/reviews/.hidden.md", "text")], false),
+        (&[("docs/design/reviews/config-input.md", "text")], false),
         (&[(".github/ISSUE_TEMPLATE/Design.md", "template")], false),
         (&[(".github/workflows/verify.yml", "workflow")], false),
         (&[(".github/actions/x/action.yml", "action")], false),

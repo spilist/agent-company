@@ -64,7 +64,7 @@ pub fn cases() -> Result {
     let spec_merge = merge(&advanced, &spec)?;
     git(&["checkout", "--detach", &code])?;
     let adr = commit(
-        "docs/adr/.review-note.md",
+        "docs/adr/New Decision.md",
         "A record used by the ADR corpus",
     )?;
     let adr_merge = merge(&advanced, &adr)?;
@@ -106,7 +106,7 @@ pub fn cases() -> Result {
     assert_eq!(pull(false, &advanced, &adr, &adr_merge)?["profile"], "full");
     assert_eq!(
         pull(false, &advanced, &lookalike, &lookalike_merge)?["profile"],
-        "docs-only"
+        "full"
     );
     assert_eq!(
         pull(false, &advanced, &data, &data_merge)?["profile"],
@@ -114,7 +114,7 @@ pub fn cases() -> Result {
     );
     assert_eq!(
         pull(false, &advanced, &agent, &agent_merge)?["profile"],
-        "docs-only"
+        "full"
     );
     assert_eq!(
         pull(false, &advanced, &workflow, &workflow_merge)?["profile"],

@@ -43,10 +43,12 @@ The Formal job restores only the pinned Lean and TLC tools, Cargo registry and x
 Draft pull requests skip the suites; marking them ready triggers verification without a new commit.
 The plan rejects a pull request when the checked-out merge parents do not match the event; only a verified pair can proceed to the suites.
 An unreadable diff for a matched pair runs the full suites.
-A pull request uses the documentation-only profile when every changed path is `AGENTS.md`, `README.md`, or a non-hidden Markdown or YAML file under `docs/` or `.agents/` outside `fixtures`, `prompts`, `skills`, `specs` and `tests`, and no non-document tracked file at the changed head or on local `origin/main` contains the changed path.
-See [documentation ownership](Documentation.md#ownership) for where prose and executable inputs belong.
-Workspace links and agent prompts may display or load the contents of those documentation paths; displaying documentation is documentation behavior, not a code, test, generator or workflow change.
-`.github` holds repository automation and runs full verification along with any code, test, non-scope Markdown input, data under `docs/` that references the path, generator, workflow, generated template or referenced path.
+Only visible review records directly under `docs/design/reviews/` with a `.md`, `.yaml` or `.yml` extension qualify for documentation-only verification.
+Files ending in `.spec.md`, `.fixture.md` or `.test.md` require full verification.
+A literal path reference anywhere in the tracked merge tree also requires full verification.
+Local verification checks references at both the branch head and `origin/main`.
+The [ownership rule](Documentation.md#ownership) keeps directory readers outside this boundary.
+Decision records, agent prompts, reviewer configuration and workflow YAML all require full verification.
 An empty or unreadable diff or a dirty local tree also runs full verification.
 The ADR profile and its Rust–Lean comparison share the same file selection.
 The documentation job uses Rust, Node and its structural tools without checking Java or provisioning Lean and TLC.
