@@ -152,7 +152,7 @@ A machine cell shows quota status and local measurement time only when the host,
 **OK** means the machine had quota at that time and **Limit** means it had none left.
 **Unconfirmed** means a ready CLI has no matching reading.
 It also appears while the first request is pending or after it fails.
-A [ready CLI](../crates/ac-cli/src/workspace/worker/machines/reading.rs#fit) can qualify without measured quota through a free route or an explicitly listed account whose usage cannot be read.
+A [ready CLI](../crates/ac-cli/src/workspace/worker/machines/reading.rs#Reading::fit) can qualify without measured quota through a free route or an explicitly listed account whose usage cannot be read.
 **Stale** marks a retained reading after a refresh fails, its reset time passes or its survey loses freshness.
 The [browser checks](tests/orch-style.spec.ts) distinguish nine ready CLIs from six positive readings and exercise delayed replies, background expiry and a change of machines.
 The commander can also open **Machines → Account limits → AC usage & weekly change** without Overlord.

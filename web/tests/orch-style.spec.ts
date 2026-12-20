@@ -216,13 +216,14 @@ for (const width of [390, 1280]) machines.describe(`Machines at ${width}px`, () 
     await expect(codex.locator('.sample')).toHaveText([/^OK/, /^OK/, /^OK/]);
   });
 
-  machines('the controller check stays separate from a host with missing metrics', async ({ page, workspace }) => {
+  machines('the controller check stays separate from a host with invalid metrics', async ({ page, workspace }) => {
     const { connect, feed, agents } = machineBoard();
     const reason = 'slots_full (at 2026-12-01 01:02:03 UTC)';
     const button = await connect(page, workspace, route => {
       const snapshot = feed();
       const activity = { working: 2, waiting: 0, idle: 0, unknown: 0, other: 0 };
-      Object.assign(snapshot.hosts[0]!, { activity, metrics: null });
+      const invalid = { ...snapshot.hosts[0]!.metrics!, samples: snapshot.hosts[0]!.metrics!.samples.toReversed() };
+      Object.assign(snapshot.hosts[0]!, { activity, metrics: invalid });
       return route.fulfill({ json: snapshot });
     }, undefined, reason);
     await button.click();
