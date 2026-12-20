@@ -1,6 +1,6 @@
 <script lang="ts">
   import { actorName, addressOf, isControllerNotice, isLandingRecord, placeOf, threadTitle, type Comment, type Thread, type Workspace } from './workspace.ts';
-  import { decisionOf, firstLine, handlingForTreatment, messageHandling, shortActor, type HandlingView } from './outcomes.ts';
+  import { decisionOf, firstLine, handlingForTreatment, messageHandling, shortActor, standingOf, standingRank, type HandlingView } from './outcomes.ts';
   let { data, root, open }: { data: Workspace; root: string; open: (thread: string) => void } = $props();
   const when = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   const inside = (e: MouseEvent, go: () => void) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(); };
@@ -11,18 +11,7 @@
   /** Long session identifiers never reach a row: keep the name before the first hexadecimal run. */
   const shortName = (actor: string | null) => shortActor(actorName(data, actor));
   const same = (a: string, b: string) => { const [x, y] = [a, b].map(t => t.toLowerCase().replace(/[\s.。!?]+/g, '')); return !x || !y || x === y || y.startsWith(x) || x.startsWith(y); };
-  const rank = { decision: 0, waiting: 1, work: 2, done: 3 } as const;
-  type Standing = keyof typeof rank;
-  const stands = (item: Item) => {
-    const views = item.said.map(m => ({ m, h: messageHandling(data, m) }));
-    const open = views.filter(v => !v.h.handled && !v.h.current.some(c => c.kind === 'work'));
-    const working = views.filter(v => !v.h.handled && v.h.current.some(c => c.kind === 'work'));
-    const standing: Standing = item.thread.status.needs_me ? 'decision' : open.length ? 'waiting' : working.length ? 'work' : 'done';
-    const label = standing === 'decision' ? 'Needs your decision' : standing === 'waiting' ? (open.length > 1 ? `Awaiting reply · ${open.length}` : 'Awaiting reply') : standing === 'work' ? 'Work in progress' : 'Handled';
-    const lead = (open[0] ?? working[0])?.m.body ?? '';
-    const latest = views[0]?.h.current[0];
-    return { standing, label, lead, latest, count: item.said.length };
-  };
+  const stands = (item: Item) => standingOf(data, item.thread, item.said);
   const terminalRows = $derived((data.terminal?.statements ?? []).toSorted((a, b) => Date.parse(b.recorded_at) - Date.parse(a.recorded_at)));
   type Item = { id: string; thread: Thread; said: Comment[]; opened: boolean; latest?: Comment; latestAt: string; finished: boolean };
   const groups = $derived.by(() => {
@@ -50,7 +39,7 @@
         finished: thread.done === true && !thread.status.needs_me && thread.commander_share !== true,
       }];
     }).sort((a, b) => b.latestAt.localeCompare(a.latestAt));
-    const order = (list: Item[]) => list.toSorted((a, b) => rank[stands(a).standing] - rank[stands(b).standing]);
+    const order = (list: Item[]) => list.toSorted((a, b) => standingRank[stands(a).standing] - standingRank[stands(b).standing]);
     return {
       opened: order(items.filter(item => !item.finished && item.opened)),
       replies: order(items.filter(item => !item.finished && !item.opened)),
@@ -101,6 +90,7 @@
         </span>
       </summary>
       <div class="more">
+        {#if st.asked}<p class="asked" data-asked>{firstLine(st.asked.body, 280)}</p>{/if}
         {#if kind === 'reply'}<span class="parent">{threadTitle(data, item.thread)}</span>{/if}
         {#if item.thread.status.label && item.thread.status.label !== 'Conversation'}<span class="standing" data-standing={item.thread.status.state}>{item.thread.status.label}</span>{/if}
         {@render said(item, compact)}
@@ -165,7 +155,9 @@
   .count { flex: none; margin-left: auto; color: var(--dim); font-size: var(--fs-meta); }
   .chip { flex: none; padding: 0 var(--g2); border-radius: var(--r-l); background: var(--row); font-size: var(--fs-meta); font-weight: 700; color: var(--fg); white-space: nowrap; }
   .chip[data-standing='decision'] { color: var(--need); background: var(--need-bg); }
+  .chip[data-standing='unreadable'] { color: var(--need); }
   .chip[data-standing='done'] { color: var(--dim); background: transparent; font-weight: 400; padding-left: 0; }
+  .asked { margin: 0; font-size: var(--fs-ui); font-weight: 600; overflow-wrap: anywhere; }
   .parent { font-size: var(--fs-meta); color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .standing { font-size: var(--fs-meta); color: var(--fg-muted); overflow-wrap: anywhere; }
   .said { display: grid; gap: var(--g1); min-width: 0; }

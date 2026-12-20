@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { Fixture } from './workspace-fixture.ts';
-import { messageHandling, shortActor } from '../src/outcomes.ts';
-import type { Workspace } from '../src/workspace.ts';
+import { messageHandling, shortActor, standingOf } from '../src/outcomes.ts';
+import type { Thread, Workspace } from '../src/workspace.ts';
 
 // Pseudonymous examples only: no operating text, capture or session identifier appears here.
 const asks = [
@@ -53,9 +53,12 @@ test('Recent compares eight conversations on a phone with one standing per row',
     await expect(page.locator(`[data-recent="${working}"] summary .chip`)).toHaveText('Work in progress');
     await expect(page.locator(`[data-recent="${decided}"] summary .chip`)).toHaveText('Needs your decision');
     // The title and the original are never both printed in one collapsed row.
-    for (const text of await rows.locator('summary').allInnerTexts()) {
-      for (const ask of asks) expect(text.split(ask).length - 1).toBeLessThanOrEqual(1);
-    }
+    // Each ask is printed exactly once in its collapsed row, never as title and again as original.
+    const texts = await rows.locator('summary').allInnerTexts();
+    for (const ask of asks.filter(a => a !== asks[0])) expect(texts.filter(t => t.includes(ask)).length, ask).toBe(1);
+    for (const text of texts) for (const ask of asks) expect(text.split(ask).length - 1, text).toBeLessThanOrEqual(1);
+    // The pending question is readable without opening the conversation.
+    await expect(page.locator(`[data-recent="${decided}"] summary .lead`)).toContainText('Keep the first column fixed?');
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   } finally { await f.stop(); }
 });
@@ -104,6 +107,16 @@ test('Recent keeps the same reading on a wide screen', async ({ page }) => {
     await expect(rows.first()).toBeVisible();
     for (const h of await rows.evaluateAll(els => els.map(e => e.getBoundingClientRect().height))) expect(h).toBeLessThan(110);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1280);
+    // A draft in the docked conversation and its position survive reading another row in place.
+    await rows.nth(1).locator('summary').click();
+    await rows.nth(1).getByRole('link', { name: 'Open in conversation' }).click();
+    const field = page.getByRole('textbox', { name: 'Message', exact: true });
+    await field.fill('Unfinished reply');
+    const url = page.url();
+    await rows.nth(2).locator('summary').click();
+    await expect(rows.nth(2)).toContainText('Open in conversation');
+    await expect(field).toHaveValue('Unfinished reply');
+    expect(page.url()).toBe(url);
   } finally { await f.stop(); }
 });
 
@@ -118,4 +131,31 @@ test('a long session identifier never reaches a row and an unreadable source is 
   const handling = messageHandling(data, comment as never);
   expect(handling.handled).toBe(false);
   expect(handling.current[0].label).toBe('Answered · source unreadable');
+});
+
+const quiet = (over: Partial<Thread['status']> = {}) => ({ id: 't1', status: { state: 'open', label: 'Conversation', needs_me: false, also_needs_me: false, ...over } }) as unknown as Thread;
+const say = (id: string) => ({ id, thread: 't1', actor: 'commander', body: `Ask ${id}`, sequence: 1 });
+const base = (extra: object = {}) => ({ questions: [], threads: [], journal: { tasks: [] }, comments: [], message_outcomes: [], ...extra }) as unknown as Workspace;
+
+test('a standing never reads a registered task, an old answer or a missing source as handled', () => {
+  const ask = say('c1');
+  // Nothing recorded: waiting.
+  expect(standingOf(base({ comments: [ask] }), quiet(), [ask as never]).label).toBe('Awaiting reply');
+  // A work outcome whose task is gone is not running work.
+  const lost = base({ comments: [ask], message_outcomes: [{ source: 'c1', kind: 'work', reference: 'gone', digest: null }] });
+  expect(standingOf(lost, quiet(), [ask as never]).standing).toBe('waiting');
+  // A registered, unfinished task is work in progress, never handled.
+  const task = { id: 'k1', state: { phase: 'running' }, revisions: [{ title: 'Build it' }], reference: null };
+  const running = base({ comments: [ask], journal: { tasks: [task] }, message_outcomes: [{ source: 'c1', kind: 'work', reference: 'k1', digest: null }] });
+  expect(standingOf(running, quiet(), [ask as never])).toMatchObject({ standing: 'work', label: 'Work in progress' });
+  // An answer to an earlier text does not settle the amended text.
+  const amended = { ...ask, amended: { digest: 'new' } };
+  const earlier = base({ comments: [{ id: 'r1', thread: 't1', actor: 'fixture-codex', body: 'Old answer', sequence: 2 }, amended], message_outcomes: [{ source: 'c1', kind: 'answered', reference: 'r1', digest: 'old' }] });
+  expect(standingOf(earlier, quiet(), [amended as never]).standing).toBe('waiting');
+  // An answer whose source cannot be read says so.
+  const gone = base({ comments: [ask], message_outcomes: [{ source: 'c1', kind: 'answered', reference: 'missing', digest: null }] });
+  expect(standingOf(gone, quiet(), [ask as never])).toMatchObject({ standing: 'unreadable', label: 'Source unreadable' });
+  // A pending decision outranks everything and names its question.
+  const pending = base({ comments: [ask], questions: [{ id: 'q1', thread: 't1', respondent: 'commander', current: true, answer: null, state: 'yours', body: 'Which road?' }] });
+  expect(standingOf(pending, quiet({ needs_me: true }), [ask as never])).toMatchObject({ standing: 'decision', lead: 'Which road?' });
 });

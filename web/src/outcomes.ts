@@ -1,6 +1,6 @@
 import { outcomeHandled } from './compose.generated.ts';
 import { phaseFinished, phaseLabel } from './board.generated.ts';
-import { isLandingRecord, messageOutcomes, outcomeLabel, type Comment, type MessageOutcome, type Question, type TerminalTreatment, type Workspace } from './workspace.ts';
+import { isLandingRecord, messageOutcomes, outcomeLabel, type Comment, type MessageOutcome, type Question, type TerminalTreatment, type Thread, type Workspace } from './workspace.ts';
 
 export type HandlingTone = 'answered' | 'declined' | 'resolved' | 'work' | 'work-done' | 'reply' | 'open' | 'earlier' | 'decision';
 export type HandlingKind = MessageOutcome['kind'] | 'decision' | 'reply' | 'none' | 'question';
@@ -140,3 +140,29 @@ export function handlingForTreatment(data: Workspace, treatment: TerminalTreatme
 
 /** A session name without its long identifier: the part before the first hexadecimal run. */
 export const shortActor = (name: string) => name.replace(/-[0-9a-f]{8,}.*$/i, '') || name;
+
+export type Standing = 'decision' | 'waiting' | 'work' | 'unreadable' | 'done';
+export const standingRank: Record<Standing, number> = { decision: 0, waiting: 1, unreadable: 2, work: 3, done: 4 };
+
+/**
+ * The one standing a Recent row shows for a conversation, read from each statement's own handling.
+ * It judges nothing itself: a statement is open when `messageHandling` says it is not handled.
+ * `said` is newest first.
+ */
+export function standingOf(data: Workspace, thread: Thread, said: Comment[]) {
+  const views = said.map(message => ({ message, handling: messageHandling(data, message) }));
+  const unreadable = views.filter(v => v.handling.current.some(c => !c.handled && c.label.endsWith('source unreadable')));
+  const running = views.filter(v => !v.handling.handled && v.handling.current.some(c => c.kind === 'work' && c.label !== 'Work · Unknown'));
+  const open = views.filter(v => !v.handling.handled && !unreadable.includes(v) && !running.includes(v));
+  const asked = data.questions.find(q => q.thread === thread.id && q.respondent === 'commander' && q.current && !q.answer && q.state === 'yours');
+  const standing: Standing = thread.status.needs_me ? 'decision' : open.length ? 'waiting' : unreadable.length ? 'unreadable' : running.length ? 'work' : 'done';
+  const latest = views[0]?.handling.current.at(-1);
+  const label = standing === 'decision' ? 'Needs your decision'
+    : standing === 'waiting' ? (open.length > 1 ? `Awaiting reply · ${open.length}` : 'Awaiting reply')
+    : standing === 'unreadable' ? 'Source unreadable'
+    : standing === 'work' ? 'Work in progress'
+    : latest?.label ?? 'Handled';
+  // What is still open: the pending question, else the oldest statement still waiting.
+  const lead = standing === 'decision' && asked ? asked.body : (open.at(-1) ?? unreadable.at(-1) ?? running.at(-1))?.message.body ?? '';
+  return { standing, label, lead, latest, count: said.length, asked };
+}
