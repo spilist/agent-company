@@ -1,4 +1,4 @@
-use super::{FakeApi, answer, cli, question, seed_vault, started, wait_until};
+use super::{FakeApi, answer, cli, question, seed_vault, started, wait_for_acl, wait_until};
 use serde_json::{Value, json};
 use std::{io::Write, process::Command, process::Stdio};
 
@@ -93,12 +93,7 @@ fn post_412_lost_response_and_service_url_cli_recovery() {
     assert_eq!(after_412["hosts"]["seed"], "100.64.0.8");
     assert!(after_412.get("grants").is_none());
     answer(&w, &second_id, "적용");
-    assert!(wait_until(|| {
-        api.policy()
-            .get("grants")
-            .and_then(Value::as_array)
-            .is_some_and(|grants| grants.len() == 1)
-    }));
+    wait_for_acl(&w, &api, thread, 1, 10000, "적용했습니다");
     let after_apply = api.policy();
     assert_eq!(after_apply["hosts"]["later"], "100.64.0.10");
     assert_eq!(after_apply["grants"][0]["ip"], json!(["tcp:10000"]));
@@ -128,24 +123,24 @@ fn post_412_lost_response_and_service_url_cli_recovery() {
     let third_id = third["question"].as_str().unwrap().to_owned();
     api.lose_next_post();
     answer(&w, &third_id, "적용");
-    assert!(wait_until(|| {
-        api.policy()
-            .get("grants")
-            .and_then(Value::as_array)
-            .is_some_and(|grants| grants.len() == 2)
-            && w.show()["comments"].as_array().unwrap().iter().any(|c| {
-                c["actor"] == "controller" && c["body"].as_str().unwrap().contains("이미 적용되어")
-            })
-    }));
+    wait_for_acl(&w, &api, thread, 2, 10001, "이미 적용되어");
     assert_eq!(api.post_successes(), 2);
     let after_lost = api.policy();
     assert_eq!(after_lost["hosts"]["seed"], "100.64.0.8");
+    let grant = |port: &str| json!({"src": ["tag:grokbot"], "dst": ["svc:ac"], "ip": [port]});
+    assert_eq!(
+        after_lost["grants"],
+        json!([grant("tcp:10000"), grant("tcp:10001")])
+    );
     assert!(w.show()["comments"].as_array().unwrap().iter().all(|c| {
         !c["body"]
             .as_str()
             .unwrap_or_default()
             .contains("이전 갱신이 적용됐을 수 있으니")
     }));
+    let stderr = std::fs::read_to_string(w.directory.path().join("server.stderr")).unwrap();
+    assert!(!stderr.contains("fixture-secret-123"));
+    assert!(!stderr.contains("fixture-token"));
 }
 
 #[test]
