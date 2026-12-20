@@ -25,7 +25,6 @@ fn stats_refresh_seconds() -> u64 {
         .unwrap_or(STATS_REFRESH_SECONDS)
 }
 
-/// One answer of the state read: the new tag alone when `known` still names it, else the view.
 pub(super) fn build(
     app: &Arc<App>,
     actor: &Actor,

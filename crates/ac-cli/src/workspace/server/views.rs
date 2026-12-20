@@ -1,10 +1,3 @@
-//! The phone's small state views, kept per revision so that opening the board never waits for the
-//! workspace's whole history to be read again.
-//!
-//! An answer built for the journal's current revision is served as it is. After the journal
-//! changes, the previous answer is still served at once and one background build replaces it, so
-//! the answer may trail the journal by one build and by no more than `MAX_STALE`; the next read
-//! then carries the new tag. Nothing is dropped: the answer is the view the request path builds.
 use super::state::{Selection, build};
 use super::{Actor, App, Arc, Json, StatusCode, Value, json};
 use std::{
@@ -13,10 +6,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// The oldest answer served while a replacement is built; an older one is built on the request.
 const MAX_STALE: Duration = Duration::from_secs(600);
-/// An answer for an unchanged revision is rebuilt after this, for the clock-driven parts of the tag.
 const FRESH: Duration = Duration::from_secs(5);
+const REBUILD_WAIT: Duration = Duration::from_millis(200);
 
 struct Entry {
     revision: Option<i64>,
@@ -25,8 +17,16 @@ struct Entry {
     building: bool,
 }
 
-#[derive(Default)]
-pub(super) struct Views(Mutex<HashMap<String, Entry>>);
+pub(super) struct Views(
+    Mutex<HashMap<String, Entry>>,
+    tokio::sync::watch::Sender<u64>,
+);
+
+impl Default for Views {
+    fn default() -> Self {
+        Self(Mutex::default(), tokio::sync::watch::channel(0).0)
+    }
+}
 
 fn answer(held: &Value, known: Option<&axum::http::HeaderValue>) -> Value {
     let tag = held["tag"].as_str().unwrap_or_default();
@@ -46,45 +46,61 @@ pub(super) async fn read(
 ) -> std::result::Result<Value, (StatusCode, Json<Value>)> {
     let key = format!("{:?}{}{kind}", app.started, actor.0);
     let revision = app.revision();
-    let served = {
+    let mut done = app.views.1.subscribe();
+    let (served, finished) = {
         let mut views = app.views.0.lock().unwrap_or_else(|e| e.into_inner());
-        views.get_mut(&key).and_then(|entry| {
-            let age = entry.at.elapsed();
-            let current = revision.is_some() && entry.revision == revision && age < FRESH;
-            if current {
-                return Some(entry.answer.clone());
-            }
-            if age >= MAX_STALE {
-                return None;
-            }
-            if !entry.building {
-                entry.building = true;
-                let (app, actor, selection, key) =
-                    (app.clone(), actor.clone(), selection.clone(), key.clone());
-                tokio::task::spawn_blocking(move || {
-                    let built = build(&app, &actor, &selection, kind, None);
-                    let mut views = app.views.0.lock().unwrap_or_else(|e| e.into_inner());
-                    match (built, views.get_mut(&key)) {
-                        (Ok(built), Some(entry)) => {
-                            *entry = Entry {
-                                revision,
-                                at: Instant::now(),
-                                answer: Arc::new(built),
-                                building: false,
+        let finished = *done.borrow_and_update();
+        (
+            views.get_mut(&key).and_then(|entry| {
+                let age = entry.at.elapsed();
+                let current = revision.is_some() && entry.revision == revision && age < FRESH;
+                if current {
+                    return Some((entry.answer.clone(), false));
+                }
+                if age >= MAX_STALE {
+                    return None;
+                }
+                if !entry.building {
+                    entry.building = true;
+                    let (app, actor, selection, key) =
+                        (app.clone(), actor.clone(), selection.clone(), key.clone());
+                    tokio::task::spawn_blocking(move || {
+                        let built = build(&app, &actor, &selection, kind, None);
+                        let mut views = app.views.0.lock().unwrap_or_else(|e| e.into_inner());
+                        match (built, views.get_mut(&key)) {
+                            (Ok(built), Some(entry)) => {
+                                *entry = Entry {
+                                    revision,
+                                    at: Instant::now(),
+                                    answer: Arc::new(built),
+                                    building: false,
+                                }
                             }
+                            (_, Some(entry)) => entry.building = false,
+                            _ => {}
                         }
-                        (_, Some(entry)) => entry.building = false,
-                        _ => {}
-                    }
-                });
-            }
-            Some(entry.answer.clone())
-        })
+                        app.views.1.send_modify(|count| *count += 1);
+                    });
+                }
+                Some((entry.answer.clone(), true))
+            }),
+            finished,
+        )
     };
-    if let Some(held) = served {
+    if let Some((held, rebuilding)) = served {
+        let held = if rebuilding {
+            let waited =
+                tokio::time::timeout(REBUILD_WAIT, done.wait_for(|count| *count > finished)).await;
+            let views = app.views.0.lock().unwrap_or_else(|e| e.into_inner());
+            match (waited, views.get(&key)) {
+                (Ok(_), Some(entry)) => entry.answer.clone(),
+                _ => held,
+            }
+        } else {
+            held
+        };
         return Ok(answer(&held, known.as_ref()));
     }
-    // No usable answer: build one here and keep it.
     let (app, actor, selection) = (app.clone(), actor.clone(), selection.clone());
     let (cached, owner) = (app.clone(), actor.clone());
     let built = super::blocking(move || build(&app, &actor, &selection, kind, None))
