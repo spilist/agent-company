@@ -174,7 +174,7 @@ pub(in crate::workspace::landing) fn installation(
             shown && answer.is_some_and(|c| c["body"] == expected.as_str()),
         );
     }
-    let screen = screens::changed(screens).unwrap_or(false);
+    let screen = screens::requires_decision(screens);
     let held = held == Some(false);
     let wait = reservation.or_else(|| {
         if held {

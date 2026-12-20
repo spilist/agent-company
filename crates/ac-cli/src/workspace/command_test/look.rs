@@ -147,6 +147,40 @@ fn installed_capture_keeps_the_callers_reply_routes_and_main_marker() {
     let web = root.join("builtin-checkout/web");
     fs::create_dir_all(&web).unwrap();
     fs::create_dir(root.join("photos")).unwrap();
+    let source = root.join("photo-source");
+    fs::create_dir(&source).unwrap();
+    let template = root.join("photo-template");
+    fs::create_dir(&template).unwrap();
+    for (height, width, name) in [(844, 390, "phone.png"), (800, 1280, "desktop.png")] {
+        let file = fs::File::create(template.join(name)).unwrap();
+        let mut encoder = png::Encoder::new(file, width, height);
+        encoder.set_color(png::ColorType::Rgb);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder
+            .write_header()
+            .unwrap()
+            .write_image_data(&vec![255; width as usize * height as usize * 3])
+            .unwrap();
+    }
+    for page in [
+        "level0",
+        "repository",
+        "goal-board",
+        "postit",
+        "files",
+        "links",
+    ] {
+        fs::copy(
+            template.join("phone.png"),
+            source.join(format!("{page}-390x844-touch.png")),
+        )
+        .unwrap();
+        fs::copy(
+            template.join("desktop.png"),
+            source.join(format!("{page}-1280x800.png")),
+        )
+        .unwrap();
+    }
     fs::write(web.join("playwright.config.ts"), "").unwrap();
     super::upgrade_test::fixture_link(&root.join("node"));
     let done = Command::new(env!("CARGO_BIN_EXE_ac"))
@@ -166,6 +200,14 @@ fn installed_capture_keeps_the_callers_reply_routes_and_main_marker() {
     );
     assert!(String::from_utf8_lossy(&done.stdout).contains("Captured into"));
     assert!(root.join("photos/rules.json").is_file());
+    assert_eq!(
+        fs::read_dir(root.join("photos"))
+            .unwrap()
+            .flatten()
+            .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "png"))
+            .count(),
+        12
+    );
     assert_eq!(digest(&run), before);
 }
 

@@ -333,7 +333,7 @@ pub(super) fn submit(
         return Err(reason.into());
     }
     if integration.is_some_and(|i| !i.final_check) {
-        return Ok(json!({"ready":true,"head":head,"base":base}));
+        return Ok(json!({"ready":true,"head":head,"base":base,"screens":screens}));
     }
     let refreshed = refreshed.ok_or("Missing final review")?.evidence;
     let mut reservation = json!({"task":task,"report":current["id"],"pr":number,"head":head,"base":base,"review":refreshed,"screens":screens});

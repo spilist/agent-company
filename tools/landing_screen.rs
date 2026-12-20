@@ -1,0 +1,130 @@
+use super::append;
+use std::{env, fs, io::Write, path::Path, process::exit};
+
+const READING: &str = r#"[
+{"screen":"level0","size":"390x844-touch","file":"level0-390x844-touch.png","overflow":0,"chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[],"shortcuts":[]},
+{"screen":"level0","size":"1280x800","file":"level0-1280x800.png","overflow":0,"chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[],"shortcuts":[]},
+{"screen":"repository","size":"390x844-touch","file":"repository-390x844-touch.png","overflow":0,"chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[],"shortcuts":[]},
+{"screen":"repository","size":"1280x800","file":"repository-1280x800.png","overflow":0,"chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[],"shortcuts":[]},
+{"screen":"goal-board","size":"390x844-touch","file":"goal-board-390x844-touch.png","overflow":0,"chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[],"shortcuts":[]},
+{"screen":"goal-board","size":"1280x800","file":"goal-board-1280x800.png","overflow":0,"chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[],"shortcuts":[]},
+{"screen":"postit","size":"390x844-touch","file":"postit-390x844-touch.png","overflow":0,"chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[],"shortcuts":[]},
+{"screen":"postit","size":"1280x800","file":"postit-1280x800.png","overflow":0,"chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[],"shortcuts":[]},
+{"screen":"files","size":"390x844-touch","file":"files-390x844-touch.png","overflow":0,"chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[],"shortcuts":[]},
+{"screen":"files","size":"1280x800","file":"files-1280x800.png","overflow":0,"chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[],"shortcuts":[]},
+{"screen":"links","size":"390x844-touch","file":"links-390x844-touch.png","overflow":0,"chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[],"shortcuts":[]},
+{"screen":"links","size":"1280x800","file":"links-1280x800.png","overflow":0,"chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[],"shortcuts":[]}
+]"#;
+
+pub(super) fn run(root: &Path, program: &str, args: &[&str]) {
+    match (program, args) {
+        ("cargo", ["build", ..]) => {
+            if !root.join("screen-ac").exists() {
+                writeln!(append(&root.join("failed-builds")), "build").unwrap();
+                eprintln!("fixture build unavailable: missing npm dependency");
+                exit(1);
+            }
+            fs::create_dir_all("target/debug").unwrap();
+            fs::copy(root.join("screen-ac"), "target/debug/ac").unwrap();
+        }
+        ("npm", ["ci", "--ignore-scripts"]) => (),
+        ("npm", ["run", "workspace"]) => {
+            fs::create_dir_all("dist/workspace").unwrap();
+            if Path::new("second").is_file()
+                && let Ok(mode) = fs::read_to_string(root.join("output-mode"))
+            {
+                let index = Path::new("dist/workspace/index.html");
+                let prior = fs::read_to_string(index).unwrap_or_else(|_| "absent".to_owned());
+                fs::write(root.join("prior-index"), &prior).unwrap();
+                if mode == "missing" {
+                    if index.exists() {
+                        fs::remove_file(index).unwrap();
+                    }
+                    return;
+                }
+                if mode == "noop" {
+                    return;
+                }
+                if mode == "malformed" {
+                    fs::write(index, "invalid page").unwrap();
+                    return;
+                }
+            }
+            fs::write("dist/workspace/index.html", "<head></head>").unwrap();
+        }
+        ("node", [driver]) => {
+            assert_eq!(
+                Path::new(driver),
+                root.join("builtin-checkout/web/playwright.config.ts")
+            );
+            let out = std::path::PathBuf::from(env::var_os("AC_LOOK_OUTDIR").unwrap());
+            if root.join("product-observation").exists() {
+                fs::write(
+                    env::var_os("AC_LOOK_OBSERVATION").unwrap(),
+                    "expected region missing",
+                )
+                .unwrap();
+                eprintln!("fixture product observation");
+                exit(1);
+            }
+            if root.join("pause-driver").exists() {
+                writeln!(append(&root.join("failed-drivers")), "driver").unwrap();
+                eprintln!("fixture browser unavailable: Cannot find module '@playwright/test'");
+                exit(1);
+            }
+            if root.join("baseline-empty").exists() && out.ends_with("before") {
+                fs::write(env::var_os("AC_LOOK_COMPLETE").unwrap(), "complete").unwrap();
+                return;
+            }
+            if root.join("baseline-empty-candidate-invalid").exists() {
+                fs::write(env::var_os("AC_LOOK_COMPLETE").unwrap(), "complete").unwrap();
+                return;
+            }
+            if root.join("complete-without-measurements").exists() {
+                fs::write(env::var_os("AC_LOOK_COMPLETE").unwrap(), "complete").unwrap();
+                eprintln!("fixture completed without measurements");
+                exit(1);
+            }
+            if root.join("later-browser-failure").exists() && out.ends_with("after") {
+                writeln!(append(&root.join("failed-drivers")), "later driver").unwrap();
+                eprintln!("later browser unavailable");
+                exit(1);
+            }
+            if root.join("partial-after-cleanup-failure").exists() && out.ends_with("after") {
+                use std::os::unix::fs::PermissionsExt;
+                let partial = out.join("partial");
+                fs::create_dir_all(&partial).unwrap();
+                fs::write(partial.join("unfinished"), "partial browser output").unwrap();
+                fs::set_permissions(&partial, fs::Permissions::from_mode(0o500)).unwrap();
+                writeln!(append(&root.join("failed-drivers")), "later driver").unwrap();
+                eprintln!("later browser unavailable");
+                exit(1);
+            }
+            fs::write(env::var_os("AC_LOOK_MEASUREMENTS").unwrap(), READING).unwrap();
+            let source = if root.join("photo-source").is_dir() {
+                root.join("photo-source")
+            } else {
+                root.join("photos")
+            };
+            for file in fs::read_dir(source).unwrap().flatten() {
+                fs::copy(file.path(), out.join(file.file_name())).unwrap();
+            }
+            if root.join("malformed-after").exists() && out.ends_with("after") {
+                fs::write(out.join("level0-1280x800.png"), "not a PNG").unwrap();
+                return;
+            }
+            if root.join("cleanup-failure").exists() {
+                fs::write(env::var_os("AC_LOOK_COMPLETE").unwrap(), "complete").unwrap();
+                if out.ends_with("after") {
+                    fs::rename(root.join("paused"), root.join("ci")).unwrap();
+                }
+                eprintln!("fixture browser cleanup failed");
+                exit(1);
+            }
+            if out.ends_with("after") {
+                fs::rename(root.join("paused"), root.join("ci")).unwrap();
+            }
+        }
+        _ => panic!("unexpected screen command {program} {args:?}"),
+    }
+}
