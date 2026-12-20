@@ -397,6 +397,10 @@ Confirm a real provider turn, the session ID and exit behavior on the target hos
 
 ### Idle after taking work
 
+The start prompt tells every worker that after take there is no turn or time limit and that a wait is only for what the commander, a credential, another machine or another task holds.
+Codex workers on 2026-12-20 sent wait within minutes for size alone or ended a turn with neither report nor wait, and one resumed once main wrote that no limit applied.
+This alert is the safety net for a session that still stops; it does not replace the prompt.
+
 A [supervisor pass](outcome.rs) can see an idle worker with a running take and no report before the next goal check.
 It leaves the worker, grant, window, slot and checkout alone.
 Main receives a dated observation in the task conversation and checks the current state before intervening.
