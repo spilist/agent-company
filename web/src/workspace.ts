@@ -172,12 +172,12 @@ export interface First extends Listing { view: 'first'; written: number }
 export const isFirst = (data: First | Workspace): data is First => 'view' in data;
 
 export const isScreen = (data: Workspace | First): data is Workspace & { screen: true } => 'screen' in data && (data as { screen?: unknown }).screen === true;
-export function screenHeaders(data: Workspace, selected: string): Record<string, string> {
+export function screenHeaders(data: Workspace | null, selected: string): Record<string, string> {
   const headers: Record<string, string> = { 'AC-Refresh': '1' };
   if (!selected) return headers;
   headers['AC-Thread'] = selected;
-  headers['AC-After-Amendment'] = data.amendment_cursors?.[selected] ?? '0';
-  const after = data.comment_cursors?.[selected];
+  headers['AC-After-Amendment'] = data?.amendment_cursors?.[selected] ?? '0';
+  const after = data?.comment_cursors?.[selected];
   if (after && after !== '0') headers['AC-After'] = after;
   return headers;
 }

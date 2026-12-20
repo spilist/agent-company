@@ -101,7 +101,7 @@
   $effect(() => { if (data?.seat && !seatDirty) { seatOn = data.seat.enabled; seatSkip = data.seat.skip.join(','); seatVersion = data.seat.version; } });
   let needsLogin = $state(false), rejected = false;
   let observation: AbortController | undefined;
-  let refreshing = false, refreshAfterCommit = false, nextFull = false, screenApplied = false;
+  let refreshing = false, refreshAfterCommit = false, nextFull = false, screenApplied = false, complete = $state(false);
   let refreshEpoch = 0;
   let targetLoading = $state(false), targetRefreshing = $state(false);
   let commitEpoch = 0;
@@ -188,10 +188,13 @@
     if (first && needsRecovery(first)) restoring = true;
     refreshing = true; refreshAfterCommit = false;
     const sent = token, firstOnly = !data && firstWanted(first), known = firstOnly ? first && firstTag : data && tag;
-    const observationEpoch = commitEpoch, drafted = draftEpoch, controller = new AbortController(); observation = controller; let answered = false;
+    // A reader page and the recovery of drafts or a saved submission read the whole history, as does a screen that asked for it.
+    const wanted = !firstOnly && (nextFull || readingPage || restoring);
+    const observationEpoch = commitEpoch, drafted = draftEpoch, controller = new AbortController(); observation = controller; let answered = false, wholeRead = false;
     try {
-      const headers = { 'AC-View': firstOnly ? 'first' : 'board', Authorization: `Bearer ${sent}`, ...(known ? { 'If-None-Match': known } : {}), ...(!firstOnly && data && !nextFull ? screenHeaders(data, selected) : {}) }; nextFull = false;
-      const response = await fetch(`${endpoint}/state`, { headers, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]) });
+      const headers = { 'AC-View': firstOnly ? 'first' : 'board', Authorization: `Bearer ${sent}`, ...(known ? { 'If-None-Match': known } : {}), ...(!firstOnly && !wanted ? screenHeaders(data, selected) : {}) }; wholeRead = wanted && !!data; nextFull = false;
+      // The whole history is large: its read gets more time and its failure leaves the open board connected.
+      const response = await fetch(`${endpoint}/state`, { headers, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(wholeRead ? 60000 : 10000)]) });
       // An answer to a key no longer in use belongs to nobody on this page.
       if (controller.signal.aborted || token !== sent || epoch !== refreshEpoch) return;
       if (response.status === 401) { rejected = true; clearAccess(); }
@@ -207,8 +210,9 @@
         firstTag = response.headers.get('ETag') ?? ''; first = answer; restoring = false; connected = true; needsLogin = false; connectionError = ''; return;
       }
       if (isFirst(answer)) throw new Error('Expected the full board.');
-      const screen = isScreen(answer); if (screen && (!data || answer.actor !== data.actor)) { nextFull = true; refreshAfterCommit = true; return; } if (screen) screenApplied = true;
-      const snapshot = screen ? mergeScreen(data!, answer) : answer, current = drafted === draftEpoch;
+      // A screen opens the board with open work and the open conversation; the whole history is read only where a screen needs it (search).
+      const screen = isScreen(answer), fresh = !data || answer.actor !== data.actor; if (screen) screenApplied = true;
+      const snapshot = screen && !fresh ? mergeScreen(data!, answer) : answer, current = drafted === draftEpoch;
       if (needsLogin || snapshot.actor !== shown?.actor) { ++connection; departing = []; saved = []; failures = {}; pending = loadPending(snapshot.actor); }
       else if (first && !pending) pending = loadPending(snapshot.actor);
       saved = saved.filter(item => !snapshot.comments.some(c => c.id === item.key));
@@ -220,12 +224,13 @@
       }
       if (!data) release.restore(snapshot.actor, v => view = v);
       const pendingLanding = landing;
-      restoring = false; data = snapshot; tag = keepsTag(current) ? response.headers.get('ETag') ?? '' : ''; connected = true; needsLogin = false; connectionError = ''; first = null; firstTag = '';
+      restoring = false; complete = screen ? complete && !fresh : true; data = snapshot; tag = keepsTag(current) ? response.headers.get('ETag') ?? '' : ''; connected = true; needsLogin = false; connectionError = ''; first = null; firstTag = '';
       if (pendingLanding) { landing = null; arrive(pendingLanding); }
       targetLoading = false; if (screen && snapshot.screen_pending) refreshAfterCommit = true;
       const kept = carried.at(-1); carried = []; if (queued) { const { actor, run } = queued; queued = undefined; if (actor === snapshot.actor) void tick().then(run); } else if (kept?.actor === snapshot.actor && view === 'boards' && !(menu && !wide) && !inlinePanel && !terminals.current && !showCompany) void tick().then(() => open(kept.thread, kept.id));
     } catch (cause) {
       if (controller.signal.aborted || epoch !== refreshEpoch) return; const network = cause instanceof TypeError && !answered;
+      if (wholeRead) return;
       if (network && connected && !missed) { missed = true; if (targetLoading || targetRefreshing) refreshAfterCommit = true; return; }
       if (connected || !disconnectedSince) disconnectedSince = Date.now(); connected = false;
       connectionKind = network ? 'network' : 'read'; connectionError = cause instanceof Error ? cause.message : String(cause); targetLoading = false;
@@ -324,7 +329,7 @@
     refreshing = false;
     void refresh();
   }
-  /** Runs what needs the full board: at once when it is here, otherwise once it is read, for the same identity. */ function need(action?: () => void, keep = false) { if (data) return action?.(); if (!first) return; asked = true; if (!keep) carried = []; if (action) queued = { actor: first.actor, run: action }; if (landing && !landing.length) landing = null; void refresh(); }
+  /** Runs what needs the board: at once when it is here, otherwise once it is read, for the same identity. `whole` asks for the complete history once, for a screen that searches it. */ function need(action?: () => void, keep = false, whole = false) { if (data && whole && !complete) { nextFull = true; if (action) queued = { actor: data.actor, run: action }; void refresh(); return; } if (data) return action?.(); if (!first) return; asked = true; if (!keep) carried = []; if (action) queued = { actor: first.actor, run: action }; if (landing && !landing.length) landing = null; void refresh(); }
   const gate = <A extends unknown[]>(action: (...args: A) => void) => (...args: A) => need(() => action(...args));
   $effect(() => { if ((wide || view !== 'boards') && first && !data) need(undefined, wide && view === 'boards'); });
   const readings = new Map<string, { id: string }>(), readingOf = (id: string) => readings.get(id) ?? readings.set(id, { id }).get(id)!; // A card read first opens once at its grounds, like a conversation opened at a decision.
@@ -461,7 +466,7 @@
   {/if}{#if shown && (!readingPage || readerNav.embedded)}
     {#key shown.actor}
     <div hidden={needsLogin || readingPage || targetLoading} inert={targetLoading} class="frame" style:--board-dock={dock.boardHeight + 'px'} class:collapsed class:railVisible={!!shown.overlord || shown.actor === 'commander' || !!shown.seat?.machines}>
-    {#key sideKey}<Sidebar whole={() => need()} disclosure={{ active: inlinePanel, toggle: togglePanel }} data={shown} {root} {token} {wide} {zoomed} {view} {collapsed} {menu} {theme} {cycleTheme} companyInfo={gate(() => { dismissPanel(); showCompany = !showCompany; })} setView={v => { const go = () => { dismissPanel(); view = v; if (v === 'links') { selected = ''; scrollToStart(); } }; if (v === 'boards') go(); else need(go); }} toggle={toggleSide} zoomTo={gate(zoomTo)} open={gate(open)} {send} disabled={blocked} visit={gate(visit)} mode={sideMode} setMode={m => { dismissPanel(); sideMode = m; }} home={goHome} />{/key}
+    {#key sideKey}<Sidebar whole={() => need(undefined, false, true)} {complete} disclosure={{ active: inlinePanel, toggle: togglePanel }} data={shown} {root} {token} {wide} {zoomed} {view} {collapsed} {menu} {theme} {cycleTheme} companyInfo={gate(() => { dismissPanel(); showCompany = !showCompany; })} setView={v => { const go = () => { dismissPanel(); view = v; if (v === 'links') { selected = ''; scrollToStart(); } }; if (v === 'boards') go(); else need(go); }} toggle={toggleSide} zoomTo={gate(zoomTo)} open={gate(open)} {send} disabled={blocked} visit={gate(visit)} mode={sideMode} setMode={m => { dismissPanel(); sideMode = m; }} home={goHome} />{/key}
     <main class="workspace stage board-stack" class:reading={!!selectedThread} inert={covered || !!terminals.current}>
       {#if view !== 'links' && !zoomedBoard}
         <Composer grouped context="board.main" thread={null} target={{ kind: 'main' }} {outbox} {upload} {loadImage} label="New request" placeholder="Request…" />
@@ -475,7 +480,7 @@
         {#if unsent.length}<button class="send-written" disabled={blocked || sending} onclick={() => void sendAll()}>Send {unsent.length} written</button>{/if}
         {#if lost}<Notice id="workspace-not-found" tag="p" class="scope">Not found: this address names no conversation or board here. <button onclick={() => lost = false}>Go to the boards</button></Notice>{/if}
         {#if !zoomedBoard}
-          <Decisions bind:this={fullDecisions} archive={data} {data} {root} {open} {visit} {enter} repository={repo} push={connected && !showCompany && !repo && data.actor === 'commander' ? { endpoint, token } : undefined} />
+          <Decisions bind:this={fullDecisions} archive={complete ? data : undefined} loadHistory={complete ? undefined : () => need(() => fullDecisions?.showHistory(), false, true)} {data} {root} {open} {visit} {enter} repository={repo} push={connected && !showCompany && !repo && data.actor === 'commander' ? { endpoint, token } : undefined} />
           <Goals {data} {root} {open} zoom={zoomTo} {enter} {repo} />
           <Waiting {data} {root} {open} zoom={zoomTo} {enter} {repo} />
           {#if repository && data.actor === 'commander'}{#key repository.slug}<Releases {repository} sessions={data.sessions} {send} disabled={blocked} />{/key}{:else if !repo}<Products {data} {root} {open} zoom={zoomTo} {enter} />{/if}

@@ -7,8 +7,8 @@
   import Notice from './Notice.svelte';
   import Recent from './Recent.svelte';
   import { addressOf, isFirst, isLandingRecord, threadTitle, placeOf, type First, type Submit, type Target, type Whiteboard, type Workspace } from './workspace.ts';
-  // On a first read the messages are not here: Recent and the search of conversations wait for the full board, which `whole` asks for.
-  let { whole, disclosure, data, root, wide, zoomed, view, collapsed, menu, theme, cycleTheme, setView, toggle, zoomTo, open, send, disabled, visit, token, companyInfo, mode, setMode, home }: { whole?: () => void; disclosure?: { active: RailPanel | undefined; toggle: (panel: RailPanel) => void }; data: First | Workspace; root: string; token: string; wide: boolean; zoomed: string; view: 'boards' | 'recent' | 'links'; theme: string; cycleTheme: () => void; collapsed: boolean; menu: boolean; setView: (view: 'boards' | 'recent' | 'links') => void; toggle: () => void; zoomTo: (key: string) => void; open: (thread: string) => void; send: Submit; disabled: boolean; visit: (target: Target) => void; companyInfo: () => void; mode: 'boards' | 'terminals'; setMode: (mode: 'boards' | 'terminals') => void; home: () => void } = $props();
+  // On a first read or a screen the older messages are not here: the search of conversations waits for the whole board, which `whole` asks for.
+  let { whole, complete = true, disclosure, data, root, wide, zoomed, view, collapsed, menu, theme, cycleTheme, setView, toggle, zoomTo, open, send, disabled, visit, token, companyInfo, mode, setMode, home }: { whole?: () => void; complete?: boolean; disclosure?: { active: RailPanel | undefined; toggle: (panel: RailPanel) => void }; data: First | Workspace; root: string; token: string; wide: boolean; zoomed: string; view: 'boards' | 'recent' | 'links'; theme: string; cycleTheme: () => void; collapsed: boolean; menu: boolean; setView: (view: 'boards' | 'recent' | 'links') => void; toggle: () => void; zoomTo: (key: string) => void; open: (thread: string) => void; send: Submit; disabled: boolean; visit: (target: Target) => void; companyInfo: () => void; mode: 'boards' | 'terminals'; setMode: (mode: 'boards' | 'terminals') => void; home: () => void } = $props();
   let search = $state('');
   const q = $derived(search.trim().toLowerCase());
   const goal = (board: Whiteboard) => data.goals.find(g => `mission:${g.mission}` === board.key);
@@ -17,7 +17,10 @@
   const shown = $derived(data.boards.list.filter(b => !q || text(b).includes(q)));
   const group = (kind: Whiteboard['kind'], finished = false) => shown.filter(b => b.kind === kind && !!goal(b)?.closed === finished);
   const needs = (board: Whiteboard) => notes(board).filter(t => t.status.needs_me).length;
-  const full = $derived(isFirst(data) ? undefined : data);
+  // A board opened from a screen holds only open work, so search waits for the whole history.
+  const full = $derived(isFirst(data) || !complete ? undefined : data);
+  // Recent draws each open conversation's latest messages, which a screen carries.
+  const loaded = $derived(isFirst(data) ? undefined : data);
   const matches = $derived(q && full ? full.threads.flatMap(thread => {
     const matched = full.comments.filter(c => c.thread === thread.id && !isLandingRecord(c)).flatMap(c => [c.body, c.amended?.original ?? '']).find(body => body.toLowerCase().includes(q));
     return matched || threadTitle(full, thread).toLowerCase().includes(q) ? [{ thread, matched }] : [];
@@ -59,7 +62,7 @@
         {#if shown.length}<section aria-label="Matching boards"><h2>Matching boards</h2>{#each shown as board (board.key)}{@render row(board)}{/each}</section>{/if}
         <section aria-label="Matching conversations"><h2>Matching conversations</h2>{#each matches as { thread, matched } (thread.id)}<a class="last" href={addressOf(data, root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}><b>{threadTitle(data, thread)}</b>{#if matched}<span>{excerpt(matched)}</span>{/if}</a>{:else}<p class="muted">{full ? 'Nothing matches.' : 'Loading conversations…'}</p>{/each}</section>
       {:else if view === 'recent'}
-        {#if full}<Recent data={full} {root} {open} />{:else}<p class="muted">Loading conversations…</p>{/if}
+        {#if loaded}<Recent data={loaded} {root} {open} />{:else}<p class="muted">Loading conversations…</p>{/if}
       {:else}
         {#each [['Goals', 'goal'], ['Areas', 'area'], ['Everything else', 'other']] as [name, kind] (kind)}{@const boards = group(kind as Whiteboard['kind'])}{#if boards.length}<section aria-label={name}><h2>{name}</h2>{#each boards as board (board.key)}{@render row(board)}{/each}</section>{/if}{/each}
         {#if group('goal', true).length}<details><summary>{group('goal', true).length} finished or cancelled</summary>{#each group('goal', true) as board (board.key)}{@render row(board)}{/each}</details>{/if}

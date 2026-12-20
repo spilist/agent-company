@@ -420,19 +420,35 @@ fn cached(
             parts
                 .next()
                 .is_some_and(|name| name.trim().eq_ignore_ascii_case("gzip"))
-                && parts.all(|param| param.trim().replace(' ', "") != "q=0")
+                && parts.all(|param| {
+                    param
+                        .trim()
+                        .strip_prefix("q=")
+                        .and_then(|q| q.trim().parse::<f32>().ok())
+                        .is_none_or(|q| q > 0.0)
+                })
         });
+    let body = if gzip {
+        ready.gzip.clone()
+    } else {
+        match ready.raw() {
+            Ok(raw) => raw.into(),
+            Err(e) => {
+                return (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(json!({"error": e.to_string()})),
+                )
+                    .into_response();
+            }
+        }
+    };
     let mut response = (
         [
             ("content-type", "application/json".to_owned()),
             ("etag", ready.tag.clone()),
             ("vary", vary),
         ],
-        if gzip {
-            ready.gzip.clone()
-        } else {
-            ready.raw.clone()
-        },
+        body,
     )
         .into_response();
     if gzip {

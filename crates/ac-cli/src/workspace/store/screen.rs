@@ -333,5 +333,109 @@ pub(in crate::workspace) fn screen_value(shown: View, selected: Option<&str>) ->
             }
         }
     }
+    narrow_to_open_work(&mut value, selected);
     Ok(value)
+}
+
+/// A screen carries the history of open work and of the open conversation only. A finished
+/// conversation keeps its row, its first message (its name), its last message (its last
+/// words on the board) and the commander's last message (Recent); its other
+/// messages, proposals and delivery attempts are read when it is opened (AC-Thread) or from
+/// the whole board. Statistics are read by the Links screen itself (AC-View: stats).
+fn narrow_to_open_work(value: &mut Value, selected: Option<&str>) {
+    let finished: std::collections::BTreeSet<String> = value["threads"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|thread| thread["done"] == true && thread["id"].as_str() != selected)
+        .filter_map(|thread| thread["id"].as_str().map(str::to_owned))
+        .collect();
+    if let Some(comments) = value["comments"].as_array_mut() {
+        let mut kept = std::collections::BTreeSet::new();
+        let mut last = std::collections::BTreeMap::new();
+        let mut said = std::collections::BTreeMap::new();
+        for (index, comment) in comments.iter().enumerate() {
+            let thread = comment["thread"].as_str().unwrap_or_default();
+            if !finished.contains(thread) {
+                kept.insert(index);
+            } else if comment["actor"] != "controller" {
+                if !last.contains_key(thread) {
+                    kept.insert(index);
+                }
+                last.insert(thread.to_owned(), index);
+                if comment["actor"] == "commander" {
+                    said.insert(thread.to_owned(), index);
+                }
+            }
+        }
+        kept.extend(last.into_values().chain(said.into_values()));
+        let mut index = 0;
+        comments.retain(|_| {
+            index += 1;
+            kept.contains(&(index - 1))
+        });
+    }
+    let published: std::collections::BTreeSet<String> = value["wiki"]["publications"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|row| row["proposal"].as_str().map(str::to_owned))
+        .collect();
+    if let Some(proposals) = value["wiki"]["proposals"].as_array_mut() {
+        proposals.retain(|row| {
+            !finished.contains(row["thread"].as_str().unwrap_or_default())
+                || row["id"].as_str().is_some_and(|id| published.contains(id))
+        });
+    }
+    if let Some(attempts) = value["delivery"]["attempts"].as_array_mut() {
+        attempts.retain(|row| !finished.contains(row["thread"].as_str().unwrap_or_default()));
+    }
+    if let Some(row) = value.as_object_mut() {
+        row.remove("stats");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::narrow_to_open_work;
+    use serde_json::json;
+
+    #[test]
+    fn a_done_conversation_keeps_its_name_last_words_and_commander_line_only() {
+        let message = |id: &str, thread: &str, actor: &str| json!({"id": id, "thread": thread, "actor": actor});
+        let mut value = json!({
+            "threads": [{"id": "open", "done": false}, {"id": "done", "done": true}, {"id": "picked", "done": true}],
+            "comments": [
+                message("o1", "open", "w"), message("o2", "open", "w"),
+                message("d0", "done", "controller"), message("d1", "done", "w"), message("d2", "done", "commander"),
+                message("d3", "done", "w"), message("d4", "done", "w"),
+                message("p1", "picked", "w"), message("p2", "picked", "w"),
+            ],
+            "wiki": {
+                "publications": [{"proposal": "kept"}],
+                "proposals": [{"id": "a", "thread": "open"}, {"id": "b", "thread": "done"}, {"id": "kept", "thread": "done"}],
+            },
+            "delivery": {"attempts": [{"thread": "open"}, {"thread": "done"}, {"thread": "picked"}]},
+            "stats": {"tasks": []},
+        });
+        narrow_to_open_work(&mut value, Some("picked"));
+        let ids = |rows: &serde_json::Value, key: &str| -> Vec<String> {
+            rows.as_array()
+                .unwrap()
+                .iter()
+                .map(|row| row[key].as_str().unwrap().to_owned())
+                .collect()
+        };
+        assert_eq!(
+            ids(&value["comments"], "id"),
+            ["o1", "o2", "d1", "d2", "d4", "p1", "p2"]
+        );
+        assert_eq!(ids(&value["wiki"]["proposals"], "id"), ["a", "kept"]);
+        assert_eq!(
+            ids(&value["delivery"]["attempts"], "thread"),
+            ["open", "picked"]
+        );
+        assert_eq!(value["threads"].as_array().unwrap().len(), 3);
+        assert!(value.get("stats").is_none());
+    }
 }

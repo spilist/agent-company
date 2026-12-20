@@ -10,9 +10,21 @@ struct Gated {
     started: Arc<AtomicUsize>,
 }
 
+/// Hex noise in 64 KiB: gzip's window is 32 KiB, so repeating it still does not compress.
+static NOISE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    let mut seed = 0x9e37_79b9_7f4a_7c15_u64;
+    (0..64 << 10)
+        .map(|_| {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            char::from(b"0123456789abcdef"[(seed >> 60) as usize])
+        })
+        .collect()
+});
+
+/// An answer of about `size` bytes that gzip cannot shrink much, so byte bounds see real sizes.
 fn answer(state: i64, size: usize) -> Ready {
-    let mut raw = format!("{{\"state\":{state}}}").into_bytes();
-    raw.resize(raw.len().max(size), b' ');
+    let pad: String = NOISE.chars().cycle().take(size).collect();
+    let raw = format!("{{\"state\":{state},\"pad\":\"{pad}\"}}").into_bytes();
     Ready::new(format!("\"{state}\""), raw).unwrap()
 }
 
@@ -59,7 +71,7 @@ fn runtime() -> tokio::runtime::Runtime {
 }
 
 fn state(answer: &Arc<Ready>) -> i64 {
-    let value: Value = serde_json::from_slice(&answer.raw).unwrap();
+    let value: Value = serde_json::from_slice(&answer.raw().unwrap()).unwrap();
     value["state"].as_i64().unwrap()
 }
 
@@ -74,15 +86,12 @@ async fn until(mut done: impl FnMut() -> bool) {
 }
 
 #[test]
-fn the_gzip_bytes_decode_to_the_raw_bytes() {
-    use std::io::Read;
-    let ready = answer(7, 4096);
-    let mut decoded = Vec::new();
-    flate2::read::GzDecoder::new(&ready.gzip[..])
-        .read_to_end(&mut decoded)
-        .unwrap();
-    assert_eq!(decoded, ready.raw);
-    assert!(ready.gzip.len() < ready.raw.len());
+fn the_held_gzip_decodes_to_the_built_bytes() {
+    let mut raw = b"{\"state\":7}".to_vec();
+    raw.resize(4096, b' ');
+    let ready = Ready::new("\"7\"".into(), raw.clone()).unwrap();
+    assert_eq!(ready.raw().unwrap(), raw);
+    assert!(ready.size() < raw.len());
 }
 
 #[test]
@@ -242,7 +251,7 @@ fn many_retired_readers_leave_at_most_the_idle_bound() {
             8,
             usize::MAX,
         ));
-        let view = gated_sized(&store, false, 1 << 20);
+        let view = gated_sized(&store, false, 64 << 10);
         for reader in 0..100 {
             views
                 .read(&format!("retired-{reader}"), Some(1), view.source.clone())
@@ -253,7 +262,7 @@ fn many_retired_readers_leave_at_most_the_idle_bound() {
         }
         let (entries, bytes) = held(&views);
         assert!(entries <= 8, "{entries} entries held");
-        assert!(bytes <= 8 * (2 << 20), "{bytes} bytes held");
+        assert!(bytes <= 8 * (64 << 10), "{bytes} bytes held");
         assert!(
             lock(&views.0).contains_key("retired-99"),
             "the latest reader stays warm"
@@ -263,7 +272,7 @@ fn many_retired_readers_leave_at_most_the_idle_bound() {
             Duration::from_secs(60),
             MAX_STALE,
             usize::MAX,
-            3 << 20,
+            192 << 10,
         ));
         for reader in 0..100 {
             by_bytes
@@ -272,7 +281,10 @@ fn many_retired_readers_leave_at_most_the_idle_bound() {
                 .unwrap();
         }
         let (_, bytes) = held(&by_bytes);
-        assert!(bytes <= 3 << 20, "{bytes} bytes held over a 3 MiB bound");
+        assert!(
+            bytes <= 192 << 10,
+            "{bytes} bytes held over a 192 KiB bound"
+        );
     });
 }
 

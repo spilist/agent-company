@@ -16,17 +16,18 @@ const REBUILD_WAIT: Duration = Duration::from_millis(200);
 /// the readers in flight. Sixteen workers and the commander reading first and look use
 /// about 34 keys, so 128 keeps every active reader warm.
 const MAX_IDLE_ENTRIES: usize = 128;
-/// Bytes of idle held answers kept at most, raw and gzip counted together.
-const MAX_IDLE_BYTES: usize = 64 << 20;
+/// Compressed bytes of idle held answers kept at most. A look is about 3 MB compressed on
+/// the operating store, so 34 active keys fit with room for growth.
+const MAX_IDLE_BYTES: usize = 256 << 20;
 
 type Failure = (StatusCode, Value);
 
-/// One built answer, serialized and compressed once: a warm 200 sends these bytes as
-/// they are and a warm 304 compares only the tag.
+/// One built answer, serialized and compressed once and held compressed: a warm 200 sends
+/// these bytes as they are, a reader without gzip gets them decompressed, and a warm 304
+/// compares only the tag.
 #[derive(Debug)]
 pub(super) struct Ready {
     pub tag: String,
-    pub raw: Bytes,
     pub gzip: Bytes,
 }
 
@@ -47,13 +48,20 @@ impl Ready {
             })?;
         Ok(Self {
             tag,
-            raw: raw.into(),
             gzip: gzip.into(),
         })
     }
 
+    /// The uncompressed answer, for a reader that does not accept gzip.
+    pub fn raw(&self) -> std::io::Result<Vec<u8>> {
+        use std::io::Read;
+        let mut raw = Vec::with_capacity(self.gzip.len() * 4);
+        flate2::read::GzDecoder::new(&self.gzip[..]).read_to_end(&mut raw)?;
+        Ok(raw)
+    }
+
     fn size(&self) -> usize {
-        self.raw.len() + self.gzip.len()
+        self.gzip.len()
     }
 }
 
