@@ -2,6 +2,7 @@
   import Notice from './Notice.svelte';
   import AgentLabel from '../../vendor/overlord/web/src/AgentLabel.svelte';
   import { bankedText, quotaColors, resetIn } from '../../vendor/overlord/web/src/quotas';
+  import { remainingText } from './remaining';
   import { condition, type limits } from './limits.ts';
   let { snapshot, now, failed }: { snapshot: ReturnType<typeof limits>; now: number; failed: boolean } = $props();
   const stamp = (at: number) => at ? new Date(at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'Time unknown';
@@ -31,8 +32,8 @@
         {/if}
         {#each a.windows as w}
           {#if !w.resetsAt || w.resetsAt * 1000 > now}
-            {@const percent = Math.floor(w.remaining)}
-            <span class="window" class:empty={percent === 0} class:other={!['5h','7d','month'].includes(w.label)} title={w.resetsAt ? new Date(w.resetsAt * 1000).toLocaleString() : 'Reset unknown'}>
+            {@const percent = remainingText(w.remaining)}
+            <span class="window" class:empty={w.remaining <= 0} class:other={!['5h','7d','month'].includes(w.label)} title={w.resetsAt ? new Date(w.resetsAt * 1000).toLocaleString() : 'Reset unknown'}>
               <span>{w.label}</span>
               <svg role="img" aria-label={percent + '% remaining'} viewBox="0 0 100 4" preserveAspectRatio="none">
                 <rect width="100" height="4" fill="var(--line-strong)" />

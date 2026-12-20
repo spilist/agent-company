@@ -4,6 +4,7 @@
   import Notice from './Notice.svelte';
   import Limits from './Limits.svelte';
   import { resetIn } from '../../vendor/overlord/web/src/quotas';
+  import { remainingText } from './remaining';
   import { condition, elapsed, limits } from './limits.ts';
   import { isFirst, type First, type Machine, type Workspace } from './workspace.ts';
   import { poll } from './rail-poll.ts';
@@ -95,7 +96,7 @@
     <Notice id="account-reading" tag="span"><button class="brief" class:expired={!!issue || !!latest.error}
       onclick={() => showLimits(latest.index)} title="Latest account · lowest remaining window · see all limits">
       {#if latest.error === 'Conflicting local readings'}Conflicting readings{:else if issue}{issue}{:else if low}
-        <span>{low.label} · <strong>{Math.floor(low.remaining)}% left</strong></span>
+        <span>{low.label} · <strong>{remainingText(low.remaining)}% left</strong></span>
         <span>{low.resetsAt ? 'Reset in ' + resetIn(low.resetsAt, now) : 'Reset unknown'}</span>
       {/if}
       <span>{latest.shared ? 'Shared' : 'Local'} · {latest.updatedAt && latest.updatedAt <= now ? Math.floor((now - latest.updatedAt) / 60000) + 'm ago' : 'check time'}</span>

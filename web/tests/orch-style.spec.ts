@@ -465,7 +465,7 @@ machines('a phone shows the tightest account window beside separate machine read
       current: true, updated_at: checked - 2 * 60_000, source: i === 1 ? 'Shared' : 'Local',
       windows: [
         { label: '5h', remaining: 90.7, resets_at: Math.floor(checked / 1000) + 3600 },
-        { label: '7d', remaining: 14 + i + 0.363575, resets_at: Math.floor(checked / 1000) + 125 * 3600 },
+        { label: '7d', remaining: i === 2 ? 0.7 : 14 + i + 0.363575, resets_at: Math.floor(checked / 1000) + 125 * 3600 },
       ],
     }));
     await page.route('**/api/quotas', route => route.fulfill({ json: { ...allowances(checked), accounts } }));
@@ -479,11 +479,12 @@ machines('a phone shows the tightest account window beside separate machine read
     await checkEvidence(page, 'machine readings beside account percentages', 'OK');
     for (const [i, account] of accounts.entries()) {
       const summary = summaries.nth(i);
-      for (const text of ['7d', (14 + i) + '% left', 'Reset in 5d', account.source, '2m ago']) {
+      for (const text of ['7d', (i === 2 ? '<1' : String(14 + i)) + '% left', 'Reset in 5d', account.source, '2m ago']) {
         await expect(summary).toContainText(text);
       }
       await expect(summary).not.toContainText('90%');
       await expect(summary).not.toContainText('.363');
+      if (i === 2) await expect(summary).not.toContainText(/(?<![<\d])0% left/);
     }
     expect(await section.locator('.grid, button').evaluateAll(nodes => nodes.every(el => el.scrollWidth <= el.clientWidth))).toBe(true);
     await page.screenshot({ path: info.outputPath('quota-and-surveys.png') });
@@ -496,5 +497,9 @@ machines('a phone shows the tightest account window beside separate machine read
     await expect(selected.getByRole('img', { name: '90% remaining', exact: true })).toBeVisible();
     await expect(selected.getByRole('img', { name: '15% remaining', exact: true })).toBeVisible();
     await expect(selected).not.toContainText('.7');
+    await summaries.nth(2).tap();
+    const scarce = page.locator('.quota[data-agent="codex"]');
+    await expect(scarce.getByRole('img', { name: '<1% remaining', exact: true })).toBeVisible();
+    await expect(scarce.locator('.window.empty')).toHaveCount(0);
   } finally { await page.close(); }
 });
