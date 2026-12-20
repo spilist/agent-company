@@ -188,7 +188,7 @@ impl Watch {
             return false;
         }
         let (done, finished) = mpsc::channel();
-        let wait = self.inline && self.length().is_some_and(|len| budget.spend(len));
+        let wait = self.inline;
         if QUEUE
             .try_send(Job {
                 watch: self.clone(),
