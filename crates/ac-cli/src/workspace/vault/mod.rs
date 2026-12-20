@@ -70,15 +70,15 @@ import reads a complete UTF-8 .env from redirected stdin (1 MiB, 128 unique
 NAME=value assignments, optional export and quoted values). No expansion.
 Each of up to 256 scopes gets a fresh key on replacement. Use a completed
 source file or a transport that detects truncation before forwarding input.
-set asks for each NAME on the terminal with echo and interrupt keys off, so it
-works the same under any shell and leaves the value out of arguments, the
-screen and shell history. Names already in the scope keep their values; the
-new values replace only the named ones. The sealed scope changes only after
-every value was read, and each name is then read back as a worker would
-read it. Without a terminal it takes one line per NAME from stdin. An empty
-line, EOF or Ctrl-C changes nothing. Only names and readiness are printed.
+set asks for each NAME with terminal echo off. Wait for each name before
+typing. Ctrl-C cancels without Enter. Other names keep their values.
+Without a terminal, supply one line per NAME on stdin. An empty line, EOF
+before the next value or a cancelled prompt leaves the scope unchanged.
+After all inputs pass, set stores them and checks each requested name locally.
 verify reads stdin and returns 0 for identical bytes or 1 for a mismatch.
-list, import and rotate report only names and whether values are nonempty.
+list, import and rotate report names and whether values are nonempty.
+For worker scopes each flag indicates a locally readable one-line value.
+Check which name the profile expects. These flags cannot confirm sign-in.
 project prints a release_target request for workspace apply. Save it for
 identical retries. Use HOST EXECUTOR for a new target. For updates supply
 workspace show on stdin. Previously declared names absent from the vault
@@ -90,11 +90,10 @@ output is discarded. The caller authorizes that program to read all values
 in this scope. Run only under a dedicated trusted account. Never supply
 values as arguments. Errors exit 2.
 
-Destinations of ac that begin with worker- hold the provider key of a
-worker CLI profile, named worker- and that CLI. A worker start on this
-machine reads the one variable its profile names, from a single line holding
-a bare value of plain characters or a plainly quoted one without a backslash. project refuses
-these destinations. They are not release targets.
+Use import for destinations of ac that begin with worker-. A worker start
+on this machine reads the variable named by its profile from a single line
+holding plain characters or a plainly quoted value without a backslash.
+Quote the value before a trailing comment. project refuses worker scopes.
 
 Key files live under ~/.config/agent-company/vault and ciphertext under
 ~/.local/share/ac-vault. Keep both private and back them up
@@ -161,10 +160,19 @@ pub fn run(args: &[String]) -> Result<bool> {
         }
         _ => return Err(HELP.into()),
     };
+    let flags = if slug == WORKER_KEY_SLUG && destination.starts_with(WORKER_KEY_DESTINATION_PREFIX)
+    {
+        settings(&bytes)?
+            .into_iter()
+            .map(|(name, setting)| (name, setting.one_line.is_some()))
+            .collect()
+    } else {
+        names(&bytes)?
+    };
     writeln!(
         io::stdout().lock(),
         "{}",
-        json!({"slug":slug,"destination":destination,"settings":names(&bytes)?})
+        json!({"slug":slug,"destination":destination,"settings":flags})
     )?;
     Ok(true)
 }
