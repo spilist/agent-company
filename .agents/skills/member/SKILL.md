@@ -97,7 +97,7 @@ A report needs your explicit acknowledgement of each selected main or commander 
 
 ## Finish
 
-1. Follow [workspace delivery](../../../docs/Landing.md#workspace-delivery) for wiki drafts and private material. For ac repository changes, commit and leave a clean branch. When the starting prompt explicitly names the [automatic queue handoff](../../../docs/Landing.md#automatic-queue-handoff), follow that section instead of pushing, opening a PR or waiting for its external review. Otherwise follow [worker publication](../../../docs/Landing.md#worker-publication) before reporting, including the pre-push check and the successful `ac worker review PR HEAD` evidence. For other repositories follow their own publication authority.
+1. Follow [workspace delivery](../../../docs/Landing.md#workspace-delivery) for wiki drafts and private material. For ac repository changes, commit and leave a clean branch. When the starting prompt explicitly names the [automatic queue handoff](../../../docs/Landing.md#automatic-queue-handoff), or the task view shows `seat.automatic_queue` true for a public ac change, follow that section instead of pushing, opening a PR or waiting for its external review. Otherwise follow [worker publication](../../../docs/Landing.md#worker-publication) before reporting, including the pre-push check and the successful `ac worker review PR HEAD` evidence. For other repositories follow their own publication authority.
 2. Before reporting, give two fresh read-only reviewers the latest originals first, then the plan and diff for [critique](../critique/SKILL.md) of the delivered result as the commander will see it (on a phone for page work).
    The worker boundary self-check in Work precedes this review, is not a third round, and does not replace either independent reviewer.
    Record both verdicts on the thread, fix departures and show what ruled out the counterexample in the relevant condition’s evidence.
@@ -112,7 +112,7 @@ A report needs your explicit acknowledgement of each selected main or commander 
    For a passing ac report with a commit while the automatic queue is on, add exactly one extra evidence row: `ac:queue` only for verified public work authorized for that queue (`decision`, or `routine` only as [Landing](../../../docs/Landing.md#automatic-queue-handoff) allows), otherwise `ac:outside-queue` with the reason.
 5. Check `result.handoff` in the receipt before ending.
    A “Report not sent” refusal keeps the take open: correct the evidence and resend with the same key.
-   If the receipt says `outside_queue` or `not_queued` unexpectedly, tell main on the task so the consumer can return the current report.
+   If the receipt says `outside_queue`, `not_queued` or `not_applicable` unexpectedly, tell main on the task so the consumer can return the current report.
    End the turn and take no other work.
    The pass that follows closes the session and releases the slot.
 

@@ -49,6 +49,7 @@ fn title(tx: &Connection, task: &str) -> String {
     })
     .unwrap_or_else(|| task.to_string())
 }
+const MERGE: &str = " Main must read the external review and replies and record pass/blocker/unknown before GitHub merge (docs/Landing.md).";
 pub fn insert(tx: &Connection, request: &Request, at: &str, result: &Value) {
     match &request.command {
         Command::Report {
@@ -119,11 +120,15 @@ pub fn insert(tx: &Connection, request: &Request, at: &str, result: &Value) {
                     " Outside automatic queue (declared: {}). Respect manual or private delivery. If an authorized handoff was missed, return the latest report for correction before publication.",
                     detail("reason")
                 ),
-                Some("not_queued") => format!(
-                    " ac:queue present but not queued ({}).",
-                    detail("reason")
+                Some("not_queued") => {
+                    format!(" ac:queue present but not queued ({}).", detail("reason"))
+                }
+                Some("not_applicable") => format!(
+                    " Automatic queue not applicable ({}).{}",
+                    detail("reason"),
+                    if commit.is_some() { MERGE } else { "" }
                 ),
-                _ if commit.is_some() => " Main must read the external review and replies and record pass/blocker/unknown before GitHub merge (docs/Landing.md).".to_owned(),
+                _ if commit.is_some() => MERGE.to_owned(),
                 _ => String::new(),
             };
             let body = format!(

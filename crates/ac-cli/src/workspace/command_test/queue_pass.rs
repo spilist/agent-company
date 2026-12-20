@@ -155,10 +155,21 @@ fn duplicated_unknown_or_conflicting_rows_are_refused() {
         vec![("ac:queue", "routine ")],
         vec![("ac:queue", "routine"), outside],
         vec![outside, outside],
-        vec![("ac:outside-queue", "  ")],
     ] {
         let c = open(true, false);
-        c.refused(&c.submit(c.with(&rows)));
+        let err = c.refused(&c.submit(c.with(&rows)));
+        assert!(err.contains("Report not sent"), "{rows:?}: {err}");
+    }
+    let c = open(true, false);
+    c.refused(&c.submit(c.with(&[("ac:outside-queue", "  ")])));
+}
+#[test]
+fn both_rows_are_refused_in_every_queue_state() {
+    for (automatic, foreign) in [(false, false), (true, true)] {
+        let c = open(automatic, foreign);
+        let both = c.with(&[("ac:queue", "routine"), ("ac:outside-queue", DECLARED)]);
+        let err = c.refused(&c.submit(both));
+        assert!(err.contains("both ac:queue and ac:outside-queue"), "{err}");
     }
 }
 #[test]
@@ -185,11 +196,21 @@ fn nonqueue_submissions_remain_ordinary_reports() {
             "the automatic queue serves only the ac repository",
         ),
     ] {
-        let c = open(automatic, foreign);
-        let h = handoff(c.submit(c.report(&[])));
-        assert_eq!(h, json!({"status":"not_applicable","reason":reason}));
-        assert!(!c.note().contains("Outside automatic queue"));
-        c.delivered(&[]);
+        for row in [false, true] {
+            let c = open(automatic, foreign);
+            let h = handoff(c.submit(c.report(if row { &["routine"] } else { &[] })));
+            let reason = if row {
+                format!("{reason}; the ac:queue row is ignored")
+            } else {
+                reason.to_owned()
+            };
+            assert_eq!(h, json!({"status":"not_applicable","reason":reason}));
+            let note = c.note();
+            assert!(note.contains(&format!("Automatic queue not applicable ({reason})")));
+            assert!(note.contains("Main must read the external review"));
+            assert!(!note.contains("Outside automatic queue"));
+            c.delivered(if row { &["routine"] } else { &[] });
+        }
     }
 }
 #[test]

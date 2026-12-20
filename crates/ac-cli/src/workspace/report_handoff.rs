@@ -40,20 +40,34 @@ fn check(db: &Connection, command: &Command) -> Result<Option<Value>> {
         return Ok(None);
     };
     let queued = evidence.iter().any(|e| e.reference == "ac:queue");
+    let declared: Vec<&str> = evidence
+        .iter()
+        .filter(|e| e.reference == OUTSIDE)
+        .map(|e| e.observation.as_str())
+        .collect();
+    if queued && !declared.is_empty() {
+        return Err(refusal("both ac:queue and ac:outside-queue"));
+    }
     let unpassed = match (gate, commit) {
         (_, None) => Some("no commit"),
         (None, _) => Some("gate not supplied"),
         (Some(g), _) if g.status == GateStatus::Fail => Some("gate failed"),
         (Some(g), _) if g.status == GateStatus::NotRun => Some("gate not run"),
-        (Some(g), Some(c)) if g.observation.trim().is_empty() || !landing::oid(c) => {
-            Some("gate or commit incomplete")
-        }
         _ => None,
     };
     if unpassed.is_some() && !queued {
         return Ok(None);
     }
-    let not = |reason: &str| Ok(Some(json!({"status":"not_applicable","reason":reason})));
+    let ignored = if queued {
+        "; the ac:queue row is ignored"
+    } else {
+        ""
+    };
+    let not = |reason: &str| {
+        Ok(Some(
+            json!({"status":"not_applicable","reason":format!("{reason}{ignored}")}),
+        ))
+    };
     if !landing::serial::enabled() {
         return not("the automatic queue is not enabled");
     }
@@ -70,25 +84,19 @@ fn check(db: &Connection, command: &Command) -> Result<Option<Value>> {
             .iter()
             .map(|e| (Some(e.reference.as_str()), Some(e.observation.as_str()))),
     );
-    let declared: Vec<&str> = evidence
-        .iter()
-        .filter(|e| e.reference == OUTSIDE)
-        .map(|e| e.observation.trim())
-        .collect();
     if declared.is_empty() && landing::generated::serial_entry(true, mode.is_some(), &mode) {
         return Ok(Some(json!({"status":"handoff_recorded","mode":mode})));
     }
-    if let [reason] = declared[..]
-        && !queued
-        && !reason.is_empty()
-    {
+    if let [reason] = declared[..] {
         return Ok(Some(json!({"status":"outside_queue","reason":reason})));
     }
-    let problem = match (queued, declared.len()) {
-        (true, 0) => "duplicate or invalid ac:queue",
+    Err(refusal(match (queued, declared.len()) {
+        (true, _) => "duplicate or invalid ac:queue",
         (false, 0) => "neither ac:queue nor ac:outside-queue",
-        (true, _) => "both ac:queue and ac:outside-queue",
-        _ => "ac:outside-queue needs exactly one row with a reason",
-    };
-    Err(format!("Report not sent ({problem}). The take stays open; correct the evidence and resend with the same key. Choose one: for private, manual, unfinished or unauthorized work, or when unsure about publication, add one row {{\"reference\":\"{OUTSIDE}\",\"observation\":\"<why>\"}}; only for verified public work authorized for the automatic queue, add exactly one row {{\"reference\":\"ac:queue\",\"observation\":\"decision\"}} (\"routine\" only under docs/Landing.md). Never add ac:queue or publish just to clear this check.").into())
+        _ => "more than one ac:outside-queue row",
+    }))
+}
+
+fn refusal(problem: &str) -> Box<dyn std::error::Error> {
+    format!("Report not sent ({problem}). The take stays open; correct the evidence and resend with the same key. Choose one: for private, manual, unfinished or unauthorized work, or when unsure about publication, add one row {{\"reference\":\"{OUTSIDE}\",\"observation\":\"<why>\"}}; only for verified public work authorized for the automatic queue, add exactly one row {{\"reference\":\"ac:queue\",\"observation\":\"decision\"}} (\"routine\" only under docs/Landing.md). Never add ac:queue or publish just to clear this check.").into()
 }
