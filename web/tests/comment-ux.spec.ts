@@ -397,3 +397,79 @@ test('another session corrects a middle message on the mounted board and while i
     await expect(shown('Middle version two')).toHaveCount(0);
   } finally { await f.close(); }
 });
+
+test('a 40,000-character commander message stays full after refresh and its edit saves 40,001', async ({ page }) => {
+  const f = new Fixture();
+  try {
+    await f.start();
+    const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Long message screen', session: 'fixture-codex' })).result.thread as string;
+    await pauseClock(page);
+    await f.openAuthenticated(page, '/agent-company/other');
+    await open(page, 'Long message screen');
+    const long = 'a'.repeat(40_000);
+    await f.apply('commander', { operation: 'comment', thread, body: long });
+    const commentId = (await f.state()).comments.find(c => c.body === long)!.id;
+    await nextPoll(page);
+    const article = pane(page).getByRole('article', { name: 'Message from You', exact: true }).last();
+    await expect.poll(async () => (await article.locator('.prose').first().textContent())?.length ?? 0).toBe(40_000);
+    await expect(article.getByText('Preview · loading full text…', { exact: true })).toHaveCount(0);
+    await article.getByRole('button', { name: 'Edit', exact: true }).click();
+    const editor = article.getByRole('textbox', { name: 'Edit message', exact: true });
+    await expect.poll(async () => (await editor.inputValue()).length).toBe(40_000);
+    await editor.fill(long + 'b');
+    await article.getByRole('button', { name: 'Save edit', exact: true }).click();
+    await expect.poll(async () => {
+      const view = await f.state();
+      const row = view.comments.find(c => c.id === thread || c.body.startsWith(long));
+      return row ? [row.body.length, row.amended?.original.length] : [0, 0];
+    }).toEqual([40_001, 40_000]);
+    const stored = await f.state();
+    const row = stored.comments.find(c => c.amended)!.amended!;
+    expect(row.original).toBe(long);
+    await expect.poll(async () => (await article.locator('.prose').first().textContent())?.length ?? 0).toBe(40_001);
+    await article.getByRole('button', { name: 'Edit', exact: true }).click();
+    const staleEditor = article.getByRole('textbox', { name: 'Edit message', exact: true });
+    await expect.poll(async () => (await staleEditor.inputValue()).length).toBe(40_001);
+    await f.apply('commander', { operation: 'amend', thread, comment: commentId, body: long + 'zz' });
+    await nextPoll(page);
+    await expect(article.getByRole('button', { name: 'Save edit', exact: true })).toBeDisabled();
+    await expect(article.getByText('The message changed or is still loading; reopen it before saving.', { exact: true })).toBeVisible();
+    const latest = (await f.state()).comments.find(c => c.id === commentId)!;
+    expect(latest.body.length).toBe(40_002);
+    await article.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect.poll(async () => (await article.locator('.prose').first().textContent())?.length ?? 0).toBe(40_002);
+  } finally { await f.close(); }
+});
+
+test('a closed preview is not editable as full text until its full row arrives', async ({ page }) => {
+  const f = new Fixture();
+  try {
+    await f.start();
+    const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Preview guard screen', session: 'fixture-codex' })).result.thread as string;
+    await pauseClock(page);
+    await f.openAuthenticated(page, '/agent-company/other');
+    await open(page, 'Preview guard screen');
+    await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
+    const long = 'c'.repeat(40_000);
+    await f.apply('commander', { operation: 'comment', thread, body: long });
+    const closed = page.waitForResponse(r => r.url().endsWith('/api/state') && r.request().headers()['ac-refresh'] === '1' && !r.request().headers()['ac-thread'] && r.status() === 200);
+    await nextPoll(page);
+    await (await closed).finished();
+    const gate = Promise.withResolvers<void>();
+    let held = true;
+    await page.route('**/api/state*', async route => {
+      if (held && route.request().headers()['ac-thread']) { held = false; await gate.promise; }
+      await route.continue();
+    });
+    try {
+      await open(page, 'Preview guard screen');
+      const article = pane(page).getByRole('article', { name: 'Message from You', exact: true }).last();
+      await expect(article.getByText('Preview · loading full text…', { exact: true })).toBeVisible();
+      await expect(article.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
+    } finally { gate.resolve(); }
+    const article = pane(page).getByRole('article', { name: 'Message from You', exact: true }).last();
+    await expect.poll(async () => (await article.locator('.prose').first().textContent())?.length ?? 0).toBe(40_000);
+    await expect(article.getByRole('button', { name: 'Edit', exact: true })).toBeVisible();
+    await expect(page.getByText('Preview · loading full text…', { exact: true })).toHaveCount(0);
+  } finally { await f.close(); }
+});

@@ -27,7 +27,7 @@ export const attachments = (images: ImageRef[]) => images.length ? {
   image_releases: images.map(i => i.client_release ?? null),
 } : {};
 export interface Source { session: string; event: string; snapshot: string }
-export interface Comment { sequence: number; id: string; thread: string; actor: string; body: string; recorded_at: string; source: Source; acknowledged_by: string[]; images: ImageRef[]; report: string | null; report_commit: string | null; landing_review?: boolean; main_at_write?: true; amended?: { id: string; at: string; digest: string; original: string }; mark: 'uncovered' | 'recent' | 'covered' }
+export interface Comment { sequence: number; id: string; thread: string; actor: string; body: string; recorded_at: string; source: Source; acknowledged_by: string[]; images: ImageRef[]; report: string | null; report_commit: string | null; landing_review?: boolean; main_at_write?: true; amended?: { id: string; at: string; digest: string; original: string }; mark: 'uncovered' | 'recent' | 'covered'; preview?: boolean }
 export type Target = { kind: 'task' | 'mission' | 'session'; id: string } | { kind: 'main' } | { kind: 'document'; id: string; reference: string; version: string; anchor: string | null };
 export interface Coverage { last_message: string | null; count: number; digest: string }
 export interface KnowledgeBasis { context_revision: number; coverage: Coverage; previous: string | null; task: { expected: Basis; report: string | null } | null; mission_revision: number | null }
@@ -114,6 +114,7 @@ export interface Home { promises: HomePromise[]; recent: HomeResult | null; goal
 export interface Workspace {
   amendment_cursors?: Record<string, string>;
   comment_cursors?: Record<string, string>;
+  screen_pending?: boolean;
   home?: Home;
   read_publications?: string[];
   waiting?: BoardWait[];
@@ -174,7 +175,7 @@ export function screenHeaders(data: Workspace, selected: string): Record<string,
   if (after && after !== '0') headers['AC-After'] = after;
   return headers;
 }
-const rowsById = <T extends Record<string, unknown>>(oldRows: T[], newRows: T[], key: string, merge?: (before: T, row: T) => T): T[] => {
+const rowsById = <T extends Record<string, unknown>>(oldRows: T[], newRows: T[], key: string, merge?: (before: T, row: T, incoming: T) => T): T[] => {
   const merged = [...oldRows];
   const at = new Map(merged.map((row, index) => [JSON.stringify(row[key]), index]));
   for (const row of newRows) {
@@ -187,7 +188,7 @@ const rowsById = <T extends Record<string, unknown>>(oldRows: T[], newRows: T[],
     }
     const before = merged[index]!;
     const both = { ...before, ...row } as T;
-    merged[index] = merge ? merge(before, both) : both;
+    merged[index] = merge ? merge(before, both, row) : both;
   }
   return merged;
 };
@@ -200,7 +201,6 @@ const keptSummary = (before: Record<string, unknown>, row: Record<string, unknow
   }
   delete row.summary_preview;
   delete row.body_preview;
-  delete row.preview;
   return row;
 };
 const commentDigest = (row: Record<string, unknown>) => {
@@ -208,19 +208,22 @@ const commentDigest = (row: Record<string, unknown>) => {
   const source = row.source as { snapshot?: string } | undefined;
   return amended?.digest ?? source?.snapshot ?? '';
 };
-const mergeComment = (before: Record<string, unknown>, row: Record<string, unknown>) => {
-  if (row.preview === true) {
-    if (commentDigest(before) === commentDigest(row)) {
-      if (typeof before.body === 'string' && typeof row.body === 'string' && row.body.endsWith('…') && before.body.length > row.body.length && before.body.startsWith(row.body.slice(0, -1))) {
-        row = { ...row, body: before.body };
-      }
-      if (before.amended && row.amended) row = { ...row, amended: before.amended };
-    }
-    if (Array.isArray(before.images) && before.images.length && !(Array.isArray(row.images) && row.images.length)) row = { ...row, images: before.images };
+const mergeComment = (before: Record<string, unknown>, row: Record<string, unknown>, incoming: Record<string, unknown>) => {
+  const preview = incoming.preview === true, beforePreview = before.preview === true, same = commentDigest(before) === commentDigest(incoming);
+  const out = { ...before, ...row };
+  if (!preview) { delete out.preview; return out; }
+  if (!beforePreview && same) {
+    if (typeof before.body === 'string' && typeof incoming.body === 'string' && before.body.length > incoming.body.length && incoming.body.endsWith('…') && before.body.startsWith(incoming.body.slice(0, -1))) out.body = before.body;
+    if (before.amended && incoming.amended) out.amended = before.amended;
+    delete out.preview;
+  } else {
+    if (beforePreview && same && typeof before.body === 'string' && typeof incoming.body === 'string' && before.body.length > incoming.body.length && incoming.body.endsWith('…') && before.body.startsWith(incoming.body.slice(0, -1))) out.body = before.body;
+    out.preview = true;
   }
-  delete row.preview;
-  return row;
+  if (Array.isArray(before.images) && before.images.length && !(Array.isArray(incoming.images) && incoming.images.length)) out.images = before.images;
+  return out;
 };
+const maxCursors = (before: Record<string, string> | undefined, next: Record<string, string>) => { const out = { ...before }; for (const [key, value] of Object.entries(next)) if (!out[key] || Number(value) > Number(out[key])) out[key] = value; return out; };
 const mergeTask = (before: Record<string, unknown>, next: Record<string, unknown>) => {
   const out: Record<string, unknown> = { ...before, ...next };
   for (const key of ['revisions', 'reports', 'assessments', 'sorties']) {
@@ -243,8 +246,9 @@ export function mergeScreen(current: Workspace, next: Workspace & { screen?: tru
       merged[key] = current[key as keyof Workspace];
     }
   }
-  if (next.amendment_cursors) merged.amendment_cursors = { ...current.amendment_cursors, ...next.amendment_cursors };
-  if (next.comment_cursors) merged.comment_cursors = { ...current.comment_cursors, ...next.comment_cursors };
+  if (next.amendment_cursors) merged.amendment_cursors = maxCursors(current.amendment_cursors, next.amendment_cursors);
+  if (next.comment_cursors) merged.comment_cursors = maxCursors(current.comment_cursors, next.comment_cursors);
+  merged.screen_pending = next.screen_pending === true;
   if (Array.isArray(update.comments)) {
     merged.comments = rowsById(current.comments as unknown as Record<string, unknown>[], update.comments as Record<string, unknown>[], 'id', mergeComment)
       .sort((a, b) => Number(a.sequence) - Number(b.sequence));

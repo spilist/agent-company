@@ -18,9 +18,15 @@
   ].sort((a, b) => a.at.localeCompare(b.at)));
   const entries = $derived([...recorded, ...outgoing.map(value => ({ kind: 'outgoing' as const, key: `message:${value.id}`, value }))]);
   let editing = $state('');
+  let editingDigest = $state('');
+  let editNotice = $state('');
   let revision = $state('');
   let editComposing = $state('');
   let editInput = $state<AnswerInput>();
+  const digestOf = (message: Comment) => message.amended?.digest ?? message.source.snapshot;
+  const editingMessage = $derived(data.comments.find(c => c.id === editing));
+  const editChanged = $derived(!!editing && (!editingMessage || editingMessage.preview === true || !editingDigest || digestOf(editingMessage) !== editingDigest));
+  function closeEdit() { editing = ''; editingDigest = ''; editNotice = ''; }
   const clock = (at: string) => new Date(at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 
   const partitionFor = (message: Comment) => message.actor === 'commander' && (data.message_partitions ?? []).find(p => p.source === message.id && p.current);
@@ -30,12 +36,18 @@
   // An amendment is sent at once: the message is already with the workspace, and only its author may change it. An unchanged text closes the editor and a blank one keeps it open; neither is sent.
   async function amend(body: string) {
     editInput?.flush();
+    const current = data.comments.find(c => c.id === editing);
+    if (!current || current.preview === true || !editingDigest || digestOf(current) !== editingDigest) {
+      editNotice = 'The full current text is not available; reopen this message before saving.';
+      return;
+    }
+    editNotice = '';
     const outcome = amending(answers(editing), !revision.trim(), revision === body);
-    if (outcome === 'unchanged' || (outcome === 'accepted' && await send({ operation: 'amend', thread: thread.id, comment: editing, body: revision }))) editing = '';
+    if (outcome === 'unchanged' || (outcome === 'accepted' && await send({ operation: 'amend', thread: thread.id, comment: editing, body: revision, expected_digest: editingDigest }))) closeEdit();
   }
   // Every save key saves this edit, and Escape leaves the edit and not the conversation.
   function keyed(e: KeyboardEvent, body: string) {
-    if (e.key === 'Escape') { e.preventDefault(); editing = ''; }
+    if (e.key === 'Escape') { e.preventDefault(); closeEdit(); }
     else if (pressed(e) !== 'nothing') { e.preventDefault(); void amend(body); }
   }
   let known: Set<string> | undefined;
@@ -48,13 +60,15 @@
 {#snippet controls(message: Comment)}
   <div class="meta">
     {#if !isLandingRecord(message)}<strong>{actorName(data, message.actor)}</strong><time datetime={message.recorded_at}>{clock(message.recorded_at)}</time>{#if message.amended}<span class="edited">Edited</span>{/if}{#if message.actor === 'commander'}<span class="outcome-badge" data-outcome={messageOutcomes(data, message.id).map(o => o.kind).join(' ') || 'none'}>{outcomeSummary(data, message.id)}</span>{/if}{/if}
-    {#if message.actor === data.actor && editing !== message.id && !answers(message.id)}<button class="edit" onclick={() => { editInput?.flush(); editing = message.id; revision = message.body; }}>Edit</button>{/if}
+    {#if message.actor === data.actor && editing !== message.id && !answers(message.id) && message.preview !== true}<button class="edit" onclick={() => { editInput?.flush(); editing = message.id; editingDigest = digestOf(message); editNotice = ''; revision = message.body; }}>Edit</button>{/if}
     <details class="message-menu" class:record={isLandingRecord(message)}><summary aria-label="Message options">⋯</summary><div class="source"><strong>Source & receipt</strong><code>{message.id}</code><p class="muted">{message.actor === 'commander' ? 'Original human message' : 'Agent-authored message'} · {message.acknowledged_by.length ? `Recorded for ${message.acknowledged_by.map(a => actorName(data, a)).join(', ')}` : 'No recipient recorded yet'}</p>{#if message.actor === 'commander' && !partitionFor(message)}<p class="muted">No record shows how each part of this message was handled.</p>{/if}<code>{message.source.snapshot}</code></div></details>
   </div>
   {#if editing === message.id}
-    <form class="amend" aria-label="Edit sent message" onsubmit={e => { e.preventDefault(); void amend(message.body); }}>
-      <AnswerInput bind:this={editInput} bind:value={revision} bind:composing={editComposing} label="Edit message" placeholder="" rows={3} onkeydown={e => keyed(e, message.body)} />
-      <div class="acts"><button type="submit" disabled={(!revision.trim() && !editComposing) || (disabled && (revision !== message.body || !!editComposing))}>Save edit</button><button type="button" onclick={() => { editInput?.flush(); editing = ''; }}>Cancel</button></div>
+    <form class="amend" aria-label="Edit sent message" onsubmit={e => { e.preventDefault(); void amend(editingMessage?.body ?? message.body); }}>
+      <AnswerInput bind:this={editInput} bind:value={revision} bind:composing={editComposing} label="Edit message" placeholder="" rows={3} onkeydown={e => keyed(e, editingMessage?.body ?? message.body)} />
+      {#if editChanged}<p class="muted">The message changed or is still loading; reopen it before saving.</p>{/if}
+      {#if editNotice}<p class="muted">{editNotice}</p>{/if}
+      <div class="acts"><button type="submit" disabled={editChanged || (!revision.trim() && !editComposing) || (disabled && (revision !== message.body || !!editComposing))}>Save edit</button><button type="button" onclick={() => { editInput?.flush(); closeEdit(); }}>Cancel</button></div>
     </form>
   {/if}
 {/snippet}
@@ -69,6 +83,7 @@
     {#if entry.kind === 'message'}
     {@const message = entry.value}
     {@const partition = partitionFor(message)}
+      {#if message.preview === true}<p class="muted preview-loading">Preview · loading full text…</p>{/if}
       {@render controls(message)}
       {#if editing !== message.id}
       {#if !message.amended && question?.body_html}<div class="prose body-html">{@html question.body_html}</div>

@@ -168,7 +168,7 @@ pub(super) async fn snapshot(
             return Ok(Prepared::NotModified { tag });
         };
         if use_screen {
-            let mut value = store::screen_value(shown, selected.as_deref(), amended_after)?;
+            let mut value = store::screen_value(shown, selected.as_deref())?;
             if let Some(((_, page), host)) = overlord {
                 value["files"] = json!(format!("{page}/f/{host}"));
                 value["overlord"] = json!(page);

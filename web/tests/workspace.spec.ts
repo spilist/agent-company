@@ -576,3 +576,33 @@ test('merge keeps backfilled task revisions in chronological order', () => {
   expect(full.journal.tasks[0]!.revisions.map(row => row.revision)).toEqual([1, 2, 3]);
   expect(full.journal.tasks[0]!.revisions.at(-1)!.title).toBe('three');
 });
+
+test('merging comments keeps preview explicit across preview, full and changed versions', () => {
+  const sheet = (comments: Record<string, unknown>[]) => ({ comments, comment_cursors: {}, journal: { tasks: [], missions: [] } } as unknown as Workspace);
+  const screen = (comments: Record<string, unknown>[]) => ({ screen: true, comments, journal: { tasks: [], missions: [] } } as unknown as Workspace & { screen: true });
+  const row = (body: string, digest: string, extra: Record<string, unknown> = {}) => ({ id: 'c', sequence: 1, thread: 't', actor: 'commander', body, source: { session: 'ac.workspace', event: 'c', snapshot: digest }, amended: undefined, ...extra });
+  const preview = row('x'.repeat(512) + '…', 'one', { preview: true });
+  const screened = mergeScreen(sheet([]), screen([preview]));
+  expect(screened.comments[0]!.preview).toBe(true);
+  expect(screened.comments[0]!.body.length).toBe(513);
+  const still = mergeScreen(screened, screen([{ ...preview, body: 'x'.repeat(512) + '…' }]));
+  expect(still.comments[0]!.preview).toBe(true);
+  const full = mergeScreen(still, screen([row('x'.repeat(800), 'one')]));
+  expect(full.comments[0]!.preview).toBeUndefined();
+  expect(full.comments[0]!.body.length).toBe(800);
+  const sameDigestPreview = mergeScreen(full, screen([row('x'.repeat(512) + '…', 'one', { preview: true })]));
+  expect(sameDigestPreview.comments[0]!.preview).toBeUndefined();
+  expect(sameDigestPreview.comments[0]!.body.length).toBe(800);
+  const changed = mergeScreen(full, screen([row('y'.repeat(512) + '…', 'two', { preview: true, amended: { id: 'a', at: 'now', digest: 'two', original: 'y'.repeat(512) + '…' } })]));
+  expect(changed.comments[0]!.preview).toBe(true);
+  expect(changed.comments[0]!.body).toBe('y'.repeat(512) + '…');
+});
+
+test('screen cursors merge monotonically and clear screen_pending', () => {
+  const before = { screen_pending: true, comment_cursors: { t: '5' }, amendment_cursors: { t: '7' }, comments: [], journal: { tasks: [], missions: [] } } as unknown as Workspace;
+  const after = { screen: true, screen_pending: false, comment_cursors: { t: '3' }, amendment_cursors: { t: '9' }, comments: [], journal: { tasks: [], missions: [] } } as unknown as Workspace & { screen: true };
+  const merged = mergeScreen(before, after);
+  expect(merged.comment_cursors).toEqual({ t: '5' });
+  expect(merged.amendment_cursors).toEqual({ t: '9' });
+  expect(merged.screen_pending).toBe(false);
+});

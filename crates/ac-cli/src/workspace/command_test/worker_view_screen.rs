@@ -80,12 +80,10 @@ fn the_screen_refresh_is_small_does_not_grow_with_records_and_reads_no_full_snap
         full.len()
     );
     let open: Value = serde_json::from_slice(&open).unwrap();
-    let cursor = open["comments"]
-        .as_array()
+    let cursor = open["comment_cursors"][&thread]
+        .as_str()
         .unwrap()
-        .iter()
-        .filter_map(|c| c["sequence"].as_i64())
-        .max()
+        .parse::<i64>()
         .unwrap();
     let large = format!("worker-large {}", "w".repeat(40_000));
     w.apply(

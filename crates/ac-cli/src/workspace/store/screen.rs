@@ -44,17 +44,21 @@ pub(in crate::workspace) fn amendment_cursors(
     )
 }
 
-pub(in crate::workspace) fn screen_value(
-    shown: View,
-    selected: Option<&str>,
-    amended_after: Option<u64>,
-) -> Result<Value> {
+pub(in crate::workspace) fn screen_value(shown: View, selected: Option<&str>) -> Result<Value> {
+    let progress = shown.screen_progress.clone();
     let mut value = serde_json::to_value(&shown)?;
     value["screen"] = serde_json::json!(true);
-    if let Some(thread) = selected {
-        value["comment_cursors"] = comment_cursors(&shown.comments, Some(thread));
-        if let Some(cursor) = amended_after {
-            value["amendment_cursors"] = amendment_cursors(&shown.comments, Some(thread), cursor);
+    value["screen_pending"] = serde_json::json!(progress.as_ref().is_some_and(|row| row.pending));
+    if let Some(thread) = selected
+        && let Some(progress) = progress
+            .as_ref()
+            .filter(|row| row.selected.as_deref() == Some(thread))
+    {
+        if let Some(cursor) = progress.comment_cursor {
+            value["comment_cursors"] = serde_json::json!({thread: cursor.to_string()});
+        }
+        if let Some(cursor) = progress.amendment_cursor {
+            value["amendment_cursors"] = serde_json::json!({thread: cursor.to_string()});
         }
     }
     if let Some(brief) = value["main_brief"].as_object_mut() {

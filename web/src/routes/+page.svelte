@@ -207,7 +207,7 @@
       }
       if (isFirst(answer)) throw new Error('Expected the full board.');
       const screen = isScreen(answer); if (screen && (!data || answer.actor !== data.actor)) { nextFull = true; refreshAfterCommit = true; return; } if (screen) screenApplied = true;
-      const snapshot = screen ? mergeScreen(data!, answer) : answer, current = drafted === draftEpoch; tag = keepsTag(current) ? response.headers.get('ETag') ?? '' : '';
+      const snapshot = screen ? mergeScreen(data!, answer) : answer, current = drafted === draftEpoch;
       if (needsLogin || snapshot.actor !== shown?.actor) { ++connection; departing = []; saved = []; failures = {}; pending = loadPending(snapshot.actor); }
       else if (first && !pending) pending = loadPending(snapshot.actor);
       saved = saved.filter(item => !snapshot.comments.some(c => c.id === item.key));
@@ -219,9 +219,9 @@
       }
       if (!data) release.restore(snapshot.actor, v => view = v);
       const pendingLanding = landing;
-      restoring = false; data = snapshot; connected = true; needsLogin = false; connectionError = ''; first = null; firstTag = '';
+      restoring = false; data = snapshot; tag = keepsTag(current) ? response.headers.get('ETag') ?? '' : ''; connected = true; needsLogin = false; connectionError = ''; first = null; firstTag = '';
       if (pendingLanding) { landing = null; arrive(pendingLanding); }
-      targetLoading = false;
+      targetLoading = false; if (screen && snapshot.screen_pending) refreshAfterCommit = true;
       const kept = carried.at(-1); carried = []; if (queued) { const { actor, run } = queued; queued = undefined; if (actor === snapshot.actor) void tick().then(run); } else if (kept?.actor === snapshot.actor && view === 'boards' && !(menu && !wide) && !inlinePanel && !terminals.current && !showCompany) void tick().then(() => open(kept.thread, kept.id));
     } catch (cause) {
       if (controller.signal.aborted) return; const network = cause instanceof TypeError && !answered;

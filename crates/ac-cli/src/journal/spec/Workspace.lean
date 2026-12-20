@@ -288,7 +288,7 @@ def Action.fields : Action → List (String × String)
   | .hold => [("thread", "String"), ("seconds", "u64"), ("reason", "String")]
   | .placeGoal => [("mission", "String"), ("area", "String"), ("previous", "Option<String>"), ("reason", "String"), ("mission_revision", "Option<u64>"), ("display_title", "Option<String>")]
   | .repository => [("slug", "String"), ("remote", "Option<String>"), ("reason", "String")]
-  | .amend => [("thread", "String"), ("comment", "String"), ("body", "String")]
+  | .amend => [("thread", "String"), ("comment", "String"), ("body", "String"), ("expected_digest", "Option<String>")]
   | .observe => [("valid_seconds", "u64"), ("unknown_seconds", "Option<u64>"), ("settle_seconds", "Option<u64>"), ("readings", "Vec<super::types::Reading>"), ("edit_reading", "Option<super::types::ReadingEdit>")]
   | .retract => [("subjects", "Vec<String>"), ("report_sequence", "Option<u64>")] | .endReporter => [("reporter", "String"), ("report_sequence", "u64"), ("observed_at", "String"), ("reason", "String")]
   | .releaseTarget => [("slug", "String"), ("destination", "String"), ("host", "String"), ("executor", "String"), ("settings", "std::collections::BTreeMap<String, bool>"), ("expected", "Option<String>")]

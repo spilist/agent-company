@@ -93,6 +93,7 @@
   <nav aria-label="Conversation views">{#each [['conversation','Conversation'],['knowledge','Knowledge']] as [key,label]}<button class:active={mode === key} aria-pressed={mode === key} onclick={() => mode = key}>{label}</button>{/each}</nav>
   <div class="reader">
   <div class="pane-body">
+    {#if data.screen_pending}<p class="muted">Loading the rest of this conversation…</p>{/if}
     {#if mode === 'conversation'}
       <div use:track={reading}>
       {#each tasks as one (one.id)}

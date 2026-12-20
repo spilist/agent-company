@@ -65,23 +65,32 @@ pub(in crate::workspace) fn comments_for(tx: &Connection, ids: &[&str]) -> Resul
     Ok(comments)
 }
 
+pub(super) struct SelectedPreview {
+    pub comments: Vec<Comment>,
+    pub selected: Option<String>,
+    pub comment_cursor: Option<i64>,
+    pub amendment_cursor: Option<u64>,
+    pub pending: bool,
+}
+
+const SELECTED_BUDGET: i64 = 64 * 1024;
+
 pub(super) fn preview(
     tx: &Connection,
     threads: &[Thread],
     screen: super::Screen<'_>,
-) -> Result<Vec<Comment>> {
+) -> Result<SelectedPreview> {
     use std::collections::{BTreeMap, BTreeSet};
     let visible: BTreeSet<&str> = threads.iter().map(|t| t.id.as_str()).collect();
     let selected = screen.selected.filter(|id| visible.contains(id));
     #[derive(Default)]
-    struct Preview {
+    struct Brief {
         head: Vec<String>,
         tail: Vec<String>,
         commander: Option<String>,
     }
-    let mut order: BTreeMap<String, Preview> = BTreeMap::new();
+    let mut order: BTreeMap<String, Brief> = BTreeMap::new();
     let mut chosen: BTreeSet<String> = BTreeSet::new();
-    let mut truncated: BTreeSet<String> = BTreeSet::new();
     let mut statement =
         tx.prepare("SELECT sequence,id,thread,actor FROM workspace_comments ORDER BY sequence")?;
     let mut rows = statement.query([])?;
@@ -106,15 +115,23 @@ pub(super) fn preview(
             entry.commander = Some(id.clone());
         }
     }
-    for (_, preview) in order {
-        chosen.extend(preview.head);
-        chosen.extend(preview.tail);
-        chosen.extend(preview.commander);
+    for (_, brief) in order {
+        chosen.extend(brief.head);
+        chosen.extend(brief.tail);
+        chosen.extend(brief.commander);
     }
+    let mut selected_preview = SelectedPreview {
+        comments: Vec::new(),
+        selected: None,
+        comment_cursor: None,
+        amendment_cursor: None,
+        pending: false,
+    };
     if let Some(thread) = selected {
+        selected_preview.selected = Some(thread.to_owned());
         let mut selected_rows = Vec::new();
         let mut statement = tx.prepare(
-            "SELECT c.id,c.actor,c.sequence,
+            "SELECT c.id,c.sequence,
                     length(CAST(c.body AS BLOB))+coalesce(length(CAST(a.body AS BLOB)),0),
                     coalesce(a.sequence,0)
              FROM workspace_comments c LEFT JOIN workspace_amendments a
@@ -123,64 +140,97 @@ pub(super) fn preview(
         )?;
         let mut rows = statement.query([thread])?;
         while let Some(row) = rows.next()? {
-            let id: String = row.get(0)?;
-            let sequence: i64 = row.get(2)?;
-            let amendment = u64::try_from(row.get::<_, i64>(4)?)?;
-            let new = screen.after.is_some_and(|after| sequence > after);
-            let amended = screen.amended_after.is_some_and(|after| amendment > after);
+            let amendment = u64::try_from(row.get::<_, i64>(3)?)?;
             selected_rows.push((
-                id,
-                row.get::<_, String>(1)?,
-                row.get::<_, i64>(3)?,
-                new,
-                amended,
+                row.get::<_, String>(0)?,
+                row.get::<_, i64>(1)?,
+                row.get::<_, i64>(2)?,
+                amendment,
             ));
         }
-        let new_bytes: i64 = selected_rows
+        let after = screen.after.unwrap_or(0).max(0);
+        let amended_after = screen.amended_after.unwrap_or(0);
+        let mut used = 0i64;
+        let mut delivered = BTreeSet::new();
+        if let Some((id, _, bytes, _)) = selected_rows.last() {
+            delivered.insert(id.clone());
+            used += *bytes;
+        }
+        let originals: Vec<_> = selected_rows
             .iter()
-            .filter(|(_, _, _, new, amended)| *new && !*amended)
-            .map(|(_, _, bytes, _, _)| *bytes)
-            .sum();
-        let all_new = new_bytes <= 64 * 1024;
-        for (id, _, bytes, new, amended) in &selected_rows {
-            if *amended {
-                chosen.insert(id.clone());
-            } else if *new {
-                chosen.insert(id.clone());
-                if !all_new && *bytes > 512 {
-                    truncated.insert(id.clone());
-                }
-            }
-        }
-        let mut first = 0;
-        for (id, actor, _, _, _) in &selected_rows {
-            if actor != "controller" && first < 2 {
-                chosen.insert(id.clone());
-                first += 1;
-            }
-        }
-        if let Some((id, _, _, _, _)) = selected_rows
+            .filter(|(_, sequence, _, _)| *sequence > after)
+            .collect();
+        let amendments: Vec<_> = selected_rows
             .iter()
-            .rev()
-            .find(|(_, actor, _, _, _)| actor == "commander")
-        {
-            chosen.insert(id.clone());
-        }
-        if let Some((id, _, _, _, _)) = selected_rows.last() {
-            chosen.insert(id.clone());
-        }
-        let mut budget: i64 = 32 * 1024;
-        for (id, _, bytes, _, _) in selected_rows.iter().rev() {
-            if chosen.contains(id) {
+            .filter(|(_, _, _, amendment)| *amendment > amended_after && *amendment > 0)
+            .collect();
+        let mut amendments = amendments;
+        amendments.sort_by_key(|(_, _, _, amendment)| *amendment);
+        let mut progressed = false;
+        for (id, _, bytes, _) in &originals {
+            if delivered.contains(id.as_str()) {
+                progressed = true;
                 continue;
             }
-            if budget >= *bytes {
-                budget -= *bytes;
-                chosen.insert(id.clone());
+            if !progressed || used + *bytes <= SELECTED_BUDGET {
+                delivered.insert(id.clone());
+                used += *bytes;
+                progressed = true;
             } else {
                 break;
             }
         }
+        let mut progressed = false;
+        for (id, _, bytes, _) in &amendments {
+            if delivered.contains(id.as_str()) {
+                progressed = true;
+                continue;
+            }
+            if !progressed || used + *bytes <= SELECTED_BUDGET {
+                delivered.insert(id.clone());
+                used += *bytes;
+                progressed = true;
+            } else {
+                break;
+            }
+        }
+        for (id, _, bytes, _) in selected_rows.iter().rev() {
+            if delivered.contains(id.as_str()) {
+                continue;
+            }
+            if used + *bytes <= SELECTED_BUDGET {
+                delivered.insert(id.clone());
+                used += *bytes;
+            } else {
+                break;
+            }
+        }
+        let mut last_seq = None;
+        for (id, sequence, _, _) in &originals {
+            if delivered.contains(id.as_str()) {
+                last_seq = Some(*sequence);
+            } else {
+                break;
+            }
+        }
+        selected_preview.comment_cursor =
+            last_seq.or_else(|| screen.after.map(|value| value.max(0)));
+        let mut last_amendment = None;
+        for (id, _, _, amendment) in &amendments {
+            if delivered.contains(id.as_str()) {
+                last_amendment = Some(*amendment);
+            } else {
+                break;
+            }
+        }
+        selected_preview.amendment_cursor = last_amendment;
+        selected_preview.pending = originals
+            .iter()
+            .any(|(id, _, _, _)| !delivered.contains(id.as_str()))
+            || amendments
+                .iter()
+                .any(|(id, _, _, _)| !delivered.contains(id.as_str()));
+        chosen.extend(delivered);
     }
     let mut answers = tx.prepare(
         "SELECT c.id,c.thread FROM workspace_answers a JOIN workspace_comments c ON c.id=a.id",
@@ -193,7 +243,7 @@ pub(super) fn preview(
     }
     let mut comments = Vec::new();
     if chosen.is_empty() {
-        return Ok(comments);
+        return Ok(selected_preview);
     }
     let mut statement = tx.prepare(&format!(
         "WITH latest AS (SELECT comment, MAX(sequence) AS seq FROM workspace_amendments GROUP BY comment)
@@ -216,7 +266,7 @@ pub(super) fn preview(
             Some(a) => a.body.clone(),
             None => row.get("original")?,
         };
-        if selected != Some(thread.as_str()) || truncated.contains(&id) {
+        if selected != Some(thread.as_str()) {
             if body.chars().count() > 512 {
                 body = body.chars().take(512).collect();
                 body.push('…');
@@ -255,5 +305,6 @@ pub(super) fn preview(
             main_at_write: source.record["main"] == true,
         });
     }
-    Ok(comments)
+    selected_preview.comments = comments;
+    Ok(selected_preview)
 }

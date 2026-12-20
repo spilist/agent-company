@@ -153,11 +153,26 @@ fn project(
     let task_threads =
         task.map(|task| task_view::thread_ids(&every, &interpretations, &journal, task));
     let threads = task_view::visible_threads(&every, session, task_threads.as_deref());
+    let comment_facts = if screen.is_some() {
+        Some(task_view::comment_facts(tx, &threads)?)
+    } else {
+        None
+    };
+    let mut screen_progress = None;
     let mut comments = match screen {
-        Some(screen) => comments::preview(tx, &threads, screen)?,
+        Some(screen) => {
+            let preview = comments::preview(tx, &threads, screen)?;
+            screen_progress = Some(ScreenProgress {
+                selected: preview.selected,
+                comment_cursor: preview.comment_cursor,
+                amendment_cursor: preview.amendment_cursor,
+                pending: preview.pending,
+            });
+            preview.comments
+        }
         None => read_comments(tx, &threads)?,
     };
-    task_view::drop_controller_notices(viewer, &mut comments);
+    task_view::drop_controller_notices(viewer, &mut comments, comment_facts.as_ref());
     measured(Phase::Conversations);
     let wiki = match screen {
         Some(screen) => wiki::preview(tx, root, &threads, screen.selected)?,
@@ -277,6 +292,7 @@ fn project(
             comments: &comments,
             wiki: &wiki,
             delivery: &delivery,
+            comment_facts: comment_facts.as_ref(),
         },
     )?;
     if session.is_some() {
@@ -373,6 +389,7 @@ fn project(
         .as_ref()
         .map(|state| (state.registered, state.enabled));
     Ok(View {
+        screen_progress,
         task: task.map(str::to_owned),
         history,
         schema: "ac.workspace.v3",
