@@ -157,3 +157,44 @@ fn visible_screen_work_sorts_before_backend_work_with_task_id_tiebreak() {
         vec!["z-screen", "a-backend", "m-build"]
     );
 }
+
+#[test]
+fn a_task_sent_back_by_a_verdict_is_started_again_after_every_rejection() {
+    use serde_json::json;
+    let store = tempfile::tempdir().unwrap();
+    let sessions = json!([]);
+    let mut seen = std::collections::BTreeSet::new();
+    for round in 0..4 {
+        let assessments: Vec<_> = (0..round)
+            .map(|n| json!({"id": format!("verdict-{n}")}))
+            .collect();
+        let task = json!({"latest_report": null, "assessments": assessments});
+        let basis = crate::workspace::worker::seat_policy::attempt_basis(&task);
+        for _ in 0..2 {
+            let name = crate::workspace::worker::resume::reserve(
+                store.path(),
+                "t",
+                basis,
+                "seat",
+                1,
+                &sessions,
+            )
+            .unwrap()
+            .expect("a new verdict reopens the restart allowance");
+            assert!(seen.insert(name), "names are never reused");
+        }
+        assert!(
+            crate::workspace::worker::resume::reserve(
+                store.path(),
+                "t",
+                basis,
+                "seat",
+                1,
+                &sessions
+            )
+            .unwrap()
+            .is_none(),
+            "two attempts per verdict stay bounded"
+        );
+    }
+}
