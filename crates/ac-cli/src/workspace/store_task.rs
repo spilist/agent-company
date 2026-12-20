@@ -102,6 +102,27 @@ pub(super) fn history_sources(interpretations: &[Value], task: Option<&str>) -> 
     interpretations.iter().filter(keep).cloned().collect()
 }
 
+pub(in crate::workspace) fn thread_comments(
+    root: &Path,
+    viewer: &str,
+    thread: &str,
+) -> Result<Value> {
+    journal::store::validate_key(thread)?;
+    super::snapshot::read(root, |tx| {
+        let exists: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM workspace_threads WHERE id=?1)",
+            [thread],
+            |row| row.get(0),
+        )?;
+        if !exists {
+            return Err(format!("No thread {thread} is visible in this workspace").into());
+        }
+        let mut comments = comments_for(tx, &[thread])?;
+        drop_controller_notices(Some(viewer), &mut comments);
+        Ok(json!({"thread": thread, "comments": comments}))
+    })
+}
+
 pub(super) fn drop_controller_notices(viewer: Option<&str>, comments: &mut Vec<Comment>) {
     if viewer != Some("commander") {
         return;

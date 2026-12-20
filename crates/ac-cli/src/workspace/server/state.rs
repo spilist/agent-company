@@ -11,6 +11,7 @@ pub(super) struct Selection {
     seat: Option<bool>,
     task: Option<String>,
     status: Option<String>,
+    thread: Option<String>,
 }
 
 /// How long the stats view keeps one answer: the waits are shown to the minute.
@@ -30,6 +31,11 @@ pub(super) async fn snapshot(
     Query(selection): Query<Selection>,
     headers: axum::http::HeaderMap,
 ) -> std::result::Result<Response, (StatusCode, Json<Value>)> {
+    if let Some(thread) = selection.thread {
+        return blocking(move || store::thread_comments(&app.root, &actor.0, &thread))
+            .await
+            .map(IntoResponse::into_response);
+    }
     if selection.seat == Some(true) {
         return blocking(move || store::seat_view(&app.root, &actor.0))
             .await

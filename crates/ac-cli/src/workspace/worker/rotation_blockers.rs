@@ -4,8 +4,12 @@ use std::collections::HashMap;
 
 pub(super) type Bound = (Binding, (Option<String>, Option<launch::Pair>), bool);
 
-pub(super) fn discovered(agent: &str, reason: &mut Option<String>) -> Option<Binding> {
-    match super::discovered_binding(agent) {
+pub(super) fn discovered(
+    agent: &str,
+    values: ac_agents::account::Setting,
+    reason: &mut Option<String>,
+) -> Option<Binding> {
+    match super::discovered_binding_with(agent, values) {
         Ok(binding) => Some(binding),
         Err(error) => {
             if agent == "opencode" {
