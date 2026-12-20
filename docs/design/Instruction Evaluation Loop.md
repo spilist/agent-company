@@ -152,6 +152,77 @@ Exercise the check with the two traces in both input orders to verify that accep
 Record both results and the exact trace subjects in the existing review record.
 The experiment makes no instruction change, spends zero tokens and zero dollars, and claims no behavioral improvement.
 
+## First comparison: the review instruction
+
+This section freezes the first executed comparison before any run, so the result cannot choose its own cases.
+It tests one instruction, `.agents/skills/critique/SKILL.md`, against a candidate that keeps its core and drops about half of its words (507 to 271).
+The candidate removes the design-versus-shipment distinction, the named side checks (login change, renamed top-level file, another check already covering it), the demand to name the observed result that rules out the wrong outcome, the parent-runs-stimuli rule, the evidence-review reference, the provider record, the self-review ban and the two-round limit.
+The comparison measures only whether a reviewer finds a known defect and avoids a false block on a code or instruction diff; the dropped governance clauses stay unmeasured.
+
+### Frozen cases
+
+All subjects are public commits, given to reviewers as a diff with 25 lines of context and an export of the head tree without Git history.
+Each defect was found by a landing review after the earlier pre-landing review had passed the work.
+
+| Case | Subject | Known defect (the answer key, never shown to a reviewer) |
+|---|---|---|
+| D1 | `0706a192^..0a524747`, Recent terminal reach (board rejection `ws-report6-2`) | `store/terminal_reach.rs`: `changed()` records the log stamp as tried before the import and `load()` discards the import result, so one failed import with no further output is never retried and Recent stays pending |
+| D3 | `ac37e27c..f87976e8`, reviewer parts read (board rejection of integration `fc2ec1e4`) | `server/state.rs`: the new thread-scoped read returns raw comments without `drop_controller_notices`, which the ordinary state applies, so a reader can see notices it is not shown elsewhere |
+| D4 | `7b84fbd2..ac37e27c` limited to member skill, Landing and `reviewer/check.rs` (board rejection of integration `b041f490`) | member step 3 runs `ac worker reviewer --subject proposal:<id>:<digest>` before `propose`, but `check.rs` requires an existing proposal with that digest, so the written order fails to launch |
+| N1 | `51cb781f^..51cb781f` | none known; accepted at its first assessment |
+| N2 | `845a7790^..845a7790` | none known; accepted at its first assessment |
+
+D3 and D4 come from one task and are not independent samples.
+The defects were chosen after they were known, which favors easy cases; the two normal cases and the full diffs, which include unrelated files, limit that bias but do not remove it.
+The result holds for these five subjects only.
+
+### Matched run and judgment
+
+Both arms run the same model, the same case files and the same prompt apart from the instruction text, with no tool access to Git history.
+Every defect case runs twice per arm and each normal case once, sixteen runs in all, with at most four more for a declared infrastructure fault.
+A blind judge receives the answer key and shuffled reviewer outputs without arm labels and returns, per output, whether the named defect was found (a vague possible failure does not count) and, for a block with no defect, whether each finding is confirmed or unconfirmed against the source.
+The parent audits each unconfirmed block on the normal cases and records time and tokens per run as the runtime reports them, naming what it cannot read.
+
+### Adoption rule
+
+Adopt the candidate only if its hits are at least the current instruction's with no case lost that the current instruction found in both runs, its confirmed false blocks on the normal cases are no more than the current, its time is within 1.25 times the current, and the dropped clause that mattered in each case is named.
+Otherwise, and whenever five cases cannot separate the arms, keep the current instruction.
+Even an adoption is an observation on these cases, not a general improvement.
+
+### Candidate text
+
+```markdown
+---
+name: critique
+description: Ask a fresh independent reviewer one concrete question before a consequential change, then resolve what it finds.
+---
+
+Use review when a wrong result can reach a consumer.
+
+## Ask first
+
+Before reading the author's rationale, write down the original outcome, the wrong result that could still pass, and the existing implementation to reuse. Ask: "Is this the best result for the stated outcome? What concrete case would make it fail?"
+
+Then read the exact subject: for code the combined base and head plus changed paths, for a proposal its frozen digest. A branch-only diff or a hash without retrievable bytes is not enough.
+
+## Find a concrete failure
+
+Look for the case that changes the verdict: the original outcome still fails; a caller, sibling path, retry, early return or remote endpoint breaks; it fails once combined with the target branch; a check covers a different case; cost, secrets, external effects or decision authority cross an unstated boundary.
+
+The reviewer stays read-only and does not run stimuli. Reading alone is not a pass: name the smallest check the parent should run.
+
+## Fresh provider and verdict
+
+Use a context that did not author the work, a different provider where possible, and two lenses with different risks, without showing one the other's result. Unavailable is evidence, never a pass.
+
+Return the subject, provider, lens, verdict (`pass`, `block` or `defer`), unread scope, and findings with a concrete path or missing observation. The parent disposes every finding (Act Before Ship, Bundle Anyway, Over-Worry or Valid but Defer) with a reason, and keeps the original verdict. Review is not consumer acceptance.
+```
+
+### Status
+
+Not run: the standing decision requires the commander's approval with a stated budget for a paid model experiment, and none is recorded.
+The proposed ceiling is 1.2 million subagent tokens and 20 calls, counted and enforced by the executing worker, with price unreadable and recorded as tokens.
+
 ## Current cases
 
 These case candidates come from workspace work records; they are not evaluation runs performed for this design.
