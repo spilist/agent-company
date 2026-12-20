@@ -71,9 +71,14 @@ impl Report {
         if self.daily.len() > DAILY_LIMIT {
             self.daily.remove(0);
         }
+        // Each view keeps its own share, so frequent board reads cannot evict the
+        // earlier first-view reading a confirming pair needs.
         self.samples.push(sample.clone());
-        if self.samples.len() > LIMIT {
-            self.samples.remove(0);
+        let view = |s: &&Sample| s.view == sample.view;
+        if self.samples.iter().filter(view).count() > LIMIT / 2
+            && let Some(oldest) = self.samples.iter().position(|s| view(&s))
+        {
+            self.samples.remove(oldest);
         }
         fn advance(level: &mut u64, samples: Vec<&Sample>, value: impl Fn(&Sample) -> f64) {
             let valid = samples.len() == 2
@@ -86,25 +91,28 @@ impl Report {
                 valid && samples.iter().all(|s| value(s) <= 0.5),
             );
         }
-        let first = || self.samples.iter().rev().filter(|s| s.view == "first");
-        advance(&mut self.latency_level, first().take(2).collect(), |s| {
+        // The latest matching reading and the latest earlier one at least SPACING older,
+        // so readings of other streams in between cannot hide a confirming pair.
+        let pair = |matches: &dyn Fn(&Sample) -> bool| {
+            let mut rows = self.samples.iter().rev().filter(|s| matches(s));
+            let latest = rows.next();
+            latest
+                .into_iter()
+                .chain(rows.find(|s| latest.is_some_and(|l| l.at.saturating_sub(s.at) >= SPACING)))
+                .collect::<Vec<_>>()
+        };
+        let latency = pair(&|s| s.view == "first");
+        let size = pair(&|s| s.view == "first" && s.encoding == "gzip");
+        let board = pair(&|s| s.view == "board" && s.encoding == "gzip");
+        advance(&mut self.latency_level, latency, |s| {
             s.first_ms as f64 / 300.0
         });
-        advance(
-            &mut self.size_level,
-            first().filter(|s| s.encoding == "gzip").take(2).collect(),
-            |s| s.encoded_bytes as f64 / 1_000_000.0,
-        );
-        advance(
-            &mut self.board_size_level,
-            self.samples
-                .iter()
-                .rev()
-                .filter(|s| s.view == "board" && s.encoding == "gzip")
-                .take(2)
-                .collect(),
-            |s| s.encoded_bytes as f64 / 1_000_000.0,
-        );
+        advance(&mut self.size_level, size, |s| {
+            s.encoded_bytes as f64 / 1_000_000.0
+        });
+        advance(&mut self.board_size_level, board, |s| {
+            s.encoded_bytes as f64 / 1_000_000.0
+        });
         let previous = self.level.clone();
         self.level = self.aggregate_level().into();
         if self.level != previous {
@@ -260,6 +268,47 @@ mod tests {
         assert_eq!(report.level, "attention");
     }
     #[test]
+    fn interleaved_encodings_confirm_latency_breach_and_recovery() {
+        let mut report = Report::default();
+        let board = |at: i64| {
+            let mut row = sample(at, 100, 100_000, "gzip");
+            row.view = "board".into();
+            row
+        };
+        report.add(board(1));
+        report.add(board(11));
+        for at in (0..=25).step_by(5) {
+            let encoding = if at % 10 == 0 { "gzip" } else { "zstd" };
+            report.add(sample(at + 100, 500, 100_000, encoding));
+        }
+        assert_eq!(report.latency_level, 3);
+        assert_eq!(report.level, "attention");
+        report.add(sample(130, 100, 100_000, "gzip"));
+        assert_eq!(report.level, "attention", "one healthy read must not clear");
+        for at in (135..=155).step_by(5) {
+            let encoding = if at % 10 == 0 { "gzip" } else { "zstd" };
+            report.add(sample(at, 100, 100_000, encoding));
+        }
+        assert_eq!(report.latency_level, 1);
+        assert_eq!(report.level, "ok");
+        report.add(sample(160, 500, 100_000, "gzip"));
+        report.add(sample(165, 100, 100_000, "zstd"));
+        assert_eq!(report.level, "ok", "one slow read must not raise");
+    }
+    #[test]
+    fn busy_board_polling_keeps_the_earlier_first_read() {
+        let mut report = Report::default();
+        report.add(sample(10, 500, 100_000, "gzip"));
+        for at in (20..=1790).step_by(10) {
+            let mut row = sample(at, 100, 100_000, "gzip");
+            row.view = "board".into();
+            report.add(row);
+        }
+        assert_eq!(report.latency_level, 0);
+        report.add(sample(1800, 500, 100_000, "gzip"));
+        assert_eq!(report.latency_level, 3);
+    }
+    #[test]
     fn large_board_surfaces_and_daily_trend_survives_busy_reads() {
         let mut report = Report::default();
         report.add(sample(10, 100, 100_000, "gzip"));
@@ -270,7 +319,14 @@ mod tests {
             report.add(row);
         }
         assert_eq!(report.level, "attention");
-        assert!(report.samples.iter().all(|row| row.view == "board"));
+        assert_eq!(
+            report.samples.iter().filter(|r| r.view == "board").count(),
+            LIMIT / 2
+        );
+        assert_eq!(
+            report.samples.iter().filter(|r| r.view == "first").count(),
+            2
+        );
         assert!(report.daily.iter().any(|row| row.view == "first"));
         assert!(report.stale(20 + STALE + 1));
         let root = tempfile::tempdir().unwrap();
