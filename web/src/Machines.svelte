@@ -186,7 +186,7 @@
                     {@const [state, explanation] = shown(m, a)}
                     {@const description = [m.host + ' ' + label, state, a.last ? ['Last report ' + stamp(a.last.reported_at), origin(a.last)].filter(Boolean).join(' · ') : a.test ? 'Test only' : '', pickup[a.pickup]].filter(Boolean).join(', ')}
                     <button data-credit-cell={`${m.host}:${cli}`} aria-pressed={host === m && agent === a} aria-label={description} aria-describedby={evidence ? `limit-${col}-${cli}` : undefined} title={explanation}
-                      class:warn={serviceMissing(a) || a.availability === 'Quota exhausted' || state === 'Credits failed' || state === 'Suspended' || state === 'No credit'} class:ready={state === 'Ready'}
+                      class:warn={serviceMissing(a) || a.availability === 'Quota exhausted' || state === 'Credits failed' || state === 'Suspended' || state === 'No credit' || state === 'Limit reached' || state === 'Limit unknown'} class:ready={state === 'Ready'}
                       onclick={() => selected = host === m && agent === a ? undefined : { host: m.host, cli }}>
                       {state}
                       {#if evidence}<span id={`limit-${col}-${cli}`}>{@render evidence(m, cli)}</span>{/if}

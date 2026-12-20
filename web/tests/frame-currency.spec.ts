@@ -1013,6 +1013,9 @@ test('a reached hard spending window is shown apart from team funds, unknown aft
   await expect(detail).not.toContainText('window reached');
   await server.click();
   await expect(detail).toContainText('OpenGateway credits · Limit unknown');
+  await expect(local).toHaveClass(/warn/);
+  await expect(server).toHaveClass(/warn/);
+  await expect(laptop).not.toHaveClass(/warn/);
   await expect(detail).toContainText(/Hard daily window was reached; reset \d{4}-\d{2}-\d{2}T\S+ passed with no newer reading · unknown/);
 });
 

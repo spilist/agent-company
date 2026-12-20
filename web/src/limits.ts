@@ -154,8 +154,9 @@ export function creditWindow(c: Credit, now: number) {
     return w && w.remainingMicros <= 0 ? [{ name, resetsAt: w.resetsAt }] : [];
   });
   const live = reached.filter(w => w.resetsAt > now);
-  if (live.length) return { state: 'exhausted' as const, name: live[0]!.name, resetsAt: Math.max(...live.map(w => w.resetsAt)) };
-  if (reached.length) return { state: 'unknown' as const, name: reached[0]!.name, resetsAt: Math.max(...reached.map(w => w.resetsAt)) };
+  const latest = (rows: typeof reached) => rows.reduce((a, b) => (b.resetsAt > a.resetsAt ? b : a));
+  if (live.length) return { state: 'exhausted' as const, ...latest(live) };
+  if (reached.length) return { state: 'unknown' as const, ...latest(reached) };
   return { state: 'open' as const };
 }
 
