@@ -1,5 +1,3 @@
-# Notification current target
-
 A notification could reopen an editor or focus the wrong conversation after internal navigation. The expected result is that a page already showing the target refreshes in place, preserving its draft, attachment and composition; another editor is not navigated away.
 
 The rejected integration selected windows by `Client.url`, which can still describe the loaded document after `history.pushState`. Its synthetic worker test supplied static client URLs and did not exercise a page after internal navigation. Thus a passing worker test did not establish the page actually displayed the requested conversation. The consumer reproduced both directions at 390px on the rejected integration; the review record on the task contains that observation.
@@ -9,3 +7,5 @@ The repair asks each page for its current target, asks again immediately before 
 The worker test checks selection, timeout and competing taps with controlled clients. The browser test separately checks a real page's message handler after internal navigation, with a second page, a held refresh, Korean virtual-keyboard composition and an attachment. These cover different boundaries: neither establishes behavior of native phone IMEs, operating-system notification delivery, or browser scheduling on every engine. Rechecking at delivery protects navigation between the two messages; an earlier refresh already delivered before a newer click is not undone, but it does not navigate another editor.
 
 The detection gap was the missing correspondence between the worker's client URL and the page's current selected address. The same boundary applies to reader, unauthenticated and unresponsive pages: they must not claim a match; tests cover unresponsive worker clients, while the page rejects reader and unauthenticated state. Other notification providers are outside this service-worker boundary and are not claimed fixed here.
+
+See the [workspace notification behavior](../../../web/Workspace.md).

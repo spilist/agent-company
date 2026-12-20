@@ -157,6 +157,24 @@ test('worker waits for the visible conversation instead of trusting the first do
   expect(await click([{ url: target }])).toEqual(['ac-push-match0', target]);
   expect(await click([{ url: other, match: false }])).toEqual(['ac-push-match0', target]);
   expect(await click([{ url: target, match: true, deliver: false }])).toEqual(['ac-push-match0', 'ac-push-open0', target]);
+  // The first page can accept delivery before acknowledging it. A later click must
+  // still be the only one that focuses or opens a target after that acknowledgement.
+  const handlers: Record<string, (event: any) => void> = {}, actions: string[] = [];
+  let release!: () => void, delivered!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  const sent = new Promise<void>(resolve => { delivered = resolve; });
+  const page = { url: target, postMessage: (message: { type: string; url: string }, [port]: MessagePort[]) => {
+    if (message.type === 'ac-push-open') { delivered(); void pending.then(() => { port.postMessage(true); port.close(); }); }
+    else { port.postMessage(message.url === target); port.close(); }
+  }, focus: async () => { actions.push('focus old'); } };
+  new Function('self', code)({ location: { origin }, clients: { matchAll: async () => [page], openWindow: async (url: string) => { actions.push(url); } }, addEventListener: (type: string, callback: (event: any) => void) => { handlers[type] = callback; } });
+  const fire = (url: string) => new Promise<void>(resolve => handlers.notificationclick({ notification: { data: { url }, close() {} }, waitUntil: (work: Promise<unknown>) => { void work.then(() => resolve()); } }));
+  const older = fire(target);
+  await sent;
+  await fire(other);
+  release();
+  await older;
+  expect(actions).toEqual([other]);
 });
 
 test('level 0 offers enrollment before the first decision and preserves existing subscriptions, routes and opt-outs', async ({ page }, info) => {
