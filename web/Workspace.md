@@ -97,13 +97,17 @@ Finished work threads (accepted or cancelled, with no commander question or deci
 
 Tap **Machines** on the left rail to check [CLI readiness and last work](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#machine-evidence>).
 Choose a status for its reason and reports, a machine for its latest check, or the question mark beside Auto for help.
+A reported missing CLI stays visible even when no host has it installed and it has no work history.
 Machines without a current check or any reports appear below the table.
 Select a machine's heading as the commander to list the agent sessions Overlord shows there that are [not registered with ac](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#every-machine-in-one-reading>), each with what it lacks.
 While the heading stays open [Machines](src/Machines.svelte) reads the list again when the machine's survey or the seat switch changes and every 30 seconds besides, since a machine that stopped sends nothing that would cause a reading.
 [Machines](src/Machines.svelte) readings run one at a time with ten seconds each, and none runs while the page is hidden.
 A later [Machines](src/Machines.svelte) reading that fails leaves the last one's sessions in place, dated, under the failure; its request and refusal lines go, because each is shown by an age that only a reading can tell.
 When a survey moves the focused [Machines](src/Machines.svelte) machine between the list and the table, focus follows it.
-When Overlord is configured, **Tokens** just above it opens the [quota bar](../vendor/overlord/web/src/QuotaBar.svelte).
+**Tokens** and **Machines** open one [inline panel](src/RailPanel.svelte) with the machine grid first when there are agent observations.
+With Overlord configured, the commander sees [account limits](src/Limits.svelte) and the machine survey together.
+A cell shows quota status and local display time only when the host, CLI and survey timestamp match.
+A ready CLI may have no measured quota, for example when a free route is available.
 The commander can also open **Tokens → AC usage & weekly change** without Overlord.
 Choose the last hour, day or seven days and use **Refresh** to read new records.
 The first read indexes local Codex and Claude logs for registered sessions and their discovered children, and reads OpenCode messages from its local database.
@@ -137,16 +141,25 @@ The ratio includes carried work and does not attribute a particular task's cost 
 
 Neither table opens when you expand the sidebar or select Terminals.
 Terminals joins the machine survey to Overlord by exact host name. A fresh survey can show ready CLIs. Only Overlord supplies pane links. A surveyed host missing from the terminal list is unavailable, while a host that answered with an empty list has no panes.
-Choose the other button to switch tables.
-The selected table opens as one non-modal panel in the top area, above the frame and below the status bar, with the same width, position and shape on Home, Recent, Boards, the file reader and a conversation at phone and desktop widths.
-It pushes the frame down instead of covering another screen; on a phone conversation the conversation header carries quota and host controls for the same panel.
-Opening and closing it leaves the stage at its current scroll position, including any scrolling while the table was open, and it stays open when the viewport changes.
-A conversation has its own column beside the bar in landscape and sits below it when rotated to portrait.
-A [new provider](<../docs/design/reviews/Quota Providers.md>) or an additional field in a valid snapshot leaves the configured rows visible.
-Each account row shows remaining allowance as a pie beside the time until reset for each period, followed by banked reset expiries.
-A live limit outside the fixed columns appears below its account when it has the least allowance remaining, including ties.
-A stale reading marks its account, and a failed refresh marks the whole bar stale until the next successful read.
-Escape dismisses either table before closing the conversation.
+The panel sits above the frame and below the status bar on Home, Recent, Boards, the file reader and conversations.
+The agent column shows the latest provider reading and its lowest remaining window.
+Select it to see the account rows below.
+Opening and closing the panel preserves the stage scroll position, including scrolling while the panel was open.
+Escape dismisses the panel before closing the conversation.
+
+The [commander response](../crates/ac-cli/src/workspace/worker/machines/limits.rs#panel) groups local and shared readings by provider and exact account identifier before removing identifiers.
+An [unrecognized provider](<../docs/design/reviews/Quota Providers.md>) cannot replace a supported provider’s account with the same identifier.
+An account shows its weekly usage number when the local ledger has a matching record.
+An account without that record stays unnumbered.
+Conflicting local readings for one identity leave its allowance unknown in either input order.
+Selecting a status scrolls the explanation into view while keeping keyboard focus on the control.
+The display keeps collection failures visible alongside the best available reading and never assigns a shared account to a host by name.
+Each row shows the source, measurement time, remaining allowance and reset delay for each live window, including ties and banked reset expiries.
+Unrecognized bucket names receive numbered labels to keep private text off the wire.
+The server uses the worker [observation rule](../crates/ac-cli/src/workspace/worker/rotation_quota.rs#observed) for current readings.
+The panel checks the feed on opening, every 15 seconds after a response while visible and on return from the background.
+After a failed read it marks retained data stale until recovery and clears it on denied access.
+
 Goals are grouped under the area whiteboard each belongs to, in board order, with goals in no area last. The area names in `docs/Areas.yaml` are the commander's plain words: 대화, 화이트보드, 중대, 규칙 and 개발.
 While another person owes a visible answer, the goal names the respondent and links to the question’s conversation once, even when that question holds several tasks. The respondent sees the decision card.
 
@@ -338,7 +351,7 @@ The first retro uses its stated time window. Later retros follow comment order s
 A later observation supersedes an explicit smooth run. Silence leaves the outcome unknown.
 When a cause reaches two tasks, main checks the cited reproductions and records one change, its owner, baseline and next comparable task on that retro.
 When that task reports, main adds the owner’s result to the same conversation with the task and evidence IDs, cost before and after, and whether friction recurred. Keep an unobserved result open.
-When the cause is a redundant check, link the existing test review and its result instead of collecting checks again.
+When the cause is a redundant check, link the existing test review and its result instead of collecting checks again; the [2026-12-20 review](<../docs/design/reviews/Daily Test Review 2026-12-20.md>) lists what it completed and carried.
 
 Main uses this record to choose the next work. A scheduled retro leaves earlier decisions alone and requires no commander reply.
 The commander changes the schedule in the company panel (gear button) or with `{\"key\": \"set-retro\", \"command\": {\"operation\": \"retro\", \"hour\": 9, \"minute\": 0, \"period_hours\": 24, \"reason\": \"…\"}}`; the hour is 0 to 23(KST), the minute 0 to 59 and the period 1 to 168 hours, and a reason is required. This is the only operation that changes the schedule.
@@ -711,6 +724,6 @@ The [input-visibility design](<../docs/design/Input Delivery Visibility.md>) spe
 
 The board uses [Overlord’s palette and the workspace layout rules](<../docs/design/Workspace Visual Language.md>) from `src/tokens.css`.
 Open `/agent-company/design/?only=stack&theme=light` or choose Dark in the atlas to compare the request, decisions, goals and waiting rows together.
-Run `npm --prefix web run lint` to check component styles and `cargo xtask web-verify` to check the rendered page.
+Run `cargo xtask web-lint` to check component styles, notices and web sources, or `cargo xtask web-verify` to also check the rendered page.
 
 The [mobile conversation input diagnosis](<../docs/design/reviews/Mobile Conversation Input.md>) records the phone composer focus and sizing boundary.

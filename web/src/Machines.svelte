@@ -1,9 +1,9 @@
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { tick, type Snippet } from 'svelte';
   import AgentLabel from '../../vendor/overlord/web/src/AgentLabel.svelte';
   import type { Listing, Machine, MachineWork } from './workspace.ts';
   import Notice from './Notice.svelte';
-  let { data, open, reach = '', token = '' }: { data: Listing; open: (id: string) => void; reach?: string; token?: string } = $props();
+  let { data, open, summary, evidence, reach = '', token = '' }: { data: Listing; summary?: Snippet<[string]>; evidence?: Snippet<[Machine, string]>; open: (id: string) => void; reach?: string; token?: string } = $props();
   type Agent = Machine['agents'][number];
   const pickup = { off: 'Auto off', unobserved: 'Auto unconfirmed', test_only: 'Auto tested', in_use: 'Auto in use' };
   const reason: Record<string, [string, string]> = {
@@ -29,8 +29,10 @@
   const hasEvidence = (m: Machine) => m.fresh || m.agents.some(a => a.last || a.test);
   const columns = $derived(machines.filter(hasEvidence));
   const rows = $derived([...new Map(columns.flatMap(m => m.agents
-    .filter(a => a.last || a.test || serviceMissing(a) || (a.profile && a.profile !== 'missing'))
+    .filter(a => a.last || a.test || serviceMissing(a) || a.profile)
     .map(a => [a.name, a.label] as const)))]);
+  const priority = (cli: string) => cli === 'pi' ? 0 : cli === 'agy' ? 1 : 2;
+  const ordered = $derived(summary ? rows.toSorted(([a], [b]) => priority(a) - priority(b)) : rows);
   let selected = $state<{ host: string; cli?: string } | 'help'>();
   const selection = $derived(selected === 'help' ? undefined : selected);
   const host = $derived(machines.find(m => m.host === selection?.host));
@@ -85,6 +87,9 @@
   $effect(() => { if (reading && reading.host !== reachHost) reading = undefined; });
 
   let panel: HTMLDivElement;
+  $effect(() => {
+    if (selected) panel.querySelector('section')?.scrollIntoView({ block: 'start' });
+  });
   $effect.pre(() => {
     const focused = panel?.querySelector<HTMLButtonElement>('[data-machine]:focus');
     const machine = machines.find(m => m.host === focused?.dataset.machine);
@@ -108,6 +113,7 @@
 
   function status(a: Agent): [string, string] {
     if (serviceMissing(a)) return ['CLI error', 'The service could not find ' + a.name + '. Check the Overlord service PATH.'];
+    if (a.profile === 'login_required') return ['Login needed', 'That machine is not signed in to ' + a.name + '. Use the board login decision to sign in on that machine. The next status check closes it.'];
     if (a.profile === 'missing') return ['Missing', 'The worker could not find ' + a.name + ' on its PATH, nor through the login shell, which is asked only when SHELL names sh, bash, zsh, dash or ksh.'];
     if (a.profile === 'unresolved') return ['Profile?', 'The profile set for ' + a.name + ' on that machine cannot be read: it needs a NAME.config.toml or a [profiles] entry of that name. Nothing starts on the default sign-in instead.'];
     if (a.profile === 'auth') return ['Profile?', 'The profile set for ' + a.name + ' on that machine uses an authentication method other than env_key, or another provider, endpoint or credential setting ac cannot bind to an account. Nothing starts.'];
@@ -162,18 +168,19 @@
           {/each}
         </tr></thead>
         <tbody>
-          {#each rows as [cli, label] (cli)}
-            <tr><th scope="row" aria-label={label}><AgentLabel agent={cli} title={label} /></th>
-              {#each columns as m (m.host)}
+          {#each ordered as [cli, label] (cli)}
+            <tr><th scope="row" aria-label={label}><AgentLabel agent={cli} title={label} />{@render summary?.(cli)}</th>
+              {#each columns as m, col (m.host)}
                 {@const a = cell(m, cli)}
                 <td>
                   {#if a}
                     {@const [state, explanation] = status(a)}
                     {@const description = [m.host + ' ' + label, state, a.last ? ['Last report ' + stamp(a.last.reported_at), origin(a.last)].filter(Boolean).join(' · ') : a.test ? 'Test only' : '', pickup[a.pickup]].filter(Boolean).join(', ')}
-                    <button aria-pressed={host === m && agent === a} aria-label={description} title={explanation}
+                    <button aria-pressed={host === m && agent === a} aria-label={description} aria-describedby={evidence ? `limit-${col}-${cli}` : undefined} title={explanation}
                       class:warn={serviceMissing(a) || a.availability === 'Quota exhausted'} class:ready={a.availability === 'Fit'}
                       onclick={() => selected = host === m && agent === a ? undefined : { host: m.host, cli }}>
                       {state}
+                      {#if evidence}<span id={`limit-${col}-${cli}`}>{@render evidence(m, cli)}</span>{/if}
                       {#if a.last}<time datetime={a.last.reported_at}>{#if a.last.seat_start}<span class="auto" aria-hidden="true">↻</span>{/if}{day(a.last.reported_at)}</time>{/if}
                     </button>
                   {/if}

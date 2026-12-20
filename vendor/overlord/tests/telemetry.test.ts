@@ -104,6 +104,15 @@ test('quota snapshots survive localStorage serialization and reload without losi
   }
 });
 
+test('google quota provenance survives snapshot serialization and reload', () => {
+  const confirmed = snapshot([{ ...account('google', 'google'), gemini: true }]);
+  assert.equal(confirmed.accounts[0]!.gemini, true);
+  const restored = parseQuotas(JSON.parse(JSON.stringify(confirmed)));
+  assert.equal(restored.accounts[0]!.gemini, true);
+  const legacy = snapshot([account('legacy', 'google')]);
+  assert.equal(legacy.accounts[0]!.gemini, undefined);
+});
+
 test('shared quotas remain visible across host addresses without changing the host account badge', () => {
   const parsed = parseQuotas({
     updated_at: now,

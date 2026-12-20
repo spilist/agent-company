@@ -1,6 +1,4 @@
-#[path = "comment_fixture.rs"]
-mod fixture;
-use fixture::Tree;
+use super::fixture::Tree;
 use std::{fs, path::Path};
 
 const RUST: &str = "// why\nfn a() {}\n/// what\nfn b() {}\n";

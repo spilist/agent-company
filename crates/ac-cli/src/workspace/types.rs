@@ -1,4 +1,6 @@
 pub use super::generated::{Capability, Command};
+
+mod question;
 use crate::journal::{Journal, Source};
 use serde::{Deserialize, Serialize};
 
@@ -384,8 +386,7 @@ pub struct Wip {
     pub full: bool,
 }
 
-/// Message history reconstructed for the full and board views only.
-#[derive(Serialize)]
+#[derive(Default, Serialize)]
 pub struct History {
     pub work_sources: Vec<serde_json::Value>,
     pub owed_replies: Vec<super::owed::OwedReply>,
@@ -422,7 +423,8 @@ pub struct View {
     /// The repositories of the company and what this host reads of each checkout.
     pub repositories: Vec<super::repositories::Shown>,
     /// Worker statistics from the journal records, for the company index.
-    pub stats: super::stats::Stats,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stats: Option<super::stats::Stats>,
     pub(crate) reviewers: Vec<super::worker::reviewer::RunRecord>,
     pub schedules: Vec<super::schedule::ScheduleView>,
     pub comments: Vec<Comment>,

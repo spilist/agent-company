@@ -484,7 +484,7 @@ done < <(jq -r '.images[].file' "$dir/screens.json")
 
 The [comparison](<design/reviews/Manual Landing.md#screen-comparison>) uses a single sample workspace, a sample repository and still images with motion disabled.
 Inspect the photographs and both rule reports.
-A failed fixed rule on the candidate build stops the comparison before it can report `no visible change` and names the failed rule; a rule failure on the base build alone is recorded and does not stop the comparison.
+A failed fixed rule on the candidate build stops the comparison before it can report `no visible change` and names the failed rule; a rule failure on the base build alone is recorded and does not stop the comparison. [measure](<../crates/ac-cli/src/workspace/landing/screens.rs#measure>) applies the candidate check both when saving and when reading back saved evidence, so a failed candidate cannot be recorded or reused. A fixture capture reports its failed rules without printing its staging folder as a final `Captured into` directory; a standalone look still prints its capture folder.
 For `no visible change` across all twelve pairs, skip the question unless a separate judgment is needed.
 A difference at either width requires a decision.
 In `GROUNDS`, identify the affected screens and explain the sheets in order.
