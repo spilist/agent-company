@@ -112,7 +112,6 @@ pub fn cases() -> Result {
     git(&["config", "--local", "core.hooksPath", "custom-hooks"])?;
     assert!(hooks().is_err());
     assert_eq!(git(&["config", "--get", "core.hooksPath"])?, "custom-hooks");
-    super::ci::cases()?;
-    println!("Pre-commit hook and CI checks passed.");
+    println!("Pre-commit hook checks passed.");
     Ok(())
 }

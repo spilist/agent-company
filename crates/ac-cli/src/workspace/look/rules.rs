@@ -45,7 +45,7 @@ struct Control {
 }
 
 /// Writes `rules.json` and `rules.md` and returns the failed rules; the caller decides whether to print them.
-pub(super) fn report(origin: &str, out: &Path, input: &Path) -> Result<Vec<String>> {
+pub(crate) fn report(origin: &str, out: &Path, input: &Path) -> Result<Vec<String>> {
     let readings: Vec<Screen> = serde_json::from_slice(&fs::read(input)?)?;
     // The driver always reads level 0 and the links index at both sizes.
     if readings.is_empty() {

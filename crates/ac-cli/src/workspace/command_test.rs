@@ -551,7 +551,7 @@ fn pending_publication_cannot_adopt_after_mission_changes() {
     let publish = w.publish("proposal");
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
     db.execute_batch("CREATE TRIGGER stop_adoption BEFORE INSERT ON workspace_wiki_heads BEGIN SELECT RAISE(ABORT, 'fixture storage error'); END;").unwrap();
-    w.reject("pending", "commander", publish.clone());
+    w.interrupted("pending", "commander", publish.clone());
     let revision = requests::write(
         w.directory.path(),
         "mission-change",
