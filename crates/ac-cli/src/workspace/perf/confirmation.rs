@@ -15,7 +15,8 @@ pub(super) struct Pair {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(super) struct Confirmation {
     pairs: Vec<Pair>,
-    median_ratio: Option<f64>,
+    #[serde(alias = "median_ratio")]
+    fastest_ratio: Option<f64>,
     pub reproduced: bool,
     load_1: Option<f64>,
     cpus: Option<usize>,
@@ -26,7 +27,7 @@ impl Confirmation {
     pub(super) fn fixture(reproduced: bool) -> Self {
         Self {
             pairs: Vec::new(),
-            median_ratio: Some(if reproduced { 2.0 } else { 1.0 }),
+            fastest_ratio: Some(if reproduced { 2.0 } else { 1.0 }),
             reproduced,
             load_1: None,
             cpus: None,
@@ -36,14 +37,14 @@ impl Confirmation {
 
 impl Confirmation {
     pub(super) fn observation(&self) -> Option<bool> {
-        self.median_ratio
+        self.fastest_ratio
             .filter(|ratio| ratio.is_finite() && *ratio > 0.0)
             .map(|_| self.reproduced)
     }
 
     pub(super) fn summary(&self) -> String {
-        let median = self
-            .median_ratio
+        let ratio = self
+            .fastest_ratio
             .map(|ratio| format!("{ratio:.2}x"))
             .unwrap_or_else(|| "unavailable".into());
         let load = self
@@ -52,7 +53,7 @@ impl Confirmation {
             .map(|(load, cpus)| format!("; host load {load:.2}/{cpus} CPUs"))
             .unwrap_or_default();
         format!(
-            "same-host previous/current median {median} over {} pairs{load}",
+            "same-host fastest current/previous {ratio} over {} pairs{load}",
             self.pairs.len()
         )
     }
@@ -114,22 +115,14 @@ fn load_one() -> Option<f64> {
         .ok()
 }
 
-fn ratio(pair: &Pair) -> Option<f64> {
-    (pair.previous_us >= 1_000).then(|| pair.current_us as f64 / pair.previous_us as f64)
-}
-
 fn classification(pairs: &[Pair]) -> (Option<f64>, bool) {
-    let mut ratios: Vec<f64> = pairs.iter().filter_map(ratio).collect();
-    ratios.sort_by(f64::total_cmp);
-    let median = (ratios.len() == ROUNDS).then(|| ratios[ROUNDS / 2]);
-    let fast = ratios
-        .iter()
-        .filter(|ratio| **ratio > super::REGRESSION)
-        .count();
-    (
-        median,
-        median.is_some_and(|ratio| ratio > super::REGRESSION) && fast >= 2,
-    )
+    let fastest_previous = pairs.iter().map(|p| p.previous_us).min();
+    let fastest_current = pairs.iter().map(|p| p.current_us).min();
+    let ratio = fastest_previous
+        .zip(fastest_current)
+        .filter(|(previous, _)| pairs.len() == ROUNDS && *previous >= 1_000)
+        .map(|(previous, current)| current as f64 / previous as f64);
+    (ratio, ratio.is_some_and(|r| r > super::REGRESSION))
 }
 
 pub(super) fn measure(
@@ -155,10 +148,10 @@ pub(super) fn measure(
             current_us,
         });
     }
-    let (median_ratio, reproduced) = classification(&pairs);
+    let (fastest_ratio, reproduced) = classification(&pairs);
     Some(Confirmation {
         pairs,
-        median_ratio,
+        fastest_ratio,
         reproduced,
         load_1,
         cpus: std::thread::available_parallelism()
@@ -207,6 +200,30 @@ mod tests {
                 &[180_000, 105_000, 110_000],
             ))
             .1
+        );
+    }
+
+    #[test]
+    fn contention_noise_from_the_same_binary_does_not_reproduce() {
+        let (ratio, reproduced) = classification(&pairs(
+            &[429_793, 423_158, 290_383],
+            &[356_103, 673_422, 870_026],
+        ));
+        assert!(!reproduced, "{ratio:?}");
+        let (ratio, reproduced) = classification(&pairs(
+            &[429_793, 423_158, 290_383],
+            &[1_206_103, 1_523_422, 1_720_026],
+        ));
+        assert!(reproduced, "{ratio:?}");
+        assert!(
+            classification(&pairs(&[999, 999, 999], &[5_000, 5_000, 5_000]))
+                .0
+                .is_none()
+        );
+        assert!(
+            classification(&pairs(&[100_000, 100_000], &[200_000, 200_000]))
+                .0
+                .is_none()
         );
     }
 }

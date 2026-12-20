@@ -90,7 +90,7 @@ fn a_normal_single_read_must_not_cancel_work_while_pairs_reproduce_it() {
     install_confirmation(&w, 0, 850, 0, &origin);
     let row = latest(&series);
     let single = row["ms"].as_f64().unwrap() / 550.;
-    let paired = row["build"]["confirmation"]["median_ratio"]
+    let paired = row["build"]["confirmation"]["fastest_ratio"]
         .as_f64()
         .unwrap();
     assert!(
