@@ -1,14 +1,33 @@
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));
+function workspaceClient(client) {
+  const url = new URL(client.url);
+  return url.origin === self.location.origin && (url.pathname === '/agent-company' || url.pathname.startsWith('/agent-company/'));
+}
+let cancelPrepare = null;
+function prepareOpenPages(url, click) {
+  return new Promise(resolve => {
+    const finish = () => { cancelPrepare = null; resolve(); };
+    const timer = setTimeout(async () => {
+      cancelPrepare = null;
+      if (latestClick !== click) return finish();
+      const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+      await Promise.all(clients.filter(workspaceClient).map(client => ask(client, 'ac-push-prepare', url)));
+      finish();
+    }, 75);
+    cancelPrepare = () => { clearTimeout(timer); finish(); };
+  });
+}
 self.addEventListener('push', event => {
   let data = {};
   try { data = event.data?.json() ?? {}; } catch { /* Use the generic notification. */ }
   const url = safeUrl(data.url);
-  event.waitUntil(self.registration.showNotification(typeof data.title === 'string' ? data.title : 'Agent Company', {
+  const shown = self.registration.showNotification(typeof data.title === 'string' ? data.title : 'Agent Company', {
     body: typeof data.body === 'string' ? data.body : 'There is an update.',
     tag: typeof data.tag === 'string' ? data.tag : 'agent-company',
     data: { url },
-  }));
+  });
+  event.waitUntil(Promise.all([shown, prepareOpenPages(url, latestClick)]));
 });
 function safeUrl(value) {
   try {
@@ -31,14 +50,12 @@ function ask(client, type, url) {
 }
 let latestClick = 0;
 self.addEventListener('notificationclick', event => {
+  cancelPrepare?.();
   const click = ++latestClick;
   event.notification.close();
   const target = safeUrl(event.notification.data?.url);
   event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async clients => {
-    const pages = clients.filter(client => {
-      const url = new URL(client.url);
-      return url.origin === self.location.origin && (url.pathname === '/agent-company' || url.pathname.startsWith('/agent-company/'));
-    });
+    const pages = clients.filter(workspaceClient);
     const matches = await Promise.all(pages.map(client => ask(client, 'ac-push-match', target)));
     if (click !== latestClick) return;
     for (const [index, page] of pages.entries()) {

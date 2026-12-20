@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import { Fixture } from './workspace-fixture.ts';
+import { Fixture, pauseClock } from './workspace-fixture.ts';
 import { captureShot } from './comment-fixture.ts';
 
 async function pushBrowser(page: Page) {
@@ -308,6 +308,42 @@ async function pushPath(f: Fixture, thread: string) {
   return '/agent-company/' + [...(board?.repository ? [board.repository] : []), board?.key ?? 'other', thread].map(encodeURIComponent).join('/');
 }
 
+
+test('worker shows a push notification and silently prepares only workspace pages', async () => {
+  const code = await readFile('static/sw.js', 'utf8');
+  const origin = 'https://ac.test';
+  const target = origin + '/agent-company/ac/mission:test/thread';
+  const actions: string[] = [];
+  const handlers: Record<string, (event: any) => void> = {};
+  const clients = [
+    { url: `https://other.test/agent-company/ac/mission:test/thread`, postMessage: () => { actions.push('foreign'); } },
+    { url: origin + '/elsewhere', postMessage: () => { actions.push('outside'); } },
+    { url: origin + '/agent-company/other', postMessage: (message: { type: string; url: string }, [port]: MessagePort[]) => { actions.push(message.type + ':' + message.url); port.postMessage(true); port.close(); } },
+  ];
+  const shown: any[] = [];
+  const fake = {
+    location: { origin },
+    clients: { matchAll: async () => clients, openWindow: async (to: string) => actions.push('window:' + to) },
+    registration: { showNotification: async (title: string, options: any) => { shown.push({ title, ...options }); actions.push('shown'); } },
+    addEventListener: (type: string, callback: (event: any) => void) => { handlers[type] = callback; },
+  };
+  new Function('self', code)(fake);
+  let waiting: Promise<unknown> | undefined;
+  handlers.push({ data: { json: () => ({ title: 'Decision', body: 'Choose one', url: target, tag: 'ac-test' }) }, waitUntil: (work: Promise<unknown>) => { waiting = work; } });
+  await waiting;
+  expect(shown).toEqual([{ title: 'Decision', body: 'Choose one', tag: 'ac-test', data: { url: target } }]);
+  expect(actions).toContain('ac-push-prepare:' + target);
+  expect(actions).toContain('shown');
+  expect(actions.some(action => action === 'foreign' || action === 'outside' || action.startsWith('window:'))).toBe(false);
+  expect(actions[0]).toBe('shown');
+  // An unsafe target is normalized to the workspace before preparing pages.
+  actions.length = 0; shown.length = 0;
+  handlers.push({ data: { json: () => ({ url: 'https://evil.test/agent-company/x' }) }, waitUntil: (work: Promise<unknown>) => { waiting = work; } });
+  await waiting;
+  expect(shown[0].data.url).toBe(origin + '/agent-company/');
+  expect(actions).toContain('ac-push-prepare:' + origin + '/agent-company/');
+});
+
 const pushPhone = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } as const;
 
 test.describe('push notification open', () => {
@@ -514,6 +550,98 @@ test.describe('push notification open', () => {
       await expect(page).toHaveURL(urlB);
       expect(await ask(page, 'ac-push-open', urlA)).toBe(false);
       await expect(page.locator('[aria-label="Selected conversation"]')).toContainText('Second live target');
+    } finally { await second.close(); await f.close(); }
+  });
+
+  test('a push prepares the matching open conversation silently, preserves composition/attachment/draft, and isolates failures', async ({ page, context }) => {
+    await pauseClock(page);
+    await page.addInitScript(() => localStorage.setItem('overlord:vkb:lang', 'ko'));
+    const f = new Fixture();
+    const second = await context.newPage();
+    await pauseClock(second);
+    try {
+      await f.start();
+      const a = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Prepared target', session: 'fixture-codex' })).result.thread as string;
+      const b = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Other target', session: 'fixture-codex' })).result.thread as string;
+      await f.enroll();
+      await f.apply('fixture-codex', { operation: 'question', thread: a, basis: (await f.thread(a)).basis, body: 'Old decision', options: ['A', 'B'], respondent: 'commander', affects: [], supersedes: null });
+      const pathA = await pushPath(f, a), pathB = await pushPath(f, b);
+      await f.openAuthenticated(page, pathA, { 'overlord:vkb:lang': 'ko' });
+      await expect(page.locator('[aria-label="Selected conversation"]')).toContainText('Old decision');
+      await f.openAuthenticated(second, pathB, { 'overlord:vkb:lang': 'ko' });
+      await expect(second.locator('[aria-label="Selected conversation"]')).toContainText('Other target');
+      await page.evaluate(async () => { await navigator.serviceWorker.register('/agent-company/sw.js', { scope: '/agent-company/' }); await navigator.serviceWorker.ready; });
+      const worker = context.serviceWorkers().find(w => w.url().endsWith('/sw.js'))!;
+      expect(worker).toBeTruthy();
+      const pane = page.locator('[aria-label="Selected conversation"]');
+      const field = pane.getByRole('textbox', { name: 'Message', exact: true });
+      const form = pane.locator('form[aria-label="Message composer"]');
+      await field.fill('A');
+      await field.tap();
+      const keyboard = page.getByRole('group', { name: 'Virtual keyboard' });
+      const key = (name: string) => keyboard.getByRole('button', { name, exact: true });
+      await key('ㅎ').tap();
+      await key('ㅏ').tap();
+      await expect(field).toHaveValue('A하');
+      expect(await field.evaluate(el => el === document.activeElement)).toBe(true);
+      await form.locator('input[type=file]').setInputFiles({ name: 'image.png', mimeType: 'image/png', buffer: await page.screenshot() });
+      await expect(form.getByLabel('Remove attached image')).toBeVisible();
+      const storage = 'ac.compose.thread.' + a;
+      await page.clock.fastForward(500);
+      const draft = () => page.evaluate(k => JSON.parse(localStorage.getItem(k) ?? '{}'), storage);
+      const beforeDraft = await draft();
+      expect(beforeDraft.body).toBe('A하');
+      expect(beforeDraft.images).toHaveLength(1);
+      const imageId = beforeDraft.images[0].id;
+      const beforeNode = await field.elementHandle();
+      let secondReads = 0;
+      second.on('request', request => { if (request.url().endsWith('/api/state')) secondReads++; });
+      const held = Promise.withResolvers<void>();
+      let prepareReads = 0;
+      await page.route('**/api/state', async route => { prepareReads++; await held.promise; await route.continue(); });
+      await f.apply('fixture-codex', { operation: 'question', thread: a, basis: (await f.thread(a)).basis, body: 'Prepared decision marker', options: ['Now', 'Later'], respondent: 'commander', affects: [], supersedes: null });
+      await worker.evaluate(async ({ url, body }) => {
+        await new Promise<void>(resolve => {
+          const event = new Event('push');
+          Object.defineProperties(event, { data: { value: { json: () => ({ title: 'Agent Company', body, url, tag: 'ac-' + body }) } }, waitUntil: { value: (p: Promise<unknown>) => { void Promise.resolve(p).then(() => resolve(), () => resolve()); } } });
+          self.dispatchEvent(event);
+        });
+      }, { url: f.origin + pathA, body: 'Prepared decision marker' });
+      await expect.poll(() => prepareReads).toBe(1);
+      await expect(page.locator('[data-notice="workspace-target-updating"]')).toHaveCount(0);
+      await expect(page.locator('[data-notice="workspace-target-loading"]')).toHaveCount(0);
+      await expect(keyboard).toBeVisible();
+      expect(secondReads).toBe(0);
+      await key('ㄴ').tap();
+      await expect(field).toHaveValue('A한');
+      held.resolve();
+      await expect(pane).toContainText('Prepared decision marker');
+      expect(await beforeNode!.evaluate(el => el === document.activeElement && el.isConnected)).toBe(true);
+      expect(await field.inputValue()).toBe('A한');
+      await key('ㄱ').tap();
+      await expect(field).toHaveValue('A한ㄱ');
+      await page.clock.fastForward(500);
+      const afterDraft = await draft();
+      expect(afterDraft.body).toBe('A한ㄱ');
+      expect(afterDraft.images[0].id).toBe(imageId);
+      expect(secondReads).toBe(0);
+      await page.unroute('**/api/state');
+      // A silent prepare failure keeps the composer editable and does not disable actions or claim disconnection.
+      await page.route('**/api/state', route => route.fulfill({ status: 503, json: { error: 'Unavailable' } }));
+      await worker.evaluate(async ({ url, body }) => {
+        await new Promise<void>(resolve => {
+          const event = new Event('push');
+          Object.defineProperties(event, { data: { value: { json: () => ({ title: 'Agent Company', body, url, tag: 'ac-fail' }) } }, waitUntil: { value: (p: Promise<unknown>) => { void Promise.resolve(p).then(() => resolve(), () => resolve()); } } });
+          self.dispatchEvent(event);
+        });
+      }, { url: f.origin + pathA, body: 'Prepared decision marker' });
+      await expect.poll(() => form.getByRole('button', { name: /^Send/, exact: false }).isEnabled()).toBe(true);
+      await expect(form.getByRole('button', { name: 'Attach an image', exact: true })).toBeEnabled();
+      await expect(field).toBeFocused();
+      await new Promise(resolve => setTimeout(resolve, 100));
+      await expect(page.locator('[data-notice="workspace-disconnected"]')).toHaveCount(0);
+      await expect(pane).toContainText('Prepared decision marker');
+      await page.unroute('**/api/state');
     } finally { await second.close(); await f.close(); }
   });
 
