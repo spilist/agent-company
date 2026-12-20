@@ -26,3 +26,5 @@ The failure reviewer ran the built executable against a throwaway store; the con
 - No test covers loop mode, renewal or a failed report. Valid but Defer.
 
 The repairs after the review were not reviewed again.
+
+The [response budget false-green review](<Response Budget False Green.md>) records the evidence required before its aggregate can claim health.
