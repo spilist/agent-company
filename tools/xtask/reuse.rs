@@ -224,10 +224,7 @@ fn read_marker(dir: &Path, name: &str) -> Option<(String, String, String)> {
 }
 
 fn matching_receipt(dir: &Path, tree: &str, marker: &(String, String, String)) -> bool {
-    marker
-        .2
-        .parse::<i64>()
-        .is_ok_and(|millis| millis > 0)
+    marker.2.parse::<i64>().is_ok_and(|millis| millis > 0)
         && read_marker(dir, tree).as_ref() == Some(marker)
 }
 
@@ -320,8 +317,15 @@ pub(super) fn cases() -> Result {
     assert!(!matching_receipt(&receipt, &tree, &marker_data));
     fs::write(receipt.join(&tree), format!("{tree}\nfp1\n123\nextra\n"))?;
     assert!(!matching_receipt(&receipt, &tree, &marker_data));
-    let oversized = (saved.clone(), saved_fp.clone(), "9223372036854775808".into());
-    fs::write(receipt.join(&tree), format!("{tree}\nfp1\n{}\n", oversized.2))?;
+    let oversized = (
+        saved.clone(),
+        saved_fp.clone(),
+        "9223372036854775808".into(),
+    );
+    fs::write(
+        receipt.join(&tree),
+        format!("{tree}\nfp1\n{}\n", oversized.2),
+    )?;
     assert!(!matching_receipt(&receipt, &tree, &oversized));
     record_in(dir.path(), &receipt, &tree, "fp1", 123)?;
     assert!(matching_receipt(&receipt, &tree, &marker_data));
