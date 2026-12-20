@@ -102,10 +102,6 @@ pub(super) fn history_sources(interpretations: &[Value], task: Option<&str>) -> 
     interpretations.iter().filter(keep).cloned().collect()
 }
 
-/// One conversation's comments as `viewer` sees them in its ordinary state: the same rows and
-/// the same [viewer projection](drop_controller_notices), which decides each conversation from
-/// its own comments, so narrowing before projecting equals projecting the whole state and then
-/// narrowing. It reads no board, journal or history.
 pub(in crate::workspace) fn thread_comments(
     root: &Path,
     viewer: &str,
