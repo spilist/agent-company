@@ -14,11 +14,18 @@ pub(crate) fn panel(root: &Path, snapshot: &Value) -> Value {
                     "quota": q, "fresh": q.fresh(at) && rules::reading_fresh(survey.checked_at, at, None)
                 }));
             }
-            if let Some(reading) = &reading.credits {
+            if cli == "pi"
+                && let Some(reading) = &reading.credits
+            {
+                let (error, snapshot) = match (reading.error, &reading.snapshot) {
+                    (None, Some(snapshot)) if snapshot.currency == "USD" => (None, Some(snapshot)),
+                    (Some(error), None) => (Some(error), None),
+                    _ => (Some(super::credit::Error::Invalid), None),
+                };
                 credits.push(json!({
                     "host": survey.host, "checked_at": survey.checked_at, "cli": cli,
                     "fresh": reading.fresh(at) && rules::reading_fresh(survey.checked_at, at, None),
-                    "observed_at": reading.observed_at, "error": reading.error, "snapshot": reading.snapshot
+                    "observed_at": reading.observed_at, "error": error, "snapshot": snapshot
                 }));
             }
         }

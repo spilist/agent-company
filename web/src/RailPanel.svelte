@@ -67,8 +67,10 @@
     row?.scrollIntoView({ block: 'start' });
   }
   function creditFor(m: Machine, cli: string) {
-    return quotas?.credits.find(c => c.host === m.host && c.cli === cli && c.checked === m.checked_at);
+    const credit = quotas?.credits.find(c => c.host === m.host && c.cli === cli && c.checked === m.checked_at);
+    return credit?.fresh && !m.fresh ? { ...credit, fresh: false } : credit;
   }
+  const piCredits = $derived((data.seat?.machines ?? []).map(m => creditFor(m, 'pi')).filter(c => c !== undefined));
   function showCredits(host: string, cli: string) {
     const cell = panel.querySelector<HTMLButtonElement>(`[data-credit-cell="${CSS.escape(host + ':' + cli)}"]`);
     cell?.click();
@@ -78,8 +80,8 @@
   function creditStatus(m: Machine, cli: string): [string, string] | undefined {
     if (cli !== 'pi') return undefined;
     const credit = creditFor(m, cli);
-    if (!credit) return undefined;
-    if (creditStale(credit, now, !!quotaError)) return ['Credits stale', 'The last OpenGateway credit check is stale. Starts still follow this machine\'s account allowlist.'];
+    if (!credit && !quotas?.credits.some(c => c.host === m.host && c.cli === cli)) return undefined;
+    if (!credit || creditStale(credit, now, !!quotaError)) return ['Credits stale', 'The last OpenGateway credit check is stale. Starts still follow this machine\'s account allowlist.'];
     if (credit.error) return ['Credits failed', 'OpenGateway credit check failed: ' + creditError(credit.error)];
     if (!credit.snapshot) return undefined;
     if (credit.snapshot.keyStatus === 'suspended') return ['Suspended', 'The OpenGateway key is suspended' + (credit.snapshot.suspensionReason === 'insufficient_balance' ? ': insufficient balance.' : '.') + ' Starts still follow this machine\'s account allowlist.'];
@@ -87,6 +89,7 @@
     return undefined;
   }
   function creditTitle(c: ReturnType<typeof limits>['credits'][number]) {
+    if (creditStale(c, now, !!quotaError)) return 'Stale · observed ' + iso(c.observedAt);
     if (c.error) return creditError(c.error) + ' · observed ' + iso(c.observedAt);
     if (!c.snapshot) return 'No reading · observed ' + iso(c.observedAt);
     return 'Balance ' + usd(c.snapshot.balanceMicros) + ' USD · ' + creditLabel(c, now, false) + ' · observed ' + iso(c.observedAt);
@@ -94,8 +97,8 @@
 </script>
 
 {#snippet summary(cli: string)}
-  {#if cli === 'pi' && quotas?.credits.some(c => c.cli === cli)}
-    {@const readings = quotas.credits.filter(c => c.cli === cli).sort((a, b) => Number(!!creditStale(a, now, !!quotaError)) - Number(!!creditStale(b, now, !!quotaError)) || Number(!!a.error) - Number(!!b.error) || b.observedAt - a.observedAt)}
+  {#if cli === 'pi' && piCredits.length}
+    {@const readings = piCredits.toSorted((a, b) => Number(!!creditStale(a, now, !!quotaError)) - Number(!!creditStale(b, now, !!quotaError)) || b.observedAt - a.observedAt)}
     {@const latest = readings[0]}
     {@const label = creditLabel(latest, now, !!quotaError)}
     {@const issues = readings.filter(c => creditStale(c, now, !!quotaError) || !!c.error || c.snapshot?.keyStatus === 'suspended' || !creditUsable(c, now, !!quotaError))}
@@ -132,7 +135,7 @@
   {@const credit = cli === 'pi' ? creditFor(m, cli) : undefined}
   {@const sample = quotas?.surveys.find(s => s.host === m.host && s.cli === cli && s.checked === m.checked_at)}
   {#if credit}
-    {@const stale = quotaError || !credit.fresh || !m.fresh || elapsed(credit.observedAt, now) || elapsed(credit.checked, now)}
+    {@const stale = creditStale(credit, now, !!quotaError)}
     {@const label = stale ? 'Stale' : credit.error ? creditError(credit.error) : credit.snapshot?.keyStatus === 'suspended' ? 'Suspended' : credit.snapshot ? usd(credit.snapshot.balanceMicros) : 'No reading'}
     <span class="sample" class:expired={!!stale || !!credit.error || credit.snapshot?.keyStatus === 'suspended'} title={creditTitle(credit)}>
       {label} {iso(credit.observedAt).slice(11, 16)}Z
@@ -150,7 +153,7 @@
 {#snippet credit(m: Machine, cli: string)}
   {@const c = creditFor(m, cli)}
   {#if c}
-    {@const stale = quotaError || !c.fresh || !m.fresh || elapsed(c.observedAt, now) || elapsed(c.checked, now)}
+    {@const stale = creditStale(c, now, !!quotaError)}
     <div class="credit">
       <p><strong>OpenGateway credits</strong> · {stale ? 'Stale' : creditLabel(c, now, false)} · observed {iso(c.observedAt)}</p>
       {#if c.error}

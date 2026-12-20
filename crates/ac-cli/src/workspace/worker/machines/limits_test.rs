@@ -119,6 +119,38 @@ fn panel_projects_pi_credits_per_host_with_exact_units_and_freshness() {
     assert_eq!(credits[1]["snapshot"]["balance_micros"], 12340000);
     assert_eq!(credits[0]["fresh"], true);
     assert_eq!(credits[0]["error"], Value::Null);
+    let mut wrong_unit = survey("peer", credit.clone(), at);
+    wrong_unit["agents"]["pi"]["credits"]["snapshot"]["currency"] = json!("EUR");
+    wrong_unit["agents"]["codex"] = wrong_unit["agents"]["pi"].clone();
+    std::fs::write(
+        dir.path().join("worker-peers.json"),
+        json!({"peer":wrong_unit}).to_string(),
+    )
+    .unwrap();
+    let imported = super::panel(dir.path(), &json!({"updated_at":at}));
+    let rows = imported["credits"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0], credits[0]);
+    assert_eq!(rows[1]["host"], "peer");
+    assert_eq!(rows[1]["cli"], "pi");
+    assert_eq!(rows[1]["checked_at"], at);
+    assert_eq!(rows[1]["observed_at"], at);
+    assert_eq!(rows[1]["error"], "invalid");
+    assert!(rows[1]["snapshot"].is_null());
+    assert!(!imported.to_string().contains("EUR"));
+    let mut inconsistent = survey("peer", credit.clone(), at);
+    inconsistent["agents"]["pi"]["credits"] = json!({
+        "observed_at": at, "error": "unavailable", "snapshot": credit["snapshot"]
+    });
+    std::fs::write(
+        dir.path().join("worker-peers.json"),
+        json!({"peer":inconsistent}).to_string(),
+    )
+    .unwrap();
+    let rejected = super::panel(dir.path(), &json!({"updated_at":at}));
+    assert_eq!(rejected["credits"][1]["error"], "invalid");
+    assert!(rejected["credits"][1]["snapshot"].is_null());
+    assert_eq!(rejected["credits"][0], credits[0]);
     let old = at - 1_200_001;
     let old_credit = json!({
         "observed_at": old,

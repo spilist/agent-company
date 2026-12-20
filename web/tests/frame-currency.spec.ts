@@ -959,9 +959,15 @@ test('a Pi credit failure clears to a fresh balance and expired model credit is 
   await expect(detail).toContainText('Balance $0.000000 USD');
   await expect(detail).toContainText('Applicable model credits: $5.000000 USD expires');
   await expect(detail).not.toContainText('(expired)');
+  await expect(detail).toContainText('OpenGateway credits · Active');
+  await expect(detail).toContainText('Key active');
   await page.clock.fastForward(20_000);
   await expect(detail).toContainText('(expired)');
   await expect(cell).toContainText('No credit');
+  await expect(cell).not.toContainText('Active');
+  await expect(detail).toContainText('OpenGateway credits · No credit');
+  await expect(detail).not.toContainText('OpenGateway credits · Active');
+  await expect(detail).toContainText('Key active');
   await page.clock.fastForward(1_210_000);
   await expect(cell).toContainText('Credits stale');
   await expect(cell).toContainText('Stale');
@@ -999,4 +1005,62 @@ test('a fresh suspended credit does not hide Profile not allowed', async ({ page
   const detail = page.getByRole('region', { name: 'CLI details' });
   await expect(detail).toContainText('local · Pi · Not allowed');
   await expect(detail).toContainText('OpenGateway credits');
+});
+
+test('Pi summaries, cells and titles respect the same survey and feed failure', async ({ page }) => {
+  const at = Date.now();
+  let fail = false;
+  let checked = at;
+  const data = await connectPiCredits(page, route => fail ? route.fulfill({ status: 503 }) : route.fulfill({ json: {
+    updated_at: checked, accounts: [],
+    credits: [{ host: 'local', cli: 'pi', checked_at: checked, ...piCredit(checked) }],
+  } }), at);
+  await page.getByRole('button', { name: 'Tokens', exact: true }).click();
+  const cell = page.locator('[data-credit-cell="local:pi"]');
+  const row = page.getByRole('row').filter({ has: cell });
+  const detail = page.getByRole('region', { name: 'CLI details' });
+  const refresh = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(row).toContainText('$12.340000 · Active');
+  data.seat!.machines![0]!.checked_at = at + 1;
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(cell).toContainText('Credits stale');
+  await expect(cell).toContainText('Unconfirmed');
+  await expect(cell).not.toContainText('Ready');
+  await expect(cell).not.toContainText('Active');
+  await expect(cell).toHaveAttribute('title', /stale/i);
+  await expect(cell).not.toHaveAttribute('title', /Active/);
+  await expect(row).not.toContainText('Active');
+  await expect(row).toContainText('No reading');
+  checked++;
+  await refresh();
+  await expect(cell).toContainText('$12.340000');
+  await expect(row).toContainText('$12.340000 · Active');
+  await expect(cell.locator('.sample')).toHaveAttribute('title', /Active/);
+  await cell.click();
+  await expect(detail).toContainText('OpenGateway credits · Active');
+  data.seat!.machines![0]!.agents![0]!.last = { task: 't', report: 'r', reported_at: new Date(at).toISOString(), seat_start: false };
+  data.seat!.machines![0]!.fresh = false;
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(cell).toContainText('Credits stale');
+  await expect(cell.locator('.sample')).toHaveAttribute('title', /^Stale/);
+  await expect(row).not.toContainText('Active');
+  await expect(row).toContainText('Stale');
+  await expect(detail).toContainText('OpenGateway credits · Stale');
+  data.seat!.machines![0]!.fresh = true;
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(row).toContainText('$12.340000 · Active');
+  fail = true;
+  await refresh();
+  await expect(cell).toContainText('Credits stale');
+  await expect(cell.locator('.sample')).toHaveAttribute('title', /^Stale/);
+  await expect(row).not.toContainText('Active');
+  await expect(row).toContainText('Stale');
+  await expect(detail).toContainText('OpenGateway credits · Stale');
+  fail = false;
+  await refresh();
+  await expect(cell).toContainText('$12.340000');
+  await expect(cell.locator('.sample')).toHaveAttribute('title', /Active/);
+  await expect(cell.locator('.sample')).not.toHaveAttribute('title', /Stale/);
+  await expect(row).toContainText('$12.340000 · Active');
+  await expect(detail).toContainText('OpenGateway credits · Active');
 });
