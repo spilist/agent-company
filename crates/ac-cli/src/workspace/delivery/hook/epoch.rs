@@ -24,8 +24,6 @@ pub(super) fn current(endpoint: &str) -> Option<String> {
     Some(text.trim().to_string()).filter(|token| !token.is_empty())
 }
 
-/// Replaces the token every publication is stamped with, so a publication computed from
-/// reads made before this call can never equal the token the hook compares it with.
 pub(in crate::workspace) fn advance(endpoint: &str) -> std::io::Result<()> {
     let Some(file) = named(endpoint, ".epoch") else {
         return Ok(());
