@@ -4,7 +4,7 @@ description: Carry out one task of the company as a worker session in this check
 ---
 
 Use this when a starting line tells this session to carry out a task, or a condition of a goal, as a member of the company.
-The launch instruction or the prompt file it names in the checkout gives `AC` (the `ac` to run), `ENDPOINT`, `KEY` (your credential file) and `TASK`; if the prompt asks you to wait for a credential, poll for it in the shell for ten minutes, longer than the two-minute pass and the peer's 120-second answer, and end the turn only after that; if it is still absent, write the time to `.worker/no-credential`, say so in the terminal and stop. Without a credential, say so in the terminal and stop.
+The launch instruction or the prompt file it names in the checkout gives `AC` (the `ac` to run), `ENDPOINT`, `KEY` (your credential file) and `TASK`; if the prompt asks you to wait for a credential, poll for it in the shell in chunks of 90 seconds for ten minutes, longer than the two-minute pass and the peer's 120-second answer, and end the turn only after that; if it is still absent, write the time to `.worker/no-credential`, say so in the terminal and stop. Without a credential, say so in the terminal and stop.
 [AGENTS.md](../../../AGENTS.md) owns how to work here and the [worker contract](<../../../crates/ac-cli/src/workspace/worker/Worker Contract.md>) how this session was started and will be closed; this page adds only the order.
 Read the [standing decisions](<../../../docs/Standing Decisions.md>) before planning; a question they answer is not a block.
 
