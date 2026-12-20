@@ -1,4 +1,6 @@
 mod actions;
+mod checkpoints;
+use checkpoints::{Checkpoints, save_cursors};
 #[cfg(test)]
 mod clock_tests;
 mod friction;
@@ -16,6 +18,7 @@ use crate::journal::types::Task;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::json;
 use std::{path::Path, time::Duration};
+use summary::Item;
 
 /// The default KST clock hour of the first daily retro.
 pub const DEFAULT_HOUR: u64 = 9;
@@ -198,10 +201,11 @@ fn check(db: &Connection, clock: &str) -> Result<Check> {
 
 struct Retrospective {
     actions: String,
-    completed: Vec<String>,
-    blocked: Vec<String>,
-    decisions: Vec<String>,
-    promises: Vec<String>,
+    omitted: serde_json::Value,
+    completed: Vec<Item>,
+    blocked: Vec<Item>,
+    decisions: Vec<Item>,
+    promises: Vec<Item>,
     overdue: u64,
 }
 
@@ -211,49 +215,7 @@ fn in_window(at: &str, start: &str, end: &str) -> bool {
     at[..19.min(at.len())] >= start[..19] && at[..19.min(at.len())] <= end[..19]
 }
 
-pub(super) struct Checkpoints {
-    pub(super) journal: Option<i64>,
-    pub(super) request: Option<i64>,
-    pub(super) comment: Option<i64>,
-}
-
-impl Checkpoints {
-    pub(super) fn read(db: &Connection) -> Result<Self> {
-        let cursor = |key: &str| -> Result<Option<i64>> {
-            Ok(db
-                .query_row(
-                    "SELECT value FROM workspace_settings WHERE key=?1",
-                    [key],
-                    |r| r.get(0),
-                )
-                .optional()?)
-        };
-        let journal = cursor(JOURNAL_CURSOR)?;
-        let request = cursor(REQUEST_CURSOR)?;
-        let saved_comment = cursor(COMMENT_CURSOR)?;
-        let body: Option<i64> = db.query_row(
-            "SELECT max(c.sequence) FROM workspace_retros r JOIN workspace_comments c ON c.id=r.id||'-body'",
-            [],
-            |r| r.get(0),
-        )?;
-        let comment = match (saved_comment, body) {
-            (Some(saved), Some(body)) => Some(saved.max(body)),
-            (saved, body) => saved.or(body),
-        };
-        Ok(Self {
-            journal,
-            request,
-            comment,
-        })
-    }
-
-    pub(super) fn legacy(&self) -> bool {
-        self.journal.is_none() || self.request.is_none() || self.comment.is_none()
-    }
-}
-
-/// Only recorded items in the window are listed, each with its id and time;
-/// a kind with nothing recorded says so instead of inventing a number.
+/// Select newly committed records and current open promises with their source IDs.
 fn collect(db: &Connection, end: &str) -> Result<Retrospective> {
     let tasks: Vec<Task> =
         crate::journal::store::query(db, "SELECT document FROM tasks ORDER BY id", [])?;
@@ -276,12 +238,18 @@ fn collect(db: &Connection, end: &str) -> Result<Retrospective> {
         let title = &task.requirements().title;
         for a in &task.assessments {
             if a.verdict == crate::journal::types::Verdict::Accept && changed(&a.id)? {
-                completed.push(format!("{} ({}, {})", title, task.id, a.recorded_at));
+                completed.push(Item(
+                    format!("{} ({}, {})", title, task.id, a.recorded_at),
+                    json!(a.id),
+                ));
             }
         }
         for r in &task.reports {
             if r.outcome == crate::journal::types::Outcome::Waiting && changed(&r.id)? {
-                blocked.push(format!("{} ({}, {})", title, task.id, r.recorded_at));
+                blocked.push(Item(
+                    format!("{} ({}, {})", title, task.id, r.recorded_at),
+                    json!(r.id),
+                ));
             }
         }
     }
@@ -291,7 +259,7 @@ fn collect(db: &Connection, end: &str) -> Result<Retrospective> {
          FROM workspace_answers a JOIN workspace_comments c ON c.id=a.id JOIN workspace_questions q ON q.id=a.question
          WHERE c.actor='commander' ORDER BY 2,c.sequence",
     )?;
-    let decisions: Vec<String> = stmt
+    let decisions: Vec<Item> = stmt
         .query_map([], |row| {
             Ok((
                 row.get::<_, String>(0)?,
@@ -312,11 +280,14 @@ fn collect(db: &Connection, end: &str) -> Result<Retrospective> {
                     .is_some_and(|(seq, last)| seq > last)
         })
         .map(|(body, at, id, _, _)| {
-            format!(
-                "{} ({}, {})",
-                body.lines().next().unwrap_or_default(),
-                id,
-                at
+            Item(
+                format!(
+                    "{} ({}, {})",
+                    body.lines().next().unwrap_or_default(),
+                    id,
+                    at
+                ),
+                json!(id),
             )
         })
         .collect();
@@ -336,21 +307,26 @@ fn collect(db: &Connection, end: &str) -> Result<Retrospective> {
         .map(|r| r.map_err(Into::into))
         .collect::<Result<Vec<_>>>()?;
     let overdue = rows.iter().filter(|r| r.4).count() as u64;
-    let promises: Vec<String> = rows
+    let promises: Vec<Item> = rows
         .into_iter()
         .map(|(id, body, deadline, at, late)| {
-            format!(
-                "{} · 마감 {}{} ({}, {})",
-                body.lines().next().unwrap_or_default(),
-                deadline,
-                if late { " (연체)" } else { "" },
-                id,
-                at
+            Item(
+                format!(
+                    "{} · 마감 {}{} ({}, {})",
+                    body.lines().next().unwrap_or_default(),
+                    deadline,
+                    if late { " (연체)" } else { "" },
+                    id,
+                    at
+                ),
+                json!(id),
             )
         })
         .collect();
+    let mut omitted = json!({});
     Ok(Retrospective {
-        actions: actions::summary(db, &tasks)?,
+        actions: actions::summary(db, &tasks, &mut omitted)?,
+        omitted,
         completed,
         blocked,
         decisions,
@@ -364,6 +340,17 @@ fn retro_id(window_end: &str) -> String {
 }
 
 pub(super) fn post(db: &Connection, key: &str, thread: &str, body: &str, at: &str) -> Result<()> {
+    post_indexed(db, key, thread, body, at, None)
+}
+
+fn post_indexed(
+    db: &Connection,
+    key: &str,
+    thread: &str,
+    body: &str,
+    at: &str,
+    omitted: Option<serde_json::Value>,
+) -> Result<()> {
     let request = Request {
         key: key.into(),
         actor: "controller".into(),
@@ -383,7 +370,15 @@ pub(super) fn post(db: &Connection, key: &str, thread: &str, body: &str, at: &st
             report: None,
         },
     };
-    operations::append_comment(db, &request, thread, body, at)?;
+    operations::append_anchored(
+        db,
+        &request,
+        thread,
+        body,
+        &[],
+        omitted.map(operations::Anchor::Retro),
+        at,
+    )?;
     Ok(())
 }
 
@@ -430,7 +425,8 @@ fn publish(tx: &Connection, start: &str, end: &str, at: &str) -> Result<()> {
         r.blocked.len(),
         r.overdue
     );
-    let body = summary::details(
+    let key = format!("{id}-body");
+    let (body, omitted) = summary::details(
         format!(
             "회고 {start} ~ {end} (UTC){}\n{}\n{summary}",
             if legacy {
@@ -441,11 +437,12 @@ fn publish(tx: &Connection, start: &str, end: &str, at: &str) -> Result<()> {
             r.actions
         ),
         [
-            ("끝난 일", &r.completed),
-            ("막힌 일", &r.blocked),
-            ("사령관 결정", &r.decisions),
-            ("열린 약속", &r.promises),
+            ("assessments", "끝난 일", &r.completed),
+            ("reports", "막힌 일", &r.blocked),
+            ("answers", "사령관 결정", &r.decisions),
+            ("promises", "열린 약속", &r.promises),
             (
+                "friction",
                 "PR 마찰 (미기록은 미확인) · 반복 원인 하나의 담당자와 다음 작업 결과를 답글로 남기세요",
                 &friction::lines(tx, start, end)?,
             ),
@@ -454,33 +451,19 @@ fn publish(tx: &Connection, start: &str, end: &str, at: &str) -> Result<()> {
             "\n{}\n레거시에서 옮긴 것\n- 이관 원장이 없어 확인할 수 없습니다.",
             summary::test_review(tx)?
         ),
+        &key,
+        r.omitted,
     );
     tx.execute(
         "INSERT OR IGNORE INTO workspace_threads(id,target_key,target,revision,generation,session) VALUES (?1,'main',?2,1,1,NULL)",
         params![thread, serde_json::to_string(&Target::Main)?],
     )?;
     super::threads::initial_route(tx, &thread, None)?;
-    post(tx, &format!("{id}-body"), &thread, &body, at)?;
+    post_indexed(tx, &key, &thread, &body, at, omitted)?;
     tx.execute(
         "INSERT INTO workspace_retros(id,thread,window_start,window_end,next_proposal,created_at) VALUES (?1,?2,?3,?4,?5,?6)",
         params![id, thread, start, end, summary, at],
     )?;
     save_cursors(tx)?;
-    Ok(())
-}
-
-fn save_cursors(tx: &Connection) -> Result<()> {
-    for (key, table) in [
-        (JOURNAL_CURSOR, "journal"),
-        (REQUEST_CURSOR, "workspace_requests"),
-        (COMMENT_CURSOR, "workspace_comments"),
-    ] {
-        let sequence: i64 = tx.query_row(
-            &format!("SELECT coalesce(max(sequence),0) FROM {table}"),
-            [],
-            |r| r.get(0),
-        )?;
-        store(tx, key, sequence.try_into()?)?;
-    }
     Ok(())
 }

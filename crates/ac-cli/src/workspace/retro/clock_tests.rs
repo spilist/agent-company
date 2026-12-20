@@ -114,9 +114,15 @@ fn large_and_backdated_answers_do_not_stop_later_posts() -> Result<()> {
     let mut db = crate::storage::database(&root.join("journal.sqlite3"))?;
     crate::journal::store::begin(&mut db)?.commit()?;
     tick_at(root, "2026-01-01T00:00:00Z")?;
-    assert!(tick_at(root, "2026-01-02T00:01:37.485Z")?.is_none());
     db.execute("INSERT INTO workspace_threads(id,target_key,target,revision,generation) VALUES ('discussion','main','{}',1,1)", [])?;
-    for (id, at) in [("a", "2026-01-01T00:00:30Z"), ("b", "2026-01-02T12:00:00Z")] {
+    for (id, at) in [
+        ("old", "2026-01-01T00:00:30Z"),
+        ("a", "2026-01-01T00:00:30Z"),
+        ("b", "2026-01-02T12:00:00Z"),
+    ] {
+        if id == "a" {
+            assert!(tick_at(root, "2026-01-02T00:01:37.485Z")?.is_none());
+        }
         let q = format!("q-{id}");
         db.execute(
             "INSERT INTO workspace_questions(id,thread,document) VALUES (?1,'discussion','{}')",
@@ -141,7 +147,7 @@ fn large_and_backdated_answers_do_not_stop_later_posts() -> Result<()> {
     let first = view(&db)?.latest.unwrap();
     let body: String = db.query_row(
         "SELECT body FROM workspace_comments WHERE thread=?1",
-        [first.thread],
+        [&first.thread],
         |r| r.get(0),
     )?;
     assert!(body.len() <= 10 * 1024);
@@ -149,6 +155,26 @@ fn large_and_backdated_answers_do_not_stop_later_posts() -> Result<()> {
     assert!(body.contains("backdated decision"));
     assert!(body.contains("2건 생략"));
     assert!(body.contains("questions[].answer"));
+    let reopened = crate::storage::read_database(&root.join("journal.sqlite3"))?;
+    let post = json!(super::super::store::comments_for(
+        &reopened,
+        &[&first.thread]
+    )?);
+    let ids = &post[0]["retro_omitted"]["answers"];
+    assert_eq!(ids, &json!(["a", "b"]));
+    let source: String = reopened.query_row(
+        "SELECT source FROM workspace_comments WHERE id=?1",
+        [post[0]["id"].as_str().unwrap()],
+        |r| r.get(0),
+    )?;
+    assert_eq!(
+        post[0]["source"]["snapshot"],
+        crate::storage::digest(source.as_bytes())
+    );
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&source)?["record"]["retro_omitted"]["answers"],
+        *ids
+    );
     assert!(tick_at(root, "2026-01-04T00:00:00Z")?.is_none());
     let count: i64 = db.query_row("SELECT count(*) FROM workspace_retros", [], |r| r.get(0))?;
     assert_eq!(count, 3);

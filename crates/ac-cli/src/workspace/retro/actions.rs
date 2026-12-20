@@ -3,10 +3,12 @@ use crate::journal::{Verdict, generated::Phase};
 use crate::workspace::board::generated::retro_action;
 use std::collections::HashMap;
 
-/// Only called inside the due post's transaction. Use the actual previous post,
-/// not a rolling day. Both timestamps are UTC milliseconds. Include ties since
-/// an assessment can commit just after the post within the same millisecond.
-pub(super) fn summary(db: &Connection, tasks: &[Task]) -> Result<String> {
+/// Select linked work and record overflow IDs in the publication transaction.
+pub(super) fn summary(
+    db: &Connection,
+    tasks: &[Task],
+    index: &mut serde_json::Value,
+) -> Result<String> {
     let mut query = db.prepare(
         "SELECT json_extract(i.document,'$.object'), t.session
          FROM workspace_retros r JOIN workspace_interpretations i ON i.thread=r.thread
@@ -29,7 +31,7 @@ pub(super) fn summary(db: &Connection, tasks: &[Task]) -> Result<String> {
     if linked.is_empty() {
         body.push_str("\n- 직접 연결된 과제 미확인");
     }
-    let mut omitted = 0;
+    let mut omitted = Vec::new();
     for task in linked {
         let report = task.reports.last();
         let assessment = report.and_then(|r| task.assessment_for(r));
@@ -81,11 +83,15 @@ pub(super) fn summary(db: &Connection, tasks: &[Task]) -> Result<String> {
         if body.len() + line.len() <= 2048 {
             body.push_str(&line);
         } else {
-            omitted += 1;
+            omitted.push(&task.id);
         }
     }
-    if omitted > 0 {
-        body.push_str(&format!("\n- 외 {omitted}건 · 전체는 workspace show → 각 회고 threads[].derived[].task → journal.tasks[]의 reports와 assessments"));
+    if !omitted.is_empty() {
+        index["tasks"] = serde_json::json!(omitted);
+        body.push_str(&format!(
+            "\n- 외 {}건 · 아래 생략 목록의 tasks 참조",
+            omitted.len()
+        ));
     }
     if !body.contains('\n') {
         body.push_str("\n- 진행 중이거나 새로 수락된 과제 없음");

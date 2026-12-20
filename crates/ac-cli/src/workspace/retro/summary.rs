@@ -1,4 +1,8 @@
 use super::{Connection, Result};
+use serde_json::{Value, json};
+
+/// Display text and the original record ID (a group of comment IDs for friction).
+pub(super) struct Item(pub String, pub Value);
 
 /// The daily mutation run's test review as last reported, so that main reads it once a day;
 /// a missing or expired reading says so instead of passing for "nothing to judge".
@@ -21,44 +25,52 @@ pub(super) fn test_review(db: &Connection) -> Result<String> {
     ))
 }
 
-pub(super) fn details(mut body: String, sections: [(&str, &[String]); 5], footer: &str) -> String {
-    const SOURCES: &str = "\n생략한 기록은 ac workspace show ENDPOINT CREDENTIAL_FILE에서 확인하세요.\n- 회고 기간의 journal.tasks[].assessments 및 reports, questions[].answer → comments[].id (인정 시 questions[].recognition.recorded_at)\n- 약속은 promises[], PR 마찰은 comments[].body의 ac:friction: 기록";
-    let sections = sections.map(|(name, items)| {
+pub(super) fn details(
+    mut body: String,
+    sections: [(&str, &str, &[Item]); 5],
+    footer: &str,
+    post: &str,
+    mut omitted: Value,
+) -> (String, Option<Value>) {
+    let sources = format!(
+        "\n생략한 기록은 ac workspace show ENDPOINT CREDENTIAL_FILE → comments[] 중 id={post}의 retro_omitted에서 ID로 찾으세요.\n- tasks, assessments, reports → journal.tasks[] 및 해당 하위 기록\n- answers → questions[].answer, promises → promises[].id, friction → 원인별 댓글 ID 목록. 댓글은 comments[].id로 조회 (수정 시 amended.original)"
+    );
+    let sections = sections.map(|(key, name, items)| {
         let heading = if items.is_empty() {
             format!("\n{name}\n- 해당 기록 없음")
         } else {
             format!("\n{name} · 총 {}건", items.len())
         };
-        (heading, items)
+        (key, heading, items)
     });
     let headings: usize = sections
         .iter()
-        .map(|(heading, items)| heading.len() + format!("\n- {}건 생략", items.len()).len())
+        .map(|(_, heading, items)| heading.len() + format!("\n- {}건 생략", items.len()).len())
         .sum();
     let mut room =
-        (10 * 1024usize).saturating_sub(body.len() + headings + footer.len() + SOURCES.len());
-    let mut omitted = false;
-    for (heading, items) in sections {
+        (10 * 1024usize).saturating_sub(body.len() + headings + footer.len() + sources.len());
+    for (key, heading, items) in sections {
         body.push_str(&heading);
-        let mut skipped = 0;
-        for item in items {
+        let mut skipped = Vec::new();
+        for Item(item, id) in items {
             let size = item.len() + 5 + 2 * item.matches('\n').count();
             if size > room {
-                skipped += 1;
+                skipped.push(id);
                 continue;
             }
             body.push_str("\n- ");
             body.push_str(item);
             room -= size;
         }
-        if skipped > 0 {
-            body.push_str(&format!("\n- {skipped}건 생략"));
-            omitted = true;
+        if !skipped.is_empty() {
+            body.push_str(&format!("\n- {}건 생략", skipped.len()));
+            omitted[key] = json!(skipped);
         }
     }
-    if omitted {
-        body.push_str(SOURCES);
+    let has_omissions = omitted != json!({});
+    if has_omissions {
+        body.push_str(&sources);
     }
     body.push_str(footer);
-    body
+    (body, has_omissions.then_some(omitted))
 }
