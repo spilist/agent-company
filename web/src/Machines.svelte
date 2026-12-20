@@ -128,6 +128,10 @@
     return reason[a.availability] ?? ['Unknown', a.availability];
   }
   const route = (a: Agent) => a.route ? 'Profile ' + a.route.profile + ' · provider ' + a.route.provider + (a.route.readable ? '' : a.name === 'pi' ? ' bills it; starts follow the account allowlist and OpenGateway credits are read' : ' bills it, so ac cannot read its usage') : '';
+  function shown(m: Machine, a: Agent): [string, string] {
+    const base = status(a);
+    return (base[0] === 'Ready' ? statusOverride?.(m, a.name) : undefined) ?? base;
+  }
 </script>
 
 {#snippet report(work: MachineWork, label: string)}
@@ -174,7 +178,7 @@
                 {@const a = cell(m, cli)}
                 <td>
                   {#if a}
-                    {@const [state, explanation] = statusOverride?.(m, cli) ?? status(a)}
+                    {@const [state, explanation] = shown(m, a)}
                     {@const description = [m.host + ' ' + label, state, a.last ? ['Last report ' + stamp(a.last.reported_at), origin(a.last)].filter(Boolean).join(' · ') : a.test ? 'Test only' : '', pickup[a.pickup]].filter(Boolean).join(', ')}
                     <button data-credit-cell={`${m.host}:${cli}`} aria-pressed={host === m && agent === a} aria-label={description} aria-describedby={evidence ? `limit-${col}-${cli}` : undefined} title={explanation}
                       class:warn={serviceMissing(a) || a.availability === 'Quota exhausted' || state === 'Credits failed' || state === 'Suspended' || state === 'No credit'} class:ready={state === 'Ready'}
@@ -203,9 +207,9 @@
       </section>
     {:else if host}
       <section aria-label={agent ? 'CLI details' : 'Machine details'}>
-        <strong>{host.host}{agent ? ' · ' + agent.label + ' · ' + (statusOverride?.(host, agent.name)?.[0] ?? status(agent)[0]) : ''}</strong>
+        <strong>{host.host}{agent ? ' · ' + agent.label + ' · ' + shown(host, agent)[0] : ''}</strong>
         {#if agent}
-          <p>{statusOverride?.(host, agent.name)?.[1] ?? status(agent)[1]}</p>
+          <p>{shown(host, agent)[1]}</p>
           {#if agent.route}<p>{route(agent)}</p>{/if}
           {#if credit}{@render credit(host, agent.name)}{/if}
         {:else if host.local && host.checked_at == null}

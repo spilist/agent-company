@@ -147,6 +147,8 @@ fn http_failures_recover_without_leaking_key_or_body() {
     let (base, requests) = serve(vec![
         (503, "service private-body-canary".into()),
         (401, "private-body-canary".into()),
+        (403, "guardrail private-body-canary".into()),
+        (200, "{not json".into()),
         (200, body()),
     ]);
     let at = 1_790_000_000_000;
@@ -155,20 +157,24 @@ fn http_failures_recover_without_leaking_key_or_body() {
     assert_eq!(failed.snapshot, None);
     let denied = observe(&format!("{base}/v1/credits"), Some(canary), || at + 1);
     assert_eq!(denied.error, Some(Error::Unauthorized));
-    let recovered = observe(&format!("{base}/v1/credits"), Some(canary), || at + 2);
+    let suspended = observe(&format!("{base}/v1/credits"), Some(canary), || at + 2);
+    assert_eq!(suspended.error, Some(Error::Suspended));
+    let malformed = observe(&format!("{base}/v1/credits"), Some(canary), || at + 3);
+    assert_eq!(malformed.error, Some(Error::Invalid));
+    let recovered = observe(&format!("{base}/v1/credits"), Some(canary), || at + 4);
     assert_eq!(recovered.error, None);
-    assert_eq!(recovered.observed_at, at + 2);
+    assert_eq!(recovered.observed_at, at + 4);
     assert_eq!(
         recovered.snapshot.as_ref().unwrap().balance_micros,
         12_340_000
     );
     let seen = requests.lock().unwrap();
-    assert_eq!(seen.len(), 3);
+    assert_eq!(seen.len(), 5);
     assert!(
         seen.iter()
             .all(|request| request.contains(&format!("Bearer {canary}")))
     );
-    for reading in [failed, denied, recovered] {
+    for reading in [failed, denied, suspended, malformed, recovered] {
         let text = serde_json::to_string(&reading).unwrap();
         assert!(!text.contains(canary));
         assert!(!text.contains("private-body-canary"));
@@ -197,4 +203,40 @@ fn freshness_uses_twenty_minutes_and_two_minutes_without_reset() {
         }
         .fresh(at)
     );
+}
+
+#[test]
+fn irrelevant_malformed_model_credits_are_ignored_and_exact_patterns_match() {
+    let mut value: Value = serde_json::from_str(&body()).unwrap();
+    value["model_credits"] = json!([
+        {"models":["other/*"]},
+        {"models":[]},
+        "not an object",
+        {"models":["deepseek/deepseek-v4.1-flash-eco"],"remaining":1.25,"expires_at":"2026-12-31T00:00:00Z"},
+        {"models":["deepseek*"],"remaining":9.0,"expires_at":"2026-12-31T00:00:00Z"}
+    ]);
+    let parsed = parse_snapshot(value.to_string().as_bytes()).unwrap();
+    assert_eq!(parsed.model_credits.len(), 1);
+    assert_eq!(parsed.model_credits[0].remaining_micros, 1_250_000);
+    let mut broken = value.clone();
+    broken["model_credits"][3]["remaining"] = json!(null);
+    assert!(parse_snapshot(broken.to_string().as_bytes()).is_none());
+}
+
+#[test]
+fn decimal_units_reject_exponents_extra_precision_and_overflow() {
+    assert_eq!(parse_micros("0.000001"), Some(1));
+    assert_eq!(parse_micros("-1.500000"), Some(-1_500_000));
+    assert_eq!(parse_micros("12"), Some(12_000_000));
+    for bad in [
+        "1.2300000",
+        "1e2",
+        "1E2",
+        "+1",
+        "",
+        ".5",
+        "99999999999999999999",
+    ] {
+        assert_eq!(parse_micros(bad), None, "{bad}");
+    }
 }

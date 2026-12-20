@@ -108,6 +108,10 @@ export function condition(a: Account, now: number, failed: boolean) {
   return a.current ? '' : 'Unverified';
 }
 
+export function iso(at: number) {
+  return new Date(at).toISOString();
+}
+
 export function usd(micros: number | null | undefined) {
   if (micros == null) return '—';
   const sign = micros < 0 ? '-' : '';
@@ -144,4 +148,14 @@ export function creditLabel(c: Credit, now: number, failed = false) {
   if (!c.snapshot) return 'No reading';
   if (c.snapshot.keyStatus === 'suspended') return 'Suspended';
   return creditUsable(c, now, failed) ? 'Active' : 'No credit';
+}
+
+export function creditSummary(c: Credit, now: number, failed = false) {
+  const label = creditLabel(c, now, failed);
+  if (!c.snapshot || c.error) return label;
+  const parts = [usd(c.snapshot.balanceMicros), label];
+  if (c.snapshot.availableMicros !== c.snapshot.balanceMicros) parts.push('Available ' + usd(c.snapshot.availableMicros));
+  const credits = usableModelCredits(c.snapshot, now).length;
+  if (credits) parts.push(credits + ' model credit' + (credits === 1 ? '' : 's'));
+  return parts.join(' · ');
 }

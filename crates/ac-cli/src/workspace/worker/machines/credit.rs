@@ -174,30 +174,40 @@ fn parse_snapshot(bytes: &[u8]) -> Option<Snapshot> {
     }
     let mut model_credits = Vec::new();
     for credit in credits {
-        let credit = credit.as_object()?;
-        let patterns = credit.get("models")?.as_array()?;
+        let Some(credit) = credit.as_object() else {
+            continue;
+        };
+        let Some(patterns) = credit.get("models").and_then(Value::as_array) else {
+            continue;
+        };
         if patterns.is_empty() || patterns.len() > 16 {
-            return None;
+            continue;
         }
         let mut applicable = false;
+        let mut valid = true;
         for pattern in patterns {
-            let pattern = pattern.as_str()?;
-            if pattern.is_empty() || pattern.len() > 128 {
-                return None;
+            match pattern.as_str() {
+                Some(pattern) if !pattern.is_empty() && pattern.len() <= 128 => {
+                    applicable |= applies(pattern, MODEL);
+                }
+                _ => {
+                    valid = false;
+                    break;
+                }
             }
-            applicable |= applies(pattern, MODEL);
+        }
+        if !valid || !applicable {
+            continue;
         }
         let remaining_micros = micros(credit.get("remaining")?)?;
         if remaining_micros < 0 {
             return None;
         }
         let expires_at = iso_ms(credit.get("expires_at")?.as_str()?)?;
-        if applicable {
-            model_credits.push(ModelCredit {
-                remaining_micros,
-                expires_at,
-            });
-        }
+        model_credits.push(ModelCredit {
+            remaining_micros,
+            expires_at,
+        });
     }
     let key = object.get("key")?.as_object()?;
     let key_status = match key.get("status")?.as_str()? {

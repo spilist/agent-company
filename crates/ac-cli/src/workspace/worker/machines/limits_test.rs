@@ -145,3 +145,45 @@ fn panel_projects_pi_credits_per_host_with_exact_units_and_freshness() {
     assert_eq!(failed["credits"][0]["snapshot"], Value::Null);
     assert!(failed["credits"][0]["fresh"] == true);
 }
+
+#[test]
+fn credit_freshness_requires_both_survey_and_observation_and_old_surveys_have_no_credit() {
+    let at = super::super::now();
+    let dir = tempfile::tempdir().unwrap();
+    let snapshot = json!({
+        "currency":"USD","balance_micros":1,"credit_limit_micros":null,"available_balance_micros":1,
+        "model_credits":[],"key_status":"active","suspension_reason":null,"spending_limit":null
+    });
+    let survey = |checked: u64, observed: u64| {
+        json!({"host":"local","checked_at":checked,"agents":{"pi":{
+            "profile":"recognized","observer":true,"configured":true,"quota":null,
+            "route":{"profile":"pi","provider":"opengateway","readable":false,"listed":true},
+            "credits":{"observed_at":observed,"error":null,"snapshot":snapshot}
+        }}})
+    };
+    for (checked, observed, fresh) in [
+        (at, at - 1_200_001, false),
+        (at - 1_200_001, at, false),
+        (at, at + 60_000, true),
+        (at, at + 200_000, false),
+    ] {
+        std::fs::write(
+            dir.path().join("worker-local.json"),
+            json!([survey(checked, observed), []]).to_string(),
+        )
+        .unwrap();
+        let view = super::panel(dir.path(), &json!({"updated_at":at}));
+        assert_eq!(view["credits"][0]["fresh"], fresh, "{checked} {observed}");
+    }
+    let old = json!({"host":"local","checked_at":at,"agents":{"pi":{
+        "profile":"recognized","observer":true,"configured":true,"quota":null,
+        "route":{"profile":"pi","provider":"opengateway","readable":false,"listed":true}
+    }}});
+    std::fs::write(
+        dir.path().join("worker-local.json"),
+        json!([old, []]).to_string(),
+    )
+    .unwrap();
+    let view = super::panel(dir.path(), &json!({"updated_at":at}));
+    assert_eq!(view["credits"], json!([]));
+}
