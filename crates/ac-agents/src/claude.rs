@@ -1,4 +1,6 @@
-use super::{Agent, Decoded, Event, Lineage, Located, Marks, Result, Turn, Vars, required};
+use super::{
+    Agent, Decoded, Event, Lineage, Located, Marks, ReceiptRow, Result, Turn, Vars, required,
+};
 use serde_json::{Value, json};
 use std::{
     collections::{HashMap, HashSet},
@@ -95,6 +97,14 @@ impl Agent for Claude {
             path: transcript.map(PathBuf::from),
             ..Default::default()
         }
+    }
+
+    fn command_surface(&self, text: &str) -> Option<String> {
+        command(text)
+    }
+
+    fn unarchived_receipt_rows(&self, log: &[u8]) -> Vec<ReceiptRow> {
+        unarchived_receipt_rows(self, log)
     }
 
     /// Follows parent links from the last main-thread record, so rewound branches are excluded.
@@ -245,4 +255,135 @@ fn decode(record: &Value) -> Result<Option<Event>> {
         content,
         record: json!({"timestamp": record["timestamp"], "payload": record}),
     }))
+}
+
+fn command(text: &str) -> Option<String> {
+    let (message, rest) = match text.strip_prefix("<command-message>") {
+        Some(tag) => {
+            let (message, rest) = tag.split_once("</command-message>")?;
+            (Some(message), rest.trim_start())
+        }
+        None => (None, text),
+    };
+    let (name, rest) = rest
+        .strip_prefix("<command-name>/")?
+        .split_once("</command-name>")?;
+    if name.is_empty()
+        || name.contains(['<', '>'])
+        || name.contains(char::is_whitespace)
+        || message.is_some_and(|message| message != name)
+    {
+        return None;
+    }
+    let rest = rest.trim();
+    let args = if rest.is_empty() {
+        ""
+    } else {
+        rest.strip_prefix("<command-args>")?
+            .strip_suffix("</command-args>")?
+    };
+    if args.contains("</command-args>") {
+        return None;
+    }
+    Some(if args.is_empty() {
+        format!("/{name}")
+    } else {
+        format!("/{name} {args}")
+    })
+}
+
+fn delivered(
+    claude: &Claude,
+    row: &Value,
+    absorbed: &HashMap<String, String>,
+) -> Option<ReceiptRow> {
+    let content = match row["type"].as_str()? {
+        "user" => &row["message"]["content"],
+        "attachment" if row["attachment"]["type"] == "queued_command" => {
+            &row["attachment"]["prompt"]
+        }
+        _ => return None,
+    };
+    if row["isSidechain"] == true
+        || !matches!(claude.decode(row), Ok(decoded) if decoded.event.is_none())
+    {
+        return None;
+    }
+    let text = match content {
+        Value::String(text) => text.clone(),
+        Value::Array(blocks) => blocks
+            .iter()
+            .filter(|block| block["type"] == "text")
+            .filter_map(|block| block["text"].as_str())
+            .collect::<Vec<_>>()
+            .join("\n"),
+        _ => return None,
+    };
+    let delivered_at = row["attachment"]["delivery_id"]
+        .as_str()
+        .and_then(|id| absorbed.get(id))
+        .or(row["timestamp"].as_str().map(str::to_owned).as_ref())
+        .cloned();
+    let origin_kind = row["origin"]["kind"]
+        .as_str()
+        .or(row["attachment"]["origin"]["kind"].as_str())
+        .map(str::to_owned);
+    Some(ReceiptRow::Delivered {
+        id: row["uuid"].as_str().map(str::to_owned),
+        text,
+        delivered_at,
+        marks: claude.marks(row),
+        origin_kind,
+    })
+}
+
+fn unarchived_receipt_rows(claude: &Claude, log: &[u8]) -> Vec<ReceiptRow> {
+    let mut rows = Vec::new();
+    let mut absorbed: HashMap<String, String> = HashMap::new();
+    let mut enqueued: Option<(String, Option<String>)> = None;
+    for line in log.split(|&byte| byte == b'\n') {
+        let Ok(row) = serde_json::from_slice::<Value>(line) else {
+            continue;
+        };
+        if row["type"] != "queue-operation" {
+            rows.extend(delivered(claude, &row, &absorbed));
+            continue;
+        }
+        let content = row["content"].as_str();
+        let at = row["timestamp"].as_str().map(str::to_owned);
+        let previous = enqueued.take();
+        match row["operation"].as_str() {
+            Some("enqueue") => enqueued = content.map(|text| (text.to_owned(), at)),
+            Some("remove") => {
+                if let (Some(id), Some(at)) = (row["deliveryId"].as_str(), at) {
+                    absorbed.insert(id.to_owned(), at);
+                }
+            }
+            Some("popAll") => {
+                if let Some((text, queued_at)) =
+                    previous.filter(|(text, _)| Some(text.as_str()) == content)
+                {
+                    rows.push(ReceiptRow::Withdrawn { text, queued_at });
+                }
+            }
+            _ => {}
+        }
+    }
+    let redelivered = |index: usize, text: &str| {
+        rows[index + 1..]
+            .iter()
+            .any(|row| matches!(row, ReceiptRow::Delivered { text: later, .. } if later == text))
+    };
+    let keep: Vec<bool> = rows
+        .iter()
+        .enumerate()
+        .map(|(index, row)| match row {
+            ReceiptRow::Withdrawn { text, .. } => !redelivered(index, text),
+            ReceiptRow::Delivered { .. } => true,
+        })
+        .collect();
+    rows.into_iter()
+        .zip(keep)
+        .filter_map(|(row, keep)| keep.then_some(row))
+        .collect()
 }

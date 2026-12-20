@@ -258,3 +258,40 @@ fn only_a_lone_prompt_popped_back_undelivered_is_withdrawn() {
     ]);
     unknown(&read(&rows, &[(1, "first"), (10, "draft")]), &[2]);
 }
+
+#[test]
+fn the_window_includes_its_limit_and_tied_receipts_pair_once_each() {
+    let accounted = |shown: &Value| {
+        let fresh = &shown["freshness"];
+        assert_eq!(fresh["captured_later"], 0, "{fresh}");
+        fresh["captures"]["unarchived"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| row["id"].as_i64().unwrap())
+            .collect::<Vec<_>>()
+    };
+    for (record, receipt) in [(70, 10), (10, 70)] {
+        let shown = read(
+            &[person("p-1", 1, "first"), notified("n-1", record, "<n1>")],
+            &[(1, "first"), (receipt, "<n1>")],
+        );
+        assert_eq!(accounted(&shown), [2]);
+    }
+    for (record, receipt) in [(71, 10), (10, 71)] {
+        let shown = read(
+            &[person("p-1", 1, "first"), notified("n-1", record, "<n1>")],
+            &[(1, "first"), (receipt, "<n1>")],
+        );
+        unknown(&shown, &[2]);
+    }
+    let shown = read(
+        &[
+            person("p-1", 1, "first"),
+            meta("m-1", 30, "check"),
+            meta("m-2", 30, "check"),
+        ],
+        &[(1, "first"), (30, "check"), (30, "check")],
+    );
+    assert_eq!(accounted(&shown), [2, 3]);
+}

@@ -63,41 +63,6 @@ fn account(
         .collect()
 }
 
-fn command(text: &str) -> Option<String> {
-    let (message, rest) = match text.strip_prefix("<command-message>") {
-        Some(tag) => {
-            let (message, rest) = tag.split_once("</command-message>")?;
-            (Some(message), rest.trim_start())
-        }
-        None => (None, text),
-    };
-    let (name, rest) = rest
-        .strip_prefix("<command-name>/")?
-        .split_once("</command-name>")?;
-    if name.is_empty()
-        || name.contains(['<', '>'])
-        || name.contains(char::is_whitespace)
-        || message.is_some_and(|message| message != name)
-    {
-        return None;
-    }
-    let rest = rest.trim();
-    let args = if rest.is_empty() {
-        ""
-    } else {
-        rest.strip_prefix("<command-args>")?
-            .strip_suffix("</command-args>")?
-    };
-    if args.contains("</command-args>") {
-        return None;
-    }
-    Some(if args.is_empty() {
-        format!("/{name}")
-    } else {
-        format!("/{name} {args}")
-    })
-}
-
 fn align(
     hooks: &HookData,
     archived: &[ArchivedUser],
@@ -126,8 +91,8 @@ fn align(
             .entry(Cow::Borrowed(&event.text))
             .or_default()
             .push(i);
-        if agent == "claude"
-            && let Some(surface) = command(&event.text)
+        if let Some(surface) =
+            ac_agents::agent(agent).and_then(|adapter| adapter.command_surface(&event.text))
         {
             by_text.entry(Cow::Owned(surface)).or_default().push(i);
         }
@@ -245,7 +210,7 @@ mod tests {
                 text: "notice".into(),
                 at: Some(100),
             }],
-            source_pairs: vec![("claude".into(), "/no/such/log".into())],
+            source_pairs: vec![("provider".into(), "/no/such/log".into())],
             null_source_rows: 0,
             gaps: 0,
         };
