@@ -116,7 +116,7 @@ test('device settings preserve the selected route on errors and verify Overlord 
 
 test('worker reuses an exact workspace window and navigates another one to the safe target', async () => {
   const code = await readFile('static/sw.js', 'utf8');
-  async function click(clients: any[], url: string) {
+  async function click(clients: any[], url: string, mode: 'ok' | 'null' | 'reject' = 'ok') {
     const handlers: Record<string, (event: any) => void> = {};
     const opened: string[] = [], navigated: string[] = [], messages: unknown[] = [];
     let focused = 0;
@@ -124,7 +124,12 @@ test('worker reuses an exact workspace window and navigates another one to the s
       ...client,
       postMessage: (message: unknown) => messages.push(message),
       focus: async () => { focused += 1; return undefined; },
-      navigate: async (to: string) => { navigated.push(to); return { focus: async () => { focused += 1; } }; },
+      ...(client.navigate === null ? {} : { navigate: async (to: string) => {
+        navigated.push(to);
+        if (mode === 'null') return null;
+        if (mode === 'reject') throw new Error('navigation refused');
+        return { focus: async () => { focused += 1; } };
+      } }),
     }));
     const fake = {
       location: { origin: 'https://ac.test' },
@@ -141,8 +146,15 @@ test('worker reuses an exact workspace window and navigates another one to the s
   expect(await click([], '/agent-company/ac/mission:test/thread')).toEqual({ opened: [target], navigated: [], messages: [], focused: 0 });
   expect(await click([], 'https://evil.test/agent-company/')).toEqual({ opened: ['https://ac.test/agent-company/'], navigated: [], messages: [], focused: 0 });
   expect(await click([{ url: target }], '/agent-company/ac/mission:test/thread')).toEqual({ opened: [], navigated: [], messages: [{ type: 'ac-push-open', url: target }], focused: 1 });
+  expect(await click([{ url: target + '?decision=q1' }], '/agent-company/ac/mission:test/thread')).toEqual({ opened: [], navigated: [], messages: [{ type: 'ac-push-open', url: target }], focused: 1 });
+  expect(await click([{ url: 'https://ac.test/agent-company/ac/mission:test/thread?conversation' }], '/agent-company/ac/mission:test/thread')).toEqual({ opened: [], navigated: [], messages: [{ type: 'ac-push-open', url: target }], focused: 1 });
+  expect(await click([{ url: 'https://ac.test/agent-company' }], '/agent-company/')).toEqual({ opened: [], navigated: [], messages: [{ type: 'ac-push-open', url: 'https://ac.test/agent-company/' }], focused: 1 });
   const other = 'https://ac.test/agent-company/other';
   expect(await click([{ url: other }], '/agent-company/ac/mission:test/thread')).toEqual({ opened: [], navigated: [target], messages: [], focused: 1 });
+  expect(await click([{ url: 'https://ac.test/agent-company/?wiki=p1' }], '/agent-company/ac/mission:test/thread')).toEqual({ opened: [], navigated: [target], messages: [], focused: 1 });
+  expect(await click([{ url: other }], '/agent-company/ac/mission:test/thread', 'null')).toEqual({ opened: [target], navigated: [target], messages: [], focused: 0 });
+  expect(await click([{ url: other }], '/agent-company/ac/mission:test/thread', 'reject')).toEqual({ opened: [target], navigated: [target], messages: [], focused: 0 });
+  expect(await click([{ url: other, navigate: null }], '/agent-company/ac/mission:test/thread')).toEqual({ opened: [target], navigated: [], messages: [], focused: 0 });
   expect(await click([{ url: 'https://evil.test/agent-company/x' }], '/agent-company/ac/mission:test/thread')).toEqual({ opened: [target], navigated: [], messages: [], focused: 0 });
 });
 
@@ -381,6 +393,8 @@ test.describe('push notification open', () => {
       await expect(status).toHaveCSS('pointer-events', 'none');
       await expect(frame).toBeVisible();
       await expect(frame).toHaveJSProperty('inert', false);
+      await expect(pane).toHaveCount(1);
+      await expect(edit).toHaveCount(1);
       await expect(pane).toContainText('Old message');
       await expect(edit).toHaveValue('Unsaved edit that must survive');
       await expect(edit).toBeFocused();
@@ -407,12 +421,15 @@ test.describe('push notification open', () => {
       await expect(frame).toHaveJSProperty('inert', false);
       await expect(edit).toHaveValue('Unsaved edit that must survive!');
       await expect(edit).toBeFocused();
+      await page.keyboard.type('?');
+      await expect(edit).toHaveValue('Unsaved edit that must survive!?');
       failed.resolve();
       await expect(status).toHaveCount(0);
+      await expect(page.locator('[data-notice="workspace-disconnected"]')).toBeVisible();
       await expect(pane).toBeVisible();
       await expect(frame).toBeVisible();
       await expect(frame).toHaveJSProperty('inert', false);
-      await expect(edit).toHaveValue('Unsaved edit that must survive!');
+      await expect(edit).toHaveValue('Unsaved edit that must survive!?');
       await expect(edit).toBeFocused();
       await expect(page).toHaveURL(url);
       await page.unroute('**/api/state');
@@ -459,8 +476,11 @@ test.describe('push notification open', () => {
       await page.evaluate(() => window.dispatchEvent(new Event('online')));
       await expect.poll(() => page.evaluate(() => (window as any).__oldStarted)).toBe(true);
       await f.apply('fixture-codex', { operation: 'comment', thread, body: 'New message from push' });
+      const fresh = Promise.withResolvers<void>();
+      await page.route('**/api/state', async route => { await fresh.promise; await route.continue(); });
       await page.evaluate(target => navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { type: 'ac-push-open', url: target } })), url);
       await expect(page.locator('[data-notice="workspace-target-updating"]')).toBeVisible();
+      fresh.resolve();
       await expect(pane).toContainText('New message from push');
       await expect(page.locator('[data-notice="workspace-target-updating"]')).toHaveCount(0);
       await expect(field).toHaveValue('하');

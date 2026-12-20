@@ -51,7 +51,7 @@
     "role": "status",
     "lifetime": { "kind": "cause" },
     "where": "routes/+page.svelte: compact fixed progress while an already-drawn view refreshes for a matching notification",
-    "disappears": "Cause: the in-place refresh finishes or fails, or the page is hidden or replaced"
+    "disappears": "Cause: the in-place refresh finishes or fails, or the page is replaced"
   },
   "workspace-not-found": {
     "role": "status",
