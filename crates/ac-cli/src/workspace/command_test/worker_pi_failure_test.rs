@@ -329,7 +329,7 @@ fn pass_named(w: &Workspace, name: &str) -> Value {
 
 #[test]
 fn a_reported_pi_waits_for_child_exit_and_a_fresh_vacancy() {
-    let (w, stand, root) = managed_pi();
+    let (w, controller, root) = managed_pi();
     let tree = root.join("slots/1/tree");
     let files = tree.join(".worker/.ac");
     let shell = pane(
@@ -339,7 +339,7 @@ fn a_reported_pi_waits_for_child_exit_and_a_fresh_vacancy() {
         "running",
         json!({"session_id":null,"pid":77,"started":5,"cwd":tree}),
     );
-    stand.set(vec![shell.clone()]);
+    controller.set(vec![shell.clone()]);
     let source = w.show()["comments"][0]["source"].clone();
     w.apply("z-manage", "commander", json!({"operation":"grant","session":STARTER,"scope":{"kind":"company"},"capabilities":["manage","work"],"source":source,"reason":"The starter manages this task"}));
     w.apply("main-commission", "commander", json!({"operation":"commission","role":"main","sessions":[STARTER],"scope":{"kind":"company"},"capabilities":["manage","work"],"source":source,"reason":"Main owns returned conversations"}));
@@ -351,6 +351,7 @@ fn a_reported_pi_waits_for_child_exit_and_a_fresh_vacancy() {
             .status
             .success()
     );
+    let stand = Overlord::start(&w, vec![]);
     let wait = root.join("bin/pi.wait");
     std::fs::write(&wait, "").unwrap();
     let mut child = worker(&w, "%5", &["enter", "w5"]).spawn().unwrap();
@@ -412,6 +413,7 @@ fn a_reported_pi_waits_for_child_exit_and_a_fresh_vacancy() {
     let posts = stand.posts(200);
     assert_eq!(posts.len(), before + 1, "{:?}", &posts[before..]);
     assert!(!returned.status.success());
+    assert!(String::from_utf8_lossy(&returned.stderr).contains("appeared before release"));
     assert!(files.exists() && w.credential("w5").exists());
     stand.set(vec![]);
     assert_eq!(pass(&w), "released");
