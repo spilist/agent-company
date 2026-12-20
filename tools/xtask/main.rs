@@ -409,6 +409,7 @@ fn dispatch(args: &[&str]) -> Result {
         ["bootstrap-tools"] => pins::bootstrap(),
         ["archives"] => pins::archives(),
         ["bootstrap"] => {
+            pins::nose()?;
             hook::install()?;
             pins::bootstrap()?;
             prepare::web()?;
@@ -416,6 +417,7 @@ fn dispatch(args: &[&str]) -> Result {
             context()
         }
         ["install", prefix @ ..] if prefix.len() <= 1 => {
+            pins::nose()?;
             let mut cmd = command("cargo");
             cmd.args(["install", "--locked", "--path", "crates/ac-cli"]);
             if let Some(root) = prefix.first() {
