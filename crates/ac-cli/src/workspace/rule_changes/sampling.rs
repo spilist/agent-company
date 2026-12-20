@@ -1,3 +1,4 @@
+use super::presence::{Consumer, Side};
 use super::{Spec, git};
 use serde_json::{Value, json};
 use std::{
@@ -55,7 +56,12 @@ pub(super) fn worktree(repo: &Path, commit: &str) -> Result<Worktree> {
     })
 }
 
-pub(super) fn samples(worktree: &Path, specs: &[Spec], consumers: &[String]) -> Result<Value> {
+pub(super) fn samples(
+    worktree: &Path,
+    specs: &[Spec],
+    consumers: &[Consumer],
+    side: Side,
+) -> Result<Value> {
     let mut samples = Vec::new();
     for spec in specs {
         samples.extend(cases(worktree, spec, "cases")?);
@@ -63,22 +69,36 @@ pub(super) fn samples(worktree: &Path, specs: &[Spec], consumers: &[String]) -> 
             samples.extend(cases(worktree, spec, "receipt-cases")?);
         }
         if spec.executable == "journalspec" && !consumers.is_empty() {
-            samples.extend(consumer_cases(worktree, consumers)?);
+            samples.extend(consumer_cases(worktree, consumers, side)?);
         }
     }
     Ok(Value::Array(samples))
 }
 
-fn consumer_cases(worktree: &Path, consumers: &[String]) -> Result<Vec<Value>> {
+pub(super) fn consumer_cases(
+    worktree: &Path,
+    consumers: &[Consumer],
+    side: Side,
+) -> Result<Vec<Value>> {
     consumers
         .iter()
         .enumerate()
-        .map(|(index, path)| {
-            let source = fs::read_to_string(worktree.join(path))
-                .map_err(|error| format!("Cannot read generated-rule consumer {path}: {error}"))?;
+        .map(|(index, consumer)| {
+            let result = if consumer.present(side) {
+                let source =
+                    fs::read_to_string(worktree.join(&consumer.path)).map_err(|error| {
+                        format!(
+                            "Cannot read generated-rule consumer {}: {error}",
+                            consumer.path
+                        )
+                    })?;
+                Value::String(normalize_consumer(&source))
+            } else {
+                Value::Null
+            };
             Ok(json!([
                 format!("generated-output::consumers::consumer_{index}"),
-                [[normalize_consumer(&source)]]
+                [[result]]
             ]))
         })
         .collect()

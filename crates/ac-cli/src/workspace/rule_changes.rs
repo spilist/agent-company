@@ -13,6 +13,7 @@ mod consumers;
 mod generated_binding;
 mod output_binding;
 mod preparation;
+mod presence;
 mod reexports;
 mod render;
 mod rust_outputs;
@@ -109,8 +110,18 @@ struct Inputs {
     base: String,
     commit: String,
     specs: Option<Vec<Spec>>,
-    consumers: Vec<String>,
+    consumers: Vec<presence::Consumer>,
     generated: bool,
+}
+
+impl Inputs {
+    #[cfg(test)]
+    fn consumer_paths(&self) -> Vec<&str> {
+        self.consumers
+            .iter()
+            .map(|consumer| consumer.path.as_str())
+            .collect()
+    }
 }
 
 fn inputs(options: &[String], cwd: &Path) -> super::Result<Option<Inputs>> {
@@ -306,6 +317,7 @@ fn implementation_digest() -> String {
     digest.update(include_bytes!("rule_changes/consumers.rs"));
     digest.update(include_bytes!("rule_changes/generated_binding.rs"));
     digest.update(include_bytes!("rule_changes/preparation.rs"));
+    digest.update(include_bytes!("rule_changes/presence.rs"));
     digest.update(include_bytes!("rule_changes/reexports.rs"));
     digest.update(include_bytes!("rule_changes/sampling.rs"));
     digest.update(include_bytes!("rule_changes/scalar_binding.rs"));
@@ -437,7 +449,7 @@ fn compare(
     commit: &str,
     specs: &[Spec],
     generated: bool,
-    consumers: &[String],
+    consumers: &[presence::Consumer],
 ) -> super::Result<Option<String>> {
     let before = worktree(repo, base.trim())?;
     let after = worktree(repo, commit)?;
@@ -446,8 +458,8 @@ fn compare(
             check_generated(&after.path, spec)?;
         }
     }
-    let before = samples(&before.path, specs, consumers)?;
-    let after = samples(&after.path, specs, consumers)?;
+    let before = samples(&before.path, specs, consumers, presence::Side::Base)?;
+    let after = samples(&after.path, specs, consumers, presence::Side::Commit)?;
     render::render_changes(&before, &after)
 }
 

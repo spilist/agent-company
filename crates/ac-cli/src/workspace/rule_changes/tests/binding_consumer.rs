@@ -174,7 +174,10 @@ fn every_changed_direct_generated_consumer_selects_comparison_evidence() {
     let found = inputs(&[format!("Install {}", head.trim())], &repo)
         .unwrap()
         .unwrap();
-    assert_eq!(found.consumers, vec!["crates/ac-cli/src/slots/use_rule.rs"]);
+    assert_eq!(
+        found.consumer_paths(),
+        vec!["crates/ac-cli/src/slots/use_rule.rs"]
+    );
     assert_eq!(found.specs.unwrap()[0].executable, "journalspec");
 }
 
@@ -234,7 +237,10 @@ fn a_super_reexport_consumer_needs_only_its_own_import() {
     let found = inputs(&[format!("Install {}", head.trim())], &repo)
         .unwrap()
         .unwrap();
-    assert_eq!(found.consumers, vec!["crates/ac-cli/src/docs/styles.rs"]);
+    assert_eq!(
+        found.consumer_paths(),
+        vec!["crates/ac-cli/src/docs/styles.rs"]
+    );
 }
 
 #[test]
@@ -297,7 +303,10 @@ fn a_grouped_reexport_import_selects_the_changed_consumer() {
     let found = inputs(&[format!("Install {}", head.trim())], &repo)
         .unwrap()
         .unwrap();
-    assert_eq!(found.consumers, vec!["crates/ac-cli/src/slots/use_rule.rs"]);
+    assert_eq!(
+        found.consumer_paths(),
+        vec!["crates/ac-cli/src/slots/use_rule.rs"]
+    );
 }
 
 #[test]
@@ -349,7 +358,10 @@ fn a_grouped_module_alias_selects_the_changed_consumer() {
     let found = inputs(&[format!("Install {}", head.trim())], &repo)
         .unwrap()
         .unwrap();
-    assert_eq!(found.consumers, vec!["crates/ac-cli/src/slots/use_rule.rs"]);
+    assert_eq!(
+        found.consumer_paths(),
+        vec!["crates/ac-cli/src/slots/use_rule.rs"]
+    );
 }
 
 #[test]
@@ -402,7 +414,7 @@ fn a_reexported_generated_module_selects_its_nested_consumer() {
         .unwrap()
         .unwrap();
     assert_eq!(
-        found.consumers,
+        found.consumer_paths(),
         vec!["crates/ac-cli/src/workspace/delivery/mention.rs"]
     );
 }

@@ -5,6 +5,7 @@ use std::{
     process::Command,
 };
 
+use super::presence::{Consumer, revision_files};
 use super::{generated_path, git, sampling};
 
 pub(super) fn changed(
@@ -12,11 +13,13 @@ pub(super) fn changed(
     base: &str,
     commit: &str,
     changed: &[String],
-) -> super::super::Result<Vec<String>> {
+) -> super::super::Result<Vec<Consumer>> {
     let base_exports = generated_exports(repo, base)?;
     let commit_exports = generated_exports(repo, commit)?;
     let base_tests = super::test_sources::sources(repo, base)?;
     let commit_tests = super::test_sources::sources(repo, commit)?;
+    let base_files = revision_files(repo, base)?;
+    let commit_files = revision_files(repo, commit)?;
     let mut accesses = generated_accesses(repo, base, &base_exports, &base_tests)?;
     for (module, names) in generated_accesses(repo, commit, &commit_exports, &commit_tests)? {
         accesses.entry(module).or_default().extend(names);
@@ -31,19 +34,33 @@ pub(super) fn changed(
         {
             continue;
         }
-        let reads_generated = [base, commit].into_iter().any(|revision| {
-            git(repo, &["show", &format!("{revision}:{path}")])
-                .ok()
-                .is_some_and(|source| {
-                    let code = sampling::consumer_code(&source);
-                    sampling::references_generated(&source)
-                        || accesses
-                            .iter()
-                            .any(|(module, names)| uses_reexport(&code, path, module, names))
-                })
-        });
+        let base_present = base_files.contains(path);
+        let commit_present = commit_files.contains(path);
+        if !base_present && !commit_present {
+            continue;
+        }
+        let mut reads_generated = false;
+        for (revision, present) in [(base, base_present), (commit, commit_present)] {
+            if !present {
+                continue;
+            }
+            let source = git(repo, &["show", &format!("{revision}:{path}")])?;
+            let code = sampling::consumer_code(&source);
+            if sampling::references_generated(&source)
+                || accesses
+                    .iter()
+                    .any(|(module, names)| uses_reexport(&code, path, module, names))
+            {
+                reads_generated = true;
+                break;
+            }
+        }
         if reads_generated {
-            consumers.push(path.clone());
+            consumers.push(Consumer {
+                path: path.clone(),
+                base: base_present,
+                commit: commit_present,
+            });
         }
     }
     Ok(consumers)
@@ -93,9 +110,7 @@ fn generated_accesses(
         .filter_map(|line| line.split_once(':').map(|(_, path)| path))
         .filter(|path| !generated_path(path) && !tests.contains(*path))
     {
-        let Ok(source) = git(repo, &["show", &format!("{revision}:{path}")]) else {
-            continue;
-        };
+        let source = git(repo, &["show", &format!("{revision}:{path}")])?;
         let code = sampling::consumer_code(&source);
         let mut names = BTreeSet::new();
         for clause in uses
@@ -444,9 +459,7 @@ fn generated_exports(repo: &Path, revision: &str) -> super::super::Result<BTreeS
         .lines()
         .filter(|path| generated_path(path) && path.ends_with(".rs"))
     {
-        let Ok(source) = git(repo, &["show", &format!("{revision}:{path}")]) else {
-            continue;
-        };
+        let source = git(repo, &["show", &format!("{revision}:{path}")])?;
         exports.extend(
             signature
                 .captures_iter(&source)

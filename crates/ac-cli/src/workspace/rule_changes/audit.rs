@@ -2,6 +2,19 @@ use super::render::Rules;
 
 type Result<T> = super::super::Result<T>;
 
+pub(super) fn consumer_presence_changed(before: &Rules, after: &Rules, name: &str) -> bool {
+    if !name.starts_with("generated-output::consumers::consumer_") {
+        return false;
+    }
+    let string = |rules: &Rules| {
+        rules
+            .get(name)
+            .and_then(|rows| rows.values().next())
+            .is_some_and(|(_, result)| result.is_string())
+    };
+    !(string(before) && string(after))
+}
+
 pub(super) fn validate_tla_shells(before: &Rules, after: &Rules) -> Result<()> {
     for name in before
         .keys()

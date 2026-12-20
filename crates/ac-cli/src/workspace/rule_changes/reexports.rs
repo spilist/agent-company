@@ -44,9 +44,7 @@ pub(super) fn propagate(
             .filter_map(|line| line.split_once(':').map(|(_, path)| path))
             .filter(|path| !tests.contains(*path))
         {
-            let Ok(source) = super::git(repo, &["show", &format!("{revision}:{path}")]) else {
-                continue;
-            };
+            let source = super::git(repo, &["show", &format!("{revision}:{path}")])?;
             let code = super::sampling::consumer_code(&source);
             let Some(module) = module_path(path) else {
                 continue;

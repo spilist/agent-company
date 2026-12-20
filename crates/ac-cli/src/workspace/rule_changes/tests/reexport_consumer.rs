@@ -46,7 +46,10 @@ fn a_nested_group_import_selects_its_reexport_consumer() {
     let found = inputs(&[format!("Install {}", head.trim())], &repo)
         .unwrap()
         .unwrap();
-    assert_eq!(found.consumers, vec!["crates/ac-cli/src/mutation/mod.rs"]);
+    assert_eq!(
+        found.consumer_paths(),
+        vec!["crates/ac-cli/src/mutation/mod.rs"]
+    );
 }
 
 #[test]
@@ -98,7 +101,10 @@ fn a_grouped_import_through_a_module_alias_selects_the_consumer() {
     let found = inputs(&[format!("Install {}", head.trim())], &repo)
         .unwrap()
         .unwrap();
-    assert_eq!(found.consumers, vec!["crates/ac-cli/src/mutation/mod.rs"]);
+    assert_eq!(
+        found.consumer_paths(),
+        vec!["crates/ac-cli/src/mutation/mod.rs"]
+    );
 }
 
 #[test]
@@ -150,7 +156,10 @@ fn a_self_qualified_grouped_import_through_a_module_alias_selects_the_consumer()
     let found = inputs(&[format!("Install {}", head.trim())], &repo)
         .unwrap()
         .unwrap();
-    assert_eq!(found.consumers, vec!["crates/ac-cli/src/mutation/mod.rs"]);
+    assert_eq!(
+        found.consumer_paths(),
+        vec!["crates/ac-cli/src/mutation/mod.rs"]
+    );
 }
 
 #[test]
@@ -197,7 +206,10 @@ fn an_ordinary_imported_module_name_selects_its_grouped_consumer() {
     let found = inputs(&[format!("Install {}", head.trim())], &repo)
         .unwrap()
         .unwrap();
-    assert_eq!(found.consumers, vec!["crates/ac-cli/src/mutation/mod.rs"]);
+    assert_eq!(
+        found.consumer_paths(),
+        vec!["crates/ac-cli/src/mutation/mod.rs"]
+    );
 }
 
 #[test]
@@ -250,7 +262,7 @@ fn a_parent_glob_import_selects_a_sibling_reexport_consumer() {
         .unwrap()
         .unwrap();
     assert_eq!(
-        found.consumers,
+        found.consumer_paths(),
         vec!["crates/ac-cli/src/workspace/ask_command.rs"]
     );
 }
@@ -305,7 +317,7 @@ fn a_parent_module_alias_selects_a_nested_reexport_consumer() {
         .unwrap()
         .unwrap();
     assert_eq!(
-        found.consumers,
+        found.consumer_paths(),
         vec!["crates/ac-cli/src/workspace/task_sources.rs"]
     );
 }
@@ -365,7 +377,7 @@ fn a_public_reexport_chain_selects_a_super_path_consumer() {
         .unwrap()
         .unwrap();
     assert_eq!(
-        found.consumers,
+        found.consumer_paths(),
         vec!["crates/ac-cli/src/workspace/server.rs"]
     );
 }
@@ -411,7 +423,10 @@ fn a_chained_self_qualified_alias_selects_its_generated_consumer() {
     let found = inputs(&[format!("Install {}", head.trim())], &repo)
         .unwrap()
         .unwrap();
-    assert_eq!(found.consumers, vec!["crates/ac-cli/src/mutation/mod.rs"]);
+    assert_eq!(
+        found.consumer_paths(),
+        vec!["crates/ac-cli/src/mutation/mod.rs"]
+    );
 }
 
 #[test]
