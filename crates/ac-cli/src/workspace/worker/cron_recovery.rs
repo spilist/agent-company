@@ -160,7 +160,29 @@ fn start_ticks(stat: &str) -> Result<u64> {
         .parse()?)
 }
 
-fn tree_idle(tree: &Path, record: &Value) -> Result<bool> {
+fn unrelated(own: bool, holder: Option<(u32, u64)>, wake_start: u64) -> Option<String> {
+    holder
+        .filter(|(_, ticks)| !own && *ticks < wake_start)
+        .map(|(pid, ticks)| describe_holder(pid, ticks))
+}
+
+fn describe_holder(pid: u32, ticks: u64) -> String {
+    let name = fs::read_to_string(format!("/proc/{pid}/comm")).unwrap_or_default();
+    let began = fs::read_to_string("/proc/stat")
+        .ok()
+        .and_then(|stat| {
+            stat.lines()
+                .find_map(|line| line.strip_prefix("btime ")?.trim().parse::<u64>().ok())
+        })
+        .map(|boot| boot + ticks / 100);
+    format!(
+        "pid {pid} ({}) started at unix time {}",
+        name.trim(),
+        began.map_or("unknown".to_owned(), |t| t.to_string())
+    )
+}
+
+fn tree_holder(tree: &Path, record: &Value) -> Result<Option<(u32, u64)>> {
     use std::os::unix::fs::MetadataExt;
     let uid = rustix::process::geteuid().as_raw();
     let mut start = record["start"]
@@ -185,7 +207,11 @@ fn tree_idle(tree: &Path, record: &Value) -> Result<bool> {
             continue;
         }
         match fs::read_link(entry.path().join("cwd")) {
-            Ok(cwd) if cwd.starts_with(tree) => return Ok(false),
+            Ok(cwd) if cwd.starts_with(tree) => {
+                let pid = entry.file_name().to_string_lossy().parse()?;
+                let ticks = start_ticks(&fs::read_to_string(entry.path().join("stat"))?)?;
+                return Ok(Some((pid, ticks)));
+            }
             Ok(_) => (),
             Err(e) if disappeared(&e) => (),
             Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
@@ -201,12 +227,13 @@ fn tree_idle(tree: &Path, record: &Value) -> Result<bool> {
             Err(e) => return Err(e.into()),
         }
     }
-    Ok(true)
+    Ok(None)
 }
 
 pub(super) struct Recovery {
     pub released: Vec<String>,
     pub held: Vec<Value>,
+    pub unrelated: Vec<Value>,
     pub live: usize,
     pub pending: usize,
 }
@@ -216,7 +243,10 @@ const PENDING: std::time::Duration = std::time::Duration::from_secs(300);
 #[derive(Debug, PartialEq)]
 pub(super) enum Disposition {
     Released,
-    Live { pending: bool },
+    Live {
+        pending: bool,
+        unrelated: Option<String>,
+    },
     Kept(String),
 }
 
@@ -247,6 +277,7 @@ pub(super) fn recover(ready: &[String]) -> Result<Recovery> {
     let mut recovery = Recovery {
         released: Vec::new(),
         held: Vec::new(),
+        unrelated: Vec::new(),
         live: 0,
         pending: 0,
     };
@@ -260,8 +291,13 @@ pub(super) fn recover(ready: &[String]) -> Result<Recovery> {
         let token = slot["token"].as_str().unwrap_or("unknown");
         match dispose(slot, owner, ready) {
             Disposition::Released => recovery.released.push(token.to_owned()),
-            Disposition::Live { pending } => {
+            Disposition::Live { pending, unrelated } => {
                 recovery.live += 1;
+                if let Some(process) = unrelated {
+                    recovery
+                        .unrelated
+                        .push(json!({"token": token, "process": process}));
+                }
                 recovery.pending += usize::from(pending);
             }
             Disposition::Kept(reason) => recovery
@@ -304,7 +340,9 @@ fn recover_slot(slot: &Value, owner: &str, ready: &[String]) -> Result<Dispositi
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
         Err(e) => return Err(e.into()),
     };
-    if (has_group && !group_absent(&record)?) || !tree_idle(tree, &record)? {
+    let own = has_group && !group_absent(&record)?;
+    let holder = tree_holder(tree, &record)?;
+    if own || holder.is_some() {
         let young = fs::metadata(&path)
             .and_then(|meta| meta.modified())
             .ok()
@@ -318,7 +356,9 @@ fn recover_slot(slot: &Value, owner: &str, ready: &[String]) -> Result<Dispositi
             .collect();
         let pending =
             young && !listed.is_empty() && listed.iter().all(|id| ready.iter().any(|r| r == id));
-        return Ok(Disposition::Live { pending });
+        let wake_start = record["start"].as_u64().unwrap_or(0);
+        let unrelated = unrelated(own, holder, wake_start);
+        return Ok(Disposition::Live { pending, unrelated });
     }
     slots::release(token, false)?;
     if path.exists() {

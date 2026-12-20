@@ -251,3 +251,15 @@ fn exercise(start_mode: &str, active_mode: &str) {
         );
     }
 }
+
+#[test]
+fn only_an_older_process_outside_the_turn_is_called_unrelated() {
+    let pid = std::process::id();
+    let ticks = start_ticks(&fs::read_to_string("/proc/self/stat").unwrap()).unwrap();
+    assert!(unrelated(false, Some((pid, ticks)), ticks).is_none());
+    assert!(unrelated(true, Some((pid, ticks)), ticks + 1).is_none());
+    assert!(unrelated(false, None, ticks + 1).is_none());
+    let text = unrelated(false, Some((pid, ticks)), ticks + 1).unwrap();
+    assert!(text.starts_with(&format!("pid {pid} (")), "{text}");
+    assert!(!text.contains("unknown"), "{text}");
+}

@@ -3,7 +3,7 @@ use super::*;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-const LINE: &str = "Use the member skill (.agents/skills/member/SKILL.md in this checkout) to advance the team along its goals: no task is assigned, so read the board, take one ready task (or continue one that stopped), carry it to a report or a wait, then end your turn. If a take is refused because another member took it first, take another.";
+const LINE: &str = "Use the member skill (.agents/skills/member/SKILL.md in this checkout) to advance the team along its goals: no task is assigned, so read the board, take one ready task (or continue one that stopped), carry it to a report or a wait, then end your turn. If a take is refused because another member took it first, take another. Publish through the automatic queue handoff in docs/Landing.md only: never open a pull request, merge or ask for external review, and report with the ac:queue evidence row. Every member of this machine shares one session name, so push your handoff ref only as `worker/<session>-<task id>`, never as plain `worker/<session>`.";
 
 pub(super) struct Limits {
     pub wall: Duration,
@@ -158,7 +158,7 @@ pub(super) fn tick(
         return Ok(json!({
             "act": match (tasks.is_empty(), waiting.is_empty()) { (false, _) => "covered", (true, true) => "idle", (true, false) => "waiting" }, "ready": tasks.len(),
             "stopped": waiting.len(), "live": recovery.live, "pending": recovery.pending,
-            "recovered": recovery.released, "held": recovery.held, "route_return": early,
+            "recovered": recovery.released, "held": recovery.held, "unrelated": recovery.unrelated, "route_return": early,
         }));
     }
     let cursor = read_cursor(state);
@@ -238,14 +238,15 @@ pub(super) fn tick(
         .and_then(|board| super::cron_work::give_back(endpoint, &key, &board));
     Ok(json!({
         "act": "ran", "cli": cli, "ready": tasks.len(), "stopped": waiting.len(), "log": log,
-        "others": {"live": recovery.live, "pending": recovery.pending}, "held": recovery.held,
+        "others": {"live": recovery.live, "pending": recovery.pending}, "held": recovery.held, "unrelated": recovery.unrelated,
         "routes_returned": returned.as_ref().ok().map(|(count, _)| count),
         "route_return": returned.as_ref().map_or_else(|error| vec![error.to_string()], |(_, refused)| early.iter().chain(refused).cloned().collect()),
         "ended": match &ended { Ok(Ended::Exit(code)) => json!({"exit": code}), Ok(other) => json!(format!("{other:?}")), Err(error) => json!(error.to_string()) },
         "released": matches!(disposition, Ok(Disposition::Released)),
         "release": match disposition {
             Ok(Disposition::Released) => None,
-            Ok(Disposition::Live { .. }) => Some("the turn's slot still has a live process".to_owned()),
+            Ok(Disposition::Live { unrelated: None, .. }) => Some("the turn's slot still has a live process".to_owned()),
+            Ok(Disposition::Live { unrelated: Some(process), .. }) => Some(format!("the slot is held by an older process unrelated to this wake: {process}")),
             Ok(Disposition::Kept(reason)) => Some(reason),
             Err(error) => Some(error.to_string()),
         },
@@ -277,6 +278,17 @@ mod tests {
                 .lines()
                 .any(|line| line == "Unit=agent-company-member@%i.service")
         );
+    }
+
+    #[test]
+    fn the_wake_line_keeps_publication_with_the_queue_and_handoff_refs_unique_per_task() {
+        for phrase in [
+            "never open a pull request",
+            "ac:queue evidence row",
+            "worker/<session>-<task id>",
+        ] {
+            assert!(LINE.contains(phrase), "{phrase}");
+        }
     }
 
     #[test]
