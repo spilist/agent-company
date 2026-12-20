@@ -1,0 +1,250 @@
+use serde::{Deserialize, Serialize};
+
+const LIMIT: usize = 120;
+const SPACING: i64 = 10;
+const STALE: i64 = 48 * 3600;
+const DAILY_LIMIT: usize = 540;
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub(super) struct Sample {
+    pub(super) at: i64,
+    pub(super) view: String,
+    pub(super) encoding: String,
+    pub(super) build_ms: u64,
+    pub(super) first_ms: u64,
+    pub(super) raw_bytes: u64,
+    pub(super) encoded_bytes: u64,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+pub(super) struct Report {
+    #[serde(default)]
+    level: String,
+    #[serde(default)]
+    latency_level: u64,
+    #[serde(default)]
+    size_level: u64,
+    #[serde(default)]
+    board_size_level: u64,
+    #[serde(default)]
+    changed_at: i64,
+    #[serde(default)]
+    last_first: i64,
+    #[serde(default)]
+    last_first_gzip: i64,
+    #[serde(default)]
+    last_board_gzip: i64,
+    #[serde(default)]
+    daily: Vec<Sample>,
+    samples: Vec<Sample>,
+}
+
+impl Report {
+    pub(super) fn add(&mut self, sample: Sample) {
+        if self
+            .samples
+            .iter()
+            .rev()
+            .find(|s| s.view == sample.view && s.encoding == sample.encoding)
+            .is_some_and(|last| sample.at.saturating_sub(last.at) < SPACING)
+        {
+            return;
+        }
+        if sample.view == "first" {
+            self.last_first = sample.at;
+        }
+        if sample.encoding == "gzip" {
+            if sample.view == "first" {
+                self.last_first_gzip = sample.at;
+            }
+            if sample.view == "board" {
+                self.last_board_gzip = sample.at;
+            }
+        }
+        let day = sample.at.div_euclid(86400);
+        self.daily.retain(|old| {
+            !(old.view == sample.view
+                && old.encoding == sample.encoding
+                && old.at.div_euclid(86400) == day)
+        });
+        self.daily.push(sample.clone());
+        if self.daily.len() > DAILY_LIMIT {
+            self.daily.remove(0);
+        }
+        self.samples.push(sample.clone());
+        if self.samples.len() > LIMIT {
+            self.samples.remove(0);
+        }
+        fn advance(level: &mut u64, samples: Vec<&Sample>, value: impl Fn(&Sample) -> f64) {
+            let valid = samples.len() == 2
+                && (SPACING..=STALE).contains(&samples[0].at.saturating_sub(samples[1].at));
+            *level = crate::workspace::duty::generated::budget_step(
+                *level,
+                valid,
+                valid && samples.iter().all(|s| value(s) > 1.0),
+                valid && samples.iter().all(|s| value(s) > 0.5),
+                valid && samples.iter().all(|s| value(s) <= 0.5),
+            );
+        }
+        let first = || self.samples.iter().rev().filter(|s| s.view == "first");
+        advance(&mut self.latency_level, first().take(2).collect(), |s| {
+            s.first_ms as f64 / 300.0
+        });
+        advance(
+            &mut self.size_level,
+            first().filter(|s| s.encoding == "gzip").take(2).collect(),
+            |s| s.encoded_bytes as f64 / 1_000_000.0,
+        );
+        advance(
+            &mut self.board_size_level,
+            self.samples
+                .iter()
+                .rev()
+                .filter(|s| s.view == "board" && s.encoding == "gzip")
+                .take(2)
+                .collect(),
+            |s| s.encoded_bytes as f64 / 1_000_000.0,
+        );
+        let previous = self.level.clone();
+        self.level =
+            if self.latency_level == 3 || self.size_level == 3 || self.board_size_level == 3 {
+                "attention"
+            } else if self.latency_level == 2 || self.size_level == 2 || self.board_size_level == 2
+            {
+                "warning"
+            } else if self.latency_level == 1 && self.size_level == 1 {
+                "ok"
+            } else {
+                "unknown"
+            }
+            .into();
+        if self.level != previous {
+            self.changed_at = sample.at;
+        }
+    }
+
+    pub(super) fn stale(&self, now: i64) -> bool {
+        let stale = |at: i64| at > 0 && now.saturating_sub(at) > STALE;
+        stale(self.last_first)
+            || stale(self.last_first_gzip)
+            || stale(self.last_board_gzip)
+            || (!self.level.is_empty() && self.samples.is_empty())
+    }
+
+    pub(super) fn view(&self, now: i64) -> serde_json::Value {
+        serde_json::json!({"level": if self.level.is_empty() { "unknown" } else { &self.level }, "stale": self.stale(now), "samples": self.samples, "daily": self.daily})
+    }
+}
+
+pub(in crate::workspace) fn condition(
+    root: &std::path::Path,
+) -> Option<crate::workspace::types::Condition> {
+    use crate::workspace::types::{Condition, Level};
+    let now = time::OffsetDateTime::now_utc().unix_timestamp();
+    let path = root.join("evidence/board-response-perf.json");
+    let report: Option<Report> = match std::fs::read(path) {
+        Ok(bytes) => serde_json::from_slice(&bytes).ok(),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(_) => None,
+    };
+    let level = match report.as_ref().map(|r| r.level.as_str()) {
+        Some("ok") => Level::Ok,
+        Some("warning" | "attention") => Level::Attention,
+        _ => Level::Unknown,
+    };
+    let stale = report.as_ref().is_none_or(|r| r.stale(now));
+    let when = report.as_ref().map_or(0, |r| r.changed_at);
+    let timestamp = time::OffsetDateTime::from_unix_timestamp(when)
+        .ok()
+        .and_then(|t| {
+            t.format(&time::format_description::well_known::Rfc3339)
+                .ok()
+        })
+        .unwrap_or_else(|| "1970-01-01T00:00:00Z".into());
+    let summary = match report.as_ref().map(|r| r.level.as_str()) {
+        Some("warning") => "Board response is approaching its budget.",
+        Some("attention") => "Board response exceeds its budget.",
+        Some("ok") => "Board response is within its budget.",
+        _ => "Board response budget is not confirmed.",
+    };
+    Some(Condition {
+        session: "controller".into(),
+        subject: "Board response budget".into(),
+        level,
+        reported: level,
+        stale,
+        summary: summary.into(),
+        since: timestamp.clone(),
+        observed_at: timestamp,
+        report_sequence: None,
+        valid_seconds: STALE as u64,
+        occurrence: None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn sample(at: i64, first_ms: u64, encoded_bytes: u64, encoding: &str) -> Sample {
+        Sample {
+            at,
+            view: "first".into(),
+            encoding: encoding.into(),
+            build_ms: 12,
+            first_ms,
+            raw_bytes: 2_000_000,
+            encoded_bytes,
+        }
+    }
+    #[test]
+    fn budgets_require_separate_readings_and_clear_after_recovery() {
+        let mut report = Report::default();
+        report.add(sample(10, 500, 1_100_000, "gzip"));
+        assert_eq!(report.level, "unknown");
+        report.add(sample(11, 500, 1_100_000, "gzip"));
+        assert_eq!(report.samples.len(), 1);
+        report.add(sample(20, 500, 1_100_000, "gzip"));
+        assert_eq!(report.level, "attention");
+        report.add(sample(30, 100, 400_000, "gzip"));
+        assert_eq!(report.level, "attention");
+        report.add(sample(40, 100, 400_000, "gzip"));
+        assert_eq!(report.level, "ok");
+        report.add(sample(50, 200, 600_000, "gzip"));
+        report.add(sample(60, 200, 600_000, "gzip"));
+        assert_eq!(report.level, "warning");
+    }
+    #[test]
+    fn other_encodings_cannot_clear_gzip_size_breach() {
+        let mut report = Report::default();
+        report.add(sample(10, 100, 1_100_000, "gzip"));
+        report.add(sample(20, 100, 1_100_000, "gzip"));
+        report.add(sample(30, 100, 100_000, "zstd"));
+        report.add(sample(40, 100, 100_000, "zstd"));
+        assert_eq!(report.level, "attention");
+    }
+    #[test]
+    fn large_board_surfaces_and_daily_trend_survives_busy_reads() {
+        let mut report = Report::default();
+        report.add(sample(10, 100, 100_000, "gzip"));
+        report.add(sample(20, 100, 100_000, "gzip"));
+        for at in (30..=1330).step_by(10) {
+            let mut row = sample(at, 100, 19_000_000, "gzip");
+            row.view = "board".into();
+            report.add(row);
+        }
+        assert_eq!(report.level, "attention");
+        assert!(report.samples.iter().all(|row| row.view == "board"));
+        assert!(report.daily.iter().any(|row| row.view == "first"));
+        assert!(report.stale(20 + STALE + 1));
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir(root.path().join("evidence")).unwrap();
+        std::fs::write(
+            root.path().join("evidence/board-response-perf.json"),
+            serde_json::to_vec(&report).unwrap(),
+        )
+        .unwrap();
+        let standing = condition(root.path()).unwrap();
+        assert_eq!(standing.level, crate::workspace::types::Level::Attention);
+        assert!(standing.stale);
+    }
+}

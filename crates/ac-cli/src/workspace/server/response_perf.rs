@@ -1,7 +1,6 @@
 use super::{Actor, App, Arc, Body, Extension, Json, Next, Response, State, StatusCode};
 use axum::http::Request;
 use http_body::{Body as HttpBody, Frame};
-use serde::{Deserialize, Serialize};
 use std::{
     path::{Path, PathBuf},
     pin::Pin,
@@ -10,79 +9,9 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-const LIMIT: usize = 120;
-const SPACING: i64 = 10;
-const STALE: i64 = 48 * 3600;
-
-#[derive(Clone, Debug, Deserialize, Serialize)]
-pub(super) struct Sample {
-    at: i64,
-    view: String,
-    encoding: String,
-    build_ms: u64,
-    first_ms: u64,
-    raw_bytes: u64,
-    encoded_bytes: u64,
-}
-
-#[derive(Clone, Debug, Default, Deserialize, Serialize)]
-pub(super) struct Report {
-    #[serde(default)]
-    level: String,
-    #[serde(default)]
-    latency_level: u64,
-    #[serde(default)]
-    size_level: u64,
-    samples: Vec<Sample>,
-}
-
-impl Report {
-    fn add(&mut self, sample: Sample) {
-        if self
-            .samples
-            .iter()
-            .rev()
-            .find(|s| s.view == sample.view && s.encoding == sample.encoding)
-            .is_some_and(|last| sample.at.saturating_sub(last.at) < SPACING)
-        {
-            return;
-        }
-        self.samples.push(sample);
-        if self.samples.len() > LIMIT {
-            self.samples.remove(0);
-        }
-        fn advance(level: &mut u64, samples: Vec<&Sample>, value: impl Fn(&Sample) -> f64) {
-            let valid = samples.len() == 2
-                && (SPACING..=STALE).contains(&samples[0].at.saturating_sub(samples[1].at));
-            *level = crate::workspace::duty::generated::budget_step(
-                *level,
-                valid,
-                valid && samples.iter().all(|s| value(s) > 1.0),
-                valid && samples.iter().all(|s| value(s) > 0.5),
-                valid && samples.iter().all(|s| value(s) <= 0.5),
-            );
-        }
-        let first = || self.samples.iter().rev().filter(|s| s.view == "first");
-        advance(&mut self.latency_level, first().take(2).collect(), |s| {
-            s.first_ms as f64 / 300.0
-        });
-        advance(
-            &mut self.size_level,
-            first().filter(|s| s.encoding == "gzip").take(2).collect(),
-            |s| s.encoded_bytes as f64 / 1_000_000.0,
-        );
-        self.level = if self.latency_level == 3 || self.size_level == 3 {
-            "attention"
-        } else if self.latency_level == 2 || self.size_level == 2 {
-            "warning"
-        } else if self.latency_level == 1 && self.size_level == 1 {
-            "ok"
-        } else {
-            "unknown"
-        }
-        .into();
-    }
-}
+mod model;
+pub(in crate::workspace) use model::condition;
+use model::{Report, Sample};
 
 pub(super) struct Monitor {
     sender: mpsc::SyncSender<Sample>,
@@ -115,15 +44,10 @@ impl Monitor {
         let _ = self.sender.try_send(sample);
     }
     fn view(&self) -> serde_json::Value {
-        let data = self.report.lock().map(|d| d.clone()).unwrap_or_default();
-        let now = now();
-        let stale = data
-            .samples
-            .iter()
-            .rev()
-            .find(|s| s.view == "first" && s.encoding == "gzip")
-            .is_some_and(|s| now.saturating_sub(s.at) > STALE);
-        serde_json::json!({"level": if data.level.is_empty() { "unknown" } else { &data.level }, "stale": stale, "samples": data.samples})
+        self.report
+            .lock()
+            .map(|d| d.view(now()))
+            .unwrap_or_else(|_| Report::default().view(now()))
     }
 }
 
@@ -186,7 +110,6 @@ pub(super) async fn observe(
     let eligible =
         actor && request.uri().query().is_none() && matches!(view.as_str(), "first" | "board");
     if eligible
-        && view == "first"
         && request
             .headers()
             .get("accept-encoding")
@@ -299,46 +222,4 @@ pub(super) async fn report(
         return Err(StatusCode::FORBIDDEN);
     }
     Ok(Json(app.response_perf.view()))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    fn sample(at: i64, first_ms: u64, encoded_bytes: u64, encoding: &str) -> Sample {
-        Sample {
-            at,
-            view: "first".into(),
-            encoding: encoding.into(),
-            build_ms: 12,
-            first_ms,
-            raw_bytes: 2_000_000,
-            encoded_bytes,
-        }
-    }
-    #[test]
-    fn budgets_require_separate_readings_and_clear_after_recovery() {
-        let mut report = Report::default();
-        report.add(sample(10, 500, 1_100_000, "gzip"));
-        assert_eq!(report.level, "unknown");
-        report.add(sample(11, 500, 1_100_000, "gzip"));
-        assert_eq!(report.samples.len(), 1);
-        report.add(sample(20, 500, 1_100_000, "gzip"));
-        assert_eq!(report.level, "attention");
-        report.add(sample(30, 100, 400_000, "gzip"));
-        assert_eq!(report.level, "attention");
-        report.add(sample(40, 100, 400_000, "gzip"));
-        assert_eq!(report.level, "ok");
-        report.add(sample(50, 200, 600_000, "gzip"));
-        report.add(sample(60, 200, 600_000, "gzip"));
-        assert_eq!(report.level, "warning");
-    }
-    #[test]
-    fn other_encodings_cannot_clear_gzip_size_breach() {
-        let mut report = Report::default();
-        report.add(sample(10, 100, 1_100_000, "gzip"));
-        report.add(sample(20, 100, 1_100_000, "gzip"));
-        report.add(sample(30, 100, 100_000, "zstd"));
-        report.add(sample(40, 100, 100_000, "zstd"));
-        assert_eq!(report.level, "attention");
-    }
 }

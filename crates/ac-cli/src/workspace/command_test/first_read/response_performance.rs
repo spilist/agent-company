@@ -58,6 +58,17 @@ fn response_performance_counts_completed_gzip_and_ignores_not_modified() {
         .call()
         .unwrap();
     assert_eq!(denied.status().as_u16(), 403);
+    let mut refreshed = client
+        .get(format!("{}/api/state", w.endpoint))
+        .header("authorization", &auth)
+        .header("accept-encoding", "gzip")
+        .header("ac-view", "first")
+        .header("if-none-match", tag)
+        .call()
+        .unwrap();
+    assert_eq!(refreshed.status().as_u16(), 200);
+    let tag = refreshed.headers()["etag"].to_str().unwrap().to_owned();
+    refreshed.body_mut().read_to_vec().unwrap();
     let unchanged = client
         .get(format!("{}/api/state", w.endpoint))
         .header("authorization", &auth)
@@ -94,4 +105,34 @@ fn response_performance_counts_completed_gzip_and_ignores_not_modified() {
             .iter()
             .any(|s| s["encoding"] == "gzip" && s["encoded_bytes"] == encoded.len())
     );
+}
+
+#[test]
+fn budget_status_reaches_workspace_show_and_clears() {
+    let w = Workspace::new();
+    let file = w.store.join("evidence/board-response-perf.json");
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let at = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let write = |level: &str| {
+        let reading = json!({"at":at,"view":"first","encoding":"gzip","build_ms":3,"first_ms":400,"raw_bytes":2000000,"encoded_bytes":1100000});
+        fs::write(&file, json!({"level":level,"latency_level":3,"size_level":3,"board_size_level":0,"changed_at":at,"last_first":at,"last_first_gzip":at,"last_board_gzip":0,"samples":[reading]}).to_string()).unwrap();
+    };
+    let level = || {
+        w.show()["conditions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["subject"] == "Board response budget")
+            .unwrap()["level"]
+            .clone()
+    };
+    write("attention");
+    assert_eq!(level(), "attention");
+    write("ok");
+    assert_eq!(level(), "ok");
+    fs::write(&file, "invalid").unwrap();
+    assert_eq!(level(), "unknown");
 }

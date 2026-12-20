@@ -90,6 +90,10 @@ pub(super) struct State {
 }
 
 impl State {
+    pub(super) fn suspend(&mut self) {
+        self.paused = true;
+    }
+
     pub(super) fn active(&self) -> bool {
         self.active.is_some()
     }

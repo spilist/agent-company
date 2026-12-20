@@ -37,7 +37,7 @@ mod push;
 use clock::every;
 mod reading;
 mod repo_files;
-mod response_perf;
+pub(super) mod response_perf;
 mod sidebar;
 mod state;
 mod terminal;

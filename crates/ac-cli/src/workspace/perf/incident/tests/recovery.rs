@@ -122,3 +122,88 @@ fn newer_adverse_sample_supersedes_queued_recovery() {
         .unwrap()
     );
 }
+
+#[test]
+fn newer_unknown_sample_supersedes_recovery_created_by_retry_replay() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::create_dir_all(root.join("runtime/current")).unwrap();
+    fs::write(root.join("runtime/current/revision"), "same").unwrap();
+    valid_origins(root, &["valid"]);
+    for (ms, transient, reproduced) in [
+        (300., false, false),
+        (850., false, true),
+        (300., true, false),
+    ] {
+        append_with_validation(
+            root,
+            "same",
+            ms,
+            Some("valid"),
+            false,
+            transient,
+            Some(timing::Build::fixture(reproduced)),
+        )
+        .unwrap();
+    }
+    let mut unknown = timing::Build::fixture(false);
+    unknown.confirmation = None;
+    append_with_validation(
+        root,
+        "same",
+        850.,
+        Some("valid"),
+        false,
+        false,
+        Some(unknown),
+    )
+    .unwrap();
+    let rows = read_rows(&series_file(root)).unwrap();
+    let state = rows.last().unwrap().state.as_ref().unwrap();
+    assert!(state.active.is_some());
+    assert!(!state.pending.iter().any(|event| event.recovered));
+}
+
+#[test]
+fn unreadable_receipts_pause_recovery_and_retain_the_new_sample() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::create_dir_all(root.join("runtime/current")).unwrap();
+    fs::write(root.join("runtime/current/revision"), "same").unwrap();
+    valid_origins(root, &["valid"]);
+    for (ms, reproduced) in [(300., false), (850., true), (300., false)] {
+        append_with_validation(
+            root,
+            "same",
+            ms,
+            Some("valid"),
+            false,
+            false,
+            Some(timing::Build::fixture(reproduced)),
+        )
+        .unwrap();
+    }
+    fs::remove_file(root.join("journal.sqlite3")).unwrap();
+    append_with_validation(
+        root,
+        "same",
+        850.,
+        Some("valid"),
+        false,
+        false,
+        Some(timing::Build::fixture(true)),
+    )
+    .unwrap();
+    let rows = read_rows(&series_file(root)).unwrap();
+    let state = rows.last().unwrap().state.as_ref().unwrap();
+    assert!(state.paused);
+    assert_eq!(state.retries.len(), 1);
+    assert!(head(&rows).is_none());
+    valid_origins(root, &["valid"]);
+    tick(root, "unused", &mut None).unwrap();
+    let rows = read_rows(&series_file(root)).unwrap();
+    let state = rows.last().unwrap().state.as_ref().unwrap();
+    assert!(state.retries.is_empty());
+    assert!(state.active.is_some());
+    assert!(!state.pending.iter().any(|event| event.recovered));
+}

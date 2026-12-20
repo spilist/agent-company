@@ -261,10 +261,19 @@ fn append_with_validation(
         .as_ref()
         .and_then(|build| build.confirmation.as_ref())
         .and_then(|confirmation| confirmation.observation());
-    state.supersede_recovery(store, ms, observation)?;
     let mut transient = transient;
+    if let Err(error) = state.supersede_recovery(store, ms, observation) {
+        eprintln!("Could not check pending performance recovery: {error}");
+        state.suspend();
+        transient = true;
+    }
     if let Err(error) = state.retry_validation(store) {
         eprintln!("Could not retry performance origin validation: {error}");
+        transient = true;
+    }
+    if let Err(error) = state.supersede_recovery(store, ms, observation) {
+        eprintln!("Could not check replayed performance recovery: {error}");
+        state.suspend();
         transient = true;
     }
     rows.retain(|r| (-3600..=MAX_AGE_SECS).contains(&now.saturating_sub(r.at)));

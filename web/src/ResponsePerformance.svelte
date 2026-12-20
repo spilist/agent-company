@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   let { endpoint, token }: { endpoint: string; token: string } = $props();
   type Sample = { at: number; view: string; encoding: string; build_ms: number; first_ms: number; raw_bytes: number; encoded_bytes: number };
-  type Report = { level: 'unknown' | 'ok' | 'warning' | 'attention'; stale: boolean; samples: Sample[] };
+  type Report = { level: 'unknown' | 'ok' | 'warning' | 'attention'; stale: boolean; samples: Sample[]; daily?: Sample[] };
   let report = $state<Report | null>(null);
   async function read() {
     if (!token || document.hidden) return;
@@ -15,10 +15,10 @@
 </script>
 <details class="performance" class:elevated={report?.level === 'warning' || report?.level === 'attention'}>
   <summary>Board performance · {report?.level === 'attention' ? 'Over budget' : report?.level === 'warning' ? 'Approaching budget' : report?.level === 'ok' ? 'Within budget' : 'Not yet confirmed'}{report?.stale ? ' · last reading is stale' : ''}</summary>
-  <p>First response budget: 300 ms to first byte and 1 MB gzip. Two separate readings confirm a change; the server measures its own response, excluding network travel.</p>
+  <p>First response budget: 300 ms to first byte; first and board responses: 1 MB gzip. Two separate readings confirm a change; server time excludes network travel. The trend keeps the latest reading per day, view and encoding.</p>
   {#if report?.samples.length}
     <ol reversed>
-      {#each [...report.samples].reverse().slice(0, 12) as sample}
+      {#each [...(report.daily?.length ? report.daily : report.samples)].reverse().slice(0, 180) as sample}
         <li><time datetime={new Date(sample.at * 1000).toISOString()}>{new Date(sample.at * 1000).toLocaleString()}</time> · {sample.view} · {sample.first_ms} ms first byte · {sample.build_ms} ms build · {sample.raw_bytes.toLocaleString()} bytes uncompressed · {sample.encoded_bytes.toLocaleString()} bytes {sample.encoding}</li>
       {/each}
     </ol>
