@@ -3,6 +3,8 @@ use serde_json::json;
 
 #[path = "retro/omitted.rs"]
 mod omitted;
+#[path = "retro/slice.rs"]
+mod slice;
 
 fn retro_body(view: &serde_json::Value) -> &str {
     let thread = &view["retro"]["latest"]["thread"];
@@ -463,6 +465,11 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
         "{ninth}"
     );
     effect(&w, "effect-stopped", "stopped");
+    assert!(
+        standing(&w).contains("추적 중단") && !standing(&w).contains("효과 확인"),
+        "{}",
+        standing(&w)
+    );
     let tenth = next_retro(&mut w);
     assert!(!follow_up(&tenth).contains(&task), "{tenth}");
     assert_eq!(follow_up(&tenth).matches(&open).count(), 1, "{tenth}");

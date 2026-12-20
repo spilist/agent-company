@@ -1,4 +1,5 @@
 use super::{Workspace, json, next_retro, standing_of, until};
+use std::time::Duration;
 
 #[test]
 fn an_omitted_row_whose_id_appears_in_another_row_is_not_a_retro_look() {
@@ -39,53 +40,82 @@ fn an_omitted_row_whose_id_appears_in_another_row_is_not_a_retro_look() {
     let linked = |key: &str, title: &str| {
         w.apply(key,"commander",json!({"operation":"work","thread":thread,"basis":super::super::delegation::basis(&w,&thread),"mission":mission,"mission_revision":1,"title":title,"requirements":"Compare the next run","consumer":"commander","session":"worker-a"}))["result"]["object"].as_str().unwrap().to_owned()
     };
-    let long = "가".repeat(48);
-    let target = linked("zz-target", &long);
+    let title = "가".repeat(36);
+    let target = linked("zz-target", &title);
     let reference = linked("aa-mention", &format!("refer to {target} in the next post"));
     assert_eq!(target, "ws-zz-target");
     assert_eq!(reference, "ws-aa-mention");
-    for i in 0..14 {
-        linked(&format!("f{i:02}"), &long);
+    let accept = |key: &str, task: &str| {
+        let taken = w.apply(
+            &format!("{key}-take"),
+            "worker-a",
+            json!({"operation":"take","task":task,"expected":w.basis_for(task)}),
+        );
+        let sortie = taken["result"]["key"].as_str().unwrap().to_owned();
+        w.apply(
+            &format!("{key}-result"),
+            "worker-a",
+            json!({"operation":"report","task":task,"expected":w.basis_for(task),"sortie":sortie,"summary":"Measured","evidence":[{"reference":"run","observation":"Timing recorded"}]}),
+        );
+        w.apply(
+            &format!("{key}-accept"),
+            "commander",
+            json!({"operation":"assess","task":task,"expected":w.basis_for(task),"report":format!("ws-{key}-result"),"verdict":"accept","summary":"Baseline recorded","evidence":[{"reference":"run","observation":"Counterexample: missing baseline.\nRuled out by both timings."}]}),
+        );
+    };
+    accept("trial", &target);
+    std::thread::sleep(Duration::from_millis(3));
+    let mut accepted = vec![target.clone()];
+    for i in 0..9 {
+        let key = format!("a{i}");
+        let task = linked(&key, &title);
+        accept(&format!("{key}-done"), &task);
+        accepted.push(task);
     }
-    w.apply(
-        "trial",
-        "worker-a",
-        json!({"operation":"take","task":target,"expected":w.basis_for(&target)}),
-    );
-    w.apply(
-        "trial-result",
-        "worker-a",
-        json!({"operation":"report","task":target,"expected":w.basis_for(&target),"sortie":"ws-trial","summary":"Measured","evidence":[{"reference":"run","observation":"Timing recorded"}]}),
-    );
-    w.apply(
-        "accept",
-        "commander",
-        json!({"operation":"assess","task":target,"expected":w.basis_for(&target),"report":"ws-trial-result","verdict":"accept","summary":"Baseline recorded","evidence":[{"reference":"run","observation":"Counterexample: missing baseline.\nRuled out by both timings."}]}),
-    );
 
     let first_look = next_retro(&mut w);
     assert!(
         first_look.contains(&format!("- {target} · ")),
         "{first_look}"
     );
+    fn listed(w: &Workspace, retro: &str) -> Vec<String> {
+        let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+        db.prepare("SELECT task FROM workspace_retro_tasks WHERE retro=?1 ORDER BY task")
+            .unwrap()
+            .query_map([retro], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    }
+    fn latest(w: &Workspace) -> String {
+        w.show()["retro"]["latest"]["id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    }
+    let first_id = latest(&w);
+    assert!(listed(&w, &first_id).contains(&target));
+    assert!(
+        accepted
+            .iter()
+            .filter(|t| listed(&w, &first_id).contains(t))
+            .count()
+            >= 5,
+        "{accepted:?} {:?}",
+        listed(&w, &first_id)
+    );
+
     let omitted = next_retro(&mut w);
+    let second_id = latest(&w);
     assert!(omitted.contains("외 "), "{omitted}");
-    assert!(omitted.contains(&reference), "{omitted}");
+    assert!(omitted.contains(&format!("- {reference} · ")), "{omitted}");
     assert!(omitted.contains(&target), "{omitted}");
     assert!(!omitted.contains(&format!("\n- {target} · ")), "{omitted}");
-    let view = w.show();
-    let latest = view["retro"]["latest"]["id"].as_str().unwrap().to_owned();
-    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
-    let listed: Vec<String> = db
-        .prepare("SELECT task FROM workspace_retro_tasks WHERE retro=?1 ORDER BY task")
-        .unwrap()
-        .query_map([&latest], |r| r.get(0))
-        .unwrap()
-        .collect::<Result<_, _>>()
-        .unwrap();
-    assert!(listed.contains(&reference), "{listed:?}");
-    assert!(!listed.contains(&target), "{listed:?}");
+    let second_listed = listed(&w, &second_id);
+    assert!(second_listed.contains(&reference), "{second_listed:?}");
+    assert!(!second_listed.contains(&target), "{second_listed:?}");
 
+    std::thread::sleep(Duration::from_millis(3));
     w.apply(
         "effect-improved",
         "commander",

@@ -119,7 +119,8 @@ pub(in crate::workspace) fn effect_label(effect: Effect) -> &'static str {
     match effect {
         Effect::Recurred => "재발",
         Effect::NotYet => "비교 기회 없음",
-        Effect::Improved | Effect::Stopped => "효과 확인",
+        Effect::Improved => "효과 확인",
+        Effect::Stopped => "추적 중단",
         Effect::Unobserved => "효과 미확인",
     }
 }
@@ -194,80 +195,76 @@ pub(in crate::workspace) fn annotate(
     Ok(())
 }
 
-/// Only called inside the due post's transaction. Use the actual previous post,
-/// not a rolling day. Both timestamps are UTC milliseconds. Include ties since
-/// an assessment can commit just after the post within the same millisecond.
-pub(super) fn summary(db: &Connection, tasks: &[Task]) -> Result<(String, Vec<String>)> {
-    let mut query = db.prepare(
-        "SELECT json_extract(i.document,'$.object'), t.session
-         FROM workspace_retros r JOIN workspace_interpretations i ON i.thread=r.thread
-         LEFT JOIN workspace_threads t ON t.id=json_extract(i.document,'$.object')
-         WHERE json_extract(i.document,'$.kind')='work'",
-    )?;
-    let routes = query
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
-        .collect::<rusqlite::Result<HashMap<String, Option<String>>>>()?;
-    let previous: Option<String> =
-        db.query_row("SELECT max(created_at) FROM workspace_retros", [], |r| {
-            r.get(0)
-        })?;
-    let ids: Vec<&str> = tasks
-        .iter()
-        .filter(|t| routes.contains_key(&t.id))
-        .map(|t| t.id.as_str())
-        .collect();
-    let effects = effects(db, &ids)?;
-    let mains = crate::workspace::lifecycle::Mains::read(db)?;
-    let mut body = String::from("이전 회고 후속 과제 · 개선 효과 미확인");
-    let mut linked: Vec<_> = tasks
-        .iter()
-        .filter(|t| routes.contains_key(&t.id))
-        .collect();
-    let fresh_of = |t: &Task| {
-        t.reports
-            .last()
-            .and_then(|r| t.assessment_for(r))
-            .is_some_and(|a| {
-                a.verdict == Verdict::Accept && Some(&a.recorded_at) >= previous.as_ref()
-            })
-    };
-    linked.sort_by_key(|t| match (t.state.phase == Phase::Accepted, fresh_of(t)) {
-        (true, true) => 0,
-        (false, _) => 1,
-        (true, false) => 2,
-    });
-    if linked.is_empty() {
-        body.push_str("\n- 직접 연결된 과제 미확인");
-    }
-    let mut omitted = 0;
-    let mut listed = Vec::new();
-    for task in linked {
-        let report = task.reports.last();
-        let assessment = report.and_then(|r| task.assessment_for(r));
-        let fresh = fresh_of(task);
-        let judge = mains.judge(task);
-        let (effect, record) = effect_of(db, task, &effects, &judge)?;
-        if !retro_action(task.state.phase, fresh, effect) {
-            continue;
+const ROW_LIMIT: usize = 384;
+const ACCEPTED_SLICE: usize = 768;
+const UNFINISHED_SLICE: usize = 384;
+const BODY_BUDGET: usize = 2048;
+
+fn prefix_bytes(value: &str, max: usize) -> String {
+    let mut out = String::new();
+    for ch in value.chars() {
+        if out.len() + ch.len_utf8() > max {
+            break;
         }
-        let phase = match task.state.phase {
-            Phase::Ready => "착수 전",
-            Phase::Running => "진행 중",
-            Phase::Waiting => "대기",
-            Phase::Reported => "판정 대기",
-            Phase::Accepted => "과제 수락",
-            Phase::Cancelled => unreachable!(),
-        };
-        let phase = match (task.state.phase, effect) {
-            (Phase::Accepted, _) => format!("{phase} · {}", shown(effect, &record)),
-            _ => phase.to_owned(),
-        };
-        let owner = routes[&task.id].as_deref().unwrap_or("미지정");
-        let title = task.requirements().title.lines().next().unwrap_or_default();
+        out.push(ch);
+    }
+    out
+}
+
+fn cut_bytes(value: &str, max: usize) -> String {
+    if value.len() <= max {
+        return value.to_owned();
+    }
+    const ELLIPSIS: &str = "…";
+    if max < ELLIPSIS.len() {
+        return prefix_bytes(value, max);
+    }
+    format!("{}{ELLIPSIS}", prefix_bytes(value, max - ELLIPSIS.len()))
+}
+
+fn compact_accepted(effect: Effect, record: &Option<Record>, budget: usize) -> String {
+    let label = effect_label(effect);
+    if budget <= label.len() {
+        return prefix_bytes(label, budget);
+    }
+    let Some(r) = record else {
+        return label.to_owned();
+    };
+    let prefix = format!("{label} · 근거 ");
+    let fixed = prefix.len() + " (".len() + ")".len();
+    if budget <= fixed {
+        return label.to_owned();
+    }
+    let rest = budget - fixed;
+    let actor_budget = rest.min(48);
+    let evidence_budget = rest - actor_budget;
+    let actor = cut_bytes(&r.actor, actor_budget);
+    let evidence = cut_bytes(&r.evidence, evidence_budget);
+    format!("{prefix}{evidence} ({actor})")
+}
+
+fn compact_row(task: &str, title: &str, phase: &str) -> String {
+    let prefix = format!("\n- {task} · ");
+    let suffix = format!(" · {phase}");
+    let room = ROW_LIMIT.saturating_sub(prefix.len() + suffix.len());
+    format!("{prefix}{}{suffix}", cut_bytes(title, room))
+}
+
+fn accepted_row(
+    task: &Task,
+    title: &str,
+    owner: &str,
+    judge: &str,
+    report: Option<&crate::journal::types::Report>,
+    assessment: Option<&crate::journal::types::Assessment>,
+    effect: Effect,
+    record: &Option<Record>,
+) -> String {
+    let full = {
+        let phase = format!("과제 수락 · {}", shown(effect, record));
         let mut line = format!(
-            "\n- {} · {title:.48} · {phase} · 담당 {owner} · 비교 요청 {}",
-            task.id,
-            mains.judge(task)
+            "\n- {} · {title:.48} · {phase} · 담당 {owner} · 비교 요청 {judge}",
+            task.id
         );
         if let Some(r) = report {
             line.push_str(&format!(" · 마지막 보고 {} ({})", r.id, r.actor));
@@ -281,13 +278,279 @@ pub(super) fn summary(db: &Connection, tasks: &[Task]) -> Result<(String, Vec<St
         } else {
             line.push_str(" · 보고 미확인");
         }
-        if body.len() + line.len() <= 2048 {
-            body.push_str(&line);
-            listed.push(task.id.clone());
+        line
+    };
+    if full.len() <= ROW_LIMIT {
+        return full;
+    }
+    let prefix = format!("\n- {} · 과제 수락 · ", task.id);
+    let room = ROW_LIMIT.saturating_sub(prefix.len());
+    format!("{prefix}{}", compact_accepted(effect, record, room))
+}
+
+fn open_row(
+    task: &Task,
+    title: &str,
+    owner: &str,
+    judge: &str,
+    phase: &str,
+    report: Option<&crate::journal::types::Report>,
+    assessment: Option<&crate::journal::types::Assessment>,
+) -> String {
+    let full = {
+        let mut line = format!(
+            "\n- {} · {title:.48} · {phase} · 담당 {owner} · 비교 요청 {judge}",
+            task.id
+        );
+        if let Some(r) = report {
+            line.push_str(&format!(" · 마지막 보고 {} ({})", r.id, r.actor));
+            if let Some(a) = assessment {
+                let verdict = match a.verdict {
+                    Verdict::Accept => "수락",
+                    Verdict::Reject => "반려",
+                };
+                line.push_str(&format!(" · {verdict} {}", a.id));
+            }
         } else {
-            omitted += 1;
+            line.push_str(" · 보고 미확인");
+        }
+        line
+    };
+    if full.len() <= ROW_LIMIT {
+        return full;
+    }
+    compact_row(&task.id, title, phase)
+}
+
+fn look_record(db: &Connection, task: &str, accepted_at: &str) -> Result<(i64, Option<String>)> {
+    db.query_row(
+        "SELECT count(*), max(r.created_at) FROM workspace_retros r
+         JOIN workspace_retro_tasks listed ON listed.retro=r.id AND listed.task=?2
+         WHERE r.created_at > max(?1, COALESCE(
+             (SELECT min(json_extract(i.document,'$.recorded_at')) FROM workspace_interpretations i
+              WHERE json_extract(i.document,'$.kind')='work' AND json_extract(i.document,'$.object')=?2
+                AND i.thread IN (SELECT thread FROM workspace_retros)), ?1))",
+        rusqlite::params![accepted_at, task],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )
+    .map_err(Into::into)
+}
+
+fn last_listed(db: &Connection, task: &str) -> Result<Option<String>> {
+    db.query_row(
+        "SELECT max(r.created_at) FROM workspace_retros r
+         JOIN workspace_retro_tasks listed ON listed.retro=r.id AND listed.task=?1",
+        [task],
+        |row| row.get(0),
+    )
+    .map_err(Into::into)
+}
+
+struct Row {
+    id: String,
+    line: String,
+    accepted_at: String,
+    looks: i64,
+    last_look: Option<String>,
+    last_listed: Option<String>,
+}
+
+fn take_rows(
+    candidates: Vec<Row>,
+    cap: usize,
+    chosen: &mut Vec<Row>,
+    remaining: &mut Vec<Row>,
+) -> usize {
+    let mut used = 0;
+    for row in candidates {
+        if used + row.line.len() <= cap {
+            used += row.line.len();
+            chosen.push(row);
+        } else {
+            remaining.push(row);
         }
     }
+    used
+}
+
+fn add_leftover(mut rows: Vec<Row>, chosen: &mut Vec<Row>, total_budget: usize, used: &mut usize) {
+    for row in rows.drain(..) {
+        if *used + row.line.len() <= total_budget {
+            *used += row.line.len();
+            chosen.push(row);
+        }
+    }
+}
+
+/// Only called inside the due post's transaction. Use the actual previous post,
+/// not a rolling day. Both timestamps are UTC milliseconds. Include ties since
+/// an assessment can commit just after the post within the same millisecond.
+pub(super) fn summary(db: &Connection, tasks: &[Task]) -> Result<(String, Vec<String>)> {
+    let mut query = db.prepare(
+        "SELECT json_extract(i.document,'$.object'), t.session
+         FROM workspace_retros r JOIN workspace_interpretations i ON i.thread=r.thread
+         LEFT JOIN workspace_threads t ON t.id=json_extract(i.document,'$.object')
+         WHERE json_extract(i.document,'$.kind')='work'",
+    )?;
+    let routes = query
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<HashMap<String, Option<String>>>>()?;
+    let ids: Vec<&str> = tasks
+        .iter()
+        .filter(|t| routes.contains_key(&t.id))
+        .map(|t| t.id.as_str())
+        .collect();
+    let effects = effects(db, &ids)?;
+    let mains = crate::workspace::lifecycle::Mains::read(db)?;
+    let mut heading = String::from("이전 회고 후속 과제 · 개선 효과 미확인");
+    let linked_empty = !tasks.iter().any(|t| routes.contains_key(&t.id));
+    if linked_empty {
+        heading.push_str("\n- 직접 연결된 과제 미확인");
+    }
+    let mut fresh = Vec::new();
+    let mut awaiting = Vec::new();
+    let mut unfinished = Vec::new();
+    for task in tasks.iter().filter(|t| routes.contains_key(&t.id)) {
+        let report = task.reports.last();
+        let assessment = report.and_then(|r| task.assessment_for(r));
+        let judge = mains.judge(task);
+        let (effect, record) = effect_of(db, task, &effects, &judge)?;
+        let accepted_at = if task.state.phase == Phase::Accepted {
+            assessment
+                .filter(|a| a.verdict == Verdict::Accept)
+                .map(|a| a.recorded_at.clone())
+        } else {
+            None
+        };
+        let (looks, last_look) = match accepted_at.as_deref() {
+            Some(at) => look_record(db, &task.id, at)?,
+            None => (0, None),
+        };
+        let fresh_acceptance = accepted_at.is_some() && looks == 0;
+        if !retro_action(task.state.phase, fresh_acceptance, effect) {
+            continue;
+        }
+        let owner = routes[&task.id].as_deref().unwrap_or("미지정");
+        let title = task.requirements().title.lines().next().unwrap_or_default();
+        let line = if task.state.phase == Phase::Accepted {
+            accepted_row(
+                task, title, owner, &judge, report, assessment, effect, &record,
+            )
+        } else {
+            let phase = match task.state.phase {
+                Phase::Ready => "착수 전",
+                Phase::Running => "진행 중",
+                Phase::Waiting => "대기",
+                Phase::Reported => "판정 대기",
+                Phase::Cancelled => unreachable!(),
+                Phase::Accepted => unreachable!(),
+            };
+            open_row(task, title, owner, &judge, phase, report, assessment)
+        };
+        let row = Row {
+            id: task.id.clone(),
+            line,
+            accepted_at: accepted_at.unwrap_or_default(),
+            looks,
+            last_look,
+            last_listed: if task.state.phase == Phase::Accepted {
+                None
+            } else {
+                last_listed(db, &task.id)?
+            },
+        };
+        if task.state.phase == Phase::Accepted {
+            if fresh_acceptance {
+                fresh.push(row);
+            } else {
+                awaiting.push(row);
+            }
+        } else {
+            unfinished.push(row);
+        }
+    }
+    fresh.sort_by(|a, b| {
+        a.accepted_at
+            .cmp(&b.accepted_at)
+            .then_with(|| a.id.cmp(&b.id))
+    });
+    awaiting.sort_by(|a, b| {
+        a.last_look
+            .cmp(&b.last_look)
+            .then_with(|| a.looks.cmp(&b.looks))
+            .then_with(|| a.id.cmp(&b.id))
+    });
+    unfinished.sort_by(|a, b| {
+        a.last_listed
+            .cmp(&b.last_listed)
+            .then_with(|| a.id.cmp(&b.id))
+    });
+    let total = fresh.len() + awaiting.len() + unfinished.len();
+    let total_budget = BODY_BUDGET.saturating_sub(heading.len());
+    let awaiting_reserve = if awaiting.is_empty() {
+        0
+    } else {
+        total_budget.min(ACCEPTED_SLICE)
+    };
+    let unfinished_reserve = if unfinished.is_empty() {
+        0
+    } else {
+        total_budget
+            .saturating_sub(awaiting_reserve)
+            .min(UNFINISHED_SLICE)
+    };
+    let fresh_cap = total_budget.saturating_sub(awaiting_reserve + unfinished_reserve);
+
+    let mut chosen_fresh = Vec::new();
+    let mut rest_fresh = Vec::new();
+    let fresh_used = take_rows(fresh, fresh_cap, &mut chosen_fresh, &mut rest_fresh);
+
+    let accepted_cap = total_budget
+        .saturating_sub(fresh_used)
+        .saturating_sub(unfinished_reserve);
+    let mut chosen_accepted = Vec::new();
+    let mut rest_accepted = Vec::new();
+    let accepted_used = take_rows(
+        awaiting,
+        accepted_cap,
+        &mut chosen_accepted,
+        &mut rest_accepted,
+    );
+
+    let unfinished_cap = total_budget
+        .saturating_sub(fresh_used)
+        .saturating_sub(accepted_used);
+    let mut chosen_unfinished = Vec::new();
+    let mut rest_unfinished = Vec::new();
+    let unfinished_used = take_rows(
+        unfinished,
+        unfinished_cap,
+        &mut chosen_unfinished,
+        &mut rest_unfinished,
+    );
+
+    let mut used = fresh_used + accepted_used + unfinished_used;
+    add_leftover(rest_fresh, &mut chosen_fresh, total_budget, &mut used);
+    add_leftover(rest_accepted, &mut chosen_accepted, total_budget, &mut used);
+    add_leftover(
+        rest_unfinished,
+        &mut chosen_unfinished,
+        total_budget,
+        &mut used,
+    );
+
+    let mut body = heading;
+    let mut listed = Vec::new();
+    let chosen_count = chosen_fresh.len() + chosen_accepted.len() + chosen_unfinished.len();
+    for row in chosen_fresh
+        .into_iter()
+        .chain(chosen_accepted)
+        .chain(chosen_unfinished)
+    {
+        body.push_str(&row.line);
+        listed.push(row.id);
+    }
+    let omitted = total - chosen_count;
     if omitted > 0 {
         body.push_str(&format!("\n- 외 {omitted}건 · 전체는 workspace show → 각 회고 threads[].derived[].task → journal.tasks[]의 reports와 assessments"));
     }
