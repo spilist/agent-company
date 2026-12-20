@@ -13,7 +13,7 @@ pub(crate) struct Receipt {
     pub millis: u64,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct Admission {
     pub tree: Option<String>,
     pub receipt: Option<Receipt>,

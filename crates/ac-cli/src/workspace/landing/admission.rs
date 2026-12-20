@@ -1,41 +1,64 @@
 use super::{generated, receipt, serial};
 use crate::workspace::{types::Command, verify_receipt};
-use rusqlite::Connection;
+use rusqlite::{Connection, params};
 use serde_json::Value;
 use std::path::Path;
 
-pub(in crate::workspace) fn admissible(db: &Connection, report: &Value) -> Result<bool, String> {
-    let mode = serial::mode(report);
-    let Some(id) = report["id"].as_str() else {
-        return Ok(false);
-    };
-    if mode.is_none() || !serial::gate_passed(db, id).map_err(|error| error.to_string())? {
-        return Ok(false);
-    }
-    let verified = receipt::verified(db, id)?;
-    Ok(generated::serial_entry(verified, mode.is_some(), &mode))
+#[derive(Debug)]
+pub(in crate::workspace) struct ReceiptLookup {
+    pub report: String,
+    pub commit: Option<String>,
+    pub admission: verify_receipt::Admission,
 }
 
-pub(in crate::workspace) fn record_receipt(
-    db: &Connection,
+pub(in crate::workspace) fn observe(
     checkout: &Path,
     report: &str,
     commit: Option<&str>,
-    at: &str,
-) -> Result<(), String> {
-    if receipt::verified(db, report)? {
-        return Ok(());
+) -> ReceiptLookup {
+    ReceiptLookup {
+        report: report.to_owned(),
+        commit: commit.map(str::to_owned),
+        admission: verify_receipt::admission(checkout, commit),
     }
-    let admission = verify_receipt::admission(checkout, commit);
-    receipt::record(db, report, &admission, at)
 }
 
-pub(in crate::workspace) fn record_store_report(
+fn exact_report(db: &Connection, report: &str, commit: Option<&str>) -> Result<bool, String> {
+    db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM tasks t, json_each(t.document,'$.reports') r WHERE json_extract(r.value,'$.id')=?1 AND json_extract(r.value,'$.commit') IS ?2)",
+        params![report, commit],
+        |row| row.get(0),
+    )
+    .map_err(|error| error.to_string())
+}
+
+pub(in crate::workspace) fn record_lookup(
     db: &Connection,
+    lookup: &ReceiptLookup,
+    at: &str,
+) -> Result<bool, String> {
+    if let Some(commit) = lookup.commit.as_deref()
+        && receipt::verified(db, &lookup.report, commit)?
+    {
+        return Ok(false);
+    }
+    if !exact_report(db, &lookup.report, lookup.commit.as_deref())? {
+        return Ok(false);
+    }
+    receipt::record(
+        db,
+        &lookup.report,
+        lookup.commit.as_deref(),
+        &lookup.admission,
+        at,
+    )?;
+    Ok(true)
+}
+
+pub(in crate::workspace) fn store_lookup(
     key: &str,
     command: &Command,
-    at: &str,
-) -> crate::workspace::Result<()> {
+) -> crate::workspace::Result<Option<ReceiptLookup>> {
     if let Command::Report {
         commit,
         gate,
@@ -49,26 +72,51 @@ pub(in crate::workspace) fn record_store_report(
             .is_some_and(|g| g.status == crate::journal::GateStatus::Pass)
     {
         let checkout = serial::checkout()?;
-        record_receipt(db, &checkout, &format!("ws-{key}"), commit.as_deref(), at)?;
+        return Ok(Some(observe(
+            &checkout,
+            &format!("ws-{key}"),
+            commit.as_deref(),
+        )));
     }
-    Ok(())
+    Ok(None)
 }
 
-pub(in crate::workspace) fn verified(db: &Connection, report: &str) -> Result<bool, String> {
-    receipt::verified(db, report)
+pub(in crate::workspace) fn admissible(db: &Connection, report: &Value) -> Result<bool, String> {
+    let mode = serial::mode(report);
+    let Some(id) = report["id"].as_str() else {
+        return Ok(false);
+    };
+    let Some(commit) = report["commit"].as_str() else {
+        return Ok(false);
+    };
+    if mode.is_none() || !serial::gate_passed(db, id).map_err(|error| error.to_string())? {
+        return Ok(false);
+    }
+    let verified = receipt::verified(db, id, commit)?;
+    Ok(generated::serial_entry(verified, mode.is_some(), &mode))
+}
+
+pub(in crate::workspace) fn verified(
+    db: &Connection,
+    report: &str,
+    commit: &str,
+) -> Result<bool, String> {
+    receipt::verified(db, report, commit)
 }
 
 pub(in crate::workspace) fn receipt_reason(
     db: &Connection,
     report: &str,
+    commit: &str,
 ) -> Result<Option<String>, String> {
-    receipt::reason(db, report)
+    receipt::reason(db, report, commit)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use rusqlite::Connection;
+    use serde_json::json;
     use std::{fs, process::Command};
 
     fn git(repo: &Path, args: &[&str]) -> String {
@@ -81,8 +129,18 @@ mod tests {
         String::from_utf8(output.stdout).unwrap().trim().to_owned()
     }
 
-    #[test]
-    fn a_refusal_is_rechecked_until_the_tree_marker_appears() {
+    fn db() -> Connection {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE tasks (id TEXT PRIMARY KEY, document TEXT NOT NULL);
+             CREATE TABLE workspace_report_gates (report TEXT PRIMARY KEY, status TEXT NOT NULL, observation TEXT NOT NULL, recorded_at TEXT NOT NULL);
+             CREATE TABLE workspace_verification_receipts (report TEXT PRIMARY KEY, commit_oid TEXT, tree TEXT, fingerprint TEXT, millis INTEGER, reason TEXT, recorded_at TEXT NOT NULL);",
+        )
+        .unwrap();
+        db
+    }
+
+    fn repo() -> (tempfile::TempDir, String, String) {
         let dir = tempfile::tempdir().unwrap();
         let repo = dir.path();
         git(repo, &["init", "-qb", "main"]);
@@ -96,15 +154,34 @@ mod tests {
         git(repo, &["commit", "-qm", "base"]);
         let commit = git(repo, &["rev-parse", "HEAD"]);
         let tree = git(repo, &["rev-parse", "HEAD^{tree}"]);
-        let db = Connection::open_in_memory().unwrap();
-        db.execute_batch(
-            "CREATE TABLE workspace_verification_receipts (report TEXT PRIMARY KEY, tree TEXT, fingerprint TEXT, millis INTEGER, reason TEXT, recorded_at TEXT NOT NULL);",
+        (dir, commit, tree)
+    }
+
+    fn store_report(db: &Connection, report: &str, commit: &str) {
+        let document = json!({"reports":[{"id":report,"commit":commit,"outcome":"delivered","evidence":[{"reference":"ac:queue","observation":"routine"}]}]});
+        db.execute(
+            "INSERT INTO tasks(id,document) VALUES(?1,?2)",
+            params![report, document.to_string()],
         )
         .unwrap();
-        record_receipt(&db, repo, "report-1", Some(&commit), "now").unwrap();
-        assert!(!verified(&db, "report-1").unwrap());
+        db.execute(
+            "INSERT INTO workspace_report_gates VALUES(?1,'pass','verified','now')",
+            [report],
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn a_refusal_is_rechecked_until_the_tree_marker_appears() {
+        let (dir, commit, tree) = repo();
+        let repo = dir.path();
+        let db = db();
+        store_report(&db, "report-1", &commit);
+        let first = observe(repo, "report-1", Some(&commit));
+        assert!(record_lookup(&db, &first, "now").unwrap());
+        assert!(!verified(&db, "report-1", &commit).unwrap());
         assert!(
-            receipt_reason(&db, "report-1")
+            receipt_reason(&db, "report-1", &commit)
                 .unwrap()
                 .unwrap()
                 .contains("no verification marker")
@@ -116,7 +193,48 @@ mod tests {
             format!("{tree}\n{}\n123\n", "a".repeat(64)),
         )
         .unwrap();
-        record_receipt(&db, repo, "report-1", Some(&commit), "later").unwrap();
-        assert!(verified(&db, "report-1").unwrap());
+        let second = observe(repo, "report-1", Some(&commit));
+        assert!(record_lookup(&db, &second, "later").unwrap());
+        assert!(verified(&db, "report-1", &commit).unwrap());
+        let report = json!({"id":"report-1","commit":commit,"evidence":[{"reference":"ac:queue","observation":"routine"}]});
+        assert!(admissible(&db, &report).unwrap());
+        let changed = json!({"id":"report-1","commit":"d".repeat(40),"evidence":[{"reference":"ac:queue","observation":"routine"}]});
+        assert!(!admissible(&db, &changed).unwrap());
+    }
+
+    #[test]
+    fn an_exact_commit_pair_is_required_and_a_valid_receipt_is_not_overwritten_by_a_refusal() {
+        let (dir, commit, tree) = repo();
+        let repo = dir.path();
+        let db = db();
+        store_report(&db, "report-1", &commit);
+        let receipts = repo.join(".git/ac-verify/receipts");
+        fs::create_dir_all(&receipts).unwrap();
+        fs::write(
+            receipts.join(&tree),
+            format!("{tree}\n{}\n123\n", "a".repeat(64)),
+        )
+        .unwrap();
+        let valid = observe(repo, "report-1", Some(&commit));
+        assert!(record_lookup(&db, &valid, "now").unwrap());
+        assert!(verified(&db, "report-1", &commit).unwrap());
+        let refusal = ReceiptLookup {
+            report: "report-1".into(),
+            commit: Some(commit.clone()),
+            admission: verify_receipt::Admission {
+                tree: Some(tree),
+                receipt: None,
+                reason: Some("stale refusal".into()),
+            },
+        };
+        assert!(!record_lookup(&db, &refusal, "later").unwrap());
+        assert!(verified(&db, "report-1", &commit).unwrap());
+        let wrong = ReceiptLookup {
+            report: "report-1".into(),
+            commit: Some("e".repeat(40)),
+            admission: valid.admission.clone(),
+        };
+        assert!(!record_lookup(&db, &wrong, "later").unwrap());
+        assert!(!verified(&db, "report-1", &"e".repeat(40)).unwrap());
     }
 }

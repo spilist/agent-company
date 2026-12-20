@@ -334,14 +334,28 @@ fn main() {
         "git" if args.starts_with(&["remote", "get-url"]) => {
             println!("https://github.com/spilist/agent-company.git")
         }
-        "git" => exit(
-            std::process::Command::new("/usr/bin/git")
-                .args(&args)
-                .status()
-                .unwrap()
-                .code()
-                .unwrap(),
-        ),
+        "git" => {
+            if args.first() == Some(&"fetch")
+                && args.iter().any(|arg| arg.contains("refs/ac-verify/"))
+                && let Some(root) = env::var_os("SERIAL_FIXTURE")
+            {
+                let root = Path::new(&root);
+                if root.join("pause-carried").exists() {
+                    fs::write(root.join("carried-paused"), "").unwrap();
+                    while !root.join("carried-release").exists() {
+                        std::thread::sleep(std::time::Duration::from_millis(20));
+                    }
+                }
+            }
+            exit(
+                std::process::Command::new("/usr/bin/git")
+                    .args(&args)
+                    .status()
+                    .unwrap()
+                    .code()
+                    .unwrap(),
+            )
+        }
         "fake-systemd-run" => landing_cases::launch(path.parent().unwrap(), &args),
         "gh-response" => {
             let dir = path.parent().unwrap();

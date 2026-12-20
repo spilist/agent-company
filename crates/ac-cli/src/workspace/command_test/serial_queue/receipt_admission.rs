@@ -1,6 +1,11 @@
 use super::*;
+use std::{
+    path::Path,
+    process::Stdio,
+    time::{Duration, Instant},
+};
 
-pub(super) fn mark_verified(repo: &std::path::Path, commit: &str) {
+pub(super) fn mark_verified(repo: &Path, commit: &str) {
     let tree = run(repo, &["rev-parse", &format!("{commit}^{{tree}}")]);
     let dir = repo.join(".git/ac-verify/receipts");
     fs::create_dir_all(&dir).unwrap();
@@ -11,10 +16,7 @@ pub(super) fn mark_verified(repo: &std::path::Path, commit: &str) {
     .unwrap();
 }
 
-#[test]
-fn a_gate_pass_without_a_tree_verification_receipt_stays_out_and_home_shows_why() {
-    let mut w = workspace();
-    let root = w.directory.path().canonicalize().unwrap();
+fn base_repo(root: &Path) -> std::path::PathBuf {
     let repo = root.join("builtin-checkout");
     let bin = root.join("builtin-bin");
     fs::create_dir_all(repo.join("tools")).unwrap();
@@ -44,12 +46,95 @@ fn a_gate_pass_without_a_tree_verification_receipt_stays_out_and_home_shows_why(
     git(&["add", "."]);
     git(&["commit", "-qm", "base"]);
     git(&["push", "origin", "main"]);
+    repo
+}
+
+fn serial_controls(root: &Path, repo: &Path) {
+    fs::write(
+        root.join("repositories.json"),
+        json!({"ac":repo}).to_string(),
+    )
+    .unwrap();
+    for file in ["serial-queue", "builtin-landing", "pause-carried"] {
+        fs::write(root.join(file), "").unwrap();
+    }
+}
+
+fn open_task(w: &Workspace, name: &str) -> String {
+    let task = format!("ws-{name}-task");
+    w.apply(
+        name,
+        "commander",
+        json!({"operation":"open","title":"Paused lookup","body":"Queue receipt fixture","requirements":"Land the change","session":"worker-a","consumer":"commander"}),
+    );
+    w.apply(
+        &format!("{name}-take"),
+        "worker-a",
+        json!({"operation":"take","task":task,"expected":w.basis_for(&task)}),
+    );
+    task
+}
+
+fn report_request(task: &str, name: &str, commit: &str, expected: Value) -> Value {
+    json!({"operation":"report","task":task,"expected":expected,
+        "sortie":format!("ws-{name}-take"),"summary":"Done","commit":commit,
+        "gate":{"status":"pass","observation":"Verified locally"},
+        "evidence":[{"reference":"ac:queue","observation":"routine"}]})
+}
+
+fn unrelated_write_while_paused(w: &Workspace, root: &Path, key: &str) -> bool {
+    let mut write = w
+        .command(
+            key,
+            "commander",
+            json!({"operation":"discuss","target":{"kind":"main"},"body":"Unrelated write while receipt lookup is paused","session":null}),
+        )
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(4);
+    let mut committed = false;
+    while Instant::now() < deadline {
+        if let Some(status) = write.try_wait().unwrap() {
+            committed = status.success();
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    fs::write(root.join("carried-release"), "").unwrap();
+    if !committed {
+        let _ = write.kill();
+    }
+    let _ = write.wait();
+    committed
+}
+
+fn receipt_has(root: &Path, report: &str, commit: &str, valid: bool) -> bool {
+    let db = rusqlite::Connection::open(root.join("store/journal.sqlite3")).unwrap();
+    let sql = if valid {
+        "SELECT EXISTS(SELECT 1 FROM workspace_verification_receipts WHERE report=?1 AND commit_oid=?2 AND reason IS NULL AND fingerprint IS NOT NULL)"
+    } else {
+        "SELECT EXISTS(SELECT 1 FROM workspace_verification_receipts WHERE report=?1 AND commit_oid=?2 AND reason LIKE '%no verification marker%')"
+    };
+    db.query_row(sql, [report, commit], |row| row.get(0))
+        .unwrap()
+}
+
+#[test]
+fn a_gate_pass_without_a_tree_verification_receipt_stays_out_and_home_shows_why() {
+    let mut w = workspace();
+    let root = w.directory.path().canonicalize().unwrap();
+    let repo = base_repo(&root);
+    let git = |args: &[&str]| run(&repo, args);
+    let mut commits = std::collections::HashMap::new();
     for name in ["pi", "cmdactions", "normal", "remote"] {
         git(&["switch", "-qc", name, "main"]);
         fs::write(repo.join(name), name).unwrap();
         git(&["add", name]);
         git(&["commit", "-qm", name]);
         let commit = git(&["rev-parse", "HEAD"]);
+        commits.insert(name, commit.clone());
         if name == "normal" {
             mark_verified(&repo, &commit);
         }
@@ -123,16 +208,109 @@ fn a_gate_pass_without_a_tree_verification_receipt_stays_out_and_home_shows_why(
         .unwrap()
     });
     wait(&root, "carried receipt admitted", || {
-        let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
-        db.query_row(
-            "SELECT EXISTS(SELECT 1 FROM workspace_verification_receipts WHERE report='ws-remote-report' AND reason IS NULL AND fingerprint IS NOT NULL)",
-            [],
-            |row| row.get::<_, bool>(0),
-        )
-        .unwrap()
+        receipt_has(&root, "ws-remote-report", &commits["remote"], true)
     });
+    assert!(receipt_has(
+        &root,
+        "ws-normal-report",
+        &commits["normal"],
+        true
+    ));
     assert!(reason("ws-remote-task").is_none());
     let created = fs::read_to_string(root.join("created")).unwrap_or_default();
     assert!(!created.contains("ws-pi-task"));
     assert!(!created.contains("ws-cmdactions-task"));
+}
+
+#[test]
+fn a_paused_store_report_lookup_lets_an_unrelated_journal_write_commit() {
+    let mut w = workspace();
+    let root = w.directory.path().canonicalize().unwrap();
+    let repo = base_repo(&root);
+    let git = |args: &[&str]| run(&repo, args);
+    git(&["switch", "-qc", "storepause", "main"]);
+    fs::write(repo.join("storepause"), "storepause").unwrap();
+    git(&["add", "storepause"]);
+    git(&["commit", "-qm", "storepause"]);
+    let commit = git(&["rev-parse", "HEAD"]);
+    git(&["switch", "-q", "main"]);
+    let task = open_task(&w, "store-pause");
+    let expected = w.basis_for(&task);
+    serial_controls(&root, &repo);
+    w.stop();
+    w.start();
+    let report = w
+        .command(
+            "store-pause-report",
+            "worker-a",
+            report_request(&task, "store-pause", &commit, expected),
+        )
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    wait(&root, "store carried lookup paused", || {
+        root.join("carried-paused").exists()
+    });
+    let committed = unrelated_write_while_paused(&w, &root, "unrelated-store-pause");
+    let output = report.wait_with_output().unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    wait(&root, "store report refusal recorded", || {
+        receipt_has(&root, "ws-store-pause-report", &commit, false)
+    });
+    assert!(
+        committed,
+        "unrelated journal write did not commit before the paused store lookup finished"
+    );
+}
+
+#[test]
+fn a_paused_supervisor_lookup_lets_an_unrelated_journal_write_commit() {
+    let mut w = workspace();
+    let root = w.directory.path().canonicalize().unwrap();
+    let repo = base_repo(&root);
+    let git = |args: &[&str]| run(&repo, args);
+    git(&["switch", "-qc", "superpause", "main"]);
+    fs::write(repo.join("superpause"), "superpause").unwrap();
+    git(&["add", "superpause"]);
+    git(&["commit", "-qm", "superpause"]);
+    let commit = git(&["rev-parse", "HEAD"]);
+    let tree = git(&["rev-parse", &format!("{commit}^{{tree}}")]);
+    git(&["switch", "-q", "main"]);
+    {
+        let text = format!("{tree}\n{}\n123\n", "a".repeat(64));
+        let file = repo.join("carried-receipt");
+        fs::write(&file, text).unwrap();
+        let blob = git(&["hash-object", "-w", "carried-receipt"]);
+        fs::remove_file(file).unwrap();
+        let name = format!("refs/ac-verify/{tree}");
+        git(&["update-ref", &name, &blob]);
+        git(&["push", "-q", "origin", &format!("{name}:{name}")]);
+        git(&["update-ref", "-d", &name]);
+    }
+    let task = open_task(&w, "super-pause");
+    let expected = w.basis_for(&task);
+    w.apply(
+        "super-pause-report",
+        "worker-a",
+        report_request(&task, "super-pause", &commit, expected),
+    );
+    serial_controls(&root, &repo);
+    w.stop();
+    w.start();
+    wait(&root, "supervisor carried lookup paused", || {
+        root.join("carried-paused").exists()
+    });
+    let committed = unrelated_write_while_paused(&w, &root, "unrelated-super-pause");
+    wait(&root, "supervisor carried receipt admitted", || {
+        receipt_has(&root, "ws-super-pause-report", &commit, true)
+    });
+    assert!(
+        committed,
+        "unrelated journal write did not commit before the paused supervisor lookup finished"
+    );
 }

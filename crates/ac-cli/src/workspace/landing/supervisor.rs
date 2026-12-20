@@ -9,6 +9,7 @@ use crate::{
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 use std::{
+    collections::HashMap,
     fs,
     path::{Path, PathBuf},
     time::Duration,
@@ -115,27 +116,13 @@ pub(super) fn request_gate_retry(
     repair::gate_retry(db, root, actor, &work, text)
 }
 
-/// Prefer an active reservation across restarts, including while the install unit runs.
-fn tick(
-    root: &Path,
-    provider: &Path,
-    key: &Path,
-    hold: &mut Option<String>,
-) -> Result<Option<Duration>> {
-    let token = fs::read_to_string(key)?;
-    let actor = credentials::authenticate(root, token.trim())
-        .ok_or("Invalid landing supervisor credential")?;
-    let mut db = storage::database(&root.join("journal.sqlite3"))?;
-    let tx = journal::store::begin(&mut db)?;
-    if lifecycle::main_session(&tx)?.as_deref() != Some(&actor) {
-        return Err("Landing supervisor credential must be the current main".into());
-    }
+fn prepare(tx: &Connection) -> Result<()> {
     tx.execute_batch("CREATE TABLE IF NOT EXISTS landing_progress(task TEXT PRIMARY KEY, report TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('active','done','retry'))) STRICT;")?;
     // Receipts carried through shipping persist here past the pass that observed them.
     // Older stores already have the table without these columns.
     let _ = tx.execute_batch("ALTER TABLE landing_progress ADD COLUMN review_commit TEXT;");
     let _ = tx.execute_batch("ALTER TABLE landing_progress ADD COLUMN review_receipt TEXT;");
-    checks::prepare_turns(&tx)?;
+    checks::prepare_turns(tx)?;
     tx.execute_batch("CREATE TABLE IF NOT EXISTS landing_install_fence(task TEXT PRIMARY KEY, report TEXT NOT NULL, merged_commit TEXT NOT NULL) STRICT;
         CREATE TRIGGER IF NOT EXISTS landing_fence_task_update BEFORE UPDATE ON tasks WHEN EXISTS(SELECT 1 FROM landing_install_fence WHERE task=OLD.id) BEGIN SELECT RAISE(ABORT,'Task installation is in flight'); END;
         CREATE TRIGGER IF NOT EXISTS landing_fence_task_delete BEFORE DELETE ON tasks WHEN EXISTS(SELECT 1 FROM landing_install_fence WHERE task=OLD.id) BEGIN SELECT RAISE(ABORT,'Task installation is in flight'); END;
@@ -150,16 +137,101 @@ fn tick(
     tx.execute_batch("CREATE TABLE IF NOT EXISTS landing_conflict_rounds(task TEXT PRIMARY KEY, rounds INTEGER NOT NULL) STRICT;")?;
     tx.execute_batch("CREATE TABLE IF NOT EXISTS landing_review_rounds(task TEXT PRIMARY KEY, rounds INTEGER NOT NULL) STRICT;")?;
     tx.execute_batch("CREATE TABLE IF NOT EXISTS landing_gate_retry(task TEXT NOT NULL, commit_oid TEXT NOT NULL, attempts INTEGER NOT NULL, PRIMARY KEY(task,commit_oid)) STRICT;")?;
-    let scope = builtin_scope(&tx, provider)?;
-    let serial = provider == Path::new("builtin:github") && serial::ac_repo();
-    if serial && (scope.as_deref() != Some("ac") || !serial::enabled()) {
-        return Err("The ac queue requires the ac slug and managed installation".into());
+    Ok(())
+}
+
+fn lookup_targets(tx: &Connection) -> Result<Vec<(String, String)>> {
+    let mut targets = Vec::new();
+    let mut rows = tx.prepare(
+        "SELECT document FROM tasks WHERE json_extract(document,'$.state.phase')='reported'",
+    )?;
+    for row in rows.query_map([], |r| r.get::<_, String>(0))? {
+        let task: Value = serde_json::from_str(&row?)?;
+        if task_repository(tx, &task).ok().as_deref() != Some("ac") {
+            continue;
+        }
+        let (Some(id), Some(report)) = (task["id"].as_str(), task["latest_report"].as_str()) else {
+            continue;
+        };
+        let Some(item) = task["reports"].as_array().and_then(|reports| {
+            reports
+                .iter()
+                .find(|item| item["id"] == report && item["outcome"] == "delivered")
+        }) else {
+            continue;
+        };
+        let Some(commit) = item["commit"].as_str() else {
+            continue;
+        };
+        let legacy: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM landing_progress WHERE task=?1 AND report=?2)",
+            [id, report],
+            |r| r.get(0),
+        )?;
+        if legacy || !serial::gate_passed(tx, report)? || serial::mode(item).is_none() {
+            continue;
+        }
+        if super::admission::verified(tx, report, commit)? {
+            continue;
+        }
+        targets.push((report.to_owned(), commit.to_owned()));
     }
+    Ok(targets)
+}
+
+/// Prefer an active reservation across restarts, including while the install unit runs.
+fn tick(
+    root: &Path,
+    provider: &Path,
+    key: &Path,
+    hold: &mut Option<String>,
+) -> Result<Option<Duration>> {
+    let token = fs::read_to_string(key)?;
+    let actor = credentials::authenticate(root, token.trim())
+        .ok_or("Invalid landing supervisor credential")?;
+    let mut db = storage::database(&root.join("journal.sqlite3"))?;
+    let serial = provider == Path::new("builtin:github") && serial::ac_repo();
     let checkout = if serial {
         Some(serial::checkout()?)
     } else {
         None
     };
+    let targets = {
+        let tx = journal::store::begin(&mut db)?;
+        if lifecycle::main_session(&tx)?.as_deref() != Some(&actor) {
+            return Err("Landing supervisor credential must be the current main".into());
+        }
+        prepare(&tx)?;
+        let scope = builtin_scope(&tx, provider)?;
+        if serial && (scope.as_deref() != Some("ac") || !serial::enabled()) {
+            return Err("The ac queue requires the ac slug and managed installation".into());
+        }
+        let targets = if serial {
+            lookup_targets(&tx)?
+        } else {
+            Vec::new()
+        };
+        tx.commit()?;
+        targets
+    };
+    let mut lookups = HashMap::new();
+    if let Some(checkout) = checkout.as_deref() {
+        for (report, commit) in targets {
+            let lookup = super::admission::observe(checkout, &report, Some(&commit));
+            lookups.insert((report, commit), lookup);
+        }
+    }
+    let tx = journal::store::begin(&mut db)?;
+    if lifecycle::main_session(&tx)?.as_deref() != Some(&actor)
+        || credentials::authenticate(root, token.trim()).as_deref() != Some(actor.as_str())
+    {
+        return Err("Landing supervisor credential must be the current main".into());
+    }
+    prepare(&tx)?;
+    let scope = builtin_scope(&tx, provider)?;
+    if serial && (scope.as_deref() != Some("ac") || !serial::enabled()) {
+        return Err("The ac queue requires the ac slug and managed installation".into());
+    }
     let recorded_at: String =
         tx.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')", [], |r| {
             r.get(0)
@@ -204,15 +276,11 @@ fn tick(
                 && serial::gate_passed(&tx, report)?
                 && serial::mode(item).is_some()
             {
-                super::admission::record_receipt(
-                    &tx,
-                    checkout
-                        .as_deref()
-                        .ok_or("The automatic queue requires the primary checkout")?,
-                    report,
-                    Some(commit),
-                    &recorded_at,
-                )?;
+                if let Some(lookup) = lookups.get(&(report.to_owned(), commit.to_owned())) {
+                    super::admission::record_lookup(&tx, lookup, &recorded_at)?;
+                } else if !super::admission::verified(&tx, report, commit)? {
+                    continue;
+                }
             }
             if serial && !legacy && !super::admission::admissible(&tx, item)? {
                 if request_gate_retry(&tx, root, &actor, id, report, commit, item)? {
@@ -221,7 +289,7 @@ fn tick(
                     ));
                 } else if serial::gate_passed(&tx, report)?
                     && serial::mode(item).is_some()
-                    && let Some(reason) = super::admission::receipt_reason(&tx, report)?
+                    && let Some(reason) = super::admission::receipt_reason(&tx, report, commit)?
                 {
                     untold.push(format!("Report {report} not queued. {reason}"));
                 }

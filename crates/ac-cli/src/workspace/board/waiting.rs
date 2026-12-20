@@ -221,7 +221,10 @@ pub(in crate::workspace) fn queue_steps(
             .optional()?
             .unwrap_or_default();
         let receipt_ok = if status.is_none() && pass && mode.is_some() {
-            landing::admission::verified(db, &report.id)?
+            match report.commit.as_deref() {
+                Some(commit) => landing::admission::verified(db, &report.id, commit)?,
+                None => false,
+            }
         } else {
             true
         };
@@ -236,7 +239,10 @@ pub(in crate::workspace) fn queue_steps(
             row.standing = format!("Queue blocked · {reason}");
             continue;
         }
-        if !receipt_ok && let Some(reason) = landing::admission::receipt_reason(db, &report.id)? {
+        if !receipt_ok
+            && let Some(commit) = report.commit.as_deref()
+            && let Some(reason) = landing::admission::receipt_reason(db, &report.id, commit)?
+        {
             row.standing = format!("Queue blocked · {reason}");
             continue;
         }

@@ -59,7 +59,12 @@ pub(crate) fn begin(connection: &mut Connection) -> Result<rusqlite::Transaction
             "CREATE TABLE IF NOT EXISTS workspace_tailscale_plans (question TEXT PRIMARY KEY REFERENCES workspace_questions(id), document TEXT NOT NULL CHECK(json_valid(document))) STRICT; PRAGMA user_version = 27;",
         ],
     )?;
-    transaction.execute_batch("CREATE TABLE IF NOT EXISTS workspace_verification_receipts (report TEXT PRIMARY KEY, tree TEXT, fingerprint TEXT, millis INTEGER, reason TEXT, recorded_at TEXT NOT NULL) STRICT;")?;
+    transaction.execute_batch("CREATE TABLE IF NOT EXISTS workspace_verification_receipts (report TEXT PRIMARY KEY, commit_oid TEXT, tree TEXT, fingerprint TEXT, millis INTEGER, reason TEXT, recorded_at TEXT NOT NULL) STRICT;")?;
+    if !transaction.column_exists(None, "workspace_verification_receipts", "commit_oid")? {
+        transaction.execute_batch(
+            "ALTER TABLE workspace_verification_receipts ADD COLUMN commit_oid TEXT;",
+        )?;
+    }
     Ok(transaction)
 }
 
@@ -428,5 +433,29 @@ mod tests {
             )
             .unwrap();
         assert!(exists);
+        assert!(
+            tx.column_exists(None, "workspace_verification_receipts", "commit_oid")
+                .unwrap()
+        );
+    }
+
+    #[test]
+    fn an_old_receipt_row_gets_the_commit_column_without_a_fabricated_commit() {
+        let mut db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "PRAGMA user_version = 27;
+             CREATE TABLE workspace_verification_receipts (report TEXT PRIMARY KEY, tree TEXT, fingerprint TEXT, millis INTEGER, reason TEXT, recorded_at TEXT NOT NULL) STRICT;
+             INSERT INTO workspace_verification_receipts VALUES('r1','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',123,NULL,'now');",
+        )
+        .unwrap();
+        let tx = begin(&mut db).unwrap();
+        let commit: Option<String> = tx
+            .query_row(
+                "SELECT commit_oid FROM workspace_verification_receipts WHERE report='r1'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(commit, None);
     }
 }
