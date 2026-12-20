@@ -219,6 +219,32 @@ fn rustix_close(fd: i32) {
     }
 }
 
+pub fn entry() -> Option<io::Result<()>> {
+    let mut args: Vec<OsString> = env::args_os().skip(1).collect();
+    let explicit = args.first().is_some_and(|arg| arg == "--portable");
+    if explicit {
+        args.remove(0);
+    }
+    if !explicit && cfg!(target_os = "linux") {
+        return None;
+    }
+    if args.is_empty() {
+        return Some(Err(io::Error::other(
+            "usage: target/isolated COMMAND [ARG...]",
+        )));
+    }
+    let exe = match env::current_exe() {
+        Ok(exe) => exe,
+        Err(error) => return Some(Err(error)),
+    };
+    let root = exe
+        .parent()
+        .and_then(|parent| parent.parent())
+        .unwrap()
+        .to_owned();
+    Some(run(&root, args))
+}
+
 pub fn run(root: &Path, args: Vec<OsString>) -> io::Result<()> {
     let before = checkout_state(root)?;
     let mut portable = new(args.into_iter())?;
