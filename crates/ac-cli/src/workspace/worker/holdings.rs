@@ -43,6 +43,10 @@ pub(super) fn locked(store: &Path) -> Result<Holdings> {
     Holdings::read(store, slot_holders(&slots::list()?)?)
 }
 
+pub(super) fn saved(store: &Path) -> Result<Holdings> {
+    Holdings::read(store, slot_holders(&slots::peek()?)?)
+}
+
 /// What a board's validator reads of the slots: the record, whose generations only grow, and each
 /// held slot's worker record, which names its task and start time.
 pub(super) fn tag() -> (Option<String>, Vec<Option<String>>) {

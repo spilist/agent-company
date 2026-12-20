@@ -115,14 +115,7 @@ pub(super) fn step(
     let mut check_changed = false;
     let tx = if serial {
         let check = checks::snapshot(&tx, work)?;
-        let recorded: Option<(Option<String>, i64)> = tx
-            .query_row(
-                "SELECT run, max(unixepoch('now') - coalesce(asked, 0), 0) FROM landing_rerun
-                 WHERE task=?1 AND report=?2 AND head=?3",
-                params![work.task, work.report, work.commit],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .optional()?;
+        let recorded = super::rerun::recorded(&tx, work)?;
         let owner = match checks::reserve(&tx, work, &check) {
             Ok(owner) => owner,
             Err(error) => {
@@ -155,9 +148,7 @@ pub(super) fn step(
             actor,
             work,
             &check,
-            recorded
-                .as_ref()
-                .map(|(run, age)| (run.as_deref(), u64::try_from(*age).unwrap_or(0))),
+            recorded.as_ref().map(|(run, age)| (run.as_deref(), *age)),
         ) {
             Ok(value) => value,
             Err(error) => {
@@ -224,7 +215,10 @@ pub(super) fn step(
         "UPDATE landing_progress SET review_commit=?1, review_receipt=?2 WHERE task=?3 AND report=?4",
         params![result["review_commit"].as_str(), result["review_receipt"].as_str(), work.task, work.report],
     )?;
-    let mut rerun_after = None;
+    let mut rerun_after = result["rerun_resend"]
+        .as_str()
+        .filter(|_| serial)
+        .map(str::to_owned);
     match result["action"].as_str() {
         Some("fence_install") => {
             let commit = result["merged_commit"]
@@ -234,10 +228,7 @@ pub(super) fn step(
             tx.execute("INSERT INTO landing_install_fence(task,report,merged_commit) VALUES(?1,?2,?3) ON CONFLICT(task) DO UPDATE SET report=excluded.report,merged_commit=excluded.merged_commit", params![work.task, work.report, commit])?;
         }
         Some("rerun") if serial => {
-            let id = result["run_id"].as_str().ok_or("Missing rerun run")?;
-            let run = format!("{id}:{}", result["run_attempt"].as_u64().unwrap_or(0));
-            tx.execute("INSERT INTO landing_rerun(task,report,head,run,asked) VALUES(?1,?2,?3,?4,unixepoch('now')) ON CONFLICT(task) DO UPDATE SET report=excluded.report,head=excluded.head,run=excluded.run,asked=excluded.asked", params![work.task, work.report, work.commit, run])?;
-            rerun_after = Some(id.to_owned());
+            rerun_after = super::rerun::record(&tx, work, &result)?;
         }
         Some("rerun") => {
             tx.execute("INSERT INTO landing_rerun(task,report,head) VALUES(?1,?2,?3) ON CONFLICT(task) DO UPDATE SET report=excluded.report,head=excluded.head", params![work.task, work.report, work.commit])?;

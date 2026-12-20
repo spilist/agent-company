@@ -207,6 +207,7 @@ fn an_unresumed_repair_returns_to_ready_with_its_checkpoint_and_a_member_takes_i
         summary.contains(&format!("체크포인트 커밋 {COMMIT}")),
         "{summary}"
     );
+    assert!(summary.contains("1시간 동안"), "{summary}");
     assert!(
         summary.contains(&format!("git fetch origin {COMMIT}")),
         "{summary}"
@@ -319,4 +320,5 @@ fn a_spent_conflict_bound_is_said_and_reopened_for_a_member() {
         summary.contains("git fetch origin worker/worker-a"),
         "{summary}"
     );
+    assert!(summary.contains("5분 동안"), "{summary}");
 }

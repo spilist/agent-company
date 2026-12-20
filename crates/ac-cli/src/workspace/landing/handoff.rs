@@ -21,6 +21,7 @@ struct Due {
     comment: String,
     body: String,
     reporter: String,
+    held: bool,
 }
 
 fn progressing(db: &Connection, work: &Work) -> Result<bool> {
@@ -91,12 +92,13 @@ fn due(
     let age = requested
         .as_ref()
         .map_or(0, |(_, _, age)| u64::try_from(*age).unwrap_or(0));
+    let held = held(id, task, holders);
     if !generated::repair_handoff(
         task["state"]["phase"] == "reported",
         requested.is_some(),
         progressing(db, &work)?,
         starting(id, holders),
-        held(id, task, holders),
+        held,
         age,
     ) {
         return Ok(None);
@@ -126,6 +128,7 @@ fn due(
         comment,
         body,
         reporter,
+        held,
     }))
 }
 
@@ -176,9 +179,10 @@ fn hand_off(db: &Connection, root: &Path, main: &str, due: &Due) -> Result<()> {
         )?;
     }
     let summary = format!(
-        "착륙이 수리를 요청한 뒤 5분 동안 이어받은 대원이 없어 과업을 다시 엽니다. 체크포인트 커밋 {commit}에서 시작하세요 (보고한 대원의 인계 참조 `git fetch origin worker/{reporter}`, 또는 `git fetch origin {commit}`). 수리 요청: {body}",
+        "착륙이 수리를 요청한 뒤 {wait} 동안 이어받은 대원이 없어 과업을 다시 엽니다. 체크포인트 커밋 {commit}에서 시작하세요 (보고한 대원의 인계 참조 `git fetch origin worker/{reporter}`, 또는 `git fetch origin {commit}`). 수리 요청: {body}",
         commit = work.commit,
         reporter = due.reporter,
+        wait = if due.held { "1시간" } else { "5분" },
         body = due.body,
     );
     let command = Command::Assess {

@@ -149,7 +149,7 @@ fn tick(
             root,
             provider,
             &actor,
-            crate::workspace::worker::resume::held_all(root),
+            crate::workspace::worker::resume::held_saved(root),
         )
     } else {
         Vec::new()

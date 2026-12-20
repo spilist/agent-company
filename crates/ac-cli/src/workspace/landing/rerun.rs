@@ -1,6 +1,32 @@
-use super::{Result, generated, github::GitHub, manual::REPO};
+use super::{Result, Work, generated, github::GitHub, manual::REPO};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 use std::path::Path;
+
+pub(super) fn recorded(db: &Connection, work: &Work) -> Result<Option<(Option<String>, u64)>> {
+    let row: Option<(Option<String>, i64)> = db
+        .query_row(
+            "SELECT run, max(unixepoch('now') - coalesce(asked, 0), 0) FROM landing_rerun
+             WHERE task=?1 AND report=?2 AND head=?3",
+            params![work.task, work.report, work.commit],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    Ok(row.map(|(run, age)| (run, u64::try_from(age).unwrap_or(0))))
+}
+
+pub(super) fn record(db: &Connection, work: &Work, result: &Value) -> Result<Option<String>> {
+    let id = result["run_id"].as_str();
+    let run = id
+        .zip(result["run_attempt"].as_u64())
+        .map(|(id, attempt)| format!("{id}:{attempt}"));
+    db.execute(
+        "INSERT INTO landing_rerun(task,report,head,run,asked) VALUES(?1,?2,?3,?4,unixepoch('now'))
+         ON CONFLICT(task) DO UPDATE SET report=excluded.report,head=excluded.head,run=excluded.run,asked=excluded.asked",
+        params![work.task, work.report, work.commit, run],
+    )?;
+    Ok(run.and(id.map(str::to_owned)))
+}
 
 pub(super) type Recorded<'a> = Option<(Option<&'a str>, u64)>;
 
@@ -84,6 +110,50 @@ mod tests {
         );
         assert_eq!(action(asked, &failed(Some("9"), None)).0, Action::Retry);
         assert_eq!(action(None, &json!({"ci":"success"})).0, Action::Wait);
+    }
+
+    #[test]
+    fn the_recorded_rerun_round_trips_and_an_unknown_attempt_is_no_request() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch("CREATE TABLE landing_rerun(task TEXT PRIMARY KEY, report TEXT NOT NULL, head TEXT NOT NULL, run TEXT, asked INTEGER) STRICT;").unwrap();
+        let work = Work {
+            task: "t".into(),
+            report: "r".into(),
+            commit: "c".into(),
+        };
+        assert_eq!(recorded(&db, &work).unwrap(), None);
+        let asked = record(&db, &work, &failed(Some("9"), Some(1))).unwrap();
+        assert_eq!(asked.as_deref(), Some("9"));
+        let row = recorded(&db, &work).unwrap().unwrap();
+        assert_eq!(row.0.as_deref(), Some("9:1"));
+        assert!(row.1 < 5);
+        fn view(row: &(Option<String>, u64)) -> Recorded<'_> {
+            Some((row.0.as_deref(), row.1))
+        }
+        assert_eq!(
+            action(view(&row), &failed(Some("9"), Some(1))).0,
+            Action::Wait
+        );
+        assert_eq!(
+            action(view(&row), &failed(Some("9"), Some(2))),
+            (Action::Retry, "9:1".into())
+        );
+        let other = Work {
+            report: "r2".into(),
+            ..work.clone()
+        };
+        assert_eq!(
+            recorded(&db, &other).unwrap(),
+            None,
+            "another report has asked nothing"
+        );
+        assert_eq!(record(&db, &work, &failed(Some("9"), None)).unwrap(), None);
+        let row = recorded(&db, &work).unwrap().unwrap();
+        assert_eq!(row.0, None);
+        assert_eq!(
+            action(view(&row), &failed(Some("9"), Some(1))),
+            (Action::Retry, "failed".into())
+        );
     }
 
     #[test]
