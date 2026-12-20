@@ -420,6 +420,7 @@ fn historical_answer_rows_do_not_bypass_the_selected_budget() {
             .count()
             <= 513
     );
+    assert_eq!(screen["questions"][0]["body_preview"], true);
     assert!(
         screen["wiki"]["proposals"][0]["decisions"][0]["answer_body"]
             .as_str()
@@ -428,12 +429,11 @@ fn historical_answer_rows_do_not_bypass_the_selected_budget() {
             .count()
             <= 513
     );
+    assert_eq!(
+        screen["wiki"]["proposals"][0]["decisions"][0]["answer_body_preview"],
+        true
+    );
+    assert_eq!(screen["wiki"]["proposals"][0]["content_omitted"], true);
     let len = serde_json::to_vec(&screen).unwrap().len();
-    let p0 = screen["wiki"]["proposals"][0].as_object().unwrap();
-    let big: Vec<_> = p0
-        .iter()
-        .map(|(k, v)| (k.clone(), serde_json::to_vec(v).unwrap().len()))
-        .filter(|(_, n)| *n > 1000)
-        .collect();
-    assert!(len < 300_000, "response {len} {big:?}");
+    assert!(len < 300_000, "response {len}");
 }

@@ -172,6 +172,13 @@ pub(in crate::workspace) fn screen_value(shown: View, selected: Option<&str>) ->
             let Some(row) = question.as_object_mut() else {
                 continue;
             };
+            if row
+                .get("state")
+                .and_then(Value::as_str)
+                .is_some_and(|state| matches!(state, "waiting" | "yours" | "stale"))
+            {
+                continue;
+            }
             for key in ["body", "grounds"] {
                 if let Some(text) = row.get(key).and_then(Value::as_str)
                     && text.chars().count() > 512
@@ -179,15 +186,65 @@ pub(in crate::workspace) fn screen_value(shown: View, selected: Option<&str>) ->
                     let mut short: String = text.chars().take(512).collect();
                     short.push('…');
                     row.insert(key.into(), Value::String(short));
+                    row.insert(format!("{key}_preview").into(), Value::Bool(true));
                 }
             }
-            for key in ["body_html", "grounds_html"] {
-                if row
-                    .get(key)
-                    .and_then(Value::as_str)
-                    .is_some_and(|html| html.chars().count() > 512)
+            for (key, marker) in [
+                ("body_html", "body_preview"),
+                ("grounds_html", "grounds_preview"),
+            ] {
+                if row.get(key).and_then(Value::as_str).is_some()
+                    && (row.get(marker) == Some(&Value::Bool(true))
+                        || row
+                            .get(key)
+                            .and_then(Value::as_str)
+                            .is_some_and(|html| html.chars().count() > 512))
                 {
                     row.remove(key);
+                    row.insert(marker.into(), Value::Bool(true));
+                }
+            }
+        }
+    }
+    if let Some(wiki) = value["wiki"].as_object_mut() {
+        let cap = |decision: &mut Value| {
+            let Some(row) = decision.as_object_mut() else {
+                return;
+            };
+            for key in ["question_body", "answer_body"] {
+                if let Some(text) = row.get(key).and_then(Value::as_str)
+                    && text.chars().count() > 512
+                {
+                    let mut short: String = text.chars().take(512).collect();
+                    short.push('…');
+                    row.insert(key.into(), Value::String(short));
+                    row.insert(format!("{key}_preview").into(), Value::Bool(true));
+                }
+            }
+        };
+        if let Some(rows) = wiki.get_mut("decisions_made").and_then(Value::as_array_mut) {
+            for decision in rows {
+                cap(decision);
+            }
+        }
+        for section in ["proposals", "publications"] {
+            if let Some(rows) = wiki.get_mut(section).and_then(Value::as_array_mut) {
+                for row in rows {
+                    if let Some(decision_rows) =
+                        row.get_mut("decisions").and_then(Value::as_array_mut)
+                    {
+                        for decision in decision_rows {
+                            cap(decision);
+                        }
+                    }
+                    if section == "proposals"
+                        && row.get("content").and_then(Value::as_str) == Some("")
+                    {
+                        if let Some(proposal) = row.as_object_mut() {
+                            proposal.insert("content_omitted".into(), Value::Bool(true));
+                            proposal.insert("html_omitted".into(), Value::Bool(true));
+                        }
+                    }
                 }
             }
         }

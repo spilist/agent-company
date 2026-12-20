@@ -2,6 +2,7 @@ import { echo, keyAction } from './compose.generated.ts';
 import { segment } from './repository.generated.ts';
 import { settled } from './board.generated.ts';
 import type { Basis, Journal, Task, TaskRevision } from './journal.ts';
+import { mergeQuestion, mergeWikiRow } from './screenMerge.ts';
 
 export const workspaceAccessKey = 'ac.workspace.access';
 
@@ -264,14 +265,15 @@ export function mergeScreen(current: Workspace, next: Workspace & { screen?: tru
     const before = current.wiki, after = update.wiki as Workspace['wiki'];
     merged.wiki = {
       ...before, ...after,
-      proposals: rowsById(before.proposals as unknown as Record<string, unknown>[], after.proposals as unknown as Record<string, unknown>[], 'id'),
-      publications: rowsById(before.publications as unknown as Record<string, unknown>[], after.publications as unknown as Record<string, unknown>[], 'id').map(row => ({
+      proposals: rowsById(before.proposals as unknown as Record<string, unknown>[], after.proposals as unknown as Record<string, unknown>[], 'id', mergeWikiRow),
+      publications: rowsById(before.publications as unknown as Record<string, unknown>[], after.publications as unknown as Record<string, unknown>[], 'id', mergeWikiRow).map(row => ({
         ...row,
         raised: Array.isArray(row.raised) ? row.raised : [],
         decisions: Array.isArray(row.decisions) ? row.decisions : [],
       })),
     };
   }
+  if (Array.isArray(update.questions)) merged.questions = rowsById(current.questions as unknown as Record<string, unknown>[], update.questions as unknown as Record<string, unknown>[], 'id', mergeQuestion);
   if (update.journal && typeof update.journal === 'object') {
     const before = current.journal, after = update.journal as Workspace['journal'];
     const oldTasks = new Map(before.tasks.map(task => [task.id, task as unknown as Record<string, unknown>]));

@@ -612,3 +612,41 @@ test('screen cursors merge monotonically and clear screen_pending', () => {
   expect(merged.amendment_cursors).toEqual({ t: '9' });
   expect(merged.screen_pending).toBe(false);
 });
+
+test('screen previews keep held full question, proposal content and decisions', () => {
+  const base = {
+    comment_cursors: {}, journal: { tasks: [], missions: [] }, wiki: { proposals: [], publications: [], owed: [], decisions_made: [] },
+    questions: [], threads: [], comments: [],
+  } as unknown as Workspace;
+  const longBody = 'q'.repeat(800);
+  const longAnswer = 'a'.repeat(800);
+  const before = {
+    ...base,
+    questions: [{ id: 'q', state: 'answered', body: longBody, grounds: longBody, body_html: '<p>full</p>', grounds_html: '<p>grounds</p>' }],
+    wiki: {
+      proposals: [{ id: 'p', digest: 'd', content: longBody, html: `<p>${longBody}</p>`, decisions: [{ thread: 't', question: 'q', question_body: longBody, answer: 'a', answer_body: longAnswer }] }],
+      publications: [{ id: 'pub', digest: 'd', html: `<p>${longBody}</p>`, decisions: [{ thread: 't', question: 'q', question_body: longBody, answer: 'a', answer_body: longAnswer }], raised: [], decisions_old: 1 }],
+      owed: [], decisions_made: [],
+    },
+  } as unknown as Workspace;
+  const after = {
+    ...base,
+    screen: true,
+    questions: [{ id: 'q', state: 'answered', body: 'q'.repeat(512) + '…', body_preview: true, grounds: 'q'.repeat(512) + '…', grounds_preview: true }],
+    wiki: {
+      proposals: [{ id: 'p', digest: 'd', content: '', html: '', content_omitted: true, html_omitted: true, decisions: [{ thread: 't', question: 'q', question_body: 'q'.repeat(512) + '…', question_body_preview: true, answer: 'a', answer_body: 'a'.repeat(512) + '…', answer_body_preview: true }] }],
+      publications: [{ id: 'pub', digest: 'd', html: `<p>${longBody}</p>`, decisions: [{ thread: 't', question: 'q', question_body: 'q'.repeat(512) + '…', question_body_preview: true, answer: 'a', answer_body: 'a'.repeat(512) + '…', answer_body_preview: true }], raised: [] }],
+      owed: [], decisions_made: [],
+    },
+  } as unknown as Workspace & { screen: true };
+  const merged = mergeScreen(before, after);
+  expect(merged.questions[0]!.body).toBe(longBody);
+  expect(merged.questions[0]!.grounds).toBe(longBody);
+  expect(merged.questions[0]!.body_html).toBe('<p>full</p>');
+  expect(merged.questions[0]!.grounds_html).toBe('<p>grounds</p>');
+  expect((merged.questions[0] as unknown as Record<string, unknown>).body_preview).toBeUndefined();
+  expect(merged.wiki.proposals[0]!.content).toBe(longBody);
+  expect(merged.wiki.proposals[0]!.html).toBe(`<p>${longBody}</p>`);
+  expect(merged.wiki.proposals[0]!.decisions[0]!.answer_body).toBe(longAnswer);
+  expect(merged.wiki.publications[0]!.decisions[0]!.answer_body).toBe(longAnswer);
+});
