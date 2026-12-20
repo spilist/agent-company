@@ -171,6 +171,36 @@ impl Worker {
     }
 }
 
+pub const TURNS: &[(&str, &[&str])] = &[
+    (
+        "codex",
+        &[
+            "codex",
+            "exec",
+            "--json",
+            "--dangerously-bypass-approvals-and-sandbox",
+        ],
+    ),
+    (
+        "claude",
+        &[
+            "claude",
+            "-p",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--dangerously-skip-permissions",
+        ],
+    ),
+];
+
+pub fn turn(name: &str) -> Option<&'static [&'static str]> {
+    TURNS
+        .iter()
+        .find(|(known, _)| *known == name)
+        .map(|(_, words)| *words)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

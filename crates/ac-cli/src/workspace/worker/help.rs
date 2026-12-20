@@ -11,6 +11,7 @@ pub(super) const HELP: &str = "usage: ac worker start STORE ENDPOINT KEY NAME TA
        ac worker survey
        ac worker offer PROVIDER_SESSION [CAPABILITY...]
        ac worker pull STORE ENDPOINT KEY SESSION
+       ac worker cron STATE ENDPOINT KEY REPOSITORY [CLI[,CLI...]]
        ac worker pull STORE ENDPOINT KEY --host HOST
        ac worker peer STORE ENDPOINT TARGET -- COMMAND...
        ac worker merged

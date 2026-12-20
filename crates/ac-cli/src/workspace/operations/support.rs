@@ -213,3 +213,37 @@ pub(crate) fn append_notice(
     )?;
     Ok(())
 }
+
+pub(super) fn company_main_pickup(
+    db: &rusqlite::Connection,
+    request: &super::super::types::Request,
+    assigned: Option<&str>,
+) -> super::super::Result<bool> {
+    use super::super::{
+        authority, lifecycle,
+        types::{Capability, Command, Scope},
+    };
+    if !matches!(request.command, Command::Take { .. }) {
+        return Ok(false);
+    }
+    let Some(main) = lifecycle::main_session(db)? else {
+        return Ok(false);
+    };
+    let Some(thread) = request.command.thread() else {
+        return Ok(false);
+    };
+    let main_route: bool = db.query_row(
+        "SELECT route_role IS 'main' FROM workspace_threads WHERE id=?1",
+        [thread],
+        |row| row.get(0),
+    )?;
+    Ok(main_route
+        && assigned == Some(main.as_str())
+        && assigned != Some(&request.actor)
+        && authority::grants(db)?.iter().any(|g| {
+            g.revoked_at.is_none()
+                && g.grant.session == request.actor
+                && matches!(g.grant.scope, Scope::Company)
+                && g.grant.capabilities.contains(&Capability::Work)
+        }))
+}
