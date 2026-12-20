@@ -2,6 +2,19 @@ use super::independent_result_test::{assess, basis, grant, open, report, session
 use super::*;
 use std::process::Command;
 
+/// The Work flow line for the task titled `title`, wherever the first screen files it.
+fn flow_line(w: &Workspace, title: &str) -> String {
+    let flow = &w.show()["home"]["flow"];
+    let lines: Vec<_> = ["alerts", "tasks"]
+        .iter()
+        .flat_map(|k| flow[k].as_array().unwrap().iter())
+        .filter_map(Value::as_str)
+        .filter(|l| l.contains(&format!(" · {title} · ")))
+        .collect();
+    assert_eq!(lines.len(), 1, "one flow line for {title}: {flow}");
+    lines[0].to_owned()
+}
+
 pub(super) fn inbox_tasks(w: &Workspace, who: &str) -> Vec<String> {
     let out = Command::new(env!("CARGO_BIN_EXE_ac"))
         .args(["workspace", "inbox"])
@@ -56,6 +69,8 @@ fn a_reviewer_finds_the_report_to_judge_in_its_inbox_only_while_designation_and_
         "Wrong result.",
     );
     assert_eq!(inbox_tasks(&w, "reviewer-1"), std::slice::from_ref(&id));
+    let actionable = " · found · reviewer-1 · ";
+    assert!(flow_line(&w, "found").contains(actionable));
     assert_eq!(
         inbox_tasks(&w, "reviewer-2"),
         none,
@@ -83,8 +98,19 @@ fn a_reviewer_finds_the_report_to_judge_in_its_inbox_only_while_designation_and_
     assert!(show["waiting"][0]["session"].is_null());
     assert!(show["goals"][0]["pulse"]["turns"][0]["who"].is_null());
     assert_eq!(show["goals"][0]["pulse"]["turns"][0]["next"], "hold");
+    let revoked = flow_line(&w, "found");
+    assert!(
+        revoked
+            .contains(" · found · no eligible reviewer · reviewer-1 designated, cannot assess · "),
+        "Work flow agrees with the unassigned wait row: {revoked}"
+    );
+    assert!(!revoked.contains(actionable));
     grant(&w, "reviewer-1-again", "reviewer-1", &id, json!(["assess"]));
     assert_eq!(inbox_tasks(&w, "reviewer-1"), std::slice::from_ref(&id));
+    assert_eq!(w.show()["waiting"][0]["session"], "reviewer-1");
+    let restored = flow_line(&w, "found");
+    assert!(restored.contains(actionable), "{restored}");
+    assert!(!restored.contains("cannot assess"));
     assert_eq!(
         w.show_as("reviewer-1")["threads"][0]["status"]["state"],
         "your_assessment"

@@ -184,23 +184,35 @@ pub(in crate::workspace) fn project(view: &View) -> Flow {
             .get(w.task.as_str())
             .filter(|_| w.phase == Phase::Ready);
         outside += usize::from(missing_handoff(w, report));
-        let waiting = (w.phase == Phase::Waiting)
-            .then(|| waits.get(w.task.as_str()).copied())
-            .flatten();
+        // Waiting and reported rows name whom the authority-aware wait row names.
+        let row = waits.get(w.task.as_str()).copied();
+        let main = |who: &str| -> String {
+            if view.main_brief.main_session.as_deref() == Some(who) {
+                "main".into()
+            } else {
+                who.into()
+            }
+        };
         let owner = if w.undecided {
-            "decision pending"
+            "decision pending".into()
         } else if w.phase == Phase::Waiting {
-            waiting
-                .and_then(|(session, _)| session.as_deref())
+            row.and_then(|(session, _)| session.as_deref())
                 .unwrap_or("Unassigned")
+                .into()
         } else if w.phase == Phase::Ready {
             held.map_or("unassigned · see auto check", |h| h.by.as_str())
-        } else if view.main_brief.main_session.as_ref() == Some(&w.judge) {
-            "main"
+                .into()
+        } else if let Some(who) = row.and_then(|(session, _)| session.as_deref()) {
+            main(who)
         } else {
-            &w.judge
+            format!(
+                "no eligible reviewer · {} designated, cannot assess",
+                main(&w.judge)
+            )
         };
-        let waiting_why = waiting.and_then(|(_, why)| why.as_deref());
+        let waiting_why = row
+            .filter(|_| w.phase == Phase::Waiting)
+            .and_then(|(_, why)| why.as_deref());
         let line = format!(
             "{} · {} · {} · {} · {}",
             w.label,
