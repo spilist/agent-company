@@ -65,13 +65,14 @@ impl Slot {
 struct Inner {
     slots: Mutex<HashMap<String, Slot>>,
     wait: Duration,
+    expiry: Duration,
 }
 
 pub(super) struct Views(Arc<Inner>);
 
 impl Default for Views {
     fn default() -> Self {
-        Self::with_wait(REBUILD_WAIT)
+        Self::with_limits(REBUILD_WAIT, MAX_STALE)
     }
 }
 
@@ -132,10 +133,11 @@ fn run(
 }
 
 impl Views {
-    fn with_wait(wait: Duration) -> Self {
+    fn with_limits(wait: Duration, expiry: Duration) -> Self {
         Self(Arc::new(Inner {
             slots: Mutex::default(),
             wait,
+            expiry,
         }))
     }
 
@@ -158,7 +160,7 @@ impl Views {
                 let stale = slot
                     .held
                     .as_ref()
-                    .filter(|held| held.at.elapsed() < MAX_STALE)
+                    .filter(|held| held.at.elapsed() < inner.expiry)
                     .map(|held| held.answer.clone());
                 let ticket = match &slot.flight {
                     Some(flight) if seen.is_some() && flight.revision >= seen => flight.covers,
@@ -304,7 +306,7 @@ mod tests {
     fn a_read_waits_for_its_own_view_and_not_for_one_that_finished_first() {
         runtime().block_on(async {
             let store = Arc::new(AtomicI64::new(1));
-            let views = Arc::new(Views::with_wait(Duration::from_secs(60)));
+            let views = Arc::new(Views::with_limits(Duration::from_secs(60), MAX_STALE));
             let (first, look) = (gated(&store, true), gated(&store, true));
             for view in [&first, &look] {
                 view.release.send(()).unwrap();
@@ -351,7 +353,7 @@ mod tests {
     fn a_delayed_older_build_never_replaces_a_newer_answer() {
         runtime().block_on(async {
             let store = Arc::new(AtomicI64::new(1));
-            let views = Arc::new(Views::with_wait(Duration::from_secs(60)));
+            let views = Arc::new(Views::with_limits(Duration::from_secs(60), MAX_STALE));
             let view = gated(&store, true);
             view.release.send(()).unwrap();
             views.read("k", Some(1), view.source.clone()).await.unwrap();
@@ -391,7 +393,10 @@ mod tests {
     fn cold_reads_share_one_build_and_an_expired_answer_waits_for_it() {
         runtime().block_on(async {
             let store = Arc::new(AtomicI64::new(1));
-            let views = Arc::new(Views::with_wait(Duration::from_secs(60)));
+            let views = Arc::new(Views::with_limits(
+                Duration::from_secs(60),
+                Duration::from_millis(100),
+            ));
             let view = gated(&store, true);
             let readers: Vec<_> = (0..4)
                 .map(|_| {
@@ -408,14 +413,7 @@ mod tests {
             assert_eq!(view.started.load(Ordering::SeqCst), 1);
 
             store.store(2, Ordering::SeqCst);
-            let old = Instant::now() - MAX_STALE - Duration::from_secs(1);
-            lock(&views.0)
-                .get_mut("k")
-                .unwrap()
-                .held
-                .as_mut()
-                .unwrap()
-                .at = old;
+            tokio::time::sleep(Duration::from_millis(150)).await;
             let (v, s) = (views.clone(), view.source.clone());
             let expired = tokio::spawn(async move { v.read("k", Some(2), s).await });
             until(|| view.started.load(Ordering::SeqCst) == 2).await;
@@ -430,7 +428,7 @@ mod tests {
     fn a_slow_build_serves_the_held_answer_and_a_failed_cold_build_is_reported() {
         runtime().block_on(async {
             let store = Arc::new(AtomicI64::new(1));
-            let views = Arc::new(Views::with_wait(Duration::from_millis(30)));
+            let views = Arc::new(Views::with_limits(Duration::from_millis(30), MAX_STALE));
             let view = gated(&store, true);
             view.release.send(()).unwrap();
             views.read("k", Some(1), view.source.clone()).await.unwrap();
