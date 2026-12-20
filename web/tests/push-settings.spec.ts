@@ -114,48 +114,49 @@ test('device settings preserve the selected route on errors and verify Overlord 
   } finally { await fixture.closeRouted(page); }
 });
 
-test('worker reuses an exact workspace window and navigates another one to the safe target', async () => {
+test('worker waits for the visible conversation instead of trusting the first document URL', async () => {
   const code = await readFile('static/sw.js', 'utf8');
-  async function click(clients: any[], url: string, mode: 'ok' | 'null' | 'reject' = 'ok') {
+  const origin = 'https://ac.test';
+  const target = origin + '/agent-company/ac/mission:test/thread';
+  const other = origin + '/agent-company/other';
+  async function click(clients: { url: string; match?: boolean; deliver?: boolean }[], url = target, overtake = false) {
     const handlers: Record<string, (event: any) => void> = {};
-    const opened: string[] = [], navigated: string[] = [], messages: unknown[] = [];
-    let focused = 0;
-    const prepared = clients.map(client => ({
-      ...client,
-      postMessage: (message: unknown) => messages.push(message),
-      focus: async () => { focused += 1; return undefined; },
-      ...(client.navigate === null ? {} : { navigate: async (to: string) => {
-        navigated.push(to);
-        if (mode === 'null') return null;
-        if (mode === 'reject') throw new Error('navigation refused');
-        return { focus: async () => { focused += 1; } };
-      } }),
+    const actions: string[] = [];
+    const pages = clients.map((client, i) => ({
+      url: client.url,
+      postMessage: (message: { type: string; url: string }, [port]: MessagePort[]) => {
+        actions.push(message.type + i);
+        const answer = message.type === 'ac-push-match' ? client.match : client.deliver ?? client.match;
+        if (answer !== undefined) port.postMessage(answer && message.url === target);
+        port.close();
+      },
+      focus: async () => { actions.push('focus' + i); },
+      navigate: async () => { actions.push('replaced' + i); },
     }));
     const fake = {
-      location: { origin: 'https://ac.test' },
-      clients: { matchAll: async () => prepared, openWindow: async (to: string) => { opened.push(to); } },
+      location: { origin },
+      clients: { matchAll: async () => pages, openWindow: async (to: string) => { actions.push(to); } },
       addEventListener: (type: string, callback: (event: any) => void) => { handlers[type] = callback; },
     };
     new Function('self', code)(fake);
-    let waiting: Promise<unknown> | undefined;
-    handlers.notificationclick({ notification: { data: { url }, close() {} }, waitUntil(promise: Promise<unknown>) { waiting = promise; } });
-    await waiting;
-    return { opened, navigated, messages, focused };
+    function dispatch(url: string) {
+      let waiting: Promise<unknown> | undefined;
+      handlers.notificationclick({ notification: { data: { url }, close() {} }, waitUntil(promise: Promise<unknown>) { waiting = promise; } });
+      return waiting;
+    }
+    const first = dispatch(url);
+    if (overtake) await dispatch(other);
+    await first;
+    return actions;
   }
-  const target = 'https://ac.test/agent-company/ac/mission:test/thread';
-  expect(await click([], '/agent-company/ac/mission:test/thread')).toEqual({ opened: [target], navigated: [], messages: [], focused: 0 });
-  expect(await click([], 'https://evil.test/agent-company/')).toEqual({ opened: ['https://ac.test/agent-company/'], navigated: [], messages: [], focused: 0 });
-  expect(await click([{ url: target }], '/agent-company/ac/mission:test/thread')).toEqual({ opened: [], navigated: [], messages: [{ type: 'ac-push-open', url: target }], focused: 1 });
-  expect(await click([{ url: target + '?decision=q1' }], '/agent-company/ac/mission:test/thread')).toEqual({ opened: [], navigated: [], messages: [{ type: 'ac-push-open', url: target }], focused: 1 });
-  expect(await click([{ url: 'https://ac.test/agent-company/ac/mission:test/thread?conversation' }], '/agent-company/ac/mission:test/thread')).toEqual({ opened: [], navigated: [], messages: [{ type: 'ac-push-open', url: target }], focused: 1 });
-  expect(await click([{ url: 'https://ac.test/agent-company' }], '/agent-company/')).toEqual({ opened: [], navigated: [], messages: [{ type: 'ac-push-open', url: 'https://ac.test/agent-company/' }], focused: 1 });
-  const other = 'https://ac.test/agent-company/other';
-  expect(await click([{ url: other }], '/agent-company/ac/mission:test/thread')).toEqual({ opened: [], navigated: [target], messages: [], focused: 1 });
-  expect(await click([{ url: 'https://ac.test/agent-company/?wiki=p1' }], '/agent-company/ac/mission:test/thread')).toEqual({ opened: [], navigated: [target], messages: [], focused: 1 });
-  expect(await click([{ url: other }], '/agent-company/ac/mission:test/thread', 'null')).toEqual({ opened: [target], navigated: [target], messages: [], focused: 0 });
-  expect(await click([{ url: other }], '/agent-company/ac/mission:test/thread', 'reject')).toEqual({ opened: [target], navigated: [target], messages: [], focused: 0 });
-  expect(await click([{ url: other, navigate: null }], '/agent-company/ac/mission:test/thread')).toEqual({ opened: [target], navigated: [], messages: [], focused: 0 });
-  expect(await click([{ url: 'https://evil.test/agent-company/x' }], '/agent-company/ac/mission:test/thread')).toEqual({ opened: [target], navigated: [], messages: [], focused: 0 });
+  expect(await click([])).toEqual([target]);
+  expect(await click([], 'https://evil.test/agent-company/')).toEqual([origin + '/agent-company/']);
+  expect(await click([{ url: 'https://evil.test/agent-company/' }])).toEqual([target]);
+  expect(await click([{ url: target, match: false }, { url: other, match: true }])).toEqual(['ac-push-match0', 'ac-push-match1', 'ac-push-open1', 'focus1']);
+  expect(await click([{ url: target, match: true }], target, true)).toEqual(['ac-push-match0', 'ac-push-match0', other]);
+  expect(await click([{ url: target }])).toEqual(['ac-push-match0', target]);
+  expect(await click([{ url: other, match: false }])).toEqual(['ac-push-match0', target]);
+  expect(await click([{ url: target, match: true, deliver: false }])).toEqual(['ac-push-match0', 'ac-push-open0', target]);
 });
 
 test('level 0 offers enrollment before the first decision and preserves existing subscriptions, routes and opt-outs', async ({ page }, info) => {
@@ -434,6 +435,68 @@ test.describe('push notification open', () => {
       await expect(page).toHaveURL(url);
       await page.unroute('**/api/state');
     } finally { await f.close(); }
+  });
+
+  test('live tabs confirm their current conversation and keep a composition and attachment', async ({ page, context }) => {
+    const f = new Fixture();
+    const second = await context.newPage();
+    try {
+      await f.start();
+      const a = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'First live target', session: 'fixture-codex' })).result.thread as string;
+      const b = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Second live target', session: 'fixture-codex' })).result.thread as string;
+      const pathA = await pushPath(f, a), pathB = await pushPath(f, b);
+      await f.openAuthenticated(page, pathB, { 'overlord:vkb:lang': 'ko' });
+      await expect(page.locator('[aria-label="Selected conversation"]')).toContainText('Second live target');
+      await page.evaluate(() => { (window as any).__beforeNavigation = true; });
+      await page.getByRole('button', { name: 'Open conversation: First live target' }).evaluate(button => (button as HTMLElement).click());
+      await expect(page).toHaveURL(f.origin + pathA);
+      expect(await page.evaluate(() => (window as any).__beforeNavigation)).toBe(true);
+      await f.openAuthenticated(second, pathB, { 'overlord:vkb:lang': 'ko' });
+      await expect(page.locator('[aria-label="Selected conversation"]')).toContainText('First live target');
+      await expect(second.locator('[aria-label="Selected conversation"]')).toContainText('Second live target');
+      const editor = page.getByRole('textbox', { name: 'Message', exact: true });
+      const form = page.locator('form[aria-label="Message composer"]');
+      await form.locator('input[type=file]').setInputFiles({ name: 'image.png', mimeType: 'image/png', buffer: await page.screenshot() });
+      await expect(form.getByLabel('Remove attached image')).toBeVisible();
+      await editor.tap();
+      const keyboard = page.getByRole('group', { name: 'Virtual keyboard' });
+      await keyboard.getByRole('button', { name: 'ㅎ', exact: true }).tap();
+      await keyboard.getByRole('button', { name: 'ㅏ', exact: true }).tap();
+      await expect(editor).toHaveValue('하');
+      const ask = async (tab: Page, type: string, target: string) => tab.evaluate(({ type, target }) => new Promise<boolean>(resolve => {
+        const channel = new MessageChannel();
+        channel.port1.onmessage = e => { channel.port1.close(); resolve(e.data); };
+        navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { type, url: target }, ports: [channel.port2] }));
+      }), { type, target });
+      const urlA = f.origin + pathA, urlB = f.origin + pathB;
+      expect(await ask(page, 'ac-push-match', urlA)).toBe(true);
+      expect(await ask(second, 'ac-push-match', urlA)).toBe(false);
+      expect(await ask(page, 'ac-push-match', urlB)).toBe(false);
+      const last = urlA.lastIndexOf('/') + 1;
+      const encoded = urlA.slice(0, last) + '%' + urlA.charCodeAt(last).toString(16) + urlA.slice(last + 1);
+      expect(await ask(page, 'ac-push-match', encoded)).toBe(true);
+      expect(await ask(page, 'ac-push-match', urlA + '%ZZ')).toBe(false);
+      await f.apply('fixture-codex', { operation: 'comment', thread: a, body: 'Fresh target update' });
+      const held = Promise.withResolvers<void>();
+      await page.route('**/api/state', async route => { await held.promise; await route.continue(); });
+      expect(await ask(page, 'ac-push-open', urlA)).toBe(true);
+      await expect(page.locator('[data-notice="workspace-target-updating"]')).toBeVisible();
+      await expect(editor).toHaveValue('하');
+      await expect(form.getByLabel('Remove attached image')).toBeVisible();
+      held.resolve();
+      await expect(page.locator('[aria-label="Selected conversation"]')).toContainText('Fresh target update');
+      await expect(page.locator('[data-notice="workspace-target-updating"]')).toHaveCount(0);
+      await expect(editor).toHaveValue('하');
+      await expect(editor).toBeFocused();
+      await expect(form.getByLabel('Remove attached image')).toBeVisible();
+      await keyboard.getByRole('button', { name: 'ㄴ', exact: true }).tap();
+      await expect(editor).toHaveValue('한');
+      await expect(second.locator('[aria-label="Selected conversation"]')).toContainText('Second live target');
+      await page.getByRole('button', { name: 'Open conversation: Second live target' }).evaluate(button => (button as HTMLElement).click());
+      await expect(page).toHaveURL(urlB);
+      expect(await ask(page, 'ac-push-open', urlA)).toBe(false);
+      await expect(page.locator('[aria-label="Selected conversation"]')).toContainText('Second live target');
+    } finally { await second.close(); await f.close(); }
   });
 
   test('a slow older state response cannot replace fresh push content or live Hangul composition', async ({ page }) => {

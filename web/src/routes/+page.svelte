@@ -372,11 +372,11 @@
     const timer = setInterval(wake, 3000), clock = setInterval(() => { clockNow = Date.now(); }, 1000);
     const back = () => { if (readerNav.popped() || terminals.popped()) return; queued = undefined; carried = []; if (!readingPage) { landing = here(); if (landing.length || location.search) need(); } };
     const pushed = (event: MessageEvent) => {
-      if (event.data?.type !== 'ac-push-open' || typeof event.data.url !== 'string') return;
-      let target: URL;
-      try { target = new URL(event.data.url, location.origin); } catch { return; }
-      if (target.origin !== location.origin || (target.pathname !== location.pathname && !(target.pathname === root && location.pathname === root.slice(0, -1)))) return;
-      openPushTarget();
+      const type = event.data?.type; if ((type !== 'ac-push-open' && type !== 'ac-push-match') || typeof event.data.url !== 'string') return;
+      let target: URL; try { target = new URL(event.data.url, location.origin); } catch { return; }
+      const path = (value: string) => { try { return JSON.stringify((value === root.slice(0, -1) ? root : value).split('/').map(decodeURIComponent)); } catch { return null; } };
+      const targetPath = path(target.pathname); const matches = !!token && !needsLogin && !readingPage && target.origin === location.origin && targetPath !== null && targetPath === path(location.pathname) && targetPath === path(address);
+      if (matches && type === 'ac-push-open') openPushTarget(); event.ports[0]?.postMessage(matches);
     };
     if (navigator.serviceWorker?.addEventListener) navigator.serviceWorker.addEventListener('message', pushed);
     window.addEventListener('online', wake); document.addEventListener('visibilitychange', wake); window.addEventListener('popstate', back);
