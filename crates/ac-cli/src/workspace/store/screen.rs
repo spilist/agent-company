@@ -245,11 +245,10 @@ pub(in crate::workspace) fn screen_value(shown: View, selected: Option<&str>) ->
                                 .get(field)
                                 .and_then(Value::as_str)
                                 .is_some_and(|text| text.len() > 64 * 1024)
+                                && let Some(proposal) = row.as_object_mut()
                             {
-                                if let Some(proposal) = row.as_object_mut() {
-                                    proposal.remove(field);
-                                    proposal.insert(marker.into(), Value::Bool(true));
-                                }
+                                proposal.remove(field);
+                                proposal.insert(marker.into(), Value::Bool(true));
                             }
                         }
                     }
