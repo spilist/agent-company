@@ -31,7 +31,7 @@ fn launch(
     let checkout = repositories::checkout(&slug)
         .ok_or_else(|| format!("This machine has no checkout for repository {slug}"))?;
     let skip: Vec<String> = serde_json::from_value(reply["skip"].clone())?;
-    let selected = rotation::select_with(store, base, &|| Ok(skip.clone()))?;
+    let selected = rotation::select_cli_with(store, base, &|| Ok(skip.clone()))?;
     let mut record = json!({"task":task,"agent":selected.agent,"peer":true,"peer_store":store});
     record["account_binding"] = serde_json::to_value(&selected.binding)?;
     selected.record(&mut record);

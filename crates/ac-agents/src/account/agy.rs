@@ -1,9 +1,9 @@
-use super::{Identity, Result, identity as account_identity, shell};
+use super::{Binding, Identity, ProviderKeys, Result, identity as account_identity, shell};
 use sha2::{Digest, Sha256};
 use std::{
     fmt,
     io::Read,
-    path::Path,
+    path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::mpsc,
     thread,
@@ -29,6 +29,49 @@ enum Status {
     SignedIn(String),
     NotSignedIn,
     Unreadable,
+}
+
+pub(super) fn binding(
+    agent: &str,
+    home: PathBuf,
+    config: Option<PathBuf>,
+    keys: ProviderKeys,
+    profile: Option<String>,
+    own: bool,
+    mut path: String,
+) -> Result<Binding> {
+    if profile.is_some() {
+        return Err(format!("{agent} takes no profile; unset its AC_WORKER_PROFILE").into());
+    }
+    let mut executable = shell::executable(&path, agent);
+    if executable.is_none()
+        && let Some(login) = shell::login_path(&home)
+        && let Some(found) = shell::executable(&login, agent)
+    {
+        path = login;
+        executable = Some(found);
+    }
+    let executable = executable.ok_or("Worker CLI is not installed")?;
+    let identity = super::read_identity_at(
+        agent,
+        &home,
+        config.as_deref(),
+        profile.as_deref(),
+        keys,
+        Some(&executable),
+        Some(&path),
+    )?;
+    Ok(Binding {
+        account: identity.account,
+        opencode_db: false,
+        route: identity.route,
+        own_sign_in_chosen: own,
+        agent: agent.into(),
+        home,
+        config,
+        executable: Some(executable),
+        path: Some(path),
+    })
 }
 
 pub(super) fn identity(

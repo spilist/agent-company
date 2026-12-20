@@ -449,7 +449,13 @@ pub fn usage_admits(free_route: bool, unreadable: bool, listed: bool, positive: 
 
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn named_admits(unreadable: bool, listed: bool) -> bool {
+pub fn named_admits(listed: bool) -> bool {
+    listed
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn bare_admits(unreadable: bool, listed: bool) -> bool {
     usage_admits(false, unreadable, listed, !unreadable)
 }
 
@@ -803,7 +809,8 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "eligible" => eligible(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "quota_admits" => quota_admits(Case::read(&args[0]), Case::read(&args[1])).show(),
         "usage_admits" => usage_admits(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
-        "named_admits" => named_admits(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "named_admits" => named_admits(Case::read(&args[0])).show(),
+        "bare_admits" => bare_admits(Case::read(&args[0]), Case::read(&args[1])).show(),
         "go_fallback" => go_fallback(Case::read(&args[0]), Case::read(&args[1])).show(),
         "route_ready" => route_ready(Case::read(&args[0]), Case::read(&args[1])).show(),
         "free_limit_fallback" => free_limit_fallback(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),

@@ -82,6 +82,15 @@ fn only_the_same_model_pair_opens_and_keeps_the_complete_free_name() {
     let (start, parsed) = begin(&record, Path::new("/tree"), Path::new("/files")).unwrap();
     assert_eq!(&start.argv[1..3], ["--model", free]);
     assert_eq!(parsed.unwrap(), pair);
+    let direct = json!({"agent":"opencode","worker":"opencode","account_binding":{"agent":"opencode","account":"go:a","home":"/home"}});
+    let (start, parsed) = begin(&direct, Path::new("/tree"), Path::new("/files")).unwrap();
+    assert!(parsed.is_none());
+    assert!(
+        start.argv.contains(&"--standalone".into()),
+        "{:?}",
+        start.argv
+    );
+    assert!(!start.argv.contains(&"--model".into()), "{:?}", start.argv);
     record["free_exhausted"] = json!(true);
     let (start, parsed) = begin(&record, Path::new("/tree"), Path::new("/files")).unwrap();
     assert_eq!(&start.argv[1..3], ["--model", go]);
@@ -102,6 +111,22 @@ fn pi_concurrency_accepts_only_the_bounded_integer() {
     );
     assert!(recorded_pi_concurrency(&json!({"pi_concurrency": 7})).is_err());
     assert_eq!(recorded_pi_concurrency(&json!({})).unwrap(), None);
+}
+
+#[test]
+fn named_pi_accepts_only_the_reviewed_model() {
+    let pi = ac_agents::worker::worker("pi").unwrap();
+    assert_eq!(
+        automatic_named(pi, Some(PI_MODEL)).unwrap().0.as_deref(),
+        Some(PI_MODEL)
+    );
+    assert!(automatic_named(pi, Some("other/model")).is_err());
+    assert!(named_model(pi, None, Some("other/model")).is_err());
+    assert_eq!(
+        named_model(pi, None, Some(PI_MODEL)).unwrap().as_deref(),
+        Some(PI_MODEL)
+    );
+    assert!(direct_model(pi, true, None, Some("other/model")).is_err());
 }
 
 #[cfg(unix)]

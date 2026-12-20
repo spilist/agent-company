@@ -349,3 +349,15 @@ pub(super) fn evaluate(
         secret: Some((variable.to_owned(), value)),
     })
 }
+
+/// A survey can identify the daemon's account even if the starter cannot launch it.
+pub fn profile_account_for(
+    agent: &str,
+    profile: Option<&str>,
+    keys: super::ProviderKeys,
+) -> Result<String> {
+    let (home, config) = super::profile_paths(agent)?;
+    let setting = super::explicit_setting(agent, profile)?;
+    let (profile, _) = super::profile_and_own_sign_in(agent, &home, config.as_deref(), setting)?;
+    Ok(super::read_identity(agent, &home, config.as_deref(), profile.as_deref(), keys)?.account)
+}

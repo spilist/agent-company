@@ -1,3 +1,6 @@
+#[cfg(test)]
+pub(super) use super::launch_model::named_model;
+pub(super) use super::launch_model::{direct_model, named_model_value};
 use super::{Result, overlord, rotation, rotation_generated};
 use serde_json::{Value, json};
 use std::{
@@ -164,7 +167,7 @@ pub(super) fn configure_pi_credential(
 const GO_MODEL: &str = "AC_WORKER_MODEL_OPENCODE";
 /// The free model of the same pair, tried first.
 const FREE_MODEL: &str = "AC_WORKER_FREE_MODEL_OPENCODE";
-const PI_MODEL: &str = "deepseek/deepseek-v4.1-flash-eco";
+pub(super) const PI_MODEL: &str = "deepseek/deepseek-v4.1-flash-eco";
 
 fn setting(key: &str) -> Result<Option<String>> {
     std::env::var_os(key)
@@ -173,7 +176,7 @@ fn setting(key: &str) -> Result<Option<String>> {
         .map_err(Into::into)
 }
 
-fn plain(value: &str) -> bool {
+pub(super) fn plain(value: &str) -> bool {
     !value.is_empty()
         && value.trim() == value
         && !value.starts_with('-')
@@ -387,13 +390,22 @@ pub(super) fn entry_quotas(record: &Value) -> Option<Value> {
     overlord::quotas(record["quota_base"].as_str()?).ok()
 }
 
-/// What an automatic start of WORKER uses. OpenCode needs the installation's pair and has no
-/// built-in default; the other CLIs follow their setting or the CLI default.
 pub(super) fn automatic(
     worker: &ac_agents::worker::Worker,
 ) -> Result<(Option<String>, Option<Pair>)> {
+    automatic_named(worker, None)
+}
+
+pub(super) fn automatic_named(
+    worker: &ac_agents::worker::Worker,
+    entry_model: Option<&str>,
+) -> Result<(Option<String>, Option<Pair>)> {
     if worker.name != "opencode" {
-        return Ok((model(worker, None)?, None));
+        let value = match entry_model {
+            Some(value) => Some(named_model_value(worker, value)?),
+            None => model(worker, None)?,
+        };
+        return Ok((value, None));
     }
     let (Some(free), Some(go)) = (setting(FREE_MODEL)?, setting(GO_MODEL)?) else {
         return Err(format!("Automatic OpenCode needs {FREE_MODEL} and {GO_MODEL}").into());
@@ -448,7 +460,12 @@ pub(super) fn begin(
     }
     let profile = record["account_binding"]["route"]["profile"].as_str();
     let prompt = files.join("prompt.txt");
-    if worker.name == "opencode" && !record["account_binding"].is_null() {
+    if worker.name == "opencode"
+        && (record["go_model"].is_string()
+            || (record.get("worker").is_none()
+                && !record["account_binding"].is_null()
+                && record["model"].is_string()))
+    {
         // An automatic start opens only the recorded pair, whatever the global configuration says.
         let pair = Pair::parse(
             model.unwrap_or_default(),
