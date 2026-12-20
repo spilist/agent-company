@@ -93,13 +93,17 @@ pub(super) struct Survey {
     machine: Option<facts::Facts>,
 }
 
+fn skip_off_unless_true(off: &Option<bool>) -> bool {
+    *off != Some(true)
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Reading {
     profile: Profile,
     observer: Option<bool>,
     configured: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "skip_off_unless_true")]
     off: Option<bool>,
     quota: Option<rotation::Quota>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

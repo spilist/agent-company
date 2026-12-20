@@ -611,7 +611,7 @@ A configured [CLI profile](#cli-profile) adds `route`: its name and provider ID,
 A recognized Pi profile also adds `credits`: the parsed OpenGateway reading with its local observation time, error kind and snapshot, without the key, account ID, raw response or model patterns.
 No address, key, variable name or account ID is included.
 The controller honours `route` only for a CLI whose registry row declares a profile argument, so the same claim for another CLI still needs that CLI's quota.
-An older controller refuses a survey that carries `route` or one of the profile states `unresolved`, `auth`, `own`, `keyless`, `unchosen` and `login_required`; it also refuses `credits` when its reader does not know that field. Upgrade the controller before its peers, then refresh each peer's survey and import it, so old peer surveys remain readable without credits and new peer surveys do not make other peers disappear.
+An older controller refuses a survey that carries `route` or one of the profile states `unresolved`, `auth`, `own`, `keyless`, `unchosen` and `login_required`; it also refuses `credits` and `off` (which is sent only when a CLI is intentionally omitted) when its reader does not know those fields. Upgrade the controller before its peers, then refresh each peer's survey and import it, so old peer surveys remain readable without credits, an `off:false` reading stays off the wire, one unreadable peer entry does not hide the other machines, and new peer surveys do not make other peers disappear.
 Keep these readings private.
 The controller reads `STORE/worker-peers.json`, an object keyed by the exact peer names in the controller's Overlord roster.
 Both the key and each survey's host must match.

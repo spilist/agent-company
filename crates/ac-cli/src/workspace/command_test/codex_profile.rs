@@ -481,7 +481,7 @@ fn a_named_start_of_an_unreadable_profile_needs_this_hosts_enabled_entry() {
     nothing_started("the probe has no checkout");
 
     allowlist(json!([{"agent":"codex","account":account,"enabled":true}]));
-    assert_eq!(reading(&root)["off"], false);
+    assert!(reading(&root).get("off").is_none());
     stand.set(vec![pane(
         "%5",
         "shell",

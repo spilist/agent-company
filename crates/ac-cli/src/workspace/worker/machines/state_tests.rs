@@ -122,4 +122,60 @@ fn omission_skip_and_other_states_keep_their_precedence() {
             .unwrap()
             .contains_key("off")
     );
+    let listed = read(
+        json!({"profile":"recognized","observer":true,"configured":true,"off":false,"quota":quota}),
+    );
+    assert!(
+        !serde_json::to_value(&listed)
+            .unwrap()
+            .as_object()
+            .unwrap()
+            .contains_key("off"),
+        "off:false stays off the wire so an older controller reads this peer survey"
+    );
+    assert!(
+        serde_json::to_value(&omitted)
+            .unwrap()
+            .as_object()
+            .unwrap()
+            .get("off")
+            == Some(&Value::Bool(true))
+    );
+    #[allow(dead_code)]
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct OlderReading {
+        profile: Profile,
+        observer: Option<bool>,
+        configured: Option<bool>,
+        quota: Option<rotation::Quota>,
+        #[serde(default)]
+        missing_cli_at: Option<u64>,
+        #[serde(default)]
+        free: bool,
+        #[serde(default)]
+        free_exhausted: bool,
+        #[serde(default)]
+        route: Option<Lane>,
+    }
+    assert!(
+        serde_json::from_value::<OlderReading>(serde_json::to_value(&listed).unwrap()).is_ok(),
+        "an old controller accepts a new peer with off:false"
+    );
+    assert!(
+        serde_json::from_value::<OlderReading>(serde_json::to_value(&omitted).unwrap()).is_err(),
+        "off:true still needs the controller upgraded first"
+    );
+    let root = tempfile::tempdir().unwrap();
+    fs::write(
+        root.path().join(PEERS),
+        json!({
+            "good":{"host":"good","checked_at":at,"agents":{}},
+            "bad":{"host":"bad","checked_at":at,"agents":{"pi":{"profile":"missing","observer":false,"configured":false,"quota":null,"future":"unknown"}}}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let peers = imported_peers(root.path());
+    assert_eq!(peers.keys().cloned().collect::<Vec<_>>(), vec!["good"]);
 }
