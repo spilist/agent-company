@@ -301,9 +301,6 @@ pub(super) fn step(
     if let Some(id) = rerun_after
         && let Err(error) = super::rerun::request(&id)
     {
-        if !error.to_string().contains("outcome unknown") {
-            super::rerun::refused(&db, work)?;
-        }
         pass.reasons.push(format!(
             "Queue report {} rerun of run {id} not confirmed. {error}",
             work.report

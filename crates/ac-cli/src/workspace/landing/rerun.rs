@@ -28,14 +28,6 @@ pub(super) fn record(db: &Connection, work: &Work, result: &Value) -> Result<Opt
     Ok(run.and(id.map(str::to_owned)))
 }
 
-pub(super) fn refused(db: &Connection, work: &Work) -> Result<()> {
-    db.execute(
-        "UPDATE landing_rerun SET run=NULL WHERE task=?1 AND report=?2 AND head=?3",
-        params![work.task, work.report, work.commit],
-    )?;
-    Ok(())
-}
-
 pub(super) type Recorded<'a> = Option<(Option<&'a str>, u64)>;
 
 pub(super) fn failure(recorded: Recorded<'_>, facts: &Value) -> (generated::Failure, String) {
@@ -155,19 +147,6 @@ mod tests {
             None,
             "another report has asked nothing"
         );
-        refused(&db, &other).unwrap();
-        assert_eq!(
-            recorded(&db, &work).unwrap().unwrap().0.as_deref(),
-            Some("9:1")
-        );
-        refused(&db, &work).unwrap();
-        let row = recorded(&db, &work).unwrap().unwrap();
-        assert_eq!(
-            action(view(&row), &failed(Some("9"), Some(1))),
-            (Action::Retry, "failed".into()),
-            "a refused request repairs at once and says so"
-        );
-        record(&db, &work, &failed(Some("9"), Some(1))).unwrap();
         assert_eq!(record(&db, &work, &failed(Some("9"), None)).unwrap(), None);
         let row = recorded(&db, &work).unwrap().unwrap();
         assert_eq!(row.0, None);

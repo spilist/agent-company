@@ -12,9 +12,9 @@ theorem another_run_gets_its_own_rerun (recorded : Bool) :
 
 /-- Whether CI still shows the failure the recorded rerun was asked from: the asked attempt or an
 earlier one, within half an hour of asking. A later attempt is the rerun's own result, and a rerun
-still unseen after half an hour counts as spent. A request whose outcome is unknown is never sent
-again, so it can neither repeat the rerun nor hold the report forever; a request GitHub refused is
-recorded as not asked. -/
+still unseen after half an hour counts as spent. A request is never sent again, whatever its error,
+since `gh` cannot tell a refusal from a lost reply: it can neither repeat the rerun nor hold the
+report forever. -/
 def rerunWaits (observed asked ageS : Nat) : Bool := observed ≤ asked && ageS < 1800
 
 theorem stale_attempt_waits (attempt : Nat) : rerunWaits attempt attempt 0 = true := by

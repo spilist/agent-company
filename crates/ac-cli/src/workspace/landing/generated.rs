@@ -429,9 +429,9 @@ pub fn rerun_asked(recorded: bool, same_run: bool) -> bool {
 
 /// Whether CI still shows the failure the recorded rerun was asked from: the asked attempt or an
 /// earlier one, within half an hour of asking. A later attempt is the rerun's own result, and a rerun
-/// still unseen after half an hour counts as spent. A request whose outcome is unknown is never sent
-/// again, so it can neither repeat the rerun nor hold the report forever; a request GitHub refused is
-/// recorded as not asked.
+/// still unseen after half an hour counts as spent. A request is never sent again, whatever its error,
+/// since `gh` cannot tell a refusal from a lost reply: it can neither repeat the rerun nor hold the
+/// report forever.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn rerun_waits(observed: u64, asked: u64, age_s: u64) -> bool {
