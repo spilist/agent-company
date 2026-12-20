@@ -10,6 +10,7 @@ pub mod generated;
 mod github;
 pub mod github_provider;
 mod github_publish;
+mod handoff;
 pub mod installer;
 pub(super) mod manual;
 pub(super) mod notice;

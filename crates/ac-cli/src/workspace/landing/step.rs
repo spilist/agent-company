@@ -1,5 +1,7 @@
 //! One landing pass for one report: reserve, observe, publish, record and finalize.
-use super::repair::{bump, comment, freeze, retry_body, review_comment, rounds};
+use super::repair::{
+    bump, comment, freeze, limit_body, limit_comment, retry_body, review_comment, rounds,
+};
 use super::{
     Result, Work, checks, serial,
     supervisor::{builtin_scope, task_repository},
@@ -9,7 +11,7 @@ use crate::{
     workspace::{credentials, lifecycle},
 };
 use rusqlite::{OptionalExtension, params};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::{fs, path::Path};
 
 fn hold_present(root: &Path) -> bool {
@@ -113,6 +115,14 @@ pub(super) fn step(
     let mut check_changed = false;
     let tx = if serial {
         let check = checks::snapshot(&tx, work)?;
+        let recorded: Option<(Option<String>, i64)> = tx
+            .query_row(
+                "SELECT run, max(unixepoch('now') - coalesce(asked, 0), 0) FROM landing_rerun
+                 WHERE task=?1 AND report=?2 AND head=?3",
+                params![work.task, work.report, work.commit],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
         let owner = match checks::reserve(&tx, work, &check) {
             Ok(owner) => owner,
             Err(error) => {
@@ -140,7 +150,15 @@ pub(super) fn step(
             }
         }
         // An unknown outcome must resume this publication on the next pass.
-        observed = match serial::advance(root, actor, work, &check) {
+        observed = match serial::advance(
+            root,
+            actor,
+            work,
+            &check,
+            recorded
+                .as_ref()
+                .map(|(run, age)| (run.as_deref(), u64::try_from(*age).unwrap_or(0))),
+        ) {
             Ok(value) => value,
             Err(error) => {
                 let tx = journal::store::begin(&mut db)?;
@@ -206,6 +224,7 @@ pub(super) fn step(
         "UPDATE landing_progress SET review_commit=?1, review_receipt=?2 WHERE task=?3 AND report=?4",
         params![result["review_commit"].as_str(), result["review_receipt"].as_str(), work.task, work.report],
     )?;
+    let mut rerun_after = None;
     match result["action"].as_str() {
         Some("fence_install") => {
             let commit = result["merged_commit"]
@@ -213,6 +232,14 @@ pub(super) fn step(
                 .filter(|s| super::oid(s))
                 .ok_or("Missing merged revision for install fence")?;
             tx.execute("INSERT INTO landing_install_fence(task,report,merged_commit) VALUES(?1,?2,?3) ON CONFLICT(task) DO UPDATE SET report=excluded.report,merged_commit=excluded.merged_commit", params![work.task, work.report, commit])?;
+        }
+        Some("rerun") if serial => {
+            // Record what is asked before asking, as enqueue and install do: an unknown outcome
+            // then waits for the asked attempt to change, and expires rather than repeating.
+            let id = result["run_id"].as_str().ok_or("Missing rerun run")?;
+            let run = format!("{id}:{}", result["run_attempt"].as_u64().unwrap_or(0));
+            tx.execute("INSERT INTO landing_rerun(task,report,head,run,asked) VALUES(?1,?2,?3,?4,unixepoch('now')) ON CONFLICT(task) DO UPDATE SET report=excluded.report,head=excluded.head,run=excluded.run,asked=excluded.asked", params![work.task, work.report, work.commit, run])?;
+            rerun_after = Some(id.to_owned());
         }
         Some("rerun") => {
             tx.execute("INSERT INTO landing_rerun(task,report,head) VALUES(?1,?2,?3) ON CONFLICT(task) DO UPDATE SET report=excluded.report,head=excluded.head", params![work.task, work.report, work.commit])?;
@@ -263,6 +290,10 @@ pub(super) fn step(
                 "DELETE FROM landing_rerun WHERE task=?1 AND report=?2",
                 params![work.task, work.report],
             )?;
+            let mut observed = observed.clone();
+            if !serial && rerun_attempted {
+                observed["rerun"] = json!("requested");
+            }
             retry(&tx, root, actor, work, &observed)?;
         }
         Some("wait")
@@ -281,6 +312,14 @@ pub(super) fn step(
         _ => (),
     }
     tx.commit()?;
+    if let Some(id) = rerun_after
+        && let Err(error) = serial::rerun(&id)
+    {
+        pass.reasons.push(format!(
+            "Queue report {} rerun of run {id} not confirmed. {error}",
+            work.report
+        ));
+    }
     if serial {
         let done = result["action"] == "done";
         if done {
@@ -328,8 +367,11 @@ pub(super) fn retry(
     } else {
         body = Some(retry_body(work, observed, before_conflict, before_review));
     }
-    if let Some(text) = body {
-        comment(tx, root, actor, work, text)?;
+    match body {
+        Some(text) => comment(tx, root, actor, work, text)?,
+        // A spent bound stops the automatic resume, not the work: say so, so the handoff can
+        // reopen the task for a member instead of leaving it reported without a word.
+        None => limit_comment(tx, root, actor, work, limit_body(work, observed))?,
     }
     tx.execute(
         "INSERT INTO landing_progress(task,report,status) VALUES(?1,?2,'retry')

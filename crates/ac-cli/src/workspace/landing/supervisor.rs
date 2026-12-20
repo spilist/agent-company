@@ -141,6 +141,17 @@ fn tick(
     let token = fs::read_to_string(key)?;
     let actor = credentials::authenticate(root, token.trim())
         .ok_or("Invalid landing supervisor credential")?;
+    // Reopen unresumed repairs first, in their own transaction, with holders read outside it.
+    let handoff = if checked.is_none() {
+        super::handoff::pass(
+            root,
+            provider,
+            &actor,
+            crate::workspace::worker::resume::held_all(root),
+        )
+    } else {
+        Vec::new()
+    };
     let mut db = storage::database(&root.join("journal.sqlite3"))?;
     let tx = journal::store::begin(&mut db)?;
     if lifecycle::main_session(&tx)?.as_deref() != Some(&actor)
@@ -165,6 +176,9 @@ fn tick(
         CREATE TRIGGER IF NOT EXISTS landing_fence_grant_delete BEFORE DELETE ON workspace_grants WHEN OLD.session=(SELECT session FROM workspace_commissions WHERE role='main' AND revoked_at IS NULL) AND EXISTS(SELECT 1 FROM landing_install_fence) BEGIN SELECT RAISE(ABORT,'Main authority is held while landing is in flight'); END;")?;
     tx.execute_batch("CREATE TABLE IF NOT EXISTS landing_queue_attempt(task TEXT PRIMARY KEY, report TEXT NOT NULL) STRICT;")?;
     tx.execute_batch("CREATE TABLE IF NOT EXISTS landing_rerun(task TEXT PRIMARY KEY, report TEXT NOT NULL, head TEXT NOT NULL) STRICT;")?;
+    // The ac queue's rerun remembers the run and attempt it asked for. Older stores lack it.
+    let _ = tx.execute_batch("ALTER TABLE landing_rerun ADD COLUMN run TEXT;");
+    let _ = tx.execute_batch("ALTER TABLE landing_rerun ADD COLUMN asked INTEGER;");
     tx.execute_batch("CREATE TABLE IF NOT EXISTS landing_conflict_rounds(task TEXT PRIMARY KEY, rounds INTEGER NOT NULL) STRICT;")?;
     tx.execute_batch("CREATE TABLE IF NOT EXISTS landing_review_rounds(task TEXT PRIMARY KEY, rounds INTEGER NOT NULL) STRICT;")?;
     tx.execute_batch("CREATE TABLE IF NOT EXISTS landing_gate_retry(task TEXT NOT NULL, commit_oid TEXT NOT NULL, attempts INTEGER NOT NULL, PRIMARY KEY(task,commit_oid)) STRICT;")?;
@@ -282,6 +296,7 @@ fn tick(
     }
     let mut pass = checks::Pass::default();
     pass.reasons.extend(untold);
+    pass.reasons.extend(handoff);
     if serial {
         checks::prepare(&tx)?;
         let checkout = serial::checkout()?;

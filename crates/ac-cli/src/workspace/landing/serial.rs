@@ -352,7 +352,46 @@ fn install(root: &Path, repo: &Path, work: &Work, sha: &str, receipt: &Value) ->
     Ok(())
 }
 
-pub(super) fn advance(root: &Path, actor: &str, work: &Work, check: &Value) -> Result<Value> {
+/// Whether this report's single same-tree rerun is awaited or spent, and what a repair should say
+/// about it, from its recorded row (`None` when none was asked; else the run and attempt asked
+/// from, absent when the request failed, and the seconds since) and the current CI facts.
+pub(super) fn rerun_state(
+    recorded: Option<(Option<&str>, u64)>,
+    facts: &Value,
+) -> (bool, bool, String) {
+    let run = facts["run_id"].as_str();
+    match recorded {
+        None => (false, run.is_none(), "unavailable".into()),
+        Some((None, _)) => (false, true, "failed".into()),
+        Some((Some(row), age)) => {
+            let (id, attempt) = row.split_once(':').unwrap_or((row, "0"));
+            let asked: u64 = attempt.parse().unwrap_or(0);
+            let observed = facts["run_attempt"].as_u64();
+            let waits = observed
+                .is_some_and(|seen| generated::rerun_waits(run == Some(id), seen, asked, age));
+            let stale = run == Some(id) && observed.is_some_and(|seen| seen <= asked);
+            let why = if stale { "expired" } else { row };
+            (waits, !waits, why.into())
+        }
+    }
+}
+
+/// Ask GitHub to rerun the failed jobs of one Verify run on the same tree.
+pub(super) fn rerun(run_id: &str) -> Result<()> {
+    GitHub {
+        repository: REPO,
+        executable: Path::new("gh"),
+    }
+    .rerun(run_id)
+}
+
+pub(super) fn advance(
+    root: &Path,
+    actor: &str,
+    work: &Work,
+    check: &Value,
+    rerun: Option<(Option<&str>, u64)>,
+) -> Result<Value> {
     let repo = checkout()?;
     let gh = GitHub {
         repository: REPO,
@@ -391,6 +430,8 @@ pub(super) fn advance(root: &Path, actor: &str, work: &Work, check: &Value) -> R
     };
     loop {
         let merged = facts["merged_commit"].as_str();
+        let (rerun_pending, rerun_spent, why) = rerun_state(rerun, &facts);
+        let ci = facts["ci"].as_str().map(str::to_owned);
         let action = generated::serial_action(
             held,
             merged.is_some(),
@@ -398,14 +439,20 @@ pub(super) fn advance(root: &Path, actor: &str, work: &Work, check: &Value) -> R
             facts["conflict"] == true,
             facts["review"] == "blocker",
             !facts.is_null(),
-            &facts["ci"].as_str().map(str::to_owned),
+            generated::failure(&ci, rerun_pending, rerun_spent),
         );
         match action {
             Action::Open => {
                 facts = observe(publish(root, &repo, &gh, actor, work, check));
                 held = pending.try_exists()?;
             }
-            Action::Wait | Action::Retry => {
+            Action::Wait | Action::Retry | Action::Rerun => {
+                if action == Action::Retry
+                    && generated::failure(&ci, rerun_pending, rerun_spent)
+                        == generated::Failure::Spent
+                {
+                    facts["rerun"] = json!(why);
+                }
                 facts["queue"] = json!(held);
                 facts["action"] = json!(action);
                 return Ok(facts);
@@ -451,6 +498,68 @@ pub(super) fn cleanup(root: &Path, work: &Work) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The single same-tree rerun: asked once, awaited while CI still shows the attempt it was
+    /// asked from, spent once another attempt or run fails or when it could not be asked.
+    #[test]
+    fn a_failed_run_reruns_once_and_waits_out_its_own_stale_failure() {
+        let failed = |run: Option<&str>, attempt: Option<u64>| {
+            let mut facts = json!({"ci":"failure"});
+            if let Some(run) = run {
+                facts["run_id"] = json!(run);
+            }
+            if let Some(attempt) = attempt {
+                facts["run_attempt"] = json!(attempt);
+            }
+            facts
+        };
+        let action = |recorded: Option<(Option<&str>, u64)>, facts: &Value| {
+            let (pending, spent, why) = rerun_state(recorded, facts);
+            let ci = facts["ci"].as_str().map(str::to_owned);
+            let failed = generated::failure(&ci, pending, spent);
+            let action = generated::serial_action(false, false, false, false, false, true, failed);
+            (action, why)
+        };
+        let first = failed(Some("9"), Some(1));
+        let asked = Some((Some("9:1"), 60));
+        assert_eq!(action(None, &first).0, Action::Rerun);
+        assert_eq!(
+            action(None, &failed(None, None)),
+            (Action::Retry, "unavailable".into())
+        );
+        assert_eq!(
+            action(asked, &first).0,
+            Action::Wait,
+            "the rerun is not visible yet"
+        );
+        assert_eq!(
+            action(Some((Some("9:1"), 1800)), &first),
+            (Action::Retry, "expired".into()),
+            "an unseen rerun cannot hold the report forever"
+        );
+        assert_eq!(
+            action(asked, &failed(Some("9"), Some(2))),
+            (Action::Retry, "9:1".into())
+        );
+        assert_eq!(
+            action(asked, &failed(Some("10"), Some(1))),
+            (Action::Retry, "9:1".into())
+        );
+        assert_eq!(
+            action(Some((None, 0)), &first),
+            (Action::Retry, "failed".into())
+        );
+        assert_eq!(action(asked, &failed(Some("9"), None)).0, Action::Retry);
+        let conflict = json!({"conflict":true,"ci":"failure","run_id":"9","run_attempt":1});
+        let (pending, spent, _) = rerun_state(None, &conflict);
+        let failed = generated::failure(&Some("failure".into()), pending, spent);
+        assert_eq!(failed, generated::Failure::Fresh);
+        assert_eq!(
+            generated::serial_action(false, false, false, true, false, true, failed),
+            Action::Retry,
+            "a conflict needs the worker, not a rerun"
+        );
+    }
 
     #[test]
     fn a_clean_advance_rebuilds_the_same_report_and_a_real_conflict_stops_it() {
