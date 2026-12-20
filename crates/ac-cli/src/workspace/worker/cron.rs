@@ -160,6 +160,15 @@ pub(super) fn tick(
             json!({"act": "no_cli", "ready": tasks.len(), "wanted": clis, "held": recovery.held, "route_return": early}),
         );
     };
+    // The member unit does not share the controller's landing environment.
+    // Take the mode from the same authenticated response that supplies ready work.
+    let handoff = if board["ac_queue_enabled"] == true
+        && super::super::landing::serial::queue_checkout(repository)
+    {
+        super::window::QUEUE_HANDOFF
+    } else {
+        ""
+    };
     let ac = std::env::current_exe()?;
     let key = fs::canonicalize(key)?;
     let owner = super::cron_recovery::owner(cli)?;
@@ -193,7 +202,7 @@ pub(super) fn tick(
     super::cron_recovery::starting(Path::new(&tree), &token, &owner)?;
     let _ = fs::write(cursor_path(state), ((index + 1) % clis.len()).to_string());
     let prompt = format!(
-        "{LINE}\nAC is `{}`, ENDPOINT is `{endpoint}` and KEY is {}. Write all workspace request files and other temporary files in `{scratch}`, not in the checkout. Continue your existing task and sortie first if listed: {stopped:?}. Read its full task conversation and acknowledge each incoming current digest before reporting with that existing sortie; do not take it again. Ready now (first {} of {}): {}.",
+        "{LINE}\n{handoff}AC is `{}`, ENDPOINT is `{endpoint}` and KEY is {}. Write all workspace request files and other temporary files in `{scratch}`, not in the checkout. Continue your existing task and sortie first if listed: {stopped:?}. Read its full task conversation and acknowledge each incoming current digest before reporting with that existing sortie; do not take it again. Ready now (first {} of {}): {}.",
         ac.display(),
         key.display(),
         tasks.len().min(8),

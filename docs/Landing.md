@@ -84,6 +84,9 @@ For friction first seen after reporting, the author or main adds the same kind o
 ## Automatic queue handoff
 
 Use only with an explicit queue prompt for a public ac change.
+The scheduled member reads queue enablement from the workspace controller, not its own unit environment.
+It uses the same handoff prompt as an interactive worker only when the checkout fetches and pushes to the queue repository.
+Without an enabled queue or for another checkout, the scheduled member retains the existing publication path.
 Workers still use a local `worker/NAME` branch, a public identity, the full gate, both critiques and the privacy inspection under **Worker publication**.
 Run `git fetch origin main` and `cargo run --quiet --locked -- docs public "$(git rev-parse HEAD)"`.
 A gate-failed ac report shows `Gate failed · not queued` on its Board row with the observation, and the supervisor posts one main repair comment per task and commit asking for a same-tree verification rerun; the unchanged resume loop restarts the worker from that trigger, capped at one automatic retry per commit. Before reporting, the worker pushes only its `worker/<session>` handoff ref so another machine can continue the commit after rejection or reassignment; the queue and resumed workers fetch missing commits from those refs. Pull requests, merge and external review remain with the queue.

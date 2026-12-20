@@ -3,21 +3,21 @@ use std::io::{Read, Write};
 use std::process::{Child, Command, Stdio};
 use std::sync::{
     Arc,
-    atomic::{AtomicUsize, Ordering},
+    atomic::{AtomicBool, AtomicUsize, Ordering},
 };
 use std::time::{Duration, Instant};
 use std::{fs, path::Path};
 
-fn board(ready: usize) -> Vec<u8> {
+fn board(ready: usize, queue: bool) -> Vec<u8> {
     let tasks: Vec<Value> = (0..ready)
         .map(|n| json!({"id": format!("t{n}"), "state": {"phase": "ready"}}))
         .collect();
-    json!({"actor": "cron", "threads": [], "comments": [], "journal": {"tasks": tasks}})
+    json!({"actor": "cron", "ac_queue_enabled": queue, "threads": [], "comments": [], "journal": {"tasks": tasks}})
         .to_string()
         .into_bytes()
 }
 
-fn serve(ready: Arc<AtomicUsize>) -> u16 {
+fn serve(ready: Arc<AtomicUsize>, queue: Arc<AtomicBool>) -> u16 {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     std::thread::spawn(move || {
@@ -28,7 +28,7 @@ fn serve(ready: Arc<AtomicUsize>) -> u16 {
             while !seen.ends_with(b"\r\n\r\n") && stream.read(&mut byte).is_ok_and(|n| n == 1) {
                 seen.push(byte[0]);
             }
-            let body = board(ready.load(Ordering::SeqCst));
+            let body = board(ready.load(Ordering::SeqCst), queue.load(Ordering::SeqCst));
             let head = format!(
                 "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                 body.len()
@@ -56,6 +56,7 @@ fn wake(root: &Path, port: u16) -> Child {
         .env("PATH", path)
         .env("AC_SLOTS", root.join("slots"))
         .env("AC_SLOT_COUNT", "3")
+        .env_remove("AC_LANDING_PROVIDER")
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -116,11 +117,25 @@ fn wakes_run_members_at_once_until_ready_work_is_covered_and_a_busy_member_hides
                 .success()
         );
     }
+    assert!(
+        Command::new("git")
+            .arg("-C")
+            .arg(&repo)
+            .args([
+                "remote",
+                "add",
+                "origin",
+                "https://github.com/spilist/agent-company.git"
+            ])
+            .status()
+            .unwrap()
+            .success()
+    );
     let fake = bin.join("codex");
     fs::write(
         &fake,
         format!(
-            concat!("#!", "/bin/sh\n", "echo \"start $(pwd)\" >> {0}\nwhile [ ! -e {1} ]; do sleep 0.1; done\necho \"end $(pwd)\" >> {0}\n"),
+            concat!("#!", "/bin/sh\n", "for prompt do :; done\ncase \"$prompt\" in *'Use the automatic queue handoff'*'Skip pull requests, merge and external review'*) mode=queue ;; *) mode=manual ;; esac\necho \"start $(pwd) $mode\" >> {0}\nwhile [ ! -e {1} ]; do sleep 0.1; done\necho \"end $(pwd)\" >> {0}\n"),
             events.display(),
             root.join("go").display()
         ),
@@ -131,7 +146,8 @@ fn wakes_run_members_at_once_until_ready_work_is_covered_and_a_busy_member_hides
         fs::set_permissions(&fake, fs::Permissions::from_mode(0o755)).unwrap();
     }
     let ready = Arc::new(AtomicUsize::new(2));
-    let port = serve(ready.clone());
+    let queue = Arc::new(AtomicBool::new(false));
+    let port = serve(ready.clone(), queue.clone());
     let (first, second) = (wake(root, port), wake(root, port));
     await_starts(&events, 2, "two members never ran together");
     let third = answer(wake(root, port));
@@ -145,9 +161,17 @@ fn wakes_run_members_at_once_until_ready_work_is_covered_and_a_busy_member_hides
                 .unwrap();
         }
     }
+    queue.store(true, Ordering::SeqCst);
     ready.store(3, Ordering::SeqCst);
     let fourth = wake(root, port);
     await_starts(&events, 3, "busy members hid new ready work");
+    let log = fs::read_to_string(&events).unwrap();
+    for (index, line) in log.lines().enumerate() {
+        assert!(
+            line.ends_with(if index == 2 { " queue" } else { " manual" }),
+            "{log}"
+        );
+    }
     fs::write(root.join("go"), "").unwrap();
     let results: Vec<Value> = [first, second, fourth].into_iter().map(answer).collect();
     let log = fs::read_to_string(&events).unwrap();
