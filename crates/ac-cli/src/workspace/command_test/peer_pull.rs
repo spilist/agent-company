@@ -255,3 +255,98 @@ fn an_idle_peer_session_can_take_ready_work_without_a_manual_pull_policy() {
     assert_eq!(assigned["act"], "assigned");
     assert_eq!(assigned["task"], TASK);
 }
+
+#[test]
+fn a_returned_rejected_peer_task_is_reworked_by_the_latest_taker_and_never_taken_before_the_return()
+{
+    let w = setup();
+    enable(&w);
+    fs::remove_file(w.store.join("worker-pull.json")).unwrap();
+    w.apply("reviewer","commander",json!({"operation":"register","session":"reviewer-1","engine":"codex","provider_session":"fixture-reviewer-1","label":"reviewer-1"}));
+    assert!(
+        Command::new(env!("CARGO_BIN_EXE_ac"))
+            .args(["workspace", "key"])
+            .arg(&w.store)
+            .arg("reviewer-1")
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    let source = w.show()["comments"][0]["source"].clone();
+    w.apply("reviewer-grant","commander",json!({"operation":"grant","session":"reviewer-1","scope":{"kind":"target","key":format!("task:{TASK}")},"capabilities":["assess"],"source":source,"reason":"Designated for this goal."}));
+    w.apply("designate","commander",json!({"operation":"revise","task":TASK,"expected":w.basis(),"title":"Browser work","requirements":"Record a real browser test.","consumer":"reviewer-1","reason":"Independent review."}));
+    let inbox = |who: &str| {
+        let out = Command::new(env!("CARGO_BIN_EXE_ac"))
+            .args(["workspace", "inbox"])
+            .arg(&w.endpoint)
+            .arg(w.credential(who))
+            .arg(who)
+            .output()
+            .unwrap();
+        let view: Value = serde_json::from_slice(&out.stdout).unwrap();
+        view["journal"]["tasks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["state"]["phase"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    let first = success(pull(&w, "b", &offer("b")).wait_with_output().unwrap());
+    assert_eq!(first["act"], "assigned");
+    let owner = w.show()["threads"][0]["session"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let sortie = w.apply(
+        "first-take",
+        &owner,
+        json!({"operation":"take","task":TASK,"expected":w.basis()}),
+    )["result"]["key"]
+        .clone();
+    w.apply("first-report",&owner,json!({"operation":"report","task":TASK,"expected":w.basis(),"sortie":sortie,"summary":"Wrong result.","evidence":[{"reference":"fixture","observation":"Wrong."}]}));
+    assert_eq!(inbox("reviewer-1"), ["reported"]);
+    w.apply("reject","reviewer-1",json!({"operation":"assess","task":TASK,"expected":w.basis(),"report":"ws-first-report","verdict":"reject","summary":"Wrong browser result.","evidence":[{"reference":"fixture","observation":"Wrong."}]}));
+    assert_eq!(inbox("reviewer-1"), Vec::<String>::new());
+
+    let early = success(pull(&w, "c", &offer("c")).wait_with_output().unwrap());
+    assert_eq!(
+        early["act"], "idle",
+        "a rejected task is not taken from its owner: {early}"
+    );
+    assert_eq!(w.show()["threads"][0]["session"], owner.as_str());
+    let generation = w.show()["threads"][0]["generation"].clone();
+    w.apply(
+        "return",
+        "worker-a",
+        json!({"operation":"return_thread","thread":TASK,"generation":generation,"session":owner}),
+    );
+    let again = success(pull(&w, "c", &offer("c")).wait_with_output().unwrap());
+    assert_eq!(again["task"], TASK, "{again}");
+    let latest = w.show()["threads"][0]["session"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_ne!(
+        latest, owner,
+        "the corrected request moves to the latest taker"
+    );
+    w.reject(
+        "old-taker",
+        &owner,
+        json!({"operation":"take","task":TASK,"expected":w.basis()}),
+    );
+    let taken = w.apply(
+        "second-take",
+        &latest,
+        json!({"operation":"take","task":TASK,"expected":w.basis()}),
+    );
+    assert_eq!(taken["result"]["verdict"]["verdict"], "reject");
+    w.apply("second-report",&latest,json!({"operation":"report","task":TASK,"expected":w.basis(),"sortie":taken["result"]["key"],"summary":"Corrected result.","evidence":[{"reference":"fixture","observation":"Corrected."}]}));
+    assert_eq!(inbox("reviewer-1"), ["reported"]);
+    w.apply("accept","reviewer-1",json!({"operation":"assess","task":TASK,"expected":w.basis(),"report":"ws-second-report","verdict":"accept","summary":"Browser result reviewed.","evidence":[{"reference":"fixture","observation":"Counterexample: The wrong browser result stays.\nRuled out by the corrected report."}]}));
+    assert_eq!(
+        w.show()["journal"]["tasks"][0]["state"]["phase"],
+        "accepted"
+    );
+}

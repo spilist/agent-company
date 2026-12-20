@@ -24,6 +24,8 @@ pub struct Worker {
     pub exit_key: bool,
 }
 
+pub const ARRIVAL_PROVIDERS: [&str; 5] = ["codex", "claude", "pi", "opencode", "agy"];
+
 pub const WORKERS: &[Worker] = &[
     Worker {
         name: "pi",
