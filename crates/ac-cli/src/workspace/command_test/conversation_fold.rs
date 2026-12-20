@@ -118,7 +118,7 @@ fn two_pending_requests_are_not_guessed_and_question_answers_are_excluded() {
         .iter()
         .find(|c| c["id"] == mystery)
         .unwrap();
-    assert_eq!(said.get("reply_to"), None);
+    assert_eq!(said["reply_to"], json!("second"));
     assert_eq!(thread_view(&w, &main)["finished"], json!(false));
     let other = w.apply("thread", "worker-a", json!({"operation":"discuss","target":{"kind":"main"},"body":"A question thread","session":null}))["result"]["thread"]
         .as_str()
@@ -262,4 +262,143 @@ fn task_opening_identity_and_followups_and_unseen_read_cannot_fold() {
         json!({"operation":"amend","thread":edited,"comment":opening,"body":"Amended body"}),
     );
     assert_eq!(thread_view(&w, &edited)["finished"], json!(false));
+}
+
+#[test]
+fn plain_replies_require_no_intervening_commander_comment_and_show_all_in_the_interval() {
+    let w = Workspace::new();
+    let main = start(&w);
+    w.apply("question-thread", "worker-a", json!({"operation":"question","thread":main,"basis":thread_view(&w,&main)["basis"],"body":"Choose?","options":["A","B"],"respondent":"commander","affects":[],"supersedes":null}));
+    let asked = w.show()["questions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|q| q["thread"] == main)
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let question = w.show()["questions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|q| q["thread"] == main)
+        .unwrap()["response_basis"]
+        .clone();
+    w.apply(
+        "decision",
+        "commander",
+        json!({"operation":"answer","thread":main,"question":asked,"basis":question,"body":"A"}),
+    );
+    let after = say(
+        &w,
+        "reply-after-decision",
+        "worker-a",
+        &main,
+        "Reply after a decision answer",
+    );
+    let view = w.show();
+    let said = view["comments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == after)
+        .unwrap();
+    assert_eq!(said.get("reply_to"), None);
+    assert_eq!(thread_view(&w, &main)["finished"], json!(false));
+
+    let w = Workspace::new();
+    let main = start(&w);
+    let ack = say(&w, "ack", "worker-a", &main, "Acknowledged; answer follows");
+    let answer = say(&w, "answer", "worker-a", &main, "The full answer");
+    let view = w.show();
+    for id in [&ack, &answer] {
+        let said = view["comments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["id"] == *id)
+            .unwrap();
+        assert_eq!(said["reply_to"], json!("intent"));
+    }
+    assert_eq!(thread_view(&w, &main)["finished"], json!(true));
+}
+
+#[test]
+fn legacy_landing_review_is_not_a_plain_reply_and_ordinary_done_ignores_seen_digest() {
+    let w = Workspace::new();
+    let main = start(&w);
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.execute(
+        "INSERT INTO workspace_comments(id,thread,actor,body,recorded_at,source,digest) SELECT 'landing-review-legacy',thread,'worker-a','Automatic review record',recorded_at,source,digest FROM workspace_comments WHERE id='intent'",
+        [],
+    ).unwrap();
+    let reply = say(&w, "reply", "worker-a", &main, "The actual answer");
+    let view = w.show();
+    let legacy = view["comments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == "landing-review-legacy")
+        .unwrap();
+    let actual = view["comments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == reply)
+        .unwrap();
+    assert_eq!(legacy.get("reply_to"), None);
+    assert_eq!(actual["reply_to"], json!("intent"));
+    assert_eq!(thread_view(&w, &main)["finished"], json!(true));
+    let key = std::fs::read_to_string(w.credential("commander")).unwrap();
+    let coverage = thread_view(&w, &main)["coverage"]["digest"].clone();
+    let folded = w
+        .http
+        .put(format!("{}/api/conversation-fold", w.endpoint))
+        .header("authorization", format!("Bearer {}", key.trim()))
+        .send_json(json!({"thread":main,"digest":coverage,"revision":0}))
+        .unwrap();
+    assert_eq!(folded.status().as_u16(), 200);
+    w.apply(
+        "later-agent",
+        "worker-a",
+        json!({"operation":"comment","thread":main,"body":"A later agent update"}),
+    );
+    assert_eq!(thread_view(&w, &main)["finished"], json!(true));
+    assert_eq!(thread_view(&w, &main)["done"], json!(true));
+    w.apply(
+        "new-commander",
+        "commander",
+        json!({"operation":"comment","thread":main,"body":"A new commander request"}),
+    );
+    assert_eq!(thread_view(&w, &main)["finished"], json!(false));
+    assert_eq!(thread_view(&w, &main)["done"], json!(false));
+}
+
+#[test]
+fn explicit_outcome_digest_is_current_only_for_the_amended_text() {
+    let w = Workspace::new();
+    let main = start(&w);
+    w.apply("reply", "worker-a", json!({"operation":"comment","thread":main,"body":"Answer to original.","in_reply_to":"intent","outcome":"answered"}));
+    assert_eq!(thread_view(&w, &main)["finished"], json!(true));
+    w.apply(
+        "amend",
+        "commander",
+        json!({"operation":"amend","thread":main,"comment":"intent","body":"Edited text"}),
+    );
+    let view = w.show();
+    let digest = view["comments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == "intent")
+        .unwrap()["amended"]["digest"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.execute("UPDATE workspace_requests SET request=json_set(request,'$.command.reply_digest',?1) WHERE key='reply'", [&digest]).unwrap();
+    assert_eq!(thread_view(&w, &main)["finished"], json!(true));
+    db.execute("UPDATE workspace_requests SET request=json_set(request,'$.command.reply_digest','old-digest') WHERE key='reply'", []).unwrap();
+    assert_eq!(thread_view(&w, &main)["finished"], json!(false));
 }

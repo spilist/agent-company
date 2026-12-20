@@ -163,10 +163,11 @@ impl Completion {
             if let Some(session) = self.sessions.get(&thread) {
                 responders.insert(session.clone());
             }
-            let mut pending: Vec<String> = Vec::new();
+            let mut pending: Option<String> = None;
             for index in indexes {
                 let id = comments[index].id.clone();
                 if comments[index].actor == "commander" {
+                    pending = None;
                     if is_decision(&comments[index], questions)
                         || is_question_body(&comments[index], questions)
                         || (self.open_tasks.contains(&thread)
@@ -177,12 +178,12 @@ impl Completion {
                     if comments[index].amended.is_some() || self.outcomes.contains_key(&id) {
                         continue;
                     }
-                    pending.push(id);
+                    pending = Some(id);
                     continue;
                 }
-                if pending.len() != 1 {
+                let Some(target) = pending.clone() else {
                     continue;
-                }
+                };
                 let candidate = &comments[index];
                 let allowed = candidate.actor != "controller"
                     && responders.contains(&candidate.actor)
@@ -199,9 +200,9 @@ impl Completion {
                     && !candidate.id.starts_with("auto-close-")
                     && !candidate.id.starts_with("duty-occurrence-")
                     && !candidate.id.starts_with("premortem-")
-                    && !candidate.id.starts_with("main-pm-");
+                    && !candidate.id.starts_with("main-pm-")
+                    && !candidate.id.starts_with("landing-review-");
                 if allowed {
-                    let target = pending.pop().unwrap();
                     comments[index].reply_to = Some(target);
                 }
             }

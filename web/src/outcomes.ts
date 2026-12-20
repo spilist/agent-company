@@ -1,6 +1,6 @@
 import { outcomeHandled } from './compose.generated.ts';
 import { phaseFinished, phaseLabel } from './board.generated.ts';
-import { messageOutcomes, outcomeLabel, type Comment, type MessageOutcome, type Question, type TerminalTreatment, type Workspace } from './workspace.ts';
+import { isLandingRecord, messageOutcomes, outcomeLabel, type Comment, type MessageOutcome, type Question, type TerminalTreatment, type Workspace } from './workspace.ts';
 
 export type HandlingTone = 'answered' | 'declined' | 'resolved' | 'work' | 'work-done' | 'reply' | 'open' | 'earlier' | 'decision';
 export type HandlingKind = MessageOutcome['kind'] | 'decision' | 'reply' | 'none' | 'question';
@@ -84,12 +84,23 @@ export function messageHandling(data: Workspace, comment: Comment): { decision?:
     const view = questionView(data, comment, question);
     return { current: [view], earlier: [], handled: view.handled };
   }
+  const task = data.journal.tasks.find(t => t.id === comment.thread);
+  const firstOrdinary = data.comments.find(c => c.thread === comment.thread && c.actor !== 'controller' && !isLandingRecord(c));
+  if (comment.actor === 'commander' && task && task.reference == null && !comment.amended && firstOrdinary?.id === comment.id) {
+    const finished = phaseFinished(task.state.phase);
+    return {
+      current: [{ key: `task:${task.id}`, kind: 'work', label: `Work · ${phaseLabel(task.state.phase)}`, detail: firstLine(task.revisions.at(-1)?.title ?? task.id, 180), actor: null, applies: true, handled: finished, tone: finished ? 'work-done' : 'work' }],
+      earlier: [],
+      handled: finished,
+    };
+  }
   const views = messageOutcomes(data, comment.id).map(outcome => outcomeView(data, comment, outcome));
   const current = views.filter(view => view.applies);
   const earlier = views.filter(view => !view.applies);
-  if (!current.length && !comment.amended) {
-    const reply = data.comments.filter(c => c.reply_to === comment.id).toSorted((a, b) => a.sequence - b.sequence).at(-1);
-    if (reply) current.push({ key: `reply:${reply.id}`, kind: 'reply', label: 'Reply', detail: firstLine(reply.body, 180), actor: reply.actor, applies: true, handled: true, tone: 'reply' });
+  if (!comment.amended) {
+    for (const reply of data.comments.filter(c => c.reply_to === comment.id).toSorted((a, b) => a.sequence - b.sequence)) {
+      current.push({ key: `reply:${reply.id}`, kind: 'reply', label: 'Reply', detail: firstLine(reply.body, 180), actor: reply.actor, applies: true, handled: true, tone: 'reply' });
+    }
   }
   return { current, earlier, handled: current.length > 0 && current.every(view => view.handled) };
 }

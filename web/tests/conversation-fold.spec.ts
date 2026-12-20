@@ -197,6 +197,15 @@ test('Recent pairs each answer with its remark, distinguishes work and declined,
     await expect(opened.locator(`[data-recent="${first}"]`)).toContainText('Third ask');
     await expect(opened.locator(`[data-recent="${first}"] [data-said="${secondId}"]`)).toContainText('Second answer');
 
+    const ackThread = await start('commander', 'Ack ask');
+    await f.apply('fixture-codex', { operation: 'comment', thread: ackThread, body: 'Acknowledged; answer follows' });
+    await f.apply('fixture-codex', { operation: 'comment', thread: ackThread, body: 'Actual detailed answer' });
+    await f.apply('commander', { operation: 'comment', thread: ackThread, body: 'Follow-up ask' });
+    await recent();
+    card = page.locator(`[data-recent="${ackThread}"]`);
+    await expect(card).toContainText('Acknowledged; answer follows');
+    await expect(card).toContainText('Actual detailed answer');
+
     const workThread = await start('commander', 'Work ask');
     const workRequest = (await f.state()).comments.find(c => c.thread === workThread && c.body === 'Work ask')!;
     const goal = (await f.apply('fixture-codex', { operation: 'interpret', thread: workThread, basis: (await f.thread(workThread)).basis, mission: null, mission_revision: null, title: 'Recent work', intent: 'Show work state.', source: workRequest.source, reason: 'Interpret the ask.' })).result.object as string;
@@ -213,6 +222,17 @@ test('Recent pairs each answer with its remark, distinguishes work and declined,
     await page.locator('details.finished summary').click();
     card = page.locator(`[data-recent="${workThread}"]`);
     await expect(card).toContainText('Work · Complete');
+    await page.locator('details.finished summary').click();
+
+    const openedTask = (await f.apply('commander', { operation: 'open', title: 'Opened task', body: 'Opening request', requirements: 'Complete it.', session: 'fixture-codex', consumer: 'fixture-codex' })).result.object as string;
+    const openTake = await f.apply('fixture-codex', { operation: 'take', task: openedTask, expected: (await f.thread(openedTask)).basis.task!.expected });
+    const openReport = await f.apply('fixture-codex', { operation: 'report', task: openedTask, expected: (await f.thread(openedTask)).basis.task!.expected, sortie: openTake.result.key, summary: 'Ready.', evidence: [{ reference: 'fixture', observation: 'Delivered.' }] });
+    await f.apply('fixture-codex', { operation: 'assess', task: openedTask, expected: (await f.thread(openedTask)).basis.task!.expected, report: openReport.result.key, verdict: 'accept', summary: 'Accepted.', evidence: [{ reference: 'fixture', observation: 'Counterexample: Opening shows no outcome.\nRuled out by reading the task phase.' }] });
+    await recent();
+    await page.locator('details.finished summary').click();
+    card = page.locator(`[data-recent="${openedTask}"]`);
+    await expect(card).toContainText('Work · Complete');
+    await expect(card).not.toContainText('No outcome yet');
     await page.locator('details.finished summary').click();
 
     const declinedThread = await start('commander', 'Decline ask');
@@ -331,6 +351,7 @@ test('message handling ignores stale outcomes and accepts a matching current dig
   expect(stale.current).toEqual([]);
   expect(stale.earlier).toHaveLength(1);
   expect(stale.earlier[0].label).toBe('Earlier text · Answered');
+  expect(stale.earlier[0].detail).toBe('Reply');
   expect(stale.handled).toBe(false);
   const current = messageHandling({ ...data, message_outcomes: [{ ...data.message_outcomes![0], digest: 'new' }] }, comment);
   expect(current.current).toHaveLength(1);
