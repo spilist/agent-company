@@ -58,23 +58,23 @@ fn check(db: &Connection, command: &Command) -> Result<Option<Value>> {
     if unpassed.is_some() && !queued {
         return Ok(None);
     }
-    let ignored = if queued {
-        "; the ac:queue row is ignored"
-    } else {
-        ""
-    };
-    let not = |reason: &str| {
+    let not = |reason: &str, row: &str| {
+        let row = if queued { row } else { "" };
         Ok(Some(
-            json!({"status":"not_applicable","reason":format!("{reason}{ignored}")}),
+            json!({"status":"not_applicable","reason":format!("{reason}{row}")}),
         ))
     };
+    let ignored = "; the ac:queue row is ignored";
     if !landing::serial::enabled() {
-        return not("the automatic queue is not enabled");
+        return not(
+            "the automatic queue is not enabled",
+            "; the ac:queue row stays on the report and can enter the queue once it is enabled",
+        );
     }
     match repository(db, task).as_deref() {
         Some("ac") => (),
-        Some(_) => return not("the automatic queue serves only the ac repository"),
-        None => return not("the task repository is unknown"),
+        Some(_) => return not("the automatic queue serves only the ac repository", ignored),
+        None => return not("the task repository is unknown", ignored),
     }
     if let Some(reason) = unpassed {
         return Ok(Some(json!({"status":"not_queued","reason":reason})));

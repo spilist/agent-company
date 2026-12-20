@@ -188,19 +188,25 @@ fn declared_outside_delivery_is_recorded_and_named_to_main() {
 }
 #[test]
 fn nonqueue_submissions_remain_ordinary_reports() {
-    for (automatic, foreign, reason) in [
-        (false, false, "the automatic queue is not enabled"),
+    for (automatic, foreign, reason, row_note) in [
+        (
+            false,
+            false,
+            "the automatic queue is not enabled",
+            "the ac:queue row stays on the report and can enter the queue once it is enabled",
+        ),
         (
             true,
             true,
             "the automatic queue serves only the ac repository",
+            "the ac:queue row is ignored",
         ),
     ] {
         for row in [false, true] {
             let c = open(automatic, foreign);
             let h = handoff(c.submit(c.report(if row { &["routine"] } else { &[] })));
             let reason = if row {
-                format!("{reason}; the ac:queue row is ignored")
+                format!("{reason}; {row_note}")
             } else {
                 reason.to_owned()
             };
