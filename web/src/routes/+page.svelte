@@ -24,7 +24,7 @@
   import Decisions from '../Decisions.svelte';
   import Goals from '../Goals.svelte'; import GoalPulses from '../GoalPulses.svelte';
   import Waiting from '../Waiting.svelte';
-  import Links from '../Links.svelte';
+  import Links from '../Links.svelte'; import ResponsePerformance from '../ResponsePerformance.svelte';
   import Releases from '../Releases.svelte';
   import RepositoryFiles from '../RepositoryFiles.svelte';
   import { chooseTheme, nextTheme, rememberOverlord, storedTheme, type Theme } from '../theme';
@@ -461,7 +461,7 @@
     {#key shown.actor}
     <div hidden={needsLogin || readingPage || targetLoading} inert={targetLoading} class="frame" style:--board-dock={dock.boardHeight + 'px'} class:collapsed class:railVisible={!!shown.overlord || shown.actor === 'commander' || !!shown.seat?.machines}>
     {#key sideKey}<Sidebar whole={() => need()} disclosure={{ active: inlinePanel, toggle: togglePanel }} data={shown} {root} {token} {wide} {zoomed} {view} {collapsed} {menu} {theme} {cycleTheme} companyInfo={gate(() => { dismissPanel(); showCompany = !showCompany; })} setView={v => { const go = () => { dismissPanel(); view = v; if (v === 'links') { selected = ''; scrollToStart(); } }; if (v === 'boards') go(); else need(go); }} toggle={toggleSide} zoomTo={gate(zoomTo)} open={gate(open)} {send} disabled={blocked} visit={gate(visit)} mode={sideMode} setMode={m => { dismissPanel(); sideMode = m; }} home={goHome} />{/key}
-    <main class="workspace stage board-stack" class:reading={!!selectedThread} inert={covered || !!terminals.current}>
+    <main class="workspace stage board-stack" class:reading={!!selectedThread} inert={covered || !!terminals.current}>{#if shown.actor === 'commander'}<ResponsePerformance {endpoint} {token} />{/if}
       {#if view !== 'links' && !zoomedBoard}
         <Composer grouped context="board.main" thread={null} target={{ kind: 'main' }} {outbox} {upload} {loadImage} label="New request" placeholder="Request…" />
       {/if}

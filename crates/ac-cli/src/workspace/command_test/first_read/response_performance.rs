@@ -1,0 +1,97 @@
+use super::*;
+
+#[test]
+fn response_performance_counts_completed_gzip_and_ignores_not_modified() {
+    use std::io::Read;
+    let mut w = Workspace::new();
+    let key = fs::read_to_string(w.credential("commander")).unwrap();
+    let auth = format!("Bearer {}", key.trim());
+    let client: ureq::Agent = ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .build()
+        .into();
+    let mut response = client
+        .get(format!("{}/api/state", w.endpoint))
+        .header("authorization", &auth)
+        .header("accept-encoding", "gzip, zstd")
+        .header("ac-view", "first")
+        .call()
+        .unwrap();
+    assert_eq!(response.status().as_u16(), 200);
+    assert_eq!(response.headers()["content-encoding"], "gzip");
+    let tag = response.headers()["etag"].to_str().unwrap().to_owned();
+    let encoded = response.body_mut().read_to_vec().unwrap();
+    let mut raw = Vec::new();
+    flate2::read::GzDecoder::new(encoded.as_slice())
+        .read_to_end(&mut raw)
+        .unwrap();
+    let report = || -> Value {
+        client
+            .get(format!("{}/api/response-performance", w.endpoint))
+            .header("authorization", &auth)
+            .call()
+            .unwrap()
+            .body_mut()
+            .read_json()
+            .unwrap()
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let sample = loop {
+        let value = report();
+        if let Some(row) = value["samples"].as_array().unwrap().last() {
+            break row.clone();
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "completed sample was not recorded"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    };
+    assert_eq!(sample["view"], "first");
+    assert_eq!(sample["encoding"], "gzip");
+    assert_eq!(sample["raw_bytes"], raw.len());
+    assert_eq!(sample["encoded_bytes"], encoded.len());
+    let worker_key = fs::read_to_string(w.credential("worker-a")).unwrap();
+    let denied = client
+        .get(format!("{}/api/response-performance", w.endpoint))
+        .header("authorization", format!("Bearer {}", worker_key.trim()))
+        .call()
+        .unwrap();
+    assert_eq!(denied.status().as_u16(), 403);
+    let unchanged = client
+        .get(format!("{}/api/state", w.endpoint))
+        .header("authorization", &auth)
+        .header("accept-encoding", "gzip")
+        .header("ac-view", "first")
+        .header("if-none-match", tag)
+        .call()
+        .unwrap();
+    assert_eq!(unchanged.status().as_u16(), 304);
+    assert_eq!(report()["samples"].as_array().unwrap().len(), 1);
+    let mut no_gzip = client
+        .get(format!("{}/api/state", w.endpoint))
+        .header("authorization", &auth)
+        .header("accept-encoding", "gzip;q=0, zstd")
+        .header("ac-view", "first")
+        .call()
+        .unwrap();
+    assert_eq!(no_gzip.headers()["content-encoding"], "zstd");
+    no_gzip.body_mut().read_to_vec().unwrap();
+    w.stop();
+    w.start();
+    let restored: Value = client
+        .get(format!("{}/api/response-performance", w.endpoint))
+        .header("authorization", &auth)
+        .call()
+        .unwrap()
+        .body_mut()
+        .read_json()
+        .unwrap();
+    assert!(
+        restored["samples"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s["encoding"] == "gzip" && s["encoded_bytes"] == encoded.len())
+    );
+}

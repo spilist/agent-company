@@ -1,5 +1,45 @@
 use super::*;
 
+impl State {
+    pub(in crate::workspace::perf) fn supersede_recovery(
+        &mut self,
+        root: &Path,
+        ms: f64,
+        observation: Option<bool>,
+    ) -> Result<()> {
+        let Some(event) = self.pending.iter().find(|event| event.recovered).cloned() else {
+            return Ok(());
+        };
+        if !slow(ratio(ms, event.baseline.ms)) && observation == Some(false) {
+            return Ok(());
+        }
+        let db = storage::read_database(&root.join("journal.sqlite3"))?;
+        let closed: bool = db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM workspace_requests WHERE key=?1)",
+            [event.close_key()],
+            |row| row.get(0),
+        )?;
+        self.pending.retain(|pending| pending.id != event.id);
+        if !closed && self.active.is_none() {
+            self.active = Some(event.baseline);
+        }
+        Ok(())
+    }
+}
+
+pub(in crate::workspace::perf) fn recovery_current(
+    root: &Path,
+    key: &str,
+    task: &str,
+) -> Result<bool> {
+    let rows = read_rows(&series_file(root))?;
+    Ok(head(&rows).is_some_and(|event| {
+        event.recovered
+            && event.close_key() == key
+            && task == format!("ws-{PREFIX}{}", event.baseline.id)
+    }))
+}
+
 impl Event {
     pub(super) fn close_key(&self) -> String {
         format!("perf-close-{}", self.id)
@@ -123,4 +163,33 @@ impl Event {
             self.id
         )
     }
+}
+
+pub(in crate::workspace) fn recovery_guard(
+    root: &Path,
+    request: &crate::workspace::types::Request,
+) -> Result<Option<fs::File>> {
+    use crate::workspace::types::Command;
+    let Command::Cancel { task, .. } = &request.command else {
+        return Ok(None);
+    };
+    if !automatic(task) || !request.key.starts_with("perf-close-") {
+        return Ok(None);
+    }
+    let guard = acquire_lock(&lock_file(root))?;
+    Ok(Some(guard))
+}
+
+pub(in crate::workspace) fn check_recovery(
+    root: &Path,
+    request: &crate::workspace::types::Request,
+) -> Result<()> {
+    if let crate::workspace::types::Command::Cancel { task, .. } = &request.command
+        && automatic(task)
+        && request.key.starts_with("perf-close-")
+        && !recovery_current(root, &request.key, task)?
+    {
+        return Err("Performance recovery was superseded by a newer sample".into());
+    }
+    Ok(())
 }

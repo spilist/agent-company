@@ -37,6 +37,7 @@ mod push;
 use clock::every;
 mod reading;
 mod repo_files;
+mod response_perf;
 mod sidebar;
 mod state;
 mod terminal;
@@ -56,6 +57,7 @@ pub(super) struct App {
     push_lock: Arc<std::sync::Mutex<()>>,
     push_generation: std::sync::atomic::AtomicU64,
     direct: std::sync::Mutex<Option<Arc<super::push::direct::Direct>>>,
+    response_perf: response_perf::Monitor,
 }
 
 #[derive(Clone)]
@@ -122,6 +124,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         push_lock: Arc::new(std::sync::Mutex::new(())),
         push_generation: std::sync::atomic::AtomicU64::new(0),
         direct: std::sync::Mutex::new(None),
+        response_perf: response_perf::Monitor::start(root),
     });
     refresh_markers(&state.root, &local, Mark::Startup)?;
     every(
@@ -193,8 +196,15 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     let api = Router::new()
         .route(
             "/state",
-            get(state::snapshot).layer(CompressionLayer::new()),
+            get(state::snapshot)
+                .layer::<_, std::convert::Infallible>(middleware::from_fn(response_perf::raw))
+                .layer::<_, std::convert::Infallible>(CompressionLayer::new())
+                .layer::<_, std::convert::Infallible>(middleware::from_fn_with_state(
+                    state.clone(),
+                    response_perf::observe,
+                )),
         )
+        .route("/response-performance", get(response_perf::report))
         .route("/sidebar", get(sidebar::snapshot))
         .route("/reach", get(sidebar::reach))
         .route("/quotas", get(sidebar::quotas))
@@ -225,6 +235,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         .route("/images/{id}", get(image_read))
         .layer(DefaultBodyLimit::max(256 * 1024))
         .layer(middleware::from_fn_with_state(state.clone(), authenticate))
+        .layer(middleware::from_fn(response_perf::start))
         .route("/identity", get(identity::identity))
         .route(
             "/{*other}",

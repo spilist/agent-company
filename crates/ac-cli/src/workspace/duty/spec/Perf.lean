@@ -99,4 +99,18 @@ theorem confirmed_probation_does_not_open (configured : Bool) :
   sampleAction configured false true true false = .skip := by
   cases configured <;> decide
 
+/-- A budget state is unknown (0), healthy (1), warning (2) or abnormal (3). -/
+def budgetStep (level : Nat) (valid over warning healthy : Bool) : Nat :=
+  if !valid then level
+  else if over then 3
+  else if healthy then 1
+  else if warning && !(level == 3) then 2
+  else level
+
+theorem missing_budget_samples_keep_state (level : Nat) (over warning healthy : Bool) :
+    budgetStep level false over warning healthy = level := by
+  cases over <;> cases warning <;> cases healthy <;> rfl
+
+theorem abnormal_does_not_clear_above_half : budgetStep 3 true false true false = 3 := by decide
+
 end AcDuty

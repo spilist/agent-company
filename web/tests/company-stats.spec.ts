@@ -766,3 +766,27 @@ test.describe('Browser timings', () => {
 		} finally { await f.close(); }
 	});
 });
+
+test('commander sees a budget warning, its trend and recovery on a phone', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const page = await context.newPage();
+  const f = new Fixture();
+  await f.start();
+  let level = 'attention';
+  await page.route('**/api/response-performance', route => route.fulfill({ json: {
+    level, stale: false,
+    samples: [{ at: 1797672676, view: 'first', encoding: 'gzip', build_ms: 400, first_ms: 420, raw_bytes: 2000000, encoded_bytes: 1100000 }],
+  } }));
+  try {
+    await page.clock.install();
+    await f.connect(page);
+    const summary = page.getByText('Board performance · Over budget', { exact: true });
+    await expect(summary).toBeVisible();
+    await summary.click();
+    await expect(page.getByText(/420 ms first byte/)).toBeVisible();
+    expect(await page.locator('main.workspace').evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+    level = 'ok';
+    await page.clock.fastForward(30000);
+    await expect(page.getByText('Board performance · Within budget', { exact: true })).toBeVisible();
+  } finally { await context.close(); await f.close(); }
+});

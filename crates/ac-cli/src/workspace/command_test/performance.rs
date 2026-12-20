@@ -438,7 +438,7 @@ fn check_bad_origin(legacy_first: bool, backlog: bool) {
     assert!(invalid["ms"].as_f64().unwrap() > 825.0);
     assert_eq!(
         invalid["state"]["pending"].as_array().unwrap().len(),
-        if backlog { 2 } else { 0 }
+        if backlog { 1 } else { 0 }
     );
     if legacy_first {
         // Simulate a legacy opening, possibly behind a valid incident and recovery.
@@ -489,8 +489,8 @@ fn check_bad_origin(legacy_first: bool, backlog: bool) {
             .iter()
             .filter(|c| c["body"].as_str().unwrap().contains("Recovery confirmed"))
             .collect();
-        assert_eq!(recovered.len(), 1, "{recovered:?}");
-        assert_eq!(recovered[0]["thread"], task);
-        assert!(recovered[0]["body"].as_str().unwrap().contains(&recovery));
+        assert!(recovered.is_empty(), "{recovered:?}");
+        let old = tasks.iter().find(|t| t["id"] == task).unwrap();
+        assert_ne!(old["state"]["phase"], "cancelled");
     }
 }

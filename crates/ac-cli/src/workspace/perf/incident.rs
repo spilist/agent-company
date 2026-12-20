@@ -482,7 +482,7 @@ pub(crate) fn tick(
     }
     Ok(())
 }
-mod recovery;
+pub(super) mod recovery;
 #[cfg(test)]
 mod tests;
 mod validation;

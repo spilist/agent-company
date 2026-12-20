@@ -124,3 +124,67 @@ fn a_normal_single_read_must_not_cancel_work_while_pairs_reproduce_it() {
     );
     assert!(!queued && !reported && !cancelled);
 }
+
+#[test]
+fn newer_bad_sample_rejects_an_old_recovery_cancellation() {
+    let (mut w, _, origin, series) = prepare("superseded-recovery");
+    install(&w, 850, &origin);
+    let opening = latest(&series);
+    let task = format!("ws-state-build-{}", opening["id"].as_str().unwrap());
+    w.start();
+    until("opening delivered", || {
+        (latest(&series)["state"]["pending"] == json!([])).then_some(())
+    });
+    w.stop();
+    install(&w, 0, &origin);
+    let recovered = latest(&series);
+    let event = recovered["state"]["pending"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["recovered"] == true)
+        .unwrap();
+    let close_key = format!("perf-close-{}", event["id"].as_str().unwrap());
+    install(&w, 850, &origin);
+    let after = latest(&series);
+    assert!(after["state"]["active"].is_object());
+    assert!(
+        !after["state"]["pending"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["recovered"] == true)
+    );
+    w.start();
+    until("new evidence delivered", || {
+        (latest(&series)["state"]["pending"] == json!([])).then_some(())
+    });
+    let view = w.show();
+    let thread = view["threads"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == task)
+        .unwrap();
+    let expected = thread["basis"]["task"]["expected"].clone();
+    let key = fs::read_to_string(w.credential("commander")).unwrap();
+    let mut refusal = w.http.post(format!("{}/api/commands", w.endpoint))
+        .header("authorization", format!("Bearer {}", key.trim()))
+        .send_json(json!({"key":close_key,"command":{"operation":"cancel","task":task,"expected":expected,"reason":"Stale recovery"}})).unwrap();
+    assert!(refusal.status().is_client_error());
+    assert!(
+        refusal
+            .body_mut()
+            .read_to_string()
+            .unwrap()
+            .contains("superseded")
+    );
+    let view = w.show();
+    let work = view["journal"]["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == task)
+        .unwrap();
+    assert_ne!(work["state"]["phase"], "cancelled");
+}

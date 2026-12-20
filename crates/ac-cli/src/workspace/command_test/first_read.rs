@@ -458,3 +458,6 @@ fn a_goal_pulse_names_each_turn_oldest_first_with_its_record_and_the_first_read_
     revoke("rotation");
     check(former, former);
 }
+
+#[path = "first_read/response_performance.rs"]
+mod response_performance;

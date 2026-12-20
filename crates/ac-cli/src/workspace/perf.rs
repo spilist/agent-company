@@ -13,6 +13,7 @@ mod confirmation;
 mod incident;
 mod origin;
 mod timing;
+pub(super) use incident::recovery::{check_recovery, recovery_guard};
 pub(crate) use incident::{automatic, tick};
 pub(super) use timing::Phase;
 
@@ -256,6 +257,11 @@ fn append_with_validation(
         .last_mut()
         .and_then(|row| row.state.take())
         .unwrap_or_default();
+    let observation = build
+        .as_ref()
+        .and_then(|build| build.confirmation.as_ref())
+        .and_then(|confirmation| confirmation.observation());
+    state.supersede_recovery(store, ms, observation)?;
     let mut transient = transient;
     if let Err(error) = state.retry_validation(store) {
         eprintln!("Could not retry performance origin validation: {error}");

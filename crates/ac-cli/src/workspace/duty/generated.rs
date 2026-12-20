@@ -223,6 +223,23 @@ pub fn sample_action(configured: bool, active: bool, measured: bool, confirmed: 
     }
 }
 
+/// A budget state is unknown (0), healthy (1), warning (2) or abnormal (3).
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn budget_step(level: u64, valid: bool, over: bool, warning: bool, healthy: bool) -> u64 {
+    if !valid {
+        level
+    } else if over {
+        3
+    } else if healthy {
+        1
+    } else if warning && !(level == 3) {
+        2
+    } else {
+        level
+    }
+}
+
 /// How long a condition may stay unknown before that is an occurrence, when its reporter states
 /// no time of its own.
 #[rustfmt::skip]
@@ -642,6 +659,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "retry_full" => retry_full(Case::read(&args[0])).show(),
         "retry_frozen" => retry_frozen(Case::read(&args[0]), Case::read(&args[1])).show(),
         "sample_action" => sample_action(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
+        "budget_step" => budget_step(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
         "default_unknown_seconds" => default_unknown_seconds().show(),
         "maximum_unknown_seconds" => maximum_unknown_seconds().show(),
         "default_settle_seconds" => default_settle_seconds().show(),

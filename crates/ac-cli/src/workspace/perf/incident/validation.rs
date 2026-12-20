@@ -20,6 +20,7 @@ impl State {
             self.retire(&id);
         }
         while let Some(retry) = self.retries.first().cloned() {
+            self.supersede_recovery(root, retry.current.ms, retry.observation)?;
             let valid = match retry.origin.as_deref() {
                 Some(origin) => valid_origin(&db, origin)?,
                 None => false,
