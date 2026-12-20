@@ -205,6 +205,12 @@ fn the_bind_part_of_the_history_leaves_the_events_other_readers_loaded() {
     };
     assert_eq!(events(&db), 1);
     let (_, binds) = history.split_once("-- binds\n").unwrap();
+    assert!(
+        binds
+            .lines()
+            .filter(|line| !line.starts_with("--"))
+            .all(|line| !line.contains("main_events"))
+    );
     db.execute_batch(binds).unwrap();
     assert_eq!(events(&db), 1, "the acknowledgements are still there");
     let fill = binds

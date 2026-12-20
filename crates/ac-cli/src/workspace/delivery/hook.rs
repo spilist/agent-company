@@ -381,8 +381,8 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
             }
             return Some(String::new());
         }
-        let waiting =
-            !is_main || folder("input").is_some_and(|dir| dir.join(&hook.session).exists());
+        let waiting = !is_main
+            || folder("input").is_none_or(|dir| !dir.is_dir() || dir.join(&hook.session).exists());
         if !waiting || !generated::hooked(true, agent.limit().is_some()) {
             return Some(String::new());
         }
