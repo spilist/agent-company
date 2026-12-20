@@ -210,13 +210,13 @@ for (const width of [390, 1280]) {
       await cell('server Muse').click();
       await expect(detail).toContainText('uses an authentication method other than env_key');
       await expect(detail).toContainText('Profile?');
-      // The machine's live reading names the agent sessions ac does not know, never the registered one.
+      // The machine's live reading separates session identity from a verified conversation.
       // Each reading is answered from here, so the test decides what the machine says and counts the readings.
       const panes = [
         { pane: '%7', agent: 'codex', state: 'idle', sessions: [], input: false, missing: ['No workspace session is registered with provider session abc'] },
         { pane: '%2', agent: 'codex', state: 'idle', sessions: ['mine'], input: false, receiver: 'approximate', problem: 'Overlord identifies this session only approximately' },
         { pane: '%3', agent: 'codex', state: 'idle', sessions: ['twice'], input: false, receiver: 'ambiguous' },
-        { pane: '%1', agent: 'codex', state: 'idle', sessions: ['worker'], input: true }];
+        { pane: '%1', agent: 'claude', state: 'idle', sessions: ['fixture-claude'], input: true, receiver: 'ready' }];
       const asked = (age_seconds: number) => ({ ok: true, problem: null, at: 1797583293342, age_seconds });
       const refused = (age_seconds: number) => ({ ok: false, problem: 'Update the peer', at: 1797583893342, age_seconds });
       let settings: unknown = { peer_request: asked(20), peer_refusal: refused(900) };
@@ -227,11 +227,15 @@ for (const width of [390, 1280]) {
       await page.route('**/api/reach?host=local', route => { readings += 1; return settings ? route.fulfill({ json: { hosts: [{ name: 'local', reached: true, error: null, panes, settings }] } }) : undefined; });
       await table.getByRole('columnheader').getByRole('button', { name: /^local / }).click();
       await expect(page.getByRole('region', { name: 'Machine details' })).toContainText('Missing from PATH and login shell · agy');
-      const strangers = page.getByLabel('Sessions ac cannot reach');
-      const names = ['codex · %7 · idle · not registered', 'codex · %2 · idle · registered as mine, approximate', 'codex · %3 · idle · registered as twice, ambiguous'];
+      const strangers = page.getByLabel('Machine sessions');
+      const names = ['codex · %7 · idle · not registered', 'codex · %2 · idle · registered as mine, approximate', 'codex · %3 · idle · registered as twice, ambiguous', 'claude · %1 · ready · fixture-claude'];
       await expect(strangers.locator('summary')).toHaveText(names);
       await expect(strangers).not.toContainText('last asked');
       await expect(strangers).not.toContainText('refused one of its workers');
+      const known = strangers.locator('details').filter({ hasText: 'fixture-claude' });
+      await known.locator('summary').click();
+      const ask = known.getByRole('button', { name: 'Ask fixture-claude to reply' });
+      await expect(ask).toBeVisible();
       expect(readings).toBe(1);
       // Nothing in the list changes from here on: the open panel reads again by itself after 30 seconds
       // and reports a loop that has gone quiet without claiming that it stopped.
@@ -252,6 +256,7 @@ for (const width of [390, 1280]) {
       await expect(strangers).toContainText('failed: The reading failed.');
       await expect(strangers.locator('summary')).toHaveText(names);
       await expect(strangers).not.toContainText('does not ask');
+      await expect(ask).toHaveCount(0);
       expect(readings).toBe(3);
       // A refusal newer than the last request shows the loop alive, so the quiet line goes.
       settings = { peer_request: asked(900), peer_refusal: refused(20) };
@@ -269,6 +274,31 @@ for (const width of [390, 1280]) {
       expect(readings).toBe(4);
       await hide(false);
       await expect.poll(() => readings).toBe(5);
+      await expect(ask).toBeVisible();
+      const sent = page.waitForResponse(response => response.url().endsWith("/api/commands"), { timeout: 5000 });
+      await ask.click();
+      expect((await sent).ok()).toBeTruthy();
+      await nextPoll(page);
+      await expect(known).toContainText('No acknowledgement · No linked reply');
+      const snapshot = await f.state();
+      const direct = snapshot.threads.find(t => t.target.kind === 'session' && t.target.id === 'fixture-claude')!;
+      expect(direct.session).toBe('fixture-claude');
+      const message = snapshot.comments.find(c => c.thread === direct.id)!;
+      const reply = { operation: 'comment', thread: direct.id, in_reply_to: message.id, body: 'Received' };
+      await f.read('fixture-claude', message);
+      await f.apply('fixture-claude', { operation: 'comment', thread: direct.id, body: 'Unrelated' });
+      await nextPoll(page);
+      await expect(known).toContainText('Acknowledged · No linked reply');
+      await f.apply('fixture-claude', reply);
+      await nextPoll(page);
+      await expect(known).toContainText('Acknowledged · Linked reply');
+      await shot(page, info, `session-${width}`);
+      await f.apply('commander', { operation: 'amend', thread: direct.id, comment: message.id, body: 'Please confirm again.' });
+      const edited = (await f.state()).comments.find(c => c.id === message.id)!;
+      await f.read('fixture-claude', edited);
+      await nextPoll(page);
+      await expect(known).toContainText('Acknowledged · Reply unverified after edit');
+      await known.locator('summary').click();
       await strangers.locator('summary').first().click();
       await expect(strangers).toContainText('No workspace session is registered');
       await shot(page, info, `unreached-${width}`);

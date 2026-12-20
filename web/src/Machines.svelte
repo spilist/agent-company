@@ -1,9 +1,10 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import AgentLabel from '../../vendor/overlord/web/src/AgentLabel.svelte';
-  import type { Listing, Machine, MachineWork } from './workspace.ts';
+  import type { Listing, Machine, MachineWork, Workspace } from './workspace.ts';
+  import SessionConversation from './SessionConversation.svelte';
   import Notice from './Notice.svelte';
-  let { data, open, reach = '', token = '' }: { data: Listing; open: (id: string) => void; reach?: string; token?: string } = $props();
+  let { data, open, full, start, whole, reach = '', token = '' }: { data: Listing; full?: Workspace; start?: (session: string) => void; whole?: () => void; open: (id: string) => void; reach?: string; token?: string } = $props();
   type Agent = Machine['agents'][number];
   const pickup = { off: 'Auto off', unobserved: 'Auto unconfirmed', test_only: 'Auto tested', in_use: 'Auto in use' };
   const reason: Record<string, [string, string]> = {
@@ -42,9 +43,10 @@
   });
 
   type Pane = { pane: string; agent: string; state: string; sessions?: string[]; input?: boolean; receiver?: string; problem?: string; missing?: string[] };
-  type Reach = { host: string; at: number; reached?: boolean; error?: string | null; strangers?: Pane[]; request?: Kept | null; refusal?: Kept | null; problem?: string; failed?: { at: number; problem: string } };
+  type Reach = { host: string; at: number; reached?: boolean; error?: string | null; strangers?: Pane[]; identified?: Pane[]; request?: Kept | null; refusal?: Kept | null; problem?: string; failed?: { at: number; problem: string } };
   type Kept = { ok: boolean; problem: string | null; at: number; age_seconds: number; act?: string; reason?: string; task?: string };
   let reading = $state<Reach>();
+  let expanded = $state('');
   const reachHost = $derived(reach && data.actor === 'commander' && selection && !selection.cli ? selection.host : '');
   const reachKey = $derived(`${host?.checked_at}|${data.seat?.version}`);
   $effect(() => {
@@ -67,8 +69,8 @@
         const response = await fetch(`${reach}?host=${encodeURIComponent(name)}`, { headers: { Authorization: `Bearer ${token}` }, signal: one.signal });
         const body = await response.json().catch(() => null);
         const row = body?.hosts?.[0];
-        next = !response.ok || !row ? { host: name, at: Date.now(), problem: body?.problem ?? body?.error ?? 'The reading failed.' }
-          : { host: name, at: Date.now(), reached: row.reached, error: row.error, request: row.settings?.peer_request, refusal: row.settings?.peer_refusal, strangers: (row.panes ?? []).filter((p: Pane) => p.missing || (p.sessions?.length && !p.input)) };
+        next = !response.ok || row?.name !== name ? { host: name, at: Date.now(), problem: body?.problem ?? body?.error ?? 'The reading failed.' }
+          : { host: name, at: Date.now(), reached: row.reached, error: row.error, request: row.settings?.peer_request, refusal: row.settings?.peer_refusal, identified: row.reached ? (row.panes ?? []).filter((p: Pane) => p.input && p.sessions?.length) : [], strangers: (row.panes ?? []).filter((p: Pane) => p.missing || (p.sessions?.length && !p.input)) };
       } catch { next = { host: name, at: Date.now(), problem: 'The reading failed.' }; }
       clearTimeout(limit);
       busy = false;
@@ -220,17 +222,35 @@
           {#if !agent && host.facts}<div>{host.facts.fresh ? 'Observed' : 'Stale, observed'} {stamp(host.facts.observed_at)}</div>{/if}
         </div>
         {#if reading?.host === host.host && !agent}
-          <div aria-label="Sessions ac cannot reach">
+          <div aria-label="Machine sessions">
             {#if reading.failed}<Notice id="machines-stale" class="machine-line line-stale">A later reading at {stamp(reading.failed.at)} failed: {reading.failed.problem} The sessions below were read before it, and what its worker loop last asked is not shown.</Notice>{/if}
             {#if reading.problem}<Notice id="machines-pane-problem" class="machine-line line-stale">{reading.problem}</Notice>
             {:else if !reading.reached}<Notice id="machines-pane-problem" class="machine-line line-stale">Overlord on this machine did not answer{reading.error ? ': ' + reading.error : ''}. Its sessions are unknown.</Notice>
-            {:else if !reading.strangers?.length}<p>ac can reach every agent session Overlord shows here.</p>
+            {:else if !reading.strangers?.length}<p>{reading.identified?.length ? 'Overlord answered.' : 'Overlord answered with no agent sessions.'}</p>
             {:else}
-              <p>ac sends these sessions nothing:</p>
+              <p>No delivery route for the following sessions</p>
               {#each reading.strangers as p (p.pane)}
                 <details><summary>{p.agent} · {p.pane} · {p.state} · {p.sessions?.length ? 'registered as ' + p.sessions.join(', ') + ', ' + p.receiver : 'not registered'}</summary>{#each p.missing ?? [p.problem ?? p.receiver] as line}<Notice id="machines-pane-problem" class="machine-line">{line}</Notice>{/each}</details>
               {/each}
             {/if}
+            {#if reading.identified?.length}<p>Identified sessions</p>{/if}
+            {#each reading.identified ?? [] as pane (pane.pane)}
+              {@const identity = JSON.stringify([host.host, pane.pane, pane.agent, pane.sessions])}
+              <details open={expanded === identity} ontoggle={e => {
+                if (e.currentTarget.open) {
+                  expanded = identity;
+                  if (!full) whole?.();
+                } else if (expanded === identity) expanded = '';
+              }}>
+                <summary>{pane.agent} · {pane.pane} · {pane.receiver} · {pane.sessions?.join(', ')}</summary>
+                {#if pane.sessions?.length !== 1}<p>Multiple registrations share this identity.</p>{/if}
+                {#if full && expanded === identity}
+                  {#each pane.sessions ?? [] as session (session)}
+                    <SessionConversation data={full} {session} {open} {start} ready={!reading.failed && pane.receiver === 'ready' && pane.sessions?.length === 1 && full.sessions.some(s => s.id === session && s.engine === pane.agent)} />
+                  {/each}
+                {:else}<p>Loading conversation records…</p>{/if}
+              </details>
+            {/each}
             {#if reading.request && !reading.request.ok}<Notice id="machines-pane-problem" class="machine-line line-stale">Its worker loop's last request at {stamp(reading.request.at)} failed: {reading.request.problem}</Notice>
             {:else if reading.request && reading.request.act}<p>Its worker loop's last request at {stamp(reading.request.at)}: {reading.request.act}{#if reading.request.reason} · {reading.request.reason}{/if}{#if reading.request.task} · {reading.request.task}{/if}</p>{/if}
             {#if reading.request && reading.request.ok && reading.request.age_seconds > 120 && !(reading.refusal && reading.refusal.age_seconds <= 120 && reading.refusal.at > reading.request.at)}<Notice id="machines-stale" class="machine-line line-stale">Its worker loop last asked the controller at {stamp(reading.request.at)}. A machine whose slots are all busy, or whose network is held, does not ask, so this alone does not show that it stopped.</Notice>{/if}
@@ -279,7 +299,7 @@
   section :global(.machine-line) { font: var(--fs-body)/1.4 var(--sans); }
   section :global(.line-stale) { color: var(--dim); }
   .link { justify-content: flex-start; text-decoration: underline; }
-  summary { cursor: pointer; color: var(--fg); }
+  summary { min-height: var(--tap); cursor: pointer; color: var(--fg); }
   p { margin: 0; }
   @media (any-pointer: coarse) { button, table:has(time) td button { min-height: var(--tap); } }
 </style>

@@ -5,9 +5,9 @@
   import { parseQuotas, type Quotas } from '../../vendor/overlord/web/src/quotas';
   import { isFirst, type First, type Listing, type Workspace } from './workspace.ts';
   export type RailPanelName = 'Tokens' | 'Machines';
-  let { data, root, token, open, active, whole }: {
+  let { data, root, token, open, active, start, whole }: {
     data: First | Workspace; root: string; token: string;
-    open: (thread: string) => void; active: RailPanelName | undefined; whole?: () => void;
+    open: (thread: string) => void; start?: (session: string) => void; active: RailPanelName | undefined; whole?: () => void;
   } = $props();
   const full = $derived(isFirst(data) ? undefined : data);
   let quotas = $state<Quotas | null>(null);
@@ -73,7 +73,7 @@
     <div class="display tokens" hidden={active !== 'Tokens'}><Notice id="sidebar-tokens" tag="div">{@render tokens()}</Notice></div>
   {/if}
   {#if data.seat?.machines}
-    <div class="display" hidden={active !== 'Machines'}><Machines {data} {open} reach={`${root.replace(/\/$/, '')}/api/reach`} {token} /></div>
+    <div class="display" hidden={active !== 'Machines'}><Machines {data} {full} {start} {whole} {open} reach={`${root.replace(/\/$/, '')}/api/reach`} {token} /></div>
   {/if}
 </div>
 

@@ -98,7 +98,13 @@ Finished work threads (accepted or cancelled, with no commander question or deci
 Tap **Machines** on the left rail to check [CLI readiness and last work](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#machine-evidence>).
 Choose a status for its reason and reports, a machine for its latest check, or the question mark beside Auto for help.
 Machines without a current check or any reports appear below the table.
-Select a machine's heading as the commander to list the agent sessions Overlord shows there that are [not registered with ac](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#every-machine-in-one-reading>), each with what it lacks.
+Select a machine's heading as the commander to see [the machine reading](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#every-machine-in-one-reading>), including missing and approximate identities.
+For a session you opened yourself, first [register its exact identity](../docs/Install.md#connect-an-already-open-session).
+Expand the identified session to see its assigned conversations. Choose **Ask** to start a separate conversation with that session when it is ready.
+The fixed request asks for an acknowledgement and a linked reply. It gives no task grant and uses ordinary guarded delivery, which may wait even after a ready reading.
+For each conversation the latest commander message shows the selected session's acknowledgement and whether that session linked an answer to that message in that conversation.
+After an edit the acknowledgement follows the latest text, while the answer stays unverified because the link does not identify a version.
+These are historical records. A fresh round trip tests the return path after a disconnect.
 While the heading stays open [Machines](src/Machines.svelte) reads the list again when the machine's survey or the seat switch changes and every 30 seconds besides, since a machine that stopped sends nothing that would cause a reading.
 [Machines](src/Machines.svelte) readings run one at a time with ten seconds each, and none runs while the page is hidden.
 A later [Machines](src/Machines.svelte) reading that fails leaves the last one's sessions in place, dated, under the failure; its request and refusal lines go, because each is shown by an age that only a reading can tell.

@@ -223,6 +223,20 @@ Main installs both; after that the commander's seat switch turns pickup on and o
 For OpenCode on `NEW`, put the [model pair](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#automatic-opencode-model-pair>) in that timer's environment; without it the controller never lets `NEW` pick OpenCode.
 The steps below remain the manual fallback and the way to try a machine before enrolling it.
 
+## Connect an already open session
+
+Choose the machine and pane yourself in [Machines](../web/Workspace.md). Check the provider session against the one you opened.
+If the peer stopped answering, wait for a new reading on the existing route. Compare the service's CLI check with the login shell on that machine separately from the Overlord reading.
+Stop on a missing, approximate or duplicate identity. A pane number alone can be reused.
+For a new identity follow only the registration and session credential steps [below](#start-the-session-and-register-it), using the actual engine and only an already enrolled route.
+Skip the window start, task grant, assignment and prompt. For a registered session reuse its own credential.
+Confirm the session already knows its endpoint and credential file. Keep both the key and any private terminal text out of messages.
+
+In Machines expand the identified session and choose **Ask** once. Open the resulting conversation.
+The session reads on its own machine, acknowledges the current message digest and posts a comment with `in_reply_to` set to that message ID.
+Check the assigned identity and both receipts in Machines. A delivery attempt or an unrelated comment leaves the exchange unconfirmed.
+If input is occupied, leave the draft intact and wait for its owner. After a peer outage, check the original conversation for pending delivery before starting another.
+
 ## Start the session and register it
 
 `ac worker start` and `ac worker pass` start a window through the overlord of the machine they run on and write the credential into that machine's workspace store, so they cannot start a session on `NEW` from `MAIN`; [peer starts](#let-new-start-workers-itself) do it from `NEW`, and the steps below do by hand what they do.
