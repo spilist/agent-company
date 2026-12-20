@@ -36,6 +36,18 @@ fn link_executable(path: &Path, target: &str) {
     std::os::unix::fs::symlink(target, path).unwrap();
 }
 
+fn copied_output(command: &mut Command) -> std::process::Output {
+    for _ in 0..100 {
+        match command.output() {
+            Err(error) if error.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            result => return result.unwrap(),
+        }
+    }
+    panic!("copied fixture executable stayed busy");
+}
+
 #[test]
 fn portable_injects_private_product_configuration() {
     let base = Temp::new("config");
@@ -226,14 +238,14 @@ fn portable_refuses_checkout_changes() {
     let binary = repo.join("target/isolated");
     fs::copy(&source, &binary).unwrap();
     fs::set_permissions(&binary, fs::Permissions::from_mode(0o755)).unwrap();
-    let output = Command::new(&binary)
-        .arg("--portable")
-        .arg("/bin/sh")
-        .arg("-c")
-        .arg("echo changed > changed")
-        .current_dir(&repo)
-        .output()
-        .unwrap();
+    let output = copied_output(
+        Command::new(&binary)
+            .arg("--portable")
+            .arg("/bin/sh")
+            .arg("-c")
+            .arg("echo changed > changed")
+            .current_dir(&repo),
+    );
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("changed the checkout"), "{stderr}");
@@ -274,14 +286,14 @@ fn portable_refuses_dirty_tracked_rewrite_without_status_change() {
     git(&["commit", "-qm", "base"]);
     fs::write(repo.join("tracked"), "dirty\n").unwrap();
     let binary = copy_isolated(&repo);
-    let output = Command::new(&binary)
-        .arg("--portable")
-        .arg("/bin/sh")
-        .arg("-c")
-        .arg("echo overwritten > tracked")
-        .current_dir(&repo)
-        .output()
-        .unwrap();
+    let output = copied_output(
+        Command::new(&binary)
+            .arg("--portable")
+            .arg("/bin/sh")
+            .arg("-c")
+            .arg("echo overwritten > tracked")
+            .current_dir(&repo),
+    );
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("changed the checkout"), "{stderr}");
@@ -297,12 +309,12 @@ fn portable_requires_a_checkout_baseline() {
     let repo = base.path().join("repo");
     fs::create_dir_all(&repo).unwrap();
     let binary = copy_isolated(&repo);
-    let output = Command::new(&binary)
-        .arg("--portable")
-        .arg("/usr/bin/true")
-        .current_dir(&repo)
-        .output()
-        .unwrap();
+    let output = copied_output(
+        Command::new(&binary)
+            .arg("--portable")
+            .arg("/usr/bin/true")
+            .current_dir(&repo),
+    );
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("Test isolation failed"), "{stderr}");
@@ -356,14 +368,14 @@ fn portable_refuses_clean_to_clean_commit_change() {
     git(&["add", "tracked"]);
     git(&["commit", "-qm", "first"]);
     let binary = copy_isolated(&repo);
-    let output = Command::new(&binary)
-        .arg("--portable")
-        .arg("/bin/sh")
-        .arg("-c")
-        .arg("echo second > tracked && git add tracked && git commit -qm second")
-        .current_dir(&repo)
-        .output()
-        .unwrap();
+    let output = copied_output(
+        Command::new(&binary)
+            .arg("--portable")
+            .arg("/bin/sh")
+            .arg("-c")
+            .arg("echo second > tracked && git add tracked && git commit -qm second")
+            .current_dir(&repo),
+    );
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("changed the checkout"), "{stderr}");
@@ -382,12 +394,12 @@ fn portable_checkout_snapshot_handles_untracked_symlinks() {
     assert!(status.success());
     std::os::unix::fs::symlink("missing-target", repo.join("dangling")).unwrap();
     let binary = copy_isolated(&repo);
-    let output = Command::new(&binary)
-        .arg("--portable")
-        .arg("/usr/bin/true")
-        .current_dir(&repo)
-        .output()
-        .unwrap();
+    let output = copied_output(
+        Command::new(&binary)
+            .arg("--portable")
+            .arg("/usr/bin/true")
+            .current_dir(&repo),
+    );
     assert!(
         output.status.success(),
         "{}",
