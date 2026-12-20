@@ -22,6 +22,19 @@ use capability::escape_available;
 
 static MARK_LOCK: Mutex<()> = Mutex::new(());
 
+/// Where this controller records that the input markers are complete. The input folder is shared
+/// across controllers, so its existence says nothing; only this record, named by the endpoint,
+/// says that this controller has published the folder and lists every session waiting.
+fn publication(endpoint: &str) -> Option<std::path::PathBuf> {
+    folder("input-published").map(|dir| dir.join(storage::digest(endpoint.as_bytes())))
+}
+
+fn input_published(endpoint: &str) -> bool {
+    publication(endpoint)
+        .and_then(|file| reply_config::read_regular(&file).ok())
+        .is_some_and(|text| text == format!("{endpoint}\n"))
+}
+
 fn sync(
     folder: &Path,
     root: &Path,
@@ -63,6 +76,10 @@ pub(in crate::workspace) fn mark(
     if matches!(scope, Mark::Dispatch(Some(id)) if !waiting.contains_key(id)) {
         return Ok((BTreeMap::new(), false));
     }
+    // Withdraw the record first: while the markers are being changed, no hook may take absence as an answer.
+    if let Some(file) = publication(endpoint) {
+        let _ = fs::remove_file(file);
+    }
     let (mut wanted, own) = (BTreeMap::new(), format!("{endpoint}\n"));
     for (id, needs_hook) in &mut waiting {
         let session = store::load_session(db, id)?;
@@ -101,8 +118,16 @@ pub(in crate::workspace) fn mark(
     let synced = |name, wanted| {
         folder(name).is_some_and(|folder| sync(&folder, root, endpoint, wanted).is_ok())
     };
-    let marked = synced("pending", &wanted) && synced("input", &input);
-    Ok((waiting, marked))
+    let pending = synced("pending", &wanted);
+    let inputs = synced("input", &input);
+    if inputs
+        && let Some(file) = publication(endpoint)
+        && let Some(dir) = file.parent()
+    {
+        let _ = storage::create_directory(dir)
+            .and_then(|()| reply_config::write(dir, &file, &format!("{endpoint}\n")));
+    }
+    Ok((waiting, pending && inputs))
 }
 
 pub fn hand(root: &Path, actor: &str, provider: &str) -> Result<Value> {
@@ -381,8 +406,11 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
             }
             return Some(String::new());
         }
+        // Absence answers only when this controller published the markers and none is held for main;
+        // otherwise (older controller, unpublished or shared folder) the claim decides.
         let waiting = !is_main
-            || folder("input").is_none_or(|dir| !dir.is_dir() || dir.join(&hook.session).exists());
+            || !input_published(endpoint)
+            || folder("input").is_none_or(|dir| dir.join(&hook.session).exists());
         if !waiting || !generated::hooked(true, agent.limit().is_some()) {
             return Some(String::new());
         }

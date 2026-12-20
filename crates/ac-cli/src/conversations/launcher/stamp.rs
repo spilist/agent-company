@@ -6,20 +6,23 @@ use std::{
     path::{Path, PathBuf},
 };
 
+/// Names what the manifest hashes: the file a path leads to, and the link itself when it is one,
+/// so retargeting a link and rewriting its target in place both change the stamp.
 pub(super) fn stamp_of(files: &[PathBuf]) -> Result<String> {
     let mut stamp = String::new();
     for path in files {
-        let m = path.symlink_metadata()?;
-        stamp.push_str(&format!(
-            "{} {} {} {} {} {} {}\n",
-            path.display(),
-            m.len(),
-            m.ino(),
-            m.mtime(),
-            m.mtime_nsec(),
-            m.ctime(),
-            m.ctime_nsec()
-        ));
+        for m in [path.symlink_metadata()?, path.metadata()?] {
+            stamp.push_str(&format!(
+                "{} {} {} {} {} {} {}\n",
+                path.display(),
+                m.len(),
+                m.ino(),
+                m.mtime(),
+                m.mtime_nsec(),
+                m.ctime(),
+                m.ctime_nsec()
+            ));
+        }
     }
     Ok(stamp)
 }
@@ -105,5 +108,31 @@ mod tests {
         fs::write(&a, "fn uno() {}").unwrap();
         assert_ne!(stamp_of(&files).unwrap(), before);
         assert!(stamp_of(&[temp.path().join("gone.rs")]).is_err());
+    }
+
+    #[test]
+    fn changing_the_target_of_a_linked_source_changes_its_stamp_though_the_link_does_not() {
+        let temp = tempfile::tempdir().unwrap();
+        let (target, link) = (temp.path().join("real.rs"), temp.path().join("link.rs"));
+        fs::write(&target, "fn one() {}").unwrap();
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        let files = [link.clone()];
+        let before = stamp_of(&files).unwrap();
+        let link_before = link.symlink_metadata().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        fs::write(&target, "fn two() {}").unwrap();
+        let link_after = link.symlink_metadata().unwrap();
+        assert_eq!(
+            (
+                link_before.ino(),
+                link_before.mtime_nsec(),
+                link_before.len()
+            ),
+            (link_after.ino(), link_after.mtime_nsec(), link_after.len()),
+            "the link itself did not change"
+        );
+        assert_ne!(stamp_of(&files).unwrap(), before);
+        fs::remove_file(&target).unwrap();
+        assert!(stamp_of(&files).is_err(), "a dangling link is never fresh");
     }
 }

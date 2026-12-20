@@ -7,7 +7,7 @@ use crate::{
 #[path = "../owed_messages.rs"]
 mod messages;
 use serde_json::{Value, json};
-use std::process::Command;
+use std::{fs, process::Command};
 
 fn asked(w: &Workspace, actor: &str) -> Vec<Value> {
     let secret = std::fs::read_to_string(w.credential(actor)).unwrap();
@@ -285,5 +285,65 @@ fn main_asks_to_claim_input_only_while_the_commander_has_input_for_it() {
     assert!(
         marker.exists(),
         "a new message is waiting by the time the receipt returns"
+    );
+}
+
+#[test]
+fn main_still_claims_input_unless_this_controller_published_that_none_waits() {
+    let w = Workspace::new();
+    start(&w);
+    w.apply("handoff", "worker-b", binding(1, "worker-b"));
+    let run = w.directory.path().join("run/agent-company");
+    let (marker, published) = (
+        run.join("input/fixture-worker-b"),
+        run.join("input-published"),
+    );
+    for _ in 0..100 {
+        if marker.exists() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert!(marker.exists() && published.is_dir());
+    // An older controller never wrote a marker, and the folder exists because another controller made it.
+    fs::remove_file(&marker).unwrap();
+    fs::remove_dir_all(&published).unwrap();
+    let handed = said(hook(
+        &w,
+        "PostToolBatch",
+        json!({"session_id":"fixture-worker-b"}),
+    ));
+    assert!(
+        handed.contains("Own this product's first-use journey"),
+        "pending commander input must not be skipped: {handed}"
+    );
+}
+
+#[test]
+fn main_skips_the_claim_when_this_controller_published_that_nothing_waits_for_it() {
+    let w = Workspace::new();
+    start(&w);
+    w.apply("handoff", "worker-b", binding(1, "worker-b"));
+    let run = w.directory.path().join("run/agent-company");
+    let (marker, published) = (
+        run.join("input/fixture-worker-b"),
+        run.join("input-published"),
+    );
+    for _ in 0..100 {
+        if marker.exists() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert!(published.is_dir());
+    fs::remove_file(&marker).unwrap();
+    assert_eq!(
+        said(hook(
+            &w,
+            "PostToolBatch",
+            json!({"session_id":"fixture-worker-b"})
+        )),
+        "",
+        "published, and no input waits"
     );
 }
