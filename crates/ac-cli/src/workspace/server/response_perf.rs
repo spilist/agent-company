@@ -215,7 +215,6 @@ impl HttpBody for Counted {
     }
 }
 
-/// The status the collapsed board panel polls.
 pub(super) async fn report(
     State(app): State<Arc<App>>,
     Extension(actor): Extension<Actor>,
@@ -223,7 +222,6 @@ pub(super) async fn report(
     read(&app, &actor, false)
 }
 
-/// The status with one capped daily trend, read when the panel is opened.
 pub(super) async fn trend(
     State(app): State<Arc<App>>,
     Extension(actor): Extension<Actor>,

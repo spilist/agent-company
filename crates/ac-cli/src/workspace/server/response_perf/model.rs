@@ -72,12 +72,10 @@ impl Report {
         if self.daily.len() > DAILY_LIMIT {
             self.daily.remove(0);
         }
-        // Each view keeps its own share, so frequent board reads cannot evict the
-        // earlier first-view reading a confirming pair needs.
         self.samples.push(sample.clone());
-        let view = |s: &&Sample| s.view == sample.view;
-        if self.samples.iter().filter(view).count() > LIMIT / 2
-            && let Some(oldest) = self.samples.iter().position(|s| view(&s))
+        let same_view = |s: &&Sample| s.view == sample.view;
+        if self.samples.iter().filter(same_view).count() > LIMIT / 2
+            && let Some(oldest) = self.samples.iter().position(|s| same_view(&s))
         {
             self.samples.remove(oldest);
         }
@@ -92,9 +90,7 @@ impl Report {
                 valid && samples.iter().all(|s| value(s) <= 0.5),
             );
         }
-        // The latest matching reading and the latest earlier one at least SPACING older,
-        // so readings of other streams in between cannot hide a confirming pair.
-        let pair = |matches: &dyn Fn(&Sample) -> bool| {
+        let latest_spaced_pair = |matches: &dyn Fn(&Sample) -> bool| {
             let mut rows = self.samples.iter().rev().filter(|s| matches(s));
             let latest = rows.next();
             latest
@@ -102,9 +98,9 @@ impl Report {
                 .chain(rows.find(|s| latest.is_some_and(|l| l.at.saturating_sub(s.at) >= SPACING)))
                 .collect::<Vec<_>>()
         };
-        let latency = pair(&|s| s.view == "first");
-        let size = pair(&|s| s.view == "first" && s.encoding == "gzip");
-        let board = pair(&|s| s.view == "board" && s.encoding == "gzip");
+        let latency = latest_spaced_pair(&|s| s.view == "first");
+        let size = latest_spaced_pair(&|s| s.view == "first" && s.encoding == "gzip");
+        let board = latest_spaced_pair(&|s| s.view == "board" && s.encoding == "gzip");
         advance(&mut self.latency_level, latency, |s| {
             s.first_ms as f64 / 300.0
         });
