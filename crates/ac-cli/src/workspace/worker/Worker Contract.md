@@ -397,7 +397,7 @@ Confirm a real provider turn, the session ID and exit behavior on the target hos
 
 ### Idle after taking work
 
-The start prompt tells every worker that after take there is no turn or time limit and that a wait is only for what the commander, a credential, another machine or another task holds.
+The start prompt tells every worker that after take there is no turn or time limit and that a wait is only for a concrete dependency the worker cannot resolve, naming who can unblock it (including main) and the observable evidence that permits resuming.
 Codex workers on 2026-12-20 sent wait within minutes for size alone or ended a turn with neither report nor wait, and one resumed once main wrote that no limit applied.
 This alert is the safety net for a session that still stops; it does not replace the prompt.
 
