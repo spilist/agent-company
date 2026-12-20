@@ -30,8 +30,6 @@ pub(crate) fn run(raw: &[String]) -> Result<()> {
     let deadline = at
         .saturating_add(args.seconds.saturating_mul(1000))
         .saturating_add(60_000);
-    ledger::reconcile_stale(&args.store, at)?;
-    ledger::prune(&args.store, at)?;
     let mut record = RunRecord {
         id: id.clone(),
         thread: args.thread.clone(),
@@ -40,26 +38,41 @@ pub(crate) fn run(raw: &[String]) -> Result<()> {
         path: Some(args.tree.to_string_lossy().into_owned()),
         ..RunRecord::default()
     };
-    if !ledger::insert_started(&args.store, &record, deadline)? {
-        let Some(stored) = ledger::get(&args.store, &id)? else {
-            return Err("같은 --id 기록을 읽을 수 없음".into());
-        };
+    if let Some((stored, destination)) =
+        ledger::insert_started(&args.store, &record, deadline, &args.endpoint)?
+    {
+        if destination == ledger::Destination::Different
+            || (destination == ledger::Destination::Legacy && stored.record.status != "succeeded")
+        {
+            return super::unconfirmed_destination(&stored.record);
+        }
         let prompt_bytes = read_bounded(&args.prompt, PROMPT_CAP, "프롬프트 파일")?;
         let prompt_sha = digest(&prompt_bytes);
         let tree = fs::canonicalize(&args.tree)?;
         let (head, _) = tree_state(&tree)?;
         let (_, skill_sha) = skill_snapshot(&tree)?;
-        let (_, info, _) = verify_subject(&args, &tree, &head)?;
+        let info = match verify_subject(&args, &tree, &head) {
+            Ok((_, info, _)) => info,
+            Err(_)
+                if destination == ledger::Destination::Legacy
+                    && args.subject.starts_with("proposal:")
+                    && stored.record.subject.as_deref() == Some(&args.subject) =>
+            {
+                return super::unconfirmed_destination(&stored.record);
+            }
+            Err(error) => return Err(error),
+        };
         return existing_id(
             &args,
             stored,
-            &prompt_sha,
-            &skill_sha,
-            &head,
+            (&prompt_sha, &skill_sha, &head),
             info.as_ref(),
             deadline,
+            destination,
         );
     }
+    ledger::reconcile_stale(&args.store, at)?;
+    ledger::prune(&args.store, at)?;
     let tree = match fs::canonicalize(&args.tree) {
         Ok(tree) if tree.is_dir() => tree,
         Ok(_) => {

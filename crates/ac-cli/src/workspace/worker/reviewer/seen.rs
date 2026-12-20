@@ -32,9 +32,8 @@ impl<'a> Reader<'a> {
             .iter()
             .find(|comment| comment["id"] == id && comment["thread"] == args.thread.as_str())
         {
-            Some(comment) => comment["amended"]["original"]
+            Some(comment) => comment["body"]
                 .as_str()
-                .or_else(|| comment["body"].as_str())
                 .map_or(Seen::Unreadable, |body| Seen::Body(body.to_owned())),
             None => Seen::Absent,
         }

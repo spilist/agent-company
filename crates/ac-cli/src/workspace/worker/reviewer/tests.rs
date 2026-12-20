@@ -266,13 +266,18 @@ fn ledger_keeps_state_and_reconciles_stale_started_rows() {
     record.result_bytes = None;
     record.result_parts = None;
     let future = now_ms() + 100_000;
-    assert!(ledger::insert_started(root, &record, future).unwrap());
+    assert!(
+        ledger::insert_started(root, &record, future, "fixture")
+            .unwrap()
+            .is_none()
+    );
     let mut rival = record.clone();
     rival.thread = "other-thread".into();
-    assert!(
-        !ledger::insert_started(root, &rival, future).unwrap(),
-        "the id is claimed once"
-    );
+    let (prior, address) = ledger::insert_started(root, &rival, future, "fixture/")
+        .unwrap()
+        .unwrap();
+    assert_eq!(address, ledger::Destination::Same);
+    assert_eq!(prior.record.thread, record.thread);
     assert_eq!(
         ledger::get(root, &record.id)
             .unwrap()
@@ -360,7 +365,7 @@ fn a_succeeded_ledger_row_without_its_main_comment_is_not_verified_success() {
     other.thread = "ws-other".into();
     other.comment = Some("reviewer-other".into());
     other.result_sha256 = Some(digest(b"ok"));
-    ledger::insert_started(dir.path(), &other, now_ms() + 100_000).unwrap();
+    ledger::insert_started(dir.path(), &other, now_ms() + 100_000, "fixture").unwrap();
     ledger::save(dir.path(), &other, Some("ok"), 1, 1, now_ms() + 100_000).unwrap();
     let visible = snapshot_records(dir.path(), &[], &["ws-task"]);
     assert!(visible.is_empty());
@@ -384,7 +389,7 @@ fn forged_marker_is_unverified_and_usage_reads_only_the_ledger() {
     let mut stored = record;
     stored.status = "succeeded".into();
     stored.agent = Some("codex".into());
-    ledger::insert_started(dir.path(), &stored, 100).unwrap();
+    ledger::insert_started(dir.path(), &stored, 100, "fixture").unwrap();
     ledger::save(dir.path(), &stored, Some("ok"), 1, 1, 100).unwrap();
     assert_eq!(usage_records(dir.path(), 0, 100).len(), 1);
 }
@@ -422,3 +427,39 @@ fn oversized_last_message_file_is_rejected_without_unbounded_read() {
 }
 
 mod merge;
+
+#[test]
+fn a_run_destination_survives_save_and_is_retired_with_its_row() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let mut record = sample();
+    record.at = 1;
+    record.status = "started".into();
+    let claim = |run: &RunRecord, address| ledger::insert_started(root, run, 500, address).unwrap();
+    assert!(claim(&record, "https://a.test/work/").is_none());
+    record.status = "failed".into();
+    ledger::save(root, &record, None, 0, 0, 500).unwrap();
+    assert_eq!(
+        claim(&record, "https://a.test/work").unwrap().1,
+        ledger::Destination::Same
+    );
+    assert_eq!(
+        claim(&record, "https://a.test/other").unwrap().1,
+        ledger::Destination::Different
+    );
+    let db = rusqlite::Connection::open(root.join("worker-reviewers.sqlite")).unwrap();
+    let stored = || {
+        db.query_row("SELECT endpoint_sha256 FROM run_destinations", [], |row| {
+            row.get::<_, String>(0)
+        })
+    };
+    assert_eq!(stored().unwrap(), digest(b"https://a.test/work"));
+    ledger::prune(root, now_ms()).unwrap();
+    assert!(matches!(
+        stored(),
+        Err(rusqlite::Error::QueryReturnedNoRows)
+    ));
+    record.status = "started".into();
+    assert!(claim(&record, "https://b.test/").is_none());
+    assert_eq!(stored().unwrap(), digest(b"https://b.test"));
+}

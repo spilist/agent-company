@@ -1,6 +1,39 @@
 use super::*;
 
 #[test]
+fn an_edited_reviewer_receipt_matches_the_displayed_comment_on_replay() {
+    let f = fixture();
+    let peer = f.root.join("peer-store");
+    std::fs::create_dir_all(&peer).unwrap();
+    let commit = format!("commit:{}", f.head);
+    for (id, store) in [("reviewer-edited-local", &f.w.store), ("reviewer-edited-peer", &peer)] {
+        let args = ["codex", "--subject", &commit, "--tree", f.repo.to_str().unwrap(), "--id", id];
+        let first = reviewer_at(&f, store, &f.w.endpoint, &args);
+        assert!(first.status.success(), "{}", String::from_utf8_lossy(&first.stderr));
+        assert_eq!(success_json(&first)["receipt"], id);
+        let view = f.w.show();
+        let original = view["comments"].as_array().unwrap().iter().find(|c| c["id"] == id).unwrap()["body"].as_str().unwrap();
+        f.w.apply(&format!("edit-{id}"), "worker-a", json!({
+            "operation":"amend","thread":"ws-request-task","comment":id,
+            "body":format!("{original}\nFollow-up from the author.")
+        }));
+        let view = f.w.show();
+        let edited = view["comments"].as_array().unwrap().iter().find(|c| c["id"] == id).unwrap();
+        assert_eq!(edited["amended"]["original"], original);
+        let row = view["reviewers"].as_array().unwrap().iter().find(|r| r["id"] == id).unwrap();
+        assert_eq!(row["status"], "failed");
+        assert_eq!(row["verified"], false);
+        let replay = reviewer_at(&f, store, &f.w.endpoint, &args);
+        assert!(!replay.status.success(), "a changed visible receipt cannot remain verified on replay");
+        let result = success_json(&replay);
+        assert_eq!(result["status"], "failed");
+        assert_eq!(result["verified"], false);
+        assert_eq!(result["receipt"], Value::Null);
+    }
+    assert_eq!(std::fs::read_to_string(f.root.join("run-count")).unwrap().lines().count(), 2);
+}
+
+#[test]
 fn a_remote_reviewer_replays_its_success_against_the_endpoint_that_took_the_post() {
     let f = fixture();
     let commit = format!("commit:{}", f.head);
@@ -264,4 +297,171 @@ fn an_unrelated_local_journal_does_not_override_the_posting_endpoint_on_replay()
     assert_eq!(out["verified"], true);
     assert_eq!(out["receipt"], "reviewer-remote-stale-journal");
     assert_eq!(std::fs::read_to_string(f.root.join("run-count")).unwrap().lines().count(), 1);
+}
+
+#[test]
+fn reviewer_notices_preserve_the_original_and_its_owed_reply() {
+    let f = fixture();
+    let task = "ws-request-task";
+    let peer = f.root.join("peer-store");
+    std::fs::create_dir_all(&peer).unwrap();
+    let commit = format!("commit:{}", f.head);
+    for (id, store, success) in [
+        ("reviewer-local-notice", &f.w.store, true),
+        ("reviewer-peer-notice", &peer, true),
+        ("reviewer-peer-failure", &peer, false),
+        ("reviewer-local-failure", &f.w.store, false),
+    ] {
+        let question = format!("ask-{id}");
+        f.w.apply(&question, "commander", json!({"operation":"comment","thread":task,"body":"When will this ship?"}));
+        let before = f.w.show();
+        let debt = &before["owed_replies"][0];
+        assert_eq!(debt["comment"], question);
+        f.w.apply(&format!("ack-{id}"), "worker-a", json!({"operation":"acknowledge","thread":task,"comment":question,"digest":debt["digest"]}));
+        let before = f.w.show();
+        std::fs::write(f.root.join("fake-mode"), if success { "ok" } else { "fail" }).unwrap();
+        std::fs::write(f.root.join("fake-result"), "independent evidence\n".repeat(8000)).unwrap();
+        let run = reviewer_at(&f, store, &f.w.endpoint, &["codex", "--subject", &commit, "--tree", f.repo.to_str().unwrap(), "--id", id]);
+        assert_eq!(run.status.success(), success, "{}", String::from_utf8_lossy(&run.stderr));
+        let result = success_json(&run);
+        assert_eq!(result["comment"], id);
+        assert_eq!(result["receipt"].as_str(), success.then_some(id));
+        let after = f.w.show();
+        assert_eq!(after["owed_replies"], before["owed_replies"], "{id}");
+        assert_eq!(after["threads"][0]["basis"], before["threads"][0]["basis"], "{id}");
+        let notices = after["comments"].as_array().unwrap().iter().skip(before["comments"].as_array().unwrap().len());
+        assert!(notices.clone().count() >= if success { 2 } else { 1 });
+        for notice in notices {
+            assert_eq!(notice["landing_review"], true);
+            assert!(notice["report"].is_null());
+        }
+        let row = after["reviewers"].as_array().unwrap().iter().find(|r| r["id"] == id).unwrap();
+        assert_eq!(row["verified"], store == &f.w.store);
+        f.w.apply(&format!("answer-{id}"), "worker-a", json!({"operation":"comment","thread":task,"body":"It ships on Friday."}));
+        assert!(f.w.show()["owed_replies"].as_array().unwrap().is_empty());
+    }
+}
+
+fn unchanged_run(db: &rusqlite::Connection, id: &str) -> String {
+    db.query_row(
+        "SELECT json_array(status,reason,comment,updated_at,posted,deadline,result_sha256,result) FROM runs WHERE id=?1",
+        [id], |row| row.get(0),
+    ).unwrap()
+}
+
+fn unconfirmed(out: &std::process::Output) {
+    assert!(!out.status.success());
+    let value = success_json(out);
+    assert_eq!(value["verified"], false);
+    assert_eq!(value["receipt"], Value::Null);
+    assert_eq!(value["comment"], Value::Null);
+    assert!(String::from_utf8_lossy(&out.stderr).contains("확인하지 못함"));
+}
+
+#[test]
+fn a_reviewer_retry_cannot_move_a_receipt_to_a_different_reachable_workspace() {
+    let f = fixture();
+    let other = Workspace::new();
+    other.open();
+    let peer = f.root.join("peer-store");
+    std::fs::create_dir_all(&peer).unwrap();
+    let commit = format!("commit:{}", f.head);
+    for (from, to, id) in [(&f.w, &other, "reviewer-from-a"), (&other, &f.w, "reviewer-from-b")] {
+        let args = ["codex", "--subject", &commit, "--tree", f.repo.to_str().unwrap(), "--id", id];
+        let call = |endpoint: &str, key: &Path| reviewer_using(&f, &peer, endpoint, key, &args);
+        let origin = from.credential("worker-a");
+        let first = call(&from.endpoint, &origin);
+        assert!(first.status.success(), "{}", String::from_utf8_lossy(&first.stderr));
+        assert_eq!(success_json(&first)["receipt"], id);
+        let db = rusqlite::Connection::open(peer.join("worker-reviewers.sqlite")).unwrap();
+        let before = unchanged_run(&db, id);
+        let from_before = from.show();
+        let to_before = to.show();
+        let wrong = call(&to.endpoint, &to.credential("worker-a"));
+        assert_eq!(unchanged_run(&db, id), before, "a reachable workspace did not receive the original result");
+        assert_eq!(to.show()["comments"], to_before["comments"]);
+        assert_eq!(to.show()["owed_replies"], to_before["owed_replies"]);
+        unconfirmed(&wrong);
+        assert_eq!(success_json(&wrong)["status"], "succeeded");
+        unconfirmed(&call(&from.endpoint, &f.root.join("missing.key")));
+        assert_eq!(unchanged_run(&db, id), before);
+        let again = call(&format!("{}/", from.endpoint), &origin);
+        assert!(again.status.success(), "{}", String::from_utf8_lossy(&again.stderr));
+        assert_eq!(success_json(&again)["receipt"], id);
+        assert_eq!(success_json(&again)["verified"], true);
+        assert_eq!(from.show()["comments"], from_before["comments"]);
+        assert_eq!(unchanged_run(&db, id), before);
+    }
+    assert_eq!(std::fs::read_to_string(f.root.join("run-count")).unwrap().lines().count(), 2);
+}
+
+#[test]
+fn a_foreign_retry_cannot_reconcile_prune_or_repost_a_stale_reviewer_result() {
+    let f = fixture();
+    let other = Workspace::new();
+    other.open();
+    let peer = f.root.join("peer-store");
+    std::fs::create_dir_all(&peer).unwrap();
+    let commit = format!("commit:{}", f.head);
+    let id = "reviewer-recovery-endpoint";
+    let args = ["codex", "--subject", &commit, "--tree", f.repo.to_str().unwrap(), "--id", id];
+    let local = || reviewer_at(&f, &peer, &f.w.endpoint, &args);
+    let foreign = || reviewer_using(&f, &peer, &other.endpoint, &other.credential("worker-a"), &args);
+    assert!(local().status.success());
+    let db = rusqlite::Connection::open(peer.join("worker-reviewers.sqlite")).unwrap();
+    let other_before = other.show();
+    let check = || {
+        let before = unchanged_run(&db, id);
+        let out = foreign();
+        assert_eq!(unchanged_run(&db, id), before);
+        assert_eq!(other.show()["comments"], other_before["comments"]);
+        unconfirmed(&out);
+    };
+    db.execute("UPDATE runs SET status='posting',posted=0,deadline=0 WHERE id=?1", [id]).unwrap();
+    check();
+    assert_eq!(success_json(&local())["receipt"], id);
+    db.execute("UPDATE runs SET at=1 WHERE id=?1", [id]).unwrap();
+    check();
+    db.execute("UPDATE runs SET result='changed' WHERE id=?1", [id]).unwrap();
+    check();
+    assert_eq!(std::fs::read_to_string(f.root.join("run-count")).unwrap().lines().count(), 1);
+}
+
+#[test]
+fn an_unbound_reviewer_run_only_replays_a_complete_receipt_read_only() {
+    let f = fixture();
+    let other = Workspace::new();
+    other.open();
+    let peer = f.root.join("peer-store");
+    std::fs::create_dir_all(&peer).unwrap();
+    let commit = format!("commit:{}", f.head);
+    let id = "reviewer-before-binding";
+    let call = |w: &Workspace, run_id: &str| {
+        let args = ["codex", "--subject", &commit, "--tree", f.repo.to_str().unwrap(), "--id", run_id];
+        reviewer_using(&f, &peer, &w.endpoint, &w.credential("worker-a"), &args)
+    };
+    assert!(call(&f.w, id).status.success());
+    let db = rusqlite::Connection::open(peer.join("worker-reviewers.sqlite")).unwrap();
+    db.execute_batch("DROP TABLE run_destinations").unwrap();
+    let original = unchanged_run(&db, id);
+    let from = f.w.show();
+    let to = other.show();
+    unconfirmed(&call(&other, id));
+    let again = call(&f.w, id);
+    assert!(again.status.success());
+    assert_eq!(success_json(&again)["receipt"], id);
+    assert_eq!(unchanged_run(&db, id), original);
+    assert_eq!(db.query_row("SELECT COUNT(*) FROM sqlite_schema WHERE name='run_destinations'", [], |row| row.get::<_,i64>(0)).unwrap(), 0);
+    assert!(call(&f.w, "reviewer-after-binding").status.success());
+    assert_eq!(db.query_row("SELECT id FROM run_destinations", [], |row| row.get::<_, String>(0)).unwrap(), "reviewer-after-binding");
+    unconfirmed(&call(&other, id));
+    assert_eq!(unchanged_run(&db, id), original);
+    db.execute("UPDATE runs SET status='posting',deadline=0,posted=0 WHERE id=?1", [id]).unwrap();
+    let interrupted = unchanged_run(&db, id);
+    unconfirmed(&call(&other, id));
+    unconfirmed(&call(&f.w, id));
+    assert_eq!(unchanged_run(&db, id), interrupted);
+    assert_eq!(other.show()["comments"], to["comments"]);
+    assert_eq!(f.w.show()["comments"].as_array().unwrap().len(), from["comments"].as_array().unwrap().len() + 1);
+    assert_eq!(std::fs::read_to_string(f.root.join("run-count")).unwrap().lines().count(), 2);
 }

@@ -864,4 +864,18 @@ The command defaults to 900 seconds (maximum 3600), caps stdout at 8 MiB and std
 
 State lives in `STORE/worker-reviewers.sqlite` (bounded to recent terminal rows and SQLite pages): `started` before spawn, `posting` when a validated result is saved with its digest/bytes/parts, then `succeeded`, `failed` or `timeout`. A stale `started` or `posting` row past its deadline is shown/reconciled as failed. Reusing `--id` with a different thread, subject, prompt, commit or skill digest is refused; an existing success verifies by reading its comments back from the posting endpoint without spawning, and a failed run with a digest-verified saved result resumes only missing comment parts without spawning and posts a recovery-confirmation marker before clearing an endpoint-board failure. Stored result bytes are checked against `result_sha256` on read and replay; mismatches or missing/tampered receipt comments are failed and unverified. Intact local ledger rows are marked `verified: true` in `show.reviewers`; comment-only markers and integrity failures are `verified: false`; `/usage` reads only ledger rows.
 
+The [publisher](reviewer/mod.rs#post_comment) marks every result part and failure notice as an automatic review comment without a decision report.
+These notices leave human questions open and carry no landing decision authority.
+[Receipt checks](reviewer/seen.rs#Reader::seen) compare the currently displayed body of each part, including any amendments.
+
+The [ledger](reviewer/ledger.rs#insert_started) records the SHA-256 digest of the endpoint with trailing slashes removed in the same transaction that first claims a run ID.
+The digest stays local and expires with the run.
+The [retry path](reviewer/execute.rs#run) checks this binding before cleanup, subject lookup or recovery so that a different reachable workspace cannot turn an absent comment into an integrity failure or receive a saved result.
+A changed address returns a nonzero exit, `verified: false` and no receipt, leaving both workspaces and the original run unchanged.
+Use the same endpoint for retries, since aliases are distinct and a different workspace served at the same URL cannot be detected by the address alone.
+
+A [legacy retry](reviewer/mod.rs#existing_id) can confirm a previously successful run without a recorded endpoint only by reading back every matching part with the original inputs.
+It neither adopts the retry address nor changes the record or publishes comments.
+An incomplete legacy run requires a new ID to start a fresh review.
+
 `show.reviewers` projects up to 50 recent runs (ledger plus marked comments), and Machines/Tokens show recent runs, status, reason, profile/account/model and tokens. A ledger row whose continuation part is missing shows as failed. The `review` record uses the returned comment ID as its unique `receipt`; `internal_passes` cites the two distinct successful reviewer comment IDs. The marker and ledger are display and accounting records; the existing `review`, `landing_review` and `internal_passes` authority rules are unchanged.

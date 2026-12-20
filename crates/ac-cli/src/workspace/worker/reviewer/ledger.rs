@@ -1,7 +1,7 @@
 use super::super::Result;
 use super::record::{RunRecord, Tokens};
 use crate::storage;
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use std::path::Path;
 
 const FILE: &str = "worker-reviewers.sqlite";
@@ -94,9 +94,29 @@ fn write(
     Ok(())
 }
 
-pub(super) fn insert_started(root: &Path, record: &RunRecord, deadline: u64) -> Result<bool> {
-    let db = database(root)?;
-    let claimed = db.execute(
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Destination {
+    Same,
+    Different,
+    Legacy,
+}
+
+pub(super) fn insert_started(
+    root: &Path,
+    record: &RunRecord,
+    deadline: u64,
+    endpoint: &str,
+) -> Result<Option<(Stored, Destination)>> {
+    let mut db = database(root)?;
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    tx.execute_batch(
+        "CREATE TABLE IF NOT EXISTS run_destinations(
+        id TEXT PRIMARY KEY REFERENCES runs(id) ON DELETE CASCADE,
+        endpoint_sha256 TEXT NOT NULL
+    ) STRICT;",
+    )?;
+    let destination = storage::digest(endpoint.trim_end_matches('/').as_bytes());
+    let claimed = tx.execute(
         "INSERT OR IGNORE INTO runs(id,at,deadline,thread,path,status,posted,updated_at) VALUES (?1,?2,?3,?4,?5,?6,0,?7)",
         params![
             record.id,
@@ -108,7 +128,29 @@ pub(super) fn insert_started(root: &Path, record: &RunRecord, deadline: u64) -> 
             now() as i64,
         ],
     )?;
-    Ok(claimed == 1)
+    if claimed == 1 {
+        tx.execute(
+            "INSERT INTO run_destinations(id,endpoint_sha256) VALUES (?1,?2)",
+            params![record.id, destination],
+        )?;
+        tx.commit()?;
+        return Ok(None);
+    }
+    let previous: Option<String> = tx
+        .query_row(
+            "SELECT endpoint_sha256 FROM run_destinations WHERE id=?1",
+            [&record.id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let stored = load(&tx, &record.id)?.ok_or("같은 --id 기록을 읽을 수 없음")?;
+    tx.rollback()?;
+    let destination = match previous {
+        None => Destination::Legacy,
+        Some(original) if original == destination => Destination::Same,
+        Some(_) => Destination::Different,
+    };
+    Ok(Some((stored, destination)))
 }
 
 pub(super) fn save(
@@ -191,6 +233,10 @@ pub(super) fn get(root: &Path, id: &str) -> Result<Option<Stored>> {
     let Ok(db) = storage::read_database(&root.join(FILE)) else {
         return Ok(None);
     };
+    load(&db, id)
+}
+
+fn load(db: &Connection, id: &str) -> Result<Option<Stored>> {
     let Ok(mut stmt) = db.prepare(&format!("{SELECT} WHERE id=?1")) else {
         return Ok(None);
     };

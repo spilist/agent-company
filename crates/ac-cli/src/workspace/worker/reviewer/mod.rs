@@ -42,7 +42,9 @@ fn emit(mut value: Value, proposal_info: Option<&Value>) -> Result<()> {
 }
 
 fn post_comment(endpoint: &str, key: &Path, thread: &str, id: &str, body: &str) -> Result<()> {
-    let request = json!({"key":id,"command":{"operation":"comment","thread":thread,"body":body}});
+    let request = json!({"key":id,"command":{
+        "operation":"comment","thread":thread,"body":body,"landing_review":true
+    }});
     let mut last = None;
     for _ in 0..2 {
         match client::json_call(endpoint, key, "commands", Some(&request)) {
@@ -320,14 +322,21 @@ fn resume_publish(
     Ok(())
 }
 
+fn unconfirmed_destination(saved: &RunRecord) -> Result<()> {
+    let mut unverified = saved.clone();
+    unverified.verified = false;
+    unverified.comment = None;
+    emit(record_json(&unverified, None, context(saved)), None)?;
+    Err("원래 검토 게시 주소를 확인하지 못함. 기존 기록은 보존했습니다".into())
+}
+
 fn existing_id(
     args: &Args,
     stored: ledger::Stored,
-    prompt_sha: &str,
-    skill_sha: &str,
-    head: &str,
+    (prompt_sha, skill_sha, head): (&str, &str, &str),
     proposal_info: Option<&Value>,
     deadline: u64,
+    destination: ledger::Destination,
 ) -> Result<()> {
     let saved = &stored.record;
     let differs = |saved: Option<&str>, now: &str| saved.is_some_and(|saved| saved != now);
@@ -404,6 +413,9 @@ fn existing_id(
             .into());
         }
         let intact = verdict == Some(Some(true));
+        if !intact && destination == ledger::Destination::Legacy {
+            return unconfirmed_destination(saved);
+        }
         if !intact {
             let mut failed = saved.clone();
             failed.status = "failed".into();
