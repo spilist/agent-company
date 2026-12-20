@@ -416,7 +416,7 @@ test.describe('standalone keyboard', () => {
       await page.setViewportSize({ width: 844, height: 390 });
       await expect(page.locator('.vkb-bottom')).toBeInViewport({ ratio: 1 });
       await expect(page.locator('.tokens')).toBeVisible();
-      const cap = await page.locator('.tokens').evaluate(el => ({
+      const cap = await page.locator('#RailPanel').evaluate(el => ({
         height: el.getBoundingClientRect().height,
         max: parseFloat(getComputedStyle(el).maxHeight),
         tap: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--tap')),

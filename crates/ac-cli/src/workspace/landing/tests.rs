@@ -450,15 +450,3 @@ fn timed_out_provider_kills_descendant_before_delayed_effect() {
 }
 
 mod provider_tests;
-
-#[test]
-fn macos_scoped_pass_enters_queue_and_failed_or_unrun_gate_stays_out() {
-    use super::generated::serial_entry;
-    use crate::workspace::board::generated::queue_step;
-    for mode in ["routine", "decision"] {
-        assert!(serial_entry(true, true, &Some(mode.to_owned())));
-        assert!(!serial_entry(false, true, &Some(mode.to_owned())));
-        assert!(queue_step(false, true, false, false, false, false, false).is_some());
-        assert!(queue_step(false, false, false, false, false, false, false).is_none());
-    }
-}

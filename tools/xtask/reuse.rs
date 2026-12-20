@@ -107,6 +107,7 @@ pub(super) fn fingerprint(slot: bool) -> Option<String> {
         hash.update([0]);
     };
     add("scope", scope().to_owned());
+    add("playwright-scope", super::ci::local_playwright_scope());
     add(
         "worktree",
         super::git(&["rev-parse", "--show-toplevel"]).unwrap_or_default(),
@@ -231,8 +232,8 @@ pub(super) fn verify_macos() -> Result {
         super::prepare::tools_share()?;
     }
     super::phase("Rust format", super::format_rust)?;
-    super::verify_docs()?;
-    super::phase("Web checks", super::web::checks)?;
+    let binary = super::verify_docs()?;
+    super::phase("Web checks", || super::web::checks_with(&binary))?;
     eprintln!("Passed {}", scope());
     Ok(())
 }

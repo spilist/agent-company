@@ -6,8 +6,9 @@ html:has(.shell), body:has(.shell) { overflow: hidden; overscroll-behavior: none
 .shell .frame { --rail: calc(var(--width-rail) + var(--sl)); display: grid; grid-template-columns: var(--rail) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); flex: 1; min-height: 0; contain: layout; overflow: hidden; }
 .shell .workspace > button { min-height: var(--tap); }
 .shell .rail-panel { flex: none; }
-@media (max-height: 740px) { .shell .top:has(+ .frame + .keyboard) .rail-panel .display { max-height: var(--tap); } }
-@media (max-height: 500px) { .shell .top:has(+ .frame + .keyboard) .rail-panel { padding-top: 0; } }
+.shell .top:has(+ .frame + .keyboard) .rail-panel { max-height: calc(var(--space-inset-top) + 4 * var(--tap) + var(--g1)); }
+@media (max-height: 740px) { .shell .top:has(+ .frame + .keyboard) .rail-panel { max-height: calc(var(--space-inset-top) + var(--tap)); } }
+@media (max-height: 500px) { .shell .top:has(+ .frame + .keyboard) .rail-panel { padding-top: 0; max-height: var(--tap); } }
 @media (max-width: 899px) {
   .shell > .keyboard { padding: 0 0 var(--space-dock); }
   .shell .frame:has(+ .keyboard) .pane > .composer { padding-bottom: var(--g2); }
