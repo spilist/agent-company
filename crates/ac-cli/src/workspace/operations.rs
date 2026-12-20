@@ -59,32 +59,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
         let found = authority::find(db, &request.actor, target.as_deref(), capability)?;
         Ok((commander || session) && found.is_some())
     };
-    // Only a standing company work grant may pick up work held by the main role.
-    // Explicit assignments, including one to the main person, remain private routes.
-    let main_pickup = if matches!(request.command, Command::Take { .. }) {
-        let main = super::lifecycle::main_session(db)?;
-        let main_route: bool = if let Some(thread) = request.command.thread() {
-            db.query_row(
-                "SELECT route_role IS 'main' FROM workspace_threads WHERE id=?1",
-                [thread],
-                |row| row.get(0),
-            )?
-        } else {
-            false
-        };
-        main_route
-            && main.is_some()
-            && assigned == main
-            && assigned.as_deref() != Some(&request.actor)
-            && authority::grants(db)?.iter().any(|g| {
-                g.revoked_at.is_none()
-                    && g.grant.session == request.actor
-                    && matches!(g.grant.scope, Scope::Company)
-                    && g.grant.capabilities.contains(&Capability::Work)
-            })
-    } else {
-        false
-    };
+    let main_pickup = support::company_main_pickup(db, request, assigned.as_deref())?;
     let mut facts = Facts {
         authenticated: administrator || session,
         commander,
