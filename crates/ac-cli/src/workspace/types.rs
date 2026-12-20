@@ -161,13 +161,7 @@ pub enum QuestionSubject {
     Thread(String),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct QuestionSecret {
-    pub slug: String,
-    pub destination: String,
-    pub name: String,
-}
+pub use super::vault::question_secret::QuestionSecret;
 
 #[derive(Debug, Deserialize, Serialize)]
 pub struct Question {
@@ -242,8 +236,16 @@ pub struct QuestionView {
     pub grounds_html: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub evidence_present: bool,
+    /// Issued once, then counted recoveries until the commander confirms holding the value.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub secret_revealed: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub secret_shown: bool,
+    #[serde(
+        default,
+        skip_serializing_if = "super::vault::question_secret::is_zero"
+    )]
+    pub secret_recoveries: u32,
 }
 
 /// How a standing condition reads: nothing to do, something a person or an owner should look

@@ -17,7 +17,7 @@
   let problem = $state('');
   let lastQuestion: string | undefined;
   $effect(() => {
-    if (lastQuestion !== undefined && question.id !== lastQuestion) problem = '';
+    if (lastQuestion !== undefined && question.id !== lastQuestion) { problem = ''; revealHere = null; secretValue = null; revealError = ''; }
     lastQuestion = question.id;
   });
   let input = $state<HTMLInputElement>();
@@ -29,6 +29,8 @@
   let evidenceLoading = $state(false);
   let evidenceFailed = $state(false);
   let secretValue = $state<string | null>(null);
+  // Issued is not shown: a lost response leaves the value recoverable until the commander confirms holding it.
+  let revealHere = $state<'none' | 'issued' | 'shown' | null>(null);
   let revealError = $state('');
   let revealing = $state(false);
   const imageKey = $derived(`ac.answer.images.${data.actor}.${question.id}`);
@@ -87,19 +89,37 @@
       images = images.filter(image => !attached.includes(image));
     }
   }
-  async function revealSecret() {
+  const revealState = $derived(revealHere ?? (question.secret_shown ? 'shown' : question.secret_revealed ? 'issued' : 'none'));
+  async function secretStep(step: 'reveal' | 'recover' | 'shown') {
+    const token = sessionStorage.getItem('ac.workspace.access') ?? '';
+    const response = await fetch(`${root.replace(/\/$/, '')}/api/secret-reveal`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ question: question.id, step }), signal: AbortSignal.timeout(15000) });
+    let result: { error?: unknown; reveal?: unknown; value?: unknown };
+    try { result = await response.json(); } catch { throw Object.assign(new Error('The response was incomplete.'), { name: 'LostResponse' }); }
+    if (result.reveal === 'none' || result.reveal === 'issued' || result.reveal === 'shown') revealHere = result.reveal;
+    if (!response.ok) throw new Error(typeof result.error === 'string' ? result.error : 'Secret unavailable');
+    return result;
+  }
+  async function revealSecret(step: 'reveal' | 'recover') {
     revealing = true; revealError = '';
     try {
-      const token = sessionStorage.getItem('ac.workspace.access') ?? '';
-      const response = await fetch(`${root.replace(/\/$/, '')}/api/secret-reveal`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ question: question.id }), signal: AbortSignal.timeout(15000) });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error ?? 'Secret unavailable');
+      const result = await secretStep(step);
       if (typeof result.value !== 'string') throw new Error('Secret unavailable');
       secretValue = result.value;
-    } catch (e) { revealError = e instanceof Error ? e.message : String(e); }
+    } catch (e) {
+      // A network failure, timeout or cut body says nothing about whether the server issued it.
+      if (!(e instanceof Error) || ['TypeError', 'TimeoutError', 'AbortError', 'LostResponse'].includes(e.name)) {
+        if (revealHere === null || revealHere === 'none') revealHere = 'issued';
+        revealError = 'The response was lost. Tap Recover secret to get it again.';
+      } else revealError = e.message;
+    }
     finally { revealing = false; }
   }
-  function copySecret() { if (secretValue !== null) void navigator.clipboard.writeText(secretValue).catch(() => { revealError = 'Clipboard access was not available.'; }); }
+  async function confirmShown() {
+    if (document.visibilityState !== 'visible') return;
+    try { await secretStep('shown'); secretValue = null; }
+    catch (e) { revealError = e instanceof Error ? e.message : String(e); }
+  }
+  function copySecret() { if (secretValue !== null) void navigator.clipboard.writeText(secretValue).then(confirmShown, () => { revealError = 'Clipboard access was not available.'; }); }
   const replacement = $derived(data.questions.find(q => q.id === question.superseded_by));
   async function attach(files: File[]) {
     uploading = true; problem = ''; uploadTotal = files.length; uploadIndex = 0;
@@ -147,13 +167,16 @@
   {#if question.secret && data.actor === 'commander' && question.state === 'yours'}
     <div class="secret">
       {#if secretValue !== null}
-        <Notice id="question-secret-shown" class="muted">Secret {question.secret.name} — shown once, not saved.</Notice>
-        <div class="secret-value"><code>{secretValue}</code><button type="button" onclick={copySecret}>Copy</button></div>
-      {:else if question.secret_revealed}
-        <p class="muted">Secret {question.secret.name} was already revealed once.</p>
+        <Notice id="question-secret-shown" class="muted">Secret {question.secret.name} — not saved. Copy it or tap I have it once you hold it; until then it can be recovered.</Notice>
+        <div class="secret-value"><code>{secretValue}</code><button type="button" onclick={copySecret}>Copy</button><button type="button" onclick={() => void confirmShown()}>I have it — hide</button></div>
+      {:else if revealState === 'shown'}
+        <p class="muted">Secret {question.secret.name} was already shown once.</p>
+      {:else if revealState === 'issued'}
+        <p class="muted">Secret {question.secret.name} was issued{question.secret_recoveries ? ` and recovered ${question.secret_recoveries} ${question.secret_recoveries === 1 ? 'time' : 'times'}` : ''}, but you have not confirmed holding it. Recover it while this decision waits; each recovery is counted.</p>
+        <button type="button" disabled={revealing} onclick={() => void revealSecret('recover')}>{revealing ? 'Recovering…' : 'Recover secret'}</button>
       {:else}
         <p class="muted">Needs vault secret {question.secret.name}. Reveal it once here; it is never saved in this conversation.</p>
-        <button type="button" disabled={revealing} onclick={() => void revealSecret()}>{revealing ? 'Revealing…' : 'Reveal secret once'}</button>
+        <button type="button" disabled={revealing} onclick={() => void revealSecret('reveal')}>{revealing ? 'Revealing…' : 'Reveal secret once'}</button>
       {/if}
       {#if revealError}<Notice id="question-secret-error" class="stale">{revealError}</Notice>{/if}
     </div>

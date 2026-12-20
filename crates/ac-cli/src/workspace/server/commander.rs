@@ -34,23 +34,42 @@ pub(super) async fn hook_replies(
 #[derive(serde::Deserialize)]
 pub(super) struct SecretReveal {
     question: String,
+    #[serde(default)]
+    step: crate::workspace::vault::question_secret::Step,
 }
 
+/// A refusal names where the reveal stands (`none`, `issued` or `shown`) beside the error, so a
+/// card that read an older snapshot can offer the step that will succeed.
 pub(super) async fn secret_reveal(
     State(app): State<Arc<App>>,
     Extension(actor): Extension<Actor>,
     Json(input): Json<SecretReveal>,
 ) -> ApiResult {
+    use crate::workspace::vault::question_secret::{Refused, reveal};
     if actor.0 != "commander" {
         return Err((
             StatusCode::FORBIDDEN,
             Json(json!({"error":"Only the commander can reveal a secret"})),
         ));
     }
-    blocking(move || {
-        crate::workspace::vault::question_secret::reveal(&app.root, &actor.0, &input.question)
-    })
-    .await
+    let Json(answer) =
+        blocking(
+            move || match reveal(&app.root, &actor.0, &input.question, input.step) {
+                Err(e) => match e.downcast_ref::<Refused>() {
+                    Some(r) => Ok(json!({"refused": r.message, "reveal": r.reveal})),
+                    None => Err(e),
+                },
+                other => other,
+            },
+        )
+        .await?;
+    match answer.get("refused") {
+        Some(error) => Err((
+            StatusCode::CONFLICT,
+            Json(json!({"error": error, "reveal": answer["reveal"]})),
+        )),
+        None => Ok(Json(answer)),
+    }
 }
 
 #[derive(serde::Deserialize)]

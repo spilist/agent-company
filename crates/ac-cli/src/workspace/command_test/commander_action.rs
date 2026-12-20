@@ -465,5 +465,8 @@ fn codex_rollout_is_located_and_checked_with_the_same_rule() {
 #[path = "commander_secret_tests.rs"]
 mod secret;
 
+#[path = "commander_secret_recovery.rs"]
+mod secret_recovery;
+
 #[path = "action_turn.rs"]
 mod action_turn;

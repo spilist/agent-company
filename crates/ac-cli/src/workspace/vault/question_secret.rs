@@ -2,12 +2,25 @@ use super::super::{
     Result,
     board::generated::Asking,
     delivery::action_check,
-    types::{Question, QuestionSecret, Target},
+    types::{Question, Target},
 };
 use crate::{journal, storage};
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 use std::path::Path;
+
+/// A commander question's reference to one vault entry; the value itself is never stored.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct QuestionSecret {
+    pub slug: String,
+    pub destination: String,
+    pub name: String,
+}
+
+pub(in crate::workspace) fn is_zero(count: &u32) -> bool {
+    *count == 0
+}
 
 fn refused_fields(secret: &QuestionSecret, fields: &[&str]) -> Result<()> {
     let value = super::secret_value(&secret.slug, &secret.destination, &secret.name)?;
@@ -80,7 +93,38 @@ pub(in crate::workspace) fn reject_known_leaks(db: &Connection, text: &str) -> R
     Ok(())
 }
 
-pub(in crate::workspace) fn reveal(root: &Path, actor: &str, question_id: &str) -> Result<Value> {
+/// One step of a commander's vault reveal: the ordinary one-time issue, an explicit recovery of an
+/// issued value whose display the browser never confirmed, or that confirmation itself.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(in crate::workspace) enum Step {
+    #[default]
+    Reveal,
+    Recover,
+    Shown,
+}
+
+/// A refusal that says where the reveal stands, so a card holding an older snapshot can switch.
+#[derive(Debug)]
+pub(in crate::workspace) struct Refused {
+    pub message: &'static str,
+    pub reveal: &'static str,
+}
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.message)
+    }
+}
+impl std::error::Error for Refused {}
+
+/// Issued is not shown: a response lost after commit leaves the value recoverable until the
+/// commander confirms holding it. Recovery is counted, never capped, and closes with the question.
+pub(in crate::workspace) fn reveal(
+    root: &Path,
+    actor: &str,
+    question_id: &str,
+    step: Step,
+) -> Result<Value> {
     if actor != "commander" {
         return Err("Only the commander can reveal a secret".into());
     }
@@ -101,19 +145,52 @@ pub(in crate::workspace) fn reveal(root: &Path, actor: &str, question_id: &str) 
         }
     }
     let secret = q.secret.clone().ok_or("This question has no secret")?;
-    let count: i64 = tx.query_row(
-        "SELECT count(*) FROM workspace_secret_reveals WHERE question=?1",
-        [question_id],
-        |row| row.get(0),
-    )?;
-    if count != 0 {
-        return Err("This secret was already revealed once".into());
-    }
+    let state: Option<(bool, i64)> = tx
+        .query_row(
+            "SELECT shown_at IS NOT NULL, recoveries FROM workspace_secret_reveals WHERE question=?1",
+            [question_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    let refuse = |message, reveal| -> Result<Value> { Err(Box::new(Refused { message, reveal })) };
+    let recoveries = match (step, state) {
+        (Step::Reveal, None) => {
+            tx.execute(
+                "INSERT INTO workspace_secret_reveals(question,actor,revealed_at) VALUES (?1,?2,strftime('%Y-%m-%dT%H:%M:%fZ','now'))",
+                params![question_id, actor],
+            )?;
+            0
+        }
+        (Step::Shown, Some((true, _))) => {
+            return Ok(json!({"name": secret.name, "reveal": "shown"}));
+        }
+        (_, Some((true, _))) => return refuse("This secret was already shown once", "shown"),
+        (Step::Reveal, Some(_)) => {
+            return refuse(
+                "This secret was issued but its display was not confirmed; recover it",
+                "issued",
+            );
+        }
+        (Step::Recover | Step::Shown, None) => {
+            return refuse("This secret was not issued yet; reveal it once", "none");
+        }
+        (Step::Recover, Some((false, count))) => {
+            tx.execute(
+                "UPDATE workspace_secret_reveals SET recoveries=recoveries+1 WHERE question=?1",
+                [question_id],
+            )?;
+            count + 1
+        }
+        (Step::Shown, Some((false, _))) => {
+            tx.execute(
+                "UPDATE workspace_secret_reveals SET shown_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE question=?1",
+                [question_id],
+            )?;
+            tx.commit()?;
+            return Ok(json!({"name": secret.name, "reveal": "shown"}));
+        }
+    };
     let value = super::secret_value(&secret.slug, &secret.destination, &secret.name)?;
-    tx.execute(
-        "INSERT INTO workspace_secret_reveals(question,actor,revealed_at) VALUES (?1,?2,strftime('%Y-%m-%dT%H:%M:%fZ','now'))",
-        params![question_id, actor],
-    )?;
     tx.commit()?;
-    Ok(json!({"name": secret.name, "value": value}))
+    Ok(json!({"name": secret.name, "value": value, "reveal": "issued", "recoveries": recoveries}))
 }

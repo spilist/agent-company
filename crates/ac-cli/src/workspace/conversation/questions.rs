@@ -71,11 +71,14 @@ pub(in crate::workspace) fn question(
         && threads::subject_same(db, &q.thread, &q.response_basis)?;
     let evidence_present = !q.evidence_html.is_empty();
     q.evidence_html = String::new();
-    let secret_revealed: bool = db.query_row(
-        "SELECT EXISTS(SELECT 1 FROM workspace_secret_reveals WHERE question=?1)",
-        [id],
-        |r| r.get(0),
-    )?;
+    let (secret_revealed, secret_shown, secret_recoveries) = db
+        .query_row(
+            "SELECT shown_at IS NOT NULL, recoveries FROM workspace_secret_reveals WHERE question=?1",
+            [id],
+            |r| Ok((true, r.get(0)?, r.get(1)?)),
+        )
+        .optional()?
+        .unwrap_or((false, false, 0));
     Ok(QuestionView {
         state: board::asking(
             answer.is_some(),
@@ -93,6 +96,8 @@ pub(in crate::workspace) fn question(
         current,
         evidence_present,
         secret_revealed,
+        secret_shown,
+        secret_recoveries,
     })
 }
 

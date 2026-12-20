@@ -215,7 +215,7 @@ test('opening grounds in the current conversation keeps the question visible as 
 });
 
 
-test('commander sees steps and a one-time vault reveal on the phone, and the first screen counts all pending decisions', async ({ browser }, info) => {
+test('commander sees steps and a one-time vault reveal on the phone, recovers a lost response, and the first screen counts all pending decisions', async ({ browser }, info) => {
   test.setTimeout(120000);
   const f = new Fixture();
   const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
@@ -251,18 +251,43 @@ test('commander sees steps and a one-time vault reveal on the phone, and the fir
     await expect(full.locator('.steps')).toContainText('Open Tailscale Access controls');
     await expect(full.locator('.steps')).toContainText('Add the Grok Bot token');
     await expect(full.getByText('Needs vault secret GROK_TOKEN.')).toBeVisible();
+    // The server records the first reveal, and the phone loses its response.
+    let dropped = false;
+    await page.route('**/api/secret-reveal', async route => {
+      if (dropped) return route.continue();
+      dropped = true;
+      await route.fetch();
+      await route.abort('connectionreset');
+    });
     await full.getByRole('button', { name: 'Reveal secret once', exact: true }).tap();
+    await expect(full.getByText('The response was lost. Tap Recover secret to get it again.')).toBeVisible();
+    await expect(full.getByText(secret, { exact: true })).toHaveCount(0);
+    expect((await f.state()).questions.find(q => q.id === question)!.secret_revealed).toBe(true);
+    await full.getByRole('button', { name: 'Recover secret', exact: true }).tap();
     await expect(full.getByText(secret, { exact: true })).toBeVisible();
     expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain(secret);
     expect(JSON.stringify(await f.state())).not.toContain(secret);
     await page.screenshot({ path: info.outputPath('commander-secret-revealed-390x844.png') });
 
+    // Reloading before confirming keeps the value recoverable, and the recovery is counted.
+    await page.reload();
+    const openGrounds = async () => { const card = decisions.locator(`[data-decision="${question}"]`); await expect(card).toContainText('Open the Grok console and register the bot.'); if (await card.getByRole('link', { name: /Read grounds/ }).isVisible()) await card.getByRole('link', { name: /Read grounds/ }).click(); return decisions.locator(`[data-decision="${question}"]`); };
+    let again = await openGrounds();
+    await expect(again.getByText('Secret GROK_TOKEN was issued and recovered 1 time, but you have not confirmed holding it.', { exact: false })).toBeVisible();
+    await again.getByRole('button', { name: 'Recover secret', exact: true }).tap();
+    await expect(again.getByText(secret, { exact: true })).toBeVisible();
+    const confirmed = page.waitForResponse(r => r.url().endsWith('/api/secret-reveal') && r.request().postData()?.includes('"shown"') === true);
+    await again.getByRole('button', { name: 'I have it — hide', exact: true }).tap();
+    expect((await confirmed).status()).toBe(200);
+    await expect(again.getByText(secret, { exact: true })).toHaveCount(0);
+    await expect(again.getByText('Secret GROK_TOKEN was already shown once.')).toBeVisible();
+
     await page.reload();
     await expect(decisions.locator('.head')).toContainText('2 waiting');
-    const again = decisions.locator(`[data-decision="${question}"]`);
-    if (await again.getByRole('link', { name: /Read grounds/ }).isVisible()) await again.getByRole('link', { name: /Read grounds/ }).click();
-    await expect(decisions.getByText('Secret GROK_TOKEN was already revealed once.')).toBeVisible();
+    again = await openGrounds();
+    await expect(decisions.getByText('Secret GROK_TOKEN was already shown once.')).toBeVisible();
     await expect(decisions.getByText(secret, { exact: true })).toHaveCount(0);
+    await expect(again.getByRole('button', { name: 'Recover secret', exact: true })).toHaveCount(0);
     expect(JSON.stringify(await f.state())).not.toContain(secret);
     const reopened = decisions.locator(`[data-decision="${question}"]`);
     await expect(reopened.getByRole('button', { name: 'Copy', exact: true })).toHaveCount(0);

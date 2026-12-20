@@ -6,7 +6,7 @@ use std::{
     process::{Command, Stdio},
 };
 
-fn vault_import(w: &Workspace, document: &str) {
+pub(super) fn vault_import(w: &Workspace, document: &str) {
     let mut child = Command::new(env!("CARGO_BIN_EXE_ac"))
         .env("HOME", w.directory.path())
         .args(["vault", "import", "ac", "preview"])
@@ -40,7 +40,7 @@ fn ask(w: &Workspace, args: &[&str]) -> std::process::Output {
         .unwrap()
 }
 
-fn post_json(url: &str, token: &str, body: Value) -> (u16, Value) {
+pub(super) fn post_json(url: &str, token: &str, body: Value) -> (u16, Value) {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .http_status_as_error(false)
         .build()
