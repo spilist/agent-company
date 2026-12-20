@@ -66,7 +66,7 @@ impl FakeApi {
                     Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                         thread::sleep(Duration::from_millis(10));
                     }
-                    Err(_) => break,
+                    Err(_) => thread::sleep(Duration::from_millis(10)),
                 }
             }
         });
@@ -118,6 +118,7 @@ fn reply(mut stream: TcpStream, status: u16, body: &str, extra: &str) {
 }
 
 fn serve(stream: TcpStream, state: &Arc<Mutex<ApiState>>) -> std::io::Result<()> {
+    stream.set_nonblocking(false)?;
     stream.set_read_timeout(Some(Duration::from_secs(5)))?;
     let mut reader = BufReader::new(stream.try_clone()?);
     let mut line = String::new();

@@ -29,7 +29,7 @@ test('a slow write shows its text as being written at once, keeps what is typed 
     await message(page).fill('More typed meanwhile');
     await expect.poll(drafts.asked).toBe(1);
     await shot(page, info, 'p664-slow-write-pending');
-    expect(f.show().drafts).toEqual([]);
+    expect((await f.state()).drafts).toEqual([]);
     drafts.answer();
     await expect(kept(page)).toHaveCount(1);
     await expect(kept(page)).toContainText('Slow to keep');
@@ -40,12 +40,12 @@ test('a slow write shows its text as being written at once, keeps what is typed 
     await expect(arriving(page)).toContainText('More typed meanwhile');
     drafts.answer();
     await expect(kept(page)).toHaveCount(2);
-    expect(f.show().drafts!.map(d => d.command.body), 'each text is written once').toEqual(['Slow to keep', 'More typed meanwhile']);
+    expect((await f.state()).drafts!.map(d => d.command.body), 'each text is written once').toEqual(['Slow to keep', 'More typed meanwhile']);
 
     await message(page).fill('Asked and never answered');
     await write(page).click();
     await expect(arriving(page)).toBeVisible();
-    const alpha = f.show().comments.find(c => c.body === 'Alpha plan')!.thread; const beta = f.show().comments.find(c => c.body === 'Beta plan')!.thread;
+    const alpha = (await f.state()).comments.find(c => c.body === 'Alpha plan')!.thread; const beta = (await f.state()).comments.find(c => c.body === 'Beta plan')!.thread;
     expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key)!).keeping.body, `ac.compose.thread.${alpha}`), 'the browser remembers a text whose answer has not come').toBe('Asked and never answered');
     await f.keep('commander', 'landed', 0, { operation: 'comment', thread: beta, body: 'Kept before the page closed' });
     await page.evaluate(key => localStorage.setItem(key, JSON.stringify({ body: '', images: [], keeping: { id: 'landed', body: 'Kept before the page closed', images: [] } })), `ac.compose.thread.${beta}`);
@@ -65,7 +65,7 @@ test('a slow write shows its text as being written at once, keeps what is typed 
     await message(page).press('Control+End');
     await message(page).pressSequentially(' edited');
     await send(page).click();
-    await expect.poll(() => f.show().comments.filter(c => c.body === 'Asked and never answered\ntyped after edited').map(c => c.thread)).toEqual([alpha]);
+    await expect.poll(async () => (await f.state()).comments.filter(c => c.body === 'Asked and never answered\ntyped after edited').map(c => c.thread)).toEqual([alpha]);
   } finally { await f.close(); }
 });
 
@@ -106,7 +106,7 @@ test('a refused write is said at the input in words, and the text returns to the
     expect(Math.abs(notice.y - (input.y + input.height)), 'the refusal is beside the input, not under the top bar').toBeLessThan(120);
     await expect(page.locator('.top').getByRole('status'), 'and is said once').toHaveCount(0);
     await shot(page, info, 'p664-refused-write-at-input');
-    expect(f.show().drafts).toEqual([]);
+    expect((await f.state()).drafts).toEqual([]);
     await write(page).click();
     drafts.answer();
     await expect(kept(page)).toContainText('Refused text\ntyped since');
@@ -117,8 +117,8 @@ test('a refused write is said at the input in words, and the text returns to the
 test('sending stops and says so when an open edit cannot be saved', async ({ page }) => {
   const f = await started(page);
   try {
-    const posted = f.show().comments.length;
-    const thread = f.show().comments.find(c => c.body === 'Alpha plan')!.thread;
+    const posted = (await f.state()).comments.length;
+    const thread = (await f.state()).comments.find(c => c.body === 'Alpha plan')!.thread;
     await f.keep('commander', 'held', 0, { operation: 'comment', thread, body: 'Held as written' });
     await open(page, 'Alpha plan');
     await kept(page).getByRole('button', { name: 'Edit', exact: true }).click();
@@ -132,11 +132,11 @@ test('sending stops and says so when an open edit cannot be saved', async ({ pag
     await expect(revision, 'the edit stays open with its text').toHaveValue('Edited and never saved');
     await page.waitForTimeout(500);
     expect(commands, 'nothing left').toEqual([]);
-    expect(f.show().comments.length).toBe(posted);
-    expect(f.show().drafts!.map(d => d.command.body)).toEqual(['Held as written']);
+    expect((await f.state()).comments.length).toBe(posted);
+    expect((await f.state()).drafts!.map(d => d.command.body)).toEqual(['Held as written']);
     await page.unroute('**/api/drafts/**');
     await send(page).click();
-    await expect.poll(() => f.show().comments.at(-1)!.body).toBe('Edited and never saved');
+    await expect.poll(async () => (await f.state()).comments.at(-1)!.body).toBe('Edited and never saved');
     await expect(said(page)).toHaveCount(0);
   } finally { await f.close(); }
 });
@@ -144,6 +144,11 @@ test('sending stops and says so when an open edit cannot be saved', async ({ pag
 test('on a phone the link to the terminal is a 44px touch target that moves nothing around it', async ({ page }, info) => {
   const f = new Fixture();
   try {
+    const opened: string[] = [];
+    await page.route('**/api/terminal-open', route => {
+      opened.push(route.request().url());
+      return route.fulfill({ status: 500 });
+    });
     await f.start(); await f.connect(page);
     const thread = await f.say(page);
     const owner = pane(page).locator('.owner');
@@ -160,6 +165,7 @@ test('on a phone the link to the terminal is a 44px touch target that moves noth
     await expect(page.getByRole('button', { name: 'Terminals', exact: true })).toBeVisible();
     await expect(tokens).toBeVisible();
     await expect(link).toHaveCount(0);
+    await expect(pane(page).getByRole('button', { name: 'Open terminal' })).toHaveCount(0);
     const before = (await owner.boundingBox())!;
     const rail = (await tokens.boundingBox())!;
     expect(before.x).toBeGreaterThanOrEqual(rail.x + rail.width);
@@ -168,7 +174,8 @@ test('on a phone the link to the terminal is a 44px touch target that moves noth
     const views = (await pane(page).getByRole('navigation', { name: 'Conversation views', exact: true }).boundingBox())!;
     linked = true;
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
-    await expect(link).toBeVisible();
+    await expect(link).toHaveAttribute('href', /\/t\/fixture\/1/);
+    expect(opened).toEqual([]);
     const target = (await link.boundingBox())!;
     expect(Math.min(target.width, target.height)).toBeGreaterThanOrEqual(44);
     expect(target.y + target.height, 'it does not reach into the view buttons').toBeLessThanOrEqual(views.y);
@@ -180,34 +187,6 @@ test('on a phone the link to the terminal is a 44px touch target that moves noth
 
 const png = { name: 'photo.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aOMsAAAAASUVORK5CYII=', 'base64') };
 
-
-test('a commander utterance shows its handling beside it in the conversation and Recent keeps the thread response', async ({ page }) => {
-  const f = new Fixture();
-  try {
-    await f.start();
-    const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Please answer this request', session: 'fixture-codex' })).result.thread as string;
-    await f.enroll();
-    const reply = await f.apply('fixture-codex', { operation: 'comment', thread, body: 'The reply arrives in the same conversation' });
-    void reply;
-    const show = f.show();
-    const asked = show.comments.find(c => c.body === 'Please answer this request')!;
-    const answered = show.comments.find(c => c.body === 'The reply arrives in the same conversation')!;
-    await f.apply('fixture-codex', { operation: 'message_outcome', thread, source: asked.id, kind: 'answered', reference: answered.id });
-    await page.setViewportSize({ width: 1280, height: 800 });
-    await f.connect(page);
-    await page.getByRole('button', { name: 'Recent', exact: true }).click();
-    const card = page.locator(`[data-recent="${thread}"]`);
-    await expect(card).toContainText('Please answer this request');
-    await expect(card).toContainText('Answered');
-    await expect(card).toContainText('The reply arrives in the same conversation');
-    await card.getByRole('link').click();
-    const pane = page.getByRole('complementary', { name: 'Selected conversation' });
-    const own = pane.getByRole('article', { name: 'Message from You', exact: true });
-    await expect(own.locator('.outcome-badge')).toHaveText('Answered');
-    await expect(own.locator('.outcome-badge')).toBeVisible();
-    await expect(pane.getByText('No outcome recorded yet')).toHaveCount(0);
-  } finally { await f.close(); }
-});
 
 test('a short disconnect is quiet while long failure, uncertain input and login need the visible notice', async ({ page }) => {
   test.setTimeout(60000);
@@ -266,7 +245,7 @@ test('image upload progress is readable on a phone while the file is being prese
   } finally { await f.closeRouted(page); }
 });
 
-test('a 390px conversation uses the full width and flattens nested boxes instead of cutting prose width', async ({ page }) => {
+test('a phone conversation uses the full width and flattens nested boxes instead of cutting prose width', async ({ page, browser }) => {
   const f = new Fixture();
   try {
     await f.start();
@@ -274,7 +253,16 @@ test('a 390px conversation uses the full width and flattens nested boxes instead
     const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body, session: 'fixture-codex' })).result.thread as string;
     await f.apply('fixture-codex', { operation: 'comment', thread, body: 'A detailed agent reply explains the current board status and the next steps. '.repeat(6) });
     await f.enroll();
-    await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Which path should we take now?', options: ['A', 'B'], respondent: 'commander', affects: [], supersedes: null, grounds: '1. First evidence line with a long address https://example.test/a/very/long/path/that/keeps/wrapping\n2. Second evidence line.\n3. Third evidence line.' });
+    const longPath = `/example/${'folder/'.repeat(10)}log.txt`;
+    const longHash = 'a'.repeat(64);
+    const grounds = `1. First evidence line with a long address https://example.test/a/very/long/path/that/keeps/wrapping
+
+> 9. Quoted evidence
+> 10. Second item
+>     - ${longPath}
+>
+> > 1. Hash ${longHash}`;
+    await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Which path should we take now?', options: ['A', 'B'], respondent: 'commander', affects: [], supersedes: null, grounds });
     await page.route('**/api/state', async route => {
       const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '' } });
       const state = await response.json();
@@ -313,6 +301,123 @@ test('a 390px conversation uses the full width and flattens nested boxes instead
     expect(measured.grounds!.paddingLeft).toBe('0px');
     expect(measured.grounds!.background).toBe('rgba(0, 0, 0, 0)');
     expect(measured.item!.pct, 'numbered evidence lines are not indented by stacked boxes').toBeGreaterThanOrEqual(75);
+    const measure = async (target: Page, width: number) => {
+      await target.setViewportSize({ width, height: 844 });
+      const html = target.locator('.grounds-html');
+      await expect(html).toBeVisible();
+      const ordinary = html.locator(':scope > ol > li');
+      await expect(ordinary).toBeVisible();
+      const ordinaryWidth = await ordinary.evaluate(el => el.clientWidth);
+      expect(ordinaryWidth, 'ordinary list keeps a real line width').toBeGreaterThan(width * 0.5);
+      const info = await html.evaluate((root, expected) => {
+        const quotes = [...root.querySelectorAll('blockquote')];
+        const items = [...root.querySelectorAll<HTMLElement>('blockquote li')];
+        const visibleColor = (color: string) => color !== 'transparent' && !/^rgba\([^)]*,\s*0(?:\.0+)?\)$/.test(color) && !/\/\s*0(?:\.0+)?%?\s*\)$/.test(color);
+        const styles = quotes.map(quote => {
+          const style = getComputedStyle(quote);
+          return { border: parseFloat(style.borderInlineStartWidth), borderStyle: style.borderInlineStartStyle, visible: visibleColor(style.borderInlineStartColor), opacity: style.opacity, visibility: style.visibility, padding: parseFloat(style.paddingInlineStart), margin: parseFloat(style.marginInlineStart) };
+        });
+        const probe = document.createElement('span');
+        const font = getComputedStyle(items[0]);
+        probe.style.cssText = `position:absolute;visibility:hidden;white-space:pre;font-size:${font.fontSize};font-family:${font.fontFamily};font-weight:${font.fontWeight}`;
+        probe.textContent = '10. ';
+        document.body.append(probe);
+        const markerWidth = probe.getBoundingClientRect().width;
+        probe.remove();
+        const leaf = (needle: string) => items.find(item => item.children.length === 0 && (item.textContent ?? '').includes(needle))!;
+        const leafInfo = (el: HTMLElement) => {
+          const range = document.createRange(); range.selectNodeContents(el);
+          const rects = [...range.getClientRects()].filter(rect => rect.width > 0 && rect.height > 0);
+          const box = el.getBoundingClientRect(); const rootBox = root.getBoundingClientRect();
+          const clipped = rects.some(rect => rect.left < rootBox.left - 1 || rect.right > rootBox.right + 1 || rect.top < box.top - 1 || rect.bottom > box.bottom + 1) || el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1;
+          return { lines: new Set(rects.map(rect => Math.round(rect.top))).size, text: (el.textContent ?? '').trim(), clipped };
+        };
+        const pathLeaf = leafInfo(leaf(expected.path));
+        const hashLeaf = leafInfo(leaf(expected.hash));
+        const numbered = items.find(item => item.textContent?.includes('Second item'))!;
+        return {
+          styles,
+          widths: items.map(item => item.clientWidth),
+          overflows: items.map(item => item.scrollWidth - item.clientWidth),
+          lefts: items.map(item => Math.round(item.getBoundingClientRect().left)),
+          pathLeaf,
+          hashLeaf,
+          markersVisible: items.map(item => { const marker = getComputedStyle(item, '::marker'); return marker.content !== 'none' && marker.content !== '""' && marker.content !== "''" && visibleColor(marker.color) && marker.visibility !== 'hidden'; }),
+          listStyles: items.map(item => getComputedStyle(item).listStyleType),
+          nested: quotes.length === 2 && quotes[1].parentElement?.closest('blockquote') === quotes[0],
+          orderedStart: root.querySelector('blockquote ol')?.getAttribute('start'),
+          markerClearance: numbered.getBoundingClientRect().left - quotes[0].getBoundingClientRect().left - styles[0].border - markerWidth,
+          pageOverflow: document.documentElement.scrollWidth - innerWidth,
+          rootOverflow: root.scrollWidth - root.clientWidth,
+        };
+      }, { path: longPath, hash: longHash });
+      expect(info.styles).toHaveLength(2);
+      for (const style of info.styles) {
+        expect(style.border, 'quotes keep a visible line').toBeGreaterThan(0);
+        expect(style.borderStyle).toBe('solid');
+        expect(style.visible, 'the quote line is not transparent').toBe(true);
+        expect(style.opacity, 'the quote line is opaque').toBe('1'); expect(style.visibility).toBe('visible');
+        expect(style.padding, 'quotes keep readable inner padding').toBeGreaterThan(0);
+      }
+      expect(info.nested, 'the inner quote is nested inside the outer quote').toBe(true);
+      expect(info.orderedStart, 'quoted numbered list keeps its 9 start').toBe('9');
+      expect(info.widths).toHaveLength(4);
+      expect(info.pathLeaf.text).toContain(longPath); expect(info.hashLeaf.text).toContain(longHash);
+      expect(info.pathLeaf.lines, 'the long path wraps across visible lines').toBeGreaterThanOrEqual(2);
+      expect(info.hashLeaf.lines, 'the long hash wraps across visible lines').toBeGreaterThanOrEqual(2);
+      expect(info.pathLeaf.clipped, 'the path stays inside its item and the grounds').toBe(false);
+      expect(info.hashLeaf.clipped, 'the hash stays inside its item and the grounds').toBe(false);
+      for (const itemWidth of info.widths) expect(itemWidth, 'quotes and nested lists keep most of the ordinary line').toBeGreaterThanOrEqual(ordinaryWidth * 0.8);
+      for (const overflow of info.overflows) expect(overflow).toBe(0);
+      expect(info.markerClearance, 'the 10. marker stays clear of the quote line').toBeGreaterThan(0);
+      expect(info.listStyles.every(style => style !== 'none'), 'quoted lists keep their markers').toBe(true);
+      expect(info.markersVisible.every(Boolean), 'quoted list markers render visibly').toBe(true);
+      expect(info.pageOverflow, 'the phone page never scrolls sideways').toBeLessThanOrEqual(0); expect(info.rootOverflow, 'grounds never scroll sideways').toBeLessThanOrEqual(0);
+      return { html, widths: info.widths, lefts: info.lefts };
+    };
+    const geometry = () => page.evaluate(() => {
+      const body = document.querySelector('.pane-body') as HTMLElement;
+      const paneEl = document.querySelector('.pane') as HTMLElement;
+      return { scrollX, bodyLeft: body.scrollLeft, bodyOverflow: body.scrollWidth - body.clientWidth, paneOverflow: paneEl.scrollWidth - paneEl.clientWidth, docOverflow: document.documentElement.scrollWidth - innerWidth };
+    });
+    const cdp = await page.context().newCDPSession(page);
+    for (const width of [390, 320]) {
+      const before = await measure(page, width);
+      const box = await before.html.boundingBox();
+      expect(box).not.toBeNull();
+      const viewport = page.viewportSize()!;
+      const x = Math.round(box!.x + box!.width / 2);
+      const y = Math.round(Math.min(Math.max(box!.y + 40, 1), viewport.height - 40));
+      expect(x).toBeGreaterThan(0); expect(x).toBeLessThan(viewport.width);
+      expect(y).toBeGreaterThan(0); expect(y).toBeLessThan(viewport.height);
+      for (const xDistance of [120, -120]) {
+        await cdp.send('Input.synthesizeScrollGesture', { x, y, xDistance, yDistance: 0, gestureSourceType: 'touch', speed: 800 });
+        const g = await geometry(); expect(g, 'a sideways swipe leaves page, pane and body unscrolled').toMatchObject({ scrollX: 0, bodyLeft: 0, docOverflow: 0 });
+        expect(g.bodyOverflow, 'body does not scroll sideways').toBeLessThanOrEqual(1); expect(g.paneOverflow, 'pane does not scroll sideways').toBeLessThanOrEqual(1);
+        const after = await measure(page, width);
+        expect({ widths: after.widths, lefts: after.lefts }, 'a sideways swipe leaves quoted widths and positions unchanged').toEqual({ widths: before.widths, lefts: before.lefts });
+      }
+      await pane.getByRole('button', { name: 'Hide grounds' }).click();
+      await expect(before.html).toHaveCount(0);
+      await pane.getByRole('button', { name: 'Read grounds large' }).click();
+      const reopened = await measure(page, width);
+      expect({ widths: reopened.widths, lefts: reopened.lefts }, 'reopening grounds restores the same widths and positions').toEqual({ widths: before.widths, lefts: before.lefts });
+    }
+    for (const hasTouch of [false, true]) {
+      const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, hasTouch });
+      try {
+        const wide = await context.newPage();
+        await f.openAuthenticated(wide, `/agent-company/other/${thread}`);
+        const widePane = wide.getByRole('complementary', { name: 'Selected conversation' });
+        await widePane.getByRole('button', { name: 'Read grounds large' }).click();
+        const quote = await wide.locator('.grounds-html blockquote').first().evaluate(el => {
+          const style = getComputedStyle(el);
+          return { border: parseFloat(style.borderInlineStartWidth), padding: parseFloat(style.paddingInlineStart), margin: parseFloat(style.marginInlineStart) };
+        });
+        if (hasTouch) { expect(quote.border, 'wide coarse-pointer grounds use the compact quote cue').toBeGreaterThan(0); expect(quote.padding).toBeGreaterThan(0); }
+        else { expect(quote.border, 'fine-pointer desktop keeps its existing quote spacing').toBe(0); expect(quote.margin, 'fine-pointer desktop keeps the original 40px quote margin').toBeGreaterThanOrEqual(39); }
+      } finally { await context.close(); }
+    }
   } finally { await f.closeRouted(page); }
 });
 
@@ -329,7 +434,7 @@ test('long hashes, paths, code and tables in a 390px conversation never create h
     await f.apply('fixture-codex', { operation: 'comment', thread, body: '결정 카드가 많이 쌓이면 휴대폰에서 Goals가 여러 화면 아래로 밀려서 한 번에 건너뛰도록 만든 버튼입니다. 당시 390px 화면에서 결정 10건이면 Goals가 위에서 2,209px 지점에 있었습니다. 현재 코드는 Goals가 화면에 이미 보이는지 확인하지 않고 페이지에 존재하면 버튼을 표시합니다. 그래서 지금처럼 바로 아래에 있을 때는 불필요합니다. 목표 제목과 첫 항목이 이미 보일 때는 숨기는 편이 좋겠습니다.' });
     await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Goal premortem ws-open-less-waiting-20261210-mission · accepted 190 → 190. Task ws-state-build-c90091feb9610596a0aabb23d34b9f33 report ws-ar-65db0bdbd2793fcf-2-report-bba1bc6177 since 2026-12-18T02:32:03.867Z, judge codex-agent-company. Check the current goal board for the next action before intervening. ' + longHash + ' ' + longPath });
     await f.enroll();
-    await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: `긴 토큰 ${longHash} 확인`, options: ['A'], respondent: 'commander', affects: [], supersedes: null, grounds: `1. Log path ${longPath}\n2. Hash \`${longHash}\`\n\n\`\`\`\n${longPath} ${longHash}\n\`\`\`\n\n| Column | Value |\n|---|---|\n| hash | ${longHash} |` });
+    await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: `긴 토큰 ${longHash} 확인`, options: ['A'], respondent: 'commander', affects: [], supersedes: null, grounds: `1. Log path ${longPath}\n2. Hash \`${longHash}\`\n\n\`\`\`\n${longPath} ${longHash}\n\`\`\`\n\n| Column | Value |\n|---|---|\n| hash | ${longHash} |` });
     await page.setViewportSize({ width: 390, height: 844 });
     await f.connect(page);
     await page.goto(`${f.origin}/agent-company/other/${thread}`);

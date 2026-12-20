@@ -3,6 +3,8 @@ import { segment } from './repository.generated.ts';
 import { settled } from './board.generated.ts';
 import type { Basis, Journal, Task, TaskRevision } from './journal.ts';
 
+export const workspaceAccessKey = 'ac.workspace.access';
+
 export interface Session { id: string; engine: string; provider_session: string; label: string; registered_at: string }
 export interface ImageRef { id: string; mime: string; size: number; client_release?: string }
 export type OutcomeLabel = 'Answered' | 'Work' | 'Declined' | 'Resolved' | 'No outcome yet';
@@ -65,6 +67,10 @@ export interface Repository { release_targets?: Record<string, ReleaseTarget>; s
 export interface Interpretation { id: string; kind: 'mission' | 'work'; thread: string; basis: KnowledgeBasis; object: string; actor: string; recorded_at: string; revision?: number; mission?: string; source?: Source; reason?: string }
 export interface Board { key: string; target: Target; title: string; threads: Thread[] }
 export interface PromiseRecord { id: string; thread: string; actor: string; body: string; source: string; source_digest: string; deadline: string; recorded_at: string; status: 'open' | 'fulfilled' | 'withdrawn'; overdue: boolean; evidence: string | null; reason: string | null; outcome_kind: string | null; outcome_reference: string | null; outcome_phase: string | null; checkable: boolean; outcome_holds: boolean; notified_at: string | null; alert: boolean }
+export interface TerminalOutcome { kind: 'work' | 'commissioned' | 'authority' | 'mission_citation' | 'request_reference' | 'prior_reference'; reference: string; revision: number | null; title: string | null; snapshot: string; verified: boolean | null }
+export interface TerminalStatement { session: string; event: string; recorded_at: string; text: string; outcomes: TerminalOutcome[] }
+export interface TerminalReach { session: string; read_through: string | null; captured_later: number | null; log: 'matches' | 'changed' | 'unverified' | 'unlocated' }
+export interface TerminalSpeech { statements: TerminalStatement[]; read_through: string | null; sessions: TerminalReach[]; captured_later: number | null; unread: string[] }
 export interface MessageOutcome { thread: string; source: string; kind: 'answered' | 'work' | 'declined' | 'resolved'; reference: string; reason: string | null }
 export interface PartitionSpan { start: number; end: number; kind: 'unknown' | 'work' | 'answered' | 'declined' | 'promise'; reference: string | null; reason: string | null }
 export interface Partition { id: string; source: string; actor: string; current: boolean; spans: PartitionSpan[] }
@@ -90,7 +96,7 @@ export interface MachineWork { task: string; report: string; reported_at: string
 export interface Machine {
   host: string; local: boolean; checked_at: number | null; fresh: boolean;
   facts?: { observed_at: number; fresh: boolean; mobility: 'portable' | 'fixed' | 'unknown'; power: 'ac' | 'battery' | null; charging: boolean | null; intent: 'absent' | 'applied' | 'ignored'; server: boolean | null } | null;
-  agents: { name: string; label: string; profile: 'recognized' | 'missing' | 'unverified' | 'go_login' | 'unresolved' | 'auth' | 'own' | 'keyless' | 'unchosen' | null; route?: { profile: string; provider: string; readable: boolean; listed: boolean } | null; availability: string; pickup: 'off' | 'unobserved' | 'test_only' | 'in_use'; last: MachineWork | null; test: MachineWork | null }[];
+  agents: { name: string; label: string; profile: 'recognized' | 'login_required' | 'missing' | 'unverified' | 'go_login' | 'unresolved' | 'auth' | 'own' | 'keyless' | 'unchosen' | null; route?: { profile: string; provider: string; readable: boolean; listed: boolean } | null; availability: string; pickup: 'off' | 'unobserved' | 'test_only' | 'in_use'; last: MachineWork | null; test: MachineWork | null }[];
 }
 export type BoardWait =
   | { kind: 'needs'; thread: string; session: string | null }
@@ -125,6 +131,7 @@ export interface Workspace {
   promises?: PromiseRecord[];
   owed_replies?: OwedReply[];
   message_outcomes?: MessageOutcome[];
+  terminal?: TerminalSpeech;
   message_partitions?: Partition[];
   drafts?: Draft[];
   delivery: { prior_main?: Record<string, { session: string; evidence: 'acknowledged' | 'sent' | 'seen' | 'hook'; attempt: string | null }>; attempts: DeliveryAttempt[]; receivers: Receiver[]; pending: { thread: string; session: string; count: number; commander?: string[]; due_at?: string }[] };

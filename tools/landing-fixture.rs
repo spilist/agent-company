@@ -2,6 +2,7 @@
 mod github_cases;
 mod landing_cases;
 mod unit_cases;
+mod upgrade_cases;
 use std::{
     env, fs,
     io::{self, Write},
@@ -57,6 +58,22 @@ fn github(dir: &Path, args: &[&str]) {
         ("GET", "pulls/7/reviews?per_page=1", []) => "reviews",
         ("GET", "pulls/7/comments?per_page=1", []) => "inline",
         ("GET", query, []) if queue && query.starts_with("pulls?") => {
+            if let Ok(phase) = fs::read_to_string(dir.join("advance-on")) {
+                let git = |args: &[&str]| {
+                    let out = std::process::Command::new("/usr/bin/git")
+                        .current_dir(dir.join("builtin-checkout/.git/origin"))
+                        .args(args)
+                        .output()
+                        .unwrap();
+                    assert!(out.status.success());
+                    out.stdout
+                };
+                let pushed = !git(&["for-each-ref", "refs/heads/ac-report-*"]).is_empty();
+                if pushed == (phase == "create") {
+                    git(&["update-ref", "refs/heads/main", "refs/heads/next"]);
+                    fs::rename(dir.join("advance-on"), dir.join("advanced")).unwrap();
+                }
+            }
             let branch = query
                 .split_once("%3A")
                 .unwrap()
@@ -183,130 +200,6 @@ fn systemctl(dir: &Path, args: &[&str]) {
     }
 }
 
-fn build(program: &str, args: &[&str]) {
-    let store = env::var_os("AC_STORE").unwrap();
-    let store = Path::new(&store);
-    let outcome = env::var("OUTCOME").unwrap_or_default();
-    // Leave usable output behind so the next step cannot mask an ignored exit status.
-    let finish = |step: &str| {
-        if outcome == step {
-            exit(1);
-        }
-    };
-    match (program, args) {
-        ("cargo", ["xtask", "upgrade"]) => {
-            let rev = env::var("AC_INSTALL_REVISION").unwrap();
-            let gate = store.join("serial");
-            if gate.is_file() {
-                fs::File::open(gate).unwrap().lock().unwrap();
-            }
-            let pending = store.join("runtime/upgrade-pending");
-            assert!(
-                fs::read_to_string(&pending)
-                    .unwrap()
-                    .trim_end()
-                    .ends_with(&rev)
-            );
-            if outcome == "compiler" {
-                exit(1);
-            }
-            if let Some(xtask) = env::var_os("XTASK") {
-                let status = std::process::Command::new(xtask)
-                    .arg("upgrade")
-                    .status()
-                    .unwrap();
-                exit(status.code().unwrap_or(1));
-            }
-            assert_eq!(env::var("AC_UPGRADE_REVISION").unwrap(), rev);
-            if store.join("check-settings").is_file() {
-                assert_eq!(
-                    Path::new(&env::var_os("AC_SETTINGS").unwrap()),
-                    store.parent().unwrap().join("nondefault-settings.env")
-                );
-            }
-            fs::create_dir_all(store.join("runtime/current")).unwrap();
-            fs::write(store.join("runtime/current/revision"), rev).unwrap();
-            fs::remove_file(pending).unwrap();
-        }
-        (
-            "cargo",
-            [
-                "xtask",
-                target @ ("bootstrap-tools" | "formal" | "context-hook-build"),
-            ],
-        ) => {
-            writeln!(append(&store.join("calls")), "{target}").unwrap();
-            if *target == "bootstrap-tools" {
-                fs::write(".tools/ready", "").unwrap();
-            }
-            finish(target);
-        }
-        ("cargo", ["build", "--release", "--locked", "-p", "ac-cli"]) => {
-            assert!(Path::new(".tools/ready").is_file());
-            fs::write(".tools/upgrade-stage/release", "").unwrap();
-            finish("release");
-        }
-        ("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"]) => {
-            println!("{}", store.parent().unwrap().join("primary/.git").display())
-        }
-        (
-            "npm",
-            [
-                "exec",
-                "--yes",
-                "--package=npm@12.2.3",
-                "--",
-                "npm",
-                "--prefix",
-                prefix,
-                action @ ..,
-            ],
-        ) => {
-            if *prefix == "web" {
-                assert_eq!(action, ["ci", "--ignore-scripts"]);
-                writeln!(append(&store.join("calls")), "web-bootstrap").unwrap();
-                return;
-            }
-            assert_eq!(*prefix, ".tools/upgrade-stage/web");
-            assert!(Path::new(".tools/ready").is_file());
-            let web = Path::new(prefix);
-            let lock = fs::read(web.join("package-lock.json")).unwrap();
-            assert_eq!(lock, b"new");
-            let installed = web.join("node_modules/installed");
-            match action {
-                ["ci", "--ignore-scripts"] => {
-                    fs::create_dir(web.join("node_modules")).unwrap();
-                    fs::write(installed, lock).unwrap();
-                    finish("dependency");
-                }
-                ["run", "workspace"] => {
-                    assert_eq!(lock, fs::read(installed).unwrap());
-                    assert!(web.join("../vendor/overlord/web/data").is_file());
-                    fs::create_dir_all(web.join("dist/workspace")).unwrap();
-                    finish("assets");
-                }
-                _ => panic!("unexpected npm action {args:?}"),
-            }
-        }
-        ("ac", ["workspace", "upgrade", target, _, assets, rev]) => {
-            assert_eq!(store, Path::new(target));
-            assert!(Path::new(assets).is_dir());
-            assert!(Path::new(".tools/upgrade-stage/release").is_file());
-            let current = store.join("runtime/current");
-            fs::create_dir_all(&current).unwrap();
-            fs::write(
-                current.join("revision"),
-                if outcome == "wrong" { "wrong" } else { rev },
-            )
-            .unwrap();
-            if outcome == "error" {
-                exit(7);
-            }
-        }
-        _ => panic!("unexpected {program} arguments {args:?}"),
-    }
-}
-
 const READING: &str = r#"[{"screen":"level0","size":"1280x800","file":"level0-1280x800.png","overflow":0,"chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[],"shortcuts":[]}]"#;
 fn screen(root: &Path, program: &str, args: &[&str]) {
     match (program, args) {
@@ -368,7 +261,31 @@ fn main() {
             _ => panic!("unknown fixture {kind}"),
         };
     }
+    if name == "git"
+        && args.starts_with(&["fetch", "--no-tags", "origin"])
+        && let Some(root) = env::var_os("SERIAL_FIXTURE")
+    {
+        let root = Path::new(&root);
+        let pause = root.join("pause-block-fetch");
+        if pause.exists()
+            && fs::read_dir(root.join("store"))
+                .unwrap()
+                .flatten()
+                .any(|file| {
+                    let name = file.file_name().to_string_lossy().into_owned();
+                    name.starts_with("arrival-") && name.ends_with(".json")
+                })
+        {
+            fs::rename(pause, root.join("fetch-paused")).unwrap();
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(25);
+            while !root.join("resume-fetch").exists() {
+                assert!(std::time::Instant::now() < until);
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+        }
+    }
     match name {
+        "arrival" => landing_cases::arrival(&args),
         program @ ("cargo" | "npm" | "node")
             if env::var_os("SERIAL_FIXTURE").is_some() && !args.starts_with(&["xtask"]) =>
         {
@@ -453,7 +370,7 @@ fn main() {
         "unit-status" => println!(
             "LoadState=loaded\nActiveState=active\nSubState=exited\nResult=success\nExecMainStatus=0"
         ),
-        "git" if env::var_os("SERIAL_FIXTURE").is_none() => build("git", &args),
+        "git" if env::var_os("SERIAL_FIXTURE").is_none() => upgrade_cases::build("git", &args),
         "git" if args.starts_with(&["remote", "get-url"]) => {
             println!("https://github.com/spilist/agent-company.git")
         }
@@ -483,6 +400,6 @@ fn main() {
         }
         "gh" => github(path.parent().unwrap(), &args),
         "systemctl" => systemctl(path.parent().unwrap(), &args),
-        program => build(program, &args),
+        program => upgrade_cases::build(program, &args),
     }
 }

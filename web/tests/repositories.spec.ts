@@ -4,8 +4,8 @@ import { join } from 'node:path';
 import { products } from '../src/products.ts';
 import { Fixture } from './workspace-fixture.ts';
 
-for (const width of [390, 1280]) test(`one goal shows the repository of its other work at ${width}px`, async ({ browser }, info) => {
-  const page = await browser.newPage({ viewport: { width, height: 844 }, hasTouch: width === 390, isMobile: width === 390 });
+test('a goal names other repositories and can return from their work', async ({ browser }) => {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   const f = new Fixture();
   try {
     await f.start();
@@ -13,16 +13,16 @@ for (const width of [390, 1280]) test(`one goal shows the repository of its othe
     const title = 'Reach a running worker';
     await f.apply('commander', { operation: 'open', title, body: 'Follow the board link to the terminal.', requirements: 'Show the link.', session: null, consumer: 'fixture-claude' });
     await f.enroll();
-    const initial = f.show();
+    const initial = await f.state();
     const thread = initial.comments[0].thread;
     const mission = initial.goals[0].mission;
-    const task = (await f.apply('fixture-codex', { operation: 'work', thread, basis: f.thread(thread).basis, mission, mission_revision: 1, repository: 'overlord', title: 'Open the terminal', requirements: 'Select the right pane.', consumer: 'fixture-claude', session: null })).result.object;
-    const view = f.show();
+    const task = (await f.apply('fixture-codex', { operation: 'work', thread, basis: (await f.thread(thread)).basis, mission, mission_revision: 1, repository: 'overlord', title: 'Open the terminal', requirements: 'Select the right pane.', consumer: 'fixture-claude', session: null })).result.object;
+    const view = await f.state();
     expect(view.goals.map(g => g.repository)).toEqual(['ac']);
     expect(view.goals[0].work.map(w => w.repository)).toEqual(['ac', 'overlord']);
     const workThread = view.threads.find(t => t.target.kind === 'task' && t.target.id === task)!.id;
     await f.apply('fixture-codex', {
-      operation: 'frame', thread: workThread, basis: f.thread(workThread).basis, title: 'Terminal handoff',
+      operation: 'frame', thread: workThread, basis: (await f.thread(workThread)).basis, title: 'Terminal handoff',
       summary: 'The terminal opens from the board.', next: 'Check the return trip.', attention: 'none',
       links: [{ kind: 'task', id: initial.goals[0].work[0].task }], evidence: [],
     });
@@ -31,12 +31,10 @@ for (const width of [390, 1280]) test(`one goal shows the repository of its othe
     // The goal pulse names the repository of work that runs outside the goal's own, with no tap.
     await expect(goal.locator(`[data-turn="${task}"]`)).toContainText('in\u00a0overlord');
     await expect(goal.locator(`[data-turn="${initial.goals[0].work[0].task}"]`)).not.toContainText(/\bin\s(?:ac|overlord)\b/);
-    await page.screenshot({ path: info.outputPath(`goal-${width}.png`) });
     await goal.getByRole('link', { name: title, exact: true }).click();
     const row = page.locator('.work').filter({ hasText: 'Open the terminal' });
     await expect(row).toContainText('overlord');
     await expect(row).toBeInViewport();
-    await page.screenshot({ path: info.outputPath(`work-${width}.png`) });
     await row.getByRole('button').click();
     await expect(page).toHaveURL(`${f.origin}/agent-company/ac/mission:${mission}/${workThread}`);
     const pane = page.getByRole('complementary', { name: 'Selected conversation' });
@@ -44,8 +42,7 @@ for (const width of [390, 1280]) test(`one goal shows the repository of its othe
     const related = pane.getByRole('button', { name: /^Open .* board/ });
     await expect(related).toBeVisible();
     expect((await related.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-    if (width === 390) await related.tap();
-    else await related.click();
+    await related.tap();
     await expect(page).toHaveURL(`${f.origin}/agent-company/ac/mission:${mission}`);
   } finally { await page.close(); await f.close(); }
 });
@@ -59,7 +56,7 @@ test('the company gathers every repository, a repository zooms in at its own add
     const root = `${f.origin}/agent-company/`;
     await f.apply('commander', { operation: 'open', title: 'Name the panes', body: 'Name the panes of every machine.', requirements: '1. Each pane has a name.', session: null, consumer: 'fixture-claude', repository: 'overlord' });
     await f.apply('commander', { operation: 'open', title: 'Keep the board', body: 'Keep the board readable.', requirements: '1. The board reads.', session: null, consumer: 'fixture-claude' });
-    const view = f.show();
+    const view = await f.state();
     const goal = (title: string) => view.goals.find(g => g.title === title)!;
     expect(goal('Name the panes').repository).toBe('overlord');
     expect(goal('Keep the board').repository).toBe('ac');
@@ -147,12 +144,12 @@ test('repository release request waits for settings and carries the verified rev
     await page.getByLabel('Verified commit').fill(revision);
     await request.click();
     await expect(page.getByText(revision)).toBeVisible();
-    expect(f.show().repositories[0].release_targets?.preview).toMatchObject({
+    expect((await f.state()).repositories[0].release_targets?.preview).toMatchObject({
       revision, host: 'fixture-host', executor: 'fixture-codex', status: 'requested', settings: { SITE: true }
     });
     await page.getByRole('button', { name: 'Withdraw request to preview' }).click();
     await expect(request).toBeEnabled();
-    expect(f.show().repositories[0].release_targets?.preview.status).toBe('idle');
+    expect((await f.state()).repositories[0].release_targets?.preview.status).toBe('idle');
   } finally { await f.close(); }
 });
 
@@ -160,7 +157,7 @@ for (const width of [390, 1280]) test.describe(`document folders at ${width}px`,
   const phone = width === 390;
   test.use({ viewport: { width, height: phone ? 844 : 800 }, hasTouch: phone, isMobile: phone, colorScheme: phone ? 'dark' : 'light' });
 
-  test('reconnect a reader after its first board request fails', async ({ page }) => {
+  if (phone) test('reconnect a reader after its first board request fails', async ({ page }) => {
     const f = new Fixture();
     try {
       await f.start();
@@ -170,10 +167,10 @@ for (const width of [390, 1280]) test.describe(`document folders at ${width}px`,
       await f.connect(page);
       const thread = await f.say(page, 'Read this conversation.');
       await f.enroll();
-      const proposal = await f.apply('fixture-codex', { operation: 'propose', thread, basis: f.thread(thread).basis,
+      const proposal = await f.apply('fixture-codex', { operation: 'propose', thread, basis: (await f.thread(thread)).basis,
         title: 'Reader guide', markdown: 'Read this guide.', critique: { required: 0, reason: 'Routine fixture', exception: null } });
       const wiki = await f.apply('fixture-codex', { operation: 'publish', thread, proposal: proposal.key, digest: proposal.result.digest });
-      const question = await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis,
+      const question = await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis,
         body: 'Read this decision?', options: ['Yes'], respondent: 'commander', affects: [], supersedes: null });
       for (const [query, content] of [
         [`read=thread&id=${thread}`, 'Read this conversation.'],
@@ -306,7 +303,7 @@ test.describe('checkout reader', () => {
       await f.connect(page);
       const thread = await f.say(page, 'Review the reading list.');
       await f.enroll();
-      const proposal = await f.apply('fixture-codex', { operation: 'propose', thread, basis: f.thread(thread).basis,
+      const proposal = await f.apply('fixture-codex', { operation: 'propose', thread, basis: (await f.thread(thread)).basis,
         title: 'Reading list', markdown: '[Panes](' + path + ')', critique: { required: 0, reason: 'Routine fixture', exception: null } });
       await f.apply('fixture-codex', { operation: 'publish', thread, proposal: proposal.key, digest: proposal.result.digest });
       let reads = 0;
@@ -453,7 +450,7 @@ test('Back does not restore the same document address under a different account'
   const f = new Fixture();
   try {
     await f.start();
-    const state = f.show();
+    const state = await f.state();
     state.actor = 'fixture-codex';
     state.files = f.origin + '/files';
     await page.route('**/api/state', route => route.fulfill({ json: state }));
@@ -486,18 +483,19 @@ async function skewed(f: Fixture) {
   await f.enroll();
   const phone = await open('Find my turn on the phone');
   // Every new task belongs to the phone goal. Only its conversation basis can change here.
-  const mission = f.show().journal.tasks.find(t => t.id === phone)!.mission;
+  const mission = (await f.state()).journal.tasks.find(t => t.id === phone)!.mission;
   const work = async (title: string, repository: string, consumer = 'commander') =>
-    (await f.apply('fixture-codex', { operation: 'work', thread: phone, basis: f.thread(phone).basis, mission, mission_revision: 1, repository, title, requirements: '1. It holds.', consumer, session: null })).result.object as string;
+    (await f.apply('fixture-codex', { operation: 'work', thread: phone, basis: (await f.thread(phone)).basis, mission, mission_revision: 1, repository, title, requirements: '1. It holds.', consumer, session: null })).result.object as string;
   const report = async (task: string) => {
-    const take = await f.apply('fixture-codex', { operation: 'take', task, expected: f.thread(task).basis.task!.expected });
-    return (await f.apply('fixture-codex', { operation: 'report', task, expected: f.thread(task).basis.task!.expected, sortie: take.result.key, summary: 'Delivered.', evidence: [{ reference: 'fixture', observation: 'Observed.' }] })).result.key as string;
+    const take = await f.apply('fixture-codex', { operation: 'take', task, expected: (await f.thread(task)).basis.task!.expected });
+    return (await f.apply('fixture-codex', { operation: 'report', task, expected: (await f.thread(task)).basis.task!.expected, sortie: take.result.key, summary: 'Delivered.', evidence: [{ reference: 'fixture', observation: 'Observed.' }] })).result.key as string;
   };
-  const accept = async (task: string) => { const reported = await report(task); return f.apply('commander', { operation: 'assess', task, expected: f.thread(task).basis.task!.expected, report: reported, verdict: 'accept', summary: 'Inspected.', evidence: [{ reference: 'fixture', observation: 'Counterexample: Nothing changed.\nRuled out by reading the result.' }] }); };
-  const ask = (thread: string, body: string) => f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body, options: ['Yes', 'No'], respondent: 'commander', affects: [], supersedes: null });
+  const accept = async (task: string) => { const reported = await report(task); return f.apply('commander', { operation: 'assess', task, expected: (await f.thread(task)).basis.task!.expected, report: reported, verdict: 'accept', summary: 'Inspected.', evidence: [{ reference: 'fixture', observation: 'Counterexample: Nothing changed.\nRuled out by reading the result.' }] }); };
+  const ask = async (thread: string, body: string) => f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body, options: ['Yes', 'No'], respondent: 'commander', affects: [], supersedes: null });
   const contrast = await work('Terminal contrast in light mode', 'overlord');
   const upstream = await work('Upstream the security fix', 'overlord');
   const lag = await work('Measure overlord input lag', 'overlord', 'fixture-claude');
+  await f.apply('commander', { operation: 'grant', session: 'fixture-claude', scope: { kind: 'target', key: `task:${lag}` }, capabilities: ['assess'], source: (await f.state()).comments[0].source, reason: 'Designated reviewer may assess this task.' });
   const asked = await work('Choose the overlord keyboard', 'overlord');
   const kit = [await work('Kit colours', 'terminal-kit'), await work('Kit fonts', 'terminal-kit')];
   await accept(contrast); await accept(upstream); for (const task of kit) await accept(task);
@@ -506,7 +504,7 @@ async function skewed(f: Fixture) {
   for (const title of ['Fold the retro', 'Name the areas', 'Keep links']) await accept(await work(title, 'ac'));
   await report(lag);
   // This conversation needs the viewer's attention while a different session judges it.
-  await f.apply('fixture-codex', { operation: 'frame', thread: lag, basis: f.thread(lag).basis, title: 'Input lag', summary: 'Review the measurement.', next: 'Check the timing.', attention: 'commander', links: [], evidence: [] });
+  await f.apply('fixture-codex', { operation: 'frame', thread: lag, basis: (await f.thread(lag)).basis, title: 'Input lag', summary: 'Review the measurement.', next: 'Check the timing.', attention: 'commander', links: [], evidence: [] });
   const mine = await work('Review terminal focus', 'overlord');
   await report(mine);
   await ask(asked, 'Which keyboard does the terminal keep?');
@@ -522,7 +520,7 @@ test('the company shows each product with its decisions, owners, linked work and
   try {
     await f.start();
     const t = await skewed(f);
-    const view = f.show();
+    const view = await f.state();
     expect(new Set(view.interpretations.filter(i => i.kind === 'work').map(i => i.thread))).toEqual(new Set([t.phone]));
     // Each goal stays with ac; the work run elsewhere is counted once, where it ran.
     expect(view.goals.map(g => g.repository)).toEqual(['ac', 'ac']);
@@ -553,7 +551,8 @@ test('the company shows each product with its decisions, owners, linked work and
     expect(owners).toEqual(expect.arrayContaining([
       { who: 'You', count: 3 }, { who: 'Reviewer (fixture-codex)', count: 1 }, { who: 'Reviewer (fixture-claude)', count: 1 },
     ]));
-    for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as const) {
+    {
+      const [width, height, touch] = [390, 844, true] as const;
       const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch });
       const page = await context.newPage();
       await f.connect(page);

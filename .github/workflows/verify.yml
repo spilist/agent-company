@@ -2,12 +2,18 @@ name: Verify
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
+
+env:
+  CARGO_SOURCE_CACHE_PATHS: |
+    ~/.cargo/registry/cache
+    ~/.cargo/registry/index
 
 # Prerequirement: the pull_request run already verified the exact merged
 # tree, so a main push for that same tree is skipped by the plan job. A push
@@ -41,16 +47,19 @@ jobs:
       execute: ${{ steps.scope.outputs.run }}
       skip: ${{ steps.scope.outputs.skip }}
       tree: ${{ steps.scope.outputs.tree }}
+      playwright: ${{ steps.scope.outputs.playwright }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          fetch-depth: 0
+          # PR scope uses the actual merge commit and its two parents.
+          fetch-depth: 2
           persist-credentials: false
       - id: scope
         env:
           GH_TOKEN: ${{ github.token }}
           CI_EVENT: ${{ github.event_name }}
           CI_DRAFT: ${{ github.event.pull_request.draft }}
+          CI_PR_NUMBER: ${{ github.event.pull_request.number }}
           CI_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           CI_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: cargo xtask-meta ci-plan
@@ -72,7 +81,20 @@ jobs:
       - id: setup
         uses: ./.github/actions/verify-setup
         with:
+          tool-cache: 'none'
           lean: 'true'
+      - name: Restore only Formal tools
+        id: formal-tools
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.elan/toolchains
+            ~/.cargo/registry
+            target/xtask
+            .tools/bin/elan-init
+            .tools/bin/elan-init.sha256
+            .tools/lib/tla2tools.jar
+          key: formal-tools-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/xtask/pins.rs', 'tools/Cargo.toml', 'tools/Cargo.lock', '.cargo/config.toml', 'rust-toolchain.toml', 'lean-toolchain') }}
       - name: Install the pinned Lean toolchain
         run: cargo xtask ci-lean
       - name: Lean proofs
@@ -89,6 +111,18 @@ jobs:
         run: cargo xtask freshness
       - name: TLC models and broken variants
         run: cargo xtask model-check
+      - name: Save Formal tools after all checks pass (main only)
+        if: ${{ success() && github.ref == 'refs/heads/main' && steps.formal-tools.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.elan/toolchains
+            ~/.cargo/registry
+            target/xtask
+            .tools/bin/elan-init
+            .tools/bin/elan-init.sha256
+            .tools/lib/tla2tools.jar
+          key: ${{ steps.formal-tools.outputs.cache-primary-key }}
 
   rust:
     needs: [plan]
@@ -130,19 +164,28 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: ./.github/actions/verify-setup
+      - id: setup
+        uses: ./.github/actions/verify-setup
         with:
-          lean: 'true'
+          tool-cache: 'cargo-sources'
           node: 'true'
       - name: Web packages
         run: cargo xtask web-bootstrap
       - name: Documentation and structural checks
         run: cargo xtask ci-docs
       - name: Non-Linux xtask build
+        if: needs.plan.outputs.profile != 'docs-only'
         run: cargo xtask non-linux-build
       - name: Rust formatting, context hook and Clippy
         if: needs.plan.outputs.profile != 'docs-only'
         run: cargo xtask ci-static
+      # Docs is the sole writer; a main dispatch can seed a cold key when push verification is reused.
+      - name: Save Docs and Web Cargo downloads (main only)
+        if: ${{ success() && github.ref == 'refs/heads/main' && steps.setup.outputs.cargo_sources_hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ env.CARGO_SOURCE_CACHE_PATHS }}
+          key: ${{ steps.setup.outputs.cargo_sources_primary_key }}
 
   web:
     needs: [plan]
@@ -157,26 +200,30 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/verify-setup
         with:
+          tool-cache: 'cargo-sources'
           node: 'true'
       - name: Web packages
         run: cargo xtask web-bootstrap
       - name: Restore the Playwright browsers
         id: playwright
+        if: needs.plan.outputs.playwright != 'none'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('web/package-lock.json') }}
-          restore-keys: playwright-${{ runner.os }}-
-      - name: Install the browsers
-        if: steps.playwright.outputs.cache-hit != 'true'
+          key: playwright-browsers-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('web/node_modules/playwright-core/browsers.json') }}
+          restore-keys: |
+            playwright-browsers-v1-${{ runner.os }}-${{ runner.arch }}-
+            playwright-${{ runner.os }}-
+      - name: Ensure Chromium and its system libraries
+        if: needs.plan.outputs.playwright != 'none'
         run: cargo xtask web-browser --with-deps
-      - name: Install the browser system libraries only
-        if: steps.playwright.outputs.cache-hit == 'true'
-        run: cargo xtask web-browser-deps
       - name: Web verification
+        env:
+          AC_PLAYWRIGHT: ${{ needs.plan.outputs.playwright }}
         run: cargo xtask ci-web
+      # PR cache saves are local to their merge ref; don't upload the same archive per PR.
       - name: Save the Playwright browsers (main only, on a miss)
-        if: github.event_name == 'push' && steps.playwright.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/main' && steps.playwright.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: ~/.cache/ms-playwright
@@ -201,4 +248,6 @@ jobs:
         if: github.event_name == 'pull_request' && needs.plan.outputs.execute == 'true'
         env:
           TREE: ${{ needs.plan.outputs.tree }}
+          CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          CI_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: cargo xtask-meta ci-record

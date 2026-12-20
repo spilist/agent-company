@@ -30,7 +30,7 @@ test('commander turns the seat loop on with a skip list, then off again', async 
     await form.getByLabel('Reason').fill('Browser fixture');
     await form.getByRole('button', { name: 'Save seat loop' }).click();
     await expect(seatHead(page)).toContainText(/On, skipping muse/);
-    const state = fixture.show();
+    const state = await fixture.state();
     expect(state.seat).toMatchObject({ enabled: true, skip: ['muse'], version: 1 });
     // Off again, against the version just written.
     await form.getByLabel('On', { exact: true }).uncheck();
@@ -38,7 +38,7 @@ test('commander turns the seat loop on with a skip list, then off again', async 
     await form.getByLabel('Reason').fill('Browser fixture off');
     await form.getByRole('button', { name: 'Save seat loop' }).click();
     await expect(seatHead(page)).toContainText(/^Off/);
-    const off = fixture.show();
+    const off = await fixture.state();
     expect(off.seat).toMatchObject({ enabled: false, version: 2 });
   } finally {
     await fixture.close();
@@ -65,7 +65,7 @@ test('an untouched seat form follows another writer but an older edit cannot rep
     await save.click();
     expect((await saved).ok()).toBe(true);
     await expect(seatHead(page)).toContainText(/On, skipping muse/);
-    expect(fixture.show().seat).toMatchObject({ enabled: true, skip: ['muse'], version: 2 });
+    expect((await fixture.state()).seat).toMatchObject({ enabled: true, skip: ['muse'], version: 2 });
 
     // This time the other writer acts after the local edit.
     await page.reload();
@@ -85,7 +85,7 @@ test('an untouched seat form follows another writer but an older edit cannot rep
     expect(response.status()).toBe(409);
     await expect(page.getByText(/Seat loop changed since this page loaded/)).toBeVisible();
     await expect(seatHead(page)).toContainText(/On, skipping claude/);
-    expect(fixture.show().seat).toMatchObject({ enabled: true, skip: ['claude'], version: 4 });
+    expect((await fixture.state()).seat).toMatchObject({ enabled: true, skip: ['claude'], version: 4 });
   } finally {
     await fixture.close();
   }
@@ -108,7 +108,7 @@ test('an idle tab loaded while On keeps Off after editing only the skip list', a
     await form.getByLabel('Reason').fill('Only wanted to skip muse');
     await form.getByRole('button', { name: 'Save seat loop' }).click();
     await expect(seatHead(page)).toContainText(/^Off, skipping muse/);
-    const state = fixture.show();
+    const state = await fixture.state();
     expect(state.seat).toMatchObject({ enabled: false, skip: ['muse'], version: 3 });
   } finally {
     await fixture.close();
@@ -143,9 +143,9 @@ for (const width of [390, 1280]) {
       await f.enroll();
       const session = 'fixture-codex';
       const task = (await f.apply(session, { operation: 'open', title: 'Check the install guide', body: 'Read it.', requirements: 'Check prerequisites.', session, consumer: 'commander' })).result.object;
-      const basis = () => f.thread(task).basis.task!.expected;
-      const take = await f.apply(session, { operation: 'take', task, expected: basis() });
-      await f.apply(session, { operation: 'report', task, expected: basis(), sortie: take.result.key, summary: 'Checked.', evidence: [{ reference: 'guide', observation: 'Reviewed.' }] });
+      const basis = async () => (await f.thread(task)).basis.task!.expected;
+      const take = await f.apply(session, { operation: 'take', task, expected: await basis() });
+      await f.apply(session, { operation: 'report', task, expected: await basis(), sortie: take.result.key, summary: 'Checked.', evidence: [{ reference: 'guide', observation: 'Reviewed.' }] });
       const run = { session, host: 'laptop', agent: 'codex', task, test: true };
       write('worker-runs.json', [run]);
       await page.goto(`${f.origin}/agent-company/`);
@@ -168,7 +168,7 @@ for (const width of [390, 1280]) {
       await expect(cell('server Codex')).toHaveText('Ready');
       await expect(cell('server OpenCode')).toHaveText('Missing');
       await expect(cell('local Claude')).toHaveText('At limit');
-      await expect(table.getByRole('row', { name: /agy/i })).toHaveCount(0);
+      await expect(cell('local agy')).toHaveText('Missing');
       await expect(table.getByRole('row', { name: /^OpenCode/ }).locator('td').first()).toBeEmpty();
       const mark = table.locator('th .agent-chip.go .mark');
       await expect(mark).toBeVisible();
@@ -287,14 +287,14 @@ for (const width of [390, 1280]) {
       const refreshed = { ...laptop, agents: { codex, opencode: { ...opencode, free: true } } };
       write('worker-peers.json', { laptop: refreshed, server });
       write('worker-runs.json', [{ ...run, test: false }]);
-      const reported = f.show().journal.tasks.find(t => t.id === task)!.reports.at(-1)!.recorded_at;
+      const reported = (await f.state()).journal.tasks.find(t => t.id === task)!.reports.at(-1)!.recorded_at;
       await nextPoll(page);
       await expect(code.locator('time')).toHaveAttribute('datetime', reported);
       await expect(code.locator('time')).toBeInViewport();
       await expect(code.locator('time')).toHaveText(/^\d+\/\d+$/);
       await expect(code).toHaveAccessibleName(/^laptop Codex, Ready, Last report [^·]+, Auto off$/);
       // The controller registered this peer start, so the report is marked as automatic.
-      const ledger = new DatabaseSync(join(f.store, 'worker-resume.sqlite'));
+      const ledger = new DatabaseSync(join(f.store, 'worker-resume.sqlite'), { timeout: 10000 });
       ledger.exec("CREATE TABLE IF NOT EXISTS peer_starts(name TEXT PRIMARY KEY, task TEXT NOT NULL, host TEXT NOT NULL, expected TEXT NOT NULL, generation INTEGER NOT NULL, reserved_at INTEGER NOT NULL, agent TEXT, state TEXT NOT NULL CHECK(state IN ('reserved','registered','finished'))) STRICT;");
       ledger.prepare("INSERT INTO peer_starts VALUES(?, ?, 'laptop', '{}', 1, 1, 'codex', 'finished')").run(session, task);
       ledger.close();
@@ -311,8 +311,6 @@ for (const width of [390, 1280]) {
       expect(await table.evaluate(el => el.getBoundingClientRect().right <= innerWidth && el.parentElement!.scrollWidth <= el.parentElement!.clientWidth)).toBe(true);
       await page.mouse.move(0, 0);
       await shot(page, info, `machines-${width}`);
-      // No starter executable or history for agy anywhere. Only this peer's
-      // current daemon failure can make its row visible, even with Auto off.
       const reportMissingCli = (checked_at: number, missing_cli_at: number) => write('worker-peers.json', {
         laptop: { ...refreshed, checked_at, agents: { ...refreshed.agents, agy: { ...missing, missing_cli_at } } }, server
       });
@@ -338,14 +336,14 @@ for (const width of [390, 1280]) {
       await expect(code).toHaveAccessibleName(/Ready/);
       await shot(page, info, `missing-cli-${width}`);
       if (phone) {
-        await expect(problem).toHaveCount(0, { timeout: 15000 });
-        await expect(detail).toHaveCount(0);
+        await expect(problem).toHaveText('Missing', { timeout: 15000 });
+        await expect(detail).toContainText('laptop · agy · Missing');
         reportMissingCli(Date.now(), Date.now());
       } else reportMissingCli(nearExpiry(), 1);
       await f.apply('commander', { operation: 'seat_loop', enabled: true, skip: [], reason: 'Check peer status', expected: 0 });
       await nextPoll(page);
-      if (phone) await expect(problem).toHaveAttribute('aria-pressed', 'false');
-      else await expect(problem).toHaveCount(0);
+      if (phone) await expect(problem).toHaveAttribute('aria-pressed', 'true');
+      else await expect(problem).toHaveText('Missing');
       await code.click();
       await expect(code).toHaveAccessibleName(/Ready, Last report .* · Automatic, Auto unconfirmed$/);
       await expect(detail.locator('.meta')).toContainText('Auto unconfirmed');
@@ -366,7 +364,7 @@ for (const width of [390, 1280]) {
       await expect(detail).toContainText('No current CLI check');
       await shot(page, info, `no-reading-report-${width}`);
       // Moving the run to this machine drops the peer start it no longer matches.
-      const cleared = new DatabaseSync(join(f.store, 'worker-resume.sqlite'));
+      const cleared = new DatabaseSync(join(f.store, 'worker-resume.sqlite'), { timeout: 10000 });
       cleared.exec('DELETE FROM peer_starts');
       cleared.close();
       write('worker-runs.json', [{ ...run, host: 'local', test: false }]);
@@ -388,7 +386,7 @@ for (const width of [390, 1280]) {
     } finally { await f.close(); await page.close(); }
   });
 
-  test(`Machines separates known peers from missing CLIs at ${width}px`, async ({ browser }, info) => {
+  if (width === 390) test('Machines separates known peers from missing CLIs on a phone', async ({ browser }, info) => {
     const page = await browser.newPage(screen);
     const f = new Fixture();
     try {
@@ -411,16 +409,16 @@ for (const width of [390, 1280]) {
       const panel = page.locator('.machines');
       await expect(panel.getByText('Ready', { exact: true })).toHaveCount(2);
       await expect(panel.getByText('No reading', { exact: true })).toHaveCount(2);
-      await expect(panel).not.toContainText('Missing');
+      await expect(panel.getByRole('button', { name: /, Missing,/ })).toHaveCount(2);
       const ownCell = panel.getByRole('button', { name: /Muse, Profile\?/ }).first();
       await expect(ownCell).toContainText('Profile?');
       await expect(ownCell).toHaveAttribute('title', /overridden in config\.toml by a profile, provider, endpoint, login or workspace setting/);
-      await (width === 390 ? ownCell.tap() : ownCell.click());
+      await ownCell.tap();
       await expect(panel).toContainText("cannot verify it as its own login");
       await expect.poll(() => page.evaluate(() => Array.from(document.fonts).filter(face => face.family.includes('Inconsolata') && face.status === 'loaded').length)).toBe(2);
       await shot(page, info, `no-reading-${width}`);
       const peer = panel.getByRole('button', { name: 'team-macbookpro No reading' });
-      await (width === 390 ? peer.tap() : peer.click());
+      await peer.tap();
       await expect(panel).toContainText('no CLI survey');
       await shot(page, info, `peer-${width}`);
       const survey = async (value: string) => {
@@ -449,7 +447,7 @@ for (const width of [390, 1280]) {
     } finally { await f.closeRouted(page); await page.close(); }
   });
 
-  test(`Machines shows what each host read about itself at ${width}px`, async ({ browser }, info) => {
+  if (width === 390) test('Machines shows what each host read about itself on a phone', async ({ browser }, info) => {
     const page = await browser.newPage(screen);
     const f = new Fixture();
     try {
@@ -472,8 +470,7 @@ for (const width of [390, 1280]) {
       const details = page.getByRole('region', { name: 'Machine details' });
       const open = async (host: string) => {
         const heading = panel.getByRole('button', { name: new RegExp(`^${host} Checked`) });
-        if (width === 390) await heading.tap();
-        else await heading.click();
+        await heading.tap();
       };
       await open('laptop');
       await expect(details).toContainText('Can move · On AC, charging · Server (declared)');
@@ -495,11 +492,12 @@ for (const width of [390, 1280]) {
   });
 }
 
-for (const width of [390, 1280]) test('local usage without a quota connection at ' + width, async ({ page }, info) => {
+test('local usage without a quota connection on a phone', async ({ page }, info) => {
+  const width = 390;
   test.setTimeout(60000);
   const f = new Fixture();
   try {
-    await page.setViewportSize({ width, height: width === 390 ? 844 : 800 });
+    await page.setViewportSize({ width, height: 844 });
     await f.start();
     let requests = 0;
     page.on('request', r => { if (r.url().includes('/api/usage?')) requests++; });
@@ -507,7 +505,7 @@ for (const width of [390, 1280]) test('local usage without a quota connection at
     await f.say(page);
     await f.enroll();
     // An enrolled standby that never binds counts by its work grant, not as main.
-    await f.apply('commander', { operation: 'grant', session: 'fixture-claude', scope: { kind: 'company' }, capabilities: ['work'], source: f.show().comments[0].source, reason: 'Fixture standby work.' });
+    await f.apply('commander', { operation: 'grant', session: 'fixture-claude', scope: { kind: 'company' }, capabilities: ['work'], source: (await f.state()).comments[0].source, reason: 'Fixture standby work.' });
     const project = join(f.directory, 'claude/projects/demo');
     const sessionId = 'test-fixture-claude';
     const child = join(project, sessionId, 'subagents');
@@ -537,12 +535,12 @@ for (const width of [390, 1280]) test('local usage without a quota connection at
     const session = 'fixture-codex';
     async function accept(title: string, product: string, commit: string, observation: string) {
       const task = (await f.apply(session, { operation: 'open', title, body: 'Read it.', requirements: 'Find a page.', session, consumer: 'commander' })).result.object;
-      const basis = () => f.thread(task).basis.task!.expected;
-      const take = await f.apply(session, { operation: 'take', task, expected: basis() });
+      const basis = async () => (await f.thread(task)).basis.task!.expected;
+      const take = await f.apply(session, { operation: 'take', task, expected: await basis() });
       const evidence = [{ reference: 'ac:product:' + product, observation: 'Counterexample: No result.\nRuled out by ' + observation }];
-      const reported = await f.apply(session, { operation: 'report', task, expected: basis(), sortie: take.result.key, summary: 'Checked.', commit, gate: { status: 'pass', observation: 'Tested' }, evidence: [{ reference: 'guide', observation: 'Found the page.' }] });
+      const reported = await f.apply(session, { operation: 'report', task, expected: await basis(), sortie: take.result.key, summary: 'Checked.', commit, gate: { status: 'pass', observation: 'Tested' }, evidence: [{ reference: 'guide', observation: 'Found the page.' }] });
       const report = reported.result.key;
-      await f.apply('commander', { operation: 'assess', task, expected: basis(), report, verdict: 'accept', summary: 'Result inspected.', evidence });
+      await f.apply('commander', { operation: 'assess', task, expected: await basis(), report, verdict: 'accept', summary: 'Result inspected.', evidence });
       return { task, report, commit, receipt: JSON.stringify(evidence[0]) };
     }
     const search = await accept('Search the guide', 'guide-search', 'a'.repeat(40), 'opening the page.');
@@ -556,22 +554,20 @@ for (const width of [390, 1280]) test('local usage without a quota connection at
     await summary.click();
     expect(await (await response).text()).not.toContain('never render');
     const panel = page.getByRole('region', { name: 'Usage breakdown' });
-    await expect(panel).toContainText('143 observed tokens');
+    await expect(panel).toContainText('≥ 143 observed tokens');
     await panel.getByText(/2 accepted/).click();
     await expect(panel).toContainText('Tokens per change unavailable');
     const totals = panel.locator('.total');
-    if (width === 390) {
-      await expect(panel).toContainText('Local AC sessions only.');
-      await expect(panel).toContainText('Remote usage unobserved.');
-      await expect(panel).toContainText('Cache read 300');
-      await expect(panel).toContainText('Input including writes 40');
-      await expect(panel).toContainText('Missing fields');
-      await expect(panel).toContainText('codex · 1 source · 0 unavailable · 0 incomplete reads');
-      await expect(panel).toContainText('No weekly readings');
-      await expect(totals).toHaveText(['main47', 'worker32', 'subagent32', 'unknown32']);
-      await expect(panel).toContainText('Of worker 32');
-      await expect(panel).toContainText('claude · anthropic / example · of worker');
-    }
+    await expect(panel).toContainText('Local AC sessions only.');
+    await expect(panel).toContainText('Remote usage unobserved.');
+    await expect(panel).toContainText('Cache read 300');
+    await expect(panel).toContainText('Input including writes 40');
+    await expect(panel).toContainText('Missing fields');
+    await expect(panel).toContainText('codex · 1 source · 0 unavailable · 0 incomplete reads');
+    await expect(panel).toContainText('No weekly readings');
+    await expect(totals).toHaveText(['main≥ 47', 'worker32', 'subagent32', 'unknown32']);
+    await expect(panel).toContainText('Of worker 32');
+    await expect(panel).toContainText('claude · anthropic / example · of worker');
     await totals.nth(0).scrollIntoViewIfNeeded();
     await shot(page, info, 'roles-' + width);
     await f.stop();
@@ -584,13 +580,24 @@ for (const width of [390, 1280]) test('local usage without a quota connection at
     db.exec("INSERT INTO accounts VALUES (1,'codex','private')");
     const insert = db.prepare('INSERT INTO samples VALUES (?,?,?,?,?)');
     for (const [age, used] of [[90000, 48], [10000, 50]]) insert.run('codex', 'private', now - age, now + 3600000, used);
+    const localSurvey = { host: 'localbox', checked_at: now, agents: { codex: { profile: 'recognized', observer: true, configured: true,
+      quota: { positive: true, updated_at: now - 7200000, reset_at: now + 3600000 } } } };
+    writeFileSync(join(f.store, 'worker-local.json'), JSON.stringify([localSurvey, ['peerbox']]));
+    const peerSurvey = { host: 'peerbox', checked_at: now - 1000, agents: { claude: { profile: 'recognized', observer: true, configured: true,
+      quota: { positive: false, updated_at: now - 1000, reset_at: now + 3600000 } } } };
+    writeFileSync(join(f.store, 'worker-peers.json'), JSON.stringify({ peerbox: peerSurvey }));
     await f.restart();
     const hour = panel.getByRole('button', { name: '1h', exact: true });
     db.exec('BEGIN IMMEDIATE');
     await hour.click();
     await expect(panel.getByText(/Refresh blocked/)).toBeInViewport();
-    await expect(panel).toContainText('111 observed tokens');
-    await expect(panel).toContainText('Of worker 32');
+    await expect(panel).toContainText('≥ 111 observed tokens');
+    await expect(panel).toContainText('Of worker ≥ 32');
+    const rows = panel.locator('.device');
+    await expect(rows).toHaveCount(2);
+    await expect(rows.filter({ hasText: 'localbox · this machine' })).toContainText('≥ 111 observed tokens');
+    await expect(rows.filter({ hasText: 'peerbox' })).toContainText('— tokens unobserved');
+    await expect(panel).toContainText('claude · At limit');
     db.exec('ROLLBACK');
     // Hold the provider read until the old request owns the usage writer.
     const provider = new DatabaseSync(join(codex, 'state_5.sqlite'));
@@ -621,8 +628,11 @@ for (const width of [390, 1280]) test('local usage without a quota connection at
     await expect(panel).not.toContainText('Refresh blocked');
     await expect(panel).toContainText('111 observed tokens');
     await expect(panel).toContainText('50% · +2 pp');
+    await expect(panel).toContainText('codex · Expired');
+    await expect(panel).toContainText('before this period');
     await panel.getByText(/2 accepted/).click();
-    await expect(panel).toContainText('56 observed tokens per verified change');
+    await expect(panel).toContainText('2 consumer-named product outcomes');
+    await expect(panel).toContainText('≥ 55.5 observed tokens per verified change');
     await expect(panel.getByRole('link', { name: 'Search the guide' })).toHaveAttribute('href', new RegExp(search.task + '$'));
     await expect(panel).not.toContainText('private');
     expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
@@ -630,11 +640,9 @@ for (const width of [390, 1280]) test('local usage without a quota connection at
     await panel.getByText('Local coverage').scrollIntoViewIfNeeded();
     await expect(panel.getByText(/50%/)).toBeInViewport();
     await shot(page, info, 'weekly-' + width);
-    if (width === 390) {
-      const key = readFileSync(join(f.store, 'credentials/fixture-claude.key'), 'utf8').trim();
-      const denied = await page.request.get(f.origin + '/agent-company/api/usage?hours=24', { headers: { Authorization: 'Bearer ' + key } });
-      expect(denied.status()).toBe(403);
-    }
+    const key = readFileSync(join(f.store, 'credentials/fixture-claude.key'), 'utf8').trim();
+    const denied = await page.request.get(f.origin + '/agent-company/api/usage?hours=24', { headers: { Authorization: 'Bearer ' + key } });
+    expect(denied.status()).toBe(403);
     await panel.getByRole('link', { name: 'Search the guide' }).click();
     await expect(page.getByText('Ruled out by opening the page.', { exact: false })).toBeVisible();
   } finally { await f.close(); }

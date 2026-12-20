@@ -135,11 +135,25 @@ The entry starts only on a loopback address, with a session credential, an exist
   [run](mcp_http.rs#run) serves without a graceful shutdown, so stopping the process ends it at once, without waiting for open connections: nothing is held between requests, and a stalled caller must not delay a stop.
 - `read` offers and runs only the tools without arguments; `write` adds `record_statement`, `propose_goal` and `suggest_answer`.
 - `status` also carries `board`, the lines of `ac workspace look` for the connected session without the local endpoint and credential path.
+  The [controller](server/state.rs#snapshot) renders the board and selects the connected thread, frames and interpretations together on the authenticated look path.
+  An older controller returns ordinary look data, which the bridge rejects without retrying a full snapshot.
   The board names goals, tasks, sessions, panes, conversations, questions, standing conditions and reports across the company, with their states, counts, waiting reasons and build timing, and holds no message text.
 - Each admitted JSON-RPC message writes one line to standard error with its method, the tool name or the requested protocol version and client name, and the number of requests refused since the previous admitted message, not counting the refusals written as their own line.
   A request with the token that is refused for its `Origin` or protocol version writes one line with that value, quoted and cut to 80 characters, or `undecodable`.
   A request refused without the token writes nothing and is only counted.
   Arguments, results and the token are not written.
+
+The [local watch check](mcp_check.rs#run) uses the existing token on loopback without redirects or proxies.
+It validates initialization and tool discovery, then compares the authenticated initialization metadata with the local digest of the executable device and inode captured at startup.
+Run both through the same installed file. A separate copy counts as different even with identical bytes.
+A mismatch or missing identity leaves the read unverified and avoids polling a legacy full snapshot.
+Only a successful tool result with the expected thread and board confirms the local read.
+A refused connection on initialization leaves the check unknown while a listener may be starting.
+The existing unknown deadline covers persistent unavailability.
+Only the fixed no-listener message accompanies this exit through watch.
+Authentication, discovery, executable or read failures require attention immediately.
+A check response over 16 MiB leaves the read unverified and identifies the monitor limit separately from a workspace read limit.
+[Supervision](../../../../docs/Install.md#supervise-a-local-mcp-entry) routes a fixed diagnostic through watch and keeps external client confirmation separate.
 
 The entry carries the role of its session, so a holder of the token writes in the thread as that session whatever role it later receives.
 The [process test](command_test/mcp_http.rs) runs the entry on a real socket and checks near-miss tokens against real reads and writes, refusal before an unsent body, reconnection, origins and protocol versions with and without the token, work from another conversation on the board without its text, a reply read back, a token replaced or removed while an admitted request's body is awaited, token replacement, file access and links, what the entry writes about itself, read mode and the start refusals.
@@ -293,6 +307,7 @@ Cancellation is not stale visibility: a question on cancelled work simply leaves
 New text alone does not invalidate the answer — main writing "ignore these options" does not cancel the question, and the commander's pressed option is still accepted, so main who changes his mind must replace or withdraw it.
 A notification goes out once per question inside the push eviction window (a superseding question is a new decision).
 The [device registry](push/devices.rs) supplies `push_devices` (registered) and `push_decisions` (a selected route with decision notifications enabled) to `show` and `look`. An absent registry means zero, an unreadable registry means unknown. Neither count establishes receipt on any phone.
+With a current schema, [opening the registry](push/devices.rs#open) skips the migration transaction so a lookup cannot lock out the [board read](push/devices.rs#readonly_state) and change the state tag; that read supplies both counts and the full-configuration fingerprint, so equal counts with a real setting change still change the tag.
 The [delivery summary](push/mod.rs) exposes counts only. In `push_delivery`, `retrying` includes retries already due and `uncertain` includes in-flight handoffs for decisions. The existing global `rejected`, `captureFailed`, `dropped` and `uncertainExpired` totals are historical. The state tag follows these counts, including expiry.
 [Browser settings](server/push.rs) report `registered` for that device. Saving with `registerOnly` checks for an existing choice under the dispatch lock before changing a subscription.
 For `answer`, the `basis`, `covered` and `previous` guards all mean subject equality (old `response_basis` and a fresh basis both pass while the subject holds); `covered` is not an exact coverage-prefix check there, while `frame`, `question`, `interpret`, `work`, `propose` and `publish` keep the exact basis check.
@@ -301,16 +316,35 @@ The asker (main) replaces a stale question with `supersedes`; the commander open
 `wip` sets the open-goal limit, commander only, from 1 to 100 with a reason; at or above the limit `open` and a new-mission `interpret` are refused with the open count and the limit, while `work` under an existing goal still opens, and `show` carries `wip` with `max_open_goals`, `open_goals` and `full`.
 `retro` sets the KST clock time and the interval of 1 to 168 hours. Only the commander can change these settings, with a reason.
 The controller posts one summary to a new conversation routed to main for each due period.
-The opening section uses [retroAction](../journal/spec/Board.lean) on distinct tasks created by work interpretations of earlier retro conversations.
-It carries unfinished work forward and shows accepted work when the matching assessment is at least as recent as the previous post, including ties at millisecond precision.
+The opening section uses [retroAction](../journal/spec/Board/Retro.lean) on distinct tasks created by work interpretations of earlier retro conversations.
+It carries unfinished work forward and shows accepted work when the matching assessment's journal sequence is strictly after the previous publication's checkpoint; a store without every checkpoint reconciles accepted work once with the broader legacy scope.
 Acceptance concerns the task only. The consumer is asked to compare evidence when the same event recurs and reply with an experiment or reason to defer.
 The heading and whole rows have a 2048-byte budget, with new acceptances first and task IDs ordered within each group.
 An overflow notice points to the source conversations’ derived tasks and journal history.
 It records open goal capacity, accepted work, reports of waiting, commander answers, open promises and the approximation for legacy activity.
 The historical `retro.latest.next_proposal` field carries the summary for new windows. Older records keep their original text.
+Section counts and rows use the same sequence boundaries, so overlapping display seconds or clock rollback neither duplicate nor omit a consumed record.
 Main chooses follow-up work within the existing goals. A concrete decision reserved to the commander requires a separate question.
 A scheduled report creates no question or decision push and preserves earlier questions and the schedule.
-The period check is translated from `retroDue`. Process tests exercise KST timing, collection and two periods around an explicit decision.
+The [controller](retro.rs#tick) first waits for a configured KST time strictly after installation.
+At 24 hours, publish on the first check at or after that clock time each KST day, even if yesterday's post arrived hours late.
+A later clock setting or a backward clock adjustment cannot reopen a day already served.
+The [idle wait](retro.rs#until_minute) ends at the next minute so the [five-second poll](server/clock.rs#every) can check even a 23:59 schedule before midnight.
+Other periods retain both the elapsed interval since publication and the KST time of day as lower bounds.
+After downtime, one eligible post records the display window from installation or the previous window end through the current check.
+The previous end identifies the KST day served even for older rows whose comment was recorded later.
+Once valid journal, request and comment sequence checkpoints exist, the strict sequence after each checkpoint is the exclusive lower coverage boundary for its records: a record committed before the publication that saved its sequence never recurs, and a record committed after it appears exactly once in the next post even when it is backdated or shares the previous window end's second. The date window remains display metadata. The [boundary analysis](<../../../../docs/design/reviews/Retro Publication Boundaries.md>) explains the transition. When an existing store lacks any required sequence checkpoint, the next post reconciles all recorded history once and labels that broader scope, which can include entries from before installation; subsequent posts use the transactionally saved checkpoints.
+A failed [publication](retro.rs#publish) rolls back its conversation, body and window together, leaving the same period eligible for retry.
+The [summary](retro/summary.rs#details) keeps the UTC bounds, linked actions, counts and daily readings within 10 KiB, reserving room for delivery headers and quoting under the [delivery limit](<delivery/Delivery Contract.md>).
+It includes whole rows as space permits and gives each section’s omitted count.
+When rows are skipped, the post names its own comment ID in `ac workspace show ENDPOINT CREDENTIAL_FILE`.
+That comment’s `retro_omitted` records the skipped task, assessment, report, answer and promise IDs under `tasks`, `assessments`, `reports`, `answers` and `promises`, and one array of comment IDs per skipped friction group under `friction`.
+Read the matching journal records or comments by ID, using `amended.original` for the original text of a corrected comment.
+The [writer](operations/support.rs#append_anchored) includes these references in the source digest and the [reader](store/comments.rs#comments_for) returns them with the post.
+Older posts and posts without omissions have no index.
+The generated [retroInterval and retroDue](../journal/spec/Board/Retro.lean) check eligibility using calendar facts sampled again inside the write transaction.
+[Clock tests](retro/clock_tests.rs#late_daily_posts_do_not_move_tomorrows_clock) exercise the database and actual body independently of the theorem.
+Process tests cover routing and collection around an explicit decision.
 `take`, `report`, `wait`, `assess`, `revise` and `cancel` identify a task and use its observed journal basis.
 A `take` that follows a `reject` delivers the latest reject in its result with current requirements and as a `controller` comment in the same transaction; a reject whose requirements differ is marked for the older revision, and `worker start` appends the same summary to its prompt.
 A supervisor can use one typed field on `wait`, either `worker_limit` for an [OpenCode limit](<worker/Worker Contract.md#opencode-worker-limits>) or `worker_idle` for [idle work](<worker/Worker Contract.md#idle-after-taking-work>).
@@ -583,6 +617,8 @@ Until a worker's rows are retracted they follow the ordinary rule above and stay
 
 ### Occurrences
 
+The [connector cutover diagnosis](<../../../../docs/design/reviews/Connector Health Cutover.md>) records the MCP notification failure and recovery boundary.
+
 An occurrence is one stretch in which a standing condition needs someone; the [design](<../../../../docs/design/Duty Run.md>) records the choice, and this is its first step, without a provider run.
 [Duty.lean](duty/spec/Duty.lean) defines it: an occurrence begins when a condition without one is seen at attention, or has stayed unknown longer than the `unknown_seconds` its reporter stated, 900 when it stated none.
 It ends when the condition has been reported fine for the reporter's `settle_seconds`, 300 when it stated none and 0 to 86400, or is no longer reported.
@@ -602,13 +638,13 @@ Beginning an occurrence removes ended ones that the Lean rule does not keep: tho
 A summary loses Unicode format characters and line and paragraph separators where the reporter reads it and again where the controller stores it, and a subject that contains one is refused; Lean holds the list of ranges.
 
 For a condition's occurrence the controller tells nobody.
-The `observe` receipt lists the reporter's open occurrences under `occurrences.open` with each one's request key and whether it was told, and while one is untold also the registered sessions, the main session, main's conversation and each session's earliest conversation of its own.
+The `observe` receipt lists the reporter's open occurrences under `occurrences.open` with each one's request key and whether it was told. When an occurrence is untold or was told with the missing-listener diagnosis, it also gives registered sessions, the main session, main's conversation and each session's earliest conversation of its own.
 `ac workspace watch` decides from that and from its local checks file, where a check may name an `owner` session.
 The owner counts only if it is registered, is not main and has a conversation whose target is that session and that is still routed to it; a session without one is treated as gone, because the workspace records no end of a session.
 The reporter sends one ordinary `comment` under its own identity to the owner's conversation.
 Without an eligible owner the occurrence waits on the board by default.
 A check with `"notify_main_if_unowned": true` instead sends that comment to main's conversation if its current reading is at attention or unknown.
-Each report considers only open, untold occurrences, so enabling the option skips ended occurrences and never repeats a post to an owner.
+Each report considers open, untold occurrences, and a told MCP occurrence that began with a missing listener may receive one additional diagnostic for each distinct fixed MCP fault. A stable follow-up key and the persisted comment prevent repeating that follow-up across restarts.
 Main's conversation is the one whose target is main, that follows the main role and that the commander wrote to most recently, the later-created first among equals; nobody else's comment moves it.
 The snapshot names it as `main_conversation`, and a [hold](<delivery/Delivery Contract.md#delivery-class>) there batches outage posts because their author is an automated source.
 The comment says what the condition reads at that moment, that it is an observation and not an instruction, and then the check's summary line quoted as data.
@@ -629,7 +665,7 @@ Lean decides the placement from whether the post exists and whether it is in a c
 The ownerless count that gates the design's second step is `told_main` plus `untold`; an occurrence that ended before its reporter could post counts as untold whoever its check names, and one that began earlier than the seven days is not counted however long it stays open.
 
 [Duty.tla](duty/spec/Duty.tla) checks one condition against the [rule tables generated from Lean](duty/spec/generated/DutyRules.tla) with reports applied in any order or lost, requests delivered again, and the reporter and the controller restarted.
-There is at most one post per occurrence, no post without an occurrence, no new occurrence before the previous one was reported fine for the settle time or dropped, and nothing open once settled fine or absence was applied.
+The formal model covers at most one initial post per occurrence; the later fixed MCP diagnostics following a missing listener is outside that model and relies on the persistent follow-up key and integration tests. There is no post without an occurrence, no new occurrence before the previous one was reported fine for the settle time or dropped, and nothing open once settled fine or absence was applied.
 Each `Duty-FAULT.cfg` beside [Duty.cfg](duty/spec/Duty.cfg) sets `Fault`, and the gate requires the check it names to fail: `fresh_key`, a new request key for each attempt, and `volatile_keys`, a controller that forgets applied keys when it restarts, fail the first; `unknown_ends` and `flap_ends`, unknown or unsettled fine ending an occurrence, fail the third; `never_ends` fails the last.
 In this model the request key alone carries the once-only checks: a reporter that asks again for an occurrence already told still passes, and the Lean rule for telling is what forbids that.
 [Outage.tla](duty/spec/Outage.tla) checks one reporter that goes quiet, returns and settles, with the controller's clock before or after the return and every step taken from the generated table.

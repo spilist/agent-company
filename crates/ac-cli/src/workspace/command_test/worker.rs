@@ -443,7 +443,7 @@ fn product(w: &Workspace, root: &Path, engine: &str) -> (PathBuf, PathBuf, PathB
 }
 
 fn product_prompt(prompt: &str) {
-    for word in [TASK, "AGENTS.md", "keep your work inside", "workspace show", "describe take comment report wait acknowledge", "comments", "amended.digest", "source.snapshot", "immediately before reporting", "use subagents for independent parts", "does not replace the main's or commander's review", "you decide when to split", "cannot start or fails", "say so on the conversation"] {
+    for word in [TASK, "AGENTS.md", "keep your work inside", "workspace show", "describe take comment report wait acknowledge", "comments", "amended.digest", "source.snapshot", "immediately before reporting", "use subagents for independent parts", "does not replace the main's or commander's review", "you decide when to split", "cannot start or fails", "say so on the conversation", "no time or turn limit", "a large task is never a reason to stop", "not a block: run slow checks as background tasks", "without a report or a wait is a failure", "concrete dependency you cannot resolve yourself", "who can unblock it (including main)", "observable evidence that permits resuming", "You cannot take a wait back", "Only the wait for the credential file is bounded"] {
         assert!(prompt.contains(word), "Missing {word} in {prompt}");
     }
     for local in [".agents/skills", "xtask", "Landing.md", "spilist/"] {
@@ -491,6 +491,7 @@ mod worker_ended_test;
 mod worker_exit_test;
 #[path = "worker_opencode_test.rs"]
 mod worker_opencode_test;
+#[path = "worker_limit_test.rs"] #[rustfmt::skip] mod worker_limit_test;
 #[path = "worker_pi_failure_test.rs"]
 mod worker_pi_failure_test;
 #[path = "worker_resume_test.rs"]

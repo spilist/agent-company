@@ -5,9 +5,9 @@ use std::env;
 use std::io::{self, BufRead, BufReader, Write};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode, Stdio};
+use std::process::{Child, Command, ExitCode, ExitStatus, Stdio};
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 unsafe extern "C" {
     fn close(fd: i32) -> i32;
@@ -416,43 +416,75 @@ fn audit(trace: impl BufRead, targets: Targets, exited: mpsc::Sender<()>) -> io:
     Ok(())
 }
 
+fn local_targets() -> io::Result<Targets> {
+    let exe = env::current_exe()?;
+    let root = exe.parent().unwrap().parent().unwrap().to_owned();
+    let home = env::home_dir().ok_or_else(|| io::Error::other("missing HOME"))?;
+    Targets::new(root, home)
+}
+
 fn run() -> io::Result<()> {
     let mut args = env::args_os().skip(1).peekable();
     if args.peek().is_none() {
         return Err(io::Error::other("usage: target/isolated COMMAND [ARG...]"));
     }
-    let root = env::current_exe()?
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .to_owned();
-    let home = env::home_dir().ok_or_else(|| io::Error::other("missing HOME"))?;
-    let targets = Targets::new(root, home)?;
-    let mut child = sandbox(&targets)?
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .spawn()?;
+    let targets = local_targets()?;
+    const LIMIT: Duration = Duration::from_secs(20 * 60);
+    supervise(sandbox(&targets)?.args(args), targets, LIMIT)
+}
+
+const GRACE: Duration = Duration::from_secs(3);
+
+fn wait_until(child: &mut Child, deadline: Instant) -> io::Result<Option<ExitStatus>> {
+    loop {
+        let status = child.try_wait()?;
+        if status.is_some() || Instant::now() >= deadline {
+            return Ok(status);
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn supervise(cmd: &mut Command, targets: Targets, limit: Duration) -> io::Result<()> {
+    let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).spawn()?;
+    let mut deadline = Instant::now() + limit;
     let trace = BufReader::new(child.stdout.take().unwrap());
     let (tx, rx) = mpsc::channel();
     let reader = std::thread::spawn(move || audit(trace, targets, tx));
-    // EOF drops the sender. The leader's exit starts a deadline for strace
-    // to reap all other processes, including any forgotten servers.
-    if rx.recv().is_ok()
-        && rx.recv_timeout(Duration::from_secs(3)) == Err(mpsc::RecvTimeoutError::Timeout)
-    {
-        let _ = child.kill();
-        child.wait()?;
-        return Err(io::Error::other(
-            "processes still running after the test exited",
-        ));
+    let mut failure = format!("sandbox timed out after {limit:?} before traced test exit");
+    loop {
+        match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+            Ok(()) => {
+                deadline = deadline.min(Instant::now() + GRACE);
+                failure = "processes still running after the test exited".into();
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                if let Some(status) = wait_until(&mut child, deadline.min(Instant::now() + GRACE))?
+                {
+                    return finish(status, reader.join().unwrap());
+                }
+                failure = "sandbox still running after trace closed".into();
+                break;
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => break,
+        }
     }
-    let status = child.wait()?;
+    child
+        .kill()
+        .map_err(|e| io::Error::other(format!("{failure}: killing sandbox: {e}")))?;
+    if wait_until(&mut child, Instant::now() + GRACE)?.is_none() {
+        return Err(io::Error::other(format!(
+            "{failure}: sandbox did not exit after kill"
+        )));
+    }
+    Err(io::Error::other(failure))
+}
+
+fn finish(status: ExitStatus, audit: io::Result<()>) -> io::Result<()> {
     if !status.success() {
         return Err(io::Error::other(format!("sandbox exited with {status}")));
     }
-    reader.join().unwrap()
+    audit
 }
 
 fn main() -> ExitCode {

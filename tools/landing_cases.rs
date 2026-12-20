@@ -154,3 +154,46 @@ pub fn run(kind: &str, dir: &Path) {
     }
     println!(r#"{{"ok":true}}"#);
 }
+
+pub fn arrival(args: &[&str]) {
+    let [prompt, head, provider] = args else {
+        panic!()
+    };
+    assert!(matches!(*provider, "claude" | "pi"));
+    let text = fs::read_to_string(prompt).unwrap();
+    assert!(text.contains("Land the change") && text.contains("diff --git"));
+    if Path::new("defer-arrival").exists() {
+        println!(
+            "{}",
+            json!({"provider":provider,"head":head,"verdict":"defer","detail":"unread scope"})
+        );
+        return;
+    }
+    if Path::new("invalid-arrival").exists() {
+        println!("pass");
+        return;
+    }
+    if Path::new("self-arrival").exists() {
+        println!(
+            "{}",
+            json!({"provider":"codex","head":head,"verdict":"pass","detail":"same author"})
+        );
+        return;
+    }
+    let block = Path::new("reject-arrival").exists();
+    if block {
+        assert!(Path::new("caller").exists());
+        let marker = Path::new(prompt).with_file_name("previous");
+        if !marker.exists() {
+            fs::write(marker, provider).unwrap();
+            std::process::exit(1);
+        }
+        assert_ne!(fs::read_to_string(marker).unwrap(), *provider);
+    }
+    println!(
+        "{}",
+        serde_json::json!({"provider":provider,"head":head,
+                "verdict":if block {"block"} else {"pass"},
+                "detail":if block {"retry loses the marker"} else {"checked merged caller"}})
+    );
+}

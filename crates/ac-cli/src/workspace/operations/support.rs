@@ -69,15 +69,18 @@ fn is_main_author(db: &Connection, actor: &str) -> bool {
         == Some(actor)
 }
 
-/// A comment that answers a work report, anchored to that report and to the
-/// report's commit as recorded at write time.
+pub(crate) enum Anchor<'a> {
+    Report(&'a str, Option<&'a str>),
+    Retro(Value),
+}
+
 pub(crate) fn append_anchored(
     db: &Connection,
     request: &Request,
     thread: &str,
     body: &str,
     images: &[String],
-    anchor: Option<(&str, Option<&str>)>,
+    anchor: Option<Anchor<'_>>,
     at: &str,
 ) -> Result<Source> {
     if images.is_empty() || !body.is_empty() {
@@ -104,14 +107,12 @@ pub(crate) fn append_anchored(
         }
         _ => "message",
     };
-    let (encoded, digest) = event_with_kind(db, request, thread, body, content, at, None, kind)?;
-    let (report, report_commit): (Option<String>, Option<String>) =
-        anchor.map_or((None, None), |(report, commit)| {
-            (
-                Some(report.to_owned()),
-                commit.map(|commit| commit.to_owned()),
-            )
-        });
+    let (report, report_commit, omitted) = match anchor {
+        Some(Anchor::Report(report, commit)) => (Some(report), commit, None),
+        Some(Anchor::Retro(ids)) => (None, None, Some(ids)),
+        None => (None, None, None),
+    };
+    let (encoded, digest) = event_with_kind(db, request, thread, body, content, at, omitted, kind)?;
     db.execute("INSERT INTO workspace_comments(id,thread,actor,body,recorded_at,source,digest,report,report_commit) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
         params![request.key,thread,request.actor,body,at,encoded,digest,report,report_commit])?;
     Ok(Source {
@@ -168,13 +169,13 @@ pub(crate) fn event_with_kind(
     body: &str,
     content: Vec<Value>,
     at: &str,
-    amends: Option<&str>,
+    omitted: Option<Value>,
     kind: &str,
 ) -> Result<(String, String)> {
     let mut record =
         json!({"provider":"ac.workspace","actor":request.actor,"parent":thread,"body":body});
-    if let Some(comment) = amends {
-        record["amends"] = json!(comment);
+    if let Some(ids) = omitted {
+        record["retro_omitted"] = ids;
     }
     record["main"] = json!(is_main_author(db, &request.actor));
     let event = Event {
@@ -212,4 +213,60 @@ pub(crate) fn append_notice(
         params![request.key, thread, request.actor, body, at, encoded, digest],
     )?;
     Ok(())
+}
+
+pub(super) fn company_main_pickup(
+    db: &rusqlite::Connection,
+    request: &super::super::types::Request,
+    assigned: Option<&str>,
+) -> super::super::Result<bool> {
+    use super::super::{
+        authority, lifecycle,
+        types::{Capability, Command, Scope},
+    };
+    if !matches!(request.command, Command::Take { .. }) {
+        return Ok(false);
+    }
+    let Some(main) = lifecycle::main_session(db)? else {
+        return Ok(false);
+    };
+    let Some(thread) = request.command.thread() else {
+        return Ok(false);
+    };
+    let main_route: bool = db.query_row(
+        "SELECT route_role IS 'main' FROM workspace_threads WHERE id=?1",
+        [thread],
+        |row| row.get(0),
+    )?;
+    Ok(main_route
+        && assigned == Some(main.as_str())
+        && assigned != Some(&request.actor)
+        && authority::grants(db)?.iter().any(|g| {
+            g.revoked_at.is_none()
+                && g.grant.session == request.actor
+                && matches!(g.grant.scope, Scope::Company)
+                && g.grant.capabilities.contains(&Capability::Work)
+        }))
+}
+
+pub(super) fn company_route_return(
+    db: &rusqlite::Connection,
+    request: &super::super::types::Request,
+    assigned: Option<&str>,
+) -> super::super::Result<bool> {
+    use super::super::{
+        authority,
+        types::{Capability, Command, Scope},
+    };
+    let Command::ReturnThread { session, .. } = &request.command else {
+        return Ok(false);
+    };
+    Ok(session == &request.actor
+        && assigned == Some(request.actor.as_str())
+        && authority::grants(db)?.iter().any(|g| {
+            g.revoked_at.is_none()
+                && g.grant.session == request.actor
+                && matches!(g.grant.scope, Scope::Company)
+                && g.grant.capabilities.contains(&Capability::Work)
+        }))
 }

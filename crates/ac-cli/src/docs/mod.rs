@@ -18,6 +18,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+const ADR_DIR: &str = "docs/adr";
+
 #[derive(Debug, Serialize, PartialEq, Eq)]
 pub struct Violation {
     pub rule: String,
@@ -205,6 +207,7 @@ pub const HELP: &str =
                        whose entries must still exist unmarked.
   --profile files      Refuse archives and oversized files of any kind (paths default to docs).
   --lengths            With the files profile, check source lengths and print totals.
+  --comments           With --lengths, list every file that still holds comment lines as path<TAB>kind<TAB>count.
   --base REV           With --lengths, compare lengths against base revision REV
                        (default: merge-base of HEAD and origin/main, else HEAD).
   --json               Print per-file diagnostics as JSON.
@@ -262,6 +265,7 @@ pub fn run(args: &[String]) -> Result<bool, String> {
     };
     let mut json = false;
     let mut lengths = false;
+    let mut comments = false;
     let mut base: Option<String> = None;
     let mut profile = Profile::Metadata;
     let mut paths = Vec::new();
@@ -270,6 +274,7 @@ pub fn run(args: &[String]) -> Result<bool, String> {
         match arg {
             "--json" => json = true,
             "--lengths" => lengths = true,
+            "--comments" => comments = true,
             "--base" => {
                 let Some(rev) = args.next() else {
                     return Err("--base requires a revision\n{USAGE}".into());
@@ -305,9 +310,12 @@ pub fn run(args: &[String]) -> Result<bool, String> {
     if paths.is_empty() {
         paths.push(PathBuf::from(match profile {
             Profile::Metadata | Profile::Files => "docs",
-            Profile::Adr => "docs/adr",
+            Profile::Adr => ADR_DIR,
             Profile::Design => "docs/design",
         }));
+    }
+    if comments && (!lengths || !matches!(profile, Profile::Files) || json || action != "check") {
+        return Err("--comments requires --lengths with the files profile without --json".into());
     }
     if action == "graph" {
         let graph = relations::build(&paths).map_err(|error| error.to_string())?;
@@ -352,7 +360,8 @@ pub fn run(args: &[String]) -> Result<bool, String> {
     .map_err(|error| error.to_string())?;
     if lengths {
         reports.extend(
-            length::check(Path::new("."), base.as_deref()).map_err(|error| error.to_string())?,
+            length::check(Path::new("."), base.as_deref(), comments)
+                .map_err(|error| error.to_string())?,
         );
     }
     let valid = reports.iter().all(|report| report.errors.is_empty());

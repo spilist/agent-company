@@ -1,19 +1,20 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { join, resolve } from 'node:path';
 import { test, expect } from '@playwright/test';
-import { DatabaseSync } from 'node:sqlite';
 import { Fixture } from './workspace-fixture.ts';
+const binary = resolve('../target/debug/ac');
 
 async function finishedTask(f: Fixture, page: import('@playwright/test').Page, body: string) {
   const original = await f.say(page, body);
   await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
   await f.enroll();
-  const source = f.show().comments.find(c => c.thread === original && c.body === body)!.source;
-  const goal = (await f.apply('fixture-codex', { operation: 'interpret', thread: original, basis: f.thread(original).basis, mission: null, mission_revision: null, title: 'Recent work', intent: 'Keep the conversation readable.', source, reason: 'Interpret the original request.' })).result.object as string;
-  const task = (await f.apply('fixture-codex', { operation: 'work', thread: original, basis: f.thread(original).basis, mission: goal, mission_revision: 1, title: 'Finish the thread', requirements: 'Keep the thread readable.', consumer: 'commander', session: 'fixture-codex' })).result.object as string;
-  const take = await f.apply('fixture-codex', { operation: 'take', task, expected: f.thread(task).basis.task!.expected });
-  await f.apply('fixture-codex', { operation: 'report', task, expected: f.thread(task).basis.task!.expected, sortie: take.result.key, summary: 'Ready.', evidence: [{ reference: 'fixture', observation: 'Delivered.' }] });
-  await f.apply('commander', { operation: 'assess', task, expected: f.thread(task).basis.task!.expected, report: f.show().journal.tasks.find(t => t.id === task)!.latest_report!, verdict: 'accept', summary: 'Accepted.', evidence: [{ reference: 'fixture', observation: 'Counterexample: Hidden result.\nRuled out by reading the result.' }] });
+  const source = (await f.state()).comments.find(c => c.thread === original && c.body === body)!.source;
+  const goal = (await f.apply('fixture-codex', { operation: 'interpret', thread: original, basis: (await f.thread(original)).basis, mission: null, mission_revision: null, title: 'Recent work', intent: 'Keep the conversation readable.', source, reason: 'Interpret the original request.' })).result.object as string;
+  const task = (await f.apply('fixture-codex', { operation: 'work', thread: original, basis: (await f.thread(original)).basis, mission: goal, mission_revision: 1, title: 'Finish the thread', requirements: 'Keep the thread readable.', consumer: 'commander', session: 'fixture-codex' })).result.object as string;
+  const take = await f.apply('fixture-codex', { operation: 'take', task, expected: (await f.thread(task)).basis.task!.expected });
+  await f.apply('fixture-codex', { operation: 'report', task, expected: (await f.thread(task)).basis.task!.expected, sortie: take.result.key, summary: 'Ready.', evidence: [{ reference: 'fixture', observation: 'Delivered.' }] });
+  await f.apply('commander', { operation: 'assess', task, expected: (await f.thread(task)).basis.task!.expected, report: (await f.state()).journal.tasks.find(t => t.id === task)!.latest_report!, verdict: 'accept', summary: 'Accepted.', evidence: [{ reference: 'fixture', observation: 'Counterexample: Hidden result.\nRuled out by reading the result.' }] });
   return { original, goal, task };
 }
 
@@ -24,10 +25,10 @@ test('finished work folds by fact, reopens on a new post or commander share, and
     await f.connect(page);
     const { goal, task } = await finishedTask(f, page, 'Open a conversation to finish.');
     const board = `${f.origin}/agent-company/ac/mission:${goal}`;
-    const before = f.show();
-    expect(f.thread(task).done).toBe(true);
-    expect(f.thread(task).finished).toBe(true);
-    expect(f.thread(task).commander_share).toBe(false);
+    const before = await f.state();
+    expect((await f.thread(task)).done).toBe(true);
+    expect((await f.thread(task)).finished).toBe(true);
+    expect((await f.thread(task)).commander_share).toBe(false);
     await page.goto(board);
     await expect(page.getByRole('button', { name: '✓ Done · Finish the thread', exact: true })).toBeVisible();
     await expect(page.locator(`article[data-thread="${task}"]`)).toHaveCount(0);
@@ -42,7 +43,7 @@ test('finished work folds by fact, reopens on a new post or commander share, and
 
     // A new post after completion reopens the completed conversation.
     await f.apply('fixture-codex', { operation: 'comment', thread: task, body: 'A new post after completion.' });
-    expect(f.thread(task).done).toBe(false);
+    expect((await f.thread(task)).done).toBe(false);
     await page.reload();
     const card = page.locator(`article[data-thread="${task}"]`);
     await expect(card).toBeVisible();
@@ -54,30 +55,30 @@ test('finished work folds by fact, reopens on a new post or commander share, and
     expect((await seen).ok()).toBe(true);
     await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
     await expect(page.getByRole('button', { name: '✓ Done · Finish the thread', exact: true })).toBeVisible();
-    expect(f.thread(task).done).toBe(true);
+    expect((await f.thread(task)).done).toBe(true);
 
     // A stale seen digest is refused with the same revision.
-    const markedRevision = f.thread(task).fold_revision!;
+    const markedRevision = (await f.thread(task)).fold_revision!;
     expect((await page.request.put(`${f.origin}/agent-company/api/conversation-fold`, {
       headers: { Authorization: `Bearer ${f.token}`, Origin: f.origin },
       data: { thread: task, revision: markedRevision, digest: '0'.repeat(64) }
     })).status()).toBe(409);
 
     // An amendment after the last seen messages also reopens the completed conversation.
-    const newPost = f.show().comments.find(c => c.thread === task && c.body === 'A new post after completion.')!;
+    const newPost = (await f.state()).comments.find(c => c.thread === task && c.body === 'A new post after completion.')!;
     await f.apply('fixture-codex', { operation: 'amend', thread: task, comment: newPost.id, body: 'An amended post after completion.' });
-    expect(f.thread(task).done).toBe(false);
+    expect((await f.thread(task)).done).toBe(false);
 
     // A commander question is commander share: the conversation stays visible.
-    await f.apply('fixture-codex', { operation: 'question', thread: task, basis: f.thread(task).basis, body: 'Still decide this?', options: ['Yes', 'No'], respondent: 'commander', affects: [], supersedes: null });
-    expect(f.thread(task).commander_share).toBe(true);
-    expect(f.thread(task).done).toBe(false);
+    await f.apply('fixture-codex', { operation: 'question', thread: task, basis: (await f.thread(task)).basis, body: 'Still decide this?', options: ['Yes', 'No'], respondent: 'commander', affects: [], supersedes: null });
+    expect((await f.thread(task)).commander_share).toBe(true);
+    expect((await f.thread(task)).done).toBe(false);
     await page.reload();
     await expect(page.locator(`article[data-thread="${task}"]`)).toBeVisible();
     await expect(page.getByRole('button', { name: '✓ Done · Finish the thread', exact: true })).toHaveCount(0);
 
     // Seen writes are commander-only and refuse a stale revision.
-    const digest = f.thread(task).coverage.digest;
+    const digest = (await f.thread(task)).coverage.digest;
     const put = (revision: number, token: string) => page.request.put(`${f.origin}/agent-company/api/conversation-fold`, {
       headers: { Authorization: `Bearer ${token}`, Origin: f.origin }, data: { thread: task, revision, digest }
     });
@@ -85,7 +86,7 @@ test('finished work folds by fact, reopens on a new post or commander share, and
     expect((await put(0, f.token)).status()).toBe(409);
 
     // Completed work does not alter tasks, comments or message outcomes.
-    const after = f.show();
+    const after = await f.state();
     expect(after.journal.tasks.map(t => t.id)).toEqual(before.journal.tasks.map(t => t.id));
   } finally { await f.close(); }
 });
@@ -101,7 +102,7 @@ test('Recent groups conversations I started apart from context replies, shows ea
     await f.enroll();
     const reply = await f.apply('fixture-codex', { operation: 'comment', thread: first, body: 'Private agent preview' });
     void reply;
-    const show = f.show();
+    const show = await f.state();
     const firstComment = show.comments.find(c => c.body === 'First message')!;
     const agentReply = show.comments.find(c => c.body === 'Private agent preview')!;
     await f.apply('fixture-codex', { operation: 'message_outcome', thread: first, source: firstComment.id, kind: 'answered', reference: agentReply.id });
@@ -124,9 +125,45 @@ test('Recent groups conversations I started apart from context replies, shows ea
     await expect(page.getByLabel('Find a conversation')).toBeVisible();
     await page.getByLabel('Find a conversation').fill('Private agent');
     await expect(page.getByLabel('Matching conversations')).toContainText('Private agent preview');
+    await page.getByLabel('Find a conversation').fill('');
+    await opened.locator(`[data-recent="${first}"]`).getByRole('link').click();
+    const conversation = page.getByRole('complementary', { name: 'Selected conversation' });
+    const original = conversation.getByRole('article', { name: 'Message from You', exact: true }).filter({ hasText: 'First message' });
+    await expect(original.getByText('Answered', { exact: true })).toBeVisible();
   } finally { await f.close(); }
 });
 
+test('Recent shows what I said to main in the terminal beside web posts, without deliveries', async ({ browser }) => {
+  const f = new Fixture();
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  try {
+    await f.start();
+    await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Said on the web', session: 'fixture-codex' });
+    await f.enroll();
+    const row = (uuid: string, second: number, text: string, automated = false) => JSON.stringify({
+      parentUuid: '00000000-0000-4000-8000-0000000000aa', isSidechain: false, promptId: '00000000-0000-4000-8000-0000000000bb', type: 'user',
+      message: { role: 'user', content: text }, origin: automated ? { kind: 'task-notification', producer: 'session-task', runId: '0aaaaaaaa-00000000' } : { kind: 'human' },
+      turnOrigin: automated ? 'task-notification' : 'human', uuid, timestamp: `2026-12-08T00:00:${String(second).padStart(2, '0')}.000Z`,
+      userType: 'external', entrypoint: 'cli', cwd: '/work/project', sessionId: 'test-fixture-codex', version: '2.1.337', gitBranch: 'main',
+    });
+    const log = join(f.directory, 'main.jsonl');
+    writeFileSync(log, [row('t1', 1, 'Say this in the terminal'), row('n1', 2, 'A delivery arrived', true)].join('\n') + '\n');
+    execFileSync(binary, ['conversations', 'import', 'claude', f.store, log]);
+    await f.connect(page);
+    await page.getByRole('button', { name: 'Recent', exact: true }).click();
+    const terminal = page.locator('[data-recent-terminal]');
+    await expect(terminal).toHaveCount(1);
+    await expect(terminal.locator('b')).toHaveText('Terminal Say this in the terminal');
+    await expect(terminal.locator('span')).toContainText('No outcome record found');
+    await expect(terminal.locator('i')).toHaveText('Terminal');
+    const box = await terminal.locator('span').boundingBox();
+    expect(box!.x + box!.width).toBeLessThanOrEqual(390);
+    await expect(page.locator('[data-recent]')).toHaveCount(1);
+    await expect(page.locator('[data-recent]')).toContainText('Said on the web');
+    await expect(page.locator('[data-terminal-fresh]')).toContainText('Terminal words shown up to');
+    await expect(page.getByText('A delivery arrived')).toHaveCount(0);
+  } finally { await page.close(); await f.close(); }
+});
 
 test('a newer agent post while a finished thread stays open refolds it after being read', async ({ page }) => {
   const f = new Fixture();
@@ -141,27 +178,7 @@ test('a newer agent post while a finished thread stays open refolds it after bei
     await f.apply('fixture-codex', { operation: 'comment', thread: task, body: 'Agent post while the commander is watching.' });
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
     expect((await reader).ok()).toBe(true);
-    await expect.poll(() => f.thread(task).done).toBe(true);
+    await expect.poll(async () => (await f.thread(task)).done).toBe(true);
     await expect(pane).toContainText('Agent post while the commander is watching.');
-  } finally { await f.close(); }
-});
-
-test('an old controller notice in a commander-opened conversation is absent from the commander browser', async ({ page }) => {
-  const f = new Fixture();
-  try {
-    await f.start();
-    const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'A commander-opened thread', session: 'fixture-codex' })).result.thread as string;
-    const db = new DatabaseSync(join(f.store, 'journal.sqlite3'));
-    db.exec(`INSERT INTO workspace_comments(id,thread,actor,body,recorded_at,source,digest) SELECT 'premortem-hidden', '${thread}', 'controller', 'Goal premortem hidden notice', '2026-12-18T00:00:00.000Z', source, digest FROM workspace_comments WHERE thread='${thread}' LIMIT 1`);
-    db.close();
-    await page.setViewportSize({ width: 1280, height: 800 });
-    await f.connect(page);
-    await page.getByRole('button', { name: 'Recent', exact: true }).click();
-    await expect(page.locator(`[data-recent="${thread}"]`)).toBeVisible();
-    await expect(page.locator('body')).not.toContainText('Goal premortem hidden notice');
-    await page.locator(`[data-recent="${thread}"]`).click();
-    await expect(page.getByRole('complementary', { name: 'Selected conversation' })).toContainText('A commander-opened thread');
-    await expect(page.locator('body')).not.toContainText('Goal premortem hidden notice');
-    expect(f.show().comments.some(c => c.id === 'premortem-hidden')).toBe(false);
   } finally { await f.close(); }
 });

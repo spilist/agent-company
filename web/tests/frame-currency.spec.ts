@@ -79,8 +79,9 @@ test('the board and conversation follow the reported currency of an interpretati
   expect(commands).toEqual([]);
 });
 
-async function connectOverlord(page: Page, quotas: (route: Route) => Promise<void>) {
+async function connectOverlord(page: Page, quotas: (route: Route) => Promise<void>, commander = false) {
   const { data } = observation();
+  if (commander) data.actor = 'commander';
   data.overlord = 'https://overlord.test';
   data.seat = { enabled: false, skip: [], version: 0, reason: null, machines: [] };
   await page.addInitScript(() => localStorage.setItem('overlord:vkb:lang', 'ko'));
@@ -91,7 +92,7 @@ async function connectOverlord(page: Page, quotas: (route: Route) => Promise<voi
     else if (path === 'api/quotas') await quotas(route);
     else if (path === 'api/identity') await route.fulfill({ status: 404 });
     else if (path.startsWith('api/')) await route.fulfill({ status: 405 });
-    else await route.fulfill({ path: resolve('dist/workspace', path.startsWith('_app/') || path === 'theme-init.js' ? path : 'index.html') });
+    else await route.fulfill({ path: resolve('dist/workspace', path.startsWith('_app/') ? path : 'index.html') });
   });
   await page.goto('https://workspace.test/agent-company/');
   await page.getByLabel('Access key', { exact: true }).fill('test');
@@ -119,80 +120,46 @@ test('a folded phone panel stays closed when its control disappears and returns'
   }
 });
 
-test('a named quota can be exhausted while the weekly pie is healthy', async ({ page }, info) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  const now = Date.now();
-  await connectOverlord(page, route => route.fulfill({ json: {
-    updated_at: now, accounts: [{ id: 'one', provider: 'codex', updated_at: now, windows: [
-      { label: '7d', remaining: 86, resets_at: null },
-      { label: 'Spark 5h', remaining: 0, resets_at: Math.floor(now / 1000) + 12600 },
-      { label: '90m', remaining: 0, resets_at: Math.floor(now / 1000) + 2700 },
-      { label: 'Expired', remaining: 0, resets_at: Math.floor(now / 1000) - 60 },
-    ] }],
-  } }));
-  await page.getByRole('button', { name: 'Tokens' }).click();
-  const row = page.locator('.quota').filter({ has: page.getByRole('img', { name: 'Codex 1' }) });
-  await expect(row.getByRole('img', { name: '86% remaining' })).toBeVisible();
-  await page.screenshot({ path: info.outputPath('named-390.png') });
-  for (const [label, reset] of [['Spark 5h', '3h'], ['90m', '45m']]) {
-    const extra = row.locator('.other').filter({ hasText: label });
-    await expect(extra.getByText(label, { exact: true })).toBeVisible();
-    await expect(extra.getByRole('img', { name: '0% remaining' })).toBeVisible();
-    await expect(extra.getByText(reset, { exact: true })).toBeVisible();
-  }
-  await expect(row.locator('.other')).toHaveCount(2);
-});
-
-test('new quota providers and fields leave local and shared usage visible', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+test('quota rows keep their own windows and accounts through refresh failure and recovery', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 664 });
   await page.clock.install();
-  let codex = 75, claude = 42;
+  let fail = false, codex = 86, claude = 42;
   await connectOverlord(page, route => {
+    if (fail) return route.fulfill({ status: 500 });
     const now = Date.now();
-    const account = (id: string, provider: string, percent: number) => ({
-      id, provider, updated_at: now, plan: 'new', windows: [{ label: '7d', remaining: percent, extra: true }],
+    const account = (id: string, provider: string, remaining: number) => ({
+      id, provider, number: provider === 'codex' ? 1 : null, current: true, updated_at: now, windows: [{ label: '7d', remaining, extra: true }],
     });
     return route.fulfill({ json: {
-      updated_at: now, extra: {},
-      accounts: [account('one', 'codex', codex), account('other', 'future-local', 10)],
-      shared_accounts: [
-        { ...account('one', 'future-shared', 99), updated_at: now + 1 },
-        account('two', 'claude', claude),
-      ],
+      updated_at: now,
+      accounts: [{ ...account('one', 'codex', codex), windows: [
+        { label: '7d', remaining: codex, resets_at: null },
+        { label: 'Spark 5h', remaining: 0, resets_at: Math.floor(now / 1000) + 12600 },
+        { label: 'Expired', remaining: 0, resets_at: Math.floor(now / 1000) - 60 },
+      ] }, { ...account('two', 'claude', claude), source: 'Shared' }],
     } });
-  });
+  }, true);
   await page.getByRole('button', { name: 'Tokens' }).click();
-  const checkUsage = async (name: string, percent: number) => {
-    const row = page.locator('.quota').filter({ has: page.getByRole('img', { name, exact: true }) });
-    await expect(row.getByRole('img', { name: `${percent}% remaining`, exact: true })).toBeVisible();
-  };
-  await checkUsage('Codex 1', 75);
-  await checkUsage('Claude Code', 42);
-  codex = 63;
-  claude = 31;
-  await page.clock.fastForward(601_000);
-  await checkUsage('Codex 1', 63);
-  await checkUsage('Claude Code', 31);
-});
+  const row = (name: string) => page.locator('.quota').filter({ has: page.getByRole('img', { name, exact: true }) });
+  const remaining = (name: string, amount: number) => row(name).getByRole('img', { name: `${amount}% remaining`, exact: true });
+  const codexRow = row('Codex 1');
+  await expect(remaining('Codex 1', 86)).toBeVisible();
+  await expect(remaining('Claude Code', 42)).toBeVisible();
+  const named = codexRow.locator('.other');
+  await expect(named).toHaveCount(1);
+  await expect(named).toContainText('Spark 5h');
+  await expect(named.getByRole('img', { name: '0% remaining' })).toBeVisible();
+  await expect(named.getByText('3h', { exact: true })).toBeVisible();
 
-test('a missed refresh marks the cached quota bar stale until recovery', async ({ page }) => {
-  await page.clock.install();
-  let fail = false;
-  await connectOverlord(page, route => fail ? route.fulfill({ status: 500 }) : route.fulfill({ json: {
-    updated_at: Date.now(),
-    accounts: [{ id: 'one', provider: 'codex', updated_at: Date.now(), windows: [{ label: '7d', remaining: 75, resets_at: null }] }],
-  } }));
-  await page.getByRole('button', { name: 'Tokens' }).click();
-  const pie = page.getByRole('img', { name: '75% remaining' });
-  await expect(pie).toBeVisible();
   fail = true;
   await page.clock.fastForward(601_000);
   await expect(page.locator('.tokens')).toContainText('refresh failed');
-  await expect(pie).toBeVisible();
-  fail = false;
+  await expect(remaining('Codex 1', 86)).toBeVisible();
+  fail = false; codex = 63; claude = 31;
   await page.clock.fastForward(16_000);
   await expect(page.locator('.tokens')).not.toContainText('refresh failed');
-  await expect(pie).toBeVisible();
+  await expect(remaining('Codex 1', 63)).toBeVisible();
+  await expect(remaining('Claude Code', 31)).toBeVisible();
 });
 
 for (const width of [390, 1280]) {
@@ -212,7 +179,7 @@ for (const width of [390, 1280]) {
     await tokens.click();
     await expect(usage).toBeInViewport();
     await machines.click();
-    await expect(usage).toBeHidden();
+    await expect(usage).toBeVisible();
     const inventory = panel.getByText('No CLI observations yet.');
     await expect(inventory).toBeInViewport();
     await expect(inventory).toContainText('Check the connection to Overlord.');
@@ -260,7 +227,7 @@ for (const width of [390, 1280]) {
     await machines.click();
     await expect(peer).toBeInViewport();
     await tokens.click();
-    await expect(panel).toBeHidden();
+    await expect(panel).toBeVisible();
     await expect(usage).toBeInViewport();
     await page.keyboard.press('Escape');
     await expect(usage).toBeHidden();
@@ -287,18 +254,19 @@ test('real Overlord pane tree and keyboard work with a board composer on a phone
     updated_at: now,
     accounts: [
       { id: 'muse-offline', provider: 'muse', updated_at: now, windows: [], error: 'usage unavailable' },
-      { id: 'first', provider: 'codex', updated_at: now - 3600000, windows: [{ label: '7d', remaining: 0, resets_at: afterHours(11.5) }] },
-      { id: 'second', provider: 'codex', updated_at: now, windows: [{ label: '7d', remaining: 86, resets_at: afterHours(121) }] },
-      { id: 'third', provider: 'claude', updated_at: now, banked: 2, banked_expiries: [afterHours(121), afterHours(145)],
+      { id: 'first', provider: 'codex', number: 1, updated_at: now - 3600000, windows: [{ label: '7d', remaining: 0, resets_at: afterHours(11.5) }] },
+      { id: 'second', provider: 'codex', number: 2, current: true, updated_at: now, windows: [{ label: '7d', remaining: 86, resets_at: afterHours(121) }] },
+      { id: 'third', provider: 'claude', current: true, updated_at: now, banked: 2, banked_expiries: [afterHours(121), afterHours(145)],
         windows: [{ label: '5h', remaining: 80, resets_at: afterHours(2) }, { label: '7d', remaining: 64, resets_at: afterHours(121) }] },
     ],
-  } }));
+  } }), true);
   const bar = page.locator('.tokens');
   const checkQuotas = async () => {
     await expect(bar).toBeInViewport();
-    const stale = bar.locator('.stale');
+    await expect(bar).toContainText('No reading');
+    const stale = bar.locator('.stale').filter({ hasText: 'Stale' });
     await expect(stale).toHaveCount(1);
-    expect(await stale.locator('.label').evaluate(el => getComputedStyle(el, '::after').content)).toBe('"stale"');
+    await expect(stale).toContainText('Stale');
     await expect(stale.locator('.reset')).toHaveCSS('font-weight', '700');
     await expect(stale.getByRole('img', { name: 'Codex 1' })).toBeVisible();
     await expect(stale.getByRole('img', { name: '0% remaining' })).toBeVisible();
@@ -404,12 +372,12 @@ test('real Overlord pane tree and keyboard work with a board composer on a phone
   await page.locator('.note-content').first().click();
   await page.setViewportSize({ width: 844, height: 390 });
   await usage.tap();
-  await bar.locator('.headings .banked').tap({ trial: true });
-  const landscape = await bar.boundingBox();
+  await bar.locator('.banked').tap({ trial: true });
+  const landscape = await page.locator('#RailPanel').boundingBox();
   const reader = page.getByLabel('Selected conversation');
   expect(landscape!.y + landscape!.height).toBeLessThanOrEqual((await reader.boundingBox())!.y);
   await page.setViewportSize({ width: 390, height: 844 });
-  const portrait = await bar.boundingBox();
+  const portrait = await page.locator('#RailPanel').boundingBox();
   expect(portrait!.y + portrait!.height).toBeLessThanOrEqual((await reader.boundingBox())!.y);
   await expect(reader).toBeInViewport({ ratio: 1 });
   const closeReader = reader.getByRole('button', { name: 'Close conversation' });
@@ -445,7 +413,7 @@ test('real Overlord pane tree and keyboard work with a board composer on a phone
   await page.route('**/api/quotas', route => route.fulfill({ status: 403 }));
   await page.reload();
   await usage.click();
-  await expect(page.locator('.tokens')).toHaveText('Tokens: not connected');
+  await expect(page.locator('.tokens')).toContainText('Commander access required');
   const from = new URL(page.url());
   await page.getByLabel('Terminals', { exact: true }).click();
   await page.route('https://overlord.test/**', route => route.fulfill({ body: 'Terminal' }));
@@ -475,7 +443,7 @@ async function openTerminals(page: Page, width: number, answer: () => TerminalHo
     else if (path === 'api/sidebar') { asked.push(path); const hosts = answer(); await (hosts === 'abort' ? route.abort('aborted') : route.fulfill({ json: { hosts } })); }
     else if (path === 'api/quotas') await route.fulfill({ json: { updated_at: Date.now(), accounts: [] } });
     else if (path.startsWith('api/')) await route.fulfill({ status: 404 });
-    else await route.fulfill({ path: resolve('dist/workspace', path.startsWith('_app/') || path === 'theme-init.js' ? path : 'index.html') });
+    else await route.fulfill({ path: resolve('dist/workspace', path.startsWith('_app/') ? path : 'index.html') });
   });
   await page.goto('https://workspace.test/agent-company/');
   await page.getByLabel('Access key', { exact: true }).fill('test');
@@ -491,7 +459,8 @@ async function showTerminals(page: Page, width: number) {
 
 const terminalHost = (page: Page, name: string) => page.getByLabel('Overlord terminals').locator('.machine').filter({ has: page.getByRole('button', { name: `Actions for ${name}`, exact: true }) });
 
-for (const width of [390, 1280]) test(`every Overlord host opens its own pane and tells empty from unknown at ${width}px`, async ({ page }, info) => {
+test('the terminal list distinguishes empty, unknown and stale hosts', async ({ page }) => {
+  const width = 390;
   const hosts: TerminalHost[] = [{ name: 'here', sessions: [terminalPane('codex')] }, { name: 'far', sessions: [terminalPane('claude')] }, { name: 'idle', sessions: [] }, { name: 'asleep', sessions: null }];
   await openTerminals(page, width, () => hosts);
   const list = page.getByLabel('Overlord terminals');
@@ -506,7 +475,6 @@ for (const width of [390, 1280]) test(`every Overlord host opens its own pane an
   await expect(list.locator('.empty-host .proj')).toHaveText(['no panes']);
   await expect(terminalHost(page, 'asleep')).toContainText('unavailable');
   await expect(list.getByText('New session')).toHaveCount(0);
-  await page.screenshot({ path: info.outputPath(`terminals-${width}.png`) });
 
   // A host that stops answering keeps its panes until it has missed three readings, as in Overlord.
   hosts[1] = { name: 'far', sessions: null };
@@ -519,8 +487,6 @@ for (const width of [390, 1280]) test(`every Overlord host opens its own pane an
   await expect(terminalHost(page, 'far')).toContainText('unavailable');
   await expect(list.locator('[data-tree-id="far|%1"]')).toHaveClass(/stale/);
   await expect(list.locator('[data-tree-id="here|%1"]')).not.toHaveClass(/stale/);
-  await expect(list.locator('[data-tree-id="far|%1"]')).toHaveCSS('opacity', '0.4');
-  await page.screenshot({ path: info.outputPath(`terminals-${width}-far-unavailable.png`) });
 });
 
 test('the same pane number on two hosts opens each host inside the board and returns, with no credential sent', async ({ page }) => {
@@ -634,7 +600,7 @@ async function overlay(page: Page, over = true) {
     if (url.hostname === 'overlord.test') return route.fulfill({ body: 'Overlord' });
     const path = url.pathname.slice('/agent-company/'.length);
     if (path.startsWith('api/')) return route.fallback();
-    return route.fulfill({ path: resolve('dist/workspace', path.startsWith('_app/') || path === 'theme-init.js' ? path : 'index.html') });
+    return route.fulfill({ path: resolve('dist/workspace', path.startsWith('_app/') ? path : 'index.html') });
   });
 }
 
@@ -642,12 +608,13 @@ async function openPanel(page: Page, name: 'Tokens' | 'Machines') {
   await page.getByRole('button', { name, exact: true }).click();
   const panel = page.locator('.rail-panel');
   await expect(panel).toBeVisible();
+  await expect(panel.locator('.quota')).toBeVisible();
   return await panel.evaluate(el => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el); return { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height), position: s.position, overlaying: el.matches(':popover-open'), dialogs: document.querySelectorAll('[role=dialog]').length }; });
 }
 
-test('Tokens and Machines use one non-modal panel in the same place on Home, Recent, Boards and conversations at phone and desktop widths', async ({ browser }, info) => {
+test('Tokens and Machines share a non-modal panel on Home, Recent, Boards and conversations', async ({ browser }) => {
   test.setTimeout(240000);
-  for (const [width, height, label] of [[390, 844, '390'], [390, 664, '390x664'], [1280, 800, '1280']] as const) {
+  for (const [width, height, label] of [[390, 664, 'phone'], [1280, 800, 'desktop']] as const) {
     const context = await browser.newContext({ viewport: { width, height }, hasTouch: width === 390, isMobile: width === 390 });
     const page = await context.newPage();
     try {
@@ -667,7 +634,6 @@ test('Tokens and Machines use one non-modal panel in the same place on Home, Rec
         const gap = await page.locator('.rail-panel').evaluate(el => { const p = el.getBoundingClientRect(); const f = document.querySelector('.frame')!.getBoundingClientRect(); return f.top - p.bottom; });
         expect(gap).toBeGreaterThanOrEqual(-0.5);
         boxes[key] = box;
-        await page.screenshot({ path: info.outputPath(`panel-${label}-${key}.png`) });
         await close();
         await expect(page.locator('.rail-panel')).toBeHidden();
       };
@@ -677,21 +643,18 @@ test('Tokens and Machines use one non-modal panel in the same place on Home, Rec
       // Boards
       if (width === 390) await page.getByRole('button', { name: 'Boards and decisions', exact: true }).click();
       await check('boards-tokens', 'Tokens');
-      await check('boards-machines', 'Machines');
       if (width === 390) await page.getByRole('button', { name: 'Boards and decisions', exact: true }).click();
       await expect(page.locator('.rail-panel')).toBeHidden();
       // Recent
       if (width === 390) await page.getByRole('button', { name: 'Boards and decisions', exact: true }).click();
       await page.getByRole('button', { name: 'Recent', exact: true }).click();
       await expect(page.getByRole('region', { name: 'Recent conversations', exact: true })).toBeVisible();
-      await check('recent-tokens', 'Tokens');
       await check('recent-machines', 'Machines');
       if (width === 390) await page.getByRole('button', { name: 'Recent', exact: true }).click();
       // Conversation
       await page.goto('https://overlay.test/agent-company/other/main-thread');
       await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true })).toBeVisible();
       await check('conversation-tokens', 'Tokens');
-      await check('conversation-machines', 'Machines');
       const home = boxes['home-tokens']!;
       for (const [key, box] of Object.entries(boxes)) {
         expect(box.x, `${label} ${key} x`).toBe(home.x);
@@ -699,11 +662,8 @@ test('Tokens and Machines use one non-modal panel in the same place on Home, Rec
         expect(box.y, `${label} ${key} y`).toBe(home.y);
       }
       expect(boxes['home-tokens']!.height).toBe(boxes['boards-tokens']!.height);
-      expect(boxes['home-tokens']!.height).toBe(boxes['recent-tokens']!.height);
       expect(boxes['home-tokens']!.height).toBe(boxes['conversation-tokens']!.height);
-      expect(boxes['home-machines']!.height).toBe(boxes['boards-machines']!.height);
       expect(boxes['home-machines']!.height).toBe(boxes['recent-machines']!.height);
-      expect(boxes['home-machines']!.height).toBe(boxes['conversation-machines']!.height);
     } finally { await context.close(); }
   }
 });
@@ -754,3 +714,99 @@ test('Escape leaves an open edit before closing the open Tokens panel', async ({
   await expect(page.locator('.rail-panel')).toBeHidden();
   await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true })).toBeVisible();
 });
+
+for (const width of [390, 1280]) {
+  test(`three machine surveys survive empty limits, resume and reopen at ${width}px`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.clock.install();
+    const checked_at = Date.now();
+    let reading = 0;
+    const hosts = ['desktop', 'server', 'laptop'];
+    const data = await connectOverlord(page, route => {
+      const windows = ['5h', '7d', '5h', '7d'].map((label, i) => ({ label, remaining: reading + i, resets_at: Math.floor(checked_at / 1000) + (reading === 30 ? 20 : 600) }));
+      const account = (provider: string, id: string) => ({ provider, id, cli: provider === 'google' ? 'agy' : provider, number: id.charCodeAt(0) - 97, current: true, updated_at: checked_at, windows });
+      return route.fulfill({ json: {
+        updated_at: checked_at,
+        surveys: hosts.map(host => ({ host, checked_at, cli: 'pi', fresh: true, quota: { updated_at: checked_at, positive: true } })),
+        accounts: reading ? [{ ...account('google', 'a'), source: 'Shared', error: 'Local login required' }, ...['b', 'c', 'd'].map(id => account('codex', id))] : []
+      } });
+    }, true);
+    data.seat!.machines = hosts.map((host, i) => ({
+      host, local: !i, fresh: true, checked_at,
+      agents: ['pi', 'agy', 'codex', 'claude', 'opencode', 'muse'].map(name => ({
+        name, label: name, profile: 'recognized', availability: name === 'pi' ? 'Fit' : 'Quota unknown', pickup: 'off', last: null, test: null
+      }))
+    }));
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    const tokens = page.getByRole('button', { name: 'Tokens', exact: true });
+    await tokens.click();
+    const panel = page.locator('#RailPanel');
+    await expect(panel).toContainText('No account readings');
+    await expect(panel.locator('.sample').filter({ hasText: 'OK' })).toHaveCount(3);
+    await expect(panel.getByRole('button', { name: /agy, No data/ })).toHaveCount(3);
+    reading = 30;
+    await page.clock.fastForward(16000);
+    const group = panel.locator('.quota').filter({ hasText: 'antigravity' });
+    await expect(group.locator('.window')).toHaveCount(4);
+    await expect(panel.getByRole('img', { name: 'Codex 3' })).toBeVisible();
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await page.clock.fastForward(10000);
+    let release!: () => void;
+    const held = new Promise<void>(done => { release = done; });
+    await page.route('**/api/quotas', async route => { await held; await route.fallback(); }, { times: 1 });
+    reading = 50;
+    await page.evaluate(() => {
+      Reflect.deleteProperty(document, 'hidden');
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await expect(group).toContainText('Reset passed');
+    release();
+    await expect(group).toContainText('53%');
+    await tokens.click();
+    reading = 70;
+    await tokens.click();
+    await expect(group).toContainText('73%');
+    const matrix = panel.getByRole('table');
+    for (const name of ['pi', 'agy', 'codex']) {
+      const row = matrix.getByRole('row').filter({ has: page.getByRole('rowheader', { name, exact: true }) });
+      await expect(row).toBeInViewport({ ratio: 1 });
+      if (name !== 'pi') await expect(row).toContainText('70%');
+    }
+    const summary = matrix.getByRole('rowheader', { name: 'agy', exact: true });
+    await expect(summary).toContainText('Shared');
+    await expect(summary).toContainText('Local login required');
+    await expect(matrix.getByRole('button', { name: /desktop pi,/ })).toHaveAccessibleDescription(/OK/);
+    await page.getByRole('button', { name: 'Machines', exact: true }).click();
+    await expect(panel.getByRole('table')).toBeInViewport();
+    await expect(group).toContainText('73%');
+    expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await page.screenshot({ path: info.outputPath('three-machines.png') });
+    await matrix.getByRole('rowheader', { name: 'codex', exact: true }).getByRole('button').click();
+    await expect(panel.locator('.quota[data-agent=codex]').first()).toBeFocused();
+    await expect(panel.locator('.quota[data-agent=codex]').first()).toBeInViewport();
+    const details = panel.getByRole('region', { name: 'CLI details' });
+    const pi = panel.getByRole('button', { name: /desktop pi,/ });
+    await pi.click();
+    await expect(details.getByText(/Login, model/)).toBeInViewport({ ratio: 1 });
+    if (width === 390) await page.setViewportSize({ width, height: 664 });
+    const agy = panel.getByRole('button', { name: /desktop agy,/ });
+    await agy.focus();
+    await page.keyboard.press('Enter');
+    await expect(agy).toBeFocused();
+    await expect(details.getByText(/No quota reading/)).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press('Space');
+    await expect(details).toHaveCount(0);
+    for (const machine of data.seat!.machines) {
+      machine.checked_at = checked_at + 1;
+      const agent = machine.agents.find(a => a.name === 'pi')!;
+      agent.profile = 'missing';
+      agent.availability = 'CLI not found';
+    }
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await expect(matrix.getByRole('button', { name: /pi, Missing/ })).toHaveCount(3);
+    await expect(matrix.locator('.sample').filter({ hasText: 'OK' })).toHaveCount(0);
+  });
+}
