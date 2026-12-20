@@ -31,11 +31,11 @@ test.describe('decision replacement', () => {
       await page.screenshot({ path: info.outputPath('answered.png') });
       const recognized = await ask('Keep this milestone?');
       await page.goto(new URL(href!.replace(original, recognized), page.url()).href);
-      const decision = page.locator(`[data-decision-target="${recognized}"]`);
       const words = 'Leave that milestone in place.';
-      await decision.getByLabel('Your answer', { exact: true }).fill(words);
-      await decision.getByRole('button', { name: 'Comment', exact: true }).click();
-      await expect(decision.getByLabel('Your answer', { exact: true })).toHaveValue('');
+      const bottom = page.getByRole('complementary', { name: 'Selected conversation', exact: true });
+      await bottom.getByLabel('Your answer', { exact: true }).fill(words);
+      await bottom.getByRole('button', { name: 'Comment', exact: true }).click();
+      await expect(bottom.getByLabel('Your answer', { exact: true })).toHaveValue('');
       const read = await f.state();
       expect(read.questions.find(q => q.id === recognized)!.answer).toBeNull();
       const comment = read.comments.find(c => c.body === words)!.id;

@@ -148,6 +148,7 @@
   --g12: 48px;
   --g13: 64px;
   --space-hairline: 1px;
+  --width-visually-hidden: 1px;
   --space-number: .3em;
   --space-thumb: calc(var(--tap) / 4);
   --space-hit: 27px;
