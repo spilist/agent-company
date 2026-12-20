@@ -36,14 +36,22 @@ State separately which claims have proofs for arbitrary inputs or system sizes.
 The [later specification-origin choice](<adr/Specification Origin.md#later-choice-2026-12-18>) makes a one-way readable IL the target source of human-judged claims.
 Today the [Lean-to-Rust translator](<design/Proofs Replace Tests.md>) and its sample comparison exist; the new IL and its generated Lean, TLA+ and Rust are not yet established.
 Do not confuse a theorem about a Boolean decision with proof that SQL, an adapter or an event sequence supplies truthful inputs.
+A theorem also proves a wrongly defined rule: `receipt_evidence_iff` still holds if `StoredReceipt.evidence` misclassifies a stored kind, and changing both `eligible` and its theorem to the equality threshold below would still prove that wrong rule.
+Independent intent review, changed-row inspection and a real boundary observation, not the theorem alone, reject such a rule.
 For each claim name the running check or explicitly say it does not yet exist, and retain tests for uncovered boundaries.
 
-The following historical defects are qualification targets, not demonstrated catches by the proposed mechanisms.
-Reintroduce each original defect and observe the named check fail before claiming coverage; preserve the relevant real boundary until that connection is established.
+The delivered receipt example shows the current generation boundary.
+[Receipt.lean](../crates/ac-cli/src/journal/spec/Delivery/Receipt.lean) generates only finite sample rows through `receipt-cases`; `received`, `main_route`, `incoming`, `same_route`, `prior_evidence` and `as_main` are translated into production Rust and registered as SQLite functions, while the list-level receipt SQL in `selection.rs` and `prior.rs` is handwritten and checked for correspondence.
+[Recipient.lean](../crates/ac-cli/src/journal/spec/Delivery/Recipient.lean) defines those leaf predicates and [Delivery.lean](../crates/ac-cli/src/journal/spec/Delivery.lean) emits them.
+The theorem covers arbitrary lists of the modeled kind, whereas the connected check observes production SQL in a real in-memory SQLite fixture over a finite List-sampler domain, not equivalence for arbitrary lists or real SQLite/query-planner and delivery behavior beyond those samples.
+[Delivery Receipt Facts](<design/reviews/Delivery Receipt Facts.md>) owns the current sample counts, mutations, proof boundary and measurements.
 
-| Defect | Proposed detection and smallest observation | Present gap |
+The following historical defects are qualification targets.
+A row whose detection is delivered names its observed check; for every other row, reintroduce the original defect and observe the named check fail before claiming coverage, preserving the relevant real boundary until that connection is established.
+
+| Defect | Detection and smallest observation | Remaining gap or present gap |
 | --- | --- | --- |
-| Delivery backlog: SQL omits receipt evidence | Extend proof to fact computation; reintroduce the receipt omission and observe the connected check reject it. | The Boolean rule assumes its input facts, and no check yet connects SQL receipt computation to it. |
+| Delivery backlog: SQL omits receipt evidence | Delivered: [Delivery Receipt Facts](<design/reviews/Delivery Receipt Facts.md>) records the connected stored-record SQL correspondence and the reproduced mutations, including removal of the receipt check. | The Boolean rule still assumes its input facts, and the connected check is a finite List-sampler correspondence rather than equivalence for arbitrary lists or real execution; [Delivery Receipt Facts](<design/reviews/Delivery Receipt Facts.md>) owns the current proof boundary and remaining measurements. |
 | MCP token recheck omitted | Model revalidation, wait and execution order in TLA+; inject revocation between steps and observe rejection. | Model-to-adapter ordering is not yet established. |
 | Stopped machine fails to refresh the panel | Model progress with explicit fairness and environment assumptions; inject a stopped peer and observe the progress check fail. | Progress and the real adapter connection need qualification. |
 | Judge seat rule expresses the wrong intent | Compare generated sample rows before and after; a person sees the changed Korean row and catches the wrong seat. | The changed-row table is not built yet, and a decision table needs human intent judgment rather than a theorem of itself. |
@@ -120,6 +128,21 @@ If observations are intermittent, explain how an intervening edit is detected or
 Keep a real adapter check that a failed read cannot become an empty result.
 The Boolean theorem assumes its inputs are truthful.
 
+## Apply the connection to another product
+
+Use one Jangpyo transition and one visible screen side effect whose wrong result would still pass a green build.
+For example, after inserting a slide after a stable slide reference, the active slide becomes the inserted slide and its preview or notes render that slide once without retaining old or removed images.
+Write the intended outcome and the wrong screen outcome before choosing a mechanism.
+
+1. Write the user-visible rule and one wrong result in plain language, and have the product owner review them independently of the model.
+2. Define the transition's stored facts and decision rule once in Lean: the stored fact kinds and their evidence mapping, the decision as an iff theorem, and the `Translate.Cases` rows. Have a person inspect the changed readable rows against the intent; a proof of a misdefined mapping still passes.
+3. Keep list aggregation, SQL, DOM updates, focus and other screen side effects handwritten, and connect them with a test-only consumer: materialize raw stored state and a minimal screen fixture, run the production query or handler, and observe both the selected state and the visible screen effect, for example with Playwright at phone and desktop widths, against the generated rows. If the translator emits leaf predicates, state that boundary explicitly.
+   The screen check asserts the visible active slide identity and that the preview shows the inserted slide exactly once with no removed image; a screenshot alone is not the assertion.
+4. Reintroduce one named fault in each layer: a wrong evidence mapping, an omitted SQL or route filter, and a missing or duplicated screen effect. Require the connected check to fail at the exact sample row or screen observation before restoring the code; a check that still passes under one of these faults has not connected that layer. A theorem that passes only because definition and theorem changed together is still a wrong rule caught only by intent review and changed-row inspection.
+
+Record what remains unmeasured, such as the real browser engine, real screen or OS, arbitrary input lists, timing bounds and external effects.
+Keep only the smallest real execution that exposes each remaining boundary.
+
 ## Decide what to delete
 
 For each test, name the fault it catches and the exact theorem, model property or boundary observation that would catch the same fault after deletion.
@@ -127,6 +150,22 @@ Remove duplicated examples when the stronger claim covers their domain, the impl
 Keep the smallest witness for any remaining gap, including a mismatch between intent and specification.
 Run the fault against the reduced suite and restore coverage if it escapes.
 Reopen the decision when the rule, translation, environment or shipped revision changes.
+
+### Generated Rust examples
+
+Search test bodies for `generated::` and imports of emitted functions.
+For each literal assertion, check that the theorem states the intended result independently and the spec executable’s `cases` includes those arguments.
+Check that `check-generated` enforces freshness and the Rust comparison runs those rows.
+Delete only the covered assertions. Keep the test when it also checks how inputs are obtained or results are used.
+
+For example, `journalspec cases` feeds `workspace::every_translated_rule_matches_its_lean_definition_on_every_sample`.
+These checks replace the following examples.
+
+| Removed assertion | Lean guarantee and generated rule | Boundary still exercised |
+| --- | --- | --- |
+| Gate result and both queue modes | `serial_entry_iff` covers `landing::serial_entry` for every mode. Samples include passing and failing gates for routine and decision. | `command_test/serial_queue.rs` submits a report with the macOS scope and drives installation. |
+| Queue step present or absent | `queue_step_exactly_while_pending` covers `board::queue_step`. All 128 Boolean inputs are compared. | The same queue fixture observes the board while reports wait. |
+| Load at 2000 and 2001 | `load_admits_iff` covers `worker::load_admits`. Samples include the threshold and its successor. | `normalized_load_is_admitted_only_when_fresh_and_within_twice_cpus` keeps parsing, normalization and clock checks. |
 
 ## Return a decision another engineer can audit
 

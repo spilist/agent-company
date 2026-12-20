@@ -13,12 +13,21 @@ use meta_command::MetaCommand;
 pub(super) fn meta(args: &[&str]) -> Option<Result> {
     let [target] = args else { return None };
     Some(match MetaCommand::parse(target)? {
-        MetaCommand::Plan => plan(),
-        MetaCommand::Test => cases().and_then(|()| super::verify::cases()),
+        MetaCommand::Plan => super::phase("CI scope", plan),
+        MetaCommand::Test => super::phase("CI scope fixtures", || {
+            cases()
+                .and_then(|()| super::verify::cases())
+                .and_then(|()| super::phase::cases())
+        }),
         MetaCommand::Aggregate => aggregate(),
         MetaCommand::Record => record(),
         MetaCommand::SeedRequest => seed_request(),
     })
+}
+
+pub(super) fn local_cases() -> Result {
+    let exe = env::current_exe()?;
+    run(super::suite(exe.to_str().ok_or("Invalid executable")?, false)?.arg("ci-test"))
 }
 
 fn api(path: &str) -> Result<Value> {
@@ -129,45 +138,14 @@ pub fn seed_request() -> Result {
 }
 
 fn changed(dir: &Path, base: &str, head: &str) -> Result<Vec<String>> {
-    if !oid(base) || !oid(head) {
-        return Err("Invalid revision".into());
-    }
-    let mut git = command("git");
-    git.current_dir(dir);
-    run(git.args(["merge-base", "--is-ancestor", base, head]))?;
-    let paths = output(command("git").current_dir(dir).args([
-        "diff",
-        "--name-only",
-        "-z",
-        "--no-renames",
-        base,
-        head,
-        "--",
-    ]))?;
-    Ok(paths.split_terminator('\0').map(String::from).collect())
+    super::docscope::changed(dir, base, head)
 }
 
-fn plain(path: &str) -> bool {
-    (matches!(path, "AGENTS.md" | "README.md")
-        || (path.starts_with("docs/") && path.ends_with(".md")))
-        && !path
-            .split('/')
-            .any(|s| matches!(s, "fixtures" | "prompts" | "skills" | "specs" | "tests"))
-        && ![".spec.md", ".fixture.md", ".test.md"]
-            .iter()
-            .any(|s| path.ends_with(s))
-}
-
-fn independent(dir: &Path, head: &str, files: &[String]) -> bool {
-    !files.is_empty()
-        && files.iter().all(|p| plain(p))
-        && command("git")
-            .current_dir(dir)
-            .args(["grep", "-q", "-F"])
-            .args(files.iter().flat_map(|p| ["-e", p.as_str()]))
-            .args([head, "--", ":!*.md"])
-            .status()
-            .is_ok_and(|s| s.code() == Some(1))
+fn review_prose_only(paths: &[String]) -> bool {
+    paths.iter().all(|path| {
+        let path = Path::new(path);
+        path.starts_with("docs/design/reviews") && path.extension().is_some_and(|ext| ext == "md")
+    })
 }
 
 fn lean(path: &str) -> bool {
@@ -179,31 +157,142 @@ fn lean(path: &str) -> bool {
                 || path.ends_with("/lake-manifest.json")))
 }
 
-fn classify(dir: &Path, event: &str, draft: bool, base: &str, head: &str, verified: bool) -> Value {
+fn spec(path: &str) -> bool {
+    path.strip_prefix("web/tests/").is_some_and(|n| {
+        n.ends_with(".spec.ts")
+            && n.chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+    })
+}
+
+pub(super) fn playwright_scope(dir: &Path, files: &[String]) -> String {
+    let mut specs = Vec::new();
+    for path in files {
+        if lean(path) || review_prose_only(std::slice::from_ref(path)) {
+            continue;
+        }
+        if spec(path) && dir.join(path).is_file() {
+            specs.push(path.trim_start_matches("web/").to_string());
+        } else {
+            return "all".into();
+        }
+    }
+    if files.is_empty() {
+        "all".into()
+    } else if specs.is_empty() {
+        "none".into()
+    } else {
+        specs.sort();
+        specs.join(" ")
+    }
+}
+
+pub(super) fn local_playwright_scope() -> String {
+    let go = || -> Result<String> {
+        let dir = Path::new(".");
+        let base = git(&["merge-base", "HEAD", "origin/main"])?;
+        let mut files: Vec<String> = output(command("git").args([
+            "diff",
+            "--name-only",
+            "-z",
+            "--no-renames",
+            &base,
+            "--",
+        ]))?
+        .split_terminator('\0')
+        .map(String::from)
+        .collect();
+        files.extend(
+            output(command("git").args(["ls-files", "-z", "--others", "--exclude-standard"]))?
+                .split_terminator('\0')
+                .map(String::from),
+        );
+        Ok(playwright_scope(dir, &files))
+    };
+    go().unwrap_or_else(|_| "all".into())
+}
+
+fn require_pull_snapshot(dir: &Path, base: &str, head: &str, merge: &str) -> Result {
+    if !oid(base) || !oid(head) || !oid(merge) {
+        return Err("Missing or invalid pull request merge identity".into());
+    }
+    let commit = output(
+        command("git")
+            .current_dir(dir)
+            .args(["cat-file", "commit", merge]),
+    )?;
+    if commit
+        .lines()
+        .take_while(|line| !line.is_empty())
+        .filter_map(|line| line.strip_prefix("parent "))
+        .eq([base, head])
+    {
+        Ok(())
+    } else {
+        Err(
+            "Checked-out merge parents differ from the pull request; verify a fresh merge snapshot"
+                .into(),
+        )
+    }
+}
+
+fn classify(
+    dir: &Path,
+    event: &str,
+    draft: bool,
+    base: &str,
+    head: &str,
+    checkout: &str,
+    verified: bool,
+) -> Result<Value> {
     let pull = event == "pull_request";
     let skip = ci_skip(event == "push", verified);
     let run = ci_run(pull && draft, skip);
-    let paths = ci_inspect(pull, run, skip)
-        .then(|| changed(dir, base, head).ok())
-        .flatten();
+    let paths = if ci_inspect(pull, run, skip) {
+        if pull {
+            require_pull_snapshot(dir, base, head, checkout)?;
+            changed(dir, base, checkout).ok()
+        } else if oid(base) && oid(head) {
+            output(command("git").current_dir(dir).args([
+                "merge-base",
+                "--is-ancestor",
+                base,
+                head,
+            ]))
+            .ok()
+            .and_then(|_| changed(dir, base, head).ok())
+        } else {
+            None
+        }
+    } else {
+        None
+    };
     let files = paths.as_deref().unwrap_or_default();
+    let search = if pull { checkout } else { head };
     let docs = docs_only(
         pull,
         run,
         paths.is_some(),
         !files.is_empty(),
-        run && independent(dir, head, files),
+        run && super::docscope::independent(dir, search, files),
     );
     let seed = ci_seed(skip, paths.is_none() || files.iter().any(|p| lean(p)));
-    json!({"profile":if docs {"docs-only"} else {"full"}, "run":run, "skip":skip, "seed":seed})
+    let playwright = paths
+        .as_ref()
+        .filter(|_| pull)
+        .map_or_else(|| "all".into(), |p| playwright_scope(dir, p));
+    Ok(
+        json!({"profile":if docs {"docs-only"} else {"full"}, "run":run, "skip":skip, "seed":seed,"playwright":playwright}),
+    )
 }
 
 pub fn plan() -> Result {
     let get = |key| env::var(key).unwrap_or_default();
     let event = get("CI_EVENT");
     let head = get("CI_HEAD_SHA");
+    let checkout = git(&["rev-parse", "HEAD"])?;
     let tree = git(&["rev-parse", "--verify", "HEAD^{tree}"])?;
-    let verified = if event == "push" && git(&["rev-parse", "HEAD"])? == head {
+    let verified = if event == "push" && checkout == head {
         proof(&head, &get("CI_BASE_SHA"), &tree, api).unwrap_or_else(|e| {
             eprintln!("No matching verification ({e}). Running full CI.");
             false
@@ -217,8 +306,9 @@ pub fn plan() -> Result {
         get("CI_DRAFT") == "true",
         &get("CI_BASE_SHA"),
         &head,
+        &checkout,
         verified,
-    );
+    )?;
     result["tree"] = json!(tree);
     println!("{result}");
     if let Some(path) = env::var_os("GITHUB_OUTPUT") {
@@ -278,6 +368,13 @@ pub fn record() -> Result {
     if tree != env::var("TREE")? {
         return Err("Checked-out tree differs from plan".into());
     }
+    let checkout = git(&["rev-parse", "HEAD"])?;
+    require_pull_snapshot(
+        Path::new("."),
+        &env::var("CI_BASE_SHA")?,
+        &env::var("CI_HEAD_SHA")?,
+        &checkout,
+    )?;
     println!("Verified tree {tree}");
     Ok(())
 }

@@ -1,8 +1,7 @@
 //! Admission and timing for full local verification.
 #[cfg(target_os = "linux")]
 mod cancel;
-use super::{Result, clean_tree, git};
-use super::{phase, verify_local};
+use super::{Result, clean_tree, git, phase, verify_local};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -11,34 +10,6 @@ use std::{
 
 #[cfg(target_os = "linux")]
 use std::process::{Command, Stdio};
-
-fn record_duration(dir: &Path, tree: &str, millis: u128) -> Result {
-    fs::create_dir_all(dir)?;
-    let file = tempfile::NamedTempFile::new_in(dir)?;
-    fs::write(file.path(), format!("{tree} {millis}"))?;
-    file.persist(dir.join(&tree[..2]))?;
-    Ok(())
-}
-
-#[allow(dead_code)]
-struct Single {
-    _file: fs::File,
-}
-
-#[allow(dead_code)]
-impl Single {
-    fn acquire() -> Result<(Self, f64)> {
-        let dir = std::env::temp_dir().join("agent-company-verify");
-        fs::create_dir_all(&dir)?;
-        let file = fs::File::options()
-            .create(true)
-            .append(true)
-            .open(dir.join("machine.lock"))?;
-        let start = Instant::now();
-        file.lock()?;
-        Ok((Self { _file: file }, start.elapsed().as_secs_f64()))
-    }
-}
 
 #[cfg(target_os = "linux")]
 mod lanes {
@@ -426,39 +397,53 @@ mod lanes {
 pub fn run() -> Result {
     let tree = clean_tree();
     let slot = super::slot()?;
-    if super::reuse::skip_if_reused(&tree, slot)? {
+    let documents = super::docscope::local(Path::new("."), tree.is_some())?;
+    let scope = if documents.is_some() {
+        super::docscope::DOCS_SCOPE
+    } else {
+        super::reuse::full_scope()
+    };
+    if super::reuse::skip_if_reused(&tree, slot, scope)? {
         return Ok(());
     }
+    if let Some(docs) = documents {
+        return super::verify_run::documents_pass(&tree, slot, &docs.files);
+    }
     #[cfg(target_os = "linux")]
-    let lease = lanes::run()?;
+    let lease = phase("Verification CPU reservation", lanes::run)?;
     #[cfg(target_os = "linux")]
-    super::set_verify_lease_fd(lease.lock_fd()?);
+    super::verify_run::set_lease_fd(lease.lock_fd()?);
     #[cfg(not(target_os = "linux"))]
-    let (_lease, waited) = Single::acquire()?;
+    let (_lease, waited) = phase(
+        "Verification machine reservation",
+        super::verify_run::Single::acquire,
+    )?;
     #[cfg(not(target_os = "linux"))]
     eprintln!("Local verification reservation: machine lock; waited {waited:.2}s");
 
     if tree.is_some() && tree != clean_tree() {
         return Err("Working tree changed while waiting for verification".into());
     }
-    if super::reuse::skip_if_reused(&tree, slot)? {
+    if super::reuse::skip_if_reused(&tree, slot, super::reuse::full_scope())? {
         return Ok(());
     }
     let start = Instant::now();
-    let before = tree.as_ref().and_then(|_| super::reuse::fingerprint(slot));
+    let before = tree
+        .as_ref()
+        .and_then(|_| super::reuse::fingerprint_for(slot, super::reuse::full_scope()));
     phase("Local verification", verify_local)?;
     let elapsed = start.elapsed().as_millis();
-    let common = PathBuf::from(git(&["rev-parse", "--git-common-dir"])?);
-    if let Some(tree) = tree
-        && clean_tree().as_ref() == Some(&tree)
+    if let Some(tree) = &tree
+        && clean_tree().as_ref() == Some(tree)
     {
-        if let Err(error) = record_duration(&common.join("ac-verify"), &tree, elapsed) {
+        let common = PathBuf::from(git(&["rev-parse", "--git-common-dir"])?);
+        if let Err(error) =
+            super::verify_run::record_duration(&common.join("ac-verify"), tree, elapsed)
+        {
             eprintln!("Local verification timing unavailable: {error}");
         }
-        if let Err(error) = super::reuse::record(&tree, slot, elapsed, before) {
-            eprintln!("Local verification reuse marker unavailable: {error}");
-        }
     }
+    super::verify_run::record_marker(&tree, slot, elapsed, before, super::reuse::full_scope())?;
     Ok(())
 }
 
@@ -466,6 +451,7 @@ pub fn cases() -> Result {
     super::platform::cases()?;
     #[cfg(target_os = "linux")]
     lanes::cases()?;
+    super::docscope::cases()?;
     super::reuse::cases()?;
     Ok(())
 }

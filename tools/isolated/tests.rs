@@ -273,3 +273,70 @@ fn overlapping_state_stops_before_the_command_can_read_it() {
         );
     }
 }
+
+#[test]
+#[ignore]
+fn stop_inside_namespace() {
+    unsafe extern "C" {
+        fn raise(signal: i32) -> i32;
+    }
+    const SIGSTOP: i32 = 19;
+    eprintln!("stopping");
+    assert_eq!(unsafe { raise(SIGSTOP) }, 0);
+}
+
+#[test]
+#[ignore]
+fn stop_before_exit() {
+    let targets = local_targets().unwrap();
+    std::thread::spawn(|| {
+        std::thread::sleep(Duration::from_secs(15));
+        std::process::exit(1);
+    });
+    let mut cmd = sandbox(&targets).unwrap();
+    cmd.arg(env::current_exe().unwrap()).args([
+        "--ignored",
+        "--exact",
+        "tests::stop_inside_namespace",
+        "--nocapture",
+    ]);
+    let error = supervise(&mut cmd, targets, Duration::from_secs(1)).unwrap_err();
+    assert!(
+        error.to_string().contains("before traced test exit"),
+        "{error}"
+    );
+}
+
+#[test]
+fn stopped_leader_releases_the_sandbox_and_its_output() {
+    let start = Instant::now();
+    let output = Command::new(env::current_exe().unwrap())
+        .args([
+            "--ignored",
+            "--exact",
+            "tests::stop_before_exit",
+            "--nocapture",
+        ])
+        .output()
+        .unwrap();
+    let log = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success() && log.contains("stopping"), "{log}");
+    assert!(start.elapsed() < Duration::from_secs(10));
+}
+
+#[test]
+fn trace_eof_cannot_hide_a_live_sandbox() {
+    let targets = local_targets().unwrap();
+    let mut cmd = Command::new("sleep");
+    cmd.arg("15");
+    unsafe {
+        cmd.pre_exec(|| {
+            close(1);
+            Ok(())
+        });
+    }
+    let start = Instant::now();
+    let error = supervise(&mut cmd, targets, Duration::from_secs(1)).unwrap_err();
+    assert!(error.to_string().contains("after trace closed"), "{error}");
+    assert!(start.elapsed() < Duration::from_secs(10));
+}

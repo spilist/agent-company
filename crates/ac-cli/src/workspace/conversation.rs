@@ -213,27 +213,24 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 return Err("This conversation has no question to replace".into());
             }
             operations::append_comment(db, request, thread, body, at)?;
-            let q = Question {
-                id: request.key.clone(),
-                thread: thread.clone(),
-                actor: request.actor.clone(),
-                basis: basis.clone(),
-                response_basis: threads::basis(db, thread)?,
-                body: body.clone(),
-                options: options.clone(),
-                respondent: respondent.clone(),
-                affects: affects.clone(),
-                supersedes: replaces.clone(),
-                recorded_at: at.into(),
-                about: about.clone(),
-                grounds: grounds_text,
-                images: image_ids,
-                evidence_html: evidence_text,
-                withdrawal: None,
-                recognition: None,
-                tailscale: tailscale.clone(),
-                tailscale_approval_digest: None,
-            };
+            let mut q = Question::new(
+                request.key.clone(),
+                thread.clone(),
+                request.actor.clone(),
+                basis.clone(),
+                threads::basis(db, thread)?,
+                body.clone(),
+                options.clone(),
+                respondent.clone(),
+                affects.clone(),
+                replaces.clone(),
+                at.into(),
+            );
+            q.about = about.clone();
+            q.grounds = grounds_text;
+            q.images = image_ids;
+            q.evidence_html = evidence_text;
+            q.tailscale = tailscale.clone();
             let doc = serde_json::to_value(q)?;
             db.execute("INSERT INTO workspace_questions(id,thread,supersedes,document) VALUES(?1,?2,?3,?4)",params![request.key,thread,replaces,doc.to_string()])?;
             super::tailscale::record_plan(db, &request.key, tailscale.as_ref())?;

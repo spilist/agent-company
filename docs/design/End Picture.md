@@ -8,6 +8,7 @@ The [roadmap](../Roadmap.md) owns the current end picture, including later corre
 ## One memory across conversations
 
 The [daily conversation and continuity goal](../Roadmap.md#one-memory-across-conversations) and [staffing criteria](../Roadmap.md#smallest-company) supersede the assumptions below.
+The [progress while main is closed](../Roadmap.md#progress-while-main-is-closed) section records the desired wake and fallback outcomes alongside this non-waking decision. Adopting those mechanisms requires a separate authorized decision and safe verification; authority and judging seats remain unchanged.
 
 ## Original board proposal
 

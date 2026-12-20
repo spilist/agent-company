@@ -1,5 +1,5 @@
 //! Build the dashboard before Rust embeds it. Service control stays with the operator.
-use super::{Result, command, generated::dashboard_fits, run, rust_tests, web::npm};
+use super::{Result, command, generated::dashboard_fits, run, test_command, web::npm};
 use std::{
     env, fs, io,
     os::unix::fs::PermissionsExt,
@@ -127,14 +127,21 @@ pub fn prepare(hosted: bool) -> Result {
 }
 
 pub fn observers(hosted: bool) -> Result {
-    rust_tests(
-        &[
-            "--test",
-            "workspace-command",
-            "seat_tick_test::go_profiles",
-            "--",
-            "--ignored",
-        ],
-        hosted,
-    )
+    run(&mut observer_command(test_command(hosted, &[])?))
+}
+
+pub fn observer_check() -> Result {
+    prepare(false)?;
+    run(&mut observer_command(super::rust_suite(false)?))
+}
+
+fn observer_command(mut cmd: std::process::Command) -> std::process::Command {
+    cmd.args([
+        "--test",
+        "workspace-command",
+        "seat_tick_test::go_profiles",
+        "--",
+        "--ignored",
+    ]);
+    cmd
 }

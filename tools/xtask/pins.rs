@@ -290,17 +290,29 @@ pub fn bootstrap() -> Result {
 }
 
 pub fn archives() -> Result {
-    prepare::own_tools()?;
-    for (key, program, version, expected) in versions()? {
-        tool(key, program, version, &expected)?;
-    }
+    docs_tools()?;
     tool("ELAN", "elan-init", ELAN, "")?;
     tlc()
 }
 
-pub fn doctor() -> Result {
+fn docs_tools() -> Result {
     prepare::own_tools()?;
-    run(command("java").arg("-version"))?;
+    for (key, program, version, expected) in versions()? {
+        tool(key, program, version, &expected)?;
+    }
+    Ok(())
+}
+
+pub fn ci_docs() -> Result {
+    docs_tools()?;
+    doctor_docs()
+}
+
+pub fn docs_versions() -> Result {
+    doctor_docs()
+}
+
+fn doctor_docs() -> Result {
     for (_, program, _, expected) in versions()? {
         if !version_ok(program, &expected) {
             return Err(
@@ -313,21 +325,7 @@ pub fn doctor() -> Result {
         .find_map(|l| l.strip_prefix("channel = "))
         .ok_or("Missing Rust pin")?
         .trim_matches('"');
-    let lean = include_str!("../../lean-toolchain")
-        .trim()
-        .split_once(":v")
-        .ok_or("Missing Lean pin")?
-        .1;
-    for (program, prefix) in [
-        ("rustc", format!("rustc {rust} ")),
-        ("lean", format!("Lean (version {lean},")),
-    ] {
-        let found = output(command(program).arg("--version"))?;
-        if !found.starts_with(&prefix) {
-            return Err(format!("Unexpected {found}, expected {prefix}").into());
-        }
-        println!("{found}");
-    }
+    print_version("rustc", &format!("rustc {rust} "))?;
     if !version_ok(
         "node",
         &format!("v{}", include_str!("../../.node-version").trim()),
@@ -335,4 +333,25 @@ pub fn doctor() -> Result {
         return Err("Install the Node version in .node-version".into());
     }
     Ok(())
+}
+
+fn print_version(program: &str, prefix: &str) -> Result {
+    let found = output(command(program).arg("--version"))?;
+    if !found.starts_with(prefix) {
+        return Err(format!("Unexpected {found}, expected {prefix}").into());
+    }
+    println!("{found}");
+    Ok(())
+}
+
+pub fn doctor() -> Result {
+    prepare::own_tools()?;
+    run(command("java").arg("-version"))?;
+    doctor_docs()?;
+    let lean = include_str!("../../lean-toolchain")
+        .trim()
+        .split_once(":v")
+        .ok_or("Missing Lean pin")?
+        .1;
+    print_version("lean", &format!("Lean (version {lean},"))
 }

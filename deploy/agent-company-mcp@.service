@@ -1,0 +1,15 @@
+[Unit]
+Description=Agent Company MCP entry for %i
+After=agent-company-workspace.service
+
+[Service]
+Type=simple
+EnvironmentFile=%h/.config/agent-company/mcp/%i.env
+ExecStart=%h/.local/share/agent-company/runtime/current/ac workspace mcp-http ${AC_MCP_ADDRESS} ${AC_MCP_TOKEN_FILE} ${AC_WORKSPACE_ENDPOINT} ${AC_SESSION_CREDENTIAL} ${AC_MCP_THREAD} ${AC_MCP_MODE}
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target

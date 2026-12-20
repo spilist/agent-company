@@ -39,28 +39,56 @@ Cargo-deny has no upstream Intel macOS archive for the selected release, so that
 Rust and Lean versions come from their repository toolchain files.
 Linux and macOS archive recipes cover x86_64 and ARM64; the verified host and CI runner are Linux x86_64.
 The [CI workflow](../.github/workflows/verify.yml) classifies changes before running formal proofs, Rust with native observers, documentation and web in parallel. The `verify` job checks their results.
+Open the workflow run summary to see command-relative phase timelines with elapsed seconds and pass or fail.
+Parallel or nested rows overlap and must not be added together; GitHub job duration includes setup outside xtask.
+Local verification prints the same phase report to stderr, including CPU reservation time when applicable.
 The Formal job restores only the pinned Lean and TLC tools, Cargo registry and xtask build directory, separately from the Lean build cache. It never falls back to the shared workspace archive; only a successful Formal job on main seeds its tool cache. A miss still runs proofs, generated freshness and both successful and intentionally broken TLC cases.
-Draft pull requests skip the suites. Documentation-only pull requests run the documentation job.
+Draft pull requests skip the suites; marking them ready triggers verification without a new commit.
+The plan rejects a pull request when the checked-out merge parents do not match the event; only a verified pair can proceed to the suites.
+An unreadable diff for a matched pair runs the full suites.
+Only visible review records directly under `docs/design/reviews/` with a `.md`, `.yaml` or `.yml` extension qualify for documentation-only verification.
+Files ending in `.spec.md`, `.fixture.md` or `.test.md` require full verification.
+A literal path reference anywhere in the tracked merge tree also requires full verification.
+Local verification checks references at both the branch head and `origin/main`.
+The [ownership rule](Documentation.md#ownership) keeps directory readers outside this boundary.
+Decision records, agent prompts, reviewer configuration and workflow YAML all require full verification.
+An empty or unreadable diff or a dirty local tree also runs full verification.
+The ADR profile and its Rust–Lean comparison share the same file selection.
+The documentation job uses Rust, Node and its structural tools without checking Java or provisioning Lean and TLC.
+Docs and Web share only cached Cargo downloads and the registry index; neither restores the workspace tool archive or compiled outputs.
+A successful Docs job on main is the only writer for that cache. A cold key may compile and download more until a full main run or an explicit main dispatch seeds it.
 A push to main still runs the plan and aggregate. It skips the four suites only when the successful pull request run identifies the same merged tree and base. Missing or inconsistent evidence runs full CI.
 The [CI speed design](<design/CI Speed.md>) records the timing baseline behind this split.
-On full runs the documentation job also runs `cargo xtask ci-static` for Rust formatting, context hook preparation and Clippy alongside the Rust test job.
+On full runs the documentation job also cross-checks the macOS xtask build and runs `cargo xtask ci-static` for Rust formatting, context hook preparation and Clippy alongside the Rust test job.
 The hook build reuses the local executable built for documentation. Rust process tests prepare their own hook fixtures.
 Run `cargo xtask-meta ci-test` for the same scope, aggregate and cache cases as the plan job.
+Hosted verification runs those cases in Plan only; local full verification runs them explicitly, apart from the hook fixture.
 The [verification efficiency design](<design/Verification Efficiency.md>) records its timing, cache and model scheduling choices.
 Local verification checks Rust formatting for the workspace and tools after isolation and slot setup.
 It runs the documentation and structural checks right after the tool doctor, so a document, source language or file length error fails before the Lean build, models and test suites.
+On a clean change in the documentation-only scope, local verification skips the machine and lane reservation and runs only the documentation and structural checks, then prints the scope and changed files and records the scoped reuse marker.
+Changes outside that scope run the full local verification.
 On Linux with at least ten available CPUs and no explicit `RUST_TEST_THREADS`, local verification overlaps the model checks with hook tests, Clippy and web preparation after Lean and generated freshness pass.
 Both sides must finish successfully before Rust tests and Playwright run concurrently.
+Local verification and [the CI plan](../tools/xtask/ci.rs) share a handwritten rule for Playwright.
+Changes confined to Lean specifications, their toolchain or Markdown under `docs/design/reviews/` skip the browser suite.
+Editing existing or adding new top-level `web/tests/*.spec.ts` files with simple names runs those specs, even alongside the exempt paths.
+Other changes, including Rust, shared styles, fixtures, most documentation and unknown paths, run the full suite. An empty or unavailable diff also selects the full suite.
+Local verification includes untracked files and changes since the merge base with `origin/main` and records the selection in its reuse fingerprint.
+The CI web job skips browser setup and execution for an empty selection while retaining its other checks. A main push that needs verification selects the full suite.
 Local verification reserves four browser workers and uses [six to twelve Rust test threads](<design/Verification Efficiency.md#local-verification>) according to the available CPUs.
 An explicit thread setting keeps both pairs serial.
-A successful local run starting and ending on the same clean Git tree records the full tree ID and elapsed milliseconds in the shared Git directory under `ac-verify/`.
+A successful full local run starting and ending on the same clean Git tree records the full tree ID and elapsed milliseconds in the shared Git directory under `ac-verify/`.
 The first two hex digits select one of 256 files. Installation reads the last successful local measurement only when the full tree matches. A collision leaves the displaced tree unmeasured.
 It measures the checks inside xtask and excludes Cargo startup and building xtask itself.
 These disposable timings can be removed without affecting verification or installation.
+Use `cargo xtask web-lint` for notices, rendered style tokens and web source lint.
+The web validation entry builds or obtains `ac` once and passes it to the consumers; local full verification passes along the executable it already used for documentation.
 A worker pushes its commit on the `worker/<session>` ref before reporting so another machine can fetch and continue it; the queue and started workers fetch missing commits from those refs when needed.
-A passing run with stable inputs records a reuse marker under `ac-verify/reuse/` with the tree, elapsed milliseconds and a fingerprint of OS, architecture, slot-vs-main mode, explicit thread setting and tool versions (rustc, cargo, node, npm, lake, bwrap, strace, java, Playwright).
+A passing run with stable inputs records a reuse marker under `ac-verify/reuse/` with the tree, elapsed milliseconds and a fingerprint of scope, OS, architecture, slot-vs-main mode, explicit thread setting and tool versions (rustc, cargo, node, npm, lake, bwrap, strace, java, Playwright).
+Both Linux and macOS require a successful, nonempty Playwright CLI version observation.
 On both Linux and macOS the key includes names, modes and contents of the installed Chromium headless shell selected by the Playwright manifest under the configured browser root (`PLAYWRIGHT_BROWSERS_PATH`, otherwise `~/.cache/ms-playwright` on Linux or `~/Library/Caches/ms-playwright` on macOS). Missing, unreadable or unsupported browser inputs prevent reuse. The observations before and after a run must agree to save a marker.
-A later `cargo xtask verify` on the same clean unchanged tree and matching fingerprint returns immediately with a reuse line; a different tree, dirty tree, changed tool/environment or `AC_VERIFY_NO_REUSE=1` runs the full checks. The marker is written only after a complete pass, and CI still verifies the integrated merge tree.
+A later `cargo xtask verify` on the same clean unchanged tree, matching scope and matching fingerprint returns immediately with a reuse line; a different tree, scope, dirty tree, changed tool/environment or `AC_VERIFY_NO_REUSE=1` runs the checks for that scope, and an out-of-scope change never reuses a documentation-only marker. The marker is written only after the invoked scope passes, and CI still verifies the integrated merge tree.
 
 On Linux, full local runs under the same OS account coordinate across checkouts and clones on the same machine.
 Separate OS accounts on the same host use separate lock directories and do not coordinate, so this boundary covers same-account deployments.
@@ -112,6 +140,9 @@ Use explicit fixture directories, ephemeral ports and the checkout binary in tes
 The launcher traces file, execution and connection attempts by descendants and fails on recognized operator paths, reserved service ports or installed client invocations even when a test ignores the error.
 This diagnostic recognizes literal paths and ports and can miss indirect names.
 Namespaces enforce isolation independently of those diagnostics.
+Each [isolated command](../tools/isolated.rs#supervise) has a 20-minute deadline even if the traced process stops before reporting an exit.
+After leader exit or trace closure the launcher allows at most three more seconds within that deadline, then kills only its own Bubblewrap child and allows three seconds to reap it.
+A [timeout](<design/reviews/Stopped Test Sandbox.md>) fails verification and leaves tracer diagnostics on standard error.
 The [investigation](<design/reviews/Test Isolation.md>) records the observed dependencies and probes.
 
 ## Versions
@@ -174,7 +205,7 @@ ac workspace look "$HOME/.local/share/agent-company" "/tmp/look-$(date +%F)"
 The command copies the store read-only to a disposable copy outside the store, serves the installed build (`STORE/runtime/current`) on a free loopback port, and captures level 0, repository zoom, goal whiteboard, a post-it, the file explorer and the company links index at 390x844 touch and 1280x800 (12 photographs) plus the machine-checkable product rules into the capture folder (`rules.json` and `rules.md`).
 A failed rule on the candidate build fails the automatic pre-install comparison and `ac worker screens`; a manual `ac workspace look` prints the failures and keeps `rules.json` and `rules.md` beside the photographs.
 Each screen defect class is a general property in `crates/ac-cli/src/workspace/look/rules.rs` with a revived-defect row in its test; a shortcut marks itself with `data-shortcut-for` and its target with `data-destination`. No shipped control carries the marker today, so the rule is exercised only by its revived-defect rows until a shortcut is added.
-A class that no measurement can decide is a line of the [review lens](<Landing Review Lens.md>), which the landing reviewer receives verbatim.
+A class that no measurement can decide is a line of the [review lens](<../crates/ac-cli/src/workspace/landing/Landing Review Lens.md>), which workers apply to their own diff before reporting and the built-in landing provider sends verbatim when it reviews.
 The service stays running and stored data is preserved.
 SQLite may update reader marks in the shared WAL index (`journal.sqlite3-shm`).
 [copy_store](../crates/ac-cli/src/workspace/look.rs#copy_store) copies the journal from one read snapshot pinned before the backup starts, so a writer that commits between backup steps cannot mix two states.
@@ -268,7 +299,7 @@ The same comparison covers vendored Overlord files.
 
 Before asking the commander, make the observation yourself: read the log, run the command, build, or start the session; ask only for a decision reserved to them.
 Read the commander's original statements, not a summary of them, before acting on what they asked.
-`ac conversations statements STORE SESSION` prints them from the conversation archive; nothing imports a session automatically yet, so run `ac conversations import AGENT` on that session's log first, per session.
+`ac conversations statements STORE SESSION` prints them from the conversation archive; the workspace imports a main's log itself when Recent needs it, but this command reads only the archive, so run `ac conversations import AGENT` on that session's log first, per session.
 Pieces of work that share no files run at the same time, each delegated into its own work slot; sequence only what touches the same files, and say which.
 The session that delegates reads the result, has it reviewed at a consequential boundary, and owns its merge.
 A piece of work ends with what it left behind removed: its slot released, its branch deleted locally and on the remote after merge, its temporary files purged, and anything deliberately kept named in the report.
@@ -281,7 +312,9 @@ Work that needs its own copy of a repository, such as a review, a probe or an im
 A claim lasts until `ac slot release TOKEN`; when no slot is free, `ac slot list` shows each holder and its token, and a clean slot whose holder has stopped can be released by anyone.
 A clean tree is also the normal state of work waiting for review, so confirm with the holder or its delegator before releasing another's claim.
 A slot's `scratch` folder holds its temporary stores, and the next claim empties it.
-In a slot, `cargo xtask web-share` links packages from the main checkout when its installed lockfile matches the slot.
+In a slot, `cargo xtask web-share` links packages from the main checkout when its installed manifest and lockfile both match the slot.
+Run `cargo xtask web-bootstrap` once in the primary checkout if its earlier install recorded only the lockfile.
+Browser preparation uses the Playwright already installed by the lockfile; it does not fetch a fallback Playwright package.
 The `web-bootstrap` target records the lockfile in `node_modules/.ac-lock` after installation.
 When that evidence is missing or stale, the slot installs its own dependencies.
 Never link `web/node_modules` itself: SvelteKit writes a checkout's generated configuration and types into `web/node_modules/$app`, so through such a link the Svelte check resolves imports against the other checkout's sources, and the web targets refuse it.
