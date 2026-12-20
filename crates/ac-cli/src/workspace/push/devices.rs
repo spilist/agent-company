@@ -72,6 +72,38 @@ fn valid_id(id: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
 }
 
+fn schema_ready(db: &rusqlite::Connection) -> Result<bool> {
+    let mut stmt = db.prepare("SELECT name FROM pragma_table_info('devices')")?;
+    let columns: Vec<String> = stmt
+        .query_map([], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    if columns.is_empty() {
+        return Ok(false);
+    }
+    let present = |name: &str| {
+        columns
+            .iter()
+            .any(|column| column.eq_ignore_ascii_case(name))
+    };
+    if !["id", "route", "endpoint", "decisions", "comments"]
+        .iter()
+        .all(|column| present(column))
+    {
+        return Err("Notification device registry schema is missing required columns".into());
+    }
+    if ["decision_after", "comment_after"]
+        .iter()
+        .all(|column| present(column))
+    {
+        db.prepare(
+            "SELECT id,route,endpoint,decisions,comments,decision_after,comment_after FROM devices LIMIT 0",
+        )?;
+        Ok(true)
+    } else {
+        Ok(false)
+    }
+}
+
 fn open(root: &Path) -> Result<rusqlite::Connection> {
     storage::create_directory(root)?;
     let path = root.join("push-devices.sqlite3");
@@ -88,6 +120,9 @@ fn open(root: &Path) -> Result<rusqlite::Connection> {
         Err(e) => return Err(e.into()),
     }
     let mut db = storage::database(&path)?;
+    if schema_ready(&db)? {
+        return Ok(db);
+    }
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     tx.execute_batch(
         "CREATE TABLE IF NOT EXISTS devices (
@@ -203,29 +238,96 @@ pub fn put(root: &Path, id: &str, value: &Device) -> Result<()> {
     Ok(())
 }
 
-pub fn counts_readonly(root: &Path) -> Option<(u32, u32)> {
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReadonlyState {
+    pub registered: u32,
+    pub enabled: u32,
+    pub fingerprint: String,
+}
+
+pub fn readonly_state(root: &Path) -> Option<ReadonlyState> {
     let path = root.join("push-devices.sqlite3");
     if !path.try_exists().ok()? {
-        return Some((0, 0));
+        return Some(ReadonlyState {
+            registered: 0,
+            enabled: 0,
+            fingerprint: storage::digest(b""),
+        });
     }
     let db =
         rusqlite::Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
             .ok()?;
     db.busy_timeout(std::time::Duration::ZERO).ok()?;
-    let mut stmt = db
-        .prepare("SELECT route <> 'off', endpoint IS NOT NULL, decisions FROM devices")
-        .ok()?;
+    let columns: Vec<String> = {
+        let mut stmt = db
+            .prepare("SELECT name FROM pragma_table_info('devices')")
+            .ok()?;
+        let rows = stmt.query_map([], |row| row.get::<_, String>(0)).ok()?;
+        rows.collect::<rusqlite::Result<_>>().ok()?
+    };
+    if columns.is_empty() {
+        return None;
+    }
+    let present = |name: &str| {
+        columns
+            .iter()
+            .any(|column| column.eq_ignore_ascii_case(name))
+    };
+    let decision = if present("decision_after") {
+        "decision_after"
+    } else {
+        "0"
+    };
+    let comment = if present("comment_after") {
+        "comment_after"
+    } else {
+        "0"
+    };
+    let query = format!(
+        "SELECT id,route,endpoint,decisions,comments,{decision},{comment} FROM devices ORDER BY id"
+    );
+    let mut stmt = db.prepare(&query).ok()?;
     let mut rows = stmt.query([]).ok()?;
     let (mut registered, mut enabled) = (0, 0);
+    let mut canonical = String::new();
     while let Some(row) = rows.next().ok()? {
+        let id: String = row.get(0).ok()?;
+        let route: String = row.get(1).ok()?;
+        let endpoint: Option<String> = row.get(2).ok()?;
+        let decisions: bool = row.get(3).ok()?;
+        let comments: bool = row.get(4).ok()?;
+        let decision_after: i64 = row.get(5).ok()?;
+        let comment_after: i64 = row.get(6).ok()?;
         registered += 1;
         enabled += u32::from(crate::workspace::board::generated::decision_enabled(
-            row.get(0).ok()?,
-            row.get(1).ok()?,
-            row.get(2).ok()?,
+            route != "off",
+            endpoint.is_some(),
+            decisions,
         ));
+        canonical.push_str(
+            &serde_json::to_string(&(
+                &id,
+                &route,
+                &endpoint,
+                decisions,
+                comments,
+                decision_after,
+                comment_after,
+            ))
+            .ok()?,
+        );
+        canonical.push('\n');
     }
-    Some((registered, enabled))
+    Some(ReadonlyState {
+        registered,
+        enabled,
+        fingerprint: storage::digest(canonical.as_bytes()),
+    })
+}
+
+#[allow(dead_code)]
+pub fn counts_readonly(root: &Path) -> Option<(u32, u32)> {
+    readonly_state(root).map(|state| (state.registered, state.enabled))
 }
 
 /// All configured devices; dispatch must re-check a device when serializing with a switch.
@@ -238,94 +340,4 @@ pub fn all(root: &Path) -> Result<Vec<(String, Device)>> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn device(route: Route, endpoint: Option<&str>) -> Device {
-        Device {
-            route,
-            endpoint: endpoint.map(str::to_owned),
-            decisions: true,
-            comments: false,
-            decision_after: 0,
-            comment_after: 0,
-        }
-    }
-
-    #[test]
-    fn switch_replaces_target_and_preserves_independent_flags() {
-        let dir = tempfile::tempdir().unwrap();
-        let id = "device_1234567890";
-        let ac = device(Route::Ac, Some("https://push.example/ac"));
-        put(dir.path(), id, &ac).unwrap();
-        assert_eq!(get(dir.path(), id).unwrap(), Some(ac));
-        let mut overlord = device(Route::Overlord, Some("https://push.example/overlord"));
-        overlord.decisions = false;
-        overlord.comments = true;
-        put(dir.path(), id, &overlord).unwrap();
-        assert_eq!(all(dir.path()).unwrap(), vec![(id.into(), overlord)]);
-        put(dir.path(), id, &device(Route::Off, None)).unwrap();
-        assert!(get(dir.path(), id).unwrap().unwrap().endpoint.is_none());
-    }
-
-    #[test]
-    fn read_only_counts_distinguish_registration_from_decision_routes() {
-        let dir = tempfile::tempdir().unwrap();
-        assert_eq!(counts_readonly(dir.path()), Some((0, 0)));
-        assert!(!dir.path().join("push-devices.sqlite3").exists());
-        put(
-            dir.path(),
-            "device_1234567890",
-            &device(Route::Ac, Some("https://push.example/ac")),
-        )
-        .unwrap();
-        assert_eq!(counts_readonly(dir.path()), Some((1, 1)));
-        let mut muted = device(Route::Overlord, Some("https://push.example/overlord"));
-        muted.decisions = false;
-        put(dir.path(), "device_1234567890", &muted).unwrap();
-        put(dir.path(), "device_1234567891", &device(Route::Off, None)).unwrap();
-        assert_eq!(counts_readonly(dir.path()), Some((2, 0)));
-        std::fs::write(dir.path().join("push-devices.sqlite3"), b"unreadable").unwrap();
-        assert_eq!(counts_readonly(dir.path()), None);
-    }
-
-    #[test]
-    fn rejects_duplicate_target_and_bounds_registry_without_eviction() {
-        let dir = tempfile::tempdir().unwrap();
-        let one = device(Route::Ac, Some("https://push.example/a"));
-        put(dir.path(), "device_1234567890", &one).unwrap();
-        assert!(put(dir.path(), "device_1234567891", &one).is_err());
-        for i in 1..LIMIT {
-            put(
-                dir.path(),
-                &format!("device_{i:010}"),
-                &device(Route::Off, None),
-            )
-            .unwrap();
-        }
-        assert!(put(dir.path(), "device_9999999999", &device(Route::Off, None)).is_err());
-        assert_eq!(get(dir.path(), "device_1234567890").unwrap(), Some(one));
-        remove(dir.path(), "device_1234567890").unwrap();
-        put(dir.path(), "device_9999999999", &device(Route::Off, None)).unwrap();
-    }
-
-    #[test]
-    fn simultaneous_updates_preserve_one_complete_value() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().to_path_buf();
-        let ac = device(Route::Ac, Some("https://push.example/ac"));
-        let overlord = device(Route::Overlord, Some("https://push.example/overlord"));
-        let threads: Vec<_> = [ac.clone(), overlord.clone()]
-            .into_iter()
-            .map(|value| {
-                let root = root.clone();
-                std::thread::spawn(move || put(&root, "device_1234567890", &value).unwrap())
-            })
-            .collect();
-        for thread in threads {
-            thread.join().unwrap();
-        }
-        let actual = get(&root, "device_1234567890").unwrap().unwrap();
-        assert!(actual == ac || actual == overlord);
-    }
-}
+mod tests;

@@ -87,7 +87,7 @@ struct Observation {
     conditions: Vec<Condition>,
     occurrences: duty::Count,
     performance: (perf::Perf, Option<perf::Installed>),
-    devices: Option<(u32, u32)>,
+    devices: Option<push::devices::ReadonlyState>,
     repositories: repositories::Observed,
 }
 
@@ -97,7 +97,7 @@ impl Observation {
             conditions: standing(tx, root)?,
             occurrences: duty::count(tx)?,
             performance: perf::projection(root),
-            devices: push::devices::counts_readonly(root),
+            devices: push::devices::readonly_state(root),
             repositories: repositories::Observed::read(tx)?,
         })
     }
@@ -368,7 +368,10 @@ fn project(
         &wip,
         installed.as_ref(),
     );
-    let counts = observed.devices;
+    let counts = observed
+        .devices
+        .as_ref()
+        .map(|state| (state.registered, state.enabled));
     Ok(View {
         task: task.map(str::to_owned),
         history,
@@ -424,7 +427,7 @@ fn tag(
     let overdue = promises::overdue_tag(tx)?;
     let perf = serde_json::to_string(&observed.performance)?;
     let machines = worker::machines::tag(root);
-    let devices = observed.devices;
+    let devices = &observed.devices;
     let catalogs = observed.repositories.catalog_stamp();
     let files: Vec<_> = tx
         .prepare("SELECT json_extract(document,'$.path') FROM workspace_publications")?

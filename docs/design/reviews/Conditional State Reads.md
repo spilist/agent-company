@@ -51,3 +51,23 @@ With a zero busy timeout the probe writer returned `SQLITE_BUSY` in all four com
 Each baseline returned 304, and claiming a slot with a peer reservation, rewriting the worker record, finishing the reservation and releasing the slot each produced 200.
 The probe was temporary.
 The slot files and peer ledger stay writable throughout the comparison.
+
+## Device counts during dispatch
+
+The pickup test again received 200 at an unchanged comparison on a run with the journal reserved.
+That run recorded only the status, so which input changed then is unknown.
+A journal reservation leaves the notification registry independent.
+A change in its readability can both fail a 304 check and hide a missed change behind an expected 200.
+
+A temporary probe let the real [dispatcher](../../../crates/ac-cli/src/workspace/push/dispatch.rs#tick) list devices between requests while a second connection held a registry read.
+Even with both cutoff columns present, [opening the registry](../../../crates/ac-cli/src/workspace/push/devices.rs#open) used an immediate transaction whose commit needed an exclusive lock.
+The [board count](../../../crates/ac-cli/src/workspace/push/devices.rs#counts_readonly) encountered SQLite busy while preparing its query.
+Of ten [tag inputs](../../../crates/ac-cli/src/workspace/store/snapshot.rs#tag), only the device counts changed, from two zeros to unknown at journal revision 10.
+The server returned 200 with a null device count, then answered the original tag with 304 after the reader released its lock.
+
+Checking all seven required columns (`id`, `route`, `endpoint`, `decisions`, `comments`, `decision_after`, `comment_after`) with a read-only schema probe before taking a write transaction let dispatch and settings reads finish with the reader still open.
+Only a missing table or missing legacy cutoff columns fall back to the existing `IMMEDIATE` migration with its in-lock recheck; busy, corrupt and permission probe errors return without a second busy window.
+Zero-timeout [registry reads](../../../crates/ac-cli/src/workspace/push/devices.rs#readonly_state) return aggregate counts plus a canonical `ORDER BY id` fingerprint over all seven columns from one connection, or unknown on any probe/read error; an absent file stays zero and an empty table has the same empty fingerprint.
+[Observation and tag](../../../crates/ac-cli/src/workspace/store/snapshot.rs#tag) consume that one read, so route, endpoint, preference and cutoff changes with equal aggregate counts still invalidate the state tag while unreadable registries remain unknown.
+The [registry test](../../../crates/ac-cli/src/workspace/push/devices/tests.rs#dispatch_can_list_devices_while_the_board_counts_them) keeps a reader open while listing and getting a registered device; [units](../../../crates/ac-cli/src/workspace/push/devices/tests.rs) cover legacy concurrent migration, missing required columns, fingerprint changes, zero-byte/corrupt files and the single busy window.
+The [HTTP test](../../../crates/ac-cli/src/workspace/command_test/device_read.rs) keeps the journal fixed while a real settings GET overlaps conditional state, and a [real PUT/GET route switch](../../../crates/ac-cli/src/workspace/command_test/device_read.rs) with equal counts changes the tag.

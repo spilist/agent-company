@@ -38,6 +38,9 @@ fn skips_exhausted_disabled_and_unknown_and_observes_config_changes() {
         assert!(err.to_string().contains("0 exhausted, 2 unknown"), "{err}");
     };
     unknown(&json!({"id":"c","windows":[],"error":"unavailable"}));
+    let mut errored = quotas["accounts"][2].clone();
+    errored["error"] = json!("usage unavailable");
+    unknown(&errored);
     let mut sample = quotas["accounts"][2].clone();
     sample["updated_at"] = json!(now.saturating_sub(1_200_001));
     unknown(&sample);
@@ -218,4 +221,66 @@ fn enabled_unreadable_pi_rotates_without_quota_but_a_mismatched_account_does_not
 
     assert_eq!(pick("opengateway:listed").unwrap().0, "pi");
     assert!(pick("opengateway:other").is_err());
+}
+
+#[test]
+fn google_usage_is_assignable_only_with_matching_account_windows() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("config.json");
+    let id = "google:1a40d318853e04e906f7";
+    fs::write(
+        &config,
+        json!([{"agent":"agy","account":id,"enabled":true}]).to_string(),
+    )
+    .unwrap();
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64;
+    let sample = |remaining: f64, updated_at: u64| {
+        json!({"accounts":[{
+            "id":id,
+            "provider":"google",
+            "gemini":true,
+            "updated_at":updated_at,
+            "windows":[
+                {"label":"7d","remaining":remaining,"resets_at":now / 1000 + 3600},
+                {"label":"5h","remaining":remaining,"resets_at":now / 1000 + 600}
+            ]
+        }]})
+    };
+    let mismatched = json!({"accounts":[{
+        "id":id,
+        "provider":"google",
+        "updated_at":now,
+        "windows":[],
+        "error":"usage unavailable"
+    }]});
+    let error = choose(dir.path(), &config, &mismatched).unwrap_err();
+    let mut prior = sample(86.0, now);
+    prior["accounts"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("gemini");
+    assert!(choose(dir.path(), &config, &prior).is_err());
+    for broken in [
+        json!([]),
+        json!([{"label":"7d","remaining":20,"resets_at":now / 1000 + 600}]),
+    ] {
+        let mut partial = sample(86.0, now);
+        partial["accounts"][0]["windows"] = broken;
+        assert!(choose(dir.path(), &config, &partial).is_err());
+    }
+    assert!(
+        error.to_string().contains("0 exhausted, 1 unknown"),
+        "{error}"
+    );
+    assert_eq!(
+        choose(dir.path(), &config, &sample(25.0, now)).unwrap(),
+        "agy"
+    );
+    assert_eq!(
+        choose(dir.path(), &config, &sample(86.0, now + 1)).unwrap(),
+        "agy"
+    );
 }

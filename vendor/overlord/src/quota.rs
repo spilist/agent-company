@@ -165,6 +165,8 @@ struct SharedWindow {
 struct SharedAccount {
     id: String,
     provider: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    gemini: bool,
     windows: Vec<SharedWindow>,
     banked: Option<u64>,
     #[serde(default, alias = "bankedExpiresAt")]
@@ -283,6 +285,11 @@ mod tests {
         assert!(merge_shared(&mut current, &json!({"accounts":[relayed]})));
         assert_eq!(current["shared_accounts"][0]["updated_at"], 300);
         assert!(current["shared_accounts"][0]["error"].is_null());
+        let mut confirmed = account;
+        confirmed["updatedAt"] = json!(400);
+        confirmed["gemini"] = json!(true);
+        assert!(merge_shared(&mut current, &json!({"accounts":[confirmed]})));
+        assert_eq!(current["shared_accounts"][0]["gemini"], true);
     }
     #[test]
     fn failed_refresh_keeps_last_good_windows_and_original_data_time() {

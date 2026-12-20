@@ -107,6 +107,9 @@ impl Workspace {
             server.env("AC_BUDGET_LIMIT", limit.trim());
             server.env("AC_BUDGET_FIRST_SECONDS", "0");
         }
+        if self.directory.path().join("login-fast").exists() {
+            server.env("AC_LOGIN_TICK_SECONDS", "1");
+        }
         if self.directory.path().join("repair-provider").exists() {
             server.env(
                 "AC_LANDING_PROVIDER",

@@ -34,6 +34,7 @@ mod fold;
 mod headers;
 pub(super) mod health;
 pub(super) mod identity;
+mod login;
 mod push;
 use clock::every;
 mod reading;
@@ -85,7 +86,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     let overlord = std::env::var("AC_OVERLORD").ok().filter(|b| !b.is_empty());
     let dashboard = overlord
         .clone()
-        .zip(Some(terminals).filter(|s| !s.is_empty()));
+        .zip(Some(terminals.clone()).filter(|s| !s.is_empty()));
     let policy = headers::policy_for(&assets, &dashboard)?;
     let index = std::fs::read(assets.join("index.html"))?;
     let _writer = storage::writer_lock(root)?;
@@ -141,6 +142,18 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         },
     );
     every(5, state.clone(), "write daily retros", super::retro::tick);
+    let login_base = state.overlord.as_ref().map(|(base, _)| base.clone());
+    let login_page = (!terminals.is_empty()).then_some(terminals);
+    let login_seconds = std::env::var("AC_LOGIN_TICK_SECONDS")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(5);
+    every(
+        login_seconds,
+        state.clone(),
+        "resolve login decisions",
+        move |store| login::tick(store, login_base.as_deref(), login_page.as_deref()),
+    );
     if let Some((base, _)) = state.overlord.clone() {
         let app = state.clone();
         std::thread::spawn(move || {
