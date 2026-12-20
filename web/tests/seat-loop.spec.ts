@@ -294,7 +294,7 @@ for (const width of [390, 1280]) {
       await expect(code.locator('time')).toHaveText(/^\d+\/\d+$/);
       await expect(code).toHaveAccessibleName(/^laptop Codex, Ready, Last report [^·]+, Auto off$/);
       // The controller registered this peer start, so the report is marked as automatic.
-      const ledger = new DatabaseSync(join(f.store, 'worker-resume.sqlite'));
+      const ledger = new DatabaseSync(join(f.store, 'worker-resume.sqlite'), { timeout: 10000 });
       ledger.exec("CREATE TABLE IF NOT EXISTS peer_starts(name TEXT PRIMARY KEY, task TEXT NOT NULL, host TEXT NOT NULL, expected TEXT NOT NULL, generation INTEGER NOT NULL, reserved_at INTEGER NOT NULL, agent TEXT, state TEXT NOT NULL CHECK(state IN ('reserved','registered','finished'))) STRICT;");
       ledger.prepare("INSERT INTO peer_starts VALUES(?, ?, 'laptop', '{}', 1, 1, 'codex', 'finished')").run(session, task);
       ledger.close();
@@ -364,7 +364,7 @@ for (const width of [390, 1280]) {
       await expect(detail).toContainText('No current CLI check');
       await shot(page, info, `no-reading-report-${width}`);
       // Moving the run to this machine drops the peer start it no longer matches.
-      const cleared = new DatabaseSync(join(f.store, 'worker-resume.sqlite'));
+      const cleared = new DatabaseSync(join(f.store, 'worker-resume.sqlite'), { timeout: 10000 });
       cleared.exec('DELETE FROM peer_starts');
       cleared.close();
       write('worker-runs.json', [{ ...run, host: 'local', test: false }]);
