@@ -169,10 +169,6 @@ pub(in crate::workspace) fn screen_value(shown: View, selected: Option<&str>) ->
     }
     if let Some(replies) = value["owed_replies"].as_array_mut() {
         for reply in replies {
-            let thread = reply["thread"].as_str().unwrap_or_default();
-            if selected.is_some_and(|selected| selected == thread) {
-                continue;
-            }
             if let Some(body) = reply.get("body").and_then(Value::as_str)
                 && body.chars().count() > 512
             {

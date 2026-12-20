@@ -101,7 +101,7 @@ fn the_first_refresh_without_a_cursor_delivers_full_messages_and_corrections() {
     let mut after = None;
     let mut amended = None;
     for poll in 0..3 {
-        let screen = screen_poll(&w, &thread, after, amended);
+        let screen = screen_poll(&w, &thread, after.clone(), amended.clone());
         absorb(&mut cache, &screen, &thread);
         let (next_after, next_amended) = cursors(&screen, &thread);
         if poll == 0 {
@@ -126,8 +126,8 @@ fn the_first_refresh_without_a_cursor_delivers_full_messages_and_corrections() {
                 Some(first_long["sequence"].as_i64().unwrap().to_string())
             );
         }
-        after = next_after;
-        amended = next_amended;
+        after = next_after.or(after);
+        amended = next_amended.or(amended);
     }
     assert_same(&cache, &expected);
     let last = screen_poll(&w, &thread, after, amended);
@@ -159,14 +159,14 @@ fn an_existing_cursor_delivers_a_large_delta_and_middle_corrections_without_skip
         .as_array()
         .unwrap()
         .iter()
-        .find(|row| row["id"] == "intent")
+        .find(|row| row["id"] == "sample-2")
         .unwrap();
     let original = old["body"].as_str().unwrap().to_owned();
-    let corrected = format!("corrected-intent {}", "z".repeat(40_000));
+    let corrected = format!("corrected-sample-2 {}", "z".repeat(40_000));
     w.apply(
-        "correct-intent",
-        "commander",
-        json!({"operation":"amend","thread":thread,"comment":"intent","body":corrected}),
+        "correct-sample-2",
+        "worker-a",
+        json!({"operation":"amend","thread":thread,"comment":"sample-2","body":corrected}),
     );
     let expected = stored(&w, &thread);
     let mut cache = initial;
@@ -182,13 +182,12 @@ fn an_existing_cursor_delivers_a_large_delta_and_middle_corrections_without_skip
             assert!(rows.iter().any(|row| row["id"] == "sample-0"));
             assert!(rows.iter().any(|row| row["id"] == "sample-2"));
             assert_eq!(
-                rows.iter().find(|row| row["id"] == "intent").unwrap()["body"],
+                rows.iter().find(|row| row["id"] == "sample-2").unwrap()["body"],
                 corrected.as_str()
             );
-            assert!(
-                rows.iter().find(|row| row["id"] == "intent").unwrap()["amended"]["original"]
-                    .as_str()
-                    .is_some_and(|text| text == original)
+            assert_eq!(
+                rows.iter().find(|row| row["id"] == "sample-2").unwrap()["amended"]["original"],
+                original.as_str()
             );
             assert!(!rows.iter().any(|row| row["id"] == "sample-3"));
             let last_seq = rows.iter().find(|row| row["id"] == "sample-5").unwrap()["sequence"]
@@ -372,4 +371,60 @@ fn many_corrections_stay_bounded_and_advance_only_contiguously() {
         "the first bounded correction response still has pending rows"
     );
     assert_same(&cache, &expected);
+}
+
+#[test]
+fn historical_answer_rows_do_not_bypass_the_selected_budget() {
+    let w = Workspace::new();
+    let target = start(&w);
+    for n in 0..8 {
+        let basis = thread(&w, &target)["basis"].clone();
+        w.apply(
+            &format!("asked-{n}"),
+            "worker-a",
+            json!({"operation":"question","thread":target,"basis":basis,"body":format!("Question {n}?"),"options":[],"respondent":"commander","affects":[],"supersedes":null}),
+        );
+        w.apply(
+            &format!("answer-{n}"),
+            "worker-a",
+            json!({"operation":"comment","thread":target,"body":format!("answer-{n}-{}", "a".repeat(40_000))}),
+        );
+    }
+    let full: Value =
+        serde_json::from_slice(&read_headers(&w, "commander", "state", &[("ac-view", "board")]).1)
+            .unwrap();
+    let after = full["comment_cursors"][&target]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    for n in 0..8 {
+        db.execute(
+            "INSERT INTO workspace_answers(id,question) VALUES (?1,?2)",
+            [format!("answer-{n}"), format!("asked-{n}")],
+        )
+        .unwrap();
+    }
+    drop(db);
+    let screen = screen_poll(&w, &target, Some(after), Some("0".to_owned()));
+    let answers = screen["comments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|row| {
+            row["id"]
+                .as_str()
+                .is_some_and(|id| id.starts_with("answer-"))
+        })
+        .count();
+    assert!(answers <= 1, "historical answers returned: {answers}");
+    let len = serde_json::to_vec(&screen).unwrap().len();
+    let big: Vec<_> = screen
+        .as_object()
+        .unwrap()
+        .iter()
+        .map(|(k, v)| (k.clone(), serde_json::to_vec(v).unwrap().len()))
+        .filter(|(_, n)| *n > 5000)
+        .collect();
+    assert!(len < 300_000, "response {len} {big:?}");
 }

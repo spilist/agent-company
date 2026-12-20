@@ -593,6 +593,12 @@ test('merging comments keeps preview explicit across preview, full and changed v
   const sameDigestPreview = mergeScreen(full, screen([row('x'.repeat(512) + '…', 'one', { preview: true })]));
   expect(sameDigestPreview.comments[0]!.preview).toBeUndefined();
   expect(sameDigestPreview.comments[0]!.body.length).toBe(800);
+  const boundary = 'x'.repeat(512) + 'Z';
+  const heldBoundary = mergeScreen(sheet([]), screen([row(boundary, 'one')]));
+  const previewBoundary = mergeScreen(heldBoundary, screen([row('x'.repeat(512) + '…', 'one', { preview: true })]));
+  expect(previewBoundary.comments[0]!.preview).toBeUndefined();
+  expect(previewBoundary.comments[0]!.body).toBe(boundary);
+  expect(previewBoundary.comments[0]!.body.at(-1)).toBe('Z');
   const changed = mergeScreen(full, screen([row('y'.repeat(512) + '…', 'two', { preview: true, amended: { id: 'a', at: 'now', digest: 'two', original: 'y'.repeat(512) + '…' } })]));
   expect(changed.comments[0]!.preview).toBe(true);
   expect(changed.comments[0]!.body).toBe('y'.repeat(512) + '…');

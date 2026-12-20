@@ -213,8 +213,8 @@ const mergeComment = (before: Record<string, unknown>, row: Record<string, unkno
   const out = { ...before, ...row };
   if (!preview) { delete out.preview; return out; }
   if (!beforePreview && same) {
-    if (typeof before.body === 'string' && typeof incoming.body === 'string' && before.body.length > incoming.body.length && incoming.body.endsWith('…') && before.body.startsWith(incoming.body.slice(0, -1))) out.body = before.body;
-    if (before.amended && incoming.amended) out.amended = before.amended;
+    if (typeof before.body === 'string') out.body = before.body;
+    if (before.amended) out.amended = before.amended;
     delete out.preview;
   } else {
     if (beforePreview && same && typeof before.body === 'string' && typeof incoming.body === 'string' && before.body.length > incoming.body.length && incoming.body.endsWith('…') && before.body.startsWith(incoming.body.slice(0, -1))) out.body = before.body;

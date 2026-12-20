@@ -210,6 +210,14 @@ pub(in crate::workspace) fn preview(
             });
         }
     }
+    for decision in decisions_made.iter_mut() {
+        for field in [&mut decision.question_body, &mut decision.answer_body] {
+            if field.chars().count() > 512 {
+                *field = field.chars().take(512).collect();
+                field.push('…');
+            }
+        }
+    }
     Ok(Wiki {
         proposals,
         publications,

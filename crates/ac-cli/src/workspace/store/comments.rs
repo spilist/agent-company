@@ -232,15 +232,6 @@ pub(super) fn preview(
                 .any(|(id, _, _, _)| !delivered.contains(id.as_str()));
         chosen.extend(delivered);
     }
-    let mut answers = tx.prepare(
-        "SELECT c.id,c.thread FROM workspace_answers a JOIN workspace_comments c ON c.id=a.id",
-    )?;
-    let mut answer_rows = answers.query([])?;
-    while let Some(row) = answer_rows.next()? {
-        if visible.contains(row.get_ref(1)?.as_str()?) {
-            chosen.insert(row.get(0)?);
-        }
-    }
     let mut comments = Vec::new();
     if chosen.is_empty() {
         return Ok(selected_preview);

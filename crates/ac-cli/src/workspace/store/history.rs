@@ -38,8 +38,12 @@ pub(super) fn preview(
     promises: Vec<Promise>,
 ) -> Result<History> {
     acknowledgements(tx, comments)?;
+    let visible: std::collections::HashSet<&str> =
+        threads.iter().map(|thread| thread.id.as_str()).collect();
     let mut owed_replies = workspace::owed::all(tx)?;
-    owed_replies.retain(|reply| session.is_none_or(|s| s == reply.session));
+    owed_replies.retain(|reply| {
+        visible.contains(reply.thread.as_str()) && session.is_none_or(|s| s == reply.session)
+    });
     Ok(History {
         work_sources: vec![],
         owed_replies,

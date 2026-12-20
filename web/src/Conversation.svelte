@@ -77,13 +77,12 @@
   {#each entries as entry (entry.key)}
     {#if entry.kind === 'message' && isLandingRecord(entry.value)}<LandingRecord {data} record={entry.value} load={loadImage} {controls} editing={editing === entry.value.id} />{:else}
     {@const question = entry.kind === 'message' ? data.questions.find(q => q.id === entry.value.id) : undefined}
-    <article class="message" data-entry={entry.key} data-decision-target={question?.id} class:human={entry.kind === 'outgoing' || (entry.kind === 'message' && entry.value.actor === 'commander')}
+    <article class="message" data-entry={entry.key} data-decision-target={question?.id} data-preview={entry.kind === 'message' && entry.value.preview === true ? 'true' : undefined} class:human={entry.kind === 'outgoing' || (entry.kind === 'message' && entry.value.actor === 'commander')}
       class:uncovered={entry.kind === 'message' && entry.value.mark === 'uncovered'}
       aria-label={entry.kind === 'opening' ? 'Terminal opening' : entry.kind === 'outgoing' ? 'Outgoing message' : `Message from ${actorName(data, entry.value.actor)}`}>
     {#if entry.kind === 'message'}
     {@const message = entry.value}
     {@const partition = partitionFor(message)}
-      {#if message.preview === true}<p class="muted preview-loading">Preview · loading full text…</p>{/if}
       {@render controls(message)}
       {#if editing !== message.id}
       {#if !message.amended && question?.body_html}<div class="prose body-html">{@html question.body_html}</div>

@@ -280,6 +280,21 @@ fn the_stored_record_estimate_is_a_bounded_fraction_of_the_encoded_snapshot() {
     use serde_json::json;
 
     let root = tempfile::tempdir().unwrap();
+    if std::env::var_os("AC_BUDGET_FIXTURE").is_none() {
+        let test = std::thread::current();
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", test.name().unwrap(), "--nocapture"])
+            .env("AC_BUDGET_FIXTURE", "1")
+            .env("AC_REPOSITORIES", root.path().join("repositories.json"))
+            .env("AC_SLOTS", root.path().join("slots"))
+            .output()
+            .unwrap();
+        assert!(
+            child.status.success() && String::from_utf8_lossy(&child.stdout).contains("1 passed"),
+            "{child:?}"
+        );
+        return;
+    }
     let apply = |key: &str, actor: &str, command: Value| {
         let request: Request = serde_json::from_value(json!({
             "key": key,

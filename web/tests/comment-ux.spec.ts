@@ -412,7 +412,7 @@ test('a 40,000-character commander message stays full after refresh and its edit
     await nextPoll(page);
     const article = pane(page).getByRole('article', { name: 'Message from You', exact: true }).last();
     await expect.poll(async () => (await article.locator('.prose').first().textContent())?.length ?? 0).toBe(40_000);
-    await expect(article.getByText('Preview · loading full text…', { exact: true })).toHaveCount(0);
+    await expect(article).not.toHaveAttribute('data-preview');
     await article.getByRole('button', { name: 'Edit', exact: true }).click();
     const editor = article.getByRole('textbox', { name: 'Edit message', exact: true });
     await expect.poll(async () => (await editor.inputValue()).length).toBe(40_000);
@@ -464,12 +464,12 @@ test('a closed preview is not editable as full text until its full row arrives',
     try {
       await open(page, 'Preview guard screen');
       const article = pane(page).getByRole('article', { name: 'Message from You', exact: true }).last();
-      await expect(article.getByText('Preview · loading full text…', { exact: true })).toBeVisible();
+      await expect(article).toHaveAttribute('data-preview', 'true');
       await expect(article.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
     } finally { gate.resolve(); }
     const article = pane(page).getByRole('article', { name: 'Message from You', exact: true }).last();
     await expect.poll(async () => (await article.locator('.prose').first().textContent())?.length ?? 0).toBe(40_000);
     await expect(article.getByRole('button', { name: 'Edit', exact: true })).toBeVisible();
-    await expect(page.getByText('Preview · loading full text…', { exact: true })).toHaveCount(0);
+    await expect(article).not.toHaveAttribute('data-preview');
   } finally { await f.close(); }
 });
