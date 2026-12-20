@@ -197,10 +197,11 @@ fn set_prompts_by_name_without_any_shell_and_keeps_other_values() {
 fn set_changes_nothing_when_input_stops_empty_or_names_are_bad() {
     let temp = tempfile::tempdir().unwrap();
     let home = temp.path();
-    let before: &[u8] = b"KEEP=old\n";
+    let before: &[u8] = b"ID=previous-id\nKEEP=old\nSECRET=previous-secret\n";
     vault(home, &["import", "fixture", "live"], before, 0);
     for (args, input) in [
         (&["ID", "SECRET"][..], &b"synthetic-id\n"[..]),
+        (&["ID", "SECRET"], &b"synthetic-id\nsynthetic-secret"[..]),
         (&["ID"], b"\n"),
         (&["ID"], b"\x03\n"),
         (&["ID"], b"a\\b\n"),

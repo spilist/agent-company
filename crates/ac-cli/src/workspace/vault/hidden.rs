@@ -101,8 +101,13 @@ impl Prompt {
                 return Err("Input cancelled; nothing changed".into());
             }
             line.push_str(std::str::from_utf8(&input[..count]).map_err(|_| "Value must be UTF-8")?);
-        } else if io::stdin().read_line(&mut line)? == 0 {
-            return Err(format!("No value for {name}; nothing changed").into());
+        } else {
+            if io::stdin().read_line(&mut line)? == 0 {
+                return Err(format!("No value for {name}; nothing changed").into());
+            }
+            if !line.ends_with('\n') {
+                return Err("Input cancelled; nothing changed".into());
+            }
         }
         if line.contains(['\u{3}', '\u{4}', '\0']) {
             return Err("Input cancelled; nothing changed".into());
