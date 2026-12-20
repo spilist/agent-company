@@ -367,7 +367,9 @@ pub fn cases() -> Result {
         || !workflow.contains("\n    environment: og-review\n")
         || !workflow.contains(step)
     {
-        return fail("the key must be given once, to the one review step in the og-review environment");
+        return fail(
+            "the key must be given once, to the one review step in the og-review environment",
+        );
     }
     assert!(fs::read_to_string(MODELS)?.contains(MODEL));
     call_cases()?;
@@ -411,7 +413,10 @@ fn call_cases() -> Result {
             } else {
                 json!([])
             };
-            fs::write(home.join("event"), json!({"pull_request": initial}).to_string())?;
+            fs::write(
+                home.join("event"),
+                json!({"pull_request": initial}).to_string(),
+            )?;
             fs::write(home.join("first"), initial.to_string())?;
             fs::write(home.join("now"), now.to_string())?;
             fs::write(home.join("comments"), comments.to_string())?;
