@@ -2,6 +2,7 @@ import { echo, keyAction } from './compose.generated.ts';
 import { segment } from './repository.generated.ts';
 import { settled } from './board.generated.ts';
 import type { Basis, Journal, Task, TaskRevision } from './journal.ts';
+import { mergeQuestion, mergeWikiRow } from './screenMerge.ts';
 
 export const workspaceAccessKey = 'ac.workspace.access';
 
@@ -27,7 +28,7 @@ export const attachments = (images: ImageRef[]) => images.length ? {
   image_releases: images.map(i => i.client_release ?? null),
 } : {};
 export interface Source { session: string; event: string; snapshot: string }
-export interface Comment { sequence: number; id: string; thread: string; actor: string; body: string; recorded_at: string; source: Source; acknowledged_by: string[]; images: ImageRef[]; report: string | null; report_commit: string | null; landing_review?: boolean; main_at_write?: true; amended?: { id: string; at: string; digest: string; original: string }; mark: 'uncovered' | 'recent' | 'covered' }
+export interface Comment { sequence: number; id: string; thread: string; actor: string; body: string; recorded_at: string; source: Source; acknowledged_by: string[]; images: ImageRef[]; report: string | null; report_commit: string | null; landing_review?: boolean; main_at_write?: true; amended?: { id: string; at: string; digest: string; original: string }; mark: 'uncovered' | 'recent' | 'covered'; preview?: boolean }
 export type Target = { kind: 'task' | 'mission' | 'session'; id: string } | { kind: 'main' } | { kind: 'document'; id: string; reference: string; version: string; anchor: string | null };
 export interface Coverage { last_message: string | null; count: number; digest: string }
 export interface KnowledgeBasis { context_revision: number; coverage: Coverage; previous: string | null; task: { expected: Basis; report: string | null } | null; mission_revision: number | null }
@@ -112,6 +113,9 @@ export interface HomeBlock { mission: string; goal_title: string; task: string; 
 export interface HomeStalled { main_missing: boolean; wip_full: boolean; wip_open: number; wip_limit: number; conditions_attention: number; conditions_unknown: number; conditions_board: string | null }
 export interface Home { promises: HomePromise[]; recent: HomeResult | null; goals: HomeGoal[]; blocked: HomeBlock[]; stalled: HomeStalled; installed: Installed | null }
 export interface Workspace {
+  amendment_cursors?: Record<string, string>;
+  comment_cursors?: Record<string, string>;
+  screen_pending?: boolean;
   home?: Home;
   read_publications?: string[];
   waiting?: BoardWait[];
@@ -161,6 +165,126 @@ they name. It is never a Workspace: goals, conversations and messages beyond tho
 in it, so nothing may conclude from it that they are absent. `written` counts the viewer's drafts. */
 export interface First extends Listing { view: 'first'; written: number }
 export const isFirst = (data: First | Workspace): data is First => 'view' in data;
+
+export const isScreen = (data: Workspace | First): data is Workspace & { screen: true } => 'screen' in data && (data as { screen?: unknown }).screen === true;
+export function screenHeaders(data: Workspace, selected: string): Record<string, string> {
+  const headers: Record<string, string> = { 'AC-Refresh': '1' };
+  if (!selected) return headers;
+  headers['AC-Thread'] = selected;
+  headers['AC-After-Amendment'] = data.amendment_cursors?.[selected] ?? '0';
+  const after = data.comment_cursors?.[selected];
+  if (after && after !== '0') headers['AC-After'] = after;
+  return headers;
+}
+const rowsById = <T extends Record<string, unknown>>(oldRows: T[], newRows: T[], key: string, merge?: (before: T, row: T, incoming: T) => T): T[] => {
+  const merged = [...oldRows];
+  const at = new Map(merged.map((row, index) => [JSON.stringify(row[key]), index]));
+  for (const row of newRows) {
+    const id = JSON.stringify(row[key]);
+    const index = at.get(id);
+    if (index === undefined) {
+      at.set(id, merged.length);
+      merged.push(row);
+      continue;
+    }
+    const before = merged[index]!;
+    const both = { ...before, ...row } as T;
+    merged[index] = merge ? merge(before, both, row) : both;
+  }
+  return merged;
+};
+const keptSummary = (before: Record<string, unknown>, row: Record<string, unknown>) => {
+  if (row.summary_preview === true && typeof before.summary === 'string' && typeof row.summary === 'string' && before.summary.startsWith(row.summary)) {
+    row = { ...row, summary: before.summary };
+  }
+  if (row.body_preview === true && typeof before.body === 'string' && typeof row.body === 'string' && before.body.startsWith(row.body)) {
+    row = { ...row, body: before.body };
+  }
+  delete row.summary_preview;
+  delete row.body_preview;
+  return row;
+};
+const commentDigest = (row: Record<string, unknown>) => {
+  const amended = row.amended as { digest?: string } | undefined;
+  const source = row.source as { snapshot?: string } | undefined;
+  return amended?.digest ?? source?.snapshot ?? '';
+};
+const mergeComment = (before: Record<string, unknown>, row: Record<string, unknown>, incoming: Record<string, unknown>) => {
+  const preview = incoming.preview === true, beforePreview = before.preview === true, same = commentDigest(before) === commentDigest(incoming);
+  const out = { ...before, ...row };
+  if (!preview) { delete out.preview; return out; }
+  if (!beforePreview && same) {
+    if (typeof before.body === 'string') out.body = before.body;
+    if (before.amended) out.amended = before.amended;
+    delete out.preview;
+  } else {
+    if (beforePreview && same && typeof before.body === 'string' && typeof incoming.body === 'string' && before.body.length > incoming.body.length && incoming.body.endsWith('…') && before.body.startsWith(incoming.body.slice(0, -1))) out.body = before.body;
+    out.preview = true;
+  }
+  if (Array.isArray(before.images) && before.images.length && !(Array.isArray(incoming.images) && incoming.images.length)) out.images = before.images;
+  return out;
+};
+const maxCursors = (before: Record<string, string> | undefined, next: Record<string, string>) => { const out = { ...before }; for (const [key, value] of Object.entries(next)) if (!out[key] || Number(value) > Number(out[key])) out[key] = value; return out; };
+const mergeTask = (before: Record<string, unknown>, next: Record<string, unknown>) => {
+  const out: Record<string, unknown> = { ...before, ...next };
+  for (const key of ['revisions', 'reports', 'assessments', 'sorties']) {
+    const oldRows = Array.isArray(before[key]) ? before[key] as Record<string, unknown>[] : [];
+    const newRows = Array.isArray(next[key]) ? next[key] as Record<string, unknown>[] : [];
+    if (!Array.isArray(next[key])) continue;
+    const rows = rowsById(oldRows, newRows, key === 'revisions' ? 'revision' : 'id', keptSummary);
+    out[key] = key === 'revisions'
+      ? rows.sort((a, b) => Number(a.revision) - Number(b.revision))
+      : rows.sort((a, b) => String(a.recorded_at ?? '').localeCompare(String(b.recorded_at ?? '')));
+  }
+  return out;
+};
+export function mergeScreen(current: Workspace, next: Workspace & { screen?: true }): Workspace {
+  const update: Record<string, unknown> = { ...next };
+  delete update.screen;
+  const merged: Record<string, unknown> = { ...current, ...update };
+  for (const key of ['message_outcomes', 'message_partitions', 'work_sources']) {
+    if (Array.isArray(update[key]) && (update[key] as unknown[]).length === 0 && current[key as keyof Workspace] !== undefined) {
+      merged[key] = current[key as keyof Workspace];
+    }
+  }
+  if (next.amendment_cursors) merged.amendment_cursors = maxCursors(current.amendment_cursors, next.amendment_cursors);
+  if (next.comment_cursors) merged.comment_cursors = maxCursors(current.comment_cursors, next.comment_cursors);
+  merged.screen_pending = next.screen_pending === true;
+  if (Array.isArray(update.comments)) {
+    merged.comments = rowsById(current.comments as unknown as Record<string, unknown>[], update.comments as Record<string, unknown>[], 'id', mergeComment)
+      .sort((a, b) => Number(a.sequence) - Number(b.sequence));
+  }
+  if (Array.isArray(update.owed_replies)) {
+    const oldOwed = new Map(((current.owed_replies ?? []) as unknown as Record<string, unknown>[]).map(row => [JSON.stringify(row.comment), row]));
+    merged.owed_replies = (update.owed_replies as unknown as Record<string, unknown>[]).map(row => {
+      const before = oldOwed.get(JSON.stringify(row.comment));
+      return before ? keptSummary(before, { ...before, ...row }) : row;
+    });
+  }
+  if (update.wiki && typeof update.wiki === 'object') {
+    const before = current.wiki, after = update.wiki as Workspace['wiki'];
+    merged.wiki = {
+      ...before, ...after,
+      proposals: rowsById(before.proposals as unknown as Record<string, unknown>[], after.proposals as unknown as Record<string, unknown>[], 'id', mergeWikiRow),
+      publications: rowsById(before.publications as unknown as Record<string, unknown>[], after.publications as unknown as Record<string, unknown>[], 'id', mergeWikiRow).map(row => ({
+        ...row,
+        raised: Array.isArray(row.raised) ? row.raised : [],
+        decisions: Array.isArray(row.decisions) ? row.decisions : [],
+      })),
+    };
+  }
+  if (Array.isArray(update.questions)) merged.questions = rowsById(current.questions as unknown as Record<string, unknown>[], update.questions as unknown as Record<string, unknown>[], 'id', mergeQuestion);
+  if (update.journal && typeof update.journal === 'object') {
+    const before = current.journal, after = update.journal as Workspace['journal'];
+    const oldTasks = new Map(before.tasks.map(task => [task.id, task as unknown as Record<string, unknown>]));
+    const tasks = after.tasks.map(task => oldTasks.has(task.id) ? mergeTask(oldTasks.get(task.id)!, task as unknown as Record<string, unknown>) : task);
+    merged.journal = { ...before, ...after, tasks, missions: after.missions ?? before.missions };
+  }
+  if (update.main_brief && typeof update.main_brief === 'object') {
+    merged.main_brief = { ...current.main_brief, ...(update.main_brief as Workspace['main_brief']) };
+  }
+  return merged as unknown as Workspace;
+}
 /** One authenticated read per id, kept until it fails so that a later call reads again. */
 export function cachedRead(url: (id: string) => string, token: () => string, failure: string, read: (response: Response) => Promise<string>) {
   const cache = new Map<string, Promise<string>>();

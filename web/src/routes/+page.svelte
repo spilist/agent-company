@@ -33,7 +33,7 @@
   import Reader, { readerRoute } from '../Reader.svelte';
   import { downloadWiki } from '../wikiLinks.ts';
   import ThreadPane from '../ThreadPane.svelte'; import TerminalPanel from '../TerminalPanel.svelte'; import { terminals } from '../terminal.svelte.ts';
-  import { workspaceAccessKey, actorName, addressOf, isFirst, keyOfTarget, outgoingComments, placeOf, pressed, repositoryAddress, repositoryOf, segmentOf, type Departing, type Draft, type First, type Outbox, type Question, type Submission, type SavedSubmission, type Target, type Workspace, cachedRead, composing, draftStore, narrow } from '../workspace.ts';
+  import { workspaceAccessKey, actorName, addressOf, isFirst, isScreen, keyOfTarget, mergeScreen, screenHeaders, outgoingComments, placeOf, pressed, repositoryAddress, repositoryOf, segmentOf, type Departing, type Draft, type First, type Outbox, type Question, type Submission, type SavedSubmission, type Target, type Workspace, cachedRead, composing, draftStore, narrow } from '../workspace.ts';
   const dock = setContext(KeyboardDock, new KeyboardDock(() => wide));
   let data = $state.raw<Workspace | null>(null);
   // A phone at the company's own address first reads only its decisions and boards; what needs the full board asks for it once, and the first read is never drawn after it.
@@ -102,10 +102,8 @@
   let needsLogin = $state(false);
   let rejected = false;
   let observation: AbortController | undefined;
-  let refreshing = false, refreshAfterCommit = false;
-  let refreshEpoch = 0;
-  let targetLoading = $state(false);
-  let commitEpoch = 0;
+  let refreshing = false, refreshAfterCommit = false, nextFull = false, screenApplied = false; let refreshEpoch = 0;
+  let targetLoading = $state(false); let commitEpoch = 0;
   const imageUrls = new Set<string>();
   const endpoint = `${root.replace(/\/$/, '')}/api`;
   const selectedThread = $derived(data?.threads.find(t => t.id === selected));
@@ -191,7 +189,8 @@
     const sent = token, firstOnly = !data && firstWanted(first), known = firstOnly ? first && firstTag : data && tag;
     const observationEpoch = commitEpoch, drafted = draftEpoch, controller = new AbortController(); observation = controller; let answered = false;
     try {
-      const response = await fetch(`${endpoint}/state`, { headers: { 'AC-View': firstOnly ? 'first' : 'board', Authorization: `Bearer ${sent}`, ...(known ? { 'If-None-Match': known } : {}) }, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]) });
+      const headers = { 'AC-View': firstOnly ? 'first' : 'board', Authorization: `Bearer ${sent}`, ...(known ? { 'If-None-Match': known } : {}), ...(!firstOnly && data && !nextFull ? screenHeaders(data, selected) : {}) }; nextFull = false;
+      const response = await fetch(`${endpoint}/state`, { headers, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]) });
       // An answer to a key no longer in use belongs to nobody on this page.
       if (controller.signal.aborted || token !== sent) return;
       if (response.status === 401) { rejected = true; clearAccess(); }
@@ -207,7 +206,8 @@
         firstTag = response.headers.get('ETag') ?? ''; first = answer; restoring = false; connected = true; needsLogin = false; connectionError = ''; return;
       }
       if (isFirst(answer)) throw new Error('Expected the full board.');
-      const snapshot = answer, current = drafted === draftEpoch; tag = keepsTag(current) ? response.headers.get('ETag') ?? '' : '';
+      const screen = isScreen(answer); if (screen && (!data || answer.actor !== data.actor)) { nextFull = true; refreshAfterCommit = true; return; } if (screen) screenApplied = true;
+      const snapshot = screen ? mergeScreen(data!, answer) : answer, current = drafted === draftEpoch;
       if (needsLogin || snapshot.actor !== shown?.actor) { ++connection; departing = []; saved = []; failures = {}; pending = loadPending(snapshot.actor); }
       else if (first && !pending) pending = loadPending(snapshot.actor);
       saved = saved.filter(item => !snapshot.comments.some(c => c.id === item.key));
@@ -219,9 +219,9 @@
       }
       if (!data) release.restore(snapshot.actor, v => view = v);
       const pendingLanding = landing;
-      restoring = false; data = snapshot; connected = true; needsLogin = false; connectionError = ''; first = null; firstTag = '';
+      restoring = false; data = snapshot; tag = keepsTag(current) ? response.headers.get('ETag') ?? '' : ''; connected = true; needsLogin = false; connectionError = ''; first = null; firstTag = '';
       if (pendingLanding) { landing = null; arrive(pendingLanding); }
-      targetLoading = false;
+      targetLoading = false; if (screen && snapshot.screen_pending) refreshAfterCommit = true;
       const kept = carried.at(-1); carried = []; if (queued) { const { actor, run } = queued; queued = undefined; if (actor === snapshot.actor) void tick().then(run); } else if (kept?.actor === snapshot.actor && view === 'boards' && !(menu && !wide) && !inlinePanel && !terminals.current && !showCompany) void tick().then(() => open(kept.thread, kept.id));
     } catch (cause) {
       if (controller.signal.aborted) return; const network = cause instanceof TypeError && !answered;
@@ -314,7 +314,7 @@
   const upload = (file: File) => release.upload(file, endpoint, token);
   function open(id: string, decision?: string) {
     if (!decision && selected === id && new URLSearchParams(location.search).has('decision')) history.pushState(history.state, '', address);
-    dismissPanel(); terminals.leave(); reading = decision ? { thread: id, id: decision } : undefined; selected = id; menu = false;
+    dismissPanel(); terminals.leave(); reading = decision ? { thread: id, id: decision } : undefined; selected = id; menu = false; if (screenApplied && data && !readingPage) { refreshAfterCommit = true; void refresh(); }
   }
   function openPushTarget() {
     if (!token || readingPage) return;

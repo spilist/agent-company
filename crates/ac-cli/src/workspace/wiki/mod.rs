@@ -1,5 +1,6 @@
 mod files;
 pub(super) mod generated;
+mod preview;
 mod publication;
 mod reviews;
 mod types;
@@ -18,6 +19,7 @@ use crate::{
 };
 pub use generated::RULES;
 use generated::Standing;
+pub(in crate::workspace) use preview::preview;
 pub use publication::{finish, reconcile};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};

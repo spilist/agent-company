@@ -84,18 +84,29 @@ pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
         thread,
         comment,
         body,
+        expected_digest,
     } = &request.command
     else {
         return Err("An amendment is required".into());
     };
-    let current: String = match latest(db, comment)? {
-        Some(amended) => amended.body,
-        None => db.query_row(
-            "SELECT body FROM workspace_comments WHERE id=?1",
-            [comment],
-            |r| r.get(0),
-        )?,
+    let (current, current_version): (String, u64) = match latest(db, comment)? {
+        Some(amended) => (amended.body, amended.sequence),
+        None => (
+            db.query_row(
+                "SELECT body FROM workspace_comments WHERE id=?1",
+                [comment],
+                |r| r.get(0),
+            )?,
+            0,
+        ),
     };
+    if let Some(expected) = expected_digest
+        && version(db, comment, expected)? != current_version
+    {
+        return Err(
+            "The message changed since it was read; reopen the current text before saving".into(),
+        );
+    }
     let answer = db.query_row(
         "SELECT EXISTS(SELECT 1 FROM workspace_answers WHERE id=?1)
          OR EXISTS(SELECT 1 FROM workspace_questions WHERE id=?1 AND json_type(document,'$.recognition')='object')

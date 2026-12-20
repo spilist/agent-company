@@ -573,7 +573,7 @@ To change the token, remove the file and start the entry again, which creates a 
 
 ## Recovery
 
-A disconnected page shows its last observed state. A short network disconnection keeps a quiet stale time and retries; only a failure that persists (three failed observations after the single Safari miss, nine seconds), an uncertain saved input, or a login need shows the alert notice. Opening the page refreshes on reconnect or return from suspension.
+A disconnected page shows its last observed state. A short network disconnection keeps a quiet stale time and retries; only a failure that persists (three failed observations after the single Safari miss, nine seconds), an uncertain saved input, or a login need shows the alert notice. Opening the page refreshes on reconnect or return from suspension. After the first full board load, its periodic poll asks for the narrow screen refresh and merges only the rows that changed, so a board change on a 1 MB/s link does not wait behind a board-sized response or raise the reconnect notice. The open conversation receives full new messages and corrections in bounded contiguous cursor order; while more remain it says the rest is loading, a closed preview is labelled and never editable as full, and Save stays unavailable when the message is still loading or its digest changed.
 An unconfirmed write remains in the browser's saved submissions until its receipt is known; retry sends the same payload and key, and the draft it sent leaves the written list when the workspace recorded it.
 A rejected stale command requires rereading current state and issuing a new intended operation.
 A successful replay returns its original receipt, so the subsequent shared snapshot determines the current status.

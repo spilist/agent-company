@@ -227,6 +227,7 @@ pub struct Sources<'a> {
     pub comments: &'a [Comment],
     pub wiki: &'a Wiki,
     pub delivery: &'a delivery::Projection,
+    pub comment_facts: Option<&'a std::collections::HashMap<String, super::store::CommentFacts>>,
 }
 
 pub fn threads(
@@ -311,11 +312,8 @@ pub fn threads(
                     .any(|p| p.thread == thread.id),
             };
             let status = generated::status(&facts);
-            let spoken = sources
-                .comments
-                .iter()
-                .any(|c| c.thread == thread.id && c.actor == "commander");
-            let first_ordinary = sources.comments.iter().find(|c| {
+            let comment_facts = sources.comment_facts.and_then(|rows| rows.get(&thread.id));
+            let ordinary = |c: &&Comment| {
                 c.thread == thread.id
                     && c.actor != "controller"
                     && !c.landing_review
@@ -323,8 +321,23 @@ pub fn threads(
                         c.source_kind.as_str(),
                         "report_notice" | "wait_notice" | "landing_review"
                     )
-            });
-            let opened_by_commander = first_ordinary.is_some_and(|c| c.actor == "commander");
+            };
+            let (spoken, opened_by_commander) = comment_facts.map_or_else(
+                || {
+                    (
+                        sources
+                            .comments
+                            .iter()
+                            .any(|c| c.thread == thread.id && c.actor == "commander"),
+                        sources
+                            .comments
+                            .iter()
+                            .find(ordinary)
+                            .is_some_and(|c| c.actor == "commander"),
+                    )
+                },
+                |row| (row.spoken, row.opened_by_commander),
+            );
             let finished = task.is_some_and(|t| generated::finished(t.state.phase));
             let commander_share = sources.questions.iter().any(|q| {
                 q.question.thread == thread.id

@@ -92,7 +92,7 @@
   <h2 bind:this={heading!} tabindex="-1">{threadTitle(data, thread)}</h2>
   <nav aria-label="Conversation views">{#each [['conversation','Conversation'],['knowledge','Knowledge']] as [key,label]}<button class:active={mode === key} aria-pressed={mode === key} onclick={() => mode = key}>{label}</button>{/each}</nav>
   <div class="reader">
-  <div class="pane-body">
+  <div class="pane-body" aria-busy={data.screen_pending === true}>
     {#if mode === 'conversation'}
       <div use:track={reading}>
       {#each tasks as one (one.id)}
