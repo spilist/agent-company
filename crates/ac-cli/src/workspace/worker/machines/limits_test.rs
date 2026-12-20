@@ -1,5 +1,6 @@
 use super::{accounts, json};
 use ac_agents::worker::WORKERS;
+use serde_json::Value;
 
 #[test]
 fn display_keeps_unique_subscriptions_and_failure_without_private_fields() {
@@ -66,8 +67,8 @@ fn shared_success_keeps_the_local_login_failure_named() {
     let got = accounts(
         &json!({
             "accounts":[{"id":"one","provider":"google","updated_at":at,"windows":[],"error":"login required"}],
-            "shared_accounts":[{"id":"one","provider":"google","updated_at":at-1,
-                "windows":[{"label":"5h","remaining":76}]}]
+            "shared_accounts":[{"id":"one","provider":"google","gemini":true,"updated_at":at-1,
+                "windows":[{"label":"5h","remaining":76,"resets_at":100000},{"label":"7d","remaining":70,"resets_at":200000}]}]
         }),
         at,
         None,
@@ -76,4 +77,36 @@ fn shared_success_keeps_the_local_login_failure_named() {
     assert_eq!(got[0]["source"], "Shared");
     assert_eq!(got[0]["error"], "Local login required");
     assert_eq!(got[0]["current"], true);
+}
+
+#[test]
+fn google_unconfirmed_legacy_is_held_back_from_assignment_and_screen_until_recovery() {
+    let at = 90_000_000;
+    let windows = json!([
+        {"label":"5h","remaining":20,"resets_at":at / 1000 + 600},
+        {"label":"7d","remaining":10,"resets_at":at / 1000 + 3600}
+    ]);
+    let confirmed =
+        json!({"id":"one","provider":"google","gemini":true,"updated_at":at,"windows":windows});
+    let legacy = json!({"id":"one","provider":"google","updated_at":at,"windows":windows});
+    let rejected = json!({"id":"one","provider":"google","updated_at":at,"windows":[],"error":"usage unavailable"});
+    let screen = |row: Value, now: u64| accounts(&json!({"accounts":[row]}), now, None).remove(0);
+    let shown = screen(confirmed.clone(), at);
+    assert_eq!(shown["current"], true);
+    assert_eq!(shown["windows"].as_array().unwrap().len(), 2);
+    assert_eq!(shown["error"], "");
+    let held = screen(legacy, at);
+    assert_eq!(held["current"], false);
+    let failed = screen(rejected, at);
+    assert_eq!(failed["current"], false);
+    assert_eq!(failed["windows"], json!([]));
+    assert!(
+        failed["error"]
+            .as_str()
+            .unwrap()
+            .contains("collection failed")
+    );
+    let recovered = screen(confirmed, at + 1);
+    assert_eq!(recovered["current"], true);
+    assert_eq!(recovered["windows"].as_array().unwrap().len(), 2);
 }
