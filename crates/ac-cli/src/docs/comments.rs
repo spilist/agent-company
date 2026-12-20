@@ -320,7 +320,8 @@ pub fn check(
                 for kind in 0..KINDS.len() {
                     if was[kind].len() != is[kind].len() {
                         println!(
-                            "{name}: {} -> {} {} comment lines",
+                            "{}: {} -> {} {} comment lines",
+                            escaped_path(name),
                             was[kind].len(),
                             is[kind].len(),
                             KINDS[kind]

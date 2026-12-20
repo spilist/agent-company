@@ -78,31 +78,56 @@ fn remaining_comment_list_escapes_delimiter_paths() {
     let dir = tempfile::tempdir().unwrap();
     let tree = Tree(dir.path());
     tree.write("docs/design/placeholder.txt", "x\n");
-    tree.write("a\tb.rs", "// why\nfn a() {}\n");
+    tree.write("a\tb.rs", "// why\n/// what\nfn a() {}\n");
     tree.write("web/src/c\nd.ts", "// why\nexport const x = 1;\n");
     tree.write("back\\slash.rs", "// why\nfn a() {}\n");
+    tree.write("cr\rname.rs", "// why\nfn a() {}\n");
     tree.git(&["init"]);
     tree.git(&["add", "-A"]);
     tree.git(&["commit", "-m", "base"]);
     tree.git(&["tag", "base"]);
     tree.git(&["update-ref", "refs/remotes/origin/main", "base"]);
     tree.git(&["commit", "--allow-empty", "-m", "branch"]);
+    let rows = |stdout: &str| {
+        let mut lines: Vec<String> = stdout
+            .lines()
+            .filter(|line| line.matches('\t').count() == 2)
+            .map(str::to_owned)
+            .collect();
+        lines.sort();
+        lines
+    };
+    let (passed, stdout) = tree.run_options("", &["--comments"]);
+    assert!(passed, "{stdout}");
+    assert_eq!(
+        rows(&stdout),
+        vec![
+            "a\\tb.rs\trust\t1",
+            "a\\tb.rs\trust-doc\t1",
+            "back\\\\slash.rs\trust\t1",
+            "cr\\rname.rs\trust\t1",
+            "web/src/c\\nd.ts\tweb\t1",
+        ],
+        "{stdout}"
+    );
+    tree.write("a\tb.rs", "fn a() {}\n/// what\nfn b() {}\n");
     let (passed, stdout) = tree.run_options("", &["--comments"]);
     assert!(passed, "{stdout}");
     assert!(
-        stdout.lines().any(|line| line == "a\\tb.rs\trust\t1"),
-        "{stdout}"
-    );
-    assert!(
         stdout
             .lines()
-            .any(|line| line == "web/src/c\\nd.ts\tweb\t1"),
+            .any(|line| line == "a\\tb.rs: 1 -> 0 rust comment lines"),
         "{stdout}"
     );
-    assert!(
-        stdout
-            .lines()
-            .any(|line| line == "back\\\\slash.rs\trust\t1"),
+    assert_eq!(
+        rows(&stdout),
+        vec![
+            "a\\tb.rs\trust-doc\t1",
+            "back\\\\slash.rs\trust\t1",
+            "cr\\rname.rs\trust\t1",
+            "web/src/c\\nd.ts\tweb\t1",
+        ],
         "{stdout}"
     );
+    assert!(!stdout.contains("phantom"));
 }
