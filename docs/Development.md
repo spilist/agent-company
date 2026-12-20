@@ -43,9 +43,15 @@ The Formal job restores only the pinned Lean and TLC tools, Cargo registry and x
 Draft pull requests skip the suites; marking them ready triggers verification without a new commit.
 The plan rejects a pull request when the checked-out merge parents do not match the event; only a verified pair can proceed to the suites.
 An unreadable diff for a matched pair runs the full suites.
-Only pull requests that change Markdown exclusively under `docs/design/reviews/` use the documentation-only profile.
+Pull requests that change Markdown exclusively under `docs/design/reviews/` use the documentation-only profile.
 See [documentation ownership](Documentation.md#ownership) for where prose and executable inputs belong.
-All other paths run full verification. The ADR profile and its Rust–Lean comparison share the same file selection.
+All other paths default to full verification.
+On a new pull request event for an unchanged head, the plan can reuse the latest prior Verify run for that pull request if it passed on the same base and merged tree. Manual reruns keep the original scope checks.
+The recorded attempt must have passed all four suites. The new run checks documentation again and names the earlier run in the step summary.
+A skipped suite, missing receipt or API failure prevents reuse.
+When the base moves, even a disjoint edit to review prose can change an input read by new code. Code changes therefore run in full again, while review prose alone still gets the documentation check.
+A base update alone does not trigger a pull request event.
+The ADR profile and its Rust–Lean comparison share the same file selection.
 The documentation job uses Rust, Node and its structural tools without checking Java or provisioning Lean and TLC.
 Docs and Web share only cached Cargo downloads and the registry index; neither restores the workspace tool archive or compiled outputs.
 A successful Docs job on main is the only writer for that cache. A cold key may compile and download more until a full main run or an explicit main dispatch seeds it.
