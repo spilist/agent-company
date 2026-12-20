@@ -53,13 +53,16 @@ fn post_412_lost_response_and_service_url_cli_recovery() {
         "workspace mcp-check",
         "EXPECTED_SESSION",
         "controller/journal",
+        "serve drain svc:ac",
+        "serve clear svc:ac",
+        "tailscale serve --https=10000 --set-path /mcp off",
     ] {
         assert!(grounds.contains(expected), "{expected}: {grounds}");
     }
     let preflight = grounds.find("workspace mcp-check 127.0.0.1:4819").unwrap();
     let serve = grounds.find("tailscale serve --bg --service").unwrap();
     let approve = grounds.find("서비스 호스트로 승인").unwrap();
-    assert!(preflight < serve && preflight < approve, "{grounds}");
+    assert!(preflight < serve && serve < approve, "{grounds}");
     answer(&w, service_json["question"].as_str().unwrap(), "나중에");
 
     seed_vault(&w);

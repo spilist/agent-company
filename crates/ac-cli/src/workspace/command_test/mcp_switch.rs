@@ -95,7 +95,7 @@ fn fixed_address_switch_keeps_thread_results_and_retires_the_old_host() {
     let fixed = router.url();
     let (ok, said) = check_session(&fixed, &token_a, &main, "write", "worker-b");
     assert!(
-        ok && said.contains("Fixed-address MCP initialize"),
+        ok && said.contains("confirmed on installed executable"),
         "{said}"
     );
     let local_a = address_of(&a.url).to_string();
@@ -175,7 +175,7 @@ fn fixed_address_switch_keeps_thread_results_and_retires_the_old_host() {
     router.set(Some(address_of(&b.url)));
     let (ok, said) = check_session(&fixed, &token_a, &main, "write", "worker-b");
     assert!(
-        ok && said.contains("Fixed-address MCP initialize"),
+        ok && said.contains("confirmed on installed executable"),
         "{said}"
     );
     let (failed, replayed) = call(&fixed, &token, "record_statement", quote.clone());

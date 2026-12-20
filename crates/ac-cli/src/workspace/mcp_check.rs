@@ -2,6 +2,7 @@ use super::{VERSION, executable, token};
 use serde_json::{Value, json};
 use std::{net::SocketAddr, path::Path, time::Duration};
 
+#[derive(Debug)]
 pub(in crate::workspace) enum Fault {
     NoListener,
     Attention(&'static str),
@@ -39,6 +40,8 @@ const FIXED_SUCCESS: &str = "Fixed-address MCP initialize, tools/list and status
 const FIXED_LOCAL_SUCCESS: &str = "Fixed-address MCP initialize, tools/list and status confirmed on installed executable. Remote client unverified.";
 const VIEWER_MISMATCH: &str =
     "MCP status viewer differs from the expected session. Check the session credential and entry";
+const VIEWER_MISSING: &str =
+    "MCP status lacks viewer; upgrade the workspace controller to verify the expected session";
 
 struct Target {
     url: String,
@@ -74,6 +77,24 @@ fn target(value: &str) -> Check<Target> {
         direct: false,
         local_identity: scheme == Some("http") && loopback,
     })
+}
+
+fn success(target: &Target) -> &'static str {
+    if target.direct {
+        LOCAL_SUCCESS
+    } else if target.local_identity {
+        FIXED_LOCAL_SUCCESS
+    } else {
+        FIXED_SUCCESS
+    }
+}
+
+fn viewer_error(status: &Value, expected: &str) -> Option<&'static str> {
+    match status["viewer"].as_str() {
+        Some(viewer) if viewer == expected => None,
+        Some(_) => Some(VIEWER_MISMATCH),
+        None => Some(VIEWER_MISSING),
+    }
 }
 
 pub(in crate::workspace) fn run_args(
@@ -258,17 +279,11 @@ pub(in crate::workspace) fn run(
         ));
     }
     if let Some(expected) = session
-        && status["viewer"].as_str() != Some(expected)
+        && let Some(message) = viewer_error(&status, expected)
     {
-        return Err(Fault::Attention(VIEWER_MISMATCH));
+        return Err(Fault::Attention(message));
     }
-    Ok(if target.direct {
-        LOCAL_SUCCESS
-    } else if target.local_identity {
-        FIXED_LOCAL_SUCCESS
-    } else {
-        FIXED_SUCCESS
-    })
+    Ok(success(&target))
 }
 
 pub(in crate::workspace) fn known_diagnostic(message: &str) -> bool {
@@ -296,6 +311,36 @@ pub(in crate::workspace) fn known_diagnostic(message: &str) -> bool {
             | "MCP lists status but status returned a tool error. Check the workspace service and session credential, then recheck"
             | "MCP status did not confirm the expected thread and board. Check the bridge configuration"
             | VIEWER_MISMATCH
+            | VIEWER_MISSING
             | FIXED_FAILURE
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn target_classes_and_success_messages_are_distinct() {
+        let direct = target("127.0.0.1:4819").unwrap();
+        assert!(direct.direct && direct.local_identity);
+        assert_eq!(success(&direct), LOCAL_SUCCESS);
+        let loopback_url = target("http://127.0.0.1:4819/mcp").unwrap();
+        assert!(!loopback_url.direct && loopback_url.local_identity);
+        assert_eq!(success(&loopback_url), FIXED_LOCAL_SUCCESS);
+        let remote = target("https://ac.example.com:10000/mcp").unwrap();
+        assert!(!remote.direct && !remote.local_identity);
+        assert_eq!(success(&remote), FIXED_SUCCESS);
+    }
+
+    #[test]
+    fn missing_and_wrong_viewer_are_reported_separately() {
+        let expected = "worker-b";
+        assert_eq!(viewer_error(&json!({"viewer":"worker-b"}), expected), None);
+        assert_eq!(
+            viewer_error(&json!({"viewer":"worker-a"}), expected),
+            Some(VIEWER_MISMATCH)
+        );
+        assert_eq!(viewer_error(&json!({}), expected), Some(VIEWER_MISSING));
+    }
 }
