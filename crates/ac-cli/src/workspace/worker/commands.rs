@@ -10,6 +10,9 @@ pub fn check(args: &[String]) -> Option<Result<bool>> {
 }
 
 pub fn run(args: &[String]) -> Result<()> {
+    if args.first().map(String::as_str) == Some("reviewer") {
+        return super::reviewer::run(&args[1..]);
+    }
     let args: Vec<_> = args.iter().map(String::as_str).collect();
     let standing = match args.as_slice() {
         ["list"] => rotation::inventory(),

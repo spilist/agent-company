@@ -425,6 +425,7 @@ pub struct View {
     /// Worker statistics from the journal records, for the company index.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stats: Option<super::stats::Stats>,
+    pub(crate) reviewers: Vec<super::worker::reviewer::RunRecord>,
     pub schedules: Vec<super::schedule::ScheduleView>,
     pub comments: Vec<Comment>,
     pub wiki: super::wiki::Wiki,

@@ -14,8 +14,11 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+#[path = "rotation_quota.rs"]
+mod quota;
 #[path = "rotation_blockers.rs"]
 mod rotation_blockers;
+pub(super) use quota::{Quota, accounts, matching_account, observed};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -73,8 +76,15 @@ pub(super) fn enabled_entry_names(entries: &[Entry], agent: &str, account: &str)
 pub(super) const PROVIDER_KEYS: ac_agents::account::ProviderKeys =
     &crate::workspace::vault::worker_provider_key;
 
-pub(super) fn discovered_binding(agent: &str) -> Result<Binding> {
-    let binding = Binding::discover(agent, PROVIDER_KEYS)?;
+fn setting() -> ac_agents::account::Setting<'static> {
+    &crate::workspace::settings::worker_setting
+}
+
+pub(super) fn discovered_binding_with(
+    agent: &str,
+    values: ac_agents::account::Setting,
+) -> Result<Binding> {
+    let binding = Binding::discover_with(agent, PROVIDER_KEYS, values)?;
     if agent == "pi" {
         pi_setup::verify(&binding.pi_root()?, &binding.executable("pi")?)?;
     }
@@ -82,7 +92,14 @@ pub(super) fn discovered_binding(agent: &str) -> Result<Binding> {
 }
 
 pub(super) fn named_binding(agent: &str) -> Result<Binding> {
-    let binding = discovered_binding(agent)?;
+    named_binding_with(agent, setting())
+}
+
+pub(super) fn named_binding_with(
+    agent: &str,
+    values: ac_agents::account::Setting,
+) -> Result<Binding> {
+    let binding = discovered_binding_with(agent, values)?;
     let unreadable = usage_unreadable(&binding);
     let listed = unreadable
         && configured(&seat::agents_path()?)?
@@ -109,7 +126,7 @@ pub(super) fn inventory() -> Value {
         WORKERS
             .iter()
             .map(|worker| {
-                let profile = discovered_binding(worker.name);
+                let profile = discovered_binding_with(worker.name, setting());
                 let model = launch::automatic(worker);
                 let delivery = caps.as_ref().and_then(|c| overlord::delivers(c, worker.name));
                 let model_name = match &model {
@@ -155,9 +172,9 @@ struct UsageAdmitsInputs {
 pub(super) struct Selected {
     pub agent: String,
     pub binding: Binding,
-    model: Option<String>,
-    pair: Option<launch::Pair>,
-    fallback: bool,
+    pub(super) model: Option<String>,
+    pub(super) pair: Option<launch::Pair>,
+    pub(super) fallback: bool,
     free_exhausted: bool,
 }
 
@@ -174,6 +191,19 @@ pub(super) fn select_with(
     base: &str,
     skips: &dyn Fn() -> Result<Vec<String>>,
 ) -> Result<Selected> {
+    select_impl(store, base, skips, setting(), |_| true)
+}
+
+mod review;
+pub(super) use review::select_reviewer;
+
+fn select_impl(
+    store: &Path,
+    base: &str,
+    skips: &dyn Fn() -> Result<Vec<String>>,
+    values: ac_agents::account::Setting,
+    capable: fn(&str) -> bool,
+) -> Result<Selected> {
     let path = seat::agents_path()?;
     let skip = skips()?;
     let config = configured(&path)?;
@@ -186,7 +216,7 @@ pub(super) fn select_with(
         .map_or(0, |elapsed| elapsed.as_millis() as u64);
     for spec in WORKERS {
         let skipped = skip.iter().any(|s| s == spec.name);
-        if !observable(&caps, spec) || skipped {
+        if !observable(&caps, spec) || skipped || !capable(spec.name) {
             if spec.name == "opencode" {
                 opencode_reason = Some(if skipped {
                     "OpenCode is skipped on this host".to_owned()
@@ -196,7 +226,8 @@ pub(super) fn select_with(
             }
             continue;
         }
-        let Some(binding) = rotation_blockers::discovered(spec.name, &mut opencode_reason) else {
+        let Some(binding) = rotation_blockers::discovered(spec.name, values, &mut opencode_reason)
+        else {
             continue;
         };
         if config
@@ -211,7 +242,7 @@ pub(super) fn select_with(
             }
             continue;
         }
-        match launch::automatic(spec) {
+        match launch::automatic_with(spec, values) {
             Ok(automatic) => {
                 let free_exhausted = spec.name == "opencode" && binding.free_exhausted_today(now);
                 bindings.insert(spec.name, (binding, automatic, free_exhausted));
@@ -327,80 +358,6 @@ fn choose(store: &Path, path: &Path, quotas: &Value) -> Result<String> {
         |_| None,
     )
     .map(|(c, _)| c)
-}
-
-#[derive(serde::Serialize, Deserialize, Debug)]
-#[serde(deny_unknown_fields)]
-pub(super) struct Quota {
-    pub positive: bool,
-    pub updated_at: u64,
-    pub reset_at: Option<u64>,
-}
-
-impl Quota {
-    pub(super) fn fresh(&self, now: u64) -> bool {
-        rotation_generated::reading_fresh(self.updated_at, now, self.reset_at)
-    }
-}
-
-/// An unavailable feed provides no evidence of credit, even for a single CLI.
-pub(super) fn accounts(snapshot: &Value) -> &[Value] {
-    snapshot["accounts"].as_array().map_or(&[], Vec::as_slice)
-}
-
-pub(super) fn matching_account<'a>(
-    accounts: &'a [Value],
-    id: &str,
-    provider: &str,
-) -> Option<&'a Value> {
-    let mut matching = accounts
-        .iter()
-        .filter(|account| account["id"].as_str() == Some(id));
-    let account = matching.next()?;
-    (matching.next().is_none() && account["provider"].as_str() == Some(provider)).then_some(account)
-}
-
-pub(super) fn observed(account: &Value, now: u64) -> Option<Quota> {
-    if !account["error"].is_null() {
-        return None;
-    }
-    let windows = account["windows"].as_array().filter(|w| !w.is_empty())?;
-    let provider = account["provider"].as_str();
-    let required: &[&str] = match provider {
-        Some("google") if account["gemini"] == true => &["7d", "5h"],
-        Some("muse") if windows.len() == 2 => &["window", "weekly"],
-        Some("go") if windows.len() == GO_METERS.len() => &GO_METERS.map(|(_, label)| label),
-        Some("google" | "muse" | "go") => return None,
-        _ => &[],
-    };
-    for label in required {
-        let mut same = windows.iter().filter(|w| w["label"] == *label);
-        let first = same.next()?;
-        if same.next().is_some() || (provider != Some("go") && first["resets_at"].as_u64()? == 0) {
-            return None;
-        }
-    }
-    let mut positive = true;
-    let mut reset_at = None;
-    for window in windows {
-        if let Some(reset) = window.get("resets_at").filter(|r| !r.is_null()) {
-            let seconds = reset.as_u64()?;
-            if seconds != 0 {
-                let at = seconds.checked_mul(1000)?;
-                reset_at = Some(reset_at.map_or(at, |old: u64| old.min(at)));
-            }
-        }
-        let remaining = window["remaining"]
-            .as_f64()
-            .filter(|n| (0.0..=100.0).contains(n))?;
-        positive &= remaining > 0.0;
-    }
-    let q = Quota {
-        positive,
-        updated_at: account["updated_at"].as_u64()?,
-        reset_at,
-    };
-    q.fresh(now).then_some(q)
 }
 
 #[allow(clippy::too_many_arguments)]

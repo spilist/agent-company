@@ -27,6 +27,7 @@ fn survey(w: &Workspace, config: &std::path::Path) -> Value {
     success(
         Command::new(env!("CARGO_BIN_EXE_ac"))
             .args(["worker", "survey"])
+            .env("HOME", root)
             .env(
                 "AC_OVERLORD",
                 fs::read_to_string(root.join("overlord")).unwrap(),

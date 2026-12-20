@@ -4,8 +4,15 @@ use super::{
     rotation_generated::{self as rules, Mobility},
     seat,
 };
-use crate::{journal::Journal, storage, workspace::types::Session};
-use ac_agents::{account::RouteProblem, worker::WORKERS};
+use crate::{
+    journal::Journal,
+    storage,
+    workspace::{settings as ws, types::Session},
+};
+use ac_agents::{
+    account::{RouteProblem, profile_account_with},
+    worker::WORKERS,
+};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -139,7 +146,7 @@ pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
     let checked_at = now();
     let mut agents = BTreeMap::new();
     for spec in WORKERS {
-        let binding = rotation::discovered_binding(spec.name);
+        let binding = rotation::discovered_binding_with(spec.name, &ws::worker_setting);
         let observer = caps.as_ref().map(|caps| rotation::observable(caps, spec));
         let profile = match &binding {
             Ok(b) if b.verify(rotation::PROVIDER_KEYS).is_ok() => Profile::Recognized,
@@ -182,7 +189,7 @@ pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
         // A profile alone can explain a failed probe, never authorize a start.
         let missing = format!("{} CLI not found by the service", spec.name);
         let profile_only = if account.is_none() && accounts.iter().any(|a| a["error"] == missing) {
-            ac_agents::account::profile_account(spec.name, rotation::PROVIDER_KEYS).ok()
+            profile_account_with(spec.name, rotation::PROVIDER_KEYS, &ws::worker_setting).ok()
         } else {
             None
         };
