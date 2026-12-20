@@ -136,7 +136,10 @@ The period uses the consumer acceptance date.
 The landing record confirms installation for the accepted report but does not date the installation.
 For a new user-visible result, the consumer can use an assessment evidence reference of `ac:product:<stable-outcome-name>` with the observed result.
 Reuse that name within the repository for the same benefit and omit it on rechecks and administrative closure.
-Only the first qualifying name and change with passing verification and a reviewed installation contributes to the ratio.
+The ratio counts distinct installed changes with a passing gate, review and evidence from the consumer's acceptance.
+A name is optional and identifies the subset explicitly linked to a product outcome.
+A repeated report commit, reviewed head or outcome name in the same repository cannot earn credit again in a later period.
+The numerator covers local AC logs. Missing sources, incomplete records and unobserved peers make the ratio a lower bound.
 Other acceptances stay visible, including those without surviving installation records.
 The ratio includes carried work and does not attribute a particular task's cost or prove freedom from regressions.
 

@@ -119,6 +119,51 @@ fn accounts(snapshot: &Value, at: u64, ledger: Option<&rusqlite::Connection>) ->
         .collect()
 }
 
+fn limit(cli: &str, reading: &super::Reading, current: bool, since: u64, now: u64) -> Value {
+    match &reading.quota {
+        Some(q) => {
+            let fresh = current && q.fresh(now);
+            let state = if !fresh {
+                "expired"
+            } else if q.positive {
+                "available"
+            } else {
+                "at_limit"
+            };
+            json!({
+                "cli": cli, "state": state, "updated_at": q.updated_at, "reset_at": q.reset_at,
+                "fresh": fresh, "in_period": q.updated_at >= since && q.updated_at <= now,
+            })
+        }
+        None => json!({
+            "cli": cli, "state": "unknown", "updated_at": null, "reset_at": null,
+            "fresh": false, "in_period": false,
+        }),
+    }
+}
+
+pub(in crate::workspace) fn hosts(root: &Path, since: u64, now: u64) -> Vec<Value> {
+    let (local, peers) = readings(root);
+    let here = local.as_ref().map(|s| s.host.clone());
+    std::iter::once((here, true, local))
+        .chain(
+            peers
+                .into_iter()
+                .map(|(host, survey)| (Some(host), false, survey)),
+        )
+        .map(|(host, local, survey)| {
+            let checked_at = survey.as_ref().map(|s| s.checked_at);
+            let fresh = checked_at.is_some_and(|t| rules::reading_fresh(t, now, None));
+            let limits: Vec<Value> = survey
+                .iter()
+                .flat_map(|s| &s.agents)
+                .map(|(cli, reading)| limit(cli, reading, fresh, since, now))
+                .collect();
+            json!({"host":host,"local":local,"checked_at":checked_at,"fresh":fresh,"limits":limits})
+        })
+        .collect()
+}
+
 #[cfg(test)]
 #[path = "limits_test.rs"]
 mod tests;
