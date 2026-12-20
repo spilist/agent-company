@@ -367,6 +367,10 @@ fn owed_reply_blocks_stop_and_overdue_tools_until_a_reply_is_recorded() {
     assert_eq!(blocked["decision"], "block");
     let message = blocked["reason"].as_str().unwrap();
     assert!(message.contains(&thread));
+    assert!(
+        message.contains("in single quotes"),
+        "Stop states the passing form"
+    );
     let owed = &w.show()["owed_replies"][0];
     assert!(message.contains(owed["comment"].as_str().unwrap()));
     assert!(message.contains(owed["digest"].as_str().unwrap()));
@@ -434,6 +438,21 @@ fn owed_reply_blocks_stop_and_overdue_tools_until_a_reply_is_recorded() {
     )))
     .unwrap();
     assert_eq!(denied["hookSpecificOutput"]["permissionDecision"], "deny");
+    let reason = denied["hookSpecificOutput"]["permissionDecisionReason"]
+        .as_str()
+        .unwrap();
+    assert!(reason.contains("in single quotes"), "{reason}");
+    // The 2026-12-21 incident: a reply whose quoted text held ; and ( ) was refused,
+    // and a second command joined to a reply must still be.
+    let incident = format!("ac workspace reply {thread} \"확인했다; 다시 본다 (두 번) it's done\"");
+    let chained = format!("ac workspace reply {thread} 'ok'; touch chained");
+    let denied: Value = serde_json::from_str(&said(hook(
+        &w,
+        "PreToolUse",
+        json!({"tool_name":"Bash","tool_input":{"command":chained}}),
+    )))
+    .unwrap();
+    assert_eq!(denied["hookSpecificOutput"]["permissionDecision"], "deny");
     for _ in 0..2 {
         let response: Value = serde_json::from_str(&said(hook(&w, "Stop", json!({})))).unwrap();
         assert_eq!(response["decision"], "block");
@@ -443,12 +462,14 @@ fn owed_reply_blocks_stop_and_overdue_tools_until_a_reply_is_recorded() {
     quiet(
         &w,
         "PreToolUse",
-        json!({"tool_name":"Bash","tool_input":{"command":"ac workspace reply t hello"}}),
-        "a reply command",
+        json!({"tool_name":"Bash","tool_input":{"command":incident}}),
+        "the incident's reply command",
     );
+    // Send the very command the gate let through, parsed by a real shell.
     let send = || {
-        Command::new(env!("CARGO_BIN_EXE_ac"))
-            .args(["workspace", "reply", &thread, "answered"])
+        Command::new("/bin/bash")
+            .args(["-c", &incident])
+            .env("PATH", w.directory.path().join("hook-bin"))
             .env("XDG_RUNTIME_DIR", w.directory.path().join("run"))
             .env_remove("AC_WORKSPACE_ENDPOINT")
             .env_remove("AC_SESSION_CREDENTIAL")
@@ -469,6 +490,13 @@ fn owed_reply_blocks_stop_and_overdue_tools_until_a_reply_is_recorded() {
             .join(&thread)
             .exists()
     );
+    let recorded = w.show()["comments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|c| c["thread"] == thread.as_str())
+        .any(|c| c["body"] == "확인했다; 다시 본다 (두 번) it's done");
+    assert!(recorded, "the reply text arrives exactly as quoted");
     let replay = send();
     assert!(
         replay.status.success(),

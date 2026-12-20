@@ -146,6 +146,59 @@ pub fn replies(root: &Path, actor: &str, provider: &str, peer_replies: bool) -> 
     Ok(json!({"owed":entries}))
 }
 
+/// The one command form the overdue-reply gate lets through, stated to the agent it blocks.
+const REPLY_FORM: &str = "While a reply is overdue, only one plain `ac workspace reply|resolve|ask|show ...` command runs. Quote the text in single quotes, which keep every character including ; ( ) $ \" and newlines (write a single quote as '\\''), or in double quotes without an unescaped $ or backtick. Do not add a second command, pipe, redirection or substitution, for example: ac workspace reply THREAD 'Done; checked (twice).'";
+
+/// The words one simple command passes to its program in sh, bash and zsh, or `None`
+/// when any unquoted character could chain, redirect, substitute, expand or glob.
+fn literal_words(command: &str) -> Option<Vec<String>> {
+    if command.contains('\0') {
+        return None;
+    }
+    let (mut words, mut word, mut chars) = (Vec::new(), None::<String>, command.chars());
+    while let Some(c) = chars.next() {
+        match c {
+            ' ' | '\t' => words.extend(word.take()),
+            '\'' => {
+                let word = word.get_or_insert_default();
+                loop {
+                    match chars.next()? {
+                        '\'' => break,
+                        c => word.push(c),
+                    }
+                }
+            }
+            '"' => {
+                let word = word.get_or_insert_default();
+                loop {
+                    match chars.next()? {
+                        '"' => break,
+                        '$' | '`' => return None,
+                        '\\' => match chars.next()? {
+                            '\n' => return None,
+                            c @ ('$' | '`' | '"' | '\\') => word.push(c),
+                            c => word.extend(['\\', c]),
+                        },
+                        c => word.push(c),
+                    }
+                }
+            }
+            '\\' => match chars.next()? {
+                '\n' | '\r' => return None,
+                c => word.get_or_insert_default().push(c),
+            },
+            // zsh expands a word that starts with = to a command path.
+            '=' if word.is_none() => return None,
+            c if !c.is_ascii() || c.is_ascii_alphanumeric() || "-_./:@+,=".contains(c) => {
+                word.get_or_insert_default().push(c);
+            }
+            _ => return None,
+        }
+    }
+    words.extend(word);
+    Some(words)
+}
+
 fn safe_command(event: &Value) -> bool {
     if event["tool_name"].as_str() != Some("Bash") {
         return false;
@@ -153,20 +206,12 @@ fn safe_command(event: &Value) -> bool {
     let Some(command) = event["tool_input"]["command"].as_str() else {
         return false;
     };
-    if command.contains([
-        ';', '|', '&', '`', '$', '>', '<', '\n', '\r', '\\', '(', ')',
-    ]) {
-        return false;
-    }
-    let mut words = command.split_whitespace();
-    matches!(
-        (words.next(), words.next(), words.next()),
-        (
-            Some("ac"),
-            Some("workspace"),
-            Some("reply" | "ask" | "resolve" | "show")
+    literal_words(command).is_some_and(|words| {
+        matches!(
+            words.iter().map(String::as_str).collect::<Vec<_>>()[..],
+            ["ac", "workspace", "reply" | "ask" | "resolve" | "show", ..]
         )
-    )
+    })
 }
 
 fn reply_file(directory: &str, session: &str) -> Option<fs::File> {
@@ -344,7 +389,7 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
             } else {
                 return Some(format!(
                     "{}\n",
-                    json!({"decision":"block", "reason":format!("Reply on the workspace page before ending the turn:\n{}", lines())})
+                    json!({"decision":"block", "reason":format!("Reply on the workspace page before ending the turn:\n{}\n{REPLY_FORM}", lines())})
                 ));
             }
         }
@@ -357,7 +402,7 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
                 }
                 return Some(format!(
                     "{}\n",
-                    json!({"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":format!("Reply to overdue workspace messages first:\n{}", lines())}})
+                    json!({"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":format!("Reply to overdue workspace messages first:\n{}\n{REPLY_FORM}", lines())}})
                 ));
             }
             if let Some(file) = hint
@@ -400,32 +445,4 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
 }
 
 #[cfg(test)]
-mod reply_hook_tests {
-    use super::*;
-
-    #[test]
-    fn only_plain_workspace_reply_resolution_or_show_can_bypass_overdue_gate() {
-        for command in [
-            "ac workspace reply t 'hello'",
-            "ac workspace ask t 'decide?'",
-            "ac workspace resolve t why",
-            "ac workspace show",
-        ] {
-            assert!(safe_command(
-                &json!({"tool_name":"Bash","tool_input":{"command":command}})
-            ));
-        }
-        for command in [
-            "ac workspace reply t x; rm -rf x",
-            "ac workspace show $(whoami)",
-            "ac workspace show\nls",
-            "ac workspace apply x",
-            "echo ac workspace show",
-        ] {
-            assert!(!safe_command(
-                &json!({"tool_name":"Bash","tool_input":{"command":command}})
-            ));
-        }
-        assert!(!safe_command(&json!({"tool_name":"Read", "tool_input":{}})));
-    }
-}
+mod tests;
