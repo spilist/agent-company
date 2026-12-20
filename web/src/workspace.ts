@@ -14,9 +14,27 @@ export function outcomeLabel(kind: string): OutcomeLabel {
 export function messageOutcomes(data: Pick<Workspace, 'message_outcomes'>, id: string) {
   return (data.message_outcomes ?? []).filter(o => o.source === id);
 }
-export function outcomeSummary(data: Pick<Workspace, 'message_outcomes'>, id: string) {
-  const outcomes = messageOutcomes(data, id);
+export function outcomeApplies(comment: Pick<Comment, 'amended' | 'source'>, outcome: Pick<MessageOutcome, 'digest'>) {
+  const current = comment.amended?.digest ?? comment.source.snapshot;
+  return outcome.digest ? outcome.digest === current : !comment.amended;
+}
+export function currentOutcomes(data: Pick<Workspace, 'message_outcomes' | 'comments'>, id: string) {
+  const message = data.comments.find(c => c.id === id);
+  return messageOutcomes(data, id).filter(o => !message || outcomeApplies(message, o));
+}
+export function outcomeSummary(data: Pick<Workspace, 'message_outcomes' | 'comments'>, id: string) {
+  const outcomes = currentOutcomes(data, id);
   return outcomes.length ? [...new Set(outcomes.map(o => outcomeLabel(o.kind)))].join(' · ') : outcomeLabel('none');
+}
+export function replyApplies(reply: Pick<Comment, 'in_reply_to' | 'reply_digest'>, comments: Pick<Comment, 'id' | 'amended' | 'source' | 'actor'>[]) {
+  if (!reply.in_reply_to) {
+    const latest = comments.filter(c => c.actor === 'commander').at(-1);
+    return !latest?.amended;
+  }
+  const source = comments.find(c => c.id === reply.in_reply_to);
+  if (!source) return true;
+  const current = source.amended?.digest ?? source.source.snapshot;
+  return reply.reply_digest ? reply.reply_digest === current : !source.amended;
 }
 export function outcomeText(data: Workspace, kind: string, reference: string) {
   return kind === 'work' ? data.journal.tasks.find(t => t.id === reference)?.revisions.at(-1)?.title ?? reference : kind === 'resolved' ? actorName(data, reference) : data.comments.find(c => c.id === reference)?.body ?? reference;
@@ -27,7 +45,7 @@ export const attachments = (images: ImageRef[]) => images.length ? {
   image_releases: images.map(i => i.client_release ?? null),
 } : {};
 export interface Source { session: string; event: string; snapshot: string }
-export interface Comment { sequence: number; id: string; thread: string; actor: string; body: string; recorded_at: string; source: Source; acknowledged_by: string[]; images: ImageRef[]; report: string | null; report_commit: string | null; landing_review?: boolean; main_at_write?: true; amended?: { id: string; at: string; digest: string; original: string }; mark: 'uncovered' | 'recent' | 'covered' }
+export interface Comment { sequence: number; id: string; thread: string; actor: string; body: string; recorded_at: string; source: Source; acknowledged_by: string[]; images: ImageRef[]; report: string | null; report_commit: string | null; landing_review?: boolean; main_at_write?: true; amended?: { id: string; at: string; digest: string; original: string }; in_reply_to?: string; reply_digest?: string; mark: 'uncovered' | 'recent' | 'covered' }
 export type Target = { kind: 'task' | 'mission' | 'session'; id: string } | { kind: 'main' } | { kind: 'document'; id: string; reference: string; version: string; anchor: string | null };
 export interface Coverage { last_message: string | null; count: number; digest: string }
 export interface KnowledgeBasis { context_revision: number; coverage: Coverage; previous: string | null; task: { expected: Basis; report: string | null } | null; mission_revision: number | null }
@@ -67,7 +85,7 @@ export interface Repository { release_targets?: Record<string, ReleaseTarget>; s
 export interface Interpretation { id: string; kind: 'mission' | 'work'; thread: string; basis: KnowledgeBasis; object: string; actor: string; recorded_at: string; revision?: number; mission?: string; source?: Source; reason?: string }
 export interface Board { key: string; target: Target; title: string; threads: Thread[] }
 export interface PromiseRecord { id: string; thread: string; actor: string; body: string; source: string; source_digest: string; deadline: string; recorded_at: string; status: 'open' | 'fulfilled' | 'withdrawn'; overdue: boolean; evidence: string | null; reason: string | null; outcome_kind: string | null; outcome_reference: string | null; outcome_phase: string | null; checkable: boolean; outcome_holds: boolean; notified_at: string | null; alert: boolean }
-export interface MessageOutcome { thread: string; source: string; kind: 'answered' | 'work' | 'declined' | 'resolved'; reference: string; reason: string | null }
+export interface MessageOutcome { thread: string; source: string; kind: 'answered' | 'work' | 'declined' | 'resolved'; reference: string; reason: string | null; digest: string | null }
 export interface PartitionSpan { start: number; end: number; kind: 'unknown' | 'work' | 'answered' | 'declined' | 'promise'; reference: string | null; reason: string | null }
 export interface Partition { id: string; source: string; actor: string; current: boolean; spans: PartitionSpan[] }
 export interface TerminalOpening { key: string; thread: string; actor: string; recorded_at: string; status: 'opened' | 'uncertain'; host: string | null; pane: string | null }

@@ -137,6 +137,14 @@ fn landing_decision_preserves_a_commander_question_until_a_real_report_reply() {
     assert!(pending());
     comment.as_object_mut().unwrap().remove("landing_review");
     comment["body"] = json!("The report includes the new evidence.");
+    comment["in_reply_to"] = json!("pending-question");
+    comment["reply_digest"] = w.show()["owed_replies"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["comment"] == "pending-question")
+        .unwrap()["digest"]
+        .clone();
     w.apply("actual-reply", "worker-b", comment);
     assert!(!pending());
 }

@@ -188,3 +188,7 @@ fn assigning_the_requester_moves_only_the_commander_debt() {
     );
     assert!(peer().is_none());
 }
+
+#[path = "reply_fresh.rs"]
+#[rustfmt::skip]
+mod reply_fresh;

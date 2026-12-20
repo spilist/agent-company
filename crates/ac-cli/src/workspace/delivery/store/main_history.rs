@@ -14,5 +14,29 @@ pub(in crate::workspace) fn ensure(db: &Connection) -> Result<()> {
         rusqlite::functions::FunctionFlags::SQLITE_DETERMINISTIC,
         |c| Ok(super::generated::responder(c.get(0)?, c.get(1)?, c.get(2)?)),
     )?;
+    db.create_scalar_function(
+        "reply_matches",
+        4,
+        rusqlite::functions::FunctionFlags::SQLITE_DETERMINISTIC,
+        |c| {
+            Ok(crate::workspace::generated::reply_matches(
+                &c.get::<String>(0)?,
+                &c.get::<String>(1)?,
+                &c.get::<String>(2)?,
+                &c.get::<String>(3)?,
+            ))
+        },
+    )?;
+    db.create_scalar_function(
+        "plain_reply_settles",
+        2,
+        rusqlite::functions::FunctionFlags::SQLITE_DETERMINISTIC,
+        |c| {
+            Ok(crate::workspace::generated::plain_reply_settles(
+                c.get(0)?,
+                c.get(1)?,
+            ))
+        },
+    )?;
     Ok(db.execute_batch(include_str!("../main_history.sql"))?)
 }

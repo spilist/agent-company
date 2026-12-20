@@ -314,8 +314,8 @@ For a conversation assigned to main, the controller supplies a current route to 
 To request a reply from main, set `AC_WORKSPACE_ENDPOINT` and `AC_SESSION_CREDENTIAL` for your own registered session.
 Run `ac workspace reply --request THREAD "TEXT"` in a conversation routed to main.
 The waiting list shows the requester and recipient. A normal worker comment records progress without requesting a reply.
-Main uses the comment ID and current digest from `owed_replies` with `ac workspace reply --to THREAD COMMENT DIGEST "TEXT"` or `ac workspace resolve THREAD COMMENT DIGEST "REASON"`.
-Each action handles one request and leaves any commander message open.
+Main uses the comment ID and exact digest from `owed_replies` with `ac workspace reply --to THREAD COMMENT DIGEST "TEXT"`, `ac workspace reply --decline THREAD COMMENT DIGEST "REASON" "TEXT"`, or `ac workspace resolve THREAD COMMENT DIGEST "REASON"`.
+Each action handles one request version; a stale reply is linked only to that read version and leaves the latest text owed, and an amendment or separate follow-up is never answered by an earlier text. A plain comment only clears a single unamended commander message or one with a prior hand acknowledgement of its current digest.
 When main turns a conversation into work, its conversation in `ac workspace show` or the `status` of `ac workspace mcp` lists that work under `derived`, with who took each task last and what came back, so a participant need not ask again.
 
 ## Use a delegated CLI
@@ -379,7 +379,7 @@ Bound promises keep their first overdue write marker.
 `notified_at` does not establish receipt.
 Its owner can fix a wrong condition with `rebind_promise` (`thread`, `promise`, `outcome_kind`, `outcome_reference`, `outcome_phase`); the promise stays open, keeps its first notification, and the next `show` rejudges the new condition. A closed promise cannot be rebound.
 
-On a reply, supply `in_reply_to` with the commander message ID; use `outcome: "declined"` and a nonblank `reason` when it will not be done. On a `work` request, supply `in_reply_to` to link the created task in the same operation. To link a result already recorded, use `message_outcome`, naming `thread`, the message ID as `source`, `kind` (`answered`, `work`, or `declined`), and `reference` to the existing reply comment or task. For `declined`, also supply a nonblank `reason`. Messages without such a link say no outcome is recorded; older messages are not guessed from adjacent text. `ac workspace describe promise resolve_promise rebind_promise message_outcome` gives the operation fields.
+On a reply, supply `in_reply_to` with the commander message ID and `reply_digest` with the exact text version read; use `outcome: "declined"` and a nonblank `reason` when it will not be done. On a `work` request, supply `in_reply_to` to link the created task in the same operation. To link a result already recorded, use `message_outcome`, naming `thread`, the message ID as `source`, `kind` (`answered`, `work`, or `declined`), and `reference` to the existing reply comment or task; without a preserved digest it applies only to an unamended source. For `declined`, also supply a nonblank `reason`. Messages without such a link say no outcome is recorded; older messages are not guessed from adjacent text. `ac workspace describe promise resolve_promise rebind_promise message_outcome` gives the operation fields.
 
 ## Deliver input through overlord
 
