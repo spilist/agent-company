@@ -12,6 +12,7 @@ pub struct Flow {
     pub machines: Vec<String>,
     pub alerts: Vec<String>,
     pub requests: Vec<String>,
+    pub requests_more: u64,
     pub tasks: Vec<String>,
 }
 
@@ -32,12 +33,12 @@ fn missing_handoff(w: &GoalWork, report: Option<&Report>) -> bool {
         })
 }
 
-fn reason(w: &GoalWork, report: Option<&Report>) -> String {
+fn reason(w: &GoalWork, report: Option<&Report>, waiting_why: Option<&str>) -> String {
     if let Some(hold) = &w.start {
         return format!("{} · {}", hold.by, short(&hold.grounds));
     }
     if w.phase == Phase::Waiting {
-        return report.map_or_else(|| short(&w.standing), |r| short(&r.summary));
+        return short(waiting_why.unwrap_or(&w.standing));
     }
     if missing_handoff(w, report) {
         return format!("outside queue · missing ac:queue · {}", short(&w.standing));
@@ -82,6 +83,16 @@ pub(in crate::workspace) fn project(view: &View) -> Flow {
         .held
         .iter()
         .map(|h| (h.task.as_str(), h))
+        .collect();
+    let waits: HashMap<_, _> = view
+        .waiting
+        .iter()
+        .filter_map(|wait| match wait {
+            super::Wait::Work {
+                task, session, why, ..
+            } => Some((task.as_str(), (session, why))),
+            super::Wait::Needs { .. } => None,
+        })
         .collect();
     let mut assignments = Vec::new();
     let age = |at: &str| {
@@ -173,10 +184,15 @@ pub(in crate::workspace) fn project(view: &View) -> Flow {
             .get(w.task.as_str())
             .filter(|_| w.phase == Phase::Ready);
         outside += usize::from(missing_handoff(w, report));
+        let waiting = (w.phase == Phase::Waiting)
+            .then(|| waits.get(w.task.as_str()).copied())
+            .flatten();
         let owner = if w.undecided {
             "decision pending"
         } else if w.phase == Phase::Waiting {
-            "main · resume"
+            waiting
+                .and_then(|(session, _)| session.as_deref())
+                .unwrap_or("Unassigned")
         } else if w.phase == Phase::Ready {
             held.map_or("unassigned · see auto check", |h| h.by.as_str())
         } else if view.main_brief.main_session.as_ref() == Some(&w.judge) {
@@ -184,12 +200,13 @@ pub(in crate::workspace) fn project(view: &View) -> Flow {
         } else {
             &w.judge
         };
+        let waiting_why = waiting.and_then(|(_, why)| why.as_deref());
         let line = format!(
             "{} · {} · {} · {} · {}",
             w.label,
             short(&w.title),
             owner,
-            held.map_or_else(|| reason(w, report), |h| short(&h.grounds)),
+            held.map_or_else(|| reason(w, report, waiting_why), |h| short(&h.grounds)),
             age(if w.queued || w.standing.starts_with("Queue blocked ·") {
                 report.map_or("", |r| r.recorded_at.as_str())
             } else {
@@ -342,7 +359,8 @@ pub(in crate::workspace) fn project(view: &View) -> Flow {
         format!(" · {outside} outside queue without handoff")
     };
     let count = requests.len();
-    let requests = requests.into_iter().rev().take(12).collect();
+    let requests: Vec<_> = requests.into_iter().rev().take(12).collect();
+    let requests_more = (count - requests.len()) as u64;
     Flow {
         summary: format!(
             "{ready} ready · {waiting} waiting · {reported} reported{handoffs} · Commander threads to check {count}"
@@ -356,6 +374,7 @@ pub(in crate::workspace) fn project(view: &View) -> Flow {
         machines,
         alerts: warnings,
         requests,
+        requests_more,
         tasks,
     }
 }

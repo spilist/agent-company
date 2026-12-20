@@ -17,4 +17,10 @@ pub(super) fn append(lines: &mut Vec<String>, flow: Option<&Value>) {
             |v| format!("{key} {}", text(v)),
         );
     }
+    if let Some(more) = flow["requests_more"].as_u64().filter(|n| *n > 0) {
+        lines.push(format!(
+            "requests more {more} all conversations {}",
+            drill(".threads[]")
+        ));
+    }
 }

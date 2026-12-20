@@ -5,7 +5,7 @@
   import { actorName, threadTitle, addressOf, elapsed, placeOf, type HomeGoal, type Listing, type Pulse, type Thread } from './workspace.ts';
   // The goals of a phone's first read: each goal still on the goal overview carries its pulse, the same
   // rows the goal cards of the full board draw, so progress and stalls read before anything else loads.
-  let { data, root, open, zoom }: { data: Listing; root: string; open: (thread: string) => void; zoom: (key: string) => void } = $props();
+  let { data, root, open, zoom, recent }: { data: Listing; root: string; open: (thread: string) => void; zoom: (key: string) => void; recent: () => void } = $props();
   let clock = $state(Date.now());
   onMount(() => { const timer = setInterval(() => clock = Date.now(), 30000); return () => clearInterval(timer); });
   const inside = (e: MouseEvent, go: () => void) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(); };
@@ -42,10 +42,13 @@
           {/if}
         {/snippet}
         {#each flow.requests.slice(0, 1) as id}{@render request(id)}{/each}
-        {#if flow.requests.length > 1 || flow.alerts.length > 2}
-          <details><summary>More alerts and conversations</summary>
+        {#if flow.requests.length > 1 || flow.alerts.length > 2 || flow.requests_more > 0}
+          <details><summary>More alerts and conversations{#if flow.requests_more > 0} · {flow.requests_more} more conversations{/if}</summary>
             {#each flow.alerts.slice(2) as alert}<Notice id="workspace-work-flow" class="alert">{alert}</Notice>{/each}
             {#each flow.requests.slice(1) as id}{@render request(id)}{/each}
+            {#if flow.requests_more > 0}
+              <p><a href={`${root}?recent`} onclick={e => inside(e, recent)}>All conversations · {flow.requests_more} more ↗</a></p>
+            {/if}
           </details>
         {/if}
         {#if flow.tasks.length}

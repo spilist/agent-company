@@ -223,7 +223,7 @@ fn flow_explains_waiting_worker_and_queue_freeze_in_look() {
     let lines = String::from_utf8(output.stdout).unwrap();
     for expected in [
         "0 ready · 1 waiting",
-        "Waiting for main",
+        "main releases the slot",
         "restart limit reached · ws-ready-task",
         "red main",
         "merges frozen",
@@ -231,6 +231,7 @@ fn flow_explains_waiting_worker_and_queue_freeze_in_look() {
     ] {
         assert!(lines.contains(expected), "{expected} missing in {lines}");
     }
+    assert!(!lines.contains("Waiting for main"), "{lines}");
 }
 
 #[test]
@@ -343,5 +344,71 @@ fn flow_uses_active_reservation_not_older_blocked_report() {
         !flow["queue"].as_str().unwrap().contains("Newer publishing"),
         "{flow}"
     );
+    w.stop();
+}
+
+#[test]
+fn flow_waiting_worker_uses_routed_session_and_resume_condition() {
+    let mut w = Workspace::new();
+    w.open();
+    let task = "ws-request-task";
+    let take = w.apply(
+        "pick",
+        "worker-a",
+        json!({"operation":"take","task":task,"expected":w.basis()}),
+    );
+    w.apply(
+        "waiting",
+        "worker-a",
+        json!({"operation":"wait","task":task,"expected":w.basis(),"sortie":take["result"]["key"],"reason":"Report summary differs","resume_when":"Explicit resume condition differs","uncertain":false}),
+    );
+    let flow = w.show()["home"]["flow"].clone();
+    let rendered = flow.to_string();
+    assert!(rendered.contains("worker-a"), "{flow}");
+    assert!(
+        rendered.contains("Explicit resume condition differs"),
+        "{flow}"
+    );
+    assert!(!rendered.contains("Report summary differs"), "{flow}");
+    assert!(!rendered.contains("main · resume"), "{flow}");
+    w.stop();
+}
+
+#[test]
+fn flow_reports_hidden_conversations_beyond_twelve() {
+    let mut w = Workspace::new();
+    for i in 0..12 {
+        w.apply(
+            &format!("thread-{i}"),
+            "commander",
+            json!({"operation":"discuss","target":{"kind":"main"},"body":format!("Unworked commander request {i}"),"session":null}),
+        );
+    }
+    let flow = w.show()["home"]["flow"].clone();
+    assert_eq!(flow["requests"].as_array().unwrap().len(), 12, "{flow}");
+    assert_eq!(flow["requests_more"], 0, "{flow}");
+    w.apply(
+        "thread-extra",
+        "commander",
+        json!({"operation":"discuss","target":{"kind":"main"},"body":"Unworked commander request extra","session":null}),
+    );
+    let flow = w.show()["home"]["flow"].clone();
+    assert_eq!(flow["requests"].as_array().unwrap().len(), 12, "{flow}");
+    assert_eq!(flow["requests_more"], 1, "{flow}");
+    assert!(
+        flow["summary"]
+            .as_str()
+            .unwrap()
+            .contains("Commander threads to check 13"),
+        "{flow}"
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .args(["workspace", "look"])
+        .arg(&w.endpoint)
+        .arg(w.credential("commander"))
+        .output()
+        .unwrap();
+    let lines = String::from_utf8(output.stdout).unwrap();
+    assert!(lines.contains("requests more 1"), "{lines}");
     w.stop();
 }
