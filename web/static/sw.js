@@ -17,6 +17,12 @@ function safeUrl(value) {
   } catch { /* Fall back to the workspace. */ }
   return new URL('/agent-company/', self.location.origin).href;
 }
+function workspaceClient(url) {
+  try {
+    const candidate = new URL(url);
+    return candidate.origin === self.location.origin && candidate.pathname.startsWith('/agent-company/');
+  } catch { return false; }
+}
 self.addEventListener('notificationclick', event => {
   event.notification.close();
   const target = safeUrl(event.notification.data?.url);
@@ -25,6 +31,11 @@ self.addEventListener('notificationclick', event => {
     if (existing) {
       existing.postMessage({ type: 'ac-push-open', url: target });
       return existing.focus();
+    }
+    const other = clients.find(client => workspaceClient(client.url) && typeof client.navigate === 'function');
+    if (other) {
+      const navigated = await other.navigate(target);
+      return navigated?.focus?.() ?? other.focus();
     }
     return self.clients.openWindow(target);
   }));

@@ -44,8 +44,14 @@
   "workspace-target-loading": {
     "role": "status",
     "lifetime": { "kind": "cause" },
-    "where": "routes/+page.svelte: workspace entry, push deep link or notification focus",
+    "where": "routes/+page.svelte: workspace entry or cold push deep link before the target view exists",
     "disappears": "Cause: the initial view, reader or sign-in form is available, or the targeted refresh finishes or fails"
+  },
+  "workspace-target-updating": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "routes/+page.svelte: compact fixed progress while an already-drawn view refreshes for a matching notification",
+    "disappears": "Cause: the in-place refresh finishes or fails, or the page is hidden or replaced"
   },
   "workspace-not-found": {
     "role": "status",
