@@ -49,7 +49,6 @@ impl Prompt {
             signal(SignalKind::from_raw(rustix::process::Signal::TSTP.as_raw()))?,
         ];
         drop(guard);
-        // Closing the peer wakes the terminal read without touching the terminal in a signal handler.
         runtime.spawn(async move {
             poll_fn(|cx| {
                 if signals
