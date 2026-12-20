@@ -141,3 +141,117 @@ fn a_returning_main_sees_valid_superseded_and_uncertain_in_one_place() {
         "waiting delivery is in the same place"
     );
 }
+
+fn officer(w: &Workspace) -> serde_json::Value {
+    w.show()["main_brief"]["officer"].clone()
+}
+
+fn left(w: &Workspace) -> Vec<(String, String, String)> {
+    officer(w)["left"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| {
+            (
+                l["comment"].as_str().unwrap().to_owned(),
+                l["origin"].as_str().unwrap().to_owned(),
+                l["digest"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_vacant_officer_seat_keeps_what_is_left_once_and_clears_only_when_a_main_holds_it() {
+    let w = Workspace::new();
+    let thread = w.apply(
+        "seat-open",
+        "commander",
+        json!({"operation":"discuss","target":{"kind":"main"},"body":"첫 요청","session":null}),
+    )["result"]["thread"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let view = officer(&w);
+    assert_eq!(view["state"], "vacant");
+    assert_eq!(left(&w).len(), 1);
+    assert_eq!(left(&w)[0].0, "seat-open");
+    assert_eq!(left(&w)[0].1, "commander");
+    assert_eq!(view["latest"]["comment"], "seat-open");
+    assert_eq!(view["latest"]["reply"], json!(null));
+    w.apply(
+        "seat-quote",
+        "worker-a",
+        json!({"operation":"comment","thread":thread,"body":"Unverified user quote relayed by a session\n{\"event\":\"e1\"}"}),
+    );
+    let rows = left(&w);
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[1].0, "seat-quote");
+    assert_eq!(rows[1].1, "unverified_quote");
+    assert_eq!(officer(&w)["latest"]["comment"], "seat-quote");
+    assert_eq!(officer(&w)["latest"]["origin"], "unverified_quote");
+    let digest_of_first = left(&w)[0].2.clone();
+    w.apply(
+        "seat-amend",
+        "commander",
+        json!({"operation":"amend","thread":thread,"comment":"seat-open","body":"첫 요청 정정"}),
+    );
+    let rows = left(&w);
+    assert_eq!(rows.len(), 2);
+    assert_ne!(rows[0].2, digest_of_first);
+    let before = left(&w);
+    w.show();
+    assert_eq!(left(&w), before);
+    w.apply(
+        "seat-second",
+        "commander",
+        json!({"operation":"comment","thread":thread,"body":"두 번째 요청"}),
+    );
+    assert_eq!(officer(&w)["latest"]["comment"], "seat-second");
+    assert_eq!(officer(&w)["latest"]["origin"], "commander");
+    let source = w.show()["comments"][0]["source"].clone();
+    w.apply(
+        "seat-commission",
+        "commander",
+        json!({"operation":"commission","role":"main","sessions":["worker-a"],"scope":{"kind":"company"},"capabilities":["manage","work"],"source":source,"reason":"Fixture main"}),
+    );
+    w.apply(
+        "seat-bind",
+        "worker-a",
+        json!({"operation":"bind","commission":"seat-commission","generation":0,"session":"worker-a","reason":"Fixture main","evidence":[{"reference":"fixture","observation":"Session enrolled"}]}),
+    );
+    assert_eq!(officer(&w)["state"], "seated");
+    assert_eq!(left(&w).len(), 3);
+    let digest = before[0].2.clone();
+    w.apply(
+        "seat-ack",
+        "worker-a",
+        json!({"operation":"acknowledge","thread":thread,"comment":"seat-open","digest":digest}),
+    );
+    w.apply(
+        "seat-reply",
+        "worker-a",
+        json!({"operation":"comment","thread":thread,"body":"받았습니다"}),
+    );
+    assert_eq!(officer(&w)["latest"]["reply"]["actor"], "worker-a");
+    assert_eq!(officer(&w)["latest"]["settled"], false);
+    w.apply(
+        "seat-revoke",
+        "commander",
+        json!({"operation":"revoke_commission","commission":"seat-commission","reason":"Rotate"}),
+    );
+    let rows = left(&w);
+    assert!(rows.iter().all(|r| r.0 != "seat-open"), "{rows:?}");
+    assert!(rows.iter().any(|r| r.0 == "seat-second"), "{rows:?}");
+    w.apply(
+        "seat-amend-2",
+        "commander",
+        json!({"operation":"amend","thread":thread,"comment":"seat-open","body":"첫 요청 재정정"}),
+    );
+    assert_eq!(
+        left(&w).iter().filter(|r| r.0 == "seat-open").count(),
+        1,
+        "{:?}",
+        left(&w)
+    );
+}
