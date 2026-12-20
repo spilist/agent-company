@@ -247,3 +247,25 @@ pub(super) fn company_main_pickup(
                 && g.grant.capabilities.contains(&Capability::Work)
         }))
 }
+
+pub(super) fn company_route_return(
+    db: &rusqlite::Connection,
+    request: &super::super::types::Request,
+    assigned: Option<&str>,
+) -> super::super::Result<bool> {
+    use super::super::{
+        authority,
+        types::{Capability, Command, Scope},
+    };
+    let Command::ReturnThread { session, .. } = &request.command else {
+        return Ok(false);
+    };
+    Ok(session == &request.actor
+        && assigned == Some(request.actor.as_str())
+        && authority::grants(db)?.iter().any(|g| {
+            g.revoked_at.is_none()
+                && g.grant.session == request.actor
+                && matches!(g.grant.scope, Scope::Company)
+                && g.grant.capabilities.contains(&Capability::Work)
+        }))
+}
