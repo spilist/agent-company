@@ -180,7 +180,12 @@ Use the existing reporter credential and choose a registered owner with a conver
 
 Run the check after each cutover and confirm the condition returns to OK through the watch settlement interval.
 If the executable differs, check the unit and its arguments, then have the operator restart only that entry from the current release.
-A controller upgrade is needed when the compact status view is unavailable.
+During a cutover a refused initial connection shows as unknown until the listener answers.
+A sustained refusal reaches the owner after the existing watch unknown deadline (900 seconds by default) on a subsequent check.
+Confirmed failures still raise attention immediately. Each open occurrence posts once, so use the latest board diagnosis before acting.
+If the entry never starts listening, check its unit log. It verifies the connected read before binding, except that a controller lacking compact status leaves the authenticated endpoint available to report the upgrade diagnosis.
+When that log or the local check reports compact status unavailable, upgrade the workspace controller, restart the bridge and retry with the same entry settings.
+A 16 MiB check limit leaves the local read unverified. Inspect the response size separately from any workspace read limit reported by the tool.
 Keep the token private and preserve the approved route.
 A local pass confirms one read by the monitor. Confirm a remote read separately by asking the connected client to return a known current thread fact.
 A request log, account setting or Bot-side 404 cannot establish that result.

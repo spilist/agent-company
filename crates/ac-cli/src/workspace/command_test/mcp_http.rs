@@ -60,9 +60,11 @@ fn entry(
 }
 
 fn serve(w: &Workspace, token: &Path, thread: &str, mode: &str) -> Entry {
-    let mut child = entry(w, "127.0.0.1:0", token, "worker-b", thread, mode)
-        .spawn()
-        .unwrap();
+    launch(entry(w, "127.0.0.1:0", token, "worker-b", thread, mode))
+}
+
+fn launch(mut command: Command) -> Entry {
+    let mut child = command.spawn().unwrap();
     let mut line = String::new();
     BufReader::new(child.stdout.take().unwrap())
         .read_line(&mut line)

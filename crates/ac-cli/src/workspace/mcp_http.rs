@@ -21,7 +21,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Arc,
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::Duration,
 };
@@ -36,6 +36,7 @@ struct Entry {
     read: bool,
     refused: AtomicU64,
     executable: String,
+    incompatible: AtomicBool,
 }
 
 fn token(path: &Path) -> Option<String> {
@@ -69,6 +70,7 @@ impl Entry {
             thread: &self.thread,
             read: self.read,
             board: true,
+            incompatible: self.incompatible.load(Ordering::Relaxed),
         }
     }
     fn admits(&self, headers: &HeaderMap) -> bool {
@@ -201,8 +203,14 @@ pub(in crate::workspace) fn run(
         read,
         refused: AtomicU64::new(0),
         executable: executable()?,
+        incompatible: AtomicBool::new(false),
     });
-    entry.bridge().call(&serde_json::json!({"name":"status"}))?;
+    if let Err(error) = entry.bridge().call(&serde_json::json!({"name":"status"})) {
+        if error.to_string() != "Compact status unavailable; upgrade the workspace controller" {
+            return Err(error);
+        }
+        entry.incompatible.store(true, Ordering::Relaxed);
+    }
     if !token.exists() {
         credentials::create(token, &format!("mcp-{}", credentials::secret()?))?;
     }

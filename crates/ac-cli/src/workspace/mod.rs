@@ -278,9 +278,9 @@ pub fn run(args: &[String]) -> Result<()> {
             )?)?;
         }
         ["mcp-check", address, token, thread] => {
-            if let Err(reason) = mcp::http::check::run(address, Path::new(token), thread) {
-                println!("{reason}");
-                std::process::exit(1);
+            if let Err(fault) = mcp::http::check::run(address, Path::new(token), thread) {
+                println!("{}", fault.message());
+                std::process::exit(fault.code());
             }
             println!(
                 "Local MCP initialize, tools/list and status confirmed on installed executable. Remote client unverified."

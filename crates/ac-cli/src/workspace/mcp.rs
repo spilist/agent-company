@@ -16,6 +16,7 @@ struct Bridge<'a> {
     read: bool,
     /// Add the first-screen board to `status`.
     board: bool,
+    incompatible: bool,
 }
 
 struct Tool {
@@ -108,6 +109,9 @@ impl Bridge<'_> {
                 .all(|&field| args[field].as_str().is_some_and(|s| !s.trim().is_empty()))
         {
             return Err("Expected exactly the declared nonblank string arguments".into());
+        }
+        if self.board && tool.name == "status" && self.incompatible {
+            return Err("Compact status unavailable; upgrade the workspace controller".into());
         }
         if self.board && tool.name == "status" {
             crate::journal::store::validate_key(self.thread)?;
@@ -245,6 +249,7 @@ pub(super) fn run(endpoint: &str, credential: &Path, thread: &str) -> Result<()>
         thread,
         read: false,
         board: false,
+        incompatible: false,
     };
     let mut input = io::stdin().lock();
     let mut output = io::stdout().lock();
