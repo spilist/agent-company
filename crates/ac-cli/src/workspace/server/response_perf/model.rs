@@ -317,6 +317,36 @@ mod tests {
         assert_eq!(report.latency_level, 3);
     }
     #[test]
+    fn pair_spacing_view_share_and_trend_cap_hold_at_their_limits() {
+        let mut close = Report::default();
+        close.add(sample(100, 500, 100_000, "gzip"));
+        close.add(sample(109, 500, 100_000, "zstd"));
+        assert_eq!(close.latency_level, 0, "9 s apart is one reading");
+        close.add(sample(110, 500, 100_000, "identity"));
+        assert_eq!(close.latency_level, 3, "10 s apart confirms");
+        let mut report = Report::default();
+        for at in 0..=(LIMIT as i64 / 2) {
+            let mut row = sample(at * 10, 100, 100_000, "gzip");
+            row.view = "board".into();
+            report.add(row);
+        }
+        assert_eq!(report.samples.len(), LIMIT / 2);
+        assert_eq!(
+            report.samples[0].at, 10,
+            "the 61st board row drops the oldest"
+        );
+        for day in 0..=(TREND_LIMIT as i64) {
+            report.add(sample(day * 86_400 + 1_000, 100, 100_000, "gzip"));
+        }
+        let trend = report.trend(0)["trend"].as_array().unwrap().clone();
+        assert_eq!(trend.len(), TREND_LIMIT);
+        assert_eq!(
+            trend.last().unwrap()["at"],
+            TREND_LIMIT as i64 * 86_400 + 1_000
+        );
+        assert!(report.view(0).get("trend").is_none());
+    }
+    #[test]
     fn large_board_surfaces_and_daily_trend_survives_busy_reads() {
         let mut report = Report::default();
         report.add(sample(10, 100, 100_000, "gzip"));
