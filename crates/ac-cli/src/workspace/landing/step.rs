@@ -233,6 +233,9 @@ pub(super) fn step(
             return Ok(());
         }
         Some("done") => {
+            if serial {
+                super::common::installed(&tx, &serial::checkout()?, work, &result)?;
+            }
             tx.execute(
                 "DELETE FROM landing_queue_attempt WHERE task=?1 AND report=?2",
                 params![work.task, work.report],
@@ -276,14 +279,21 @@ pub(super) fn step(
                     let n = bump(&tx, "landing_review_rounds", &work.task)?;
                     body = Some(retry_body(work, &observed, before_conflict, n));
                 }
-            } else {
+            } else if !serial || !super::common::defer(&tx, work, &observed)? {
                 body = Some(retry_body(work, &observed, before_conflict, before_review));
             }
             if let Some(text) = body {
-                comment(&tx, root, actor, work, text)?;
+                if serial && super::common::previous(&tx, work)? {
+                    let id = format!("retry-update-{}", storage::digest(work.report.as_bytes()));
+                    super::repair::notice(&tx, work, id, &text)?;
+                } else {
+                    comment(&tx, root, actor, work, text)?;
+                }
             }
             tx.execute(
-                "UPDATE landing_progress SET status='retry' WHERE task=?1 AND report=?2",
+                "UPDATE landing_progress SET status='retry',
+                  failure=CASE WHEN remedy IS NULL THEN failure END,remedy=NULL
+                 WHERE task=?1 AND report=?2",
                 params![work.task, work.report],
             )?;
         }

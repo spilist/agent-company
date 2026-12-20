@@ -448,6 +448,10 @@ rust_module rules where
   emit_fn reviewReplay
   emit_fn serialEntry
   emit_fn serialLoad
+  emit_fn repairOffer
+  emit_fn repairResume
+  emit_fn repairTrigger
+  emit_fn serialStanding
   emit_fn serialTurn
   emit_fn serialPriority
   emit_fn serialRescan

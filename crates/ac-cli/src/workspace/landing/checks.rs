@@ -16,6 +16,8 @@ pub(super) fn prepare_turns(db: &Connection) -> Result<()> {
         ("attempts", "INTEGER NOT NULL DEFAULT 0"),
         ("after_sequence", "INTEGER"),
         ("turn", "INTEGER"),
+        ("failure", "TEXT"),
+        ("remedy", "TEXT"),
     ] {
         if !db.column_exists(None, "landing_progress", column)? {
             db.execute_batch(&format!(
@@ -70,6 +72,8 @@ pub(super) fn claim(db: &Connection, work: &Work) -> Result<()> {
                 (SELECT coalesce(max(turn),0)+1 FROM landing_progress))
          ON CONFLICT(task) DO UPDATE SET report=excluded.report,status='active',
            after_sequence=excluded.after_sequence, turn=excluded.turn,
+           failure=CASE WHEN landing_progress.report=excluded.report THEN landing_progress.failure END,
+           remedy=CASE WHEN landing_progress.report=excluded.report THEN landing_progress.remedy END,
            attempts=CASE WHEN landing_progress.report=excluded.report
              THEN landing_progress.attempts+1 ELSE 1 END",
         params![work.task, work.report],
@@ -174,6 +178,7 @@ fn default_rank(check: &Value) -> u64 {
 
 pub(super) enum Priority {
     Parked(Option<u64>),
+    Repair(u64),
     Eligible(u64),
 }
 
@@ -378,17 +383,12 @@ pub(super) fn select(
     }
     let holders: Vec<(String, String)> = {
         let mut query = db.prepare(
-            "SELECT p.task, c.report FROM landing_checks c
+            "SELECT coalesce(p.task,''), c.report FROM landing_checks c
              LEFT JOIN landing_progress p ON p.report=c.report
              WHERE CASE WHEN json_valid(c.snapshot) THEN json_type(c.snapshot,'$.publishing')='true' ELSE 0 END",
         )?;
         query
-            .query_map([], |r| {
-                Ok((
-                    r.get::<_, Option<String>>(0)?.unwrap_or_default(),
-                    r.get(1)?,
-                ))
-            })?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
             .collect::<rusqlite::Result<_>>()?
     };
     if holders.len() > 1 {
@@ -408,9 +408,8 @@ pub(super) fn select(
             {
                 yield_lane(db, &candidates[position].1)?;
             } else {
-                let chosen = candidates.remove(position);
-                candidates.clear();
-                candidates.push(chosen);
+                candidates.swap(0, position);
+                candidates.truncate(1);
                 return Ok(holds);
             }
         } else if guarded {
@@ -445,14 +444,15 @@ pub(super) fn select(
             }
             Err(error) => return Err(error),
         };
-        let (parked, rank) = match priority(work, &check) {
-            Priority::Eligible(rank) => (false, rank),
+        let (seq, turn) = position(db, work)?;
+        let (parked, rank, seq) = match priority(work, &check) {
+            Priority::Eligible(rank) => (false, rank, seq),
+            Priority::Repair(prior) => (false, 0, seq.min(prior)),
             Priority::Parked(age) => {
                 youngest = youngest.into_iter().chain(age).min();
-                (true, 0)
+                (true, 0, seq)
             }
         };
-        let (seq, turn) = position(db, work)?;
         if generated::serial_prefer(
             parked,
             choice.is_none(),
@@ -470,10 +470,9 @@ pub(super) fn select(
         candidates.clear();
         return Ok(holds);
     };
-    let chosen = candidates.remove(index);
-    candidates.clear();
-    claim(db, &chosen.1)?;
-    candidates.push(chosen);
+    candidates.swap(0, index);
+    candidates.truncate(1);
+    claim(db, &candidates[0].1)?;
     Ok(holds)
 }
 

@@ -232,6 +232,11 @@ fn publish(
             if manual::review_pending(&*error) {
                 facts["flight"] = json!(true);
             }
+            if let Some(failure) =
+                super::failure::diagnose(gh, repo, work, &base, &head, &tree, &facts)
+            {
+                facts["failure"] = json!(failure);
+            }
             Ok(facts)
         }
         Ok(progress) if progress["ci"] == "pending" => Ok(progress),
@@ -425,6 +430,7 @@ pub(super) fn advance(root: &Path, actor: &str, work: &Work, check: &Value) -> R
                 let receipt = &facts["receipt"];
                 return Ok(
                     json!({"action":action,"review":"pass","review_commit":hold["head"],"review_receipt":receipt.to_string(),
+                    "installed":sha,"base":hold["base"],"reported":hold["reported"],
                     "review_detail":format!("Installed {sha}. {} {}. Screens {}",receipt["reference"],receipt["observation"],hold["screens"]["outcome"])}),
                 );
             }

@@ -51,6 +51,7 @@ pub(super) struct CiHold {
     pub state: &'static str,
     pub run_id: Option<String>,
     pub failed_jobs: Vec<String>,
+    job: Option<(u64, u64)>,
     message: String,
 }
 
@@ -60,6 +61,7 @@ impl CiHold {
             state: "pending",
             run_id: None,
             failed_jobs: Vec::new(),
+            job: None,
             message,
         }
     }
@@ -68,12 +70,14 @@ impl CiHold {
         state: &'static str,
         run_id: Option<u64>,
         failed_jobs: Vec<String>,
+        job: Option<(u64, u64)>,
         message: String,
     ) -> Self {
         Self {
             state,
             run_id: run_id.map(|id| id.to_string()),
             failed_jobs,
+            job,
             message,
         }
     }
@@ -85,6 +89,10 @@ impl CiHold {
         }
         if !self.failed_jobs.is_empty() {
             facts["failed_jobs"] = serde_json::json!(self.failed_jobs);
+        }
+        if let Some((id, attempt)) = self.job {
+            facts["failed_job"] = serde_json::json!(id);
+            facts["attempt"] = serde_json::json!(attempt);
         }
         facts
     }
@@ -122,12 +130,11 @@ fn tested_pair(ci: Option<Ci>, job: &Value, number: u64, head: &str, base: &str)
     )
 }
 
-fn jobs_of(gh: &GitHub, run: Option<u64>) -> Result<Vec<Value>> {
+fn jobs_of(gh: &GitHub, run: Option<u64>) -> Result<Value> {
     let Some(run) = run else {
-        return Ok(Vec::new());
+        return Ok(serde_json::json!({"jobs":[]}));
     };
-    let data = get(gh, &format!("actions/runs/{run}/jobs?per_page=100"))?;
-    Ok(rows(&data, "jobs")?.to_vec())
+    get(gh, &format!("actions/runs/{run}/jobs?per_page=100"))
 }
 
 fn require_success(
@@ -185,8 +192,11 @@ fn require_success(
                 .into());
             }
         };
+        let mut job = None;
         let failed_jobs = if state == "failure" {
-            jobs_of(gh, run_id)?
+            let data = jobs_of(gh, run_id)?;
+            job = super::super::failure::rust_job(run, &data);
+            rows(&data, "jobs")?
                 .iter()
                 .filter(|job| job["conclusion"] == "failure")
                 .filter_map(|job| job["name"].as_str().map(str::to_owned))
@@ -198,6 +208,7 @@ fn require_success(
             state,
             run_id,
             failed_jobs,
+            job,
             format!("Verify {event} for {sha} has status {status}, conclusion {outcome}"),
         )
         .into());

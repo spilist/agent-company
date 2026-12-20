@@ -226,6 +226,9 @@ fn newer(
     let Some(sequence) = sequence else {
         return Ok(None);
     };
+    if repair && !super::super::landing::common::trigger(db, task, report)? {
+        return Ok(None);
+    }
     let required = repair.then(|| repair_key(task, report));
     Ok(db.query_row("SELECT c.id FROM workspace_comments c JOIN workspace_requests r ON r.key=c.id WHERE c.thread=?1 AND (c.actor='commander' OR c.actor=?2) AND r.sequence>?3 AND (?4 IS NULL OR c.id=?4) ORDER BY r.sequence DESC LIMIT 1", params![task, main, sequence, required], |r| r.get(0)).optional()?)
 }
@@ -243,6 +246,9 @@ pub(crate) fn valid_trigger(
         return Ok(false);
     };
     let repair = trigger == repair_key(task, report);
+    if repair && !super::super::landing::common::trigger(db, task, report)? {
+        return Ok(false);
+    }
     let operation = if repair { "report" } else { "wait" };
     Ok(db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_requests w JOIN workspace_comments c ON c.id=?2 JOIN workspace_requests r ON r.key=c.id WHERE w.key=?1 AND json_extract(w.request,'$.command.operation')=?5 AND c.thread=?3 AND (c.actor='commander' OR c.actor=?4) AND r.sequence>w.sequence)", params![key, trigger, task, main, operation], |r| r.get(0))?)
 }
