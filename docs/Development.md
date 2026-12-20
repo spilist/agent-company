@@ -46,9 +46,14 @@ The Formal job restores only the pinned Lean and TLC tools, Cargo registry and x
 Draft pull requests skip the suites; marking them ready triggers verification without a new commit.
 The plan rejects a pull request when the checked-out merge parents do not match the event; only a verified pair can proceed to the suites.
 An unreadable diff for a matched pair runs the full suites.
-Only pull requests that change Markdown exclusively under `docs/design/reviews/` use the documentation-only profile.
-See [documentation ownership](Documentation.md#ownership) for where prose and executable inputs belong.
-All other paths run full verification. The ADR profile and its Rust–Lean comparison share the same file selection.
+Only visible review records directly under `docs/design/reviews/` with a `.md`, `.yaml` or `.yml` extension qualify for documentation-only verification.
+Files ending in `.spec.md`, `.fixture.md` or `.test.md` require full verification.
+A literal path reference anywhere in the tracked merge tree also requires full verification.
+Local verification checks references at both the branch head and `origin/main`.
+The [ownership rule](Documentation.md#ownership) keeps directory readers outside this boundary.
+Decision records, agent prompts, reviewer configuration and workflow YAML all require full verification.
+An empty or unreadable diff or a dirty local tree also runs full verification.
+The ADR profile and its Rust–Lean comparison share the same file selection.
 The documentation job uses Rust, Node and its structural tools without checking Java or provisioning Lean and TLC.
 Docs and Web share only cached Cargo downloads and the registry index; neither restores the workspace tool archive or compiled outputs.
 A successful Docs job on main is the only writer for that cache. A cold key may compile and download more until a full main run or an explicit main dispatch seeds it.
@@ -61,6 +66,8 @@ Hosted verification runs those cases in Plan only; local full verification runs 
 The [verification efficiency design](<design/Verification Efficiency.md>) records its timing, cache and model scheduling choices.
 Local verification checks Rust formatting for the workspace and tools after isolation and slot setup.
 It runs the documentation and structural checks right after the tool doctor, so a document, source language or file length error fails before the Lean build, models and test suites.
+On a clean change in the documentation-only scope, local verification skips the machine and lane reservation and runs only the documentation and structural checks, then prints the scope and changed files and records the scoped reuse marker.
+Changes outside that scope run the full local verification.
 On Linux with at least ten available CPUs and no explicit `RUST_TEST_THREADS`, local verification overlaps the model checks with hook tests, Clippy and web preparation after Lean and generated freshness pass.
 Both sides must finish successfully before Rust tests and Playwright run concurrently.
 Local verification and [the CI plan](../tools/xtask/ci.rs) share a handwritten rule for Playwright.
@@ -71,17 +78,17 @@ Local verification includes untracked files and changes since the merge base wit
 The CI web job skips browser setup and execution for an empty selection while retaining its other checks. A main push that needs verification selects the full suite.
 Local verification reserves four browser workers and uses [six to twelve Rust test threads](<design/Verification Efficiency.md#local-verification>) according to the available CPUs.
 An explicit thread setting keeps both pairs serial.
-A successful local run starting and ending on the same clean Git tree records the full tree ID and elapsed milliseconds in the shared Git directory under `ac-verify/`.
+A successful full local run starting and ending on the same clean Git tree records the full tree ID and elapsed milliseconds in the shared Git directory under `ac-verify/`.
 The first two hex digits select one of 256 files. Installation reads the last successful local measurement only when the full tree matches. A collision leaves the displaced tree unmeasured.
 It measures the checks inside xtask and excludes Cargo startup and building xtask itself.
 These disposable timings can be removed without affecting verification or installation.
 Use `cargo xtask web-lint` for notices, rendered style tokens and web source lint.
 The web validation entry builds or obtains `ac` once and passes it to the consumers; local full verification passes along the executable it already used for documentation.
 A worker pushes its commit on the `worker/<session>` ref before reporting so another machine can fetch and continue it; the queue and started workers fetch missing commits from those refs when needed.
-A passing run with stable inputs records a reuse marker under `ac-verify/reuse/` with the tree, elapsed milliseconds and a fingerprint of OS, architecture, slot-vs-main mode, explicit thread setting and tool versions (rustc, cargo, node, npm, lake, bwrap, strace, java, Playwright).
+A passing run with stable inputs records a reuse marker under `ac-verify/reuse/` with the tree, elapsed milliseconds and a fingerprint of scope, OS, architecture, slot-vs-main mode, explicit thread setting and tool versions (rustc, cargo, node, npm, lake, bwrap, strace, java, Playwright).
 Both Linux and macOS require a successful, nonempty Playwright CLI version observation. The macOS web checks use the package without launching a browser.
 On Linux the key includes names, modes and contents of the installed Chromium headless shell selected by the Playwright manifest under the isolated launcher’s browser root. Missing, unreadable or unsupported browser inputs prevent reuse. The observations before and after a run must agree to save a marker.
-A later `cargo xtask verify` on the same clean unchanged tree and matching fingerprint returns immediately with a reuse line; a different tree, dirty tree, changed tool/environment or `AC_VERIFY_NO_REUSE=1` runs the full checks. The marker is written only after a complete pass, and CI still verifies the integrated merge tree.
+A later `cargo xtask verify` on the same clean unchanged tree, matching scope and matching fingerprint returns immediately with a reuse line; a different tree, scope, dirty tree, changed tool/environment or `AC_VERIFY_NO_REUSE=1` runs the checks for that scope, and an out-of-scope change never reuses a documentation-only marker. The marker is written only after the invoked scope passes, and CI still verifies the integrated merge tree.
 
 On Linux, full local runs under the same OS account coordinate across checkouts and clones on the same machine.
 Separate OS accounts on the same host use separate lock directories and do not coordinate, so this boundary covers same-account deployments.
@@ -289,7 +296,7 @@ The same comparison covers vendored Overlord files.
 
 Before asking the commander, make the observation yourself: read the log, run the command, build, or start the session; ask only for a decision reserved to them.
 Read the commander's original statements, not a summary of them, before acting on what they asked.
-`ac conversations statements STORE SESSION` prints them from the conversation archive; nothing imports a session automatically yet, so run `ac conversations import AGENT` on that session's log first, per session.
+`ac conversations statements STORE SESSION` prints them from the conversation archive; the workspace imports a main's log itself when Recent needs it, but this command reads only the archive, so run `ac conversations import AGENT` on that session's log first, per session.
 Pieces of work that share no files run at the same time, each delegated into its own work slot; sequence only what touches the same files, and say which.
 The session that delegates reads the result, has it reviewed at a consequential boundary, and owns its merge.
 A piece of work ends with what it left behind removed: its slot released, its branch deleted locally and on the remote after merge, its temporary files purged, and anything deliberately kept named in the report.

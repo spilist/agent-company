@@ -96,18 +96,23 @@ pub(super) fn readings(root: &Path) -> (Option<Survey>, BTreeMap<String, Option<
     let mut remote = BTreeMap::new();
     if let Some((here, peers)) = &local {
         for name in peers {
-            if name != &here.host {
+            if !name.is_empty() && name != &here.host {
                 remote.insert(name.clone(), None);
             }
         }
     }
-    let imported: BTreeMap<String, Survey> = load(root, PEERS).unwrap_or_default();
-    for (name, survey) in imported {
-        if let Some(slot) = remote.get_mut(&name)
-            && name == survey.host
-        {
-            *slot = Some(survey);
+    let here = local
+        .as_ref()
+        .map_or("This machine", |(s, _)| s.host.as_str());
+    let imported: BTreeMap<String, serde_json::Value> = load(root, PEERS).unwrap_or_default();
+    for (name, raw) in imported {
+        if name.is_empty() || name == here {
+            continue;
         }
+        let survey = serde_json::from_value::<Survey>(raw)
+            .ok()
+            .filter(|s| s.host == name);
+        remote.insert(name, survey);
     }
     (local.map(|v| v.0), remote)
 }

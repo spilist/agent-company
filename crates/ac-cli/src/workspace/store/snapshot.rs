@@ -13,7 +13,6 @@ use crate::{journal, storage};
 use rusqlite::Connection;
 use serde_json::Value;
 use std::{fs, path::Path};
-
 /// The workspace as `viewer` sees it; `session` narrows it to that session's conversations.
 pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<View> {
     snapshot(
@@ -27,21 +26,18 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
         &mut |_| {},
     )
 }
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(in crate::workspace) enum SnapshotKind {
     Full,
     First,
     Look,
 }
-
 pub(in crate::workspace) struct Selection<'a> {
     pub session: Option<&'a str>,
     pub viewer: Option<&'a str>,
     pub task: Option<&'a str>,
     pub kind: SnapshotKind,
 }
-
 pub(in crate::workspace) fn snapshot(
     root: &Path,
     selection: Selection<'_>,
@@ -54,7 +50,6 @@ pub(in crate::workspace) fn snapshot(
         project(tx, root, selection, observed, measured)
     })
 }
-
 pub(in crate::workspace) fn conditional_snapshot(
     root: &Path,
     selection: Selection<'_>,
@@ -194,7 +189,7 @@ fn project(
         .collect();
     let promises = promises::project(tx, &threads)?;
     measured(Phase::Board);
-    let history = match kind {
+    let mut history = match kind {
         SnapshotKind::First => None,
         SnapshotKind::Look => Some(history::look(tx, session)?),
         SnapshotKind::Full => {
@@ -254,6 +249,20 @@ fn project(
             delivery: &delivery,
         },
     )?;
+    if kind == SnapshotKind::Full
+        && let Some(history) = history.as_mut()
+    {
+        let commander = viewer == Some("commander") && session.is_none() && task.is_none();
+        history.terminal = history::terminal::read(
+            tx,
+            root,
+            commander,
+            &mains,
+            &sessions,
+            &journal,
+            (&threads, &frames),
+        )?;
+    }
     if session.is_some() {
         journal.tasks.retain(|task| {
             threads
@@ -398,6 +407,7 @@ fn tag(
     let overdue = promises::overdue_tag(tx)?;
     let perf = serde_json::to_string(&observed.performance)?;
     let machines = worker::machines::tag(root);
+    let archive = history::terminal::stamps(root);
     let devices = &observed.devices;
     let catalogs = observed.repositories.catalog_stamp();
     let files: Vec<_> = tx
@@ -415,7 +425,7 @@ fn tag(
         |revision| revision.to_string(),
     );
     Ok(storage::digest(
-        format!("{view}{revision}{conditions}{count}{overdue}{perf}{machines}{devices:?}{catalogs:?}{files:?}")
+        format!("{view}{revision}{conditions}{count}{overdue}{perf}{machines}{archive:?}{devices:?}{catalogs:?}{files:?}")
             .as_bytes(),
     ))
 }
