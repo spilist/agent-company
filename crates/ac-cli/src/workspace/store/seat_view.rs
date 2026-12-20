@@ -30,14 +30,27 @@ pub(in crate::workspace) fn seat_view(root: &Path, viewer: &str) -> Result<Value
         Ok(json!({"basis":{"task":{"expected":expected}}}))
     })?;
     let questions = conversation::questions(&tx, &threads, Some(viewer))?;
-    let goals = board::goals(
+    let mains = crate::workspace::lifecycle::Mains::read(&tx)?;
+    let mut goals = board::goals(
         &journal,
         &threads,
         &questions,
         Default::default(),
         worker::holdings::starts(root, &journal),
-        &crate::workspace::lifecycle::Mains::read(&tx)?,
+        &mains,
     );
+    let rev = crate::workspace::perf::installed_rev(root);
+    board::pulse(
+        rev.as_deref(),
+        &questions,
+        &questions,
+        &mut goals,
+        &threads,
+        &journal,
+        &tx,
+    )?;
+    let perf = crate::workspace::perf::projection(root).0;
+    let next = worker::next::project(&tx, &journal, &goals, &threads, &questions, &perf, &mains)?;
     let offers = crate::workspace::idle_offer::project(&tx, &journal, threads.iter(), &goals)?;
     let status = worker::seat::status(root, &tx);
     let machines = worker::machines::project(root, &journal, &sessions, &status);
@@ -71,7 +84,8 @@ pub(in crate::workspace) fn seat_view(root: &Path, viewer: &str) -> Result<Value
     Ok(json!({
         "journal":{"tasks":tasks,"missions":missions}, "sessions":sessions,
         "threads":threads, "questions":questions, "goals":goals,
-        "seat":{"machines":machines}, "idle_offer":{"held":offers.held}
+        "seat":{"machines":machines}, "idle_offer":{"held":offers.held},
+        "next":next
     }))
 }
 

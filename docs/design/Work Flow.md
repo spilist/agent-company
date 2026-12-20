@@ -20,6 +20,10 @@ Work piles up and becomes late because placement ignores machine load, gate-fail
 
 Only adding load to the machine board or a `gate_fail` text line was dropped: neither changes a start decision nor clears a gate failure, so the counterexample still passes.
 
+## Next unmet condition
+
+When ready work is not available, `worker/next.rs` reads open goals and the generated pulse in the same read transaction as `show` and the seat view. It selects one unfinished task's latest numbered condition (the task-level square shares that label), routes `take`, `assess`, `resume` or `work` to the existing actor, skips blocked hold, queue, approval, assess-authority and worker-limit candidates for later actionable ones, materializes one numbered condition from an open goal revision with no task through the existing `work` operation and deterministic key, and records a scoped stop, fresh state-build degradation or no next reason otherwise. The seat's NoReady path records that reason instead of `no_work`, while one-task and `seat::available` keep ready candidate ordering. Isolated boundary tests cover an existing follow-up task with an old grant refused and a fresh grant taking it, concurrent takes, independent consumer assessment, hold/queue skipping, cost limit and closed/degradation stops.
+
 ## Rule placement
 
 | Rule | Lives in | Why a model cannot hold it | Remaining test |

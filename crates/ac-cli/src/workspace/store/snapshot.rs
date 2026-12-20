@@ -294,6 +294,7 @@ fn project(
         None => brief::project(tx, &journal, possible_answers, session, &delivery, &every)?,
     };
     goals.retain(|goal| journal.missions.iter().any(|m| m.id == goal.mission));
+    let next = worker::next::project(tx, &journal, &goals, &every, all_asked, &perf, &mains)?;
     let repositories = observed.repositories.shown();
     let retro_threads = retro::thread_ids(tx)?;
     let boards = board::boards(
@@ -363,6 +364,7 @@ fn project(
         decisions,
         interpretations,
         goals,
+        next,
         boards,
         links,
         repositories,
