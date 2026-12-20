@@ -3,6 +3,7 @@ use std::{
     io::ErrorKind,
     path::{Path, PathBuf},
     process::Command,
+    time::Duration,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -139,6 +140,10 @@ pub(crate) fn marker(checkout: &Path, tree: &str) -> Marker {
         Err(error) if error.kind() == ErrorKind::NotFound => return Marker::Absent,
         Err(error) => return Marker::Invalid(format!("verification marker unreadable: {error}")),
     };
+    parse(&text)
+}
+
+fn parse(text: &str) -> Marker {
     let mut lines = text.lines();
     let (Some(tree_line), Some(fingerprint), Some(millis)) =
         (lines.next(), lines.next(), lines.next())
@@ -162,6 +167,42 @@ pub(crate) fn marker(checkout: &Path, tree: &str) -> Marker {
     Marker::Found(receipt)
 }
 
+/// A receipt that `cargo xtask verify` stored as `refs/ac-verify/<tree>` in another clone and a hand-off push carried to `origin`.
+/// It is read only after the report names the tree, so a ref for another tree or a malformed blob never admits anything.
+fn carried(checkout: &Path, tree: &str) -> Marker {
+    if !is_oid(tree) {
+        return Marker::Invalid("report tree is not a Git tree object ID".into());
+    }
+    let local = format!("refs/ac-verify-carried/{tree}");
+    let mut fetch = Command::new("git");
+    fetch
+        .current_dir(checkout)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .args([
+            "fetch",
+            "--no-tags",
+            "--quiet",
+            "origin",
+            &format!("+refs/ac-verify/{tree}:{local}"),
+        ]);
+    if super::landing::bounded_for(fetch, &[], Duration::from_secs(10)).is_err() {
+        return Marker::Absent;
+    }
+    if git_output(checkout, &["cat-file", "-t", &local]).as_deref() != Some("blob") {
+        return Marker::Invalid("carried verification receipt is not a blob".into());
+    }
+    if git_output(checkout, &["cat-file", "-s", &local])
+        .and_then(|size| size.parse::<u64>().ok())
+        .is_none_or(|size| size > 512)
+    {
+        return Marker::Invalid("carried verification receipt has an unexpected size".into());
+    }
+    match git_output(checkout, &["cat-file", "blob", &local]) {
+        Some(text) => parse(&text),
+        None => Marker::Invalid("carried verification receipt is unreadable".into()),
+    }
+}
+
 pub(crate) fn admission(checkout: &Path, commit: Option<&str>) -> Admission {
     let Some(commit) = commit else {
         return Admission::rejected(None, "report has no commit".into());
@@ -170,14 +211,21 @@ pub(crate) fn admission(checkout: &Path, commit: Option<&str>) -> Admission {
         Ok(tree) => tree,
         Err(error) => return Admission::rejected(None, error),
     };
-    match marker(checkout, &tree) {
+    let found = match marker(checkout, &tree) {
+        Marker::Absent => carried(checkout, &tree),
+        other => other,
+    };
+    match found {
         Marker::Found(receipt) => match receipt.matches(&tree) {
             Ok(()) => Admission::accepted(tree, receipt),
             Err(error) => Admission::rejected(Some(tree), error),
         },
         Marker::Absent => Admission::rejected(
             Some(tree.clone()),
-            format!("no verification marker for tree {}", short(&tree)),
+            format!(
+                "no verification marker for tree {} here or at origin refs/ac-verify/{tree}; verify that commit with `cargo xtask verify` in any clone, push `refs/ac-verify/{tree}` to origin and the queue reads it on its next pass",
+                short(&tree)
+            ),
         ),
         Marker::Invalid(error) => Admission::rejected(Some(tree), error),
     }
@@ -265,6 +313,86 @@ mod tests {
                 .reason
                 .unwrap()
                 .contains("no verification marker for tree")
+        );
+    }
+
+    fn publish(worker: &Path, tree: &str, text: &str) {
+        let blob = Command::new("git")
+            .current_dir(worker)
+            .args(["hash-object", "-w", "--stdin"])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .and_then(|mut child| {
+                use std::io::Write;
+                child.stdin.take().unwrap().write_all(text.as_bytes())?;
+                child.wait_with_output()
+            })
+            .unwrap();
+        let blob = String::from_utf8(blob.stdout).unwrap().trim().to_owned();
+        let name = format!("refs/ac-verify/{tree}");
+        git(worker, &["update-ref", &name, &blob]);
+        git(
+            worker,
+            &["push", "-q", "-f", "origin", &format!("{name}:{name}")],
+        );
+    }
+
+    #[test]
+    fn a_receipt_pushed_from_another_clone_admits_only_its_own_tree() {
+        let (hq, commit, tree) = fixture();
+        let origin = tempfile::tempdir().unwrap();
+        let bare = origin.path().join("origin.git");
+        git(
+            hq.path(),
+            &["clone", "-q", "--bare", ".", bare.to_str().unwrap()],
+        );
+        git(
+            hq.path(),
+            &["remote", "add", "origin", bare.to_str().unwrap()],
+        );
+        let work = tempfile::tempdir().unwrap();
+        let worker = work.path().join("worker");
+        git(
+            work.path(),
+            &[
+                "clone",
+                "-q",
+                bare.to_str().unwrap(),
+                worker.to_str().unwrap(),
+            ],
+        );
+        let fingerprint = "a".repeat(64);
+        let absent = admission(hq.path(), Some(&commit));
+        assert!(absent.receipt.is_none());
+        assert!(
+            absent
+                .reason
+                .unwrap()
+                .contains(&format!("refs/ac-verify/{tree}"))
+        );
+        let other = "b".repeat(40);
+        publish(&worker, &tree, &format!("{other}\n{fingerprint}\n9\n"));
+        let forged = admission(hq.path(), Some(&commit));
+        assert!(forged.receipt.is_none());
+        assert!(
+            forged
+                .reason
+                .unwrap()
+                .contains("does not match report tree")
+        );
+        publish(&worker, &tree, "not a receipt");
+        assert!(admission(hq.path(), Some(&commit)).receipt.is_none());
+        publish(&worker, &tree, &"x".repeat(600));
+        let big = admission(hq.path(), Some(&commit));
+        assert!(big.reason.unwrap().contains("unexpected size"));
+        publish(&worker, &tree, &format!("{tree}\n{fingerprint}\n123\n"));
+        let carried = admission(hq.path(), Some(&commit));
+        assert_eq!(carried.receipt, Some(receipt(&tree, &fingerprint, 123)));
+        assert!(carried.reason.is_none());
+        assert!(
+            !hq.path().join(".git/ac-verify/receipts").exists(),
+            "a carried receipt must not be copied into the checkout's own receipts"
         );
     }
 }

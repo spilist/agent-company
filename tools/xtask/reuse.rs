@@ -270,6 +270,11 @@ pub(super) fn skip_if_reused(tree: &Option<String>, slot: bool) -> Result<bool> 
             "== Local verification reuse ==\nReused passing {} for tree {tree} (recorded {millis} ms) with matching environment; set AC_VERIFY_NO_REUSE=1 to run again.",
             scope()
         );
+        // A pass recorded before receipts were carried still needs its ref for the next hand-off.
+        let text = format!("{saved_tree}\n{saved_fingerprint}\n{millis}\n");
+        if let Err(error) = carry_in(Path::new("."), tree, &text) {
+            eprintln!("Verification receipt not stored for hand-off: {error}");
+        }
         return Ok(true);
     }
     Ok(false)
@@ -280,7 +285,37 @@ pub(super) fn record(tree: &str, slot: bool, millis: u128, before: Option<String
     if marker_key(slot) != key {
         return Ok(());
     }
-    record_in(&directory()?, &receipt_directory()?, tree, &key, millis)
+    record_in(&directory()?, &receipt_directory()?, tree, &key, millis)?;
+    if let Err(error) = carry_in(Path::new("."), tree, &format!("{tree}\n{key}\n{millis}\n")) {
+        eprintln!("Verification receipt not stored for hand-off: {error}");
+    }
+    Ok(())
+}
+
+/// Stores the receipt as `refs/ac-verify/<tree>` so a hand-off push can carry it to the queue's checkout.
+fn carry_in(repo: &Path, tree: &str, text: &str) -> Result {
+    use std::{io::Write, process::Stdio};
+    let mut hash = command("git")
+        .current_dir(repo)
+        .args(["hash-object", "-w", "--stdin"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()?;
+    hash.stdin
+        .take()
+        .ok_or("no stdin")?
+        .write_all(text.as_bytes())?;
+    let out = hash.wait_with_output()?;
+    if !out.status.success() {
+        return Err("git hash-object failed".into());
+    }
+    let blob = String::from_utf8(out.stdout)?;
+    output(command("git").current_dir(repo).args([
+        "update-ref",
+        &format!("refs/ac-verify/{tree}"),
+        blob.trim(),
+    ]))?;
+    Ok(())
 }
 
 fn record_in(dir: &Path, receipts: &Path, tree: &str, key: &str, millis: u128) -> Result<()> {
@@ -340,6 +375,7 @@ pub(super) fn cases() -> Result {
     record_in(dir.path(), &receipt, &tree, "fp1", 123)?;
     assert!(matching_receipt(&receipt, &tree, &marker_data));
     assert!(reuse_ok(&saved, &tree, &saved_fp, "fp1", true, true));
+    carry_case()?;
     assert!(
         !reuse_ok(&saved, &other, &saved_fp, "fp1", true, true),
         "tree mismatch"
@@ -382,5 +418,19 @@ pub(super) fn cases() -> Result {
     let browser_absent = parts(true);
     assert_eq!(browser_absent, (version.clone(), None, false));
     assert_eq!(parts(false), (version, None, true));
+    Ok(())
+}
+
+fn carry_case() -> Result {
+    let repo = tempfile::tempdir()?;
+    let at = |args: &[&str]| output(command("git").current_dir(repo.path()).args(args));
+    at(&["init", "-q"])?;
+    let tree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+    let text = format!("{tree}\nfp1\n123\n");
+    carry_in(repo.path(), tree, &text)?;
+    assert_eq!(
+        at(&["cat-file", "blob", &format!("refs/ac-verify/{tree}")])?,
+        text.trim_end()
+    );
     Ok(())
 }

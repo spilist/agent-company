@@ -44,7 +44,7 @@ fn a_gate_pass_without_a_tree_verification_receipt_stays_out_and_home_shows_why(
     git(&["add", "."]);
     git(&["commit", "-qm", "base"]);
     git(&["push", "origin", "main"]);
-    for name in ["pi", "cmdactions", "normal"] {
+    for name in ["pi", "cmdactions", "normal", "remote"] {
         git(&["switch", "-qc", name, "main"]);
         fs::write(repo.join(name), name).unwrap();
         git(&["add", name]);
@@ -52,6 +52,22 @@ fn a_gate_pass_without_a_tree_verification_receipt_stays_out_and_home_shows_why(
         let commit = git(&["rev-parse", "HEAD"]);
         if name == "normal" {
             mark_verified(&repo, &commit);
+        }
+        if name == "remote" {
+            // A receipt produced in another clone arrives only as the ref its hand-off push carried.
+            let tree = git(&["rev-parse", &format!("{commit}^{{tree}}")]);
+            let blob = {
+                let text = format!("{tree}\n{}\n123\n", "a".repeat(64));
+                let file = repo.join("carried-receipt");
+                fs::write(&file, text).unwrap();
+                let blob = git(&["hash-object", "-w", "carried-receipt"]);
+                fs::remove_file(file).unwrap();
+                blob
+            };
+            let name = format!("refs/ac-verify/{tree}");
+            git(&["update-ref", &name, &blob]);
+            git(&["push", "-q", "origin", &format!("{name}:{name}")]);
+            git(&["update-ref", "-d", &name]);
         }
         let task = format!("ws-{name}-task");
         w.apply(
@@ -69,7 +85,7 @@ fn a_gate_pass_without_a_tree_verification_receipt_stays_out_and_home_shows_why(
             "worker-a",
             json!({"operation":"report","task":task,"expected":w.basis_for(&task),
             "sortie":format!("ws-{name}-take"),"summary":"Done","commit":commit,
-            "gate":{"status":"pass","observation":if name == "normal" {"macOS verification scope passed: Rust format, documentation, structural and web checks; Linux-only Lean/TLA+/isolated Rust/Playwright NOT run"} else {"focused tests only, no full verify"}},
+            "gate":{"status":"pass","observation":if name == "remote" {"cargo xtask verify passed in another clone"} else if name == "normal" {"macOS verification scope passed: Rust format, documentation, structural and web checks; Linux-only Lean/TLA+/isolated Rust/Playwright NOT run"} else {"focused tests only, no full verify"}},
             "evidence":[{"reference":"ac:queue","observation":"routine"}]}),
         );
     }
@@ -107,6 +123,17 @@ fn a_gate_pass_without_a_tree_verification_receipt_stays_out_and_home_shows_why(
         )
         .unwrap()
     });
+    // The queue takes one report at a time; the carried receipt is admitted and waits its turn.
+    wait(&root, "carried receipt admitted", || {
+        let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+        db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM workspace_verification_receipts WHERE report='ws-remote-report' AND reason IS NULL AND fingerprint IS NOT NULL)",
+            [],
+            |row| row.get::<_, bool>(0),
+        )
+        .unwrap()
+    });
+    assert!(reason("ws-remote-task").is_none());
     let created = fs::read_to_string(root.join("created")).unwrap_or_default();
     assert!(!created.contains("ws-pi-task"));
     assert!(!created.contains("ws-cmdactions-task"));

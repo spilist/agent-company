@@ -3,7 +3,7 @@
 mod cancel;
 #[cfg(not(target_os = "macos"))]
 use super::verify_local;
-use super::{Result, clean_tree, git, phase, reuse};
+use super::{Result, clean_tree, git, phase};
 use std::{
     fs,
     path::{Path, PathBuf},
