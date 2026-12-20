@@ -122,7 +122,14 @@ impl Site {
             return None;
         }
         let prefix = format!("thread '{test}' ");
-        let i = lines.iter().position(|line| line.starts_with(&prefix))?;
+        let mut panics = lines
+            .iter()
+            .enumerate()
+            .filter(|(_, line)| line.starts_with(&prefix));
+        let (i, _) = panics.next()?;
+        if panics.next().is_some() {
+            return None;
+        }
         let (_, at) = lines[i].split_once(" panicked at ")?;
         let mut parts = at.strip_suffix(':')?.rsplitn(3, ':');
         let column = parts.next()?.parse::<usize>().ok()?;
@@ -199,7 +206,8 @@ impl Site {
             ],
         )?;
         let original = git(repo, &["cat-file", "blob", &self.blob])?;
-        let expected = expectation(original.lines().nth(self.line.checked_sub(1)?)?)?;
+        let before = original.lines().nth(self.line.checked_sub(1)?)?;
+        let expected = expectation(before)?;
         let function = format!("fn {}(", self.test.rsplit("::").next()?);
         let updated = git(repo, &["cat-file", "blob", &new])?;
         let mut lines = updated.lines();
@@ -232,9 +240,9 @@ impl Site {
                 return false;
             };
             (start..start.saturating_add(size)).contains(&self.line)
-                && s.lines()
-                    .filter_map(|l| l.strip_prefix('+'))
-                    .any(|line| expectation(line) == Some(expected) && body.contains(&line))
+                && s.lines().filter_map(|l| l.strip_prefix('+')).any(|line| {
+                    expectation(line) == Some(expected) && line != before && body.contains(&line)
+                })
         });
         changed.then_some(())
     }

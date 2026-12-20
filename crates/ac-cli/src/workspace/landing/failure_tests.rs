@@ -121,9 +121,25 @@ fn distinguishes_other_assertions_runs_and_source_edits_without_saving_output() 
         let head = line(path, &["rev-parse", "HEAD"]).unwrap();
         assert!(!site.changes(path, &repo.base, &head));
     }
+    fs::write(
+        &file,
+        "#[test]\nfn readable() {\n    let _ = 1;\n    assert_eq!(sample(), expected);\n}\nfn other() {}\n",
+    )
+    .unwrap();
+    line(path, &["commit", "-qam", "moved assertion"]).unwrap();
+    let moved = line(path, &["rev-parse", "HEAD"]).unwrap();
+    assert!(
+        !site.changes(path, &repo.base, &moved),
+        "a moved assertion is not a change"
+    );
     assert!(Site::parse(path, &repo.other, &repo.base, OUTPUT).is_none());
     for invalid in [
         format!("{OUTPUT}\n{OUTPUT}"),
+        OUTPUT.replacen(
+            "thread 'daemon::readable'",
+            "thread 'daemon::readable' panicked at src/daemon/tests.rs:3:5:\nthread 'daemon::readable'",
+            1,
+        ),
         OUTPUT.replace("1 failed", "2 failed"),
         OUTPUT.replace("src/daemon", "../src/daemon"),
         OUTPUT.replace(":3:5", ":4:5"),
@@ -423,3 +439,15 @@ fn a_replaced_fix_cannot_claim_a_second_priority_turn() {
 
 #[path = "failure_owner_tests.rs"]
 mod owner;
+
+#[test]
+fn one_run_seen_twice_is_one_observation_and_does_not_nominate_a_repair() {
+    let repo = Repo::new();
+    let db = open(&repo);
+    let site = repo.site(OUTPUT).unwrap();
+    failed(&db, &repo, "a", &site, 7, true);
+    failed(&db, &repo, "b", &site, 7, false);
+    let first = deliver(&db, "first", &repo.other);
+    let fix = deliver(&db, "fix", &repo.fix);
+    assert_eq!(next(&repo, &db, &[first.clone(), fix]).report, first.report);
+}
