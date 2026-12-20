@@ -12,6 +12,7 @@ pub(super) struct Selection {
     workers: Option<bool>,
     omit: Option<String>,
     task: Option<String>,
+    status: Option<String>,
 }
 
 enum Prepared {
@@ -134,7 +135,7 @@ pub(super) async fn snapshot(
         let chosen = delivery::chosen(&app.root, &panes)?;
         let view = format!(
             "{:?}{}{session:?}{overlord:?}{chosen:?}{kind}{:?}{omit:?}{}{:?}{after:?}{amended_after:?}",
-            app.started, actor.0, selection.task,
+            app.started, actor.0, (&selection.task, &selection.status),
             if screen_refresh { "screen" } else { "" },
             selected
         );
@@ -234,6 +235,18 @@ pub(super) async fn snapshot(
                 }
             }
             view["terminal_openings"] = json!(terminal::all(&app.root, &shown.threads)?);
+            if let Some(id) = selection.status {
+                let thread = shown.threads.iter().find(|row| row.thread.id == id);
+                let frames: Vec<_> = shown.frames.iter().filter(|row| row.thread == id).collect();
+                let interpretations: Vec<_> = shown.interpretations.iter().filter(|row| row["thread"] == id).collect();
+                let board = crate::workspace::board_text::board_lines(&view, "ENDPOINT", "SESSION_CREDENTIAL");
+                return Ok(Prepared::Json {
+                    tag,
+                    value: json!({"status":{
+                        "thread":thread,"frames":frames,"interpretations":interpretations,"board":board
+                    }}),
+                });
+            }
             return Ok(Prepared::Json { tag, value: view });
         }
         // Select titles and opening messages from the typed rows without allocating
