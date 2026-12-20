@@ -232,3 +232,116 @@ fn flow_explains_waiting_worker_and_queue_freeze_in_look() {
         assert!(lines.contains(expected), "{expected} missing in {lines}");
     }
 }
+
+#[test]
+fn flow_uses_active_reservation_not_older_blocked_report() {
+    let mut w = Workspace::empty();
+    w.start();
+    let mut source = None;
+    let mut tasks = Vec::new();
+    for (i, title) in [(1, "Older blocked"), (2, "Newer publishing")] {
+        let opened = w.apply(&format!("flow-open-{i}"), "commander", json!({"operation":"open","title":title,"body":"Queue case","requirements":"Report","consumer":"commander","session":null}));
+        if source.is_none() {
+            source = Some(w.show()["comments"][0]["source"].clone());
+        }
+        let task = opened["result"]["object"].as_str().unwrap().to_owned();
+        let worker = format!("flow-worker-{i}");
+        w.apply(&format!("flow-register-{i}"), "commander", json!({"operation":"register","session":worker,"engine":"claude","provider_session":worker,"label":worker}));
+        assert!(
+            Command::new(env!("CARGO_BIN_EXE_ac"))
+                .args(["workspace", "key"])
+                .arg(&w.store)
+                .arg(&worker)
+                .output()
+                .unwrap()
+                .status
+                .success()
+        );
+        w.apply(&format!("flow-grant-{i}"), "commander", json!({"operation":"grant","session":worker,"scope":{"kind":"company"},"capabilities":["work"],"source":source.clone().unwrap(),"reason":"Queue fixture"}));
+        let take = w.apply(
+            &format!("flow-take-{i}"),
+            &worker,
+            json!({"operation":"take","task":task,"expected":w.basis_for(&task)}),
+        );
+        w.apply(&format!("flow-report-{i}"), &worker, json!({"operation":"report","task":task,"expected":w.basis_for(&task),"sortie":take["result"]["key"],"summary":"Done","commit":"a".repeat(40),"gate":{"status":"pass","observation":"fixture"},"evidence":[{"reference":"ac:queue","observation":"routine"}]}));
+        tasks.push(task);
+    }
+    w.stop();
+    let root = w.directory.path();
+    std::fs::write(root.join("builtin-landing"), "").unwrap();
+    std::fs::write(root.join("serial-queue"), "").unwrap();
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.execute_batch("CREATE TABLE IF NOT EXISTS landing_progress(task TEXT PRIMARY KEY,report TEXT,status TEXT); CREATE TABLE IF NOT EXISTS landing_checks(report TEXT PRIMARY KEY,snapshot TEXT);").unwrap();
+    for (i, task) in tasks.iter().enumerate() {
+        let report: String = db
+            .query_row(
+                "SELECT json_extract(document,'$.latest_report') FROM tasks WHERE id=?1",
+                [task],
+                |r| r.get(0),
+            )
+            .unwrap();
+        db.execute(
+            "INSERT OR REPLACE INTO landing_progress VALUES(?1,?2,?3)",
+            rusqlite::params![task, report, if i == 0 { "retry" } else { "active" }],
+        )
+        .unwrap();
+        let snapshot = if i == 0 {
+            json!({"blocked":"older hold"})
+        } else {
+            json!({"publishing":true})
+        };
+        db.execute(
+            "INSERT OR REPLACE INTO landing_checks VALUES(?1,?2)",
+            rusqlite::params![report, snapshot.to_string()],
+        )
+        .unwrap();
+    }
+    w.start();
+    let flow = w.show()["home"]["flow"].clone();
+    assert!(
+        flow["queue"].as_str().unwrap().contains("Newer publishing"),
+        "{flow}"
+    );
+    assert!(
+        flow["queue"].as_str().unwrap().contains("publishing"),
+        "{flow}"
+    );
+    assert!(flow["alerts"].to_string().contains("older hold"), "{flow}");
+    db.execute(
+        "UPDATE landing_progress SET status='active' WHERE task=?1",
+        [&tasks[0]],
+    )
+    .unwrap();
+    db.execute("UPDATE landing_checks SET snapshot='{}' WHERE report=(SELECT report FROM landing_progress WHERE task=?1)", [&tasks[0]]).unwrap();
+    let flow = w.show()["home"]["flow"].clone();
+    assert!(
+        flow["queue"].as_str().unwrap().contains("Newer publishing"),
+        "{flow}"
+    );
+    db.execute(
+        "UPDATE landing_progress SET status='retry' WHERE task=?1",
+        [&tasks[0]],
+    )
+    .unwrap();
+    db.execute("UPDATE landing_checks SET snapshot='{}' WHERE report=(SELECT report FROM landing_progress WHERE task=?1)", [&tasks[1]]).unwrap();
+    let flow = w.show()["home"]["flow"].clone();
+    assert!(
+        flow["queue"].as_str().unwrap().contains("Newer publishing"),
+        "{flow}"
+    );
+    assert!(
+        !flow["queue"].as_str().unwrap().contains("· publishing ·"),
+        "{flow}"
+    );
+    db.execute(
+        "UPDATE landing_progress SET status='retry' WHERE task=?1",
+        [&tasks[1]],
+    )
+    .unwrap();
+    let flow = w.show()["home"]["flow"].clone();
+    assert!(
+        !flow["queue"].as_str().unwrap().contains("Newer publishing"),
+        "{flow}"
+    );
+    w.stop();
+}

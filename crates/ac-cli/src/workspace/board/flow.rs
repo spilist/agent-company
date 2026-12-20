@@ -56,6 +56,7 @@ pub(in crate::workspace) fn project(view: &View) -> Flow {
     let mut unmapped = Vec::new();
     let mut tasks = Vec::new();
     let mut queue = Vec::new();
+    let mut active = Vec::new();
     let mut warnings = Vec::new();
     let notices: HashMap<_, _> = view
         .comments
@@ -188,7 +189,11 @@ pub(in crate::workspace) fn project(view: &View) -> Flow {
                 w.since.as_deref().unwrap_or("")
             })
         );
-        if (w.queued || w.standing.starts_with("Queue blocked ·"))
+        if w.standing.starts_with("Queue blocked ·") {
+            warnings.push(line);
+        } else if w.queue_active {
+            active.push((w.queue_publishing, line));
+        } else if w.queued
             && let Some(r) = report
         {
             queue.push((&r.recorded_at, &r.id, line));
@@ -212,10 +217,32 @@ pub(in crate::workspace) fn project(view: &View) -> Flow {
         .chain(tasks)
         .collect();
     queue.sort_unstable();
-    let mut head = if queue.is_empty() {
-        "Queue · no pending report shown".into()
+    let publishing_count = active.iter().filter(|(publishing, _)| *publishing).count();
+    let mut head = if publishing_count == 1 || (publishing_count == 0 && active.len() == 1) {
+        let index = active
+            .iter()
+            .position(|(publishing, _)| *publishing)
+            .unwrap_or(0);
+        let (publishing, line) = active.remove(index);
+        tasks.extend(active.into_iter().map(|(_, line)| line));
+        format!(
+            "Queue active{} · {} since report",
+            if publishing { " · publishing" } else { "" },
+            line
+        )
+    } else if active.is_empty() {
+        if queue.is_empty() {
+            "Queue · no pending report shown".into()
+        } else {
+            format!("Queue · {} pending", queue.len())
+        }
     } else {
-        format!("Queue head · {} since report", queue.remove(0).2)
+        warnings.extend(
+            active
+                .into_iter()
+                .map(|(_, line)| format!("Multiple active queue records · {line}")),
+        );
+        "Queue · multiple active records · check queue".into()
     };
     tasks.extend(queue.into_iter().map(|(_, _, line)| line));
     if let Some(red) = view
