@@ -1,5 +1,3 @@
-# Officer reply attribution
-
 The officer projection reported an unrelated later main comment as the answer to a request, including after the request was corrected. Given a request and a correction, only a main response explicitly linked to that request's current version may settle it; an unrelated post or a response to an earlier version must leave it unresolved.
 
 The pre-repair `officer_replay_for_1003` reproduced the failure at the workspace command boundary: an ordinary note became the reply, the note survived a correction, and a reply to the first of two requests was attributed to the second. The selection in `officer.rs` looked for the first later main-authored post on the thread. Ordering did not establish request identity, outcome, or version. The earlier check verified main authorship but did not distinguish those competing request/version cases. The producer records request, outcome and version evidence; the consumer must match them before showing a settled response.
@@ -7,3 +5,5 @@ The pre-repair `officer_replay_for_1003` reproduced the failure at the workspace
 The projection now uses the existing outcome and reply records, requires main authorship of a separately recorded outcome, and omits ambiguous links. A promise's server-stamped source digest alone does not prove what the author read. The replay covers original, corrected, unrelated, reanswered, return-to-original-text and handoff cases; the separate link test exercises a non-main outcome author. These are synthetic product-path observations, not a live Bot round trip. Existing delivery selection and its generated rule are unchanged; they do not prove this projection.
 
 Sibling boundaries: the MCP projection must redact another conversation's text (existing bridge tests); the legacy owed-reply freshness behavior is a separate work stream and is not changed here. Routine notice filtering and the delivery acknowledgement timing assumptions remain documented limitations. The new replay checks both incorrect attribution and failure to clear a valid exact response; it adds runtime cost but replaces no check. Independent delivered-result critique is required because this projection can reach a consumer.
+
+The [workspace contract](<../../../crates/ac-cli/src/workspace/Workspace Contract.md>) describes the projection and its remaining boundaries.

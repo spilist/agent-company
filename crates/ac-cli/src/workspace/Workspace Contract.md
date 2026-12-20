@@ -112,7 +112,7 @@ Connect a client only when it may read the full thread and post as that session.
   Without a matching link, `reply` stays null and `settled` stays false even when a later message clears a legacy reply reminder.
   Another conversation's `latest` reaches the bridge as ids and work phases only, never its words, reply or titles.
   Reading, replying through `record_statement` or posting from a connection that is not bound as main discharges nothing: the seat is held only through the ordinary `relieve` binding, so responsibility cannot become two or none.
-  A routine check outside those three kinds stays on the board and in delivery.
+  A routine check outside those three kinds stays on the board and in delivery. The [attribution investigation](<../../../../docs/design/reviews/Officer Reply Attribution.md>) records the repaired failure.
   The [command test](command_test/brief.rs) checks vacancy, a relayed quote, a correction, a hold, a revoke and a reopening against a disposable store; the [bridge test](command_test/mcp.rs) checks that another conversation's words stay out.
   A live Grok Bot round trip has not been observed; the [roadmap](../../../../docs/Roadmap.md) still lists it as outstanding.
 - `record_statement` posts a session comment labeled as an unverified quote with the supplied provider-qualified `conversation`, `event`, `revision` and verbatim `text`.
