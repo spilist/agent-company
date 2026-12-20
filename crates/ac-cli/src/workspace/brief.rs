@@ -63,6 +63,7 @@ pub struct Brief {
     pub open_promises: Vec<OpenPromise>,
     pub waiting_delivery: Vec<serde_json::Value>,
     pub waiting_tasks: Vec<String>,
+    pub officer: super::officer::Officer,
 }
 
 fn is_main_thread(thread: &Thread, main: Option<&str>) -> bool {
@@ -206,9 +207,10 @@ pub fn project(
     let main_session = lifecycle::main_session(db)?;
     let mut instructions = Vec::new();
     let mut superseded_texts = Vec::new();
-    if let Some(main) = main_session.as_deref() {
+    {
+        let main = main_session.as_deref();
         for thread in every {
-            if !is_main_thread(thread, Some(main)) {
+            if !is_main_thread(thread, main) {
                 continue;
             }
             let rows = commander_rows(db, &thread.id)?;
@@ -347,7 +349,9 @@ pub fn project(
     } else {
         Vec::new()
     };
+    let officer = super::officer::project(db, journal, main_session.as_deref())?;
     Ok(Brief {
+        officer,
         possible_answers,
         main_session,
         instructions,

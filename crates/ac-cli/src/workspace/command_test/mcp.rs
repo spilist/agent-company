@@ -91,6 +91,17 @@ fn session_tools_preserve_provenance_retry_keys_and_the_deciding_actor() {
         ],
     );
     assert_eq!(data(&out[0])["thread"]["id"], main);
+    let officer = &data(&out[0])["officer"];
+    assert_eq!(officer["latest"]["thread"], "ws-other-thread");
+    assert!(officer["latest"].get("body").is_none());
+    assert!(!officer.to_string().contains("Separate conversation"));
+    assert!(
+        officer["left"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|l| l["origin"] != "unverified_quote")
+    );
     assert_eq!(data(&out[1])["actor"], "worker-b");
     assert_eq!(out[2]["isError"], true);
     for result in &out[3..6] {

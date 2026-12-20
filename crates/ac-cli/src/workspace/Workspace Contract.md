@@ -97,6 +97,24 @@ Connect a client only when it may read the full thread and post as that session.
 - `status` reads the thread, with its `derived` work, frames and interpretations.
   `evidence` reads the messages in order with sources, amendments and acknowledgements.
   `decisions` pairs each question with its recorded answer and actor if present.
+- `status` also carries `officer`, the operations-officer seat read from `main_brief.officer`, and it is the same fact whether or not anyone holds the seat.
+  `state` is `seated` while a main is bound and `vacant` otherwise.
+  `left` lists every input and routine check on a conversation routed to main that no main has held at its latest text, once per comment and in order, each with its `origin`: `commander` for the commander's own message, `unverified_quote` for a `record_statement` relay, which no one has proved, and `routine` for a retro, a live premortem or a live assessment notice.
+  A correction replaces a row's digest and never adds one.
+  A main's hand acknowledgement, delivery evidence or linked reply for the latest text removes it, and a later correction opens it again once.
+  It is filled whether the seat is vacant or held: a bound main that is closed or stalled leaves its unheld inputs listed here, and `waiting_delivery` counts what delivery has not yet typed to it.
+  It does not re-derive delivery's retirement of stale notices, so a stale retro can stay listed after delivery drops it.
+  [`latest`](officer.rs#project) shows the newest commander message or relayed quote with its original `source`, current text and the work opened from its conversation with its phase.
+  `reply` identifies the first main response linked by an answered or declined outcome to that request and its current digest.
+  A separate outcome must also be recorded by a main.
+  A legacy link without a reply digest applies only to the unamended original.
+  The server captures a promise's source digest at write time, so it cannot establish which revision the author read.
+  Without a matching link, `reply` stays null and `settled` stays false even when a later message clears a legacy reply reminder.
+  Another conversation's `latest` reaches the bridge as ids and work phases only, never its words, reply or titles.
+  Reading, replying through `record_statement` or posting from a connection that is not bound as main discharges nothing: the seat is held only through the ordinary `relieve` binding, so responsibility cannot become two or none.
+  A routine check outside those three kinds stays on the board and in delivery. The [attribution investigation](<../../../../docs/design/reviews/Officer Reply Attribution.md>) records the repaired failure.
+  The [command test](command_test/brief.rs) checks vacancy, a relayed quote, a correction, a hold, a revoke and a reopening against a disposable store; the [bridge test](command_test/mcp.rs) checks that another conversation's words stay out.
+  A live Grok Bot round trip has not been observed; the [roadmap](../../../../docs/Roadmap.md) still lists it as outstanding.
 - `record_statement` posts a session comment labeled as an unverified quote with the supplied provider-qualified `conversation`, `event`, `revision` and verbatim `text`.
   The relay cannot prove who typed the original or establish human authority.
   Preserve the source identifiers on retry and advance the revision for a correction.
