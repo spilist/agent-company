@@ -339,6 +339,8 @@ pub struct Comment {
     /// Absence means not main or unknown (older records); amendments never change it.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub main_at_write: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reply_to: Option<String>,
 }
 
 /// The boldest daily retro: its thread, window and next-time proposal.

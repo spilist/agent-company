@@ -292,6 +292,8 @@ pub(super) fn snapshot(
     }
     measured(Phase::Delivery);
     super::board::mark(&mut comments, &frames, &wiki);
+    let completion = super::board::Completion::load(&tx, &journal.tasks)?;
+    completion.attribute(&mut comments, &questions);
     let threads = super::board::threads(
         &tx,
         threads,
@@ -305,6 +307,7 @@ pub(super) fn snapshot(
             comments: &comments,
             wiki: &wiki,
             delivery: &delivery,
+            completion: &completion,
         },
     )?;
     if session.is_some() {

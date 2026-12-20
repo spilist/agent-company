@@ -3,6 +3,8 @@ pub(super) mod generated;
 mod waiting;
 pub use waiting::{Wait, pulse, waiting};
 pub(super) use waiting::{queue_steps, recorded_wait};
+mod complete;
+pub(super) use complete::Completion;
 mod fold;
 mod home;
 pub use home::*;
@@ -226,6 +228,7 @@ pub struct Sources<'a> {
     pub comments: &'a [Comment],
     pub wiki: &'a Wiki,
     pub delivery: &'a delivery::Projection,
+    pub completion: &'a Completion,
 }
 
 pub fn threads(
@@ -324,7 +327,10 @@ pub fn threads(
                     )
             });
             let opened_by_commander = first_ordinary.is_some_and(|c| c.actor == "commander");
-            let finished = task.is_some_and(|t| generated::finished(t.state.phase));
+            let finished =
+                sources
+                    .completion
+                    .finished(&thread.id, task, sources.comments, sources.questions);
             let commander_share = sources.questions.iter().any(|q| {
                 q.question.thread == thread.id
                     && q.question.respondent == "commander"

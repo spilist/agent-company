@@ -27,7 +27,10 @@ export const attachments = (images: ImageRef[]) => images.length ? {
   image_releases: images.map(i => i.client_release ?? null),
 } : {};
 export interface Source { session: string; event: string; snapshot: string }
-export interface Comment { sequence: number; id: string; thread: string; actor: string; body: string; recorded_at: string; source: Source; acknowledged_by: string[]; images: ImageRef[]; report: string | null; report_commit: string | null; landing_review?: boolean; main_at_write?: true; amended?: { id: string; at: string; digest: string; original: string }; mark: 'uncovered' | 'recent' | 'covered' }
+export interface Comment { reply_to?: string; sequence: number; id: string; thread: string; actor: string; body: string; recorded_at: string; source: Source; acknowledged_by: string[]; images: ImageRef[]; report: string | null; report_commit: string | null; landing_review?: boolean; main_at_write?: true; amended?: { id: string; at: string; digest: string; original: string }; mark: 'uncovered' | 'recent' | 'covered' }
+export interface TerminalTreatment { kind: 'work' | 'commissioned'; reference: string; title: string | null }
+export interface TerminalStatement { session: string; event: string; recorded_at: string; text: string; treatment: TerminalTreatment | null }
+export interface TerminalSpeech { statements: TerminalStatement[]; read_through: string | null; captured_later: number | null; unread: string[] }
 export type Target = { kind: 'task' | 'mission' | 'session'; id: string } | { kind: 'main' } | { kind: 'document'; id: string; reference: string; version: string; anchor: string | null };
 export interface Coverage { last_message: string | null; count: number; digest: string }
 export interface KnowledgeBasis { context_revision: number; coverage: Coverage; previous: string | null; task: { expected: Basis; report: string | null } | null; mission_revision: number | null }
@@ -67,7 +70,7 @@ export interface Repository { release_targets?: Record<string, ReleaseTarget>; s
 export interface Interpretation { id: string; kind: 'mission' | 'work'; thread: string; basis: KnowledgeBasis; object: string; actor: string; recorded_at: string; revision?: number; mission?: string; source?: Source; reason?: string }
 export interface Board { key: string; target: Target; title: string; threads: Thread[] }
 export interface PromiseRecord { id: string; thread: string; actor: string; body: string; source: string; source_digest: string; deadline: string; recorded_at: string; status: 'open' | 'fulfilled' | 'withdrawn'; overdue: boolean; evidence: string | null; reason: string | null; outcome_kind: string | null; outcome_reference: string | null; outcome_phase: string | null; checkable: boolean; outcome_holds: boolean; notified_at: string | null; alert: boolean }
-export interface MessageOutcome { thread: string; source: string; kind: 'answered' | 'work' | 'declined' | 'resolved'; reference: string; reason: string | null }
+export interface MessageOutcome { thread: string; source: string; kind: 'answered' | 'work' | 'declined' | 'resolved'; reference: string; reason: string | null; digest?: string | null }
 export interface PartitionSpan { start: number; end: number; kind: 'unknown' | 'work' | 'answered' | 'declined' | 'promise'; reference: string | null; reason: string | null }
 export interface Partition { id: string; source: string; actor: string; current: boolean; spans: PartitionSpan[] }
 export interface TerminalOpening { key: string; thread: string; actor: string; recorded_at: string; status: 'opened' | 'uncertain'; host: string | null; pane: string | null }
@@ -127,6 +130,7 @@ export interface Workspace {
   promises?: PromiseRecord[];
   owed_replies?: OwedReply[];
   message_outcomes?: MessageOutcome[];
+  terminal?: TerminalSpeech;
   message_partitions?: Partition[];
   drafts?: Draft[];
   delivery: { prior_main?: Record<string, { session: string; evidence: 'acknowledged' | 'sent' | 'seen' | 'hook'; attempt: string | null }>; attempts: DeliveryAttempt[]; receivers: Receiver[]; pending: { thread: string; session: string; count: number; commander?: string[]; due_at?: string }[] };

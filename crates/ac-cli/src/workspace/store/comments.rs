@@ -60,6 +60,7 @@ pub(in crate::workspace) fn comments_for(tx: &Connection, ids: &[&str]) -> Resul
             amended,
             mark: crate::workspace::board::generated::Mark::Covered,
             main_at_write: source.record["main"] == true,
+            reply_to: None,
         });
     }
     Ok(comments)
