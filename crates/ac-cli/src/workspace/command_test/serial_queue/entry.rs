@@ -86,6 +86,10 @@ fn unusable_baseline_with_valid_candidate_is_unavailable() {
     probe("baseline-empty");
 }
 #[test]
+fn candidate_rule_failure_survives_unusable_baseline() {
+    probe("baseline-empty-rule");
+}
+#[test]
 fn invalid_candidate_is_preserved_after_unusable_baseline() {
     probe("baseline-empty-candidate-invalid");
 }
@@ -157,7 +161,10 @@ fn probe(case: &str) {
     screen::photos_and_link(&root);
     fs::write(root.join("output-mode"), case).unwrap();
     if case.starts_with("baseline-empty") {
-        fs::write(root.join(case), "").unwrap();
+        fs::write(root.join("baseline-empty"), "").unwrap();
+        if case != "baseline-empty" {
+            fs::write(root.join(case), "").unwrap();
+        }
     }
     if case == "environment" {
         fs::write(root.join("pause-driver"), "").unwrap();
@@ -186,21 +193,32 @@ fn probe(case: &str) {
     if invalid.exists() {
         let reason: Value = serde_json::from_slice(&fs::read(&invalid).unwrap()).unwrap();
         assert!(!sent.exists() && !hold.exists() && !saved.exists());
-        if case != "baseline-empty-candidate-invalid" {
+        if case == "baseline-empty-rule" {
+            assert!(
+                reason["reason"]
+                    .as_str()
+                    .unwrap()
+                    .contains("level0 390x844-touch: no-horizontal-overflow"),
+                "{reason}"
+            );
+        } else if case != "baseline-empty-candidate-invalid" {
             assert!(
                 reason["reason"].as_str().unwrap().contains("index.html"),
                 "{reason}"
             );
         }
-        wait(&root, "later report gets its own PR", || posts().len() >= 2);
-        assert_eq!(posts().len(), 2);
+        publication(1);
         assert!(!exists("SELECT 1 FROM landing_install_fence"));
         eprintln!(
             "entry {case}: preceding file={prior}, confirmed invalid, no merge, next independent PR published"
         );
         assert!(matches!(
             case,
-            "noop" | "missing" | "malformed" | "baseline-empty-candidate-invalid"
+            "noop"
+                | "missing"
+                | "malformed"
+                | "baseline-empty-rule"
+                | "baseline-empty-candidate-invalid"
         ));
         return;
     }
@@ -218,7 +236,7 @@ fn probe(case: &str) {
         );
         assert!(
             case == "environment" || case == "baseline-empty",
-            "known missing product entry cannot be classified as capture downtime"
+            "known candidate defect cannot be classified as capture downtime"
         );
         let reason = result["reason"].as_str().unwrap();
         assert!(if case == "environment" {

@@ -338,6 +338,8 @@ fn compare(
         }
     }
     if let Some(reason) = baseline_failure {
+        // A missing baseline skips record(), but cannot excuse a measured violation.
+        super::candidate_rules(&out_path).map_err(CaptureFailure::invalid)?;
         return Err(CaptureFailure::Unavailable(format!(
             "Baseline capture unavailable: {reason}"
         )));

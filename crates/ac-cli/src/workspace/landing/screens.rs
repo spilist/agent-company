@@ -102,7 +102,11 @@ fn rule_report(dir: &Path, side: &str) -> Result<Value> {
     }
 }
 
-fn failed_rules(report: &Value) -> Vec<String> {
+fn candidate_rules(dir: &Path) -> Result<Value> {
+    let report = rule_report(dir, "after")?;
+    if report.is_null() {
+        return Err("The candidate screen rule report is missing".into());
+    }
     let mut failed = Vec::new();
     for screen in report["screens"].as_array().into_iter().flatten() {
         let name = screen["screen"].as_str().unwrap_or_default();
@@ -117,18 +121,15 @@ fn failed_rules(report: &Value) -> Vec<String> {
             }
         }
     }
-    failed
-}
-
-fn measure(dir: &Path, pair: &Pair, write: bool) -> Result<Value> {
-    let rules = json!({"before":rule_report(dir, "before")?,"after":rule_report(dir, "after")?});
-    if rules["after"].is_null() {
-        return Err("The candidate screen rule report is missing".into());
-    }
-    let failed = failed_rules(&rules["after"]);
     if !failed.is_empty() {
         return Err(format!("Screen rules failed: {}", failed.join("; ")).into());
     }
+    Ok(report)
+}
+
+fn measure(dir: &Path, pair: &Pair, write: bool) -> Result<Value> {
+    let after = candidate_rules(dir)?;
+    let rules = json!({"before":rule_report(dir, "before")?,"after":after});
     let mut photos = Vec::new();
     let mut images = Vec::new();
     for page in SCREEN_PAGES {

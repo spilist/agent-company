@@ -100,7 +100,12 @@ pub(super) fn run(root: &Path, program: &str, args: &[&str]) {
                 eprintln!("later browser unavailable");
                 exit(1);
             }
-            fs::write(env::var_os("AC_LOOK_MEASUREMENTS").unwrap(), READING).unwrap();
+            let reading = if root.join("baseline-empty-rule").exists() && out.ends_with("after") {
+                READING.replacen(r#""overflow":0"#, r#""overflow":1"#, 1)
+            } else {
+                READING.to_owned()
+            };
+            fs::write(env::var_os("AC_LOOK_MEASUREMENTS").unwrap(), reading).unwrap();
             let source = if root.join("photo-source").is_dir() {
                 root.join("photo-source")
             } else {
