@@ -274,14 +274,17 @@ test.describe('standalone keyboard', () => {
       await capture('opinion', opinion);
       await page.getByRole('button', { name: 'ㅎ', exact: true }).tap();
       await expect(opinion).toHaveValue('ㅎ');
-      const actions = pane(page).locator('.question .actions button');
-      await expect(actions).toHaveCount(4);
+      const actions = pane(page).locator('[data-decision-composer] .row button');
+      await expect(actions).toHaveCount(5);
       for (const action of await actions.all()) await reachable(action);
       expect(await actions.evaluateAll(items => new Set(items.map(el => el.getBoundingClientRect().top)).size)).toBe(1);
       await tokens.tap();
       await close(pane(page).getByRole('button', { name: 'Hide keyboard' }));
       await expect(opinion).toHaveValue('ㅎ');
 
+      // Answering gives the bottom slot back to the conversation's own input.
+      await pane(page).getByRole('button', { name: 'Later', exact: true }).tap();
+      await expect(message(page)).toBeVisible();
       await capture('conversation', message(page));
       await message(page).fill('Check the board before the next review.');
       await pane(page).locator('.write').tap();
@@ -372,7 +375,7 @@ test.describe('standalone keyboard', () => {
     try {
       await standalone(page, f, 'light');
       await page.locator('.decision .grounds').first().tap();
-      const field = message(page);
+      const field = pane(page).getByLabel('Your answer', { exact: true });
       await field.tap();
       const keys = page.getByRole('group', { name: 'Virtual keyboard' });
       await keys.getByRole('button', { name: 'ㅎ', exact: true }).tap();
@@ -401,6 +404,7 @@ test.describe('standalone keyboard', () => {
       await reachable(answer);
       await tokens.tap();
       await pane(page).getByRole('button', { name: 'Hide keyboard' }).tap();
+      await pane(page).getByRole('button', { name: 'Later', exact: true }).tap();
       const field = message(page);
       await field.fill('Earlier line\n'.repeat(14));
       await pane(page).getByLabel('Attach images', { exact: true }).setInputFiles(png);
