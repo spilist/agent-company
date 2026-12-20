@@ -396,25 +396,28 @@ async fn source_observation(
     }).await
 }
 
+pub(super) fn failure(e: &(dyn std::error::Error + 'static)) -> (StatusCode, Value) {
+    (
+        if e.is::<store::ReceiptUncertain>()
+            || matches!(
+                e.downcast_ref::<rusqlite::Error>()
+                    .and_then(rusqlite::Error::sqlite_error_code),
+                Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked)
+            )
+        {
+            StatusCode::SERVICE_UNAVAILABLE
+        } else {
+            StatusCode::CONFLICT
+        },
+        json!({"error":e.to_string()}),
+    )
+}
+
 pub(super) async fn blocking(action: impl FnOnce() -> Result<Value> + Send + 'static) -> ApiResult {
     tokio::task::spawn_blocking(move || {
         action().map(Json).map_err(|e| {
-            (
-                if e.is::<store::ReceiptUncertain>()
-                    || matches!(
-                        e.downcast_ref::<rusqlite::Error>()
-                            .and_then(rusqlite::Error::sqlite_error_code),
-                        Some(
-                            rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked
-                        )
-                    )
-                {
-                    StatusCode::SERVICE_UNAVAILABLE
-                } else {
-                    StatusCode::CONFLICT
-                },
-                Json(json!({"error":e.to_string()})),
-            )
+            let (status, body) = failure(e.as_ref());
+            (status, Json(body))
         })
     })
     .await
