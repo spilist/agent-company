@@ -433,3 +433,46 @@ test.describe('standalone keyboard', () => {
     } finally { await page.unrouteAll({ behavior: 'wait' }); await f.close(); }
   });
 });
+
+test('a decision arriving while the touch keyboard is open takes the draft slot without editing the hidden Message', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  await page.addInitScript(() => localStorage.setItem('overlord:vkb:lang', 'ko'));
+  const f = await started(page);
+  try {
+    const thread = (await f.state()).comments[0].thread;
+    await f.enroll();
+    await open(page, 'Alpha plan');
+    const field = pane(page).locator('textarea[aria-label="Message"]');
+    const keys = page.getByRole('group', { name: 'Virtual keyboard' });
+    await field.tap();
+    await expect(keys).toBeVisible();
+    await keys.getByRole('button', { name: 'ㅎ', exact: true }).tap();
+    await keys.getByRole('button', { name: 'ㅏ', exact: true }).tap();
+    await expect(field).toHaveValue('하');
+
+    await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Ship the change?', options: ['Ship', 'Hold'], respondent: 'commander', affects: [], supersedes: null });
+    const answering = pane(page).getByRole('form', { name: 'Decision answer composer', exact: true });
+    await expect(answering).toBeVisible();
+    await expect(field).toBeHidden();
+    await expect(keys, 'the hidden Message no longer owns the touch keyboard').toHaveCount(0);
+    await expect(field, 'the pending syllable was flushed into the preserved draft').toHaveValue('하');
+
+    const opinion = answering.getByLabel('Your answer', { exact: true });
+    await opinion.tap();
+    await expect(keys).toBeVisible();
+    await expect(opinion).toBeFocused();
+    await keys.getByRole('button', { name: 'ㄴ', exact: true }).tap();
+    await expect(opinion).toHaveValue('ㄴ');
+    await expect(field, 'keys for the decision never edit the hidden Message').toHaveValue('하');
+
+    await pane(page).getByRole('button', { name: 'Hold', exact: true }).tap();
+    await expect(answering).toHaveCount(0);
+    await expect(field).toBeVisible();
+    await expect(field).toHaveValue('하');
+    await field.tap();
+    await expect(keys).toBeVisible();
+    await keys.getByRole('button', { name: 'ㄴ', exact: true }).tap();
+    await expect(field, 'the recovered draft takes new touch input').toHaveValue('하ㄴ');
+  } finally { await context.close(); await f.close(); }
+});

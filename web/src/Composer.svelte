@@ -97,6 +97,12 @@
       if (report) void tick().then(() => editor?.scrollIntoView({ block: 'center' }));
     }
   }
+  $effect(() => {
+    if (active || !keyboardOpen) return;
+    finishInput();
+    dock.release(finishInput);
+    editor?.blur();
+  });
   function followEnd() {
     if (editor.selectionEnd === editor.textLength) editor.scrollTop = editor.scrollHeight;
   }
