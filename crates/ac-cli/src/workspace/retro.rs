@@ -212,6 +212,7 @@ fn due(db: &Connection) -> Result<Option<(String, String)>> {
 
 struct Retrospective {
     actions: String,
+    listed: Vec<String>,
     completed: Vec<String>,
     blocked: Vec<String>,
     decisions: Vec<String>,
@@ -308,8 +309,10 @@ fn collect(db: &Connection, start: &str, end: &str) -> Result<Retrospective> {
             )
         })
         .collect();
+    let (actions, listed) = actions::summary(db, &tasks)?;
     Ok(Retrospective {
-        actions: actions::summary(db, &tasks)?,
+        actions,
+        listed,
         completed,
         blocked,
         decisions,
@@ -455,6 +458,12 @@ pub fn tick(root: &Path) -> Result<Option<Duration>> {
         "INSERT OR IGNORE INTO workspace_retros(id,thread,window_start,window_end,next_proposal,created_at) VALUES (?1,?2,?3,?4,?5,?6)",
         params![id, thread, start, end, summary, at],
     )?;
+    for task in &r.listed {
+        tx.execute(
+            "INSERT OR IGNORE INTO workspace_retro_tasks(retro,task) VALUES (?1,?2)",
+            params![id, task],
+        )?;
+    }
     tx.commit()?;
     Ok(None)
 }

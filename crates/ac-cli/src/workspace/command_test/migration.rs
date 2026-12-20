@@ -34,7 +34,7 @@ fn schema16_upgrade_adds_promises_without_losing_main_tables() {
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        27
+        28
     );
     for table in [
         "workspace_returns",
@@ -145,7 +145,7 @@ fn schema3_migration_and_restore_preserve_original_bytes_and_reconcile_pending_l
         assert_eq!(
             db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
                 .unwrap(),
-            27
+            28
         );
         for table in [
             "missions",
@@ -231,7 +231,7 @@ fn schema18_upgrade_creates_nudge_reservations() {
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        27
+        28
     );
     assert_eq!(
         db.query_row("SELECT count(*) FROM workspace_nudges", [], |r| r
@@ -250,7 +250,7 @@ fn schema19_upgrade_creates_partition_history() {
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        27
+        28
     );
     assert_eq!(
         db.query_row("SELECT count(*) FROM workspace_partitions", [], |r| r
@@ -269,7 +269,7 @@ fn schema20_upgrade_adds_terminal_opening_history() {
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        27
+        28
     );
     assert_eq!(
         db.query_row(
@@ -291,7 +291,7 @@ fn schema21_upgrade_anchors_comments_to_reports() {
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        27
+        28
     );
     for column in ["report", "report_commit"] {
         let found: i64 = db
@@ -315,7 +315,7 @@ fn schema24_upgrade_adds_wiki_dismissals() {
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        27
+        28
     );
     assert_eq!(
         db.query_row("SELECT count(*) FROM workspace_wiki_dismissals", [], |r| {
@@ -335,7 +335,7 @@ fn schema25_upgrade_adds_promise_outcomes() {
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        27
+        28
     );
     for column in [
         "outcome_kind",
@@ -353,4 +353,50 @@ fn schema25_upgrade_adds_promise_outcomes() {
         assert_eq!(found, 1, "{column}");
     }
     assert_eq!(w.show()["promises"], json!([]));
+}
+
+#[test]
+fn schema28_upgrade_backfills_only_listed_action_rows() {
+    let mut w = Workspace::empty();
+    w.start();
+    w.stop();
+    let path = w.store.join("journal.sqlite3");
+    let db = Connection::open(&path).unwrap();
+    db.execute_batch("DROP TABLE workspace_retro_tasks; PRAGMA user_version=27;")
+        .unwrap();
+    let body = "회고 2026-01-01T00:00:00Z ~ 2026-01-02T00:00:00Z (UTC)\n이전 회고 후속 과제 · 개선 효과 미확인\n- ws-listed · list me · 진행 중\n- ws-other · refers to ws-omitted · 진행 중\n- 외 1건\n열린 목표 1 / 5 · 완료 0건\n끝난 일\n- ws-omitted · section line only\n";
+    db.execute_batch("INSERT INTO missions(id,document) VALUES ('m','{}'); INSERT INTO tasks(id,mission,document) VALUES ('ws-listed','m','{}'),('ws-omitted','m','{}'),('ws-other','m','{}'); INSERT INTO workspace_threads(id,target_key,target,revision,generation,session) VALUES ('retro-test-thread','main','{\"kind\":\"main\"}',1,1,NULL);").unwrap();
+    db.execute(
+        "INSERT INTO workspace_comments(id,thread,actor,body,recorded_at,source,digest) VALUES ('retro-test-body','retro-test-thread','controller',?1,'2026-01-02T00:00:00Z','{}','x')",
+        [body],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO workspace_retros(id,thread,window_start,window_end,next_proposal,created_at) VALUES ('retro-test','retro-test-thread','2026-01-01T00:00:00Z','2026-01-02T00:00:00Z','summary','2026-01-02T00:00:00Z')",
+        [],
+    )
+    .unwrap();
+    drop(db);
+    w.start();
+    w.stop();
+    let db = Connection::open(&path).unwrap();
+    assert_eq!(
+        db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        28
+    );
+    let listed: Vec<(String, String)> = db
+        .prepare("SELECT retro,task FROM workspace_retro_tasks ORDER BY retro,task")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(
+        listed,
+        [
+            ("retro-test".to_owned(), "ws-listed".to_owned()),
+            ("retro-test".to_owned(), "ws-other".to_owned())
+        ]
+    );
 }

@@ -101,11 +101,12 @@ pub(in crate::workspace) fn effect_of(
         return Ok((Effect::Unobserved, None));
     }
     let compared: i64 = db.query_row(
-        "SELECT count(*) FROM workspace_retros r WHERE r.created_at > max(?1, COALESCE(
+        "SELECT count(*) FROM workspace_retros r
+         JOIN workspace_retro_tasks listed ON listed.retro=r.id AND listed.task=?4
+         WHERE r.created_at > max(?1, COALESCE(
              (SELECT min(json_extract(i.document,'$.recorded_at')) FROM workspace_interpretations i
               WHERE json_extract(i.document,'$.kind')='work' AND json_extract(i.document,'$.object')=?4
                 AND i.thread IN (SELECT thread FROM workspace_retros)), ?1))
-           AND instr((SELECT body FROM workspace_comments WHERE id=r.id||'-body'), ?4) > 0
            AND (r.created_at < ?2 OR
              (r.created_at = ?2 AND (SELECT sequence FROM workspace_comments WHERE id=r.id||'-body') < ?3))",
         rusqlite::params![a.recorded_at, r.at, r.sequence, task.id],
@@ -196,7 +197,7 @@ pub(in crate::workspace) fn annotate(
 /// Only called inside the due post's transaction. Use the actual previous post,
 /// not a rolling day. Both timestamps are UTC milliseconds. Include ties since
 /// an assessment can commit just after the post within the same millisecond.
-pub(super) fn summary(db: &Connection, tasks: &[Task]) -> Result<String> {
+pub(super) fn summary(db: &Connection, tasks: &[Task]) -> Result<(String, Vec<String>)> {
     let mut query = db.prepare(
         "SELECT json_extract(i.document,'$.object'), t.session
          FROM workspace_retros r JOIN workspace_interpretations i ON i.thread=r.thread
@@ -239,6 +240,7 @@ pub(super) fn summary(db: &Connection, tasks: &[Task]) -> Result<String> {
         body.push_str("\n- 직접 연결된 과제 미확인");
     }
     let mut omitted = 0;
+    let mut listed = Vec::new();
     for task in linked {
         let report = task.reports.last();
         let assessment = report.and_then(|r| task.assessment_for(r));
@@ -281,6 +283,7 @@ pub(super) fn summary(db: &Connection, tasks: &[Task]) -> Result<String> {
         }
         if body.len() + line.len() <= 2048 {
             body.push_str(&line);
+            listed.push(task.id.clone());
         } else {
             omitted += 1;
         }
@@ -294,7 +297,7 @@ pub(super) fn summary(db: &Connection, tasks: &[Task]) -> Result<String> {
     body.push_str(
         "\n다음 같은 사건의 전후 근거와 새 실험 또는 보류 이유를 이 회고에 답글로 남기세요. 수락된 과제의 효과는 'ac:effect:improved|recurred|not-yet|stopped 과제ID 근거' 댓글로 남겨야 목록에서 빠집니다(improved·stopped만).",
     );
-    Ok(body)
+    Ok((body, listed))
 }
 
 #[cfg(test)]

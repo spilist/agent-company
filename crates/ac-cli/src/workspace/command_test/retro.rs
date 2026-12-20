@@ -1,6 +1,9 @@
 use super::{Workspace, duty::until};
 use serde_json::json;
 
+#[path = "retro/omitted.rs"]
+mod omitted;
+
 fn retro_body(view: &serde_json::Value) -> &str {
     let thread = &view["retro"]["latest"]["thread"];
     view["comments"]
