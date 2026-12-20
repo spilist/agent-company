@@ -187,6 +187,17 @@ When hook observations are available, [captures](statements/fresh/reconcile.rs#C
 These counts describe correspondence with the archive even when a partial source or another coverage gap prevents a current reading.
 Diagnostics contain no prompt text.
 
+Some receipts never become archived messages: the Claude adapter keeps neither background-task notifications, meta rows nor a prompt pulled back from the queue.
+For each Claude source log, [evidence](statements/fresh/evidence.rs) collects rows the adapter does not decode, skipping sidechains, and attributes each with the same generated origin rule as archived rows.
+Only an `Automated` result counts. Rows with no positive mark, or with conflicting marks, are not evidence.
+A queued attachment's time is that of the `remove` operation that absorbed it into a running turn.
+A queued prompt is `withdrawn` only when the very next queue operation after its enqueue is a `popAll` of exactly that content, and no later unarchived row delivers that text.
+[account](statements/fresh/reconcile.rs#account) pairs each receipt still unmatched after alignment with these records of its own source.
+Pairs are formed one to one in source order, by complete text, within 60 seconds of the receipt, and never with a row the archive already holds.
+`captures.unarchived` lists each pair as `{id, evidence}`, where evidence is `automated:<mark>` (an origin kind, `meta` or `system`) or `withdrawn`.
+A withdrawn receipt is also named on stderr, because the agent never received it.
+Every other receipt stays in `unmatched_ids`, as do receipts of other providers.
+
 Hook invocation and provider timestamping can occur in either order.
 For each provider and source path, [alignment](statements/fresh/reconcile.rs#align) compares receipt order with archive order in both directions.
 Both scans must identify the same event with complete text and a known sender.

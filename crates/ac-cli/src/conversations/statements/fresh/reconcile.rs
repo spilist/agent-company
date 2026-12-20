@@ -25,6 +25,17 @@ pub struct Unarchived {
     evidence: String,
 }
 
+impl Captures {
+    /// Receipts a person queued and pulled back before delivery: typed, but never received.
+    pub fn withdrawn_ids(&self) -> Vec<i64> {
+        self.unarchived
+            .iter()
+            .filter(|row| row.evidence == "withdrawn")
+            .map(|row| row.id)
+            .collect()
+    }
+}
+
 /// The farthest a source record's time may lie from the receipt's second it accounts for.
 const EVIDENCE_WINDOW: i64 = 60;
 

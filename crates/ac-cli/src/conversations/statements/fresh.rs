@@ -38,7 +38,18 @@ pub struct FreshRead {
 }
 
 pub fn warnings(freshness: &Freshness) -> Vec<String> {
-    match freshness.captured_later {
+    let withdrawn = freshness
+        .captures
+        .as_ref()
+        .map(Captures::withdrawn_ids)
+        .unwrap_or_default();
+    let note = (!withdrawn.is_empty()).then(|| {
+        format!(
+            "Session {}: captured prompt(s) {withdrawn:?} were withdrawn before delivery; the agent never received them.",
+            freshness.session
+        )
+    });
+    let coverage = match freshness.captured_later {
         Some(0) if freshness.unread.is_empty() => Vec::new(),
         Some(n) => vec![format!(
             "Coverage for session {}: {n} person statement(s) captured after the archived read are not in STORE; rerun after importing the source.",
@@ -53,7 +64,8 @@ pub fn warnings(freshness: &Freshness) -> Vec<String> {
                 freshness.unread.join("; ")
             }
         )],
-    }
+    };
+    coverage.into_iter().chain(note).collect()
 }
 
 fn note(unread: &mut Vec<String>, reason: String) {

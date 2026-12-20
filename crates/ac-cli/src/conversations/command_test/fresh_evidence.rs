@@ -81,8 +81,9 @@ fn receipt(state: &Path, log: &Path, second: i64, text: &str) {
     );
 }
 
-/// Writes the log, records one receipt per (second, text) in order and returns `--status`.
-fn read(rows: &[Value], receipts: &[(i64, &str)]) -> Value {
+/// Writes the log, records one receipt per (second, text) in order and returns `--status` with
+/// its stderr.
+fn read_both(rows: &[Value], receipts: &[(i64, &str)]) -> (Value, String) {
     let dir = tempfile::tempdir().unwrap();
     let state = state(dir.path());
     let store = dir.path().join("store");
@@ -92,7 +93,21 @@ fn read(rows: &[Value], receipts: &[(i64, &str)]) -> Value {
     for (second, text) in receipts {
         receipt(&state, &log, *second, text);
     }
-    status(&store, &state, SESSION)
+    let output = ac(
+        &store,
+        &state,
+        SESSION,
+        &["--status", "--deliveries", store.to_str().unwrap()],
+    );
+    assert!(output.status.success());
+    (
+        serde_json::from_slice(&output.stdout).unwrap(),
+        String::from_utf8(output.stderr).unwrap(),
+    )
+}
+
+fn read(rows: &[Value], receipts: &[(i64, &str)]) -> Value {
+    read_both(rows, receipts).0
 }
 
 fn unknown(shown: &Value, ids: &[i64]) {
@@ -126,7 +141,13 @@ fn source_marks_account_for_notifications_meta_rows_and_a_withdrawal() {
         (1600, "draft"),
         (1610, "draft, corrected"),
     ];
-    let shown = read(&rows, &receipts);
+    let (shown, stderr) = read_both(&rows, &receipts);
+    assert_eq!(
+        stderr,
+        format!(
+            "Session {SESSION}: captured prompt(s) [6] were withdrawn before delivery; the agent never received them.\n"
+        )
+    );
     assert_eq!(events(&shown), ["p-1", "p-2"]);
     let fresh = &shown["freshness"];
     assert_eq!(fresh["captured_later"], 0, "{fresh}");

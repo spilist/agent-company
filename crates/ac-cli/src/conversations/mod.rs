@@ -130,7 +130,9 @@ proof of one: text another program types into a terminal is recorded as a person
 as a person's, which in sessions from before deliveries existed includes agent briefs.
 --status prints a JSON object with session, the same statements array, and freshness
 (read_through, captured_later, captures, sources, deliveries_read, unread). The captures field
-counts matched receipts by sender and lists unmatched_ids for inspection with conversations input.
+counts matched receipts by sender, lists receipts the source log accounts for without an archived
+event under unarchived (automated by a recorded mark, or withdrawn from the queue before delivery)
+and lists unmatched_ids for inspection with conversations input.
 Plain and --json output keep their existing shape. A coverage warning goes to stderr when
 freshness cannot be verified as current. The read covers the archive
 after catching up from the hook-recorded source logs; missing or unreadable hook, source,
