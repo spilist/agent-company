@@ -25,6 +25,8 @@ pub(super) struct Exec {
     pub exit: Option<i32>,
     pub timed_out: bool,
     pub over_limit: bool,
+    /// A pipe stayed open after the group was ended, so the output may be partial.
+    pub drain_incomplete: bool,
     pub spawn_error: Option<String>,
 }
 
@@ -107,6 +109,8 @@ pub(super) fn run(mut command: Command, seconds: u64) -> Exec {
         }
         match child.try_wait() {
             Ok(Some(status)) => {
+                // A helper left in the group must not act after the receipt or hold the pipes.
+                kill_group(&mut child);
                 exit = status.code();
                 break;
             }
@@ -117,15 +121,13 @@ pub(super) fn run(mut command: Command, seconds: u64) -> Exec {
             }
         }
     }
-    let stdout = out_rx
-        .recv_timeout(Duration::from_secs(2))
-        .unwrap_or_default();
-    let stderr = err_rx
-        .recv_timeout(Duration::from_secs(2))
-        .unwrap_or_default();
+    let until = Instant::now() + Duration::from_secs(2);
+    let stdout = out_rx.recv_timeout(until.saturating_duration_since(Instant::now()));
+    let stderr = err_rx.recv_timeout(until.saturating_duration_since(Instant::now()));
     Exec {
-        stdout,
-        stderr,
+        drain_incomplete: stdout.is_err() || stderr.is_err(),
+        stdout: stdout.unwrap_or_default(),
+        stderr: stderr.unwrap_or_default(),
         exit,
         timed_out,
         over_limit: over.load(Ordering::Relaxed),

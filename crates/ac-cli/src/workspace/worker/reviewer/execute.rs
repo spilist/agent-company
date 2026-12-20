@@ -336,6 +336,16 @@ pub(crate) fn run(raw: &[String]) -> Result<()> {
             proposal_info.as_ref(),
         );
     }
+    if exec.drain_incomplete {
+        return fail(
+            &args,
+            record,
+            deadline,
+            "검토자 CLI 종료 뒤 프로세스 그룹 밖의 프로세스가 출력 파이프를 쥐고 있어 출력을 끝까지 읽지 못함".into(),
+            &stderr,
+            proposal_info.as_ref(),
+        );
+    }
     let parsed = match output::parse(&agent, &exec.stdout, Some(&last_message), model.as_deref()) {
         Ok(parsed) => parsed,
         Err(reason) => {

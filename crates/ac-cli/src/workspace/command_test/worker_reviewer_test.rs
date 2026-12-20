@@ -33,6 +33,9 @@ case "$mode" in
   mutate) printf 'tamper\n' > tampered.txt;;
   sleep) sleep 5;;
   slow) sleep 1;;
+  helper-inherit) ( sleep 3; printf late > "$HOME/helper-late" ) & ;;
+  helper-own) ( sleep 3; printf late > "$HOME/helper-late" ) >/dev/null 2>&1 </dev/null & ;;
+  helper-escape) perl -e 'setpgrp(0, 0); sleep 4' & ;;
 esac
 model=$(cat "$HOME/fake-model" 2>/dev/null || echo gpt-test)
 printf '%s\n' "{\"type\":\"thread.started\",\"thread_id\":\"thread-test-1\",\"model\":\"$model\"}" '{"type":"item.completed","item":{"type":"agent_message","text":"fake result"}}' '{"type":"turn.completed","usage":{"input_tokens":10,"cached_input_tokens":2,"cache_write_input_tokens":1,"output_tokens":5}}'
@@ -491,3 +494,4 @@ fn two_overlapping_calls_with_one_id_start_the_reviewer_once() {
 
 #[path = "worker_reviewer_remote_test.rs"] #[rustfmt::skip] mod remote;
 #[path = "worker_reviewer_thread_read_test.rs"] #[rustfmt::skip] mod thread_read;
+#[path = "worker_reviewer_helper_test.rs"] #[rustfmt::skip] mod helper;
