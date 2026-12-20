@@ -118,12 +118,12 @@ pub fn markdown_grounds(body: &str) -> String {
         .to_string()
 }
 
-fn render(content: &str, published: bool) -> Result<String> {
+pub(super) fn render(content: &str, published: bool) -> Result<String> {
     let (_, body) = crate::frontmatter::parse::<serde_json::Value>(content)?;
     Ok(sanitized_markdown(body, published))
 }
 
-fn task_id(thread: &Thread) -> Option<&String> {
+pub(super) fn task_id(thread: &Thread) -> Option<&String> {
     match &thread.target {
         Target::Task { id } => Some(id),
         _ => None,
@@ -131,7 +131,7 @@ fn task_id(thread: &Thread) -> Option<&String> {
 }
 
 // Proposals must follow the observed head. An adopted page must itself be that head.
-fn current_and_covered(
+pub(super) fn current_and_covered(
     task: Option<&Task>,
     thread: &Thread,
     basis: Option<&Basis>,
@@ -143,9 +143,8 @@ fn current_and_covered(
     })
 }
 
-pub fn project(db: &Connection, root: &Path, threads: &[Thread]) -> Result<Wiki> {
-    // Proposals and publications share one read. The supplied threads define visibility and order.
-    let mut follow_ups = HashMap::<String, HashSet<String>>::new();
+pub(super) fn follow_ups(db: &Connection) -> Result<HashMap<String, HashSet<String>>> {
+    let mut follow_ups: HashMap<String, HashSet<String>> = HashMap::new();
     let mut links = db.prepare(
         "SELECT json_extract(r.request,'$.command.follow_up') AS proposal, c.thread
          FROM workspace_comments c JOIN workspace_requests r ON r.key=c.id
@@ -159,20 +158,32 @@ pub fn project(db: &Connection, root: &Path, threads: &[Thread]) -> Result<Wiki>
             .or_default()
             .insert(row.get(1)?);
     }
-    let raised_for = |proposal: &Proposal| {
-        let Some(ids) = follow_ups.get(&proposal.id) else {
-            return vec![];
-        };
-        threads
-            .iter()
-            .filter(|t| t.id != proposal.thread && ids.contains(&t.id))
-            .map(|t| Raised {
-                thread: t.id.clone(),
-                kind: "follow-up".into(),
-                reference: t.id.clone(),
-            })
-            .collect()
+    Ok(follow_ups)
+}
+
+pub(super) fn raised_for(
+    follow_ups: &HashMap<String, HashSet<String>>,
+    threads: &[Thread],
+    proposal: &Proposal,
+) -> Vec<Raised> {
+    let Some(ids) = follow_ups.get(&proposal.id) else {
+        return vec![];
     };
+    threads
+        .iter()
+        .filter(|t| t.id != proposal.thread && ids.contains(&t.id))
+        .map(|t| Raised {
+            thread: t.id.clone(),
+            kind: "follow-up".into(),
+            reference: t.id.clone(),
+        })
+        .collect()
+}
+
+pub fn project(db: &Connection, root: &Path, threads: &[Thread]) -> Result<Wiki> {
+    // Proposals and publications share one read. The supplied threads define visibility and order.
+    let follow_ups = follow_ups(db)?;
+    let raised = |proposal: &Proposal| raised_for(&follow_ups, threads, proposal);
     // Index only this reader's threads. The vector keeps decision order, including
     // conversations with no proposal. Published files use their own historical cutoff.
     let mut decisions_made = Vec::new();
@@ -205,7 +216,7 @@ pub fn project(db: &Connection, root: &Path, threads: &[Thread]) -> Result<Wiki>
             let current = current_and_covered(task, thread, basis, standing)
                 && basis.is_some_and(|b| b.previous == thread.context.basis.previous);
             let (review_ready, reviews) = super::reviews::assessed(db, &proposal, task)?;
-            let raised = raised_for(&proposal);
+            let raised = raised(&proposal);
             proposals.push(ProposalView {
                 current,
                 html: render(&proposal.content, false)?,

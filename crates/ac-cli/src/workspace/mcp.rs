@@ -79,6 +79,17 @@ impl Tool {
 }
 
 impl Bridge<'_> {
+    fn state(&self) -> Result<Value> {
+        let whole = || client::session_call(self.endpoint, self.credential, "state", None);
+        if crate::journal::store::validate_key(self.thread).is_err() {
+            return whole();
+        }
+        let route = format!("state?task={}", self.thread);
+        match client::session_call(self.endpoint, self.credential, &route, None) {
+            Err(error) if error.to_string().contains("No task") => whole(),
+            other => other,
+        }
+    }
     fn offers(&self, tool: &Tool) -> bool {
         !self.read || tool.reads()
     }
@@ -97,7 +108,7 @@ impl Bridge<'_> {
         {
             return Err("Expected exactly the declared nonblank string arguments".into());
         }
-        let state = client::session_call(self.endpoint, self.credential, "state", None)?;
+        let state = self.state()?;
         let thread = state["threads"]
             .as_array()
             .and_then(|rows| rows.iter().find(|t| t["id"] == self.thread))
@@ -114,8 +125,9 @@ impl Bridge<'_> {
                 let mut status = json!({"thread":thread,"frames":related("frames").collect::<Vec<_>>(),"interpretations":related("interpretations").collect::<Vec<_>>()});
                 if self.board {
                     // The board names how to read more; a remote reader gets no local address or path.
+                    let board = client::board_call(self.endpoint, self.credential)?;
                     status["board"] = json!(super::board_text::board_lines(
-                        &state,
+                        &board,
                         "ENDPOINT",
                         "SESSION_CREDENTIAL"
                     ));

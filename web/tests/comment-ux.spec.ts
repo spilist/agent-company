@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { nextPoll } from './workspace-fixture.ts';
+import { Fixture, nextPoll, pauseClock, wake } from './workspace-fixture.ts';
 import { kept, message, onScreen, open, pane, send, shot, sizes, started } from './comment-fixture.ts';
 
 const [name, width, height, touch] = sizes[2];
@@ -356,4 +356,44 @@ test('touch edits use Overlord keyboard, commit Korean composition and discard c
     await expect(kept(page)).toContainText('하');
     expect((await f.state()).drafts!.at(-1)!.command.body).toBe('하');
   } finally { await context.close(); await f.close(); }
+});
+
+test('another session corrects a middle message on the mounted board and while it is closed', async ({ page }) => {
+  const f = new Fixture();
+  try {
+    await f.start();
+    const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Review text', session: 'fixture-codex' })).result.thread as string;
+    const post = (body: string) => f.apply('fixture-codex', { operation: 'comment', thread, body });
+    await post('Second row');
+    await post('Middle version one');
+    await post('x'.repeat(40_000));
+    await post('End row');
+    const messages = (await f.state()).comments;
+    const amend = (text: string, body: string) => f.apply('fixture-codex', { operation: 'amend', thread, comment: messages.find(row => row.body === text)!.id, body });
+    await pauseClock(page);
+    await f.openAuthenticated(page, '/agent-company/other');
+    await open(page, 'Review text');
+    const shown = (text: string) => pane(page).getByText(text, { exact: true });
+    await expect(shown('Middle version one')).toBeVisible();
+    await amend('Middle version one', 'Middle version two');
+    await post('New visible reply');
+    await nextPoll(page);
+    await expect(shown('New visible reply')).toBeVisible();
+    await expect(shown('Middle version two')).toBeVisible();
+    await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
+    await post('Closed reply A');
+    await post('z'.repeat(40_000));
+    await post('Closed reply C');
+    await amend('Middle version one', 'Middle version three');
+    await amend('End row', 'Newer preview edit');
+    const closed = page.waitForResponse(r => r.url().endsWith('/api/state') && r.request().headers()['ac-refresh'] === '1' && !r.request().headers()['ac-thread'] && r.status() === 200);
+    await wake(page);
+    await (await closed).finished();
+    await open(page, 'Review text');
+    await expect(shown('Closed reply A')).toBeVisible();
+    await expect(shown('Closed reply C')).toBeVisible();
+    await expect(shown('Middle version three')).toBeVisible();
+    await expect(shown('Newer preview edit')).toBeVisible();
+    await expect(shown('Middle version two')).toHaveCount(0);
+  } finally { await f.close(); }
 });

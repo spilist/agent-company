@@ -1,0 +1,407 @@
+use super::*;
+#[path = "worker_view_screen_cursor.rs"]
+mod cursor;
+
+fn read_headers(w: &Workspace, actor: &str, route: &str, extra: &[(&str, &str)]) -> (u16, Vec<u8>) {
+    let mut response = with_headers(w, actor, route, extra);
+    let status = response.status().as_u16();
+    let body = response.body_mut().read_to_vec().unwrap();
+    (status, body)
+}
+
+fn with_headers(
+    w: &Workspace,
+    actor: &str,
+    route: &str,
+    extra: &[(&str, &str)],
+) -> ureq::http::Response<ureq::Body> {
+    let key = fs::read_to_string(w.credential(actor)).unwrap();
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .build()
+        .into();
+    let mut request = agent
+        .get(format!("{}/api/{route}", w.endpoint))
+        .header("authorization", format!("Bearer {}", key.trim()))
+        .header("accept-encoding", "identity");
+    for &(name, value) in extra {
+        request = request.header(name, value);
+    }
+    request.call().unwrap()
+}
+
+#[test]
+fn the_screen_refresh_is_small_does_not_grow_with_records_and_reads_no_full_snapshot() {
+    let w = Workspace::new();
+    w.open();
+    let thread = w.show()["threads"][0]["id"].as_str().unwrap().to_owned();
+    for n in 0..6 {
+        let body = format!("record-{n} {}", "x".repeat(40_000));
+        w.apply(
+            &format!("record-{n}"),
+            "commander",
+            json!({"operation":"comment","thread":thread,"body":body}),
+        );
+    }
+    let started = std::time::Instant::now();
+    let (full_status, full) = read_headers(&w, "commander", "state", &[("ac-view", "board")]);
+    let full_time = started.elapsed();
+    assert_eq!(full_status, 200);
+    let started = std::time::Instant::now();
+    let (screen_status, screen) = read_headers(
+        &w,
+        "commander",
+        "state",
+        &[("ac-view", "board"), ("ac-refresh", "1")],
+    );
+    let screen_time = started.elapsed();
+    assert_eq!(screen_status, 200);
+    let screen: Value = serde_json::from_slice(&screen).unwrap();
+    assert_eq!(screen["screen"], true);
+    assert_eq!(
+        screen["threads"],
+        serde_json::from_slice::<Value>(&full).unwrap()["threads"]
+    );
+    let (open_status, open) = read_headers(
+        &w,
+        "commander",
+        "state",
+        &[
+            ("ac-view", "board"),
+            ("ac-refresh", "1"),
+            ("ac-thread", &thread),
+        ],
+    );
+    assert_eq!(open_status, 200);
+    assert!(
+        open.len() + 100_000 < full.len(),
+        "open conversation refresh {} full {}",
+        open.len(),
+        full.len()
+    );
+    let open: Value = serde_json::from_slice(&open).unwrap();
+    let cursor = open["comments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|c| c["sequence"].as_i64())
+        .max()
+        .unwrap();
+    let large = format!("worker-large {}", "w".repeat(40_000));
+    w.apply(
+        "worker-large",
+        "worker-a",
+        json!({"operation":"comment","thread":thread,"body":large}),
+    );
+    let (_, follow) = read_headers(
+        &w,
+        "commander",
+        "state",
+        &[
+            ("ac-view", "board"),
+            ("ac-refresh", "1"),
+            ("ac-thread", &thread),
+            ("ac-after", &cursor.to_string()),
+        ],
+    );
+    let follow: Value = serde_json::from_slice(&follow).unwrap();
+    assert!(
+        follow["comments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["body"]
+                .as_str()
+                .is_some_and(|b| b.len() > 40_000 && b.starts_with("worker-large"))),
+        "the large new worker message must be in the open conversation refresh"
+    );
+    let full_len = full.len();
+    let screen_len = serde_json::to_vec(&screen).unwrap().len();
+    assert!(
+        screen_len * 4 < full_len,
+        "screen {screen_len} full {full_len}"
+    );
+    eprintln!(
+        "board {full_len} bytes in {full_time:?}; screen {screen_len} bytes in {screen_time:?}"
+    );
+    w.apply(
+        "record-6",
+        "commander",
+        json!({"operation":"comment","thread":thread,"body":format!("record-6 {}", "x".repeat(40_000))}),
+    );
+    let (_, full_after) = read_headers(&w, "commander", "state", &[("ac-view", "board")]);
+    let (_, screen_after) = read_headers(
+        &w,
+        "commander",
+        "state",
+        &[("ac-view", "board"), ("ac-refresh", "1")],
+    );
+    assert!(
+        full_after.len() > full_len + 30_000,
+        "{} {}",
+        full_after.len(),
+        full_len
+    );
+    assert!(
+        screen_after.len() < screen_len + 2_048,
+        "screen grew {} -> {}",
+        screen_len,
+        screen_after.len()
+    );
+    let screen_before_revisions = screen_after.len();
+    let full_before_revisions = full_after.len();
+    let task = w.show()["journal"]["tasks"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    for n in 0..6 {
+        let shown = w.show();
+        let task_row = &shown["journal"]["tasks"][0];
+        let state = task_row["state"].clone();
+        let mission_revision =
+            task_row["revisions"].as_array().unwrap().last().unwrap()["mission_revision"].clone();
+        w.apply(
+            &format!("revision-{n}"),
+            "commander",
+            json!({
+                "operation":"revise",
+                "task":task,
+                "expected":{
+                    "mission_revision":mission_revision,
+                    "revision":state["revision"],
+                    "generation":state["generation"]
+                },
+                "title":"Recover browser intent",
+                "requirements":"x".repeat(5_000),
+                "consumer":"commander",
+                "reason":"A growing record",
+            }),
+        );
+    }
+    let (_, full_revisions) = read_headers(&w, "commander", "state", &[("ac-view", "board")]);
+    let (_, screen_revisions) = read_headers(
+        &w,
+        "commander",
+        "state",
+        &[("ac-view", "board"), ("ac-refresh", "1")],
+    );
+    assert!(full_revisions.len() > full_before_revisions + 20_000);
+    assert!(
+        screen_revisions.len() < screen_before_revisions + 2_048,
+        "screen grew with task revisions {} -> {}",
+        screen_before_revisions,
+        screen_revisions.len()
+    );
+
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    let id: String = db
+        .query_row(
+            "SELECT id FROM workspace_comments WHERE thread=?1 AND body LIKE 'record-3 %'",
+            [&thread],
+            |row| row.get(0),
+        )
+        .unwrap();
+    db.execute(
+        "UPDATE workspace_comments SET source='[]' WHERE id=?1",
+        [&id],
+    )
+    .unwrap();
+    assert_ne!(
+        read_headers(&w, "commander", "state", &[("ac-view", "board")]).0,
+        200,
+        "the damaged comment must stop the whole snapshot"
+    );
+    let (status, refreshed) = read_headers(
+        &w,
+        "commander",
+        "state",
+        &[("ac-view", "board"), ("ac-refresh", "1")],
+    );
+    assert_eq!(status, 200);
+    let refreshed: Value = serde_json::from_slice(&refreshed).unwrap();
+    assert_eq!(refreshed["screen"], true);
+}
+
+#[test]
+fn the_screen_refresh_matches_the_board_on_derived_rows_wiki_and_links() {
+    let w = Workspace::new();
+    w.accepted();
+    w.apply("proposal", "worker-a", w.proposal("Recovery result", None));
+    w.apply("publication", "commander", w.publish("proposal"));
+    w.apply(
+        "follow-up",
+        "commander",
+        json!({"operation":"discuss","target":{"kind":"task","id":"ws-request-task"},"body":"What changed?","follow_up":"proposal"}),
+    );
+    let (_, full) = read_headers(&w, "commander", "state", &[("ac-view", "board")]);
+    let (_, screen) = read_headers(
+        &w,
+        "commander",
+        "state",
+        &[("ac-view", "board"), ("ac-refresh", "1")],
+    );
+    let full: Value = serde_json::from_slice(&full).unwrap();
+    let screen: Value = serde_json::from_slice(&screen).unwrap();
+    assert_eq!(screen["screen"], true);
+    for key in [
+        "threads",
+        "goals",
+        "boards",
+        "waiting",
+        "decisions",
+        "questions",
+        "home",
+        "links",
+        "repositories",
+        "delivery",
+        "conditions",
+        "seat",
+        "promises",
+    ] {
+        assert_eq!(screen[key], full[key], "{key}");
+    }
+    assert_eq!(
+        screen["wiki"]["report_reviews"],
+        full["wiki"]["report_reviews"]
+    );
+    assert_eq!(
+        screen["wiki"]["publications"][0]["current"],
+        full["wiki"]["publications"][0]["current"]
+    );
+    assert_eq!(
+        screen["wiki"]["publications"][0]["status"],
+        full["wiki"]["publications"][0]["status"]
+    );
+    assert!(
+        !full["wiki"]["proposals"][0]["raised"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    let (_, selected) = read_headers(
+        &w,
+        "commander",
+        "state",
+        &[
+            ("ac-view", "board"),
+            ("ac-refresh", "1"),
+            ("ac-thread", "ws-request-task"),
+        ],
+    );
+    let selected: Value = serde_json::from_slice(&selected).unwrap();
+    assert_eq!(
+        selected["wiki"]["proposals"][0]["raised"],
+        full["wiki"]["proposals"][0]["raised"]
+    );
+    assert_eq!(
+        selected["wiki"]["publications"][0]["raised"],
+        full["wiki"]["publications"][0]["raised"]
+    );
+    assert!(screen["journal"].get("entries").is_none());
+    assert!(
+        screen["journal"]["missions"][0]["revisions"][0]
+            .get("intent")
+            .is_none()
+    );
+    assert_eq!(screen["panes"], full["panes"]);
+    assert_eq!(screen["terminal_openings"], full["terminal_openings"]);
+    assert_eq!(screen["read_publications"], full["read_publications"]);
+}
+
+#[test]
+fn the_screen_only_replays_new_edits_of_the_open_thread() {
+    let w = Workspace::new();
+    let discuss = |session: &str| {
+        w.apply(
+            &format!("open-{session}"),
+            "commander",
+            json!({"operation":"discuss","target":{"kind":"session","id":session},"body":"Opening","session":session}),
+        )["result"]["thread"].as_str().unwrap().to_owned()
+    };
+    let (thread, other) = (discuss("worker-a"), discuss("worker-b"));
+    for (id, t) in [("a", &thread), ("b", &other)] {
+        for n in 0..6 {
+            w.apply(
+                &format!("{id}-{n}"),
+                "worker-a",
+                json!({"operation":"comment","thread":t,"body":if n==3 {"x".repeat(40_000)} else {format!("row-{n}")}}),
+            );
+        }
+    }
+    let amend = |key: &str, t: &str, comment: &str, body: &str| {
+        w.apply(
+            key,
+            "worker-a",
+            json!({"operation":"amend","thread":t,"comment":comment,"body":body}),
+        );
+    };
+    let board = [("ac-view", "board")];
+    let read = |route: &str, headers: &[(&str, &str)]| {
+        let (status, wire) = read_headers(&w, "commander", route, headers);
+        assert_eq!(status, 200);
+        serde_json::from_slice::<Value>(&wire).unwrap()
+    };
+    amend("already-read", &thread, "a-2", &"h".repeat(40_000));
+    let full = read("state", &board);
+    let latest = full["comments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .rev()
+        .find(|c| c["thread"] == thread)
+        .unwrap()["sequence"]
+        .to_string();
+    assert_eq!(full["comment_cursors"][&thread], latest.as_str());
+    let refresh = |cursor: &'static str| {
+        [
+            ("ac-view", "board"),
+            ("ac-refresh", "1"),
+            ("ac-thread", thread.as_str()),
+            ("ac-after", latest.as_str()),
+            ("ac-after-amendment", cursor),
+        ]
+    };
+    amend("first-edit", &thread, "a-1", "transient");
+    amend("latest-edit", &thread, "a-1", "corrected");
+    amend("other-edit", &other, "b-1", "different thread");
+    let changes = read("state", &refresh("1"));
+    let contains = |view: &Value, id: &str| {
+        view["comments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["id"] == id)
+    };
+    let corrected: Vec<_> = changes["comments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|c| c["id"] == "a-1")
+        .collect();
+    assert_eq!(corrected.len(), 1);
+    assert_eq!(corrected[0]["body"], "corrected");
+    assert_eq!(corrected[0]["amended"]["original"], "row-1");
+    assert!(!contains(&changes, "a-2") && !contains(&changes, "b-1"));
+    assert_eq!(full["amendment_cursors"][&thread], "1");
+    assert_eq!(changes["amendment_cursors"], json!({&thread:"3"}));
+    assert_eq!(changes["comment_cursors"][&thread], latest.as_str());
+    let closed = read("state", &[("ac-view", "board"), ("ac-refresh", "1")]);
+    assert!(closed.get("comment_cursors").is_none() && closed.get("amendment_cursors").is_none());
+    assert!(!contains(&read("state", &refresh("3")), "a-1"));
+    let cached = |cursor: &'static str, tag: &str| {
+        let mut headers = refresh(cursor).to_vec();
+        headers.push(("if-none-match", tag));
+        let response = with_headers(&w, "commander", "state", &headers);
+        (
+            response.status().as_u16(),
+            response.headers()["etag"].to_str().unwrap().to_owned(),
+        )
+    };
+    let (code, tag) = cached("3", "nothing");
+    assert_eq!(code, 200);
+    assert_eq!(cached("3", &tag).0, 304);
+    assert_eq!(cached("1", &tag).0, 200);
+    let scoped = read("state?session=worker-b", &refresh("0"));
+    assert!(!contains(&scoped, "a-1") && contains(&scoped, "b-1"));
+    assert!(scoped["amendment_cursors"].get(&thread).is_none());
+}

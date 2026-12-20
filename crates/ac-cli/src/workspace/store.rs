@@ -7,25 +7,28 @@ use std::{fs, path::Path};
 mod comments;
 mod history;
 mod replay;
+mod screen;
 mod seat_view;
+mod session_list;
 mod snapshot;
-pub use snapshot::show;
-pub(super) use snapshot::{Selection, SnapshotKind, conditional_snapshot, snapshot};
+mod standing;
 #[path = "store_task.rs"]
 mod task_view;
+mod uncertain;
+mod workers_view;
 pub(super) use comments::{comments_for, read_comments};
 pub(super) use history::journal as read_journal;
 use replay::replay;
+pub(super) use screen::{amendment_cursors, comment_cursors, screen_value};
 pub(super) use seat_view::seat_view;
-
-#[derive(Debug)]
-pub struct ReceiptUncertain(pub(crate) String);
-impl std::fmt::Display for ReceiptUncertain {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        self.0.fmt(f)
-    }
-}
-impl std::error::Error for ReceiptUncertain {}
+pub use session_list::load_session;
+pub(super) use session_list::schema;
+pub(super) use session_list::sessions;
+pub use snapshot::show;
+pub(super) use snapshot::{Screen, Selection, SnapshotKind, conditional_snapshot, snapshot};
+use standing::standing;
+pub use uncertain::ReceiptUncertain;
+pub(super) use workers_view::workers_view;
 
 pub fn initialize(root: &Path) -> Result<()> {
     storage::create_directory(root)?;
@@ -152,29 +155,4 @@ pub(super) fn apply(root: &Path, request: &Request, boundary: &str) -> Result<Va
         receipt["dispatch"] = json!(true);
     }
     Ok(receipt)
-}
-
-/// Every reader of the journal refuses a schema this build does not know.
-pub(super) fn schema(tx: &Connection) -> Result<()> {
-    let version: u32 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
-    if version != journal::store::SCHEMA_VERSION {
-        return Err(format!("Workspace requires journal schema {}; start its server or apply a workspace request first", journal::store::SCHEMA_VERSION).into());
-    }
-    Ok(())
-}
-
-pub fn load_session(db: &Connection, id: &str) -> Result<Session> {
-    journal::store::load(
-        db,
-        "SELECT document FROM workspace_sessions WHERE id = ?1",
-        id,
-    )
-}
-
-fn sessions(tx: &Connection) -> Result<Vec<Session>> {
-    journal::store::query(
-        tx,
-        "SELECT document FROM workspace_sessions ORDER BY id",
-        [],
-    )
 }
