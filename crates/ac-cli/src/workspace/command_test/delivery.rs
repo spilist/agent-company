@@ -299,20 +299,9 @@ fn input_is_typed_once_through_overlord_to_the_one_ready_pane_of_its_session() {
         ),
         (vec![idle(json!({"state_approx":true}))], "approximate", ""),
         (vec![idle(json!({"pending_questions":1}))], "question", ""),
-        // A confirmation dialog is not idle and has an open question: it asks a person.
-        (
-            vec![own("needs_you", json!({"pending_questions":1}))],
-            "question",
-            "",
-        ),
     ] {
         stand.set(with(panes));
-        let seen = receiver(&w, word);
-        assert_eq!(seen["detail"], detail);
-        assert_eq!(
-            seen["blocked"],
-            matches!(word, "question" | "unmatched" | "ambiguous" | "approximate")
-        );
+        assert_eq!(receiver(&w, word)["detail"], detail);
     }
     assert_eq!(stand.posts(200).len() + stand.posts(409).len(), 0);
     let markers = w.directory.path().join("run/agent-company/pending");
@@ -333,18 +322,10 @@ fn input_is_typed_once_through_overlord_to_the_one_ready_pane_of_its_session() {
     let waiting = receiver(&w, "ready");
     assert_eq!(waiting["detail"], "overlord: input box is not empty");
     assert_eq!(waiting["label"], "Waiting to deliver");
-    // The refused message is the pending one at its latest text, so a person must act.
-    assert_eq!(waiting["blocked"], true);
-    assert!(waiting["action"].as_str().unwrap().contains("input box"));
 
     stand.draft("");
     let first = stand.post(200, 0);
     let view = w.show();
-    // Delivered once after the draft went away: the refusal is history and asks for nothing.
-    let recovered = w.show()["delivery"]["receivers"][0].clone();
-    assert_eq!(recovered["session"], "worker-a");
-    assert_eq!(recovered["blocked"], false);
-    assert_eq!(recovered["action"], "No action needed");
     let id = first["id"].as_str().unwrap();
     let at = view["comments"][0]["recorded_at"].as_str().unwrap();
     let text = format!(

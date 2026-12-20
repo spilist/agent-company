@@ -111,9 +111,6 @@ fn a_task_read_keeps_its_conversation_and_sources_without_another_tasks_records(
             .iter()
             .any(|question| question["body"] == "QUESTION-AFFECTING-THE-TASK")
     );
-    // A task read is narrowed to one session's view: main's pending originals belong to the
-    // full read of main or the commander, so it keeps each waiting row's thread, session and
-    // count and nothing else; every other field of the brief equals the full read.
     let (mut brief, mut whole) = (focused["main_brief"].clone(), full["main_brief"].clone());
     let rows = |brief: &mut Value| brief["waiting_delivery"].take().as_array().unwrap().clone();
     let (narrow, wide) = (rows(&mut brief), rows(&mut whole));

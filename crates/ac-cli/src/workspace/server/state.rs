@@ -101,8 +101,6 @@ pub(super) async fn snapshot(
             return Ok(json!({"tag": tag}));
         };
         let first = kind == "first";
-        // The board reads the same snapshot as a full show, but draws counts only; the
-        // pending originals belong to the full read of the one who may see them.
         if board {
             for pending in &mut shown.delivery.pending {
                 pending.messages.clear();

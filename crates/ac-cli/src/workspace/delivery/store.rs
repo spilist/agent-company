@@ -10,7 +10,7 @@ use crate::{
     journal, storage,
     workspace::{Result, generated as ws_generated, images, store, threads, types::Thread},
 };
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use std::{fs, path::Path, time::Duration};
 const ENGINE: &str = "COALESCE((SELECT json_extract(s.document,'$.engine') FROM workspace_sessions s WHERE s.id=c.actor),'')";
 const HELD: &str =
@@ -99,7 +99,6 @@ pub fn project(
     })
 }
 
-/// Whether the receiver refused a message that is still unread by it at the same latest text.
 fn refusing_now(db: &Connection, seen: &Observation) -> Result<bool> {
     let mut found = db.prepare(&format!(
         "SELECT 1 {UNREAD} AND c.id=?3 AND c.latest_digest=?4"
@@ -111,7 +110,7 @@ fn refusing_now(db: &Connection, seen: &Observation) -> Result<bool> {
                 [&message.id],
                 |r| r.get(0),
             )
-            .ok();
+            .optional()?;
         if let Some(thread) = thread
             && found.exists(params![thread, seen.session, message.id, message.digest])?
         {
@@ -245,7 +244,6 @@ pub(super) fn claim(
 }
 /// The number of the text `session` is recorded as holding of a message, if any.
 pub fn held(db: &Connection, session: &str, comment: &str) -> Result<Option<u64>> {
-    use rusqlite::OptionalExtension;
     let held: Option<i64> = db
         .query_row(
             "SELECT amendment FROM workspace_acknowledgements WHERE session=?1 AND comment=?2",

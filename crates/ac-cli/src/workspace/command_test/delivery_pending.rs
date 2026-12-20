@@ -253,7 +253,6 @@ fn main_behind_a_confirmation_dialog_asks_a_person_while_plain_work_asks_nothing
     assert!(stand.posts(200).is_empty(), "nothing is typed into an open dialog");
     assert!(stand.posts(409).is_empty());
 
-    // Ordinary work asks nothing of a person, however much waits.
     stand.set(vec![pane("%1", "claude", "fixture-c", "working", json!({}))]);
     until("plain work to be observed", || {
         let view = w.show();
@@ -266,4 +265,23 @@ fn main_behind_a_confirmation_dialog_asks_a_person_while_plain_work_asks_nothing
     let view = w.show();
     assert!(view["home"]["stalled"]["main_receiver"].is_null());
     assert!(view["main_brief"]["main_receiver"]["blocked"] == false);
+}
+
+#[test]
+fn a_refused_pending_message_blocks_a_ready_receiver_until_it_is_delivered() {
+    let own = || pane("%1", "codex", OWN, "idle", json!({}));
+    let (w, stand, _thread) = started(vec![own()]);
+    stand.draft("human is typing");
+    assert_ne!(stand.post(409, 0)["id"], stand.post(409, 1)["id"]);
+    let blocked = until("the refusal to read as blocked", || {
+        let seen = w.show()["delivery"]["receivers"][0].clone();
+        (seen["blocked"] == true).then_some(seen)
+    });
+    assert_eq!(blocked["receiver"], "ready");
+    assert!(blocked["action"].as_str().unwrap().contains("input box"));
+    stand.draft("");
+    stand.post(200, 0);
+    let delivered = w.show()["delivery"]["receivers"][0].clone();
+    assert_eq!(delivered["blocked"], false);
+    assert_eq!(delivered["action"], "No action needed");
 }
