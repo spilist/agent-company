@@ -3,54 +3,8 @@ use serde_json::json;
 use std::io::Write;
 use tempfile::tempdir;
 
-fn input(text: &str, provenance: &str) -> String {
-    let mut row = json!({"type":"response_item", "payload":{"type":"message", "role":"user", "content":[{"type":"input_text", "text":text}]}});
-    if provenance != "unknown" {
-        row["payload"]["internal_chat_message_metadata_passthrough"]["content_item_metadata"] =
-            json!([{"provenance":{"type":provenance}}]);
-    }
-    row.to_string() + "\n"
-}
-
-fn env<'a>(state: &'a Path, codex: &'a Path) -> Env<'a> {
-    Env {
-        state,
-        vars: [("CODEX_HOME".into(), codex.into())].into(),
-        checkout: "/checkout",
-        now: 7_200,
-    }
-}
-
-fn start(name: &str, session: &str, source: &str, env: &Env) -> String {
-    let pushed = json!({"hook_event_name":"SessionStart", "source":source, "session_id":session});
-    handle(&pushed, name, env).unwrap()
-}
-
-fn handle(pushed: &Value, name: &str, env: &Env) -> Result<String> {
-    let hook = (agent(name)?, ac_agents::hook(pushed)?).1;
-    hook.map_or(Ok("{}\n".into()), |hook| super::handle(&hook, name, env))
-}
-
-fn claude(kind: &str, id: &str, parent: &str, content: Value, extra: Value) -> String {
-    let mut row = json!({"type":kind, "uuid":id, "parentUuid":parent, "isSidechain":false, "message":{"content":content}});
-    for (key, value) in extra.as_object().into_iter().flatten() {
-        row[key] = value.clone();
-    }
-    row.to_string() + "\n"
-}
-
-fn bind(codex: &Path, log: &Path) -> Connection {
-    fs::create_dir_all(codex).unwrap();
-    let db = Connection::open(codex.join("state_5.sqlite")).unwrap();
-    db.execute_batch("CREATE TABLE threads(id TEXT, rollout_path TEXT)")
-        .unwrap();
-    db.execute(
-        "INSERT INTO threads VALUES (?1, ?2)",
-        params!["s", log.to_str().unwrap()],
-    )
-    .unwrap();
-    db
-}
+mod fixtures;
+use fixtures::{bind, claude, env, handle, input, reply, start};
 
 #[test]
 fn preserves_unverified_inputs_without_reintroducing_them_as_instructions() {
@@ -80,6 +34,8 @@ fn selected_source_distinguishes_provenance_and_preserves_excluded_history() {
             + &input("not operator", "harness")
             + &input("unknown provenance", "unknown")
             + &input("mixed provenance", "agents_md")
+            + &reply("Measured private apricot grove")
+            + &reply("Finished checking")
             + "{unfinished",
     )
     .unwrap();
@@ -89,6 +45,8 @@ fn selected_source_distinguishes_provenance_and_preserves_excluded_history() {
     assert!(out.contains(
         "Source input (native user provenance; human authorship and selection unverified): REVISED leave database intact"
     ));
+    assert!(out.contains("work.jq") && out.contains("Finished checking"));
+    assert!(!out.contains("private apricot grove"));
     assert!(out.contains("connector-generated input may carry the same provenance"));
     assert!(
         out.contains(
@@ -311,10 +269,9 @@ fn new_session_receives_the_previous_session_of_either_provider_in_its_checkout(
     let tmp = tempdir().unwrap();
     let (state, codex) = (tmp.path().join("state"), tmp.path().join("codex"));
     let rollout = tmp.path().join("rollout.jsonl");
-    let assistant = json!({"type":"response_item", "payload":{"type":"message", "role":"assistant", "content":[{"type":"output_text", "text":"codex stopped at step two"}]}});
     fs::write(
         &rollout,
-        input("codex task", "user") + &assistant.to_string() + "\n",
+        input("codex task", "user") + &reply("codex stopped at step two"),
     )
     .unwrap();
     let _db = bind(&codex, &rollout);
@@ -402,12 +359,11 @@ fn earlier_codex_rows_gain_their_checkout_and_long_handoffs_stay_bounded() {
     let (state, codex) = (tmp.path().join("state"), tmp.path().join("codex"));
     let rollout = tmp.path().join("rollout.jsonl");
     let long = "가".repeat(5_000);
-    let assistant = json!({"type":"response_item", "payload":{"type":"message", "role":"assistant", "content":[{"type":"output_text", "text":long}]}});
     let mut log = "not json\n".to_owned();
     for i in 0..12 {
         log += &input(&format!("{i} {long}"), "user");
     }
-    fs::write(&rollout, log + &assistant.to_string() + "\n").unwrap();
+    fs::write(&rollout, log + &reply(&long)).unwrap();
     fs::create_dir_all(&codex).unwrap();
     let threads = Connection::open(codex.join("state_5.sqlite")).unwrap();
     threads

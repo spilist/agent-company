@@ -130,6 +130,30 @@ For screen work also view [installed captures](../../../docs/Development.md#look
 Read `main_brief` from **`ac workspace show ENDPOINT KEY`** as the bound main.
 The commander view omits possible answers.
 Check `main_brief.possible_answers` and `owed_replies` even when delivery is empty.
+Before repeating an experiment, use the outgoing commission holder’s registered session ID as HOLDER in the [work index](work.jq).
+For compaction, use the confirmed provider session and engine from recovery instead.
+From the ac root, pass the same authorized snapshot to one of these filters.
+
+```sh
+ac workspace show ENDPOINT KEY | jq -er --arg holder HOLDER -f .agents/skills/relieve/work.jq
+ac workspace show ENDPOINT KEY | jq -er --arg engine ENGINE --arg provider SESSION -f .agents/skills/relieve/work.jq
+```
+
+Each page lists one record per kind, newest first, with shortened task titles where space permits.
+Add `--arg page 1` before `-f` for the next page and increment on the same snapshot.
+Missing, omitted or failed reads leave earlier work unknown.
+For a chosen ID and KIND use the command below, replacing `task ENDPOINT KEY TASK` with `show ENDPOINT KEY` for a non-task thread.
+
+```sh
+ac workspace task ENDPOINT KEY TASK | jq -e --arg id ID --arg kind KIND '
+  (if $kind == "promise" then .promises[]
+   elif $kind == "comment" then .comments[]
+   else .journal.tasks[].reports[] | select(.outcome == $kind) end)
+  | select(.id == $id)'
+```
+
+Check the evidence, revision, latest corrections and remaining owner before relying on a claim.
+Machine-only results, reruns and baseline changes may be missing.
 Check what the outgoing main asked the commander to decide in active conversations, including waits and handoff notes.
 Read the exchange and compare it with the current questions, recorded answers and standing decisions.
 If a choice is still needed and appears only in prose, [ask on the original thread](../../../web/Workspace.md#reply-from-a-delegated-cli) with `ac workspace ask THREAD TEXT`.
