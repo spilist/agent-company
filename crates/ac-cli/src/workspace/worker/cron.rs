@@ -127,21 +127,45 @@ pub(super) fn tick(
     if fs::canonicalize(state)?.starts_with(fs::canonicalize(slots::root()?)?) {
         return Err("Cron STATE must be outside the slot root so logs survive release".into());
     }
-    let recovered = super::cron_recovery::recover()?;
+    let recovery = super::cron_recovery::recover()?;
     let board = client::json_call(endpoint, key, "state", None)?;
+    let early = super::cron_work::give_back(endpoint, key, &board);
+    let early = match early {
+        Ok((_, refused)) => refused,
+        Err(error) => vec![error.to_string()],
+    };
     let tasks = ready(&board);
     let stopped = super::cron_work::stopped(&board);
     if tasks.is_empty() && stopped.is_empty() {
-        return Ok(json!({"act": "idle", "ready": 0, "recovered": recovered}));
+        return Ok(json!({
+            "act": "idle", "ready": 0, "recovered": recovery.released, "held": recovery.held,
+            "route_return": early,
+        }));
     }
     let cursor = read_cursor(state);
     let Some((index, cli)) = choose(clis, cursor, &on_path) else {
-        return Ok(json!({"act": "no_cli", "ready": tasks.len(), "wanted": clis}));
+        return Ok(
+            json!({"act": "no_cli", "ready": tasks.len(), "wanted": clis, "held": recovery.held, "route_return": early}),
+        );
     };
     let ac = std::env::current_exe()?;
     let key = fs::canonicalize(key)?;
     let owner = super::cron_recovery::owner(cli)?;
-    let claim = slots::claim(repository, &owner, "HEAD")?;
+    let claim = match slots::claim(repository, &owner, "HEAD") {
+        Ok(claim) => claim,
+        Err(error)
+            if error.to_string().starts_with("No work slot is free")
+                || error
+                    .to_string()
+                    .contains("could not be prepared and stays free") =>
+        {
+            return Ok(json!({
+                "act": "no_slot", "ready": tasks.len(), "recovered": recovery.released,
+                "held": recovery.held, "reason": error.to_string(),
+            }));
+        }
+        Err(error) => return Err(error),
+    };
     let token = claim["token"]
         .as_str()
         .ok_or("claim has no token")?
@@ -178,8 +202,13 @@ pub(super) fn tick(
     let ended = run_bounded(command, &log, limits);
     drop(guard);
     let released = super::cron_recovery::lock().and_then(|_guard| super::cron_recovery::recover());
+    let returned = client::json_call(endpoint, &key, "state", None)
+        .and_then(|board| super::cron_work::give_back(endpoint, &key, &board));
     Ok(json!({
         "act": "ran", "cli": cli, "ready": tasks.len(), "log": log,
+        "held": released.as_ref().map_or_else(|_| recovery.held.clone(), |after| after.held.clone()),
+        "routes_returned": returned.as_ref().ok().map(|(count, _)| count),
+        "route_return": returned.as_ref().map_or_else(|error| vec![error.to_string()], |(_, refused)| early.iter().chain(refused).cloned().collect()),
         "ended": match &ended { Ok(Ended::Exit(code)) => json!({"exit": code}), Ok(other) => json!(format!("{other:?}")), Err(error) => json!(error.to_string()) },
         "released": released.is_ok(),
         "release": released.err().map(|error| error.to_string()),
@@ -195,6 +224,16 @@ mod tests {
             wall: Duration::from_secs(wall),
             stall: Duration::from_secs(stall),
         }
+    }
+
+    #[test]
+    fn the_installed_unit_gives_the_wake_its_slot_count_and_runs_this_command() {
+        let unit = include_str!("../../../../../deploy/agent-company-member.service");
+        assert!(
+            unit.lines()
+                .any(|line| line == "Environment=AC_SLOT_COUNT=16")
+        );
+        assert!(unit.contains(" worker cron "));
     }
 
     #[test]
