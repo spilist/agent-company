@@ -8,7 +8,7 @@ pub(in crate::workspace) fn pane_id(pane: &str) -> bool {
         .is_some_and(|digits| !digits.is_empty() && digits.bytes().all(|c| c.is_ascii_digit()))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Default)]
 pub struct Pane {
     pub pane: String,
     pub state: String,
@@ -75,6 +75,40 @@ pub fn metrics(base: &str) -> Result<Value> {
 
 pub fn sessions(base: &str) -> Result<Vec<Pane>> {
     Ok(read::<Sessions>(base, "sessions?watcher=1")?.sessions)
+}
+
+pub fn activity(base: &str, name: &str) -> Result<Vec<Pane>> {
+    #[derive(Deserialize)]
+    struct Reading {
+        host: String,
+        sessions: Vec<Observed>,
+    }
+    #[derive(Deserialize)]
+    struct Observed {
+        session_id: Option<String>,
+        agent: Option<String>,
+        state: Option<String>,
+        state_approx: Option<bool>,
+        pending_questions: Option<u64>,
+    }
+    let reading: Reading = read(base, "sessions?watcher=1")?;
+    if reading.host != name {
+        return Err("The sessions response names another host".into());
+    }
+    Ok(reading
+        .sessions
+        .into_iter()
+        .map(|p| Pane {
+            session_id: p.session_id,
+            agent: p.agent.unwrap_or_default(),
+            state_approx: p.state_approx != Some(false)
+                || p.pending_questions.is_none()
+                || p.state.is_none(),
+            state: p.state.unwrap_or_default(),
+            pending_questions: p.pending_questions.unwrap_or_default(),
+            ..Pane::default()
+        })
+        .collect())
 }
 
 pub fn screen(base: &str, pane: &str) -> Result<String> {

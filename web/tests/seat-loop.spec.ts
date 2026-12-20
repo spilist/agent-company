@@ -233,14 +233,10 @@ for (const width of [390, 1280]) {
       await expect(strangers).not.toContainText('last asked');
       await expect(strangers).not.toContainText('refused one of its workers');
       expect(readings).toBe(1);
-      // Nothing in the list changes from here on: the open panel reads again by itself after 30 seconds
-      // and reports a loop that has gone quiet without claiming that it stopped.
       settings = { peer_request: asked(900), peer_refusal: refused(900) };
       await page.clock.fastForward(30000);
       await expect(strangers).toContainText('does not ask, so this alone does not show that it stopped');
       expect(readings).toBe(2);
-      // A reading that is never answered is given up after ten seconds; the sessions last read stay under the failure,
-      // and the notices that only an age can justify go.
       settings = null;
       await page.clock.fastForward(30000);
       await expect.poll(() => readings).toBe(3);
@@ -253,7 +249,6 @@ for (const width of [390, 1280]) {
       await expect(strangers.locator('summary')).toHaveText(names);
       await expect(strangers).not.toContainText('does not ask');
       expect(readings).toBe(3);
-      // A refusal newer than the last request shows the loop alive, so the quiet line goes.
       settings = { peer_request: asked(900), peer_refusal: refused(20) };
       await page.clock.fastForward(30000);
       await expect(strangers).toContainText('refused one of its workers');
@@ -261,7 +256,6 @@ for (const width of [390, 1280]) {
       await expect(strangers).not.toContainText('last asked');
       await expect(strangers).not.toContainText('A later reading');
       expect(readings).toBe(4);
-      // A hidden page reads nothing, and reads at once when it is shown again.
       const hide = (hidden: boolean) => page.evaluate(value => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => value }); document.dispatchEvent(new Event('visibilitychange')); }, hidden);
       await hide(true);
       await page.clock.fastForward(60000);
@@ -274,7 +268,6 @@ for (const width of [390, 1280]) {
       await shot(page, info, `unreached-${width}`);
       await shot(page, info, `host-${width}`);
       await code.click();
-      // Leaving the machine's heading ends its readings.
       await page.clock.fastForward(90000);
       await settled();
       expect(readings).toBe(5);
@@ -339,7 +332,12 @@ for (const width of [390, 1280]) {
         await expect(problem).toHaveText('Missing', { timeout: 15000 });
         await expect(detail).toContainText('laptop · agy · Missing');
         reportMissingCli(Date.now(), Date.now());
-      } else reportMissingCli(nearExpiry(), 1);
+      } else {
+        await page.clock.setSystemTime(Date.now());
+        await hide(true);
+        await hide(false);
+        reportMissingCli(nearExpiry(), 1);
+      }
       await f.apply('commander', { operation: 'seat_loop', enabled: true, skip: [], reason: 'Check peer status', expected: 0 });
       await nextPoll(page);
       if (phone) await expect(problem).toHaveAttribute('aria-pressed', 'true');
@@ -407,7 +405,8 @@ for (const width of [390, 1280]) {
       await f.connect(page);
       await page.getByRole('button', { name: 'Machines', exact: true }).click();
       const panel = page.locator('.machines');
-      await expect(panel.getByText('Ready', { exact: true })).toHaveCount(2);
+      const readyCells = panel.getByRole('button', { name: /, Ready,/ });
+      await expect(readyCells).toHaveText(Array(2).fill('Ready Unconfirmed'));
       await expect(panel.getByText('No reading', { exact: true })).toHaveCount(2);
       await expect(panel.getByRole('button', { name: /, Missing,/ })).toHaveCount(2);
       const ownCell = panel.getByRole('button', { name: /Muse, Profile\?/ }).first();
@@ -430,7 +429,7 @@ for (const width of [390, 1280]) {
       await page.keyboard.press('Tab');
       await expect(peer).toBeFocused();
       await survey(reading);
-      await expect(panel.getByText('Ready', { exact: true })).toHaveCount(4);
+      await expect(readyCells).toHaveText(Array(4).fill('Ready Unconfirmed'));
       await expect(panel).not.toContainText('no CLI survey');
       expect(await panel.locator('button').evaluateAll(buttons => buttons.every(el => el.scrollWidth <= el.clientWidth))).toBe(true);
       await shot(page, info, `peer-arrived-${width}`);

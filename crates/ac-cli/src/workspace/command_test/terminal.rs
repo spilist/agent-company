@@ -18,6 +18,8 @@ mod machine_resources;
 struct State {
     peers: Vec<Value>,
     metrics: Option<Value>,
+    sessions: Option<Value>,
+    session_reads: Vec<String>,
     metric_reads: Vec<String>,
     metrics_redirect: Option<String>,
     calls: Vec<Value>,
@@ -83,7 +85,13 @@ impl Fake {
                                         None => (404, json!({})),
                                     }
                                 } else if headers.starts_with("get /api/sessions?") {
-                                    (200, json!({"host":"fixture","sessions":[],"now":0}))
+                                    state.session_reads.push(headers);
+                                    (
+                                        200,
+                                        state.sessions.clone().unwrap_or_else(
+                                            || json!({"host":"fixture","sessions":[],"now":0}),
+                                        ),
+                                    )
                                 } else if headers.starts_with("post /api/terminal-create ") {
                                     state.calls.push(
                                         serde_json::from_slice(

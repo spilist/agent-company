@@ -27,6 +27,7 @@ fn only_commander_may_read_and_only_from_the_current_roster() {
     w.stop();
     fs::write(w.directory.path().join("overlord"), &local.address).unwrap();
     w.start();
+    let before = local.state.lock().unwrap().session_reads.len();
     assert_eq!(read(&w, "", "", None).0, 401);
     assert_eq!(read(&w, "worker-a", "", None).0, 403);
     assert_eq!(read(&w, "administration", "", None).0, 403);
@@ -40,6 +41,7 @@ fn only_commander_may_read_and_only_from_the_current_roster() {
     assert_eq!(code, 409);
     assert_eq!(result, json!({"error":"Machine roster unavailable"}));
     assert!(local.state.lock().unwrap().metric_reads.is_empty());
+    assert_eq!(local.state.lock().unwrap().session_reads.len(), before);
     local.state.lock().unwrap().peers.clear();
     let (code, result) = read(&w, "commander", "", None);
     assert_eq!(code, 200, "{result}");
@@ -95,7 +97,7 @@ fn independent_host_histories_and_controller_counts_recover_without_exposing_ide
     assert_eq!(hosts.len(), 3);
     assert_eq!(
         hosts[0],
-        json!({"host":"fixture","local":true,"metrics":null,"slots":{"held":1,"total":3},"peer_starts":null})
+        json!({"host":"fixture","local":true,"metrics":null,"activity":{"working":0,"idle":0,"waiting":0,"unknown":0,"other":0},"slots":{"held":1,"total":3},"peer_starts":null})
     );
     assert_eq!(hosts[1]["host"], "peer-host");
     assert_eq!(hosts[1]["local"], false);
@@ -116,7 +118,7 @@ fn independent_host_histories_and_controller_counts_recover_without_exposing_ide
     assert_eq!(metrics["disk"], json!({"available":0,"total":1234}));
     assert_eq!(
         hosts[2],
-        json!({"host":"quiet","local":false,"metrics":null,"slots":null,"peer_starts":{"reserved":0,"registered":1}})
+        json!({"host":"quiet","local":false,"metrics":null,"activity":null,"slots":null,"peer_starts":{"reserved":0,"registered":1}})
     );
     assert!(!result.to_string().contains("omit-this"));
     for peer in [&local, &remote, &down] {
@@ -199,4 +201,179 @@ fn the_machine_roster_is_the_only_route_even_when_a_peer_redirects() {
     assert_eq!(result["hosts"][1]["metrics"], Value::Null);
     assert_eq!(remote.state.lock().unwrap().metric_reads.len(), 1);
     assert!(other.state.lock().unwrap().metric_reads.is_empty());
+}
+
+fn registered(local: &Fake) -> Workspace {
+    let mut w = Workspace::new();
+    w.stop();
+    fs::write(w.directory.path().join("overlord"), &local.address).unwrap();
+    w.start();
+    w
+}
+
+fn status(provider: &str, state: &str) -> Value {
+    json!({"agent":"codex","session_id":provider,"state":state,"state_approx":false,"pending_questions":0,
+        "pane":"%1","latest_request":{"private":"omit-this"},"cwd":["omit-this"],"prompt":"omit-this"})
+}
+
+fn sessions(host: &Fake, name: &str, rows: Vec<Value>) {
+    host.state.lock().unwrap().sessions = Some(json!({"host":name,"sessions":rows}));
+}
+
+fn counts(working: u32, idle: u32, waiting: u32, unknown: u32, other: u32) -> Value {
+    json!({"working":working,"idle":idle,"waiting":waiting,"unknown":unknown,"other":other})
+}
+
+fn readings(w: &Workspace) -> Value {
+    let (code, response) = read(w, "commander", "", None);
+    assert_eq!(code, 200);
+    let text = response.to_string();
+    assert!(!text.contains("omit-this") && !text.contains("fixture-worker"));
+    response["hosts"].clone()
+}
+
+#[test]
+fn registered_activity_follows_live_state_and_pending_questions_without_private_fields() {
+    let local = Fake::start();
+    let w = registered(&local);
+    let mut a = status("fixture-worker-a", "working");
+    let mut b = status("fixture-worker-b", "idle");
+    b["agent"] = json!("claude");
+    for (state, pending, expected) in [
+        ("working", 0, counts(1, 1, 0, 0, 0)),
+        ("idle", 0, counts(0, 2, 0, 0, 0)),
+        ("needs_you", 0, counts(0, 1, 1, 0, 0)),
+        ("working", 1, counts(0, 1, 1, 0, 0)),
+        ("idle", 2, counts(0, 1, 1, 0, 0)),
+        ("error", 0, counts(0, 1, 0, 1, 0)),
+    ] {
+        a["state"] = json!(state);
+        a["pending_questions"] = json!(pending);
+        sessions(&local, "fixture", vec![a.clone(), b.clone()]);
+        let view = readings(&w);
+        assert_eq!(view[0]["activity"], expected);
+        assert_eq!(view[0]["metrics"], Value::Null);
+    }
+    a["state_approx"] = json!(true);
+    let shell = json!({"agent":"shell"});
+    let mut missing = status("", "idle");
+    missing["session_id"] = Value::Null;
+    let mut incomplete = status("fixture-worker-b", "idle");
+    incomplete
+        .as_object_mut()
+        .unwrap()
+        .remove("pending_questions");
+    sessions(
+        &local,
+        "fixture",
+        vec![a, missing, incomplete, shell, status("omit-this", "idle")],
+    );
+    assert_eq!(readings(&w)[0]["activity"], counts(0, 0, 0, 3, 1));
+    sessions(&local, "fixture", vec![]);
+    assert_eq!(readings(&w)[0]["activity"], counts(0, 0, 0, 0, 0));
+    let locked = local.state.lock().unwrap();
+    assert!(
+        locked
+            .session_reads
+            .iter()
+            .all(|h| h.starts_with("get /api/sessions?watcher=1 ")
+                && h.contains("\r\nx-overlord: ac")
+                && !h.contains("authorization")
+                && !h.contains("origin:"))
+    );
+}
+
+#[test]
+fn duplicate_panes_and_a_replaced_host_never_reuse_the_previous_attribution() {
+    let local = Fake::start();
+    let old = Fake::start();
+    let next = Fake::start();
+    let w = registered(&local);
+    let a = status("fixture-worker-a", "working");
+    sessions(&local, "fixture", vec![a.clone()]);
+    sessions(&old, "peer", vec![a.clone()]);
+    local.state.lock().unwrap().peers = vec![json!({"name":"peer","url":old.address})];
+    let hosts = readings(&w);
+    for i in 0..2 {
+        assert_eq!(hosts[i]["activity"], counts(0, 0, 0, 1, 0));
+    }
+    sessions(&local, "fixture", vec![]);
+    sessions(&old, "peer", vec![a.clone(), a.clone()]);
+    assert_eq!(readings(&w)[1]["activity"], counts(0, 0, 0, 2, 0));
+    next.state.lock().unwrap().metrics = Some(measurements(Vec::new()));
+    sessions(&next, "different", vec![a.clone()]);
+    local.state.lock().unwrap().peers = vec![json!({"name":"peer","url":next.address})];
+    let hosts = readings(&w);
+    assert_eq!(hosts[1]["activity"], Value::Null);
+    assert_eq!(hosts[1]["metrics"]["mem_total"], 8192);
+    next.state.lock().unwrap().sessions = Some(json!({"host":"peer","sessions":null}));
+    assert_eq!(readings(&w)[1]["activity"], Value::Null);
+    sessions(&next, "peer", vec![a]);
+    assert_eq!(readings(&w)[1]["activity"], counts(1, 0, 0, 0, 0));
+    local.state.lock().unwrap().peers.clear();
+    assert_eq!(readings(&w).as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn silent_peers_only_cost_one_timeout_for_both_independent_readings() {
+    use super::super::delivery::Overlord;
+    use std::io::{BufRead, BufReader};
+    use std::time::{Duration, Instant};
+    let local = Fake::start();
+    let w = registered(&local);
+    let silent: Vec<_> = (0..2).map(|_| Overlord::unreachable(vec![])).collect();
+    sessions(
+        &local,
+        "fixture",
+        vec![status("fixture-worker-a", "working")],
+    );
+    local.state.lock().unwrap().peers = silent
+        .iter()
+        .enumerate()
+        .map(|(i, (_, url, _))| json!({"name":format!("silent{i}"),"url":url}))
+        .collect();
+    let start = Instant::now();
+    let hosts = readings(&w);
+    assert!(start.elapsed() < Duration::from_millis(3500));
+    assert_eq!(hosts[0]["activity"], counts(1, 0, 0, 0, 0));
+    for i in 1..=2 {
+        assert_eq!(hosts[i]["metrics"], Value::Null);
+        assert_eq!(hosts[i]["activity"], Value::Null);
+    }
+    for (listener, _, _) in silent {
+        listener.set_nonblocking(true).unwrap();
+        let mut requests = Vec::new();
+        while let Ok((socket, _)) = listener.accept() {
+            socket
+                .set_read_timeout(Some(Duration::from_secs(1)))
+                .unwrap();
+            let line = BufReader::new(socket).lines().next().unwrap().unwrap();
+            requests.push(line.split_whitespace().nth(1).unwrap().to_owned());
+        }
+        requests.sort_unstable();
+        assert_eq!(
+            requests,
+            ["/api/metrics?since=0", "/api/sessions?watcher=1"]
+        );
+    }
+}
+
+#[test]
+fn reach_access_for_the_current_main_does_not_grant_the_commander_resource_view() {
+    let local = Fake::start();
+    let w = registered(&local);
+    w.apply("request","commander",json!({"operation":"open","title":"Reach","body":"Look.","requirements":"Seen.","consumer":"commander","session":null}));
+    let source = w.show()["comments"][0]["source"].clone();
+    w.apply("authority","commander",json!({"operation":"commission","role":"main","sessions":["worker-a"],"scope":{"kind":"company"},"capabilities":["manage","work"],"source":source,"reason":"Fixture main"}));
+    w.apply("bind","worker-a",json!({"operation":"bind","commission":"authority","generation":0,"session":"worker-a","reason":"Fixture main","evidence":[{"reference":"fixture","observation":"Registered"}]}));
+    let key = fs::read_to_string(w.credential("worker-a")).unwrap();
+    let reach = w
+        .http
+        .get(format!("{}/api/reach", w.endpoint))
+        .header("Authorization", format!("Bearer {}", key.trim()))
+        .call()
+        .unwrap();
+    assert_eq!(reach.status().as_u16(), 200);
+    assert_eq!(read(&w, "worker-a", "", None).0, 403);
+    assert_eq!(read(&w, "commander", "", None).0, 200);
 }

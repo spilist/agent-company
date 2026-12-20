@@ -7,7 +7,7 @@
   type Agent = Machine['agents'][number];
   const pickup = { off: 'Auto off', unobserved: 'Auto unconfirmed', test_only: 'Auto tested', in_use: 'Auto in use' };
   const reason: Record<string, [string, string]> = {
-    Fit: ['Ready', 'Login, model, monitoring and quota checks passed.'],
+    Fit: ['Ready', 'Login, model and monitoring checks passed. A free route can qualify without a quota reading.'],
     Skipped: ['Skipped', 'Excluded for this machine or for every machine in Settings → Seat loop.'],
     'Unreadable configuration': ['Config', 'Could not read the worker configuration.'],
     'Disabled, account mismatch or invalid model': ['Config', 'Check the enabled CLI, account and model.'],
@@ -18,6 +18,7 @@
     'Quota expired': ['Expired', 'The quota reading expired. A fresh check is needed.'],
     'Quota exhausted': ['At limit', 'The usage limit has been reached. Wait for the quota to reset.'],
     'Stale or clock mismatch': ['Stale', 'The check expired or the machine clocks disagree.'],
+    'Left roster': ['Unavailable', 'The current machine list no longer includes this host. Earlier reports are retained.'],
     'No reading': ['No data', 'No current CLI check is available.']
   };
   const stamp = (at: number | string) => new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
@@ -223,7 +224,7 @@
         {:else if host.checked_at == null}
           <p>Overlord lists this machine, but the workspace has no CLI survey for it. The operator can import its survey to show availability.</p>
         {:else if !host.fresh}
-          <Notice id="machines-stale" class="machine-line line-stale">The last check expired or the machine clocks disagree.</Notice>
+          <Notice id="machines-stale" class="machine-line line-stale">{host.agents.some(a => a.availability === 'Left roster') ? 'No longer in the current machine list.' : 'The last check expired or the machine clocks disagree.'}</Notice>
         {:else}
           {@const missing = host.agents.filter(a => a.profile === 'missing').map(a => a.label)}
           {#if missing.length}<Notice id="machines-pane-problem" class="machine-line">Missing from PATH and login shell · {missing.join(', ')}</Notice>{/if}

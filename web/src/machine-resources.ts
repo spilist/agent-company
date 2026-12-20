@@ -1,4 +1,6 @@
 import { parseMetrics, type Sample } from '../../vendor/overlord/web/src/metrics';
+import { elapsed } from './limits.ts';
+import type { Machine, Listing } from './workspace.ts';
 import { number, record, text } from '../../vendor/overlord/web/src/protocol';
 
 export const historyMs = 15 * 60_000;
@@ -33,15 +35,40 @@ export function resources(raw: unknown) {
     const host = text(h.host);
     if (!host || seen.has(host) || typeof h.local !== 'boolean') throw Error('Invalid machine');
     seen.add(host);
+    const panes = h.activity ? record(h.activity) : null;
     const slots = h.local && h.slots ? record(h.slots) : null;
     const starts = !h.local && h.peer_starts ? record(h.peer_starts) : null;
     return {
       host, local: h.local, metrics: observations(h.metrics),
+      activity: panes ? {
+        working: count(panes.working), waiting: count(panes.waiting), idle: count(panes.idle),
+        unknown: count(panes.unknown), other: count(panes.other),
+      } : null,
       slots: slots ? { held: count(slots.held), total: count(slots.total) } : null,
       starts: starts ? { registered: count(starts.registered), reserved: count(starts.reserved) } : null,
     };
   });
   return { end, hosts };
+}
+
+export type Roster = Pick<Machine, 'host' | 'local'>[];
+
+export function surveySeat(seat: Listing['seat'], at: number, roster?: Roster) {
+  if (!seat?.machines) return seat;
+  const machines = seat.machines.map((m): Machine => {
+    const listed = !roster || roster.some(h => h.host === m.host && h.local === m.local);
+    const valid = listed && m.checked_at != null && !elapsed(m.checked_at, at);
+    const facts = m.facts && (!listed || elapsed(m.facts.observed_at, at)) ? { ...m.facts, fresh: false } : m.facts;
+    if (!m.fresh || valid) return m.facts === facts ? m : { ...m, facts };
+    return {
+      ...m, fresh: false, facts,
+      agents: m.agents.map(a => ({
+        ...a, profile: null, route: null, availability: listed ? 'Stale or clock mismatch' : 'Left roster',
+        pickup: a.pickup === 'off' ? 'off' : 'unobserved',
+      })),
+    };
+  });
+  return { ...seat, machines };
 }
 
 export function series(samples: Sample[], key: Metric, end: number) {

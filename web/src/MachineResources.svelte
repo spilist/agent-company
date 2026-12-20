@@ -2,10 +2,10 @@
   import Notice from './Notice.svelte';
   import { diskLabel } from '../../vendor/overlord/web/src/metrics';
   import type { Listing } from './workspace.ts';
-  import { resources, series } from './machine-resources.ts';
+  import { resources, series, type Roster } from './machine-resources.ts';
   import { poll } from './rail-poll.ts';
 
-  let { root, token, seat }: { root: string; token: string; seat: Listing['seat'] } = $props();
+  let { root, token, seat, roster }: { roster: (hosts: Roster) => void; root: string; token: string; seat: Listing['seat'] } = $props();
   const kinds = [['cpu', 'CPU'], ['mem', 'Memory'], ['gpu', 'GPU']] as const;
   let reading = $state.raw<ReturnType<typeof resources>>();
   let failure = $state('');
@@ -21,6 +21,7 @@
         return;
       }
       last = next.end;
+      roster(next.hosts.map(({ host, local }) => ({ host, local })));
       reading = next;
       failure = '';
     }, denied => {
@@ -57,6 +58,20 @@
             {:else}
               <span>{clock(latest.at)}</span>
             {/if}
+          </div>
+          <div class="activity">
+            {#if h.activity}
+              {@const a = h.activity}
+              {#if a.working + a.idle + a.waiting + a.unknown + a.other === 0}
+                <span>No agent windows</span>
+              {:else}
+                {#if a.working}<strong>{a.working} working</strong>{/if}
+                {#if a.waiting}<strong class="waiting">{a.waiting} waiting</strong>{/if}
+                {#if a.idle}<span>{a.idle} idle</span>{/if}
+                {#if a.unknown}<span>{a.unknown} unknown</span>{/if}
+                {#if a.other}<span>{a.other} unregistered</span>{/if}
+              {/if}
+            {:else}<span>Activity unknown</span>{/if}
           </div>
           <div class="assignment">
             {#if h.slots}
@@ -103,7 +118,7 @@
     {/each}
   </div>
   {#if reading.hosts.length}
-    <p class="key">Slot claims and peer registrations do not measure activity. Ready agents passed the last survey.</p>
+    <p class="key">Activity counts observed agent windows. Ready counts eligible CLIs. Slots and peer starts are tracked separately.</p>
   {/if}
 {:else if failure}
   <Notice id="machine-resource-failure" class="problem">{failure}</Notice>
@@ -123,6 +138,9 @@
   .host > * { min-width: 0; overflow-wrap: anywhere; }
   .host + .host { border-top: 1px solid var(--line-strong); }
   .identity, .space { display: grid; gap: var(--g1); }
+  .activity { display: flex; flex-wrap: wrap; gap: 0 var(--g4); color: var(--fg-muted); font-size: var(--fs-ui); }
+  .activity strong { color: var(--fg); font-weight: 600; }
+  .activity .waiting { color: var(--need); }
   .assignment { color: var(--fg-muted); font-size: var(--fs-ui); }
   .assignment span::before { content: "·"; margin-right: var(--g3); }
   .assignment strong { color: var(--fg); font-weight: 500; }

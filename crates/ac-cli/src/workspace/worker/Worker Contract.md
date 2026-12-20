@@ -547,6 +547,25 @@ The server uses the [current Overlord roster](../delivery/overlord.rs#roster) an
 A missing dashboard configuration or unreadable roster fails the request.
 An individual [metrics](../delivery/overlord.rs#metrics) failure leaves that host’s `metrics` null and keeps the remaining observations.
 
+The same request reads [agent activity](../delivery/overlord.rs#activity) from `/api/sessions?watcher=1` in parallel with metrics, under independent timeouts.
+The reader decodes the host name and each pane’s agent kind, matching key, state, approximation flag and pending question count.
+It reads the registered provider keys in one query and returns only [counts of agent panes](../delivery/store/hosts/reach.rs#activity).
+A failed session reading or a reply naming another host leaves that host’s `activity` null.
+An unreadable registry leaves all activity unknown.
+An answered host with no agent panes has five zero counts.
+
+The [same verdict as reach](../delivery/store/hosts/reach.rs#verdict) identifies the one exact pane of a registered session across responding hosts.
+A duplicate on one or several hosts leaves each matching pane unknown.
+A silent host can hide another copy, so the verdict describes only the panes that answered.
+An unseen registration cannot be assigned to any machine from this reading.
+The current main’s access to `reach` does not grant access to machine resources.
+
+- `working` and `idle` count exact registered panes in those states.
+- `waiting` counts exact registered panes asking for help through `needs_you` or a pending question, which takes precedence over working or idle.
+- `unknown` counts agent panes with an approximate or ambiguous match, missing matching or state evidence, or an unrecognized registered state.
+- `other` counts identified agent panes without a matching registration.
+  Ordinary shells are excluded.
+
 `read_at_ms` records when the controller finished reading the hosts.
 Each host’s `samples` keeps at most 181 readings over the last fifteen minutes and retains the latest sample with its original `at` even when older.
 Both clocks use Unix milliseconds.

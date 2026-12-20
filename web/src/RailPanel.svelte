@@ -7,24 +7,31 @@
   import { condition, elapsed, limits } from './limits.ts';
   import { isFirst, type First, type Machine, type Workspace } from './workspace.ts';
   import { poll } from './rail-poll.ts';
+  import { surveySeat, type Roster } from './machine-resources.ts';
   let { data, root, token, open, active, whole, dismiss }: {
     data: First | Workspace; root: string; token: string;
     open: (thread: string) => void; active: 'Machines' | undefined; whole?: () => void; dismiss: () => void;
   } = $props();
   const full = $derived(isFirst(data) ? undefined : data);
   const source = $derived(data.actor === 'commander' && data.overlord);
-  const agents = $derived(!!data.seat?.machines);
   const accounts = $derived(!!data.overlord || data.actor === 'commander');
   let quotas = $state.raw<ReturnType<typeof limits>>();
   let usage = $state(false);
   let quotaError = $state('');
   let now = $state(Date.now());
+  let roster = $state.raw<Roster>();
+  const seat = $derived(surveySeat(data.seat, now, roster));
+  const agents = $derived(!!seat?.machines);
   let panel: HTMLDialogElement;
   let header: HTMLElement;
   let top = $state(0);
   let current = $state('');
+  let selected: { section: HTMLElement; offset: number } | undefined;
+  function refreshTime() { now = Date.now(); }
+  function listed(hosts: Roster) { roster = hosts; refreshTime(); }
   $effect(() => {
     if (!active) return;
+    selected = undefined;
     panel.showModal();
     panel.scrollTop = 0;
     const observer = new ResizeObserver(readSection);
@@ -33,31 +40,43 @@
     return () => { observer.disconnect(); panel.close(); };
   });
   $effect(() => {
+    roster = undefined;
     quotas = undefined;
     quotaError = '';
     usage = false;
-    if (!active || !source) return;
+    if (!active) return;
+    if (!source) {
+      refreshTime();
+      const timer = setInterval(() => { if (!document.hidden) refreshTime(); }, 15_000);
+      document.addEventListener('visibilitychange', refreshTime);
+      return () => { clearInterval(timer); document.removeEventListener('visibilitychange', refreshTime); };
+    }
     return poll(root, token, 'quotas', limits, next => {
-      now = Date.now();
+      refreshTime();
       quotas = next;
       quotaError = '';
     }, denied => {
-      now = Date.now();
+      refreshTime();
       if (denied) quotas = undefined;
-      quotaError = denied ? 'Commander access required' : 'Tokens stale · refresh failed';
-    }, () => { now = Date.now(); });
+      quotaError = denied ? 'Commander access required' : 'Account limits stale · refresh failed';
+    }, refreshTime);
   });
   function readSection() {
     const edge = header.getBoundingClientRect();
     top = Math.ceil(edge.height);
     const sections = [...panel.querySelectorAll<HTMLElement>('[data-navigation]')];
+    if (selected && (Math.abs(selected.offset - panel.scrollTop) > 1 || !sections.includes(selected.section))) selected = undefined;
     const end = panel.scrollTop && panel.scrollHeight - panel.clientHeight <= panel.scrollTop + 1;
-    current = (end ? sections.at(-1) : sections.findLast(s => s.getBoundingClientRect().top <= edge.bottom + 2) ?? sections[0])?.dataset.navigation ?? '';
+    const active = selected?.section ?? (end ? sections.at(-1) : sections.findLast(s => s.getBoundingClientRect().top <= edge.bottom + 2));
+    current = (active ?? sections[0])?.dataset.navigation ?? '';
   }
   function jump(row?: HTMLElement | null) {
     if (!row) return;
     row.focus({ preventScroll: true });
-    row.scrollIntoView({ block: 'start' });
+    row.scrollIntoView({ block: 'start', behavior: 'instant' });
+    const section = row.closest<HTMLElement>('[data-navigation]');
+    if (section) selected = { section, offset: panel.scrollTop };
+    readSection();
   }
   function showLimits(index: number) {
     jump(panel.querySelectorAll<HTMLElement>('.quota')[index]);
@@ -73,8 +92,11 @@
     {@const more = readings.slice(1)}
     <Notice id="account-reading" tag="span"><button class="brief" class:expired={!!issue || !!latest.error}
       onclick={() => showLimits(latest.index)} title="Latest account · lowest remaining window · see all limits">
-      {#if latest.error === 'Conflicting local readings'}Conflicting readings{:else if issue}{issue}{:else if low}{low.remaining}% ↻ {resetIn(low.resetsAt, now)}{/if}
-      <span>{latest.shared ? 'Shared' : 'Local'} {latest.updatedAt && latest.updatedAt <= now ? Math.floor((now - latest.updatedAt) / 60000) + 'm ago' : '· check time'}</span>
+      {#if latest.error === 'Conflicting local readings'}Conflicting readings{:else if issue}{issue}{:else if low}
+        <span>{low.label} · <strong>{low.remaining}% left</strong></span>
+        <span>{low.resetsAt ? 'Reset in ' + resetIn(low.resetsAt, now) : 'Reset unknown'}</span>
+      {/if}
+      <span>{latest.shared ? 'Shared' : 'Local'} · {latest.updatedAt && latest.updatedAt <= now ? Math.floor((now - latest.updatedAt) / 60000) + 'm ago' : 'check time'}</span>
       {#if latest.error && latest.error !== 'Conflicting local readings'}<span>{latest.error}</span>{/if}
       {#if more.length}<span class:expired={more.some(a => a.error || condition(a, now, false))}>+{more.length} {more.some(a => a.error || condition(a, now, false)) ? '· check' : 'accounts'}</span>{/if}
     </button></Notice>
@@ -90,7 +112,7 @@
     <span class="sample" class:expired={!!stale} title={'Survey · ' + new Date(sample.at).toLocaleString()}>
       {stale ? 'Stale' : sample.positive ? 'OK' : 'Limit'} {new Date(sample.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })}
     </span>
-  {:else if quotas && m.agents.find(a => a.name === cli)?.availability === 'Fit'}
+  {:else if m.agents.find(a => a.name === cli)?.availability === 'Fit'}
     <span class="sample">Unconfirmed</span>
   {/if}
 {/snippet}
@@ -137,13 +159,19 @@
   {#if active}
     {#if source}
       <section data-navigation="Resources" tabindex="-1">
-        <MachineResources {root} {token} seat={data.seat} />
+        {#key source}
+          <MachineResources {root} {token} {seat} roster={listed} />
+        {/key}
       </section>
     {/if}
     {#if agents}
       <section data-navigation="Agents" tabindex="-1">
-        <h2>Agents</h2>
-        <Machines summary={source ? summary : undefined} evidence={source ? evidence : undefined} {data} {open} reach={root.replace(/\/$/, '') + '/api/reach'} {token} />
+        <div class="guide">
+          <h2>Agents</h2>
+          {#if source}<p>Quota shows the account’s lowest remaining percentage. OK means this machine had quota at the time shown.</p>{/if}
+        </div>
+        <Machines summary={source ? summary : undefined} evidence={source ? evidence : undefined}
+          data={{ ...data, seat }} {open} reach={root.replace(/\/$/, '') + '/api/reach'} {token} />
       </section>
     {/if}
     {#if accounts}
@@ -184,12 +212,15 @@
   section + section { border-top: 1px solid var(--line); }
   section:focus { outline: none; }
   h2 { margin: 0 0 var(--g5); font: 650 var(--fs-title)/1.4 var(--sans); }
+  .guide { display: flex; align-items: baseline; flex-wrap: wrap; column-gap: var(--g7); margin-bottom: var(--g5); }
+  .guide h2, .guide p { margin: 0; }
+  .guide p { font-size: var(--fs-ui); color: var(--fg-muted); }
   .tokens details { margin-top: var(--g5); }
   .tokens summary { cursor: pointer; min-height: var(--tap); padding-block: var(--g5); }
   .tokens p, .tokens :global(.tokens-line) { margin: 0; padding-block: var(--g2); font-size: var(--fs-body); color: var(--fg-muted); }
   .tokens :global(.refresh), .expired, .brief.expired { color: var(--err); }
   .brief { display: grid; width: 100%; overflow-wrap: anywhere; min-height: var(--tap); align-content: center; background: transparent; color: var(--fg); padding: 0; text-align: left; cursor: pointer; }
-  .brief, .sample { font-size: var(--fs-ui); font-variant-numeric: tabular-nums; }
+  .brief, .sample { font: inherit; font-size: var(--fs-ui); font-variant-numeric: tabular-nums; }
   @media (max-width: 920px), (max-height: 540px) {
     header, section { padding-inline: var(--space-overview-start) var(--space-overview-end); }
     .rail-panel { width: 100vw; height: 100dvh; border: 0; border-radius: 0; }

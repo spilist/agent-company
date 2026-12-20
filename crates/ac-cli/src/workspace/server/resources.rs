@@ -3,7 +3,10 @@ use super::{
 };
 use crate::{
     slots,
-    workspace::{delivery::overlord, worker::machines},
+    workspace::{
+        delivery::{self, overlord},
+        worker::machines,
+    },
 };
 use axum::extract::RawQuery;
 use serde_json::Value;
@@ -71,8 +74,12 @@ pub(super) async fn snapshot(
     }
     blocking(move || {
         let (base, _) = app.overlord.as_ref().ok_or("Overlord is not configured")?;
-        let readings = sidebar::host_readings(base, overlord::metrics)
-            .map_err(|_| "Machine roster unavailable")?;
+        let hosts = overlord::hosts(base).map_err(|_| "Machine roster unavailable")?;
+        let (readings, activity) = std::thread::scope(|scope| {
+            let activity = scope.spawn(|| delivery::activity(&app.root, &hosts).ok());
+            let readings = sidebar::host_readings(&hosts, overlord::metrics);
+            (readings, activity.join().ok().flatten())
+        });
         let read_at = std::time::UNIX_EPOCH.elapsed()?.as_millis() as u64;
         let counts = machines::peer_counts(&app.root).ok();
         let hosts: Vec<_> = readings.into_iter().enumerate().map(|(i, (host, raw))| {
@@ -85,7 +92,8 @@ pub(super) async fn snapshot(
                 })
             };
             let metrics = raw.and_then(|v| metrics(v, read_at));
-            json!({"host":host,"local":local,"metrics":metrics,"slots":slots,"peer_starts":peer_starts})
+            let activity = activity.as_ref().and_then(|a| a.get(&host));
+            json!({"host":host,"local":local,"metrics":metrics,"slots":slots,"peer_starts":peer_starts,"activity":activity})
         }).collect();
         Ok(json!({"read_at_ms":read_at,"hosts":hosts}))
     }).await
