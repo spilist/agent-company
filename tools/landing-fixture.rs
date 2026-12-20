@@ -58,7 +58,6 @@ fn github(dir: &Path, args: &[&str]) {
         ("GET", "pulls/7/reviews?per_page=1", []) => "reviews",
         ("GET", "pulls/7/comments?per_page=1", []) => "inline",
         ("GET", query, []) if queue && query.starts_with("pulls?") => {
-            // Simulate another report landing while the list request is in flight.
             if let Ok(phase) = fs::read_to_string(dir.join("advance-on")) {
                 let git = |args: &[&str]| {
                     let out = std::process::Command::new("/usr/bin/git")

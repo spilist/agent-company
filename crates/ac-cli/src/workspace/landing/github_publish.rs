@@ -280,8 +280,6 @@ pub fn publish(
     publish_checked(&client, report, commit, checkout, git, store, || Ok(()))
 }
 
-/// Revalidate the reviewed base after any remote lookup and public-history scan.
-/// An existing or uncertain PR still follows the ordinary observation path.
 pub(super) fn publish_checked(
     client: &super::github::GitHub<'_>,
     report: &str,
