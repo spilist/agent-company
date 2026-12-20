@@ -118,7 +118,13 @@ fn a_designated_reviewer_rejects_and_accepts_the_same_task_while_no_main_is_boun
     session(&w, "reviewer-2");
     let id = open(&w, "result", "worker-a", "reviewer-1");
     let stalled = open(&w, "stalled", "worker-b", "commander");
-    grant(&w, "worker-a-work", "worker-a", &id, json!(["work"]));
+    grant(
+        &w,
+        "worker-a-work",
+        "worker-a",
+        &id,
+        json!(["work", "assess"]),
+    );
     grant(
         &w,
         "reviewer-1-assess",
@@ -160,7 +166,7 @@ fn a_designated_reviewer_rejects_and_accepts_the_same_task_while_no_main_is_boun
         "author",
         "worker-a",
         assess(&w, &id, "ws-first-report", "accept"),
-        AUTHORITY,
+        CONSUMER,
     );
     w.apply(
         "reject",
@@ -266,7 +272,13 @@ fn a_correction_or_revoked_designation_stops_the_old_reviewer_and_the_new_one_fi
     );
     let stale = assess(&w, &id, "ws-first-report", "reject");
     w.apply("correct","commander",json!({"operation":"revise","task":id,"expected":basis(&w,&id),"title":"moved","requirements":"The delivered result is correct.","consumer":"reviewer-2","reason":"The reviewer is reassigned."}));
-    refuse(&w, "stale", "reviewer-1", stale, "must match");
+    refuse(
+        &w,
+        "stale",
+        "reviewer-1",
+        stale,
+        "Expected task revision and generation must match",
+    );
     let second = take(&w, "second-take", "worker-a", &id);
     report(
         &w,
@@ -318,7 +330,13 @@ fn a_role_designation_waits_for_its_seat_while_a_personal_designation_finishes()
     };
     seat("seat-1", "main-1");
     let personal = open(&w, "personal", "worker-a", "reviewer-1");
-    grant(&w, "worker-a-role", "worker-a", &by_role, json!(["work"]));
+    grant(
+        &w,
+        "worker-a-role",
+        "worker-a",
+        &by_role,
+        json!(["work", "assess"]),
+    );
     grant(
         &w,
         "worker-a-personal",
@@ -347,7 +365,7 @@ fn a_role_designation_waits_for_its_seat_while_a_personal_designation_finishes()
     for (key, who, reason) in [
         ("old-main", "main-1", CONSUMER),
         ("other", "main-2", CONSUMER),
-        ("author", "worker-a", AUTHORITY),
+        ("author", "worker-a", CONSUMER),
     ] {
         refuse(
             &w,
