@@ -14,7 +14,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
     let (token, tree, files, record) = held(name)?;
     let (base, admin) = (base()?, store.join("administration.key"));
     let starter = Path::new(starter);
-    let entered = fs::read_to_string(files.join("entered")).is_ok();
+    let entered = files.join("entered").try_exists()?;
     let (status, marked, child) = window::markers(&token, &files)?;
     let ours = |p: &&overlord::Pane| {
         let shell = json!(p.pid) == record["pid"] && json!(p.started) == record["started"];
@@ -115,7 +115,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
     } else {
         super::generated::stand(&facts)
     };
-    let natural = super::generated::natural_exit(&facts, record["agent"] == "pi");
+    let natural = super::generated::natural_exit(&facts, record["agent"] == "pi", entered);
     let standing = super::generated::after_entry(natural, facts.exited, facts.gone, standing);
     let worker_key = credentials::path(store, Some(name))?;
     let registered = named(&view["sessions"], "id", &json!(name))
@@ -446,9 +446,13 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
                         recheck()?;
                     } else {
                         super::reclaim::return_to_ready(endpoint, starter, name, &record["task"])?;
-                        if natural {
-                            window::require_vacancy(&base, &record, &tree)?;
-                        } else if let Some(pane_id) = record["pane"].as_str()
+                    }
+                    if natural {
+                        window::require_vacancy(&base, &record, &tree)?;
+                    }
+                    if !displaced {
+                        if !natural
+                            && let Some(pane_id) = record["pane"].as_str()
                             && overlord::sessions(&base)?.iter().any(|p| here(&p))
                         {
                             overlord::close(&base, pane_id)?;

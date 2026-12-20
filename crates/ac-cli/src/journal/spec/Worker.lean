@@ -395,7 +395,8 @@ theorem restart_cleanup_needs_exit (gone exited rested pending : Bool) :
   cases gone <;> cases exited <;> cases rested <;> cases pending <;> decide
 
 /-- A managed Pi entry uses exec. A sent key is neither a child status nor permission to close. -/
-def naturalExit (f : Facts) (pi : Bool) : Bool := pi && (f.registered || f.taken || f.reported)
+def naturalExit (f : Facts) (pi entered : Bool) : Bool :=
+  pi && (entered || f.registered || f.taken || f.reported)
 
 def afterEntry (natural exited gone : Bool) (s : Standing) : Standing :=
   if natural then
@@ -405,10 +406,11 @@ def afterEntry (natural exited gone : Bool) (s : Standing) : Standing :=
     | _ => s
   else s
 
-theorem natural_exit_never_closes (f : Facts) (pi : Bool) (s : Standing) (h : naturalExit f pi = true) :
-    let act := (afterEntry (naturalExit f pi) f.exited f.gone s).act
+theorem natural_exit_never_closes (f : Facts) (entered : Bool) (s : Standing)
+    (h : entered || f.registered || f.taken || f.reported) :
+    let act := (afterEntry (naturalExit f true entered) f.exited f.gone s).act
     act ≠ .close ∧ (act = .release ↔ s = .released ∧ f.exited ∧ f.gone) := by
-  rw [h]
+  simp only [naturalExit, Bool.true_and, h]
   cases s <;> cases f.exited <;> cases f.gone <;> decide
 
 local macro "facts" : tactic => `(tactic| (intro f; unfold stand; grind [Standing.act]))

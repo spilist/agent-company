@@ -21,6 +21,45 @@ pub(super) fn report(w: &Workspace, name: &str, task: &str) {
 }
 
 #[test]
+fn a_pi_peer_still_needs_a_vacant_slot_after_finish_removed_its_key() {
+    let w = controller(&["fixture"], &[]);
+    let peer = Peer::new(&w);
+    let tree = peer.slot().join("tree");
+    let files = tree.join(".worker/.ac");
+    switch(&w, "on", true, &[], 0);
+    peer.stand.set(vec![peer.shell()]);
+    let start = peer.step(&w)["reserve"].clone();
+    let name = start["name"].as_str().unwrap();
+    let path = files.join("worker.json");
+    let mut record: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    record["agent"] = json!("pi");
+    fs::write(path, record.to_string()).unwrap();
+    fs::write(files.join("entered"), "123").unwrap();
+    fs::write(files.join("agent"), "180").unwrap();
+    peer.stand.set(vec![pane("%5", "pi", "native", "running", json!({"pid":180,"started":9,"cwd":record["cwd"]}))]);
+    assert_eq!(peer.follow(&w)["act"], "register");
+    w.apply("take", name, json!({"operation":"take","task":TASK,"expected":w.basis_for(TASK)}));
+    report(&w, name, TASK);
+    fs::write(files.join("exit"), "").unwrap();
+    fs::write(files.join("status"), "0").unwrap();
+    let done = answer(&w, "fixture", json!({"op":"finish","name":name,"gone":true}));
+    assert_eq!(done["act"], "finished");
+    fs::remove_file(peer.store.join(format!("credentials/{name}.key"))).unwrap();
+    let count = peer.stand.posts(200).len();
+    for cwd in [tree.join("src"), PathBuf::from("unreadable")] {
+        peer.stand.set(vec![pane("%8", "shell", "", "running", json!({"pid":122,"started":10,"cwd":cwd}))]);
+        assert!(!peer.tick(&w).status.success());
+        assert!(files.exists());
+    }
+    peer.stand.set(vec![peer.shell()]);
+    assert_eq!(peer.follow(&w)["act"], "wait");
+    peer.stand.set(vec![]);
+    assert_eq!(peer.follow(&w)["act"], "release");
+    assert!(!files.exists());
+    assert_eq!(peer.stand.posts(200).len(), count);
+}
+
+#[test]
 fn a_reported_worker_held_on_unreadable_input_blocks_neither_its_peer_nor_new_work() {
     let mut w = controller(&["fixture"], &["second"]);
     let peer = Peer::new(&w);

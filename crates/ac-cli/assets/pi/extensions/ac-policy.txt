@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth } from "@earendil-works/pi-tui";
 
 const PROVIDER = "opengateway";
@@ -163,31 +163,51 @@ export default function (pi: ExtensionAPI) {
 	};
 
 	// User commands outlive extension reloads and run separately from agent turns.
-	const slot = Symbol.for("ac.pi.bashObserver");
-	const runtime = globalThis as typeof globalThis & { [slot]?: Set<() => boolean> };
+	type Queue = {
+		history: ExtensionContext["sessionManager"];
+		leaf: string | null;
+		next: number;
+		commands: { start: number; command: string; excludeFromContext: boolean }[];
+	};
+	const slot = Symbol.for("ac.pi.bashQueues");
+	const runtime = globalThis as typeof globalThis & { [slot]?: Map<string, Queue> };
 	pi.on("user_bash", ({ command, excludeFromContext }, ctx) => {
+		const pending = runtime[slot];
+		if (!pending) return;
 		const history = ctx.sessionManager;
+		const session = history.getSessionId();
 		const start = history.getEntries().length;
-		let leaf = history.getLeafId();
-		runtime[slot]?.add(() => {
-			const current = history.getLeafId();
-			if (leaf === current) return false;
-			leaf = current;
-			return history.getEntries().slice(start).some(entry => entry.type === "message" &&
-				entry.message.role === "bashExecution" && entry.message.command === command &&
-				entry.message.excludeFromContext === excludeFromContext);
-		});
+		const queue: Queue = pending.get(session) ?? { history, leaf: history.getLeafId(), next: start, commands: [] };
+		queue.commands.push({ start, command, excludeFromContext });
+		pending.set(session, queue);
 	});
+
+	function settled(session: string, queue: Queue): boolean {
+		const { history, commands } = queue;
+		const leaf = history.getLeafId();
+		if (history.getSessionId() !== session || leaf === queue.leaf) return false;
+		queue.leaf = leaf;
+		const entries = history.getEntries();
+		for (; queue.next < entries.length; queue.next++) {
+			const entry = entries[queue.next];
+			if (entry.type !== "message" || entry.message.role !== "bashExecution") continue;
+			const { command, excludeFromContext } = entry.message;
+			const index = commands.findIndex(c => c.start <= queue.next &&
+				c.command === command && c.excludeFromContext === excludeFromContext);
+			if (index >= 0) commands.splice(index, 1);
+		}
+		return commands.length === 0;
+	}
 
 	pi.on("session_start", ({ reason }, ctx) => {
 		if (ctx.mode !== "tui") return;
-		if (reason === "startup") runtime[slot] ??= new Set();
+		if (reason === "startup") runtime[slot] ??= new Map();
 		const pending = runtime[slot];
 		ctx.ui.setWidget("ac-input", (tui, theme) => ({
 			invalidate() {},
 			render(width) {
 				if (!pending) return [truncateToWidth(theme.fg("warning", "AC Pi startup unverified"), width)];
-				for (const finished of pending) if (finished()) pending.delete(finished);
+				for (const [session, queue] of pending) if (settled(session, queue)) pending.delete(session);
 				const model = ctx.model;
 				const verified = model?.provider === PROVIDER && model.id === MODEL &&
 					model.api === "openai-completions" && model.reasoning === false && model.contextWindow === 1_000_000;

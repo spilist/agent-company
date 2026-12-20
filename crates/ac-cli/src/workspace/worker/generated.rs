@@ -389,8 +389,8 @@ pub fn peer_stand(f: &Facts, retiring: bool) -> Standing {
 /// A managed Pi entry uses exec. A sent key is neither a child status nor permission to close.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn natural_exit(f: &Facts, pi: bool) -> bool {
-    pi && ((f.registered || f.taken) || f.reported)
+pub fn natural_exit(f: &Facts, pi: bool, entered: bool) -> bool {
+    pi && (((entered || f.registered) || f.taken) || f.reported)
 }
 
 #[rustfmt::skip]
@@ -749,7 +749,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "claim_ended" => claim_ended(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "exit_refusal" => exit_refusal(&<Option<String>>::read(&args[0]), Case::read(&args[1]), &<String>::read(&args[2])).show(),
         "peer_stand" => peer_stand(&<Facts>::read(&args[0]), Case::read(&args[1])).show(),
-        "natural_exit" => natural_exit(&<Facts>::read(&args[0]), Case::read(&args[1])).show(),
+        "natural_exit" => natural_exit(&<Facts>::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "after_entry" => after_entry(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "restart_standing" => restart_standing(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "advance" => advance(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),

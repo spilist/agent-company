@@ -209,25 +209,27 @@ An old marker, a clipped line, an unreadable editor or a dialog blocks guarded i
 A draft consisting of spaces still counts as draft text.
 The check cannot exclude a change after capture.
 
-User shell commands can continue during extension reload.
-The observer keeps pending checks in process memory and looks for a new matching result in the originating session when its leaf changes.
-It neither runs the command nor changes its result.
+Pi can defer a shell result until the streaming turn settles, and commands can continue during extension reload.
+The observer keeps a queue and a position in the append-only history of each originating session in process memory.
+When the leaf changes, each new result can clear just one pending command with the same text and context flag that started before the result.
+Two identical commands therefore need two results even if both started before the first result appeared.
 A missing result or a first load via reload leaves the check unconfirmed.
 This assumes the managed extension set and Pi 1.10.0 events.
 Upgrade the [native observer](<../../../../../docs/design/reviews/Native Worker Observations.md>) and run `ac worker install-pi` on each worker host for new sessions.
 An unowned or locally edited policy needs its owner's attention.
 
-After registration with a worker key and grant, take or report, [afterEntry](../../journal/spec/Worker.lean) keeps both local and peer Pi entries from closing the pane.
+The [entry mark](mod.rs#enter), registration with a worker key and grant, take or report each make [afterEntry](../../journal/spec/Worker.lean) wait for a local or peer Pi pane to disappear.
+The entry mark survives key removal, so [a peer retry](../command_test/peer_retire.rs#a_pi_peer_still_needs_a_vacant_slot_after_finish_removed_its_key) still checks occupancy after the controller has confirmed completion.
 The worker runs through `exec`.
 A successful Ctrl-D request records an exit request only.
 Release requires the recorded child status and a missing original pane, then [a fresh query](../../../../../vendor/overlord/src/daemon/routes.rs) of pane IDs and working directories on the worker host.
 The [tmux query](../../../../../vendor/overlord/src/tmux.rs#occupancy) bypasses the session cache, gives the child one second and requires the final marker after all rows.
 The same pane ID, any pane in the slot directory or its descendants, an old daemon, or an incomplete or failed query keeps the claim.
-The [last check](window.rs#require_vacancy) repeats the query before local credential removal or the peer's finish request.
+The [last check](window.rs#require_vacancy) repeats the query before local release and on both sides of the peer's finish request.
 If a pane appears during cleanup the claim stays held and no close keys are sent.
-The local grant may already have been revoked.
+The local grant may already have been revoked, or both peer keys removed.
 A new occupant can still arrive after the last query.
-A failed startup before registration retains the existing cleanup path.
+A failed launch clears the entry mark and retains the existing cleanup path.
 
 Pi's `--no-session` subagents report usage in their parent tool result together with a stable response identity, provider and model, request timestamp and counters for each assistant response. Tokens validates those response sums against the aggregate, stores each response at its own request time so parallel and boundary-crossing children are not charged to the parent result time, and withholds aggregates that lack that evidence. It reads records with a stable call/result identity, preserves valid siblings, derives outstanding calls from persisted assistant tool calls and requires their recorded mode, ordered agents and consecutive one-based chain step identities, and marks missing, malformed, empty, partial or interrupted results as incomplete instead of estimating them. Persisted Pi auxiliary usage with provider, model and counters is charged under its stable record id; compaction and branch-summary usage without attribution, and unknown usage-bearing records, become gaps. Opengateway reports tokens but no provider cost, so Tokens retains the same token basis without inventing a price. `AC_WORKER_CONCURRENCY_PI` is validated from 1 through 1024 when selection records the worker and that recorded effective limit, rather than the later pane environment, controls every named, automatic and resumed start (default one). One user-owned host database holds the policy state, so separate Pi configuration directories share capacity. A SQLite immediate transaction reads the maximum outstanding cooldown, rejects participating workers with different configured limits, and admits or waits under one lock; live claims remain until release and abandoned or PID-reused claims are removed inside that same transaction. A typed 429 with a usable Retry-After records its deadline; a headerless or invalid-header 429 records a bounded shared fallback cooldown so waiting workers do not immediately repeat it. Provider-level retries are refused so every Pi retry returns through admission, cache warming is stopped before dispatch, and automatic and manual compaction and summary-producing tree navigation are cancelled because Pi's summary requests bypass provider admission and persisted message usage. Capacity claims record the Linux process birth token with the PID and recover a claim only while both still identify the claimant, so PID reuse cannot retain abandoned capacity. The installed policy is inactive outside an ac worker, which selects it with an environment marker inherited only by that worker's managed children. A refused model, admission, cooldown write or claim release exits the request process instead of returning after Pi catches an extension exception.
 
