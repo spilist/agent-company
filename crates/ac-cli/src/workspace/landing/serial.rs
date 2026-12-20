@@ -60,7 +60,7 @@ pub(in crate::workspace) fn gate_passed(db: &Connection, report: &str) -> Result
     )?)
 }
 
-pub(super) fn checkout() -> Result<PathBuf> {
+pub(in crate::workspace) fn checkout() -> Result<PathBuf> {
     let repo = PathBuf::from(env::var("AC_LANDING_GITHUB_CHECKOUT")?).canonicalize()?;
     if !repo.join(".git").is_dir() {
         return Err("The automatic queue requires the primary checkout".into());

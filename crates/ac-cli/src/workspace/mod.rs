@@ -57,6 +57,7 @@ mod types;
 mod upgrade;
 pub mod vault;
 mod verdict_delivery;
+mod verify_receipt;
 mod watch;
 mod wiki;
 mod wip;

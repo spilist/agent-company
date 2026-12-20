@@ -1,6 +1,12 @@
 use super::{Result, command, env, fs, output, run, suite};
 use std::{path::Path, process::Command};
 
+pub fn invoked(argv: &[String]) -> bool {
+    Path::new(&argv[0])
+        .file_name()
+        .is_some_and(|name| name == "pre-commit")
+}
+
 pub fn guard() -> Result {
     let status = command("git")
         .args([

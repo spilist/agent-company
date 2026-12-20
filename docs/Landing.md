@@ -86,7 +86,16 @@ For friction first seen after reporting, the author or main adds the same kind o
 Use only with an explicit queue prompt for a public ac change.
 Workers still use a local `worker/NAME` branch, a public identity, the full gate, both critiques and the privacy inspection under **Worker publication**.
 Run `git fetch origin main` and `cargo run --quiet --locked -- docs public "$(git rev-parse HEAD)"`.
-A gate-failed ac report shows `Gate failed · not queued` on its Board row with the observation, and the supervisor posts one main repair comment per task and commit asking for a same-tree verification rerun; the unchanged resume loop restarts the worker from that trigger, capped at one automatic retry per commit. Before reporting, the worker pushes only its `worker/<session>` handoff ref so another machine can continue the commit after rejection or reassignment; the queue and resumed workers fetch missing commits from those refs. Pull requests, merge and external review remain with the queue.
+A gate-failed ac report shows `Gate failed · not queued` on its Board row with the observation, and the supervisor posts one main repair comment per task and commit asking for a same-tree verification rerun; the unchanged resume loop restarts the worker from that trigger, capped at one automatic retry per commit. Before reporting, the worker pushes only its `worker/<session>` handoff ref and its tree's `refs/ac-verify/<tree>` receipt ref (a second `git push` with a `+` refspec, made only when `cargo xtask verify` stored it) so another machine can continue the commit after rejection or reassignment; the queue and resumed workers fetch missing commits from those refs. Pull requests, merge and external review remain with the queue.
+A queue report also needs a verification receipt for its commit tree: the shared Git receipt under `ac-verify/receipts/<tree>` written alongside the reuse marker by a passing `cargo xtask verify` for that tree and observed environment.
+The receipt records the tree, the tool-environment fingerprint compared before and after the run and the elapsed milliseconds; the queue reads the receipt in the primary checkout, checks that the receipt tree matches the report commit tree and stores the outcome.
+Any scoped `cargo xtask verify` run that records this receipt (including the macOS scope) is admissible; merged-tree CI still owns the full gate.
+A missing, unreadable, malformed or other-tree receipt leaves the report outside the queue, and its Board row shows `Queue blocked · <reason>` on the Home blocked list.
+The receipt is a process record rather than a signature, and anyone who can write the shared checkout or push to `origin` can forge one for a tree they name, so the queue trusts those writers.
+`cargo xtask verify` also stores it as the blob `refs/ac-verify/<tree>`; a worker in another clone pushes that ref with its handoff, and when the shared checkout has no receipt the queue fetches that one ref from `origin`, requires a blob under 512 bytes whose tree equals the report commit tree and never copies it into the checkout's own receipts.
+Without either source the report stays outside the queue with the reason naming the ref, and the queue re-checks every pass, so verifying that commit in any clone and pushing the ref admits the same report without a new report.
+A report from a worker that predates this ref is repaired the same way: run `cargo xtask verify` for its commit in any clone and push the ref; nothing is copied from a remote file by hand.
+The receipt is written only for a clean committed tree, so verify the committed head (or commit and verify again).
 Leave the clean branch in the shared repository and report that full commit with a passing gate.
 The supervisor owns the push, PR and external review.
 Skip the manual publication steps, including the worker receipt.
@@ -718,7 +727,7 @@ cmp "$recovery/ac" "$(cat "$recovery/path")"
 ```
 
 If units stopped or any installed component changed, restore the previous service as follows.
-This build migration changes no store schema.
+This build adds only the additive `workspace_verification_receipts` table on the next writer transaction while keeping schema version 27; older binaries still read the same live journal.
 Keep the live journal and newer writes in place.
 For a separate data migration, reconcile later writes before any [store restoration](../web/Workspace.md).
 
