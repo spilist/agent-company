@@ -21,6 +21,14 @@ fn scoped(entry: &str) -> (&str, Option<String>) {
 }
 
 impl Settings {
+    pub(crate) fn from_entries(skip: Vec<String>) -> Self {
+        Self {
+            enabled: true,
+            skip,
+            version: 0,
+        }
+    }
+
     #[cfg(test)]
     pub(crate) fn skipping(skip: &[&str]) -> Self {
         Self {

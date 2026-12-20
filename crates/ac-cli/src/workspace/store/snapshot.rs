@@ -354,6 +354,7 @@ fn project(
         links,
         repositories,
         stats,
+        reviewers: worker::reviewer::snapshot_for(root, &comments, &threads),
         schedules: schedule::project(tx)?,
         journal,
         sessions,
@@ -403,7 +404,7 @@ fn tag(
     let count = serde_json::to_string(&observed.occurrences)?;
     let overdue = promises::overdue_tag(tx)?;
     let perf = serde_json::to_string(&observed.performance)?;
-    let machines = worker::machines::tag(root);
+    let machines = worker::reviewer::worker_tag(root);
     let archive = history::terminal::stamps(root);
     let devices = &observed.devices;
     let catalogs = observed.repositories.catalog_stamp();

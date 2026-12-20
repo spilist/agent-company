@@ -4,6 +4,7 @@ pub(super) const HELP: &str = "usage: ac worker start STORE ENDPOINT KEY NAME TA
        ac worker shortcut HOST CWD PROVIDER_SESSION queue|steer
        ac worker pass STORE ENDPOINT KEY NAME
        ac worker enter NAME
+       ac worker reviewer STORE ENDPOINT KEY THREAD PROMPT_FILE [AGENT[:MODEL]] --subject proposal:<id>:<digest>|commit:<oid> [--tree DIR] [--seconds N] [--id reviewer-ID]
        ac worker review PR HEAD
        ac worker screens MERGE
        ac worker land ENDPOINT KEY TASK PR routine|decision [--review REPORT FILE]
@@ -25,6 +26,10 @@ the paired photographs in .git/ac-screens/MERGE for land. See docs/Landing.md.
 review reads the independent review on spilist/agent-company. land is a manual main-only
 merge from the primary checkout, leaving .git/ac-landing-pending until installation.
 merged checks that reservation and the exact push CI. See docs/Landing.md.
+reviewer runs one non-interactive independent reviewer as a worker CLI with the same profile,
+account, rotation and vault decision as a start, pins the proposal digest or full commit,
+enforces read-only CLI flags, records session/model/tokens/result and failures in the task thread
+and the local ledger, and returns the comment ID as receipt only on a complete success.
 integrations reads every open integration pull request from the primary checkout and says what
 the queue does with it and why. It closes and fetches nothing; rebuilding an integration writes
 only unreferenced Git objects. --check prints one line and exits 1 when a pull request is left
