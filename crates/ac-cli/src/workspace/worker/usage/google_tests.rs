@@ -8,7 +8,7 @@ fn google_weekly_sample_uses_one_7d_window_and_skips_duplicate_labels() -> Resul
     let dir = tempfile::tempdir()?;
     sample(
         dir.path(),
-        &json!({"accounts":[{"provider":"google","id":id,"updated_at":now,"windows":[
+        &json!({"accounts":[{"provider":"google","gemini":true,"id":id,"updated_at":now,"windows":[
             {"label":"7d","remaining":70,"resets_at":reset},
             {"label":"5h","remaining":50,"resets_at":now / 1000 + 600}
         ]}]}),
@@ -22,7 +22,8 @@ fn google_weekly_sample_uses_one_7d_window_and_skips_duplicate_labels() -> Resul
     let duplicate = tempfile::tempdir()?;
     sample(
         duplicate.path(),
-        &json!({"accounts":[{"provider":"google","id":id,"updated_at":now,"windows":[
+        &json!({"accounts":[{"provider":"google","gemini":true,"id":id,"updated_at":now,"windows":[
+            {"label":"5h","remaining":20,"resets_at":reset},
             {"label":"7d","remaining":70,"resets_at":reset},
             {"label":"7d","remaining":20,"resets_at":reset}
         ]}]}),

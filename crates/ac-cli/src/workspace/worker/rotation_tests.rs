@@ -241,6 +241,7 @@ fn google_usage_is_assignable_only_with_matching_account_windows() {
         json!({"accounts":[{
             "id":id,
             "provider":"google",
+            "gemini":true,
             "updated_at":updated_at,
             "windows":[
                 {"label":"7d","remaining":remaining,"resets_at":now / 1000 + 3600},
@@ -256,6 +257,20 @@ fn google_usage_is_assignable_only_with_matching_account_windows() {
         "error":"usage unavailable"
     }]});
     let error = choose(dir.path(), &config, &mismatched).unwrap_err();
+    let mut prior = sample(86.0, now);
+    prior["accounts"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("gemini");
+    assert!(choose(dir.path(), &config, &prior).is_err());
+    for broken in [
+        json!([]),
+        json!([{"label":"7d","remaining":20,"resets_at":now / 1000 + 600}]),
+    ] {
+        let mut partial = sample(86.0, now);
+        partial["accounts"][0]["windows"] = broken;
+        assert!(choose(dir.path(), &config, &partial).is_err());
+    }
     assert!(
         error.to_string().contains("0 exhausted, 1 unknown"),
         "{error}"

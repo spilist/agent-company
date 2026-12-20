@@ -94,16 +94,74 @@ fn google_uses_the_gemini_group_once_for_the_one_point_six_payload() {
 }
 
 #[test]
+fn google_requires_one_identifiable_gemini_group() {
+    let group = |name: &str, fraction: f64| {
+        json!({"name":name,"buckets":[
+            {"name":"Weekly Limit Remaining","remaining_fraction":fraction,"reset_time":1800000000},
+            {"name":"Five Hour Limit Remaining","remaining_fraction":fraction,"reset_time":1800000600}
+        ]})
+    };
+    let gemini = group("Gemini Models", 0.25);
+    let other = group("Claude and GPT models", 0.86);
+    let similar = group("Non-Gemini Models", 0.86);
+    let unknown = json!({"buckets":gemini["buckets"]});
+    let mut duplicate = gemini.clone();
+    duplicate["buckets"]
+        .as_array_mut()
+        .unwrap()
+        .push(group("Gemini Models", 0.0)["buckets"][0].clone());
+    let mut partial = gemini.clone();
+    partial["buckets"].as_array_mut().unwrap().pop();
+    let mut bad_reset = gemini.clone();
+    bad_reset["buckets"][0]["reset_time"] = json!("invalid");
+    let read = |groups: Value| {
+        let mut out = new_account("google", "account-private", 1000);
+        parse_google_payload(&mut out, &json!({"command":{"data":{"groups":groups}}}));
+        out
+    };
+    for groups in [
+        other.clone(),
+        json!([other]),
+        json!([other, group("GPT Models", 0.86)]),
+        json!([gemini, group("Gemini Models", 0.86)]),
+        json!([similar, other]),
+        json!([unknown]),
+        unknown,
+        duplicate,
+        partial,
+        bad_reset,
+        group("Gemini Models", 1.01),
+        group("Gemini Models", -0.1),
+    ] {
+        let out = read(groups);
+        assert_eq!(out["windows"], json!([]));
+        assert_eq!(out["error"], "usage unavailable");
+        assert!(out.get("gemini").is_none());
+    }
+    for groups in [json!([similar, gemini]), json!([gemini]), gemini] {
+        let out = read(groups);
+        assert!(out["error"].is_null());
+        assert_eq!(out["windows"].as_array().unwrap().len(), 2);
+        assert_eq!(out["windows"][0]["remaining"], 25.0);
+    }
+}
+
+#[test]
 fn google_normalizes_and_redacts_credentials() {
     let mut google_out = new_account("google", "private@example.com", 1000);
     let payload = json!({
         "command": {
             "data": {
                 "groups": {
+                    "name": "Gemini Models",
                     "buckets": [{
                         "display_name": "Weekly Limit Remaining",
                         "remaining_fraction": 0.98,
                         "reset_time": 1800000000,
+                    }, {
+                        "display_name": "Five Hour Limit Remaining",
+                        "remaining_fraction": 0.25,
+                        "reset_time": 1800000600,
                     }]
                 }
             }
@@ -262,6 +320,7 @@ fn google_usage_is_attributed_only_when_post_usage_status_matches_and_recovers()
     let out = google(&env).unwrap();
     assert_eq!(out["id"], alpha);
     assert_eq!(out["windows"].as_array().unwrap().len(), 2);
+    assert_eq!(out["gemini"], true);
     assert_eq!(out["windows"][0]["remaining"].as_f64().unwrap().round(), 25.0);
     assert!(out["error"].is_null());
     assert_eq!(call_count("status-calls"), 2);
@@ -275,6 +334,7 @@ fn google_usage_is_attributed_only_when_post_usage_status_matches_and_recovers()
     assert_eq!(out["id"], alpha);
     assert_eq!(out["windows"], json!([]));
     assert_eq!(out["error"], "usage unavailable");
+    assert!(out.get("gemini").is_none());
     assert_eq!(call_count("status-calls"), 2);
     assert_eq!(call_count("usage-calls"), 1);
     hide(&out);
@@ -284,6 +344,7 @@ fn google_usage_is_attributed_only_when_post_usage_status_matches_and_recovers()
     let out = google(&env).unwrap();
     assert_eq!(out["id"], beta);
     assert_eq!(out["windows"].as_array().unwrap().len(), 2);
+    assert_eq!(out["gemini"], true);
     assert_eq!(out["windows"][0]["remaining"].as_f64().unwrap().round(), 86.0);
     assert!(out["error"].is_null());
     assert_eq!(call_count("status-calls"), 2);
@@ -298,6 +359,7 @@ fn google_usage_is_attributed_only_when_post_usage_status_matches_and_recovers()
     assert_eq!(out["id"], alpha);
     assert_eq!(out["windows"], json!([]));
     assert_eq!(out["error"], "usage unavailable");
+    assert!(out.get("gemini").is_none());
     assert_eq!(call_count("status-calls"), 2);
     hide(&out);
     std::fs::remove_file(dir.join("remove")).unwrap();
@@ -309,6 +371,7 @@ fn google_usage_is_attributed_only_when_post_usage_status_matches_and_recovers()
     assert_eq!(out["id"], alpha);
     assert_eq!(out["windows"], json!([]));
     assert_eq!(out["error"], "usage unavailable");
+    assert!(out.get("gemini").is_none());
     assert_eq!(call_count("status-calls"), 2);
     hide(&out);
     std::fs::remove_file(dir.join("fail-after")).unwrap();
@@ -320,6 +383,7 @@ fn google_usage_is_attributed_only_when_post_usage_status_matches_and_recovers()
     assert_eq!(out["id"], alpha);
     assert_eq!(out["windows"], json!([]));
     assert_eq!(out["error"], "usage unavailable");
+    assert!(out.get("gemini").is_none());
     assert_eq!(call_count("status-calls"), 1);
     assert_eq!(call_count("usage-calls"), 1);
     hide(&out);

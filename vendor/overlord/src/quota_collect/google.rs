@@ -23,7 +23,7 @@ fn google_bucket_window(item: &Value, label: &str) -> Option<Value> {
     let remaining = item["remaining_fraction"]
         .as_f64()
         .or_else(|| item["remainingFraction"].as_f64())
-        .filter(|r| r.is_finite())?;
+        .filter(|r| (0.0..=1.0).contains(r))?;
     let reset = if !item["reset_time"].is_null() {
         &item["reset_time"]
     } else {
@@ -32,49 +32,38 @@ fn google_bucket_window(item: &Value, label: &str) -> Option<Value> {
     window(label, Some(100.0 * (1.0 - remaining)), reset)
 }
 
-pub(super) fn parse_google_payload(out: &mut Value, value: &Value) {
-    let groups_val = &value["command"]["data"]["groups"];
-    let all: Vec<&Value> = if let Some(arr) = groups_val.as_array() {
-        arr.iter().collect()
-    } else if groups_val.is_object() {
-        vec![groups_val]
-    } else {
-        Vec::new()
-    };
-    let groups: Vec<&Value> = if all.len() <= 1 {
-        all
-    } else {
-        let gemini: Vec<&Value> = all
-            .iter()
-            .filter(|g| {
-                g["name"]
-                    .as_str()
-                    .is_some_and(|n| n.to_ascii_lowercase().contains("gemini"))
-            })
-            .copied()
-            .collect();
-        if gemini.is_empty() {
-            all.into_iter().take(1).collect()
-        } else {
-            gemini
-        }
-    };
+fn gemini_group(groups: &Value) -> Option<&Value> {
+    let all = groups
+        .as_array()
+        .map_or_else(|| std::slice::from_ref(groups), Vec::as_slice);
+    let mut matches = all.iter().filter(|g| {
+        g["name"]
+            .as_str()
+            .is_some_and(|name| name.trim().eq_ignore_ascii_case("Gemini Models"))
+    });
+    let group = matches.next()?;
+    matches.next().is_none().then_some(group)
+}
+
+fn gemini_windows(group: &Value) -> Option<Vec<Value>> {
     let mut windows = Vec::new();
-    let mut labels: Vec<&str> = Vec::new();
-    for group in groups {
-        for item in group["buckets"].as_array().into_iter().flatten() {
-            let label = bucket_label(group, item);
-            if labels.contains(&label) {
-                continue;
-            }
-            if let Some(w) = google_bucket_window(item, label) {
-                labels.push(label);
-                windows.push(w);
-            }
+    let mut labels = std::collections::HashSet::new();
+    for item in group["buckets"].as_array()? {
+        let label = bucket_label(group, item);
+        let window = google_bucket_window(item, label)?;
+        if !labels.insert(label) || window["resets_at"].as_u64().is_none_or(|t| t == 0) {
+            return None;
         }
+        windows.push(window);
     }
-    out["windows"] = Value::Array(windows);
-    if out["windows"].as_array().is_none_or(Vec::is_empty) {
+    (labels.contains("7d") && labels.contains("5h")).then_some(windows)
+}
+
+pub(super) fn parse_google_payload(out: &mut Value, value: &Value) {
+    if let Some(windows) = gemini_group(&value["command"]["data"]["groups"]).and_then(gemini_windows) {
+        out["windows"] = Value::Array(windows);
+    } else {
+        out["windows"] = json!([]);
         out["error"] = json!("usage unavailable");
     }
 }
@@ -170,6 +159,8 @@ pub(super) fn google(env: &Env) -> Option<Value> {
     if status_account(&bin, env).as_deref() != Some(active.as_str()) {
         out["windows"] = json!([]);
         out["error"] = json!("usage unavailable");
+    } else if out["error"].is_null() {
+        out["gemini"] = json!(true);
     }
     Some(out)
 }
