@@ -30,6 +30,10 @@ name = "workspace-command"
 path = "src/workspace/command_test.rs"
 
 [[test]]
+name = "wake-command"
+path = "src/workspace/worker/cron_concurrent_test.rs"
+
+[[test]]
 name = "slots-command"
 path = "src/slots/command_test.rs"
 
