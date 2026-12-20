@@ -58,6 +58,22 @@ fn github(dir: &Path, args: &[&str]) {
         ("GET", "pulls/7/reviews?per_page=1", []) => "reviews",
         ("GET", "pulls/7/comments?per_page=1", []) => "inline",
         ("GET", query, []) if queue && query.starts_with("pulls?") => {
+            if let Ok(phase) = fs::read_to_string(dir.join("advance-on")) {
+                let git = |args: &[&str]| {
+                    let out = std::process::Command::new("/usr/bin/git")
+                        .current_dir(dir.join("builtin-checkout/.git/origin"))
+                        .args(args)
+                        .output()
+                        .unwrap();
+                    assert!(out.status.success());
+                    out.stdout
+                };
+                let pushed = !git(&["for-each-ref", "refs/heads/ac-report-*"]).is_empty();
+                if pushed == (phase == "create") {
+                    git(&["update-ref", "refs/heads/main", "refs/heads/next"]);
+                    fs::rename(dir.join("advance-on"), dir.join("advanced")).unwrap();
+                }
+            }
             let branch = query
                 .split_once("%3A")
                 .unwrap()
@@ -245,7 +261,31 @@ fn main() {
             _ => panic!("unknown fixture {kind}"),
         };
     }
+    if name == "git"
+        && args.starts_with(&["fetch", "--no-tags", "origin"])
+        && let Some(root) = env::var_os("SERIAL_FIXTURE")
+    {
+        let root = Path::new(&root);
+        let pause = root.join("pause-block-fetch");
+        if pause.exists()
+            && fs::read_dir(root.join("store"))
+                .unwrap()
+                .flatten()
+                .any(|file| {
+                    let name = file.file_name().to_string_lossy().into_owned();
+                    name.starts_with("arrival-") && name.ends_with(".json")
+                })
+        {
+            fs::rename(pause, root.join("fetch-paused")).unwrap();
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(25);
+            while !root.join("resume-fetch").exists() {
+                assert!(std::time::Instant::now() < until);
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+        }
+    }
     match name {
+        "arrival" => landing_cases::arrival(&args),
         program @ ("cargo" | "npm" | "node")
             if env::var_os("SERIAL_FIXTURE").is_some() && !args.starts_with(&["xtask"]) =>
         {

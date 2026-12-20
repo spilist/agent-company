@@ -37,3 +37,29 @@ It merges the exact reported head without an update round and reads workflow run
 GitHub's direct merge API does not provide an atomic base precondition. The adapter checks the base just before requesting a head-fenced merge, but another actor can advance main between that check and the merge. Nor does a successful workflow run list prove every required check was present. The direct approach therefore does not establish that the actual merged result passed all required CI on the latest main under concurrent external updates. Repository protection and operating conditions must be independently qualified before use; fake tests cannot establish them.
 
 The configured slug must resolve to the same checkout as `AC_LANDING_GITHUB_CHECKOUT`; a registered remote, when present, must agree with the GitHub repository. Other repositories are skipped, and the built-in adapter independently verifies the checkout origin. The transient installation unit receives the recorded `AC_STORE`, `AC_SETTINGS` and `PATH` from the launching service. While a merge or queue effect is fenced, changes to the task, mission, main binding, and current main’s authority grants or commissions are deferred; this keeps authority stable for the detached install. If the effect is uncertain, the fence remains and must be reconciled before those authority changes can proceed.
+
+## Arrival review for the managed ac queue
+
+A queue that has never opted in keeps its existing serial review, CI and installation checks.
+Any service environment variable starting with `AC_LANDING_ARRIVAL_` opts the store in when the managed queue runs, including an empty or unknown setting.
+The [queue](arrival.rs#required) records this in `arrival-required` so a service restart with missing settings cannot release a deferred report.
+Keep this marker with the private store across restarts and restores.
+After opt-in a missing or unusable route holds new reviews.
+Restore the approved settings to resume them.
+To opt in, configure trusted noninteractive review executables in the service environment.
+Set absolute paths in `AC_LANDING_ARRIVAL_CODEX`, `AC_LANDING_ARRIVAL_CLAUDE`, `AC_LANDING_ARRIVAL_PI`, `AC_LANDING_ARRIVAL_OPENCODE` and `AC_LANDING_ARRIVAL_AGY`.
+Use at least two independent routes so each author has an alternative.
+Each executable is a trusted adapter for that exact provider. Approve its access to private task requirements and report evidence, model, credentials and cost ceiling first.
+Do not alias another provider or run candidate code. Run in the foreground without detaching. Enforce read-only tools, disable project configuration and keep credentials outside the checkout.
+The adapter receives only HOME, PATH and LANG from the controller. Its arguments are a private prompt file, the integration commit and the provider name.
+Its working directory is a temporary detached checkout of that integration. Read the prompt file as input to a fresh session. It contains the critique question, requirements, report and merged diff.
+Return a single JSON object on stdout with `head`, `provider`, `verdict` (pass, block or defer) and `detail` (concrete evidence up to 2000 bytes).
+An adapter must return defer for unread scope that can change the verdict.
+
+[Arrival](arrival.rs) rotates the starting route by integration hash and skips the registered report author's engine.
+Up to two reports run concurrently outside the publication lane. Shared Git fetches take the landing lock, released during the provider call. Each configured alternative gets up to 90 seconds. Failure, defer or invalid output advances to the next independent route.
+Requests over 512 KiB of diff and task data defer before any provider call. Split oversized changes.
+Exhaustion holds the report without automatic repeat calls on that base. After correcting the cause and approving another attempt, stop the supervisor, move only the matching defer receipt to a private archive, then resume it. Preparation errors yield both slots to other reports for one minute. A missing route holds the report until configuration changes.
+Inspect the private store's `arrival-*.json` for the report, commit, base, tree, reviewer attempts and result.
+A blocker takes the existing bounded repair path before creating a branch or pull request. A pass still requires a match on the freshly fetched integration and all existing external checks.
+Moving main invalidates the review. Installation already in flight retains its fence and recovery path.

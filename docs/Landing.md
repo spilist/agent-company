@@ -114,6 +114,8 @@ A report without this handoff stays outside the queue, including PRs opened befo
 
 ### Enable for the first run
 
+To opt into [independent arrival review](../crates/ac-cli/src/workspace/landing/Provider.md#arrival-review-for-the-managed-ac-queue), configure a separate systemd drop-in.
+The first-run block requires a settings file without queue variables.
 Only main enables this after installing a version containing the queue.
 Use one trusted local checkout shared with workers and one writer to main.
 Finish manual landings first and resolve existing holds, reservations and old provider attempts.

@@ -1,6 +1,7 @@
 //! Landing uses an explicitly configured provider. The ac queue requires a single main writer.
 mod absence;
 pub(in crate::workspace) mod admission;
+mod arrival;
 mod block;
 mod bounded;
 pub(super) mod checks;
@@ -209,13 +210,17 @@ impl Drop for LandingLock {
     }
 }
 
-fn lock(store: &Path) -> Result<LandingLock> {
-    let lock = OpenOptions::new()
+fn lock_file(store: &Path) -> Result<std::fs::File> {
+    Ok(OpenOptions::new()
         .read(true)
         .write(true)
         .create(true)
         .truncate(false)
-        .open(store.join("landing.lock"))?;
+        .open(store.join("landing.lock"))?)
+}
+
+fn lock(store: &Path) -> Result<LandingLock> {
+    let lock = lock_file(store)?;
     lock.try_lock()
         .map_err(|_| "another landing pass holds the store lock")?;
     Ok(LandingLock(lock))

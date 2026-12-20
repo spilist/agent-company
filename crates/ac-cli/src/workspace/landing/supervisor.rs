@@ -140,51 +140,13 @@ fn prepare(tx: &Connection) -> Result<()> {
     Ok(())
 }
 
-fn lookup_targets(tx: &Connection) -> Result<Vec<(String, String)>> {
-    let mut targets = Vec::new();
-    let mut rows = tx.prepare(
-        "SELECT document FROM tasks WHERE json_extract(document,'$.state.phase')='reported'",
-    )?;
-    for row in rows.query_map([], |r| r.get::<_, String>(0))? {
-        let task: Value = serde_json::from_str(&row?)?;
-        if task_repository(tx, &task).ok().as_deref() != Some("ac") {
-            continue;
-        }
-        let (Some(id), Some(report)) = (task["id"].as_str(), task["latest_report"].as_str()) else {
-            continue;
-        };
-        let Some(item) = task["reports"].as_array().and_then(|reports| {
-            reports
-                .iter()
-                .find(|item| item["id"] == report && item["outcome"] == "delivered")
-        }) else {
-            continue;
-        };
-        let Some(commit) = item["commit"].as_str() else {
-            continue;
-        };
-        let legacy: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM landing_progress WHERE task=?1 AND report=?2)",
-            [id, report],
-            |r| r.get(0),
-        )?;
-        if legacy || !serial::gate_passed(tx, report)? || serial::mode(item).is_none() {
-            continue;
-        }
-        if super::admission::verified(tx, report, commit)? {
-            continue;
-        }
-        targets.push((report.to_owned(), commit.to_owned()));
-    }
-    Ok(targets)
-}
-
 /// Prefer an active reservation across restarts, including while the install unit runs.
 fn tick(
     root: &Path,
     provider: &Path,
     key: &Path,
     hold: &mut Option<String>,
+    checked: Option<&super::arrival::ArrivalCheck<'_>>,
 ) -> Result<Option<Duration>> {
     let token = fs::read_to_string(key)?;
     let actor = credentials::authenticate(root, token.trim())
@@ -198,8 +160,13 @@ fn tick(
     };
     let targets = {
         let tx = journal::store::begin(&mut db)?;
-        if lifecycle::main_session(&tx)?.as_deref() != Some(&actor) {
+        if lifecycle::main_session(&tx)?.as_deref() != Some(&actor)
+            || checked.is_some_and(|check| check.actor != actor)
+        {
             return Err("Landing supervisor credential must be the current main".into());
+        }
+        if checked.is_some_and(|check| Some(check.checkout) != checkout.as_deref()) {
+            return Err("Arrival checkout changed during main check".into());
         }
         prepare(&tx)?;
         let scope = builtin_scope(&tx, provider)?;
@@ -207,7 +174,7 @@ fn tick(
             return Err("The ac queue requires the ac slug and managed installation".into());
         }
         let targets = if serial {
-            lookup_targets(&tx)?
+            super::admission::lookup_targets(&tx)?
         } else {
             Vec::new()
         };
@@ -224,6 +191,7 @@ fn tick(
     let tx = journal::store::begin(&mut db)?;
     if lifecycle::main_session(&tx)?.as_deref() != Some(&actor)
         || credentials::authenticate(root, token.trim()).as_deref() != Some(actor.as_str())
+        || checked.is_some_and(|check| check.actor != actor)
     {
         return Err("Landing supervisor credential must be the current main".into());
     }
@@ -368,9 +336,13 @@ fn tick(
     pass.reasons.extend(untold);
     if serial {
         checks::prepare(&tx)?;
-        let checkout = checkout
-            .as_deref()
-            .ok_or("The automatic queue requires the primary checkout")?;
+        let live_checkout = serial::checkout()?;
+        if checkout.as_deref() != Some(live_checkout.as_path())
+            || checked.is_some_and(|check| check.checkout != live_checkout)
+        {
+            return Err("Arrival checkout changed during main check".into());
+        }
+        let checkout = live_checkout;
         let held = checkout.join(super::manual::PENDING).try_exists()?;
         let installing = root.join("landing-install.json").try_exists()?;
         checks::recover(&tx, &candidates, held, installing)?;
@@ -385,12 +357,42 @@ fn tick(
                 })
                 .collect(),
         );
+        let arrival = super::arrival::required(root)?;
+        let main = super::notice::Main::new();
+        let mut blockers = std::collections::BTreeMap::new();
         let holds =
             checks::select(
                 &tx,
                 &mut candidates,
                 held || installing,
-                |work, check| match pass.priority(Some(&tx), root, &actor, work, check) {
+                |work, check| match pass
+                    .priority(Some(&tx), root, &actor, work, check)
+                    .and_then(|rank| {
+                        if !arrival || matches!(rank, checks::Priority::Parked(_)) {
+                            return Ok(rank);
+                        }
+                        if super::super::authority::find(
+                            &tx,
+                            &actor,
+                            Some(&format!("task:{}", work.task)),
+                            super::super::generated::Capability::Manage,
+                        )?
+                        .is_none()
+                        {
+                            return Err("Arrival requires task management authority".into());
+                        }
+                        if let Some(block) = super::arrival::stage(
+                            &tx,
+                            root,
+                            &checkout,
+                            work,
+                            super::notice::fetched(&main).ok(),
+                        )? {
+                            blockers.insert(work.report.clone(), (work.clone(), block));
+                            return Ok(checks::Priority::Parked(None));
+                        }
+                        Ok(rank)
+                    }) {
                     Ok(rank) => rank,
                     Err(error) => {
                         pass.reasons
@@ -400,6 +402,26 @@ fn tick(
                 },
             )?;
         pass.reasons.extend(holds);
+        for (work, block) in blockers.into_values() {
+            let Some(check) = checked else {
+                tx.rollback()?;
+                let check = super::arrival::ArrivalCheck {
+                    actor: &actor,
+                    checkout: &checkout,
+                    main: super::arrival::remote_main(&checkout),
+                };
+                return tick(root, provider, key, hold, Some(&check));
+            };
+            if let Some(why) = super::arrival::arrival_block_reason(&check.main, &block) {
+                pass.reasons.push(format!(
+                    "Queue report {} waits. Arrival block is not current. {why}",
+                    work.report
+                ));
+                continue;
+            }
+            repair::review_comment(&tx, root, &actor, &work, &block)?;
+            super::step::retry(&tx, root, &actor, &work, &block)?;
+        }
     }
     tx.commit()?;
     for (_, work) in candidates {
@@ -454,7 +476,7 @@ pub fn configured(root: &Path, last_hold: &mut Option<String>) -> Result<Option<
         .then(|| super::lock(root))
         .transpose()?;
     let mut hold = None;
-    let result = tick(root, &provider, &key, &mut hold);
+    let result = tick(root, &provider, &key, &mut hold, None);
     if hold != *last_hold {
         if let Some(reason) = &hold {
             eprintln!("{reason}");

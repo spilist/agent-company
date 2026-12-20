@@ -52,7 +52,7 @@ fn tool_version(program: &str, args: &[&str]) -> String {
         .unwrap_or_else(|| "missing".into())
 }
 
-fn scope() -> &'static str {
+pub(super) fn full_scope() -> &'static str {
     if cfg!(target_os = "macos") {
         "macOS verification scope: Rust format, documentation, structural and web checks. Doctor, Lean/TLA+, isolated Rust, native observers, Playwright, Clippy, hooks and generated freshness NOT run"
     } else {
@@ -123,27 +123,20 @@ fn installed(hash: &mut Sha256, path: &Path) -> Result {
     Ok(())
 }
 
-fn playwright_parts(
+fn playwright_inputs(
     cli: &str,
     linux: bool,
     shell: impl FnOnce() -> Result<PathBuf>,
-) -> (String, Option<String>, bool) {
-    let (version, package_ok) = match output(command(cli).arg("--version")) {
-        Ok(version) if !version.trim().is_empty() => (version, true),
-        _ => ("missing".into(), false),
-    };
-    let (browser, shell_ok) = if linux {
-        match shell().ok().and_then(|path| browser_key(&path).ok()) {
-            Some(key) => (Some(key), true),
-            None => (None, false),
-        }
-    } else {
-        (None, true)
-    };
-    (version, browser, package_ok && shell_ok)
+) -> Result<(String, Option<String>)> {
+    let version = output(command(cli).arg("--version"))?;
+    if version.trim().is_empty() {
+        return Err("missing Playwright version".into());
+    }
+    let browser = linux.then(|| browser_key(&shell()?)).transpose()?;
+    Ok((version, browser))
 }
 
-fn observation(slot: bool) -> (String, bool) {
+pub(super) fn fingerprint_for(slot: bool, scope: &str) -> Option<String> {
     let mut hash = Sha256::new();
     let mut add = |name: &str, value: String| {
         hash.update(name.as_bytes());
@@ -151,7 +144,7 @@ fn observation(slot: bool) -> (String, bool) {
         hash.update(value.trim().as_bytes());
         hash.update([0]);
     };
-    add("scope", scope().to_owned());
+    add("scope", scope.to_owned());
     add("playwright-scope", super::ci::local_playwright_scope());
     add(
         "worktree",
@@ -187,25 +180,17 @@ fn observation(slot: bool) -> (String, bool) {
     ] {
         add(name, tool_version(program, args));
     }
-    let (version, browser, complete) = playwright_parts(
+    let (version, browser) = playwright_inputs(
         "web/node_modules/.bin/playwright",
         cfg!(target_os = "linux"),
         browser_install,
-    );
+    )
+    .ok()?;
     add("playwright", version);
     if let Some(key) = browser {
         add("chromium-headless-shell", key);
     }
-    (format!("{:x}", hash.finalize()), complete)
-}
-
-pub(super) fn fingerprint(slot: bool) -> Option<String> {
-    let (key, complete) = observation(slot);
-    complete.then_some(key)
-}
-
-pub(super) fn marker_key(slot: bool) -> String {
-    observation(slot).0
+    Some(format!("{:x}", hash.finalize()))
 }
 
 fn reuse_ok(
@@ -224,23 +209,36 @@ fn reuse_ok(
     )
 }
 
-fn read_marker(dir: &Path, name: &str) -> Option<(String, String, String)> {
-    let text = fs::read_to_string(dir.join(name)).ok()?;
+fn read_marker(dir: &Path, tree: &str) -> Option<(String, String, String, String)> {
+    let text = fs::read_to_string(dir.join(&tree[..2])).ok()?;
     let mut lines = text.lines();
-    let marker = (
+    Some((
+        lines.next()?.to_owned(),
+        lines.next()?.to_owned(),
+        lines.next()?.to_owned(),
+        lines.next().unwrap_or_default().to_owned(),
+    ))
+}
+
+fn read_receipt(dir: &Path, tree: &str) -> Option<(String, String, String)> {
+    let text = fs::read_to_string(dir.join(tree)).ok()?;
+    let mut lines = text.lines();
+    let receipt = (
         lines.next()?.to_owned(),
         lines.next()?.to_owned(),
         lines.next()?.to_owned(),
     );
-    lines.next().is_none().then_some(marker)
+    lines.next().is_none().then_some(receipt)
 }
 
-fn matching_receipt(dir: &Path, tree: &str, marker: &(String, String, String)) -> bool {
+fn matching_receipt(dir: &Path, tree: &str, marker: &(String, String, String, String)) -> bool {
     marker.2.parse::<i64>().is_ok_and(|millis| millis > 0)
-        && read_marker(dir, tree).as_ref() == Some(marker)
+        && read_receipt(dir, tree).is_some_and(|(saved_tree, saved_fingerprint, millis)| {
+            saved_tree == marker.0 && saved_fingerprint == marker.1 && millis == marker.2
+        })
 }
 
-pub(super) fn skip_if_reused(tree: &Option<String>, slot: bool) -> Result<bool> {
+pub(super) fn skip_if_reused(tree: &Option<String>, slot: bool, scope: &str) -> Result<bool> {
     let Some(tree) = tree else {
         return Ok(false);
     };
@@ -248,14 +246,21 @@ pub(super) fn skip_if_reused(tree: &Option<String>, slot: bool) -> Result<bool> 
     if !not_forced {
         return Ok(false);
     }
-    let Some(marker) = read_marker(&directory()?, &tree[..2]) else {
+    let Some((saved_tree, saved_fingerprint, millis, saved_scope)) =
+        read_marker(&directory()?, tree)
+    else {
         return Ok(false);
     };
+    let marker = (
+        saved_tree.clone(),
+        saved_fingerprint.clone(),
+        millis.clone(),
+        saved_scope.clone(),
+    );
     if !matching_receipt(&receipt_directory()?, tree, &marker) {
         return Ok(false);
     }
-    let (saved_tree, saved_fingerprint, millis) = marker;
-    let Some(fingerprint) = fingerprint(slot) else {
+    let Some(fingerprint) = fingerprint_for(slot, scope) else {
         return Ok(false);
     };
     if reuse_ok(
@@ -265,10 +270,11 @@ pub(super) fn skip_if_reused(tree: &Option<String>, slot: bool) -> Result<bool> 
         &fingerprint,
         super::clean_tree().as_ref() == Some(tree),
         not_forced,
-    ) {
+    ) && saved_scope == scope
+    {
         eprintln!(
             "== Local verification reuse ==\nReused passing {} for tree {tree} (recorded {millis} ms) with matching environment; set AC_VERIFY_NO_REUSE=1 to run again.",
-            scope()
+            scope
         );
         let text = format!("{saved_tree}\n{saved_fingerprint}\n{millis}\n");
         if let Err(error) = carry_in(Path::new("."), tree, &text) {
@@ -279,12 +285,18 @@ pub(super) fn skip_if_reused(tree: &Option<String>, slot: bool) -> Result<bool> 
     Ok(false)
 }
 
-pub(super) fn record(tree: &str, slot: bool, millis: u128, before: Option<String>) -> Result<()> {
+pub(super) fn record(
+    tree: &str,
+    slot: bool,
+    millis: u128,
+    before: Option<String>,
+    scope: &str,
+) -> Result<()> {
     let Some(key) = before else { return Ok(()) };
-    if marker_key(slot) != key {
+    if fingerprint_for(slot, scope).as_ref() != Some(&key) {
         return Ok(());
     }
-    record_in(&directory()?, &receipt_directory()?, tree, &key, millis)?;
+    record_in(&directory()?, &receipt_directory()?, tree, &key, millis, scope)?;
     if let Err(error) = carry_in(Path::new("."), tree, &format!("{tree}\n{key}\n{millis}\n")) {
         eprintln!("Verification receipt not stored for hand-off: {error}");
     }
@@ -316,10 +328,20 @@ fn carry_in(repo: &Path, tree: &str, text: &str) -> Result {
     Ok(())
 }
 
-fn record_in(dir: &Path, receipts: &Path, tree: &str, key: &str, millis: u128) -> Result<()> {
-    let text = format!("{tree}\n{key}\n{millis}\n");
-    write_marker(receipts, tree, &text)?;
-    write_marker(dir, &tree[..2], &text)?;
+fn record_in(
+    dir: &Path,
+    receipts: &Path,
+    tree: &str,
+    key: &str,
+    millis: u128,
+    scope: &str,
+) -> Result<()> {
+    write_marker(receipts, tree, &format!("{tree}\n{key}\n{millis}\n"))?;
+    write_marker(
+        dir,
+        &tree[..2],
+        &format!("{tree}\n{key}\n{millis}\n{scope}\n"),
+    )?;
     Ok(())
 }
 
@@ -330,9 +352,9 @@ pub(super) fn verify_macos() -> Result {
         super::prepare::tools_share()?;
     }
     super::phase("Rust format", super::format_rust)?;
-    let binary = super::verify_docs()?;
+    let binary = super::verify_docs(false)?;
     super::phase("Web checks", || super::web::checks_with(&binary))?;
-    eprintln!("Passed {}", scope());
+    eprintln!("Passed {}", full_scope());
     Ok(())
 }
 
@@ -341,18 +363,40 @@ pub(super) fn cases() -> Result {
     let other = "b".repeat(40);
     let dir = tempfile::tempdir()?;
     let marker = dir.path().join(&tree[..2]);
-    fs::write(&marker, format!("{tree}\nfp1\n123\n"))?;
-    let (saved, saved_fp, millis) = read_marker(dir.path(), &tree[..2]).ok_or("missing marker")?;
+    fs::write(&marker, format!("{tree}\nfp1\n123\nfull verification\n"))?;
+    let (saved, saved_fp, millis, saved_scope) =
+        read_marker(dir.path(), &tree).ok_or("missing marker")?;
     assert_eq!(
-        (saved.as_str(), saved_fp.as_str(), millis.as_str()),
-        (tree.as_str(), "fp1", "123")
+        (
+            saved.as_str(),
+            saved_fp.as_str(),
+            millis.as_str(),
+            saved_scope.as_str()
+        ),
+        (tree.as_str(), "fp1", "123", "full verification")
+    );
+    assert_ne!(saved_scope, "documentation-only scope");
+    let marker_data = (
+        saved.clone(),
+        saved_fp.clone(),
+        millis.clone(),
+        saved_scope.clone(),
     );
     let receipt = dir.path().join("receipts");
     fs::write(&receipt, "unavailable")?;
-    assert!(record_in(dir.path(), &receipt, &tree, "fp1", 123).is_err());
+    assert!(
+        record_in(
+            dir.path(),
+            &receipt,
+            &tree,
+            "fp1",
+            123,
+            "full verification"
+        )
+        .is_err()
+    );
     fs::remove_file(&receipt)?;
     fs::create_dir(&receipt)?;
-    let marker_data = (saved.clone(), saved_fp.clone(), millis.clone());
     assert!(!matching_receipt(&receipt, &tree, &marker_data));
     fs::write(receipt.join(&tree), "corrupt")?;
     assert!(!matching_receipt(&receipt, &tree, &marker_data));
@@ -364,14 +408,30 @@ pub(super) fn cases() -> Result {
         saved.clone(),
         saved_fp.clone(),
         "9223372036854775808".into(),
+        saved_scope.clone(),
     );
     fs::write(
         receipt.join(&tree),
         format!("{tree}\nfp1\n{}\n", oversized.2),
     )?;
     assert!(!matching_receipt(&receipt, &tree, &oversized));
-    record_in(dir.path(), &receipt, &tree, "fp1", 123)?;
+    record_in(
+        dir.path(),
+        &receipt,
+        &tree,
+        "fp1",
+        123,
+        "full verification",
+    )?;
     assert!(matching_receipt(&receipt, &tree, &marker_data));
+    assert_eq!(
+        fs::read_to_string(receipt.join(&tree))?,
+        format!("{tree}\nfp1\n123\n")
+    );
+    assert_eq!(
+        fs::read_to_string(&marker)?,
+        format!("{tree}\nfp1\n123\nfull verification\n")
+    );
     assert!(reuse_ok(&saved, &tree, &saved_fp, "fp1", true, true));
     carry_case()?;
     assert!(
@@ -394,28 +454,24 @@ pub(super) fn cases() -> Result {
     assert!(!reuse_ok(&saved, &tree, &original, &observe()?, true, true));
     let cli = dir.path().join("ac-test-playwright");
     let path = cli.to_str().ok_or("invalid fixture path")?;
-    let parts = |linux| playwright_parts(path, linux, || Ok(shell.clone()));
+    let inputs = |linux| playwright_inputs(path, linux, || Ok(shell.clone()));
     let version = "Version 1.2.3".to_owned();
     let fixture_program = std::env::current_exe()?;
     let install = || std::os::unix::fs::symlink(&fixture_program, &cli);
     install()?;
-    assert_eq!(parts(true), (version.clone(), Some(observe()?), true));
-    assert_eq!(parts(false), (version.clone(), None, true));
+    assert_eq!(inputs(true)?, (version.clone(), Some(observe()?)));
+    assert_eq!(inputs(false)?, (version.clone(), None));
     fs::remove_file(&cli)?;
-    let package_absent = parts(true);
-    assert_eq!(package_absent.0, "missing");
-    assert!(package_absent.1.is_some() && !package_absent.2);
-    assert_eq!(parts(false), ("missing".into(), None, false));
+    assert!(inputs(false).is_err() && inputs(true).is_err());
     fs::write(&cli, "unusable package")?;
-    assert!(!parts(false).2);
+    assert!(inputs(false).is_err());
     fs::remove_file(&cli)?;
     install()?;
     fs::remove_file(&executable)?;
     assert!(!reuse_ok(&saved, &tree, &original, &observe()?, true, true));
     fs::remove_dir(&shell)?;
-    let browser_absent = parts(true);
-    assert_eq!(browser_absent, (version.clone(), None, false));
-    assert_eq!(parts(false), (version, None, true));
+    assert!(inputs(true).is_err());
+    assert_eq!(inputs(false)?, (version, None));
     Ok(())
 }
 

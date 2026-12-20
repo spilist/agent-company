@@ -81,6 +81,62 @@ pub(in crate::workspace) fn store_lookup(
     Ok(None)
 }
 
+pub(in crate::workspace) fn lookup_targets(
+    tx: &Connection,
+) -> Result<Vec<(String, String)>, String> {
+    let mut targets = Vec::new();
+    let mut rows = tx
+        .prepare(
+            "SELECT document FROM tasks WHERE json_extract(document,'$.state.phase')='reported'",
+        )
+        .map_err(|error| error.to_string())?;
+    for row in rows
+        .query_map([], |r| r.get::<_, String>(0))
+        .map_err(|error| error.to_string())?
+    {
+        let document = row.map_err(|error| error.to_string())?;
+        let task: Value = serde_json::from_str(&document).map_err(|error| error.to_string())?;
+        if super::supervisor::task_repository(tx, &task)
+            .ok()
+            .as_deref()
+            != Some("ac")
+        {
+            continue;
+        }
+        let (Some(id), Some(report)) = (task["id"].as_str(), task["latest_report"].as_str()) else {
+            continue;
+        };
+        let Some(item) = task["reports"].as_array().and_then(|reports| {
+            reports
+                .iter()
+                .find(|item| item["id"] == report && item["outcome"] == "delivered")
+        }) else {
+            continue;
+        };
+        let Some(commit) = item["commit"].as_str() else {
+            continue;
+        };
+        let legacy: bool = tx
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM landing_progress WHERE task=?1 AND report=?2)",
+                [id, report],
+                |r| r.get(0),
+            )
+            .map_err(|error| error.to_string())?;
+        if legacy
+            || !serial::gate_passed(tx, report).map_err(|error| error.to_string())?
+            || serial::mode(item).is_none()
+        {
+            continue;
+        }
+        if verified(tx, report, commit)? {
+            continue;
+        }
+        targets.push((report.to_owned(), commit.to_owned()));
+    }
+    Ok(targets)
+}
+
 pub(in crate::workspace) fn admissible(db: &Connection, report: &Value) -> Result<bool, String> {
     let mode = serial::mode(report);
     let Some(id) = report["id"].as_str() else {

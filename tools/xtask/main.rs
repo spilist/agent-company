@@ -1,5 +1,6 @@
 //! Local and hosted build entry point. Run from the checkout root.
 mod ci;
+mod docscope;
 mod formal;
 mod generated;
 mod hook;
@@ -14,26 +15,20 @@ mod platform;
 mod prepare;
 mod reuse;
 mod verify;
+mod verify_run;
 mod web;
 
 use std::{
     env, fs,
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::atomic::{AtomicI32, Ordering},
 };
 
 type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
-static VERIFY_LEASE_FD: AtomicI32 = AtomicI32::new(-1);
-
-pub(crate) fn set_verify_lease_fd(fd: i32) {
-    VERIFY_LEASE_FD.store(fd, Ordering::Relaxed);
-}
-
 fn command(program: &str) -> Command {
     let mut cmd = Command::new(program);
-    let lease_fd = VERIFY_LEASE_FD.load(Ordering::Relaxed);
+    let lease_fd = verify_run::lease_fd();
     if lease_fd >= 0 {
         cmd.env("AC_VERIFY_LEASE_FD", lease_fd.to_string());
     }
@@ -146,8 +141,8 @@ fn docs() -> Result<String> {
     Ok(binary)
 }
 
-fn structural_checks() -> Result {
-    run(command(pins::nose()?.as_deref().unwrap_or("nose")).args(["query", "crates", "all"]))?;
+fn structural_checks(hosted: bool) -> Result {
+    pins::check_nose(hosted)?;
     cargo(&["shear", "--locked", "--deny-warnings", "."])?;
     cargo(&[
         "deny",
@@ -349,12 +344,12 @@ fn verify_suites(local_ac: Option<&str>) -> Result {
     phase("Native worker observers", || overlord::observers(hosted))
 }
 
-fn verify_docs() -> Result<String> {
+fn verify_docs(hosted: bool) -> Result<String> {
     let binary = phase("Documentation", docs)?;
     run(command(&binary)
         .args(["company", "describe", "--json"])
         .stdout(Stdio::null()))?;
-    phase("Structural checks", structural_checks)?;
+    phase("Structural checks", || structural_checks(hosted))?;
     Ok(binary)
 }
 
@@ -376,7 +371,7 @@ fn verify_local() -> Result {
     }
     phase("Rust format", format_rust)?;
     phase("Doctor", pins::doctor)?;
-    let binary = verify_docs()?;
+    let binary = verify_docs(false)?;
     phase("Lean", formal::build)?;
     phase("Generated freshness", || formal::each("check-generated"))?;
     verify_suites(Some(&binary))
@@ -414,6 +409,7 @@ fn dispatch(args: &[&str]) -> Result {
         ["bootstrap-tools"] => pins::bootstrap(),
         ["archives"] => pins::archives(),
         ["bootstrap"] => {
+            pins::nose()?;
             hook::install()?;
             pins::bootstrap()?;
             prepare::web()?;
@@ -421,6 +417,7 @@ fn dispatch(args: &[&str]) -> Result {
             context()
         }
         ["install", prefix @ ..] if prefix.len() <= 1 => {
+            pins::nose()?;
             let mut cmd = command("cargo");
             cmd.args(["install", "--locked", "--path", "crates/ac-cli"]);
             if let Some(root) = prefix.first() {
@@ -450,7 +447,7 @@ fn dispatch(args: &[&str]) -> Result {
         ["workspace-view"] => web::workspace(),
         ["doctor"] => pins::doctor(),
         ["non-linux-build"] => phase("Non-Linux xtask build", platform::non_linux_build),
-        ["structural"] => pins::doctor().and_then(|()| structural_checks()),
+        ["structural"] => pins::doctor().and_then(|()| structural_checks(false)),
         ["formal"] => phase("Lean proofs", formal::build),
         ["generate"] => {
             formal::build()?;
@@ -487,7 +484,7 @@ fn dispatch(args: &[&str]) -> Result {
         ["ci-static"] => phase("Rust format", format_rust)
             .and_then(|()| phase("Context hook", context))
             .and_then(|()| phase("Clippy", clippy)),
-        ["ci-docs"] => pins::ci_docs().and_then(|()| verify_docs()).map(drop),
+        ["ci-docs"] => pins::ci_docs().and_then(|()| verify_docs(true)).map(drop),
         ["ci-web"] => web::verify(true),
         ["--help" | "-h"] => {
             println!(

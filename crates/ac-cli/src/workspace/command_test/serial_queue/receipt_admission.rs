@@ -1,4 +1,5 @@
 use super::*;
+use crate::upgrade_test::{fixture_link, installer};
 use std::{
     path::Path,
     process::Stdio,
@@ -23,6 +24,7 @@ fn base_repo(root: &Path) -> std::path::PathBuf {
     fs::create_dir_all(repo.join("web")).unwrap();
     fs::write(repo.join("web/playwright.config.ts"), "").unwrap();
     fs::write(repo.join("web/package.json"), "{}").unwrap();
+    fs::write(root.join("arrival-fixture"), "none").unwrap();
     fs::create_dir(&bin).unwrap();
     for file in [
         "builtin-bin/git",

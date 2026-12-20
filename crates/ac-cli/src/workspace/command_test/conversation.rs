@@ -72,6 +72,9 @@ fn create_work(w: &Workspace, main: &str) -> (String, String) {
     (mission, task)
 }
 
+#[path = "company_pickup.rs"]
+mod company_pickup;
+
 #[test]
 fn installed_command_descriptions_construct_authenticated_requests_without_a_checkout() {
     let w = Workspace::new();

@@ -149,6 +149,47 @@ Check that slots work there:
 ac slot list
 ```
 
+## Supervise a local MCP entry
+
+On Linux install the [MCP user unit](../deploy/agent-company-mcp@.service) alongside the [watch unit](../deploy/agent-company-watch@.service) in `~/.config/systemd/user/`.
+For each approved entry copy its existing arguments into `~/.config/agent-company/mcp/NAME.env` with private permissions.
+Use absolute file paths and preserve the existing mode, session and loopback address.
+
+```ini
+AC_MCP_ADDRESS=127.0.0.1:4819
+AC_MCP_TOKEN_FILE=/path/to/token
+AC_WORKSPACE_ENDPOINT=http://127.0.0.1:4817/agent-company
+AC_SESSION_CREDENTIAL=/path/to/session.key
+AC_MCP_THREAD=THREAD
+AC_MCP_MODE=read
+```
+
+After approval for the cutover, retire the old listener once, run `systemctl --user daemon-reload` and `systemctl --user enable --now agent-company-mcp@NAME`.
+The [upgrader](../crates/ac-cli/src/workspace/upgrade.rs) cycles active units with this prefix on each release.
+A manually launched bridge can keep running a deleted executable.
+Add this check to the existing [watch configuration](../web/Workspace.md#show-standing-conditions) and restart its watch unit to load it.
+Replace the example command path with the absolute path through `runtime/current/ac` on the same host, and substitute the matching address, token file and thread.
+Use the existing reporter credential and choose a registered owner with a conversation, or omit `owner` for main.
+
+```json
+{"every_seconds":120,"valid_seconds":600,"checks":[
+  {"subject":"Local MCP status","owner":"OWNER","notify_main_if_unowned":true,
+   "command":["/path/to/runtime/current/ac","workspace","mcp-check","127.0.0.1:4819","/path/to/token","THREAD"]}
+]}
+```
+
+Run the check after each cutover and confirm the condition returns to OK through the watch settlement interval.
+If the executable differs, check the unit and its arguments, then have the operator restart only that entry from the current release.
+During a cutover a refused initial connection shows as unknown until the listener answers.
+A sustained refusal reaches the owner after the existing watch unknown deadline (900 seconds by default) on a subsequent check.
+Confirmed failures still raise attention immediately. Each open occurrence posts once, so use the latest board diagnosis before acting.
+If the entry never starts listening, check its unit log. It verifies the connected read before binding, except that a controller lacking compact status leaves the authenticated endpoint available to report the upgrade diagnosis.
+When that log or the local check reports compact status unavailable, upgrade the workspace controller, restart the bridge and retry with the same entry settings.
+A 16 MiB check limit leaves the local read unverified. Inspect the response size separately from any workspace read limit reported by the tool.
+Keep the token private and preserve the approved route.
+A local pass confirms one read by the monitor. Confirm a remote read separately by asking the connected client to return a known current thread fact.
+A request log, account setting or Bot-side 404 cannot establish that result.
+
 ## Remote MCP by farm name and board-approved access
 
 The HTTP MCP entry stays `ac workspace mcp-http` on a loopback port with its token, thread and `read`/`write` mode. To reach it through a tailnet without tying the client to a machine name, use a Tailscale Service (`svc:NAME`) and let the board apply the access rule:
@@ -215,6 +256,13 @@ Keep the executable and its runtime visible to both services and repeat the [loc
 `CLIS` and `ACCOUNT` in `workspace.env` are optional inventory labels and have no effect on rotation.
 
 Use [machine evidence](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#machine-evidence>) to refresh the peer reading and identify each manually registered trial on the board.
+
+## Wake members on a timer
+
+Install the [member service](../deploy/agent-company-member@.service) and [member timer](../deploy/agent-company-member@.timer) in `~/.config/systemd/user/`, then run `systemctl --user daemon-reload`.
+Each instance is one wake that starts at most one member; enable one instance per work slot, for example `systemctl --user enable --now agent-company-member@{1..16}.timer` with `AC_SLOT_COUNT=16`.
+An instance starts a member only while a slot is free and the ready tasks outnumber the members still starting (a started member has taken its task off the ready list), so a machine runs as many members at once as it has slots and ready work.
+Set `AC_SLOT_COUNT` in the service when the machine's slot count differs, and remove the old single `agent-company-member.timer` when switching.
 
 ## Let NEW start workers itself
 

@@ -182,7 +182,8 @@ pub(super) fn session_call(
         .filter(|id| !super::generated::reserved(id))
         .ok_or("MCP requires a session credential")?;
     crate::journal::store::validate_key(session)?;
-    send(agent, url, authorization, None, request, route, None)
+    let view = route.starts_with("state?status=").then_some("look");
+    send(agent, url, authorization, None, request, route, view)
 }
 
 pub fn board_call(endpoint: &str, credential: &Path) -> Result<Value> {
