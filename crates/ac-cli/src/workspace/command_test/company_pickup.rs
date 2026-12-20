@@ -11,6 +11,21 @@ fn company_member_can_claim_main_role_ready_work_without_stealing_explicit_route
         "worker-b",
         json!({"operation":"take","task":task,"expected":expected}),
     );
+    // Without the standing grant a session cannot give back even a route it holds.
+    let bare = Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    bare.execute(
+        "UPDATE workspace_threads SET route_role=NULL,session='worker-b' WHERE id=?1",
+        [&task],
+    )
+    .unwrap();
+    let explicit = thread(&w, &task);
+    w.reject("no-grant-no-give-back", "worker-b", json!({"operation":"return_thread","thread":task,"generation":explicit["generation"],"session":"worker-b"}));
+    bare.execute(
+        "UPDATE workspace_threads SET route_role='main',session='worker-a' WHERE id=?1",
+        [&task],
+    )
+    .unwrap();
+    drop(bare);
     w.apply("standing-worker", "commander", json!({"operation":"grant","session":"worker-b","scope":{"kind":"company"},"capabilities":["work"],"source":w.show()["comments"][0]["source"],"reason":"Standing worker may take ready work."}));
     let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
     db.execute(
@@ -60,6 +75,15 @@ fn company_member_can_claim_main_role_ready_work_without_stealing_explicit_route
     );
     let current = thread(&w, &task)["basis"]["task"]["expected"].clone();
     w.apply("standing-wait", "worker-b", json!({"operation":"wait","task":task,"expected":current,"sortie":taken["result"]["key"],"reason":"Fixture waits for an observation","resume_when":"The observation exists","uncertain":false}));
+    // The standing member gives back only the route it holds itself.
+    let held = thread(&w, &task);
+    let give_back = |session: &str| json!({"operation":"return_thread","thread":task,"generation":held["generation"],"session":session});
+    w.reject("not-its-own-route", "worker-b", give_back("worker-a"));
+    w.apply("give-back", "worker-b", give_back("worker-b"));
+    let returned = thread(&w, &task);
+    assert_eq!(returned["session"], "worker-a");
+    assert_eq!(returned["route_role"], "main");
+    w.reject("stale-give-back", "worker-b", give_back("worker-b"));
 }
 
 #[test]
@@ -197,4 +221,142 @@ fn cron_prompts_for_an_owned_sortie_and_retains_the_turn_log() {
             .unwrap()
             .contains("Permission denied")
     );
+}
+
+#[test]
+fn a_held_slot_does_not_stop_the_next_wake_and_a_finished_turn_returns_its_route() {
+    use std::{os::unix::fs::PermissionsExt, process::Command};
+    let w = Workspace::new();
+    let main = start(&w);
+    let (_, task) = create_work(&w, &main);
+    w.apply("standing-worker", "commander", json!({"operation":"grant","session":"worker-b","scope":{"kind":"company"},"capabilities":["work"],"source":w.show()["comments"][0]["source"],"reason":"Standing worker may take ready work."}));
+    let expected = thread(&w, &task)["basis"]["task"]["expected"].clone();
+    let taken = w.apply(
+        "standing-take",
+        "worker-b",
+        json!({"operation":"take","task":task,"expected":expected}),
+    );
+    let current = thread(&w, &task)["basis"]["task"]["expected"].clone();
+    w.apply("standing-report", "worker-b", json!({"operation":"report","task":task,"expected":current,"sortie":taken["result"]["key"],"summary":"Finished","evidence":[{"reference":"fixture","observation":"The fixture finished."}]}));
+    assert_eq!(thread(&w, &task)["session"], "worker-b");
+    w.apply("next", "commander", json!({"operation":"open","title":"Next task","body":"Try another wake","requirements":"A task may be picked up","session":"worker-a","consumer":"commander"}));
+    let root = w.directory.path();
+    let repo = root.join("project");
+    fs::create_dir(&repo).unwrap();
+    let git = |args: &[&str]| {
+        assert!(
+            Command::new("git")
+                .arg("-C")
+                .arg(&repo)
+                .args(["-c", "user.name=T", "-c", "user.email=fixture"])
+                .args(args)
+                .status()
+                .unwrap()
+                .success()
+        );
+    };
+    git(&["init", "--quiet"]);
+    fs::write(repo.join(".gitignore"), "seen\n").unwrap();
+    git(&["add", ".gitignore"]);
+    git(&["commit", "--quiet", "-m", "fixture"]);
+    let bin = root.join("bin");
+    fs::create_dir(&bin).unwrap();
+    let cli = bin.join("claude");
+    fs::write(&cli, "#!/bin/sh\npwd > \"$WAKE_SEEN\"\n").unwrap();
+    fs::set_permissions(&cli, fs::Permissions::from_mode(0o755)).unwrap();
+    // An earlier wake died and left slot 1 holding work that exists nowhere else.
+    let slot = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_ac"))
+            .arg("slot")
+            .args(args)
+            .env("AC_SLOTS", root.join("slots"))
+            .env("AC_SLOT_COUNT", "2")
+            .output()
+            .unwrap()
+    };
+    let boot = fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap();
+    let owner = format!("cron2-{}:999999999999:claude", boot.trim());
+    let claimed = slot(&["claim", repo.to_str().unwrap(), &owner]);
+    assert!(
+        claimed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&claimed.stderr)
+    );
+    let claimed: Value = serde_json::from_slice(&claimed.stdout).unwrap();
+    let held = root.join("slots/1/tree/precious");
+    fs::write(&held, "keep me").unwrap();
+    let seen = root.join("seen");
+    let wake = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .args(["worker", "cron"])
+        .arg(root.join("wake-state"))
+        .arg(&w.endpoint)
+        .arg(w.credential("worker-b"))
+        .arg(&repo)
+        .arg("claude")
+        .env("AC_SLOTS", root.join("slots"))
+        .env("AC_SLOT_COUNT", "2")
+        .env("WAKE_SEEN", &seen)
+        .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
+        .output()
+        .unwrap();
+    assert!(
+        wake.status.success(),
+        "{}",
+        String::from_utf8_lossy(&wake.stderr)
+    );
+    let result: Value = serde_json::from_slice(&wake.stdout).unwrap();
+    assert_eq!(result["act"], "ran", "{result}");
+    assert_eq!(result["ended"]["exit"], 0, "{result}");
+    assert_eq!(result["released"], true, "{result}");
+    assert!(
+        fs::read_to_string(&seen)
+            .unwrap()
+            .trim()
+            .ends_with("slots/2/tree")
+    );
+    assert_eq!(result["held"][0]["token"], claimed["token"], "{result}");
+    assert!(
+        result["held"][0]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("precious"),
+        "{result}"
+    );
+    assert_eq!(fs::read_to_string(&held).unwrap(), "keep me");
+    assert!(result["route_return"].is_null(), "{result}");
+    let returned = thread(&w, &task);
+    assert_eq!(
+        (
+            returned["session"].as_str(),
+            returned["route_role"].as_str()
+        ),
+        (Some("worker-a"), Some("main"))
+    );
+    // With the only free slot gone the wake says so and still exits cleanly.
+    let slots: Value = serde_json::from_slice(&slot(&["list"]).stdout).unwrap();
+    assert!(slots["slots"][1]["owner"].is_null(), "{slots}");
+    let taken_slot = slot(&["claim", repo.to_str().unwrap(), "someone"]);
+    assert!(taken_slot.status.success());
+    let full = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .args(["worker", "cron"])
+        .arg(root.join("wake-state"))
+        .arg(&w.endpoint)
+        .arg(w.credential("worker-b"))
+        .arg(&repo)
+        .arg("claude")
+        .env("AC_SLOTS", root.join("slots"))
+        .env("AC_SLOT_COUNT", "2")
+        .env("WAKE_SEEN", &seen)
+        .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
+        .output()
+        .unwrap();
+    assert!(
+        full.status.success(),
+        "{}",
+        String::from_utf8_lossy(&full.stderr)
+    );
+    let result: Value = serde_json::from_slice(&full.stdout).unwrap();
+    assert_eq!(result["act"], "no_slot", "{result}");
+    assert_eq!(result["held"].as_array().unwrap().len(), 1, "{result}");
+    assert_eq!(fs::read_to_string(&held).unwrap(), "keep me");
 }

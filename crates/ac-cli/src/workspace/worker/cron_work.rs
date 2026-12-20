@@ -1,4 +1,48 @@
-use serde_json::Value;
+use super::{Result, client};
+use serde_json::{Value, json};
+use std::path::Path;
+
+/// Task conversations still routed to the standing session whose task is not mid-sortie.
+/// A running task keeps its route so the next wake can continue the interrupted sortie.
+pub(super) fn returnable(board: &Value) -> Vec<(String, u64)> {
+    let Some(actor) = board["actor"].as_str() else {
+        return Vec::new();
+    };
+    let tasks = board["journal"]["tasks"].as_array();
+    board["threads"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|thread| thread["session"] == actor && thread["target"]["kind"] == "task")
+        .filter(|thread| {
+            tasks.is_some_and(|tasks| {
+                tasks.iter().any(|task| {
+                    task["id"] == thread["target"]["id"] && task["state"]["phase"] != "running"
+                })
+            })
+        })
+        .filter_map(|thread| {
+            Some((
+                thread["id"].as_str()?.to_owned(),
+                thread["generation"].as_u64()?,
+            ))
+        })
+        .collect()
+}
+
+/// Gives the task conversations of finished turns back to the main role, so the seat loop and the
+/// reviewers find them where they expect them. Returns the number returned or the first refusal.
+pub(super) fn give_back(endpoint: &str, key: &Path, board: &Value) -> Result<usize> {
+    let actor = board["actor"].as_str().ok_or("Board has no actor")?;
+    let threads = returnable(board);
+    for (thread, generation) in &threads {
+        let command = json!({"operation":"return_thread","thread":thread,"generation":generation,"session":actor});
+        let digest = crate::storage::digest(thread.as_bytes());
+        let request = json!({"key":format!("{actor}-return-{}-{generation}", &digest[..16]),"acting":null,"command":command});
+        client::acting_call(endpoint, key, None, "commands", Some(&request))?;
+    }
+    Ok(threads.len())
+}
 
 pub(super) fn stopped(board: &Value) -> Vec<(String, String)> {
     let Some(actor) = board["actor"].as_str() else {
@@ -55,6 +99,27 @@ pub(super) fn stopped(board: &Value) -> Vec<(String, String)> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn only_finished_task_routes_are_given_back() {
+        let b = json!({"actor":"cron","journal":{"tasks":[
+            {"id":"run","state":{"phase":"running"}},
+            {"id":"done","state":{"phase":"reported"}},
+            {"id":"wait","state":{"phase":"waiting"}},
+            {"id":"rej","state":{"phase":"ready"}}
+        ]},"threads":[
+            {"id":"t1","generation":4,"session":"cron","target":{"kind":"task","id":"run"}},
+            {"id":"t2","generation":5,"session":"cron","target":{"kind":"task","id":"done"}},
+            {"id":"t3","generation":6,"session":"cron","target":{"kind":"task","id":"wait"}},
+            {"id":"t4","generation":7,"session":"cron","target":{"kind":"task","id":"rej"}},
+            {"id":"t5","generation":8,"session":"other","target":{"kind":"task","id":"done"}},
+            {"id":"t6","generation":9,"session":"cron","target":{"kind":"session","id":"cron"}}
+        ]});
+        assert_eq!(
+            returnable(&b),
+            [("t2".into(), 5), ("t3".into(), 6), ("t4".into(), 7)]
+        );
+    }
 
     #[test]
     fn only_owned_current_running_or_newly_corrected_waiting_work_resumes() {
