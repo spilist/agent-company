@@ -6,9 +6,9 @@ The [document contract](<../../../crates/ac-cli/src/docs/Document Contract.md>) 
 Run `ac docs check --profile files --lengths docs` from the repository root.
 The `comments:` line reports the remaining `rust`, `rust-doc` and `web` comment lines and the number of files still holding them, with the command that lists each remaining `path<TAB>kind<TAB>count` row.
 Run `ac docs check --profile files --lengths --comments docs` for those rows; do not copy hand-written totals here because the check owns the current count.
-The base used by the check remains the merge base with `origin/main`, so unchanged files are not refused for their old comments, and any change to a file may remove or move comment lines but may not add or reword one.
+The [document contract](<../../../crates/ac-cli/src/docs/Document Contract.md>) owns how the check selects its base locally and in CI; unchanged files are not refused for their old comments, and any change to a file may remove or move comment lines but may not add or reword one.
 
 ## Next owned area
 
-The next owned area to reduce is `crates/ac-cli/src/workspace/command_test/delivery_history.rs`, a test-only owner with 33 remaining comment lines in the previous inventory and no live branch editing it; re-run the listing command before editing and remove its comments through the same contract-and-code-reference transfer.
+The next owned area to reduce is `crates/ac-cli/src/workspace/command_test/delivery_history.rs`, a test-only owner with 33 remaining comment lines in the previous inventory; re-run the listing command and recheck ownership and live branch overlap before editing, then remove its comments through the same contract-and-code-reference transfer.
 The reduction commit that removes an area names where each removed comment's knowledge moved, updates this page with the next area, and leaves the total lower than the parent commit.

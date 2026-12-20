@@ -44,6 +44,20 @@ struct Token<'a> {
     start: usize,
 }
 
+fn escaped_path(name: &str) -> String {
+    let mut out = String::new();
+    for ch in name.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '\t' => out.push_str("\\t"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
 fn trivia(kind: TokenKind) -> bool {
     matches!(
         kind,
@@ -242,7 +256,12 @@ pub fn check(
         for (name, lines) in &now {
             for kind in 0..KINDS.len() {
                 if !lines[kind].is_empty() {
-                    println!("{name}\t{}\t{}", KINDS[kind], lines[kind].len());
+                    println!(
+                        "{}\t{}\t{}",
+                        escaped_path(name),
+                        KINDS[kind],
+                        lines[kind].len()
+                    );
                 }
             }
         }
