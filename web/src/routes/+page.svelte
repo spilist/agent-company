@@ -255,10 +255,6 @@
   function sendFailure(key: string, detail: string) {
     if (written.some(w => w.id === key && w.command.thread === selected)) failures[key] = detail; else error = detail;
   }
-  function startConversation(session: string) {
-    void send({ operation: 'discuss', session, target: { kind: 'session', id: session },
-      body: 'Please read this conversation with your own workspace credential, acknowledge this message and reply here using in_reply_to with this message ID. Do not include credentials or terminal content.' });
-  }
   async function send(command: Record<string, unknown>, key: string = crypto.randomUUID(), openFrom?: string) {
     if (blocked || !shown) return false;
     const submission = { input: { key, command }, actor: shown.actor, previousComment: data && command.operation === 'comment' ? data.comments.filter(c => c.thread === command.thread && c.actor === 'commander').at(-1)?.id ?? null : null };
@@ -450,7 +446,7 @@
   if (pressed(e) === 'send') { e.preventDefault(); void sendAll(); }
 }} />
 <div class="shell" class:withPanel={!!inlinePanel}>
-  <div class="top">{#if restoring}<Notice id="workspace-restoring" tag="div" class="notice update">Loading the full board to recover saved drafts or check delivery.</Notice>{/if}{#if release.ready && !terminals.current}<Notice id="workspace-new-version" tag="div" class="notice update">New version ready</Notice>{/if}{#if shown && !needsLogin && showNotice && !recovery}{@render statusNotice()}{/if}{#if shown && !needsLogin && !connected && !showNotice}<Notice id="workspace-stale" tag="p" class="stale-bar">Last updated {Math.max(0, Math.round((clockNow - (lastObservationAt || clockNow)) / 1000))}s ago · reconnecting…</Notice>{/if}{#if shown && !needsLogin}<RailPanelView data={shown} {root} {token} open={gate(open)} active={inlinePanel} start={blocked ? undefined : startConversation} whole={() => need()} />{/if}</div>
+  <div class="top">{#if restoring}<Notice id="workspace-restoring" tag="div" class="notice update">Loading the full board to recover saved drafts or check delivery.</Notice>{/if}{#if release.ready && !terminals.current}<Notice id="workspace-new-version" tag="div" class="notice update">New version ready</Notice>{/if}{#if shown && !needsLogin && showNotice && !recovery}{@render statusNotice()}{/if}{#if shown && !needsLogin && !connected && !showNotice}<Notice id="workspace-stale" tag="p" class="stale-bar">Last updated {Math.max(0, Math.round((clockNow - (lastObservationAt || clockNow)) / 1000))}s ago · reconnecting…</Notice>{/if}{#if shown && !needsLogin}<RailPanelView data={shown} {root} {token} open={gate(open)} active={inlinePanel} send={blocked ? undefined : send} whole={() => need()} />{/if}</div>
   {#if loginVisible}
     <main class="welcome"><h1>Connect to the workspace</h1><p class="welcome-copy">Enter your access key to open the shared workspace.</p><form class="connect" onsubmit={e => { e.preventDefault(); token = accessKey; accessKey = ''; if (readingPage) needsLogin = false; void connect(); }}><label>Access key<input type="password" autocomplete="off" bind:value={accessKey} disabled={!loaded} required /></label><button class="primary" disabled={!loaded}>Connect</button></form></main>
   {/if}

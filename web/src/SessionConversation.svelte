@@ -1,17 +1,20 @@
 <script lang="ts">
   import { messageOutcomes, type Workspace } from './workspace.ts';
 
-  let { session, data, open, start, ready }: {
+  let { session, data, open, send, ready }: {
     session: string; data: Workspace; open: (id: string) => void;
-    start?: (session: string) => void; ready: boolean;
+    send?: (command: Record<string, unknown>) => Promise<boolean>; ready: boolean;
   } = $props();
 
   const assigned = $derived(data.threads.filter(t => t.session === session));
+  function startConversation() {
+    void send?.({ operation: 'discuss', session, target: { kind: 'session', id: session },
+      body: 'Please read this conversation with your own workspace credential, acknowledge this message and reply here using in_reply_to with this message ID. Do not include credentials or terminal content.' });
+  }
   function receipt(thread: string) {
     const message = data.comments.findLast(c => c.thread === thread && c.actor === 'commander');
     if (!message) return 'No commander message';
     const read = message.acknowledged_by.includes(session);
-    // A commander outcome links a message ID, without the version answered.
     const answered = messageOutcomes(data, message.id).some(o =>
       o.thread === thread && o.kind === 'answered' && data.comments.some(c =>
         c.id === o.reference && c.actor === session && c.thread === thread && c.sequence > message.sequence));
@@ -25,9 +28,9 @@
   <button onclick={() => open(thread.id)}>{thread.id}</button>
   <p>{receipt(thread.id)}</p>
 {/each}
-{#if ready && start}
+{#if ready && send}
   <p>Start a separate conversation asking this session to acknowledge and reply. Delivery waits for safe input. Its credential and return path are unverified.</p>
-  <button onclick={() => start?.(session)}>Ask {session} to reply</button>
+  <button onclick={startConversation}>Ask {session} to reply</button>
 {/if}
 
 <style>

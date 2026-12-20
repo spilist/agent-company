@@ -4,7 +4,7 @@
   import type { Listing, Machine, MachineWork, Workspace } from './workspace.ts';
   import SessionConversation from './SessionConversation.svelte';
   import Notice from './Notice.svelte';
-  let { data, open, full, start, whole, reach = '', token = '' }: { data: Listing; full?: Workspace; start?: (session: string) => void; whole?: () => void; open: (id: string) => void; reach?: string; token?: string } = $props();
+  let { data, open, full, send, whole, reach = '', token = '' }: { data: Listing; full?: Workspace; send?: (command: Record<string, unknown>) => Promise<boolean>; whole?: () => void; open: (id: string) => void; reach?: string; token?: string } = $props();
   type Agent = Machine['agents'][number];
   const pickup = { off: 'Auto off', unobserved: 'Auto unconfirmed', test_only: 'Auto tested', in_use: 'Auto in use' };
   const reason: Record<string, [string, string]> = {
@@ -246,7 +246,7 @@
                 {#if pane.sessions?.length !== 1}<p>Multiple registrations share this identity.</p>{/if}
                 {#if full && expanded === identity}
                   {#each pane.sessions ?? [] as session (session)}
-                    <SessionConversation data={full} {session} {open} {start} ready={!reading.failed && pane.receiver === 'ready' && pane.sessions?.length === 1 && full.sessions.some(s => s.id === session && s.engine === pane.agent)} />
+                    <SessionConversation data={full} {session} {open} {send} ready={!reading.failed && pane.receiver === 'ready' && pane.sessions?.length === 1 && full.sessions.some(s => s.id === session && s.engine === pane.agent)} />
                   {/each}
                 {:else}<p>Loading conversation records…</p>{/if}
               </details>
