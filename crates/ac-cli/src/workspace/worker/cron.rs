@@ -129,7 +129,6 @@ pub(super) fn tick(
     }
     let recovery = super::cron_recovery::recover()?;
     let board = client::json_call(endpoint, key, "state", None)?;
-    // A crashed wake may have left finished conversations routed here; give them back first.
     let early = super::cron_work::give_back(endpoint, key, &board);
     let early = match early {
         Ok((_, refused)) => refused,

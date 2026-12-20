@@ -11,7 +11,6 @@ fn company_member_can_claim_main_role_ready_work_without_stealing_explicit_route
         "worker-b",
         json!({"operation":"take","task":task,"expected":expected}),
     );
-    // Without the standing grant a session cannot give back even a route it holds.
     let bare = Connection::open(w.store.join("journal.sqlite3")).unwrap();
     bare.execute(
         "UPDATE workspace_threads SET route_role=NULL,session='worker-b' WHERE id=?1",
@@ -75,7 +74,6 @@ fn company_member_can_claim_main_role_ready_work_without_stealing_explicit_route
     );
     let current = thread(&w, &task)["basis"]["task"]["expected"].clone();
     w.apply("standing-wait", "worker-b", json!({"operation":"wait","task":task,"expected":current,"sortie":taken["result"]["key"],"reason":"Fixture waits for an observation","resume_when":"The observation exists","uncertain":false}));
-    // The standing member gives back only the route it holds itself.
     let held = thread(&w, &task);
     let give_back = |session: &str| json!({"operation":"return_thread","thread":task,"generation":held["generation"],"session":session});
     w.reject("not-its-own-route", "worker-b", give_back("worker-a"));
@@ -263,7 +261,6 @@ fn a_held_slot_does_not_stop_the_next_wake_and_a_finished_turn_returns_its_route
     fs::create_dir(&bin).unwrap();
     let cli = bin.join("claude");
     std::os::unix::fs::symlink("/usr/bin/true", &cli).unwrap();
-    // An earlier wake died and left slot 1 holding work that exists nowhere else.
     let slot = |args: &[&str]| {
         Command::new(env!("CARGO_BIN_EXE_ac"))
             .arg("slot")
@@ -327,7 +324,6 @@ fn a_held_slot_does_not_stop_the_next_wake_and_a_finished_turn_returns_its_route
         ),
         (Some("worker-a"), Some("main"))
     );
-    // With the only free slot gone the wake says so and still exits cleanly.
     let slots: Value = serde_json::from_slice(&slot(&["list"]).stdout).unwrap();
     assert!(slots["slots"][1]["owner"].is_null(), "{slots}");
     let taken_slot = slot(&["claim", repo.to_str().unwrap(), "someone"]);

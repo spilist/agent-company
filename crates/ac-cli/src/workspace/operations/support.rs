@@ -248,8 +248,6 @@ pub(super) fn company_main_pickup(
         }))
 }
 
-/// A standing company member may give back a conversation routed to itself, and only its own.
-/// It lets a wake end by returning the route its take moved, without the `manage` grant.
 pub(super) fn company_route_return(
     db: &rusqlite::Connection,
     request: &super::super::types::Request,

@@ -175,8 +175,6 @@ fn tree_idle(tree: &Path, record: &Value) -> Result<bool> {
     Ok(true)
 }
 
-/// What a wake found among the slots earlier cron wakes owned.
-/// A slot that cannot be released safely stays held and is reported; it never stops the wake.
 pub(super) struct Recovery {
     pub released: Vec<String>,
     pub held: Vec<Value>,

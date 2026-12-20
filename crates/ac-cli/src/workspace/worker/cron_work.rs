@@ -2,8 +2,6 @@ use super::{Result, client};
 use serde_json::{Value, json};
 use std::path::Path;
 
-/// Task conversations still routed to the standing session whose task is not mid-sortie.
-/// A running or waiting task keeps its route so the next wake can continue the interrupted sortie or answer the wait.
 pub(super) fn returnable(board: &Value) -> Vec<(String, u64)> {
     let Some(actor) = board["actor"].as_str() else {
         return Vec::new();
@@ -32,9 +30,6 @@ pub(super) fn returnable(board: &Value) -> Vec<(String, u64)> {
         .collect()
 }
 
-/// Gives the task conversations of finished turns back to the main role, so the seat loop and the
-/// reviewers find them where they expect them. One refused conversation never blocks the rest:
-/// it returns the number returned and each refusal.
 pub(super) fn give_back(endpoint: &str, key: &Path, board: &Value) -> Result<(usize, Vec<String>)> {
     let actor = board["actor"].as_str().ok_or("Board has no actor")?;
     let threads = returnable(board);
