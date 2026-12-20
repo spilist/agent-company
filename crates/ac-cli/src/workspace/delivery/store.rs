@@ -99,8 +99,6 @@ pub fn project(
     })
 }
 
-/// The cause of the observed refusal while a refused message is still pending at the text it
-/// was offered, else `absent`. A refusal stored without its cause reads as `other`.
 fn refusing_now(db: &Connection, seen: &Observation) -> Result<Refusal> {
     let mut found = db.prepare(&format!(
         "SELECT 1 {UNREAD} AND c.id=?3 AND c.latest_digest=?4"
@@ -399,7 +397,6 @@ fn serve(
                 Ok(delivery) => {
                     refused = delivery.messages;
                     refusal = Some(cause);
-                    // A peer's refusal names the peer, whose overlord the person checks.
                     detail = if host.name == hosts[0].name {
                         reason
                     } else {

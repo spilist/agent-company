@@ -23,7 +23,7 @@ def Receiver.label : Receiver → String
 receiver waits; a question is answered by the person holding it, so it asks for action. -/
 def Receiver.action : Receiver → String
   | .unconfigured => "Set AC_OVERLORD for the controller service and restart it"
-  | .unanswered => "Check the controller host's Overlord service and network"
+  | .unanswered => "Check the Overlord service and network of the host named in the reason, or of the controller's own host when none is named"
   | .unmatched => "Register the session's current provider session or reopen it exactly"
   | .ambiguous => "Close every extra pane running this session"
   | .approximate => "Reopen this session exactly with the relieve skill (same thread, no shared writer, configured title), or read and acknowledge pending messages with ac workspace show"
@@ -45,9 +45,10 @@ theorem every_receiver_has_an_action (r : Receiver) : r.action ≠ "" := by
   cases r <;> simp [Receiver.action]
 
 /-- Why the receiver refused a message that is still pending at the text it was offered.
-`absent`: no current refusal. `inputBox`: overlord reported the receiver's input box not clear,
-which is a draft, a menu or a confirmation, so the advice is to look rather than to submit.
-`unreachable`: the send could not reach the overlord whose pane reading had just answered.
+`absent`: no current refusal. `inputBox`: overlord could not confirm the receiver's input box
+clear (a draft, a menu, a confirmation, a prompt or an unrecognised row), so the advice is to
+look rather than to submit. `unreachable`: the send could not reach the overlord whose pane
+reading had just answered; a peer's reason names the peer, the controller's own host is unnamed.
 `other`: any other refusal, or one recorded before its cause was kept; the shown reason names it.
 A refusal that only raced a change (not idle, a question opened, the session guessed) is read
 as that receiver state at the next observation, which carries the state's own action. -/
@@ -62,8 +63,8 @@ def Refusal.of (unreachable inputNotClear : Bool) : Refusal :=
 
 def Refusal.action : Refusal → String
   | .absent => Receiver.action .ready
-  | .inputBox => "Look at the receiver's pane: a draft, menu or confirmation occupies its input box; resolve it there, or read the held messages with ac workspace show"
-  | .unreachable => "Check the Overlord service and network of the host in the reason, or read the held messages with ac workspace show"
+  | .inputBox => "Look at the receiver's pane: overlord could not confirm its input box is clear, so a draft, menu, confirmation or prompt may hold it; resolve that there, or read the held messages with ac workspace show"
+  | .unreachable => "Check the Overlord service and network of the host named in the reason, or of the controller's own host when none is named; or read the held messages with ac workspace show"
   | .other => "The receiver refused the held messages for the reason shown; if it persists they cannot be typed there, so read them with ac workspace show"
 
 /-- A ready receiver still blocks delivery while it refused a message that is pending now: the

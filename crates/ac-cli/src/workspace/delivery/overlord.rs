@@ -213,7 +213,6 @@ pub fn keys(
     Ok(post(base, "keys", body)?.err())
 }
 
-/// Overlord's refusal of a send: its cause and the reason as shown.
 pub(super) type Refused = (super::generated::Refusal, String);
 
 pub(super) fn deliver_pane(

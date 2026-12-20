@@ -52,8 +52,6 @@ pub struct Observation {
     pub observed_at: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub refused: Vec<Message>,
-    /// Why `refused` was refused; absent on observations stored before the cause was kept,
-    /// which therefore never read as a confirmed input-box obstruction.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refusal: Option<Refusal>,
 }

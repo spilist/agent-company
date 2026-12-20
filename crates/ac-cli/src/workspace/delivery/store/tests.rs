@@ -122,7 +122,6 @@ fn a_handoff_committed_between_scans_is_selected_in_the_next_scan() {
     assert_eq!(pending[0].thread, "t1");
     assert_eq!(pending[0].session, "worker-a");
 
-    // Stored before the cause was kept: a current refusal, but never a confirmed input box.
     let mut observation: super::Observation = serde_json::from_value(json!({
         "session":"worker-a", "receiver":"ready", "detail":"refused", "observed_at":"now",
         "refused":[{"id":"c2","digest":"x"}]
