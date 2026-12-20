@@ -51,7 +51,7 @@ pub struct Mains {
 
 impl Mains {
     pub fn read(db: &Connection) -> Result<Self> {
-        super::delivery::main_history::ensure(db)?;
+        super::delivery::main_history::ensure_binds(db)?;
         let mut mains = Self::default();
         let mut stmt = db.prepare("SELECT session, moves FROM main_binds")?;
         let mut rows = stmt.query([])?;
