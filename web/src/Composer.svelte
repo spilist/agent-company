@@ -98,10 +98,9 @@
     }
   }
   $effect(() => {
-    if (active || !keyboardOpen) return;
-    finishInput();
-    dock.release(finishInput);
-    editor?.blur();
+    if (active) return;
+    if (keyboardOpen) { finishInput(); dock.release(finishInput); editor?.blur(); }
+    editInput?.hide();
   });
   function followEnd() {
     if (editor.selectionEnd === editor.textLength) editor.scrollTop = editor.scrollHeight;
