@@ -226,8 +226,6 @@ fn run(provider: &str, pending: bool, event: Option<&str>, warning: impl Fn(&str
     Ok(())
 }
 
-/// Is this warning new for this provider and checkout? A stale or failing context hook stays so
-/// for every input; the first notice is enough until the hook recovers, and then it is forgotten.
 fn first_notice(provider: &str, message: &str, record: bool) -> bool {
     let Some(runtime) = env::var_os("XDG_RUNTIME_DIR").filter(|dir| !dir.is_empty()) else {
         return record;

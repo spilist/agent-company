@@ -73,7 +73,6 @@ pub(super) fn publish(
     storage::create_directory(&directory)?;
     let name = storage::digest(endpoint.as_bytes());
     let mut wanted = BTreeMap::new();
-    // One thread that cannot be routed is held and reported; the others still publish.
     let mut held: Option<Box<dyn std::error::Error>> = None;
     if let Some(main) = main {
         let credential = credentials::file(root, main)?;
