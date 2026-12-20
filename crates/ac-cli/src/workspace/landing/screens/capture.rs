@@ -170,7 +170,7 @@ fn compare(repo: &Path, pair: &Pair, automatic: bool) -> Result<Value> {
         build(&source, &root.join(side), automatic)?;
     }
     seed(&store)?;
-    for (side, enforce) in [("before", false), ("after", true)] {
+    for side in ["before", "after"] {
         let checkout = root.join(side);
         let scratch = tempfile::tempdir_in(&root)?;
         look::serve_and_capture(
@@ -183,7 +183,6 @@ fn compare(repo: &Path, pair: &Pair, automatic: bool) -> Result<Value> {
                 repositories: &repositories,
                 checkout: repo,
                 automatic,
-                enforce,
             }),
         )?;
     }
