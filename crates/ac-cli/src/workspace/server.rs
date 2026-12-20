@@ -40,6 +40,7 @@ mod repo_files;
 mod sidebar;
 mod state;
 mod terminal;
+mod views;
 
 pub(super) struct App {
     pub(super) root: PathBuf,
@@ -56,6 +57,7 @@ pub(super) struct App {
     push_lock: Arc<std::sync::Mutex<()>>,
     push_generation: std::sync::atomic::AtomicU64,
     direct: std::sync::Mutex<Option<Arc<super::push::direct::Direct>>>,
+    views: views::Views,
 }
 
 #[derive(Clone)]
@@ -122,6 +124,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         push_lock: Arc::new(std::sync::Mutex::new(())),
         push_generation: std::sync::atomic::AtomicU64::new(0),
         direct: std::sync::Mutex::new(None),
+        views: Default::default(),
     });
     refresh_markers(&state.root, &local, Mark::Startup)?;
     every(
