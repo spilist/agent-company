@@ -714,9 +714,12 @@ pub(super) fn collect_with(
 mod tests {
     use super::*;
     use std::{
-        os::unix::process::CommandExt,
+        os::unix::{fs::PermissionsExt, process::CommandExt},
         process::{Command, Stdio},
-        sync::mpsc,
+        sync::{
+            atomic::{AtomicUsize, Ordering},
+            mpsc,
+        },
         time::Instant,
     };
 
@@ -805,9 +808,16 @@ mod tests {
         }
     }
 
-    fn python(script: &str, args: &[&str]) -> Command {
-        let mut command = Command::new("/usr/bin/python3");
-        command.args(["-u", "-c", script]);
+    fn python(dir: &Path, script: &str, args: &[&str]) -> Command {
+        static SEQ: AtomicUsize = AtomicUsize::new(0);
+        let path = dir.join(format!(
+            "scenario-{}.py",
+            SEQ.fetch_add(1, Ordering::Relaxed)
+        ));
+        let text = format!("#!{}\n{script}", concat!("/", "usr/bin/python3"));
+        fs::write(&path, text).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        let mut command = Command::new(path);
         command.args(args);
         command
     }
@@ -827,6 +837,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let log = dir.path().join("turn.log");
         let launch = spawn(python(
+            dir.path(),
             r#"import json, sys, time
 print(json.dumps({"thread_id":"sess-cont"}), flush=True)
 print(json.dumps({"type":"item.completed","item":{"type":"agent_message","text":"before-loop"}}), flush=True)
@@ -857,6 +868,7 @@ while True:
         let log = dir.path().join("turn.log");
         let pid_file = dir.path().join("survivor.pid");
         let launch = spawn(python(
+            dir.path(),
             r#"import json, subprocess, sys
 print(json.dumps({"thread_id":"sess-surv"}), flush=True)
 p = subprocess.Popen(["/bin/sleep", "5"], stdout=sys.stdout, stderr=sys.stderr)
@@ -890,6 +902,7 @@ print(json.dumps({"type":"item.completed","item":{"type":"agent_message","text":
         let log = dir.path().join("turn.log");
         let pid_file = dir.path().join("escaped.pid");
         let launch = spawn(python(
+            dir.path(),
             r#"import json, subprocess, sys
 print(json.dumps({"thread_id":"sess-escape"}), flush=True)
 p = subprocess.Popen(["setsid", "/bin/sleep", "5"], stdout=sys.stdout, stderr=sys.stderr)
@@ -922,7 +935,7 @@ print(json.dumps({"type":"item.completed","item":{"type":"agent_message","text":
         let dir = tempfile::tempdir().unwrap();
         let log = dir.path().join("turn.log");
         let mut guard = Guard::default();
-        let mut decoy_command = python("import time; time.sleep(5)", &[]);
+        let mut decoy_command = python(dir.path(), "import time; time.sleep(5)", &[]);
         decoy_command
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -933,6 +946,7 @@ print(json.dumps({"type":"item.completed","item":{"type":"agent_message","text":
         guard.add(decoy_pid);
         let pid_file = dir.path().join("survivor.pid");
         let launch = spawn(python(
+            dir.path(),
             r#"import json, subprocess, sys
 print(json.dumps({"thread_id":"sess-decoy"}), flush=True)
 p = subprocess.Popen(["/bin/sleep", "5"], stdout=sys.stdout, stderr=sys.stderr)
@@ -964,6 +978,7 @@ with open(sys.argv[1], "w") as f:
         let log = dir.path().join("turn.log");
         let marker = dir.path().join("marker");
         let launch = spawn(python(
+            dir.path(),
             r#"import json, os, sys, time
 sys.stdout.write(json.dumps({"thread_id":"sess-marker"}))
 sys.stdout.flush()
@@ -1003,6 +1018,7 @@ print(json.dumps({"type":"item.completed","item":{"type":"agent_message","text":
         let dir = tempfile::tempdir().unwrap();
         let log = dir.path().join("turn.log");
         let launch = spawn(python(
+            dir.path(),
             r#"import json, sys
 sys.stdout.reconfigure(encoding="utf-8")
 print(json.dumps({"thread_id":"sess-split"}), flush=True)
@@ -1036,6 +1052,7 @@ sys.stdout.flush()
         let dir = tempfile::tempdir().unwrap();
         let log = dir.path().join("turn.log");
         let launch = spawn(python(
+            dir.path(),
             r#"import json, sys, time
 sys.stdout.write(json.dumps({"thread_id":"sess-callback"}))
 sys.stdout.flush()
@@ -1067,6 +1084,7 @@ time.sleep(5)
         let log = dir.path().join("turn.log");
         let pid_file = dir.path().join("side.pid");
         let launch = spawn(python(
+            dir.path(),
             r#"import json, subprocess, sys
 print(json.dumps({"thread_id":"sess-drain"}), flush=True)
 p = subprocess.Popen([sys.executable, "-u", "-c",
@@ -1106,6 +1124,7 @@ with open(sys.argv[1], "w") as f:
         let log = dir.path().join("turn.log");
         let pid_file = dir.path().join("stream.pid");
         let launch = spawn(python(
+            dir.path(),
             r#"import json, subprocess, sys
 print(json.dumps({"thread_id":"sess-cap"}), flush=True)
 p = subprocess.Popen([sys.executable, "-u", "-c",
@@ -1145,6 +1164,7 @@ with open(sys.argv[1], "w") as f:
         let dir = tempfile::tempdir().unwrap();
         let log = dir.path().join("turn.log");
         let launch = spawn(python(
+            dir.path(),
             r#"import json, sys
 print(json.dumps({"thread_id":"sess-livecap"}), flush=True)
 while True:
@@ -1176,6 +1196,7 @@ while True:
         let log = dir.path().join("turn.log");
         let pid_file = dir.path().join("hold.pid");
         let launch = spawn(python(
+            dir.path(),
             r#"import json, subprocess, sys
 print(json.dumps({"thread_id":"sess-trunc"}), flush=True)
 sys.stdout.write('{"type":"item')
@@ -1209,6 +1230,7 @@ with open(sys.argv[1], "w") as f:
         let dir = tempfile::tempdir().unwrap();
         let log = dir.path().join("turn.log");
         let launch = spawn(python(
+            dir.path(),
             r#"import json, subprocess, sys
 print(json.dumps({"thread_id":"sess-late"}), flush=True)
 subprocess.Popen([sys.executable, "-u", "-c",
@@ -1236,6 +1258,7 @@ subprocess.Popen([sys.executable, "-u", "-c",
         let log = dir.path().join("turn.log");
         let pid_file = dir.path().join("closed.pid");
         let launch = spawn(python(
+            dir.path(),
             r#"import json, subprocess, sys
 print(json.dumps({"thread_id":"sess-closed"}), flush=True)
 p = subprocess.Popen(["/bin/sleep", "5"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -1272,6 +1295,7 @@ print(json.dumps({"type":"item.completed","item":{"type":"agent_message","text":
         let log = dir.path().join("turn.log");
         let pid_file = dir.path().join("cb.pid");
         let launch = spawn(python(
+            dir.path(),
             r#"import json, subprocess, sys
 p = subprocess.Popen([sys.executable, "-u", "-c",
     "import sys,time; time.sleep(0.1); sys.stdout.write('{\"thread_id\":\"sess-drain-cb\"}'); sys.stdout.flush(); time.sleep(5)"],
@@ -1310,6 +1334,7 @@ with open(sys.argv[1], "w") as f:
         let dir = tempfile::tempdir().unwrap();
         let log = dir.path().join("turn.log");
         let launch = spawn(python(
+            dir.path(),
             r#"import json, sys, time
 print(json.dumps({"thread_id":"sess-timeout"}), flush=True)
 time.sleep(1.2)
