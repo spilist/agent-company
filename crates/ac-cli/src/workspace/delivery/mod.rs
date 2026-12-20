@@ -9,7 +9,7 @@ mod store;
 mod types;
 mod unread;
 
-pub(super) use hook::mark;
+pub(super) use hook::{mark, withdraw_publication};
 
 pub(super) enum Mark<'a> {
     Startup,
