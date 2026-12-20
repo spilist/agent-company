@@ -2,7 +2,7 @@ use super::{
     client,
     launch::{self, Pair},
     limit_recovery::{Context, Saved, authorize, clean, show_condition},
-    overlord, rotation_generated, window,
+    overlord, reclaim, rotation_generated, window,
 };
 use crate::workspace::types::WorkerLimit;
 use serde_json::{Value, json};
@@ -53,6 +53,10 @@ pub(super) fn preserve_work(
             return Ok(Some((current, commit)));
         }
         return Ok(None);
+    }
+    // A blanket add would overwrite a separately staged version.
+    if !git(tree, &["diff", "--cached", "--name-only"])?.is_empty() {
+        return Err("save staged work separately before resuming".into());
     }
     let head = git(tree, &["rev-parse", "HEAD"])?;
     let mut branch = base.clone();
@@ -137,7 +141,7 @@ fn publish_comment(
         "No field reading was recorded because the current login or automatic binding was not verified."
     };
     let body = format!(
-        "OpenCode free limit (429) was observed for worker {} on this host. {}. {} The task is handed to a supported path with no paid model request by this stop.{}",
+        "OpenCode free limit (429) was observed for worker {} on this host. {}. {} The agent exited. This stop made no paid model request.{}",
         ctx.name, reason, field, handoff
     );
     let request = json!({
@@ -175,7 +179,7 @@ pub(super) fn publish_saved(ctx: &Context<'_>, state: &mut Saved) -> Result<(), 
         ctx,
         &state.task,
         &state.episode,
-        &state.reason,
+        &state.stop_reason,
         &state.handoff_branch,
         &state.handoff_commit,
         state.recorded,
@@ -183,30 +187,6 @@ pub(super) fn publish_saved(ctx: &Context<'_>, state: &mut Saved) -> Result<(), 
     state.commented = true;
     if !save(ctx.token, ctx.files, state) {
         return Err("the stop handoff state could not be saved".into());
-    }
-    Ok(())
-}
-
-fn close_worker(ctx: &Context<'_>, record: &Value) -> Result<(), String> {
-    let Some(pane_id) = record["pane"].as_str() else {
-        return Ok(());
-    };
-    let child = fs::read_to_string(ctx.files.join("agent"))
-        .ok()
-        .filter(|_| window::exit_status(ctx.files).is_none());
-    let panes = overlord::sessions(ctx.base).map_err(|error| error.to_string())?;
-    let ours = |p: &&overlord::Pane| {
-        let shell = json!(p.pid) == record["pid"] && json!(p.started) == record["started"];
-        json!(p.pane) == record["pane"] && (shell || Some(p.pid.to_string()) == child)
-    };
-    if let Some(pane) = panes.iter().find(ours) {
-        if pane.cwd != record["cwd"].as_str().unwrap_or_default() {
-            return Err("the recorded pane directory changed before the safe stop".into());
-        }
-        overlord::close(ctx.base, pane_id)
-            .map_err(|error| format!("closing the recorded pane failed: {error}"))?;
-    } else if panes.iter().any(|pane| json!(pane.pane) == record["pane"]) {
-        return Err("the recorded pane changed before the safe stop".into());
     }
     Ok(())
 }
@@ -223,7 +203,12 @@ pub(super) fn recorded_pane_live(ctx: &Context<'_>, record: &Value) -> Result<bo
         let shell = json!(p.pid) == record["pid"] && json!(p.started) == record["started"];
         json!(p.pane) == record["pane"] && (shell || Some(p.pid.to_string()) == child)
     };
-    if panes.iter().find(ours).is_some() {
+    let cwd = record["cwd"].as_str().ok_or("Missing launch directory")?;
+    if panes
+        .iter()
+        .any(|p| p.cwd == cwd || window::launch_dir(Path::new(cwd), &p.cwd))
+        || panes.iter().find(ours).is_some()
+    {
         return Ok(true);
     }
     if panes.iter().any(|pane| json!(pane.pane) == record["pane"]) {
@@ -241,7 +226,7 @@ fn ensure_preserved(ctx: &Context<'_>, record: &Value, state: &mut Saved) -> Res
         Path::new(tree),
         ctx.name,
         &state.episode,
-        &clean(&state.reason),
+        &clean(&state.stop_reason),
     ) {
         Ok(Some((branch, commit))) => {
             state.handoff_branch = branch;
@@ -265,21 +250,37 @@ fn ensure_preserved(ctx: &Context<'_>, record: &Value, state: &mut Saved) -> Res
     Ok(())
 }
 
-pub(super) fn complete_stop(
-    ctx: &Context<'_>,
-    record: &Value,
-    state: &mut Saved,
-) -> Result<(), String> {
-    close_worker(ctx, record)?;
-    ensure_preserved(ctx, record, state)?;
-    publish_saved(ctx, state)?;
-    window::write(ctx.token, ctx.files.join("exit"), "")
-        .map_err(|error| format!("the stop exit mark could not be written: {error}"))?;
-    state.state = "stopped".into();
-    if !save(ctx.token, ctx.files, state) {
-        return Err("the stopped state could not be saved".into());
+fn stop_basis(view: &Value, task: &str) -> Value {
+    let Some(row) = reclaim::named(&view["journal"]["tasks"], "id", &json!(task)) else {
+        return Value::Null;
+    };
+    let route = reclaim::named(&view["threads"], "id", &json!(task));
+    json!({
+        "sortie": row["current_sortie"],
+        "revision": row["state"]["revision"],
+        "generation": row["state"]["generation"],
+        "route": route.map(|r| &r["generation"])
+    })
+}
+
+fn still_current(ctx: &Context<'_>, state: &Saved) -> Result<bool, String> {
+    let view = client::json_call(ctx.endpoint, ctx.key, "state", None)
+        .map_err(|_| "Cannot confirm the task before handoff")?;
+    let task = reclaim::named(&view["journal"]["tasks"], "id", &json!(state.task))
+        .ok_or("Missing task before handoff")?;
+    let expected = &state.stop_basis["sortie"];
+    if task["state"]["phase"] == "reported"
+        && expected.is_string()
+        && reclaim::named(&task["reports"], "sortie", expected)
+            .is_some_and(|r| r["actor"] == ctx.name)
+    {
+        return Ok(false);
     }
-    Ok(())
+    if state.stop_basis.is_null() || stop_basis(&view, &state.task) != state.stop_basis {
+        return Err("Task, take or route changed. Review the current owner before cleanup.".into());
+    }
+    authorize(&view, &state.task, expected.as_str(), ctx.name)?;
+    Ok(true)
 }
 
 pub(super) fn finish_release(
@@ -287,9 +288,27 @@ pub(super) fn finish_release(
     record: &Value,
     state: &mut Saved,
 ) -> Result<(), String> {
-    complete_stop(ctx, record, state)?;
+    if window::exit_status(ctx.files).is_none() {
+        return Err("Save unsent input and quit the agent so enter can record its exit.".into());
+    }
     if recorded_pane_live(ctx, record)? {
-        return Err("the recorded pane is still live; keeping the slot and board reason".into());
+        return Err("A pane is still live. Keep the slot until it exits.".into());
+    }
+    if !still_current(ctx, state)? {
+        // A report won. Ordinary cleanup already checks for unsaved work.
+        return Ok(());
+    }
+    if let Err(error) = ensure_preserved(ctx, record, state) {
+        show_condition(ctx, state, &error);
+        return Err(error);
+    }
+    if !still_current(ctx, state)? {
+        return Ok(());
+    }
+    publish_saved(ctx, state)?;
+    state.state = "stopped".into();
+    if !save(ctx.token, ctx.files, state) {
+        return Err("the stopped state could not be saved".into());
     }
     Ok(())
 }
@@ -335,11 +354,8 @@ fn stop_reason(
         Some("no automatic OpenCode login is recorded".to_owned())
     };
     match unavailable {
-        Some(reason) => format!(
-            "no in-conversation OpenCode model switch on this host; Go fallback unavailable: {reason}; safely stopping and handing to another worker"
-        ),
-        None => "no in-conversation OpenCode model switch on this host; recorded today's field free-limit for this login; safely stopping for a Go-first start"
-            .to_owned(),
+        Some(reason) => format!("Go fallback unavailable: {reason}"),
+        None => "Go-first start requires a fresh positive reading at entry".to_owned(),
     }
 }
 
@@ -392,6 +408,15 @@ pub(super) fn stop_unswitchable(
     )
     .map_err(|_| "no automatic OpenCode model pair is recorded");
     let snapshot = super::overlord::quotas(ctx.base).ok();
+    state.task = task.to_owned();
+    state.stop_basis = stop_basis(&view, task);
+    if !matches!(still_current(ctx, state), Ok(true)) {
+        // Do not send an idle observation from the old take after a report.
+        state.state = "stopping".into();
+        state.reason = "The task changed while checking Go. Review the current owner.".into();
+        state.stop_reason = state.reason.clone();
+        return state.reason.clone();
+    }
     let credit = binding.as_ref().ok().and_then(|binding| {
         if binding.verify(super::rotation::PROVIDER_KEYS).is_err() {
             return None;
@@ -408,8 +433,8 @@ pub(super) fn stop_unswitchable(
     });
     let credit_ref = credit.as_ref();
     let reason = match &binding {
-        Err(_) => "no in-conversation OpenCode model switch on this host; no automatic OpenCode login is recorded; safely stopping and handing to another worker".to_owned(),
-        Ok(binding) if binding.verify(super::rotation::PROVIDER_KEYS).is_err() => "no in-conversation OpenCode model switch on this host; the OpenCode login no longer matches the start; safely stopping and handing to another worker".to_owned(),
+        Err(_) => "No automatic OpenCode login is recorded".to_owned(),
+        Ok(binding) if binding.verify(super::rotation::PROVIDER_KEYS).is_err() => "The OpenCode login no longer matches the start".to_owned(),
         Ok(_) if credit_ref.is_none() && record["account_binding"].is_object() => "no in-conversation OpenCode model switch on this host; the field free-limit observation could not be saved; keeping the worker for retry".to_owned(),
         Ok(binding) => stop_reason(record, binding, &pair, credit_ref),
     };
@@ -421,19 +446,18 @@ pub(super) fn stop_unswitchable(
         return blocked(state, reason);
     }
     if state.state != "stopping" && state.state != "stopped" {
-        state.task = task.to_owned();
+        state.stop_reason = reason.clone();
         state.state = "stopping".into();
         state.commented = false;
         state.preserved = false;
         state.recorded = credit_ref.is_some();
         state.handoff_branch.clear();
         state.handoff_commit.clear();
+        let reason =
+            format!("Owner: copy unsent text and quit the agent, keep the pane open. {reason}");
         if !show_condition(ctx, state, &reason) {
             return "safe stop unavailable: the recovery state could not be saved".to_owned();
         }
-    }
-    if let Err(_error) = complete_stop(ctx, record, state) {
-        return state.reason.clone();
     }
     state.reason.clone()
 }
@@ -472,6 +496,13 @@ pub(super) fn enter_setup(
             .as_array()
             .is_some_and(|providers| providers.len() == 1 && providers[0] == "opencode-go")
     });
+    if pair.is_some() && record["free_exhausted"] == true && !go_first {
+        let reason = binding
+            .map(|b| launch::go_credit(b, snapshot).reason)
+            .filter(|r| !r.is_empty())
+            .unwrap_or("no verified Go fallback was selected");
+        return Err(format!("OpenCode free limit reached. Cannot start because {reason}.").into());
+    }
     let (start, pair) = launch::begin(record, tree, files, Some(go_first))?;
     Ok((start, pair, config))
 }

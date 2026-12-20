@@ -195,7 +195,7 @@ impl Overlord {
     pub(super) fn mac(&self) {
         self.0.lock().unwrap().mac = true;
     }
-    fn then(&self, panes: Vec<Value>) {
+    pub(super) fn then(&self, panes: Vec<Value>) {
         self.0.lock().unwrap().then = Some(panes);
     }
     pub(super) fn answers(&self, answer: Option<(u16, &'static str)>) {

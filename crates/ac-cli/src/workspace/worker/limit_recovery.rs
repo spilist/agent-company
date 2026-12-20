@@ -25,6 +25,10 @@ pub(super) struct Saved {
     #[serde(default)]
     pub(super) task: String,
     #[serde(default)]
+    pub(super) stop_basis: Value,
+    #[serde(default)]
+    pub(super) stop_reason: String,
+    #[serde(default)]
     pub(super) handoff_branch: String,
     #[serde(default)]
     pub(super) handoff_commit: String,
@@ -201,6 +205,9 @@ pub(super) fn cleanup(ctx: &Context<'_>) {
         return;
     };
     let mut state = load(ctx.files);
+    if matches!(state.state.as_str(), "stopping" | "stopped") {
+        return;
+    }
     if !state.clean || state.condition {
         clear_condition(ctx, &mut state);
         let _ = save(ctx, &state);
@@ -337,11 +344,10 @@ fn free_limit(
             format!("worker-limit-{}", crate::storage::digest(seed.as_bytes()))
         }
     };
-    if state.state == "stopped" {
-        return state.reason.clone();
-    }
-    if state.state == "stopping" {
-        let _ = limit_stop::complete_stop(ctx, record, state);
+    if matches!(state.state.as_str(), "stopping" | "stopped") {
+        if state.episode != episode {
+            return "The active take or limit changed. Keep this worker for review.".into();
+        }
         return state.reason.clone();
     }
     if state.episode != episode {

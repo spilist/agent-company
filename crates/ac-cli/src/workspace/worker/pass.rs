@@ -176,7 +176,9 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
         });
         None
     };
-    if pre_limit {
+    if pre_limit
+        || (matches!(act, Act::Close | Act::Exit) && super::limit_recovery::stopping(&files))
+    {
         act = Act::Look;
     }
     let mut says = super::limit_recovery::note_says(

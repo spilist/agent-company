@@ -221,7 +221,10 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
             &record, agent, &facts, &seen, pre_take, name, &token, &files, base, endpoint, &key,
         )?
     };
-    if pre_limit {
+    if pre_limit
+        || (matches!(act, generated::Act::Close | generated::Act::Exit)
+            && super::super::limit_recovery::stopping(&files))
+    {
         act = generated::Act::Look;
     }
     let mut says = super::super::limit_recovery::note_says(
