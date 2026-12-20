@@ -14,6 +14,7 @@ mod fresh;
 pub mod generated;
 pub(super) mod holdings;
 mod launch;
+mod limit_entry;
 mod limit_peer;
 mod limit_recovery;
 mod limit_stop;
@@ -320,7 +321,7 @@ fn enter(name: &str) -> Result<()> {
         }
         Some(binding)
     };
-    let (mut start, _pair, entry_config) = limit_stop::enter_setup(
+    let (mut start, _pair, entry_config) = limit_entry::enter_setup(
         &mut record,
         binding.as_ref(),
         snapshot.as_ref(),

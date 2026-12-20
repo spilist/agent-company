@@ -230,6 +230,18 @@ impl Fixture {
             json!({"finished_at":now,"terminal":{"kind":kind,"after_seq":0,"failed_at":now,"retry_after_ms":1000}}),
         )
     }
+    fn try_pass(&self) -> Option<Value> {
+        let store = self.w.store.to_str().unwrap().to_owned();
+        let endpoint = self.w.endpoint.clone();
+        let key = self.w.credential(STARTER).to_str().unwrap().to_owned();
+        let mut cmd = worker(&self.w, "", &["pass", &store, &endpoint, &key, &self.name]);
+        cmd.env("HOME", &self.root);
+        let output = cmd.output().unwrap();
+        if String::from_utf8_lossy(&output.stderr).contains("No work slot is held") {
+            return None;
+        }
+        Some(serde_json::from_slice(&output.stdout).unwrap_or(Value::Null))
+    }
     fn pass(&self) -> Value {
         let store = self.w.store.to_str().unwrap().to_owned();
         let endpoint = self.w.endpoint.clone();
@@ -434,3 +446,7 @@ fn stale_exhaustion_record_cannot_start_on_go() {
 
 #[path = "worker_limit_mac_test.rs"]
 mod mac;
+#[path = "worker_limit_stop_test.rs"]
+mod stop;
+#[path = "worker_limit_entry_test.rs"]
+mod entry;
