@@ -1,5 +1,6 @@
 <script lang="ts">
   import ReviewEvidence from './ReviewEvidence.svelte';
+  import Notice from './Notice.svelte';
   import type { Proposal, Workspace } from './workspace.ts';
   let { root, token, proposal, data }: { root: string; token: string; proposal: Proposal; data: Workspace } = $props();
   let open = $state(false), retry = $state(0);
@@ -28,7 +29,7 @@
 <details class="proposal" bind:open>
   <summary>{proposal.title} · {proposal.status}</summary>
   {#if loading && !body}<p>Loading proposal…</p>{/if}
-  {#if error && !body}<p>Could not load the proposal. <button onclick={() => retry++}>Retry</button></p>{/if}
+  {#if error && !body}<Notice id="proposal-load-error">Could not load the proposal. <button onclick={() => retry++}>Retry</button></Notice>{/if}
   <div class="markdown">{@html body?.html ?? proposal.html ?? ''}</div>
   <ReviewEvidence {proposal} {data} />
   <details><summary>Exact Markdown & provenance</summary><pre>{body?.content ?? proposal.content ?? ''}</pre><code>{proposal.digest}</code></details>
