@@ -44,8 +44,8 @@
   "workspace-target-loading": {
     "role": "status",
     "lifetime": { "kind": "cause" },
-    "where": "routes/+page.svelte: push deep link or notification focus before the target conversation is on screen",
-    "disappears": "Cause: the full board with the target conversation is drawn, or the read fails and the disconnected state replaces it"
+    "where": "routes/+page.svelte: workspace entry, push deep link or notification focus",
+    "disappears": "Cause: the initial view, reader or sign-in form is available, or the targeted refresh finishes or fails"
   },
   "workspace-not-found": {
     "role": "status",

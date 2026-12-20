@@ -91,7 +91,7 @@ async function connectOverlord(page: Page, quotas: (route: Route) => Promise<voi
     else if (path === 'api/quotas') await quotas(route);
     else if (path === 'api/identity') await route.fulfill({ status: 404 });
     else if (path.startsWith('api/')) await route.fulfill({ status: 405 });
-    else await route.fulfill({ path: resolve('dist/workspace', path.startsWith('_app/') || path === 'theme-init.js' ? path : 'index.html') });
+    else await route.fulfill({ path: resolve('dist/workspace', path.startsWith('_app/') ? path : 'index.html') });
   });
   await page.goto('https://workspace.test/agent-company/');
   await page.getByLabel('Access key', { exact: true }).fill('test');
@@ -442,7 +442,7 @@ async function openTerminals(page: Page, width: number, answer: () => TerminalHo
     else if (path === 'api/sidebar') { asked.push(path); const hosts = answer(); await (hosts === 'abort' ? route.abort('aborted') : route.fulfill({ json: { hosts } })); }
     else if (path === 'api/quotas') await route.fulfill({ json: { updated_at: Date.now(), accounts: [] } });
     else if (path.startsWith('api/')) await route.fulfill({ status: 404 });
-    else await route.fulfill({ path: resolve('dist/workspace', path.startsWith('_app/') || path === 'theme-init.js' ? path : 'index.html') });
+    else await route.fulfill({ path: resolve('dist/workspace', path.startsWith('_app/') ? path : 'index.html') });
   });
   await page.goto('https://workspace.test/agent-company/');
   await page.getByLabel('Access key', { exact: true }).fill('test');
@@ -599,7 +599,7 @@ async function overlay(page: Page, over = true) {
     if (url.hostname === 'overlord.test') return route.fulfill({ body: 'Overlord' });
     const path = url.pathname.slice('/agent-company/'.length);
     if (path.startsWith('api/')) return route.fallback();
-    return route.fulfill({ path: resolve('dist/workspace', path.startsWith('_app/') || path === 'theme-init.js' ? path : 'index.html') });
+    return route.fulfill({ path: resolve('dist/workspace', path.startsWith('_app/') ? path : 'index.html') });
   });
 }
 
