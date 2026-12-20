@@ -303,7 +303,8 @@ async fn command(
         if actor.0 == "commander" {
             super::delivery::withdraw_publication(&local)?;
         }
-        let receipt = store::apply(
+        let commander = actor.0 == "commander";
+        let applied = store::apply(
             &app.root,
             &Request {
                 key: input.key,
@@ -312,7 +313,15 @@ async fn command(
                 command: input.command,
             },
             "authenticated_workspace",
-        )?;
+        );
+        let advanced = if commander {
+            super::delivery::advance_epoch(&local)
+        } else {
+            Ok(())
+        };
+        let receipt = applied?;
+        advanced.map_err(|e| store::ReceiptUncertain(format!(
+            "Request committed but the input publication could not be invalidated ({e}); retry the identical request.")))?;
         refresh_markers(&app.root, &local, Mark::Refresh).map_err(|e| store::ReceiptUncertain(
             format!("Request committed but hook marker refresh failed ({e}); retry the identical request.")))?;
         Ok(receipt)

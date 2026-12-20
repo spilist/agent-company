@@ -18,16 +18,14 @@ use std::{
 };
 
 mod capability;
+mod epoch;
 use capability::escape_available;
+pub(in crate::workspace) use epoch::advance as advance_epoch;
 
 static MARK_LOCK: Mutex<()> = Mutex::new(());
 
-fn publication(endpoint: &str) -> Option<std::path::PathBuf> {
-    folder("input-published").map(|dir| dir.join(storage::digest(endpoint.as_bytes())))
-}
-
 pub(in crate::workspace) fn withdraw_publication(endpoint: &str) -> std::io::Result<()> {
-    match publication(endpoint).map(fs::remove_file) {
+    match epoch::publication(endpoint).map(fs::remove_file) {
         Some(Err(error))
             if !matches!(
                 error.kind(),
@@ -41,9 +39,12 @@ pub(in crate::workspace) fn withdraw_publication(endpoint: &str) -> std::io::Res
 }
 
 fn input_published(endpoint: &str) -> bool {
-    publication(endpoint)
+    let Some(current) = epoch::current(endpoint) else {
+        return false;
+    };
+    epoch::publication(endpoint)
         .and_then(|file| reply_config::read_regular(&file).ok())
-        .is_some_and(|text| text == format!("{endpoint}\n"))
+        .is_some_and(|text| text == format!("{endpoint}\n{current}\n"))
 }
 
 fn sync(
@@ -79,6 +80,7 @@ pub(in crate::workspace) fn mark(
     scope: Mark<'_>,
 ) -> Result<(BTreeMap<String, bool>, bool)> {
     let _guard = MARK_LOCK.lock().map_err(|_| "Hook marker lock failed")?;
+    let stamp = epoch::read_or_start(endpoint);
     let mut waiting = BTreeMap::new();
     for row in attempts::marker_rows(db, &scope)? {
         let held = waiting.entry(row.session).or_default();
@@ -129,11 +131,12 @@ pub(in crate::workspace) fn mark(
     let pending = synced("pending", &wanted);
     let inputs = synced("input", &input);
     if inputs
-        && let Some(file) = publication(endpoint)
+        && let Some(stamp) = stamp
+        && let Some(file) = epoch::publication(endpoint)
         && let Some(dir) = file.parent()
     {
         let _ = storage::create_directory(dir)
-            .and_then(|()| reply_config::write(dir, &file, &format!("{endpoint}\n")));
+            .and_then(|()| reply_config::write(dir, &file, &format!("{endpoint}\n{stamp}\n")));
     }
     Ok((waiting, pending && inputs))
 }

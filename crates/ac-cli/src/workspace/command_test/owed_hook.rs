@@ -346,3 +346,68 @@ fn main_skips_the_claim_when_this_controller_published_that_nothing_waits_for_it
         "published, and no input waits"
     );
 }
+
+#[test]
+fn main_still_claims_a_commander_message_committed_after_a_refresh_read_no_input() {
+    let w = Workspace::new();
+    start(&w);
+    w.apply("handoff", "worker-b", binding(1, "worker-b"));
+    let run = w.directory.path().join("run/agent-company");
+    let (marker, published) = (
+        run.join("input/fixture-worker-b"),
+        run.join("input-published"),
+    );
+    for _ in 0..100 {
+        if marker.exists() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let handed = said(hook(
+        &w,
+        "PostToolBatch",
+        json!({"session_id":"fixture-worker-b"}),
+    ));
+    assert!(handed.contains("Own this product's first-use journey"));
+    let owed = shown(&w, "worker-b");
+    w.apply(
+        "read",
+        "worker-b",
+        json!({"operation":"acknowledge","thread":owed[0]["thread"],"comment":owed[0]["comment"],"digest":owed[0]["digest"]}),
+    );
+    let stale = fs::read_dir(&published)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find(|path| path.extension().is_none())
+        .unwrap();
+    let before = fs::read_to_string(&stale).unwrap();
+    assert_eq!(
+        said(hook(
+            &w,
+            "PostToolBatch",
+            json!({"session_id":"fixture-worker-b"})
+        )),
+        "",
+        "nothing waits and the publication is current"
+    );
+    rusqlite::Connection::open(w.store.join("journal.sqlite3"))
+        .unwrap()
+        .execute_batch("UPDATE workspace_deliveries SET seen_at=sent_at WHERE seen_at IS NULL")
+        .unwrap();
+    w.apply(
+        "again",
+        "commander",
+        json!({"operation":"comment","thread":owed[0]["thread"],"body":"One more."}),
+    );
+    fs::remove_file(&marker).unwrap();
+    fs::write(&stale, &before).unwrap();
+    let claimed = said(hook(
+        &w,
+        "PostToolBatch",
+        json!({"session_id":"fixture-worker-b"}),
+    ));
+    assert!(
+        claimed.contains("One more."),
+        "a publication computed before the commit must not hide it: {claimed}"
+    );
+}
