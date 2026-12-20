@@ -263,29 +263,7 @@ pub(super) fn step(
                 "DELETE FROM landing_rerun WHERE task=?1 AND report=?2",
                 params![work.task, work.report],
             )?;
-            let before_conflict = rounds(&tx, "landing_conflict_rounds", &work.task)?;
-            let before_review = rounds(&tx, "landing_review_rounds", &work.task)?;
-            let mut body = None;
-            if observed["conflict"] == true {
-                if super::generated::conflict_resume_allowed(before_conflict) {
-                    let n = bump(&tx, "landing_conflict_rounds", &work.task)?;
-                    body = Some(retry_body(work, &observed, n, before_review));
-                }
-            } else if observed["review"] == "blocker" {
-                if super::generated::review_allowed(before_review) {
-                    let n = bump(&tx, "landing_review_rounds", &work.task)?;
-                    body = Some(retry_body(work, &observed, before_conflict, n));
-                }
-            } else {
-                body = Some(retry_body(work, &observed, before_conflict, before_review));
-            }
-            if let Some(text) = body {
-                comment(&tx, root, actor, work, text)?;
-            }
-            tx.execute(
-                "UPDATE landing_progress SET status='retry' WHERE task=?1 AND report=?2",
-                params![work.task, work.report],
-            )?;
+            retry(&tx, root, actor, work, &observed)?;
         }
         Some("wait")
             if (!serial || !hold_present(root))
@@ -324,5 +302,40 @@ fn release_lane(root: &Path, work: &Work) -> Result<()> {
     let tx = journal::store::begin(&mut db)?;
     checks::yield_lane(&tx, work)?;
     tx.commit()?;
+    Ok(())
+}
+
+pub(super) fn retry(
+    tx: &rusqlite::Connection,
+    root: &Path,
+    actor: &str,
+    work: &Work,
+    observed: &Value,
+) -> Result<()> {
+    let before_conflict = rounds(tx, "landing_conflict_rounds", &work.task)?;
+    let before_review = rounds(tx, "landing_review_rounds", &work.task)?;
+    let mut body = None;
+    if observed["conflict"] == true {
+        if super::generated::conflict_resume_allowed(before_conflict) {
+            let n = bump(tx, "landing_conflict_rounds", &work.task)?;
+            body = Some(retry_body(work, observed, n, before_review));
+        }
+    } else if observed["review"] == "blocker" {
+        if super::generated::review_allowed(before_review) {
+            let n = bump(tx, "landing_review_rounds", &work.task)?;
+            body = Some(retry_body(work, observed, before_conflict, n));
+        }
+    } else {
+        body = Some(retry_body(work, observed, before_conflict, before_review));
+    }
+    if let Some(text) = body {
+        comment(tx, root, actor, work, text)?;
+    }
+    tx.execute(
+        "INSERT INTO landing_progress(task,report,status) VALUES(?1,?2,'retry')
+         ON CONFLICT(task) DO UPDATE SET report=excluded.report,status='retry',
+         review_commit=NULL,review_receipt=NULL",
+        params![work.task, work.report],
+    )?;
     Ok(())
 }
