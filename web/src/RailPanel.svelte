@@ -3,7 +3,7 @@
   import Notice from './Notice.svelte';
   import Limits from './Limits.svelte';
   import { resetIn } from '../../vendor/overlord/web/src/quotas';
-  import { condition, creditError, creditLabel, creditStale, creditSummary, creditUsable, elapsed, iso, limits, usd } from './limits.ts';
+  import { condition, creditError, creditLabel, creditStale, creditSummary, creditUsable, creditWindow, elapsed, iso, limits, usd } from './limits.ts';
   import { isFirst, type First, type Machine, type Workspace } from './workspace.ts';
   export type RailPanelName = 'Tokens' | 'Machines';
   let { data, root, token, open, active, whole }: {
@@ -85,6 +85,9 @@
     if (credit.error) return ['Credits failed', 'OpenGateway credit check failed: ' + creditError(credit.error)];
     if (!credit.snapshot) return undefined;
     if (credit.snapshot.keyStatus === 'suspended') return ['Suspended', 'The OpenGateway key is suspended' + (credit.snapshot.suspensionReason === 'insufficient_balance' ? ': insufficient balance.' : '.') + ' Starts still follow this machine\'s account allowlist.'];
+    const window = creditWindow(credit, now);
+    if (creditLabel(credit, now) === 'Limit reached') return ['Limit reached', 'The OpenGateway key\'s hard ' + window.name + ' spending window is used up until ' + iso(window.resetsAt!) + '; calls are rejected although balance remains. Starts still follow this machine\'s account allowlist.'];
+    if (creditLabel(credit, now) === 'Limit unknown') return ['Limit unknown', 'The key\'s hard ' + window.name + ' spending window was used up and its reset (' + iso(window.resetsAt!) + ') has passed; no newer reading shows whether it reopened. Starts still follow this machine\'s account allowlist.'];
     if (!creditUsable(credit, now)) return ['No credit', 'OpenGateway balance and applicable model credits are empty or expired. Starts still follow this machine\'s account allowlist.'];
     return undefined;
   }
@@ -165,6 +168,8 @@
         <p>Applicable model credits: {#if snapshot.modelCredits.length}{#each snapshot.modelCredits as item, index}<span class:expired={item.expiresAt <= now}>{usd(item.remainingMicros)} USD expires {iso(item.expiresAt)}{#if item.expiresAt <= now} (expired){/if}</span>{#if index < snapshot.modelCredits.length - 1} · {/if}{/each}{:else}none{/if}</p>
         {#if snapshot.spendingLimit}
           {@const limit = snapshot.spendingLimit}
+          {@const window = creditWindow(c, now)}
+          {#if window.state !== 'open'}<p class="expired" data-credit-window={window.state}>{window.state === 'exhausted' ? 'Hard ' + window.name + ' window reached · calls rejected until ' + iso(window.resetsAt!) : 'Hard ' + window.name + ' window was reached; reset ' + iso(window.resetsAt!) + ' passed with no newer reading · unknown'}</p>{/if}
           <p>Key spending limit · {limit.enforcement} · spend as of {iso(limit.asOf)}</p>
           {#if limit.daily}<p>Daily: {usd(limit.daily.spentMicros)} spent of {usd(limit.daily.limitMicros)} · {usd(limit.daily.remainingMicros)} remaining · resets {iso(limit.daily.resetsAt)}</p>{/if}
           {#if limit.weekly}<p>Weekly: {usd(limit.weekly.spentMicros)} spent of {usd(limit.weekly.limitMicros)} · {usd(limit.weekly.remainingMicros)} remaining · resets {iso(limit.weekly.resetsAt)}</p>{/if}

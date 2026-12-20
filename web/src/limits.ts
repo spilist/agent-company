@@ -136,10 +136,33 @@ export function usableModelCredits(snapshot: CreditSnapshot, now: number) {
   return snapshot.modelCredits.filter(m => m.expiresAt > now && m.remainingMicros > 0);
 }
 
+export function creditFunds(c: Credit, now: number) {
+  const snapshot = c.snapshot;
+  return !!snapshot && (snapshot.availableMicros > 0 || usableModelCredits(snapshot, now).length > 0);
+}
+
+const WINDOWS = ['daily', 'weekly', 'monthly'] as const;
+
+// A hard key spending window rejects calls (429 budget_exceeded) however much team funds remain. A reading that
+// shows one reached is exhausted until its reset; once the reset passes with no newer reading it is unknown, not
+// open. Soft enforcement and windows with room never block.
+export function creditWindow(c: Credit, now: number) {
+  const limit = c.snapshot?.spendingLimit;
+  if (!limit || limit.enforcement !== 'hard') return { state: 'open' as const };
+  const reached = WINDOWS.flatMap(name => {
+    const w = limit[name];
+    return w && w.remainingMicros <= 0 ? [{ name, resetsAt: w.resetsAt }] : [];
+  });
+  const live = reached.filter(w => w.resetsAt > now);
+  if (live.length) return { state: 'exhausted' as const, name: live[0]!.name, resetsAt: Math.max(...live.map(w => w.resetsAt)) };
+  if (reached.length) return { state: 'unknown' as const, name: reached[0]!.name, resetsAt: Math.max(...reached.map(w => w.resetsAt)) };
+  return { state: 'open' as const };
+}
+
 export function creditUsable(c: Credit, now: number, failed = false) {
   if (creditStale(c, now, failed) || c.error || !c.snapshot) return false;
   if (c.snapshot.keyStatus !== 'active') return false;
-  return c.snapshot.availableMicros > 0 || usableModelCredits(c.snapshot, now).length > 0;
+  return creditFunds(c, now) && creditWindow(c, now).state === 'open';
 }
 
 export function creditLabel(c: Credit, now: number, failed = false) {
@@ -147,6 +170,11 @@ export function creditLabel(c: Credit, now: number, failed = false) {
   if (c.error) return creditError(c.error);
   if (!c.snapshot) return 'No reading';
   if (c.snapshot.keyStatus === 'suspended') return 'Suspended';
+  if (c.snapshot.keyStatus === 'active' && creditFunds(c, now)) {
+    const window = creditWindow(c, now);
+    if (window.state === 'exhausted') return 'Limit reached';
+    if (window.state === 'unknown') return 'Limit unknown';
+  }
   return creditUsable(c, now, failed) ? 'Active' : 'No credit';
 }
 

@@ -973,6 +973,49 @@ test('a Pi credit failure clears to a fresh balance and expired model credit is 
   await expect(cell).toContainText('Stale');
 });
 
+test('a reached hard spending window is shown apart from team funds, unknown after its reset, and soft never blocks', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const started = Date.now();
+  const spent = (enforcement: string, resetsAt: number) => ({
+    ...piCredit(started).snapshot,
+    spending_limit: {
+      enforcement, weekly: null, monthly: null, as_of: started - 30_000,
+      daily: { limit_micros: 1_500_000, spent_micros: 1_500_000, remaining_micros: 0, resets_at: resetsAt },
+    },
+  });
+  await connectPiCredits(page, route => route.fulfill({ json: {
+    updated_at: started, accounts: [],
+    credits: [
+      { host: 'local', cli: 'pi', checked_at: started, observed_at: started, fresh: true, error: null, snapshot: spent('hard', started + 3_600_000) },
+      { host: 'laptop', cli: 'pi', checked_at: started, observed_at: started, fresh: true, error: null, snapshot: spent('soft', started + 3_600_000) },
+      { host: 'server', cli: 'pi', checked_at: started, observed_at: started, fresh: true, error: null, snapshot: spent('hard', started - 60_000) },
+    ],
+  } }), started);
+  await page.getByRole('button', { name: 'Tokens', exact: true }).click();
+  const table = page.getByRole('table', { name: 'Machines and CLIs' });
+  const detail = page.getByRole('region', { name: 'CLI details' });
+  const local = table.getByRole('button', { name: /^local Pi/ });
+  const laptop = table.getByRole('button', { name: /^laptop Pi/ });
+  const server = table.getByRole('button', { name: /^server Pi/ });
+  await expect(local).toContainText('Limit reached');
+  await expect(local).not.toContainText('Ready');
+  await expect(local).not.toContainText('No credit');
+  await expect(laptop).not.toContainText('Limit');
+  await expect(laptop).not.toContainText('No credit');
+  await expect(server).toContainText('Limit unknown');
+  await expect(server).not.toContainText('Ready');
+  await local.click();
+  await expect(detail).toContainText('OpenGateway credits · Limit reached');
+  await expect(detail).toContainText('Available $12.340000 USD');
+  await expect(detail).toContainText(/Hard daily window reached · calls rejected until \d{4}-\d{2}-\d{2}T/);
+  await laptop.click();
+  await expect(detail).toContainText('OpenGateway credits · Active');
+  await expect(detail).not.toContainText('window reached');
+  await server.click();
+  await expect(detail).toContainText('OpenGateway credits · Limit unknown');
+  await expect(detail).toContainText(/Hard daily window was reached; reset \d{4}-\d{2}-\d{2}T\S+ passed with no newer reading · unknown/);
+});
+
 test('an old peer survey without credits shows No reading and preserves allowlist status', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const started = Date.now();
