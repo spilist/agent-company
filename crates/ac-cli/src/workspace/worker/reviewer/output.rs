@@ -25,7 +25,6 @@ pub(super) struct Exec {
     pub exit: Option<i32>,
     pub timed_out: bool,
     pub over_limit: bool,
-    /// A pipe stayed open after the group was ended, so the output may be partial.
     pub drain_incomplete: bool,
     pub spawn_error: Option<String>,
 }
@@ -109,7 +108,6 @@ pub(super) fn run(mut command: Command, seconds: u64) -> Exec {
         }
         match child.try_wait() {
             Ok(Some(status)) => {
-                // A helper left in the group must not act after the receipt or hold the pipes.
                 kill_group(&mut child);
                 exit = status.code();
                 break;

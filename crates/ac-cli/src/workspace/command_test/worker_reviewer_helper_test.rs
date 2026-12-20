@@ -1,7 +1,5 @@
 use super::*;
 
-// A reviewer CLI that exits 0 may leave a helper behind. The helper sleeps 3 s and then writes
-// helper-late. Waiting 4 s after the receipt shows whether anything from the run still acted.
 fn run_with_helper(mode: &str) -> (Fixture, std::process::Output) {
     let f = fixture();
     std::fs::write(f.root.join("fake-mode"), mode).unwrap();
