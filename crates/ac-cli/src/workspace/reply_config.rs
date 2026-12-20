@@ -86,7 +86,7 @@ pub(super) fn publish(
         for thread in assigned.iter().chain(requests) {
             match validate_key(thread) {
                 Ok(_) => drop(wanted.insert(thread.clone(), route.clone())),
-                Err(error) => drop(held.get_or_insert(error.into())),
+                Err(error) => drop(held.get_or_insert(error)),
             }
         }
     }

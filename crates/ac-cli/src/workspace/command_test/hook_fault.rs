@@ -97,4 +97,20 @@ fn one_unroutable_reply_is_held_and_told_once_while_the_others_stay_gated() {
     assert!(told(&call("PreToolUse", read.clone())).is_none());
     std::fs::remove_dir_all(partial.join("agent-company/replies").join(&held)).unwrap();
     assert!(told(&call("PreToolUse", read)).is_some_and(|m| m.contains(&held)));
+    let racing = w.directory.path().join("racing");
+    std::fs::create_dir_all(racing.join("agent-company/pending")).unwrap();
+    std::fs::copy(
+        run.join("pending").join(OWN),
+        racing.join("agent-company/pending").join(OWN),
+    )
+    .unwrap();
+    copy_dir(
+        &run.join("replies").join(&good),
+        &racing.join("agent-company/replies").join(&good),
+    );
+    let children: Vec<_> = (0..6)
+        .map(|_| hook_in(&w, "PreToolUse", json!({"tool_name":"Read"}), &racing))
+        .collect();
+    let notices = children.into_iter().filter_map(|c| told(&said(c))).count();
+    assert_eq!(notices, 1, "concurrent hooks tell one new fault once");
 }

@@ -273,7 +273,7 @@ pub(super) fn launch(provider: &str, pending: bool) {
             println!("{}", serde_json::json!({"systemMessage":reason}));
         }
     };
-    if input.is_err() || run(provider, pending, event, &warning).is_err() {
+    if input.is_err() || run(provider, pending, event, warning).is_err() {
         warning(
             "Agent Company context hook is unavailable or its executable failed verification; this input may not be captured.",
         )
