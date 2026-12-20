@@ -256,6 +256,8 @@ mod fresh;
 mod fresh_alignment;
 #[path = "command_test/fresh_edges.rs"]
 mod fresh_edges;
+#[path = "command_test/fresh_evidence.rs"]
+mod fresh_evidence;
 #[path = "command_test/fresh_gaps.rs"]
 mod fresh_gaps;
 #[path = "command_test/fresh_helpers.rs"]

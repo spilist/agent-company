@@ -19,6 +19,7 @@ pub struct Statement {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ArchivedUser {
+    pub event: String,
     pub time: String,
     pub text: String,
     pub sender: Sender,
@@ -99,6 +100,7 @@ pub fn statements(root: &Path, deliveries: &Path, session: &str, sender: Sender)
                 .iter()
                 .filter_map(|source| Some((source.agent.clone()?, source.path.clone()?)))
                 .collect(),
+            event: entry.event.id.clone(),
             time: entry.event.timestamp.clone(),
             text: text.clone(),
             sender: *sender,

@@ -11,6 +11,7 @@ use std::path::Path;
 
 type HookResult = std::result::Result<HookData, String>;
 
+mod evidence;
 mod hook;
 mod reconcile;
 mod source;
@@ -109,7 +110,12 @@ fn verify_sources(
                     "prompt capture changed during the read; rerun to verify freshness".into(),
                 );
             }
-            let captures = reconcile(&fresh, &found.archived_users);
+            let evidence: Vec<_> = fresh
+                .source_pairs
+                .iter()
+                .map(|(provider, log)| evidence::read(provider, Path::new(log)))
+                .collect();
+            let captures = reconcile(&fresh, &found.archived_users, &evidence);
             let unmatched = captures.unmatched_ids.len();
             if unmatched > 0 {
                 note(
