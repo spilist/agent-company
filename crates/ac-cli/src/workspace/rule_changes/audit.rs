@@ -33,23 +33,25 @@ pub(super) fn consumer_identical_move(before: &Rules, after: &Rules, name: &str)
     }
     match (consumer_source(before, name), consumer_source(after, name)) {
         (Some(source), None) => {
-            consumer_absent(after, name)
-                && after.iter().any(|(other, _)| {
-                    consumer_name(other)
-                        && consumer_source(after, other) == Some(source)
-                        && consumer_absent(before, other)
-                })
+            consumer_absent(after, name) && unique_move_match(after, before, source)
         }
         (None, Some(source)) => {
-            consumer_absent(before, name)
-                && before.iter().any(|(other, _)| {
-                    consumer_name(other)
-                        && consumer_source(before, other) == Some(source)
-                        && consumer_absent(after, other)
-                })
+            consumer_absent(before, name) && unique_move_match(before, after, source)
         }
         _ => false,
     }
+}
+
+fn unique_move_match(present: &Rules, absent: &Rules, source: &str) -> bool {
+    present
+        .iter()
+        .filter(|(other, _)| {
+            consumer_name(other)
+                && consumer_source(present, other) == Some(source)
+                && consumer_absent(absent, other)
+        })
+        .count()
+        == 1
 }
 
 pub(super) fn validate_tla_shells(before: &Rules, after: &Rules) -> Result<()> {
