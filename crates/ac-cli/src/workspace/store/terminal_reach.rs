@@ -88,16 +88,13 @@ impl Refreshed {
         };
         let head = archived_head(root, session, &path);
         let log = watch.log(head.as_ref());
-        let (pending, _) = pending_for(
-            &agent,
+        let tail = TailRead {
+            agent: &agent,
             root,
             session,
-            &path,
-            head.as_ref(),
-            &watch,
-            log,
-            fallback,
-        );
+            log: &path,
+        };
+        let (pending, _) = pending_for(&tail, head.as_ref(), &watch, log, fallback);
         (pending, log)
     }
 }
@@ -120,16 +117,13 @@ fn refresh_log(
     let mut watch = refresh::Watch::new(root, session, &path, budget);
     let head = archived_head(root, session, &path);
     let log = watch.log(head.as_ref());
-    let (pending, needed) = pending_for(
-        &agent,
+    let tail = TailRead {
+        agent: &agent,
         root,
         session,
-        &path,
-        head.as_ref(),
-        &watch,
-        log,
-        fallback,
-    );
+        log: &path,
+    };
+    let (pending, needed) = pending_for(&tail, head.as_ref(), &watch, log, fallback);
     let imported = watch.refresh(&agent, needed, budget);
     Refreshed {
         imported,
@@ -140,10 +134,7 @@ fn refresh_log(
 }
 
 fn pending_for(
-    agent: &str,
-    root: &Path,
-    session: &str,
-    log_path: &Path,
+    tail: &TailRead,
     head: Option<&Head>,
     watch: &refresh::Watch,
     log: Log,
@@ -162,7 +153,7 @@ fn pending_for(
     if !watch.inline() {
         return (None, true);
     }
-    match tail_events(agent, root, session, log_path, archived, bytes) {
+    match tail_events(tail, archived, bytes) {
         None => (None, true),
         Some(tail) if tail.partial => {
             let known = tail.person.max(fallback.count.unwrap_or(0));
@@ -187,6 +178,13 @@ struct Tail {
     person: u64,
     partial: bool,
     latest_at: Option<i64>,
+}
+
+struct TailRead<'a> {
+    agent: &'a str,
+    root: &'a Path,
+    session: &'a str,
+    log: &'a Path,
 }
 
 #[derive(Clone, Copy)]
@@ -228,15 +226,8 @@ fn archived_head(root: &Path, session: &str, log: &Path) -> Option<Head> {
     .ok()
 }
 
-fn tail_events(
-    agent: &str,
-    root: &Path,
-    session: &str,
-    log: &Path,
-    archived: u64,
-    current: u64,
-) -> Option<Tail> {
-    let mut file = std::fs::File::open(log).ok()?;
+fn tail_events(tail: &TailRead, archived: u64, current: u64) -> Option<Tail> {
+    let mut file = std::fs::File::open(tail.log).ok()?;
     file.seek(SeekFrom::Start(archived)).ok()?;
     let mut bytes = Vec::new();
     file.take(current - archived).read_to_end(&mut bytes).ok()?;
@@ -251,7 +242,7 @@ fn tail_events(
             latest_at: None,
         });
     };
-    let adapter = ac_agents::agent(agent)?;
+    let adapter = ac_agents::agent(tail.agent)?;
     let mut events = Vec::new();
     let mut texts = Vec::new();
     let mut latest_at = None;
@@ -284,7 +275,7 @@ fn tail_events(
         texts.push(text);
         events.push(event);
     }
-    let (deliveries_read, mentions) = delivery_mentions(root, session, &texts).ok()?;
+    let (deliveries_read, mentions) = delivery_mentions(tail.root, tail.session, &texts).ok()?;
     if !deliveries_read {
         return None;
     }
@@ -292,7 +283,7 @@ fn tail_events(
         .iter()
         .zip(mentions)
         .map(|(event, mentions)| {
-            let marks = ac_agents::marks(Some(agent), event);
+            let marks = ac_agents::marks(Some(tail.agent), event);
             origin::Row {
                 person: marks.person,
                 marked: origin::marked(
