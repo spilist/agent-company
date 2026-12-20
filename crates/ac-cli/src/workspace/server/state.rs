@@ -87,6 +87,7 @@ pub(super) async fn snapshot(
                 session,
                 viewer: Some(&actor.0),
                 task: selection.task.as_deref(),
+                detail: kind == "full" && selection.task.is_none(),
                 kind: match kind {
                     "first" => store::SnapshotKind::First,
                     "look" => store::SnapshotKind::Look,

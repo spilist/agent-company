@@ -23,6 +23,7 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
             viewer,
             task: None,
             kind: SnapshotKind::Full,
+            detail: true,
         },
         &mut |_| {},
     )
@@ -40,6 +41,7 @@ pub(in crate::workspace) struct Selection<'a> {
     pub viewer: Option<&'a str>,
     pub task: Option<&'a str>,
     pub kind: SnapshotKind,
+    pub detail: bool,
 }
 
 pub(in crate::workspace) fn snapshot(
@@ -109,6 +111,7 @@ fn project(
         viewer,
         task,
         kind,
+        detail,
     }: Selection<'_>,
     observed: Observation,
     measured: &mut dyn FnMut(Phase),
@@ -212,7 +215,6 @@ fn project(
         }
     };
     measured(Phase::History);
-    let detail = kind == SnapshotKind::Full;
     let mut delivery = delivery::project(tx, session, &every, detail)?;
     let task_brief = if task.is_some() {
         let complete = delivery::project(tx, None, &every, detail)?;
@@ -457,6 +459,7 @@ mod tests {
             viewer: Some("commander"),
             task,
             kind: SnapshotKind::Full,
+            detail: task.is_none(),
         };
         let revision = || db.query_row("PRAGMA data_version", [], |row| row.get(0));
         let writer = storage::database(&root.path().join("journal.sqlite3"))?;
