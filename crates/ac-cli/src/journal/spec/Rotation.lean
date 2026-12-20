@@ -424,7 +424,6 @@ theorem native_admission (r o s e c : Bool) :
 
 rust_module rules where
   emit_fn comparableCounter
-  emit_fn productChange
   emit_fn verifiedChange
   emit_fn namedChange
   emit_type UsageRole "#[derive(serde::Serialize)]\n#[serde(rename_all = \"lowercase\")]"

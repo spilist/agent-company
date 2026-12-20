@@ -236,9 +236,7 @@ fn summarize_with(root: &Path, home: &Path, hours: u64, snapshot: Option<&Value>
     let owner_totals = totals::owners(&groups, &coverage, !refresh);
     let mut devices = super::machines::limits::hosts(root, since, now);
     for device in &mut devices {
-        if device["local"] == true {
-            device["tokens"] = tokens.clone();
-        } else {
+        if device["local"] != true {
             device["tokens"] = Value::Null;
         }
     }

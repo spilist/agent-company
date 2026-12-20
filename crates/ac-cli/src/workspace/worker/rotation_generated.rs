@@ -7,19 +7,13 @@ pub fn comparable_counter(previous: u64, sample: u64, known: bool, present: bool
     (known && present) && (previous <= sample)
 }
 
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn product_change(accepted: bool, linked: bool, installed: bool, passed: bool, evidence: bool, unique: bool) -> bool {
-    ((((accepted && linked) && installed) && passed) && evidence) && unique
-}
-
-/// A verified delivered change needs independent acceptance, linked landing, review and gate
+/// A verified delivered change needs a known product, independent acceptance, linked landing, review and gate
 /// evidence, consumer confirmation with a nonblank observation, and a single delivery key. The
 /// consumer's product marker is not required; it only names the product outcome in `namedChange`.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn verified_change(accepted: bool, linked: bool, reviewed: bool, passed: bool, confirmed: bool, unique: bool) -> bool {
-    ((((accepted && linked) && reviewed) && passed) && confirmed) && unique
+pub fn verified_change(known: bool, accepted: bool, linked: bool, reviewed: bool, passed: bool, confirmed: bool, unique: bool) -> bool {
+    (((((known && accepted) && linked) && reviewed) && passed) && confirmed) && unique
 }
 
 #[rustfmt::skip]
@@ -770,8 +764,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
     use crate::test_lean::Case;
     Some(match name {
         "comparable_counter" => comparable_counter(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
-        "product_change" => product_change(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
-        "verified_change" => verified_change(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
+        "verified_change" => verified_change(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5]), Case::read(&args[6])).show(),
         "named_change" => named_change(Case::read(&args[0]), Case::read(&args[1])).show(),
         "usage_role" => usage_role(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "usage_owner" => usage_owner(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),

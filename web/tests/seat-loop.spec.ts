@@ -593,9 +593,10 @@ test('local usage without a quota connection on a phone', async ({ page }, info)
     await expect(panel.getByText(/Refresh blocked/)).toBeInViewport();
     await expect(panel).toContainText('≥ 111 observed tokens');
     await expect(panel).toContainText('Of worker ≥ 32');
-    await expect(panel).toContainText('localbox · this machine');
-    await expect(panel).toContainText('peerbox');
-    await expect(panel).toContainText('— tokens unobserved');
+    const rows = panel.locator('.device');
+    await expect(rows).toHaveCount(2);
+    await expect(rows.filter({ hasText: 'localbox · this machine' })).toContainText('≥ 111 observed tokens');
+    await expect(rows.filter({ hasText: 'peerbox' })).toContainText('— tokens unobserved');
     await expect(panel).toContainText('claude · At limit');
     db.exec('ROLLBACK');
     // Hold the provider read until the old request owns the usage writer.

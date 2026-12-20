@@ -133,15 +133,15 @@ fn outcomes(
         let unique = duplicate_of.is_none();
         let known_product = product != "unknown";
         let qualifies = |unique| {
-            known_product
-                && rules::verified_change(
-                    accepted,
-                    linked,
-                    reviewed,
-                    passed,
-                    consumer_confirmed,
-                    unique,
-                )
+            rules::verified_change(
+                known_product,
+                accepted,
+                linked,
+                reviewed,
+                passed,
+                consumer_confirmed,
+                unique,
+            )
         };
         let counted = qualifies(unique);
         let named_change = rules::named_change(counted, named.is_some());

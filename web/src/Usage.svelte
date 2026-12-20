@@ -64,7 +64,7 @@
     {#each report.devices as d (d.local ? null : d.host)}
       <div class="device">
         <strong>{d.host ? d.host + (d.local ? ' · this machine' : '') : 'This machine'}</strong>
-        <strong>{d.tokens?.value != null ? bound(d.tokens) + ' observed tokens' : '— tokens unobserved'}</strong>
+        <strong>{(d.local ? report.tokens : d.tokens)?.value != null ? bound(d.local ? report.tokens : d.tokens) + ' observed tokens' : '— tokens unobserved'}</strong>
       </div>
       <small>{d.checked_at ? 'Survey ' + stamp(d.checked_at) + (d.fresh ? '' : ' · stale') : 'No CLI survey'}</small>
       {#each d.limits as l (l.cli)}

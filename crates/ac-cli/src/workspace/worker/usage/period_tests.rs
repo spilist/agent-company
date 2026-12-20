@@ -92,10 +92,7 @@ fn devices_union_local_peers_and_imported_surveys_without_zero_fill() -> Result<
     assert_eq!(host("localbox")["limits"][0]["state"], "expired");
     assert_eq!(host("localbox")["limits"][0]["in_period"], false);
     assert_eq!(host("peerbox")["limits"][0]["state"], "at_limit");
-    assert_eq!(
-        host("peerbox")["limits"][0]["positive"],
-        serde_json::Value::Null
-    );
+    assert!(host("peerbox")["limits"][0].get("positive").is_none());
     assert_eq!(host("peerbox")["limits"][0]["in_period"], true);
     assert_eq!(host("importedbox")["limits"][0]["state"], "available");
     assert_eq!(host("unseenbox")["checked_at"], serde_json::Value::Null);
@@ -217,7 +214,7 @@ fn two_devices_and_one_real_delivery_match_independent_records() -> Result<()> {
     assert_eq!(role["role"], "unknown");
     let devices = report["devices"].as_array().unwrap();
     let local = devices.iter().find(|d| d["local"] == true).unwrap();
-    assert_eq!(local["tokens"], report["tokens"]);
+    assert!(local.get("tokens").is_none());
     let peer = devices.iter().find(|d| d["host"] == "peerbox").unwrap();
     assert!(peer["tokens"].is_null());
     assert_eq!(peer["limits"][0]["state"], "at_limit");
