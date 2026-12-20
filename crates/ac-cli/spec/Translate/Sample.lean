@@ -63,20 +63,28 @@ structure Module where
   source : String
   tests : String
   cases : Unit → List (String × Except String (List (List Json)))
+  parts : List (String × Bool × String) := []
 
 def Module.rust (module : Module) : String := module.source ++ module.tests
+
+def Module.rustCases (module : Module) : List (String × Except String (List (List Json))) :=
+  module.parts.map fun (name, sampled, source) =>
+    ((if sampled then "rule_" else "part_") ++ name, pure [[toJson source]])
 
 def rowLimit := 100000
 
 /-- Every rule's rows, or the first rule whose samples pass a limit. -/
-def casesJson (modules : List (String × Module)) : Except String Json := do
+def casesJsonFor (wanted : List String) (modules : List (String × Module)) : Except String Json := do
   let rules ← (modules.flatMap fun (name, module) => (module.cases ()).map fun (rule, rows) =>
-    (name ++ "::" ++ rule, rows)).mapM fun (rule, rows) => do
+    (name ++ "::" ++ rule, rows)).filter (fun (rule, _) => wanted.isEmpty || wanted.foldl (fun found start => found || rule.startsWith start) false)
+    |>.mapM fun (rule, rows) => do
       let rows ← rows.mapError (rule ++ ": " ++ ·)
       if rows.length > rowLimit then
         throw s!"{rule}: {rows.length} rows, over the limit of {rowLimit}; narrow its samples"
       return Json.arr #[Json.str rule, Json.arr (rows.map fun row => Json.arr row.toArray).toArray]
   return Json.arr rules.toArray
+
+def casesJson (modules : List (String × Module)) : Except String Json := casesJsonFor [] modules
 
 /-- The assignments a set of `count` facts is sampled at: every one when they are few; otherwise
 all false, all true, those within two facts of either, and 300 fixed scattered ones. -/

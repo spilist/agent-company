@@ -130,21 +130,42 @@ theorem valid_bytes (step : Nat → UInt8 → Nat)
   exact ⟨fun ⟨l, a⟩ => ⟨by rwa [len a, String.length_toList], a⟩,
     fun ⟨l, a⟩ => ⟨by rwa [len a, String.length_toList] at l, a⟩⟩
 
-def rustSource : String :=
+private def tableStart : String :=
   "// Generated from journal/spec/Provider.lean.\n" ++
-  "const MAX_LENGTH: usize = " ++ toString maxLength ++ ";\n" ++
-  "#[rustfmt::skip]\nconst CATEGORY: [u8; 128] = [" ++ String.intercalate ", " ((List.range 128).map (toString ∘ category)) ++ "];\n" ++
-  "#[rustfmt::skip]\nconst TRANSITION: [[u8; 4]; 4] = [\n" ++
-  String.join ((List.range 4).map fun state => "    [" ++ String.intercalate ", " ((List.range 4).map (toString ∘ advance state)) ++ "],\n") ++
+  "const MAX_LENGTH: usize = "
+
+private def tableAfterMax : String :=
+  ";\n#[rustfmt::skip]\nconst CATEGORY: [u8; 128] = ["
+
+private def tableAfterCategory : String := "];\n#[rustfmt::skip]\nconst TRANSITION: [[u8; 4]; 4] = [\n"
+
+private def tableAfterTransition : String :=
   "];\n\nfn step(state: usize, byte: u8) -> usize {\n" ++
-  "    let category = CATEGORY.get(byte as usize).copied().unwrap_or(" ++ toString invalidCategory ++ ");\n" ++
-  "    TRANSITION[state][category as usize] as usize\n}\n\n" ++
-  "pub fn provider_kind(value: &str) -> bool {\n" ++
-  "    value.len() <= MAX_LENGTH && value.bytes().fold(" ++ toString startState ++
-  ", step) == " ++ toString acceptState ++ "\n}\n\n" ++
-  "#[test]\nfn provider_kind_refines_lean() {\n    let expected = [\n" ++
-  String.join ((List.range 4).map fun s =>
-    "        b\"" ++ String.join ((List.range 256).map fun b => toString (advance s (category b))) ++ "\",\n") ++
+  "    let category = CATEGORY.get(byte as usize).copied().unwrap_or("
+
+private def tableAfterInvalid : String :=
+  ");\n    TRANSITION[state][category as usize] as usize\n}\n\n"
+
+def categoryTable : String :=
+  String.intercalate ", " ((List.range 128).map (toString ∘ category))
+
+def transitionTable : String :=
+  String.join ((List.range 4).map fun state =>
+    "    [" ++ String.intercalate ", " ((List.range 4).map (toString ∘ advance state)) ++ "],\n")
+
+def tableSource : String :=
+  tableStart ++ toString maxLength ++ tableAfterMax ++ categoryTable ++ tableAfterCategory ++
+  transitionTable ++ tableAfterTransition ++ toString invalidCategory ++ tableAfterInvalid
+
+def tableShell : String :=
+  tableStart ++ "@max@" ++ tableAfterMax ++ "@category@" ++ tableAfterCategory ++
+  "@transition@" ++ tableAfterTransition ++ "@invalid@" ++ tableAfterInvalid
+
+private def wrapperAfterStart : String := ", step) == "
+
+private def wrapperAfterAccept : String := "\n}\n\n"
+
+private def wrapperTestsAfterVectors : String :=
   r#"    ];
     for (state, row) in expected.iter().enumerate() {
         for byte in u8::MIN..=u8::MAX {
@@ -160,4 +181,25 @@ def rustSource : String :=
     assert!(!provider_kind(&"a".repeat(65)));
 }
 "#
+
+private def wrapperStart : String :=
+  "pub fn provider_kind(value: &str) -> bool {\n" ++
+  "    value.len() <= MAX_LENGTH && value.bytes().fold("
+
+def expectedVectors : String :=
+  String.join ((List.range 4).map fun s =>
+    "        b\"" ++ String.join ((List.range 256).map fun b => toString (advance s (category b))) ++ "\",\n")
+
+private def wrapperTestsStart : String :=
+  "#[test]\nfn provider_kind_refines_lean() {\n    let expected = [\n"
+
+def wrapperSource : String :=
+  wrapperStart ++ toString startState ++ wrapperAfterStart ++ toString acceptState ++ wrapperAfterAccept ++
+  wrapperTestsStart ++ expectedVectors ++ wrapperTestsAfterVectors
+
+def wrapperShell : String :=
+  wrapperStart ++ "@start@" ++ wrapperAfterStart ++ "@accept@" ++ wrapperAfterAccept ++
+  wrapperTestsStart ++ "@vectors@" ++ wrapperTestsAfterVectors
+
+def rustSource : String := tableSource ++ wrapperSource
 end AcProvider

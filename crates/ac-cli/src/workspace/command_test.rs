@@ -605,6 +605,7 @@ mod landing_parallel;
 mod migration;
 #[path = "command_test/reporter_end.rs"]
 mod reporter_end;
+mod rule_prepare;
 #[path = "command_test/schedule.rs"]
 mod schedule;
 #[path = "command_test/serve.rs"]
@@ -800,8 +801,6 @@ fn watch_reports_each_check_by_its_exit_status_and_a_broken_check_as_unknown() {
     assert_eq!(level(&first, "runner")["level"], "unknown");
     assert_eq!(level(&first, "queue")["level"], "unknown");
     assert_eq!(first.as_array().unwrap().len(), 4);
-    // A summary cut at the limit must not leave the space that would refuse the whole report,
-    // and a helper left holding the output must not hold the watcher past the limit.
     let long = format!("printf '{} b\\n'; sleep 30 & exit 1", "a".repeat(299));
     write(&long);
     let started = std::time::Instant::now();
