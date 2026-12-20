@@ -232,3 +232,38 @@ fn approximate_main_shows_pending_originals_reason_and_action_and_recovers_by_ma
     assert!(recovered["home"]["stalled"]["main_receiver"].is_null());
     assert!(main_pending(&recovered).is_empty());
 }
+
+#[test]
+fn main_behind_a_confirmation_dialog_asks_a_person_while_plain_work_asks_nothing() {
+    let dialog = || pane("%1", "claude", "fixture-c", "needs_you", json!({"pending_questions":1}));
+    let (w, stand, thread) = started(vec![dialog()]);
+    super::super::delivery_relief::main_and_worker(&w, &thread);
+    w.apply(
+        "main-intent",
+        "commander",
+        json!({"operation":"discuss","target":{"kind":"main"},"body":"Decide now","session":null}),
+    );
+    let stalled = until("a question at main reads as needing a person", || {
+        let view = w.show();
+        let found = &view["home"]["stalled"]["main_receiver"];
+        (found["receiver"] == "question").then(|| found.clone())
+    });
+    assert!(stalled["pending"].as_u64().unwrap() >= 1);
+    assert!(stalled["action"].as_str().unwrap().contains("question"));
+    assert!(stand.posts(200).is_empty(), "nothing is typed into an open dialog");
+    assert!(stand.posts(409).is_empty());
+
+    // Ordinary work asks nothing of a person, however much waits.
+    stand.set(vec![pane("%1", "claude", "fixture-c", "working", json!({}))]);
+    until("plain work to be observed", || {
+        let view = w.show();
+        view["delivery"]["receivers"]
+            .as_array()?
+            .iter()
+            .find(|r| r["session"] == "worker-c" && r["receiver"] == "busy")
+            .map(|_| ())
+    });
+    let view = w.show();
+    assert!(view["home"]["stalled"]["main_receiver"].is_null());
+    assert!(view["main_brief"]["main_receiver"]["blocked"] == false);
+}

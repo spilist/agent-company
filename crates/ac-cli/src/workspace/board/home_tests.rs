@@ -301,6 +301,7 @@ fn main_receiver_stall_passes_reason_action_and_pending_when_attention_is_needed
         label: "Waiting: overlord is not certain which session the pane runs".into(),
         detail: "".into(),
         action: "Reopen this session exactly".into(),
+        blocked: true,
         observed_at: "2026-12-19T00:00:00Z".into(),
     });
     brief.waiting_delivery = vec![serde_json::json!({"thread":"t","session":"main","count":2})];
@@ -324,8 +325,9 @@ fn main_receiver_stall_passes_reason_action_and_pending_when_attention_is_needed
             .is_none()
     );
     brief.waiting_delivery = vec![serde_json::json!({"thread":"t","session":"main","count":2})];
-    brief.main_receiver.as_mut().unwrap().receiver =
-        crate::workspace::delivery::generated::Receiver::Busy;
+    let waiting = brief.main_receiver.as_mut().unwrap();
+    waiting.receiver = crate::workspace::delivery::generated::Receiver::Busy;
+    waiting.blocked = false;
     assert!(
         home(&[], &[], &[], &[], &boards, &brief, &wip, None)
             .stalled

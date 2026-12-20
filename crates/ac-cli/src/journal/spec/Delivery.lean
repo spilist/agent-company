@@ -68,8 +68,8 @@ def receiver (configured answered flying : Bool) (panes : List Pane) : Receiver 
     | pane :: rest =>
       if !rest.isEmpty then .ambiguous
       else if pane.approximate then .approximate
-      else if !pane.idle then .busy
       else if pane.asked then .question
+      else if !pane.idle then .busy
       else if flying then .occupied
       else .ready
 
@@ -132,7 +132,7 @@ theorem busy_identifies_one_observed_pane
     (downed moreThanOne : Bool) (panes : List Pane) (flying : Bool)
     (busy : addressed true downed moreThanOne panes flying = .busy) :
     moreThanOne = false ∧
-      ∃ pane, panes = [pane] ∧ pane.idle = false ∧ pane.approximate = false := by
+      ∃ pane, panes = [pane] ∧ pane.idle = false ∧ pane.approximate = false ∧ pane.asked = false := by
   cases moreThanOne <;> simp [addressed] at busy
   cases panes with
   | nil => cases downed <;> simp_all
@@ -421,6 +421,8 @@ rust_module rules where
   emit_fn Receiver.label
   emit_fn Receiver.action
   emit_fn Receiver.needsAction
+  emit_fn Receiver.blocked
+  emit_fn Receiver.actionFor
   emit_fn Receiver.certain
   emit_fn watched
   emit_fn inFlight

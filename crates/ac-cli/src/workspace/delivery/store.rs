@@ -65,11 +65,15 @@ pub fn project(
     )?;
     for seen in &mut receivers {
         seen.label = generated::receiver_label(seen.receiver);
-        seen.action = generated::receiver_action(seen.receiver);
     }
     let pending = pending_for(db, session, every, false, detail, |thread, id| {
         Waiting::read(db, thread, id)?.due_at(db)
     })?;
+    for seen in &mut receivers {
+        let refusing = refusing_now(db, seen)?;
+        seen.action = generated::receiver_action_for(seen.receiver, refusing);
+        seen.blocked = generated::receiver_blocked(seen.receiver, refusing);
+    }
     let prior_main = db
         .prepare(
             "SELECT p.comment,p.session,p.evidence,p.attempt FROM prior_main p
@@ -93,6 +97,28 @@ pub fn project(
         pending,
         prior_main,
     })
+}
+
+/// Whether the receiver refused a message that is still unread by it at the same latest text.
+fn refusing_now(db: &Connection, seen: &Observation) -> Result<bool> {
+    let mut found = db.prepare(&format!(
+        "SELECT 1 {UNREAD} AND c.id=?3 AND c.latest_digest=?4"
+    ))?;
+    for message in &seen.refused {
+        let thread: Option<String> = db
+            .query_row(
+                "SELECT thread FROM workspace_comments WHERE id=?1",
+                [&message.id],
+                |r| r.get(0),
+            )
+            .ok();
+        if let Some(thread) = thread
+            && found.exists(params![thread, seen.session, message.id, message.digest])?
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 pub(super) fn identity() -> Result<String> {

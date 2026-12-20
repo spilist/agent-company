@@ -275,10 +275,10 @@ pub fn receiver(configured: bool, answered: bool, flying: bool, panes: &[Pane]) 
                     Receiver::Ambiguous
                 } else if pane.approximate {
                     Receiver::Approximate
-                } else if !pane.idle {
-                    Receiver::Busy
                 } else if pane.asked {
                     Receiver::Question
+                } else if !pane.idle {
+                    Receiver::Busy
                 } else if flying {
                     Receiver::Occupied
                 } else {
@@ -377,6 +377,25 @@ pub fn receiver_needs_action(x: Receiver) -> bool {
         Receiver::Busy => false,
         Receiver::Occupied => false,
         Receiver::Ready => false,
+    }
+}
+
+/// A ready receiver still blocks delivery while it refused a message that is pending now
+/// (for example a draft in its input box): the person must clear it. A refusal of a message that
+/// is no longer pending, or that was delivered since, is history and asks for nothing.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn receiver_blocked(r: Receiver, refused_now: bool) -> bool {
+    receiver_needs_action(r) || ((r == Receiver::Ready) && refused_now)
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn receiver_action_for(r: Receiver, refused_now: bool) -> String {
+    if (r == Receiver::Ready) && refused_now {
+        "Clear or submit the receiver's input box so the held messages can be typed, or read them with ac workspace show".to_owned()
+    } else {
+        receiver_action(r)
     }
 }
 
@@ -780,6 +799,8 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "receiver_label" => receiver_label(Case::read(&args[0])).show(),
         "receiver_action" => receiver_action(Case::read(&args[0])).show(),
         "receiver_needs_action" => receiver_needs_action(Case::read(&args[0])).show(),
+        "receiver_blocked" => receiver_blocked(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "receiver_action_for" => receiver_action_for(Case::read(&args[0]), Case::read(&args[1])).show(),
         "receiver_certain" => receiver_certain(Case::read(&args[0])).show(),
         "watched" => watched(Case::read(&args[0])).show(),
         "in_flight" => in_flight(Case::read(&args[0])).show(),

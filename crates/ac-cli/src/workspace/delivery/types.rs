@@ -47,6 +47,8 @@ pub struct Observation {
     pub detail: String,
     #[serde(default)]
     pub action: String,
+    #[serde(default)]
+    pub blocked: bool,
     pub observed_at: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub refused: Vec<Message>,

@@ -60,6 +60,7 @@ pub struct MainReceiver {
     pub label: String,
     pub detail: String,
     pub action: String,
+    pub blocked: bool,
     pub observed_at: String,
 }
 
@@ -352,6 +353,7 @@ pub fn project(
                 label: r.label.clone(),
                 detail: r.detail.clone(),
                 action: r.action.clone(),
+                blocked: r.blocked,
                 observed_at: r.observed_at.clone(),
             })
     } else {

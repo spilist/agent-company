@@ -332,9 +332,7 @@ pub fn home(
         .filter_map(|p| p["count"].as_u64())
         .sum();
     let main_receiver = brief.main_receiver.as_ref().and_then(|r| {
-        (main_pending > 0
-            && crate::workspace::delivery::generated::receiver_needs_action(r.receiver))
-        .then(|| HomeMainReceiver {
+        (main_pending > 0 && r.blocked).then(|| HomeMainReceiver {
             session: r.session.clone(),
             receiver: r.receiver,
             label: r.label.clone(),

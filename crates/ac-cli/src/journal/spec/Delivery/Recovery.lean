@@ -44,4 +44,27 @@ theorem needs_action_exactly_for_a_blocked_or_questioned_receiver (r : Receiver)
 theorem every_receiver_has_an_action (r : Receiver) : r.action ≠ "" := by
   cases r <;> simp [Receiver.action]
 
+/-- A ready receiver still blocks delivery while it refused a message that is pending now
+(for example a draft in its input box): the person must clear it. A refusal of a message that
+is no longer pending, or that was delivered since, is history and asks for nothing. -/
+def Receiver.blocked (r : Receiver) (refusedNow : Bool) : Bool :=
+  r.needsAction || (r == .ready && refusedNow)
+
+def Receiver.actionFor (r : Receiver) (refusedNow : Bool) : String :=
+  if r == .ready && refusedNow then
+    "Clear or submit the receiver's input box so the held messages can be typed, or read them with ac workspace show"
+  else r.action
+
+theorem a_ready_receiver_blocks_exactly_while_it_refuses_a_pending_message (refusedNow : Bool) :
+    Receiver.blocked .ready refusedNow = refusedNow := by
+  cases refusedNow <;> simp [Receiver.blocked, Receiver.needsAction]
+
+theorem refusal_changes_no_other_receiver (r : Receiver) (refusedNow : Bool) (h : r ≠ .ready) :
+    r.blocked refusedNow = r.needsAction ∧ r.actionFor refusedNow = r.action := by
+  cases r <;> simp_all [Receiver.blocked, Receiver.actionFor]
+
+theorem a_blocked_receiver_has_an_action (r : Receiver) (refusedNow : Bool) :
+    r.actionFor refusedNow ≠ "" := by
+  cases r <;> cases refusedNow <;> simp [Receiver.actionFor, Receiver.action]
+
 end AcDelivery
