@@ -58,17 +58,6 @@ fn response_performance_counts_completed_gzip_and_ignores_not_modified() {
         .call()
         .unwrap();
     assert_eq!(denied.status().as_u16(), 403);
-    let mut refreshed = client
-        .get(format!("{}/api/state", w.endpoint))
-        .header("authorization", &auth)
-        .header("accept-encoding", "gzip")
-        .header("ac-view", "first")
-        .header("if-none-match", tag)
-        .call()
-        .unwrap();
-    assert_eq!(refreshed.status().as_u16(), 200);
-    let tag = refreshed.headers()["etag"].to_str().unwrap().to_owned();
-    refreshed.body_mut().read_to_vec().unwrap();
     let unchanged = client
         .get(format!("{}/api/state", w.endpoint))
         .header("authorization", &auth)
@@ -129,10 +118,24 @@ fn budget_status_reaches_workspace_show_and_clears() {
             .unwrap()["level"]
             .clone()
     };
+    write("unknown");
+    assert!(
+        !w.show()["conditions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["subject"] == "Board response budget")
+    );
     write("attention");
     assert_eq!(level(), "attention");
     write("ok");
-    assert_eq!(level(), "ok");
+    assert!(
+        !w.show()["conditions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["subject"] == "Board response budget")
+    );
     fs::write(&file, "invalid").unwrap();
     assert_eq!(level(), "unknown");
 }

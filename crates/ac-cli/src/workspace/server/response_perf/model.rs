@@ -147,6 +147,12 @@ pub(in crate::workspace) fn condition(
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return None,
         Err(_) => None,
     };
+    if report
+        .as_ref()
+        .is_some_and(|r| !matches!(r.level.as_str(), "warning" | "attention"))
+    {
+        return None;
+    }
     let level = match report.as_ref().map(|r| r.level.as_str()) {
         Some("ok") => Level::Ok,
         Some("warning" | "attention") => Level::Attention,
