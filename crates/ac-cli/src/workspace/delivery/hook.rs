@@ -22,11 +22,15 @@ use capability::escape_available;
 
 static MARK_LOCK: Mutex<()> = Mutex::new(());
 
-/// Where this controller records that the input markers are complete. The input folder is shared
-/// across controllers, so its existence says nothing; only this record, named by the endpoint,
-/// says that this controller has published the folder and lists every session waiting.
 fn publication(endpoint: &str) -> Option<std::path::PathBuf> {
     folder("input-published").map(|dir| dir.join(storage::digest(endpoint.as_bytes())))
+}
+
+pub(in crate::workspace) fn withdraw_publication(endpoint: &str) -> std::io::Result<()> {
+    match publication(endpoint).map(fs::remove_file) {
+        Some(Err(error)) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
 }
 
 fn input_published(endpoint: &str) -> bool {
@@ -76,10 +80,7 @@ pub(in crate::workspace) fn mark(
     if matches!(scope, Mark::Dispatch(Some(id)) if !waiting.contains_key(id)) {
         return Ok((BTreeMap::new(), false));
     }
-    // Withdraw the record first: while the markers are being changed, no hook may take absence as an answer.
-    if let Some(file) = publication(endpoint) {
-        let _ = fs::remove_file(file);
-    }
+    withdraw_publication(endpoint)?;
     let (mut wanted, own) = (BTreeMap::new(), format!("{endpoint}\n"));
     for (id, needs_hook) in &mut waiting {
         let session = store::load_session(db, id)?;
@@ -406,8 +407,6 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
             }
             return Some(String::new());
         }
-        // Absence answers only when this controller published the markers and none is held for main;
-        // otherwise (older controller, unpublished or shared folder) the claim decides.
         let waiting = !is_main
             || !input_published(endpoint)
             || folder("input").is_none_or(|dir| dir.join(&hook.session).exists());

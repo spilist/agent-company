@@ -305,7 +305,6 @@ fn main_still_claims_input_unless_this_controller_published_that_none_waits() {
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
     assert!(marker.exists() && published.is_dir());
-    // An older controller never wrote a marker, and the folder exists because another controller made it.
     fs::remove_file(&marker).unwrap();
     fs::remove_dir_all(&published).unwrap();
     let handed = said(hook(

@@ -6,9 +6,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// Names what the manifest hashes: the file a path leads to, and the link itself when it is one,
-/// so retargeting a link and rewriting its target in place both change the stamp.
-pub(super) fn stamp_of(files: &[PathBuf]) -> Result<String> {
+pub(super) fn link_and_target_stamp(files: &[PathBuf]) -> Result<String> {
     let mut stamp = String::new();
     for path in files {
         for m in [path.symlink_metadata()?, path.metadata()?] {
@@ -28,7 +26,7 @@ pub(super) fn stamp_of(files: &[PathBuf]) -> Result<String> {
 }
 
 pub(super) fn source_stamp() -> Result<String> {
-    stamp_of(&source_files()?)
+    link_and_target_stamp(&source_files()?)
 }
 fn remembered(mark: &Path, record: &str, confirm: impl FnOnce() -> bool) -> bool {
     if fs::read_to_string(mark).is_ok_and(|seen| seen == record) {
@@ -102,12 +100,16 @@ mod tests {
         fs::write(&a, "fn one() {}").unwrap();
         fs::write(&b, "fn two() {}").unwrap();
         let files = [a.clone(), b];
-        let before = stamp_of(&files).unwrap();
-        assert_eq!(stamp_of(&files).unwrap(), before, "reading changes nothing");
+        let before = link_and_target_stamp(&files).unwrap();
+        assert_eq!(
+            link_and_target_stamp(&files).unwrap(),
+            before,
+            "reading changes nothing"
+        );
         std::thread::sleep(std::time::Duration::from_millis(20));
         fs::write(&a, "fn uno() {}").unwrap();
-        assert_ne!(stamp_of(&files).unwrap(), before);
-        assert!(stamp_of(&[temp.path().join("gone.rs")]).is_err());
+        assert_ne!(link_and_target_stamp(&files).unwrap(), before);
+        assert!(link_and_target_stamp(&[temp.path().join("gone.rs")]).is_err());
     }
 
     #[test]
@@ -117,7 +119,7 @@ mod tests {
         fs::write(&target, "fn one() {}").unwrap();
         std::os::unix::fs::symlink(&target, &link).unwrap();
         let files = [link.clone()];
-        let before = stamp_of(&files).unwrap();
+        let before = link_and_target_stamp(&files).unwrap();
         let link_before = link.symlink_metadata().unwrap();
         std::thread::sleep(std::time::Duration::from_millis(20));
         fs::write(&target, "fn two() {}").unwrap();
@@ -131,8 +133,11 @@ mod tests {
             (link_after.ino(), link_after.mtime_nsec(), link_after.len()),
             "the link itself did not change"
         );
-        assert_ne!(stamp_of(&files).unwrap(), before);
+        assert_ne!(link_and_target_stamp(&files).unwrap(), before);
         fs::remove_file(&target).unwrap();
-        assert!(stamp_of(&files).is_err(), "a dangling link is never fresh");
+        assert!(
+            link_and_target_stamp(&files).is_err(),
+            "a dangling link is never fresh"
+        );
     }
 }
