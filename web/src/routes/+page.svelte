@@ -101,10 +101,8 @@
   $effect(() => { if (data?.seat && !seatDirty) { seatOn = data.seat.enabled; seatSkip = data.seat.skip.join(','); seatVersion = data.seat.version; } });
   let needsLogin = $state(false), rejected = false;
   let observation: AbortController | undefined;
-  let refreshing = false, refreshAfterCommit = false, nextFull = false, screenApplied = false;
-  let refreshEpoch = 0;
+  let refreshing = false, refreshAfterCommit = false, nextFull = false, screenApplied = false, refreshEpoch = 0, commitEpoch = 0;
   let targetLoading = $state(false), targetRefreshing = $state(false);
-  let commitEpoch = 0;
   const imageUrls = new Set<string>();
   const endpoint = `${root.replace(/\/$/, '')}/api`;
   const selectedThread = $derived(data?.threads.find(t => t.id === selected));
