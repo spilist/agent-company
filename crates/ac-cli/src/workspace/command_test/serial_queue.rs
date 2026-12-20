@@ -2,6 +2,8 @@ use super::{Workspace, run, workspace};
 use crate::upgrade_test::{fixture_link, installer};
 use serde_json::{Value, json};
 use std::fs;
+#[path = "serial_queue/entry.rs"]
+mod entry;
 #[path = "serial_queue/helpers.rs"]
 mod helpers;
 #[path = "serial_queue/retired.rs"]

@@ -30,6 +30,26 @@ pub(super) fn run(root: &Path, program: &str, args: &[&str]) {
         ("npm", ["ci", "--ignore-scripts"]) => (),
         ("npm", ["run", "workspace"]) => {
             fs::create_dir_all("dist/workspace").unwrap();
+            if Path::new("second").is_file()
+                && let Ok(mode) = fs::read_to_string(root.join("output-mode"))
+            {
+                let index = Path::new("dist/workspace/index.html");
+                let prior = fs::read_to_string(index).unwrap_or_else(|_| "absent".to_owned());
+                fs::write(root.join("prior-index"), &prior).unwrap();
+                if mode == "missing" {
+                    if index.exists() {
+                        fs::remove_file(index).unwrap();
+                    }
+                    return;
+                }
+                if mode == "noop" {
+                    return;
+                }
+                if mode == "malformed" {
+                    fs::write(index, "invalid page").unwrap();
+                    return;
+                }
+            }
             fs::write("dist/workspace/index.html", "<head></head>").unwrap();
         }
         ("node", [driver]) => {

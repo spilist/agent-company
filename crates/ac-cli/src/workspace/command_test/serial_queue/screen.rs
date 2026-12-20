@@ -28,7 +28,7 @@ fn held_captures(repo: &Path) -> (std::path::PathBuf, Vec<String>) {
     (captures, held.into())
 }
 
-fn photos_and_link(root: &Path) {
+pub(super) fn photos_and_link(root: &Path) {
     let photos = root.join("photos");
     fs::create_dir_all(&photos).unwrap();
     for (size, w, h) in [("390x844-touch", 390, 844), ("1280x800", 1280, 800)] {

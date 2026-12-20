@@ -1,5 +1,5 @@
 use super::{Pair, Path, Result, Value, fs, json};
-use crate::workspace::{Result as WorkspaceResult, look, store, upgrade};
+use crate::workspace::{Result as WorkspaceResult, look, store};
 use std::process::Command;
 
 enum CaptureFailure {
@@ -55,7 +55,7 @@ fn bounded_line(root: &Path, args: &[&str]) -> WorkspaceResult<String> {
 }
 
 // Build in the comparison's own clone so the queue never waits for a work slot.
-fn build(root: &Path, out: &Path) -> WorkspaceResult<()> {
+fn build(root: &Path, out: &Path, side: &str) -> std::result::Result<(), CaptureFailure> {
     // The checkout stays on this revision until both builds have ended.
     let args = [
         "build",
@@ -73,13 +73,36 @@ fn build(root: &Path, out: &Path) -> WorkspaceResult<()> {
             .try_for_each(|cmd| run(&root.join("web"), "npm", cmd));
         cli.join().map_err(|_| "Screen build worker panicked")??;
         web
-    })?;
+    })
+    .map_err(CaptureFailure::unavailable)?;
+    let html = fs::read_to_string(root.join("web/dist/workspace/index.html"))
+        .map_err(|error| {
+            use std::io::ErrorKind::{InvalidData, IsADirectory, NotADirectory, NotFound};
+            let reason = format!("Screen {side} build succeeded but web/dist/workspace/index.html could not be read: {error}");
+            if side == "after" && matches!(error.kind(), NotFound | NotADirectory | IsADirectory | InvalidData) {
+                CaptureFailure::invalid(reason)
+            } else {
+                CaptureFailure::unavailable(reason)
+            }
+        })?;
+    if !html.contains("</head>") {
+        let reason =
+            format!("Screen {side} build succeeded but index.html is missing its page head");
+        return Err(if side == "after" {
+            CaptureFailure::invalid(reason)
+        } else {
+            CaptureFailure::unavailable(reason)
+        });
+    }
+    stage(root, out, &html).map_err(CaptureFailure::unavailable)
+}
+
+fn stage(root: &Path, out: &Path, html: &str) -> WorkspaceResult<()> {
     fs::create_dir(out)?;
     fs::copy(root.join("target/debug/ac"), out.join("ac"))?;
     let assets = out.join("workspace");
-    upgrade::copy(&root.join("web/dist/workspace"), &assets)?;
+    fs::rename(root.join("web/dist/workspace"), &assets)?;
     let index = assets.join("index.html");
-    let html = fs::read_to_string(&index)?;
     let (before, after) = html
         .split_once("</head>")
         .ok_or("Missing workspace page head")?;
@@ -228,7 +251,7 @@ fn compare(
     for (side, revision) in [("before", pair.base), ("after", pair.merge)] {
         bounded_line(&source, &["checkout", "-q", "-f", "--detach", revision])
             .map_err(CaptureFailure::unavailable)?;
-        build(&source, &root.join(side)).map_err(CaptureFailure::unavailable)?;
+        build(&source, &root.join(side), side)?;
     }
     seed(&store).map_err(CaptureFailure::unavailable)?;
     let prepared = root.join("prepared");
