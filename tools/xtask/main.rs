@@ -387,6 +387,14 @@ fn main() -> Result {
     {
         return hook::guard();
     }
+    if Path::new(&argv[0])
+        .file_name()
+        .is_some_and(|n| n == "ac-test-playwright")
+        && argv.get(1).is_some_and(|arg| arg == "--version")
+    {
+        println!("Version 1.2.3");
+        return Ok(());
+    }
     let args: Vec<_> = argv[1..].iter().map(String::as_str).collect();
     if let Some(result) = ci::meta(&args) {
         return result;
