@@ -422,6 +422,8 @@ pub struct View {
     pub links: Vec<super::links::Link>,
     /// The repositories of the company and what this host reads of each checkout.
     pub repositories: Vec<super::repositories::Shown>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next: Option<super::worker::next::NextWork>,
     /// Worker statistics from the journal records, for the company index.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stats: Option<super::stats::Stats>,

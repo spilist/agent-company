@@ -262,7 +262,7 @@ pub(super) fn board_lines(view: &Value, endpoint: &str, credential: &str) -> Vec
             },
         );
     }
-
+    lines.extend(super::worker::next::board_line_of(view));
     let delivery = &view["push_delivery"];
     lines.push(format!(
         "push devices {} decision-enabled {} retrying {} uncertain {} rejected (all time) {} {}",

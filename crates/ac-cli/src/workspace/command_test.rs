@@ -374,7 +374,6 @@ fn failed_workspace_receipt_rolls_back_native_source_mission_task_and_assignment
     w.open();
     assert_eq!(w.show()["journal"]["tasks"].as_array().unwrap().len(), 1);
 }
-
 impl Workspace {
     fn accepted(&self) {
         self.open();
@@ -747,7 +746,6 @@ fn a_source_keeps_its_own_standing_readings_and_silence_turns_them_unknown() {
     assert_eq!(w.show()["delivery"]["pending"], json!([]));
     assert_eq!(w.show()["comments"], json!([]));
 }
-
 #[test]
 fn watch_reports_each_check_by_its_exit_status_and_a_broken_check_as_unknown() {
     let w = Workspace::new();
@@ -839,3 +837,5 @@ mod wiki_completion;
 
 #[path = "command_test/look.rs"]
 mod look;
+#[path = "command_test/next_result.rs"]
+mod next_result;

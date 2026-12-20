@@ -121,6 +121,7 @@ pub(super) async fn snapshot(
                 "sessions": &shown.sessions,
                 "conditions": &shown.conditions,
                 "idle_offer": &shown.idle_offer,
+                "next": &shown.next,
                 "seat": &shown.seat,
                 "main_brief": {
                     "main_session": &shown.main_brief.main_session,

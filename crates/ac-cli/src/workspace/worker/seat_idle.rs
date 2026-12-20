@@ -128,7 +128,7 @@ pub(super) fn board_reason(view: &serde_json::Value, landing: bool) -> String {
     });
     match (landing, ready) {
         (true, _) => "landing".to_owned(),
-        (false, 0) => "no_work".to_owned(),
+        (false, 0) => super::next::seat_reason_of(view).unwrap_or_else(|| "no_work".to_owned()),
         (false, n) => format!("ready_blocked: {n} ready, none startable here"),
     }
 }
