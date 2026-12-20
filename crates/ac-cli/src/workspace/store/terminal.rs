@@ -214,8 +214,6 @@ fn source_stamps(hook: &Path) -> Vec<Option<(u64, Option<std::time::SystemTime>)
         .collect()
 }
 
-// A commission or grant can legitimately open several goals from one standing
-// instruction. The receipt proves whose authority was used, not fresh intent.
 type Delegations = HashMap<(String, u64), (String, journal::Source)>;
 fn delegations(tx: &Connection) -> Result<Delegations> {
     let mut stmt = tx.prepare(
@@ -279,9 +277,6 @@ fn matches_content(archive: &Connection, req: &RequestReference) -> bool {
     crate::storage::digest(value.to_string().as_bytes()) == req.content_digest
 }
 
-// Restrict the link to an authenticated reading of its own task. Only exact
-// person statements emitted by reach::load can display it. It never certifies
-// a sender, permission, acceptance or a reply.
 fn request_links(
     tx: &Connection,
     archive: &Connection,
