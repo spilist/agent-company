@@ -464,8 +464,8 @@ machines('a phone shows the tightest account window beside separate machine read
       id: 'sample-' + i, provider: cli === 'agy' ? 'google' : cli, cli, number: i + 1,
       current: true, updated_at: checked - 2 * 60_000, source: i === 1 ? 'Shared' : 'Local',
       windows: [
-        { label: '5h', remaining: 90, resets_at: Math.floor(checked / 1000) + 3600 },
-        { label: '7d', remaining: 14 + i, resets_at: Math.floor(checked / 1000) + 125 * 3600 },
+        { label: '5h', remaining: 90.7, resets_at: Math.floor(checked / 1000) + 3600 },
+        { label: '7d', remaining: 14 + i + 0.363575, resets_at: Math.floor(checked / 1000) + 125 * 3600 },
       ],
     }));
     await page.route('**/api/quotas', route => route.fulfill({ json: { ...allowances(checked), accounts } }));
@@ -483,6 +483,7 @@ machines('a phone shows the tightest account window beside separate machine read
         await expect(summary).toContainText(text);
       }
       await expect(summary).not.toContainText('90%');
+      await expect(summary).not.toContainText('.363');
     }
     expect(await section.locator('.grid, button').evaluateAll(nodes => nodes.every(el => el.scrollWidth <= el.clientWidth))).toBe(true);
     await page.screenshot({ path: info.outputPath('quota-and-surveys.png') });
@@ -492,5 +493,8 @@ machines('a phone shows the tightest account window beside separate machine read
     await expect(selected).toBeInViewport({ ratio: 1 });
     await expect(selected).toContainText('90%');
     await expect(selected).toContainText('15%');
+    await expect(selected.getByRole('img', { name: '90% remaining', exact: true })).toBeVisible();
+    await expect(selected.getByRole('img', { name: '15% remaining', exact: true })).toBeVisible();
+    await expect(selected).not.toContainText('.7');
   } finally { await page.close(); }
 });

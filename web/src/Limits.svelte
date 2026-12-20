@@ -31,13 +31,14 @@
         {/if}
         {#each a.windows as w}
           {#if !w.resetsAt || w.resetsAt * 1000 > now}
-            <span class="window" class:empty={w.remaining === 0} class:other={!['5h','7d','month'].includes(w.label)} title={w.resetsAt ? new Date(w.resetsAt * 1000).toLocaleString() : 'Reset unknown'}>
+            {@const percent = Math.floor(w.remaining)}
+            <span class="window" class:empty={percent === 0} class:other={!['5h','7d','month'].includes(w.label)} title={w.resetsAt ? new Date(w.resetsAt * 1000).toLocaleString() : 'Reset unknown'}>
               <span>{w.label}</span>
-              <svg role="img" aria-label={w.remaining + '% remaining'} viewBox="0 0 100 4" preserveAspectRatio="none">
+              <svg role="img" aria-label={percent + '% remaining'} viewBox="0 0 100 4" preserveAspectRatio="none">
                 <rect width="100" height="4" fill="var(--line-strong)" />
                 <rect width={w.remaining} height="4" fill={stale ? 'var(--dim)' : color(w)} />
               </svg>
-              <strong>{w.remaining}%</strong>
+              <strong>{percent}%</strong>
               <span class="reset">{resetIn(w.resetsAt, now)}</span>
             </span>
           {/if}

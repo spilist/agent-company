@@ -147,6 +147,7 @@ This assessment applies to the whole seat loop and stays separate from the activ
 With Overlord configured, the commander sees [account limits](src/Limits.svelte) and the machine survey together.
 For each CLI, Agents selects the most recently updated account with a current reading.
 The summary shows the window with the lowest percentage left, its reset delay, the reading age and the Local or Shared source.
+The summary and account windows truncate fractional allowance readings to whole percentages, like the existing account summary.
 Tap the reading to see all windows for that account.
 A machine cell shows quota status and local measurement time only when the host, CLI and survey timestamp match.
 **OK** means the machine had quota at that time and **Limit** means it had none left.
@@ -156,6 +157,7 @@ A [ready CLI](../crates/ac-cli/src/workspace/worker/machines/reading.rs#Reading:
 **Stale** marks a retained reading after a refresh fails, its reset time passes or its survey loses freshness.
 The [browser checks](tests/orch-style.spec.ts) distinguish nine ready CLIs from six positive readings and exercise delayed replies, background expiry and a change of machines.
 The commander can also open **Machines → Account limits → AC usage & weekly change** without Overlord.
+Device limits list a disabled CLI with its reason, such as disabled configuration, instead of a quota limit.
 Choose the last hour, day or seven days and use **Refresh** to read new records.
 The first read indexes local Codex and Claude logs for registered sessions and their discovered children, and reads OpenCode messages from its local database.
 Subsequent reads resume from stored offsets and message update times.

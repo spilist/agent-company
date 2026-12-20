@@ -111,6 +111,31 @@ fn devices_union_local_peers_and_imported_surveys_without_zero_fill() -> Result<
     Ok(())
 }
 
+#[test]
+fn disabled_clis_show_their_reason_instead_of_a_quota_limit() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let now = machines::now();
+    let survey = json!({"host":"localbox","checked_at":now,"agents":{
+        "opencode":{"profile":"recognized","observer":true,"configured":false,"free":true,
+            "quota":{"positive":false,"updated_at":now,"reset_at":now + 3_600_000}},
+        "muse":{"profile":"recognized","observer":true,"configured":false,"quota":null}
+    }});
+    fs::write(
+        root.join("worker-local.json"),
+        json!([survey, []]).to_string(),
+    )?;
+    let rows = limits::hosts(root, now - 3_600_000, now);
+    let limits = rows[0]["limits"].as_array().unwrap();
+    let state = |cli: &str| limits.iter().find(|l| l["cli"] == cli).unwrap()["state"].clone();
+    assert_eq!(
+        state("opencode"),
+        "Disabled, account mismatch or invalid model"
+    );
+    assert_eq!(state("muse"), "Disabled, account mismatch or invalid model");
+    Ok(())
+}
+
 fn apply(root: &Path, key: &str, command: Value) -> Result<()> {
     let request = serde_json::from_value(json!({"actor":"commander","key":key,"command":command}))?;
     crate::workspace::store::apply(root, &request, "authenticated_workspace")?;

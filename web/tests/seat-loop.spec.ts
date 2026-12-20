@@ -582,8 +582,11 @@ test('local usage without a quota connection on a phone', async ({ page }, info)
     const localSurvey = { host: 'localbox', checked_at: now, agents: { codex: { profile: 'recognized', observer: true, configured: true,
       quota: { positive: true, updated_at: now - 7200000, reset_at: now + 3600000 } } } };
     writeFileSync(join(f.store, 'worker-local.json'), JSON.stringify([localSurvey, ['peerbox']]));
-    const peerSurvey = { host: 'peerbox', checked_at: now - 1000, agents: { claude: { profile: 'recognized', observer: true, configured: true,
-      quota: { positive: false, updated_at: now - 1000, reset_at: now + 3600000 } } } };
+    const peerSurvey = { host: 'peerbox', checked_at: now - 1000, agents: {
+      claude: { profile: 'recognized', observer: true, configured: true,
+        quota: { positive: false, updated_at: now - 1000, reset_at: now + 3600000 } },
+      opencode: { profile: 'recognized', observer: true, configured: false, free: true,
+        quota: { positive: false, updated_at: now - 1000, reset_at: now + 3600000 } } } };
     writeFileSync(join(f.store, 'worker-peers.json'), JSON.stringify({ peerbox: peerSurvey }));
     await f.restart();
     const hour = panel.getByRole('button', { name: '1h', exact: true });
@@ -597,6 +600,7 @@ test('local usage without a quota connection on a phone', async ({ page }, info)
     await expect(rows.filter({ hasText: 'localbox · this machine' })).toContainText('≥ 111 observed tokens');
     await expect(rows.filter({ hasText: 'peerbox' })).toContainText('— tokens unobserved');
     await expect(panel).toContainText('claude · At limit');
+    await expect(panel).toContainText('opencode · Disabled, account mismatch or invalid model');
     db.exec('ROLLBACK');
     // Hold the provider read until the old request owns the usage writer.
     const provider = new DatabaseSync(join(codex, 'state_5.sqlite'));
