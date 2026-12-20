@@ -165,6 +165,8 @@ That decision is raised on the task conversation as an open item for the command
 | A board poll after the first load shares bytes proportional to the board's records | Handwritten | It compares a narrow HTTP refresh with the complete board on the same store and a simulated slow link across the browser boundary | `the_screen_refresh_is_small_does_not_grow_with_records_and_reads_no_full_snapshot`; `tests/workspace.spec.ts` |
 | A selected conversation cursor skips an undelivered row, a correction is lost, or a preview is edited as full | Handwritten | It compares accumulated browser/HTTP rows, byte-for-byte, over three polls against the store, with a real browser edit over 40,000 characters | `the_first_refresh_without_a_cursor_delivers_full_messages_and_corrections`; `an_existing_cursor_delivers_a_large_delta_and_middle_corrections_without_skips`; `a_closed_preview_is_marked_and_never_advances_a_cursor`; `tests/comment-ux.spec.ts`; `tests/workspace.spec.ts` merge checks |
 
+The [large proposal delivery review](<reviews/Large Proposal Delivery.md>) records the missing-body failure and its browser boundary check.
+
 ## Recommendation
 
 Adopt the `workers` view, the two board rows and `show --omit`, and leave retention to the commander.
