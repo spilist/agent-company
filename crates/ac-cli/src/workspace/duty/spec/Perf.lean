@@ -71,22 +71,32 @@ inductive SampleAction where
   | skip | openWork | evidence | recover
   deriving DecidableEq, Repr
 
-def sampleAction (configured active measured slow : Bool) : SampleAction :=
-  if !measured || (!configured && slow) then .skip
-  else if active then if slow then .evidence else .recover
-  else if slow then .openWork else .skip
+def sampleAction (configured active measured confirmed slow : Bool) : SampleAction :=
+  if !measured then .skip
+  else if active then
+    if !confirmed then .skip
+    else if slow then (if configured then .evidence else .skip) else .recover
+  else if confirmed && slow && configured then .openWork else .skip
 
 theorem repeated_delay (active : Bool) :
-    sampleAction true active true true = (if active then .evidence else .openWork) := by
+  sampleAction true active true true true = (if active then .evidence else .openWork) := by
   cases active <;> decide
 
-theorem no_sample_no_recovery (configured active slow : Bool) :
-    sampleAction configured active false slow = .skip := by
-  cases configured <;> cases active <;> cases slow <;> decide
+theorem no_sample_no_recovery (configured active confirmed slow : Bool) :
+  sampleAction configured active false confirmed slow = .skip := by
+  cases configured <;> cases active <;> cases confirmed <;> cases slow <;> decide
 
-theorem unset_only_finishes_active (active measured slow : Bool) :
-    sampleAction false active measured slow =
-      (if active && measured && !slow then .recover else .skip) := by
-  cases active <;> cases measured <;> cases slow <;> decide
+theorem unset_only_finishes_active (active measured confirmed slow : Bool) :
+  sampleAction false active measured confirmed slow =
+    (if active && measured && confirmed && !slow then .recover else .skip) := by
+  cases active <;> cases measured <;> cases confirmed <;> cases slow <;> decide
+
+theorem single_candidate_does_not_open (configured : Bool) :
+  sampleAction configured false true false true = .skip := by
+  cases configured <;> decide
+
+theorem confirmed_probation_does_not_open (configured : Bool) :
+  sampleAction configured false true true false = .skip := by
+  cases configured <;> decide
 
 end AcDuty
