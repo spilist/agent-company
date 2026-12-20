@@ -190,6 +190,11 @@ fn tailscale_board_decision_applies_with_conflict_recovery_and_secret_boundary()
             .get("grants")
             .and_then(Value::as_array)
             .is_some_and(|grants| !grants.is_empty())
+            && w.show()["comments"].as_array().unwrap().iter().any(|c| {
+                c["actor"] == "controller"
+                    && c["thread"] == thread
+                    && c["body"].as_str().unwrap().contains("적용했습니다")
+            })
     }));
     let applied = api.policy();
     assert_eq!(applied["acls"], initial["acls"]);
@@ -200,9 +205,6 @@ fn tailscale_board_decision_applies_with_conflict_recovery_and_secret_boundary()
         applied["grants"][0],
         json!({"src":["tag:grokbot"],"dst":["svc:ac"],"ip":["tcp:10000"]})
     );
-    assert!(w.show()["comments"].as_array().unwrap().iter().any(
-        |c| c["actor"] == "controller" && c["body"].as_str().unwrap().contains("적용했습니다")
-    ));
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
     let requests: String = db
         .query_row(
