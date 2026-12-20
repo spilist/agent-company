@@ -28,8 +28,6 @@ impl Vault {
         Self::under(&home, slug, destination, create, false, None)
     }
 
-    // While another writer holds the lock, `cancelled` waits briefly and
-    // reports whether the caller gave up, so the wait can end with no change.
     pub fn open_unless(
         slug: &str,
         destination: &str,

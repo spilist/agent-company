@@ -68,7 +68,6 @@ pub(super) fn run(slug: &str, destination: &str, wanted: &[String]) -> Result<bo
     if document.len() > LIMIT {
         return Err("The settings would exceed 1 MiB; nothing changed".into());
     }
-    // The commit boundary: a cancel delivered before this check changes nothing.
     if prompt.cancelled(Duration::ZERO) {
         return Err(hidden::CANCELLED.into());
     }

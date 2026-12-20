@@ -24,8 +24,6 @@ struct Terminal {
     saved: Termios,
 }
 
-// The handlers stay installed until the process ends, so the main thread
-// asks for every signal delivered so far before each step and the commit.
 struct Watch {
     runtime: Runtime,
     signals: [Signal; 5],
@@ -87,8 +85,6 @@ impl Prompt {
         self.watch.is_some()
     }
 
-    /// Whether a cancelling signal arrived, waiting up to `wait` for one.
-    /// Yielding first lets the driver read the signal pipe without blocking.
     pub fn cancelled(&mut self, wait: Duration) -> bool {
         let Some(watch) = &mut self.watch else {
             return false;
@@ -154,10 +150,10 @@ impl Prompt {
         Ok(line.trim_end_matches(['\n', '\r']).to_owned())
     }
 
-    /// Restores the terminal and keeps watching for cancellation.
     pub fn restore(&mut self) -> Result<()> {
-        if let Some(terminal) = self.terminal.take() {
+        if let Some(terminal) = &self.terminal {
             tcsetattr(&terminal.tty, OptionalActions::Flush, &terminal.saved)?;
+            self.terminal = None;
         }
         Ok(())
     }

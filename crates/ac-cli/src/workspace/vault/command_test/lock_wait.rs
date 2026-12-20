@@ -54,7 +54,6 @@ impl Terminal {
             .unwrap()
     }
 
-    // Reads what the child printed until `until` holds or `within` passes.
     fn read(&mut self, within: Duration, until: impl Fn(&[u8]) -> bool) {
         let master = self.master.as_mut().unwrap();
         let end = Instant::now() + within;
@@ -81,7 +80,9 @@ impl Terminal {
         self.read(Duration::from_secs(2), |seen| {
             seen.windows(wanted.len()).any(|window| window == wanted)
         });
-        String::from_utf8_lossy(&self.output).contains(text)
+        let output = String::from_utf8_lossy(&self.output);
+        assert!(!output.contains("fictional"), "{output}");
+        output.contains(text)
     }
 }
 
@@ -102,11 +103,10 @@ enum Cancel {
     Key,
     External(Signal),
     HangUp,
+    ThenRelease,
     Nothing,
 }
 
-// After the last value the terminal is restored and set waits for the vault
-// lock that another writer holds; a cancel there must end it with nothing saved.
 #[test]
 fn set_cancelled_while_waiting_for_the_vault_lock_changes_nothing() {
     let home = tempfile::tempdir().unwrap();
@@ -121,7 +121,7 @@ fn set_cancelled_while_waiting_for_the_vault_lock_changes_nothing() {
     ];
     let cancels = std::iter::once(Cancel::Key)
         .chain(external.map(Cancel::External))
-        .chain([Cancel::HangUp, Cancel::Nothing]);
+        .chain([Cancel::HangUp, Cancel::ThenRelease, Cancel::Nothing]);
     for cancel in cancels {
         let lock = File::open(home.path().join(".config/agent-company/vault")).unwrap();
         lock.lock().unwrap();
@@ -141,6 +141,10 @@ fn set_cancelled_while_waiting_for_the_vault_lock_changes_nothing() {
             Cancel::Key => terminal.write(&[3]),
             Cancel::External(signal) => kill_process(Pid::from_child(&child), signal).unwrap(),
             Cancel::HangUp => drop(terminal.master.take()),
+            Cancel::ThenRelease => {
+                kill_process(Pid::from_child(&child), Signal::INT).unwrap();
+                lock.unlock().unwrap();
+            }
             Cancel::Nothing => {
                 drop(lock);
                 assert_eq!(ended(&mut child, Duration::from_secs(10)), Some(0));
