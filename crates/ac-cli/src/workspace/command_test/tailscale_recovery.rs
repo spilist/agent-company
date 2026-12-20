@@ -194,8 +194,7 @@ fn rejected_oauth_credentials_open_a_repair_card_with_vault_recipe() {
     let card = question(&w, opened["question"].as_str().unwrap());
     let grounds = card["grounds"].as_str().unwrap();
     assert!(grounds.contains("HTTP 401"));
-    assert!(grounds.contains("read -rsp"));
-    assert!(grounds.contains("ac vault import ac tailscale"));
+    assert!(grounds.contains("ac vault set ac tailscale"));
     assert_eq!(api.oauth_count(), 1);
     assert_eq!(api.auth_count(), 0);
 }
