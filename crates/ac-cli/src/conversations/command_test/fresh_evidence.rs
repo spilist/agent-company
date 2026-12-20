@@ -1,5 +1,3 @@
-//! Receipts the archive cannot hold: the source log must account for each by its own marks,
-//! and every look-alike without that evidence stays unknown.
 use crate::fresh_helpers::*;
 use serde_json::{Value, json};
 use std::path::Path;
@@ -14,7 +12,6 @@ fn person(uuid: &str, second: i64, text: &str) -> Value {
     row
 }
 
-/// A background-task notification the CLI writes as a user row without a prompt source.
 fn notified(uuid: &str, second: i64, text: &str) -> Value {
     let mut row = person(uuid, second, text);
     row["origin"] = json!({"kind": "task-notification", "producer": "session-task"});
@@ -38,7 +35,6 @@ fn unmarked(uuid: &str, second: i64, text: &str) -> Value {
     row
 }
 
-/// A notification absorbed into a running turn: the attachment keeps the enqueue time.
 fn absorbed(uuid: &str, queued_at: i64, delivery: &str, text: &str) -> Value {
     json!({
         "parentUuid": "00000000-0000-4000-8000-0000000000aa",
@@ -81,8 +77,6 @@ fn receipt(state: &Path, log: &Path, second: i64, text: &str) {
     );
 }
 
-/// Writes the log, records one receipt per (second, text) in order and returns `--status` with
-/// its stderr.
 fn read_both(rows: &[Value], receipts: &[(i64, &str)]) -> (Value, String) {
     let dir = tempfile::tempdir().unwrap();
     let state = state(dir.path());
@@ -171,13 +165,11 @@ fn source_marks_account_for_notifications_meta_rows_and_a_withdrawal() {
 
 #[test]
 fn look_alikes_without_a_positive_mark_stay_unknown() {
-    // Neither origin nor prompt source: the adapter cannot tell who wrote it.
     let shown = read(
         &[person("p-1", 1, "first"), unmarked("u-1", 10, "<n1>")],
         &[(1, "first"), (10, "<n1>")],
     );
     unknown(&shown, &[2]);
-    // A human origin together with a system prompt source is a conflict, not automation.
     let mut conflict = person("c-1", 10, "<n1>");
     conflict["promptSource"] = json!("system");
     let shown = read(
@@ -185,7 +177,6 @@ fn look_alikes_without_a_positive_mark_stay_unknown() {
         &[(1, "first"), (10, "<n1>")],
     );
     unknown(&shown, &[2]);
-    // A subagent's row is never evidence for the main thread.
     let mut sidechain = notified("s-1", 10, "<n1>");
     sidechain["isSidechain"] = json!(true);
     let shown = read(
@@ -197,13 +188,11 @@ fn look_alikes_without_a_positive_mark_stay_unknown() {
 
 #[test]
 fn evidence_must_be_near_in_time_once_and_in_the_same_source() {
-    // Outside the window: the same words used at another time.
     let shown = read(
         &[person("p-1", 1, "first"), notified("n-1", 200, "<n1>")],
         &[(1, "first"), (10, "<n1>")],
     );
     unknown(&shown, &[2]);
-    // Without the absorbing removal the attachment only has its enqueue time.
     let shown = read(
         &[
             person("p-1", 1, "first"),
@@ -213,7 +202,6 @@ fn evidence_must_be_near_in_time_once_and_in_the_same_source() {
         &[(1, "first"), (203, "<n2>")],
     );
     unknown(&shown, &[2]);
-    // One record accounts for one receipt; the queue operation itself is no delivery.
     let shown = read(
         &[
             person("p-1", 1, "first"),
@@ -224,7 +212,6 @@ fn evidence_must_be_near_in_time_once_and_in_the_same_source() {
         &[(1, "first"), (10, "<n1>"), (11, "<n1>")],
     );
     unknown(&shown, &[3]);
-    // A receipt recorded for one log is not accounted for by another log's record.
     let dir = tempfile::tempdir().unwrap();
     let state = state(dir.path());
     let store = dir.path().join("store");
@@ -247,14 +234,12 @@ fn evidence_must_be_near_in_time_once_and_in_the_same_source() {
 #[test]
 fn only_a_lone_prompt_popped_back_undelivered_is_withdrawn() {
     let base = || vec![person("p-1", 1, "first")];
-    // Delivered as a new turn rather than popped back.
     let mut rows = base();
     rows.extend([
         queue("enqueue", 10, Some("draft"), None),
         queue("dequeue", 12, None, None),
     ]);
     unknown(&read(&rows, &[(1, "first"), (10, "draft")]), &[2]);
-    // Two queued prompts popped together: neither is known to be withdrawn alone.
     let mut rows = base();
     rows.extend([
         queue("enqueue", 10, Some("draft"), None),
@@ -265,7 +250,6 @@ fn only_a_lone_prompt_popped_back_undelivered_is_withdrawn() {
         &read(&rows, &[(1, "first"), (10, "draft"), (11, "more")]),
         &[2, 3],
     );
-    // Popped, then delivered by a row the archive does not hold: not withdrawn.
     let mut rows = base();
     rows.extend([
         queue("enqueue", 10, Some("draft"), None),

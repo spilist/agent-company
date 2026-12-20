@@ -15,7 +15,6 @@ pub struct Captures {
     sent_by_ac: usize,
     automated: usize,
     pub(super) unmatched_ids: Vec<i64>,
-    /// Receipts with no archived event that the source log accounts for, each with its basis.
     unarchived: Vec<Unarchived>,
 }
 
@@ -26,7 +25,6 @@ pub struct Unarchived {
 }
 
 impl Captures {
-    /// Receipts a person queued and pulled back before delivery: typed, but never received.
     pub fn withdrawn_ids(&self) -> Vec<i64> {
         self.unarchived
             .iter()
@@ -36,11 +34,8 @@ impl Captures {
     }
 }
 
-/// The farthest a source record's time may lie from the receipt's second it accounts for.
 const EVIDENCE_WINDOW: i64 = 60;
 
-/// Pairs receipts left without an archived event with unarchived source records, one to one in
-/// source order, by complete text and a time within the window; unpaired receipts stay unknown.
 fn account(
     hooks: &HookData,
     archived: &[ArchivedUser],
@@ -241,8 +236,6 @@ mod tests {
     use super::super::hook::HookRow;
     use super::*;
 
-    /// A record an earlier import archived cannot also account for a receipt, whatever the
-    /// current adapter decodes: one row is never used twice.
     #[test]
     fn an_archived_row_is_never_evidence() {
         let hooks = HookData {

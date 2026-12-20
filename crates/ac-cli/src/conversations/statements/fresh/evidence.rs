@@ -1,5 +1,3 @@
-//! Records of a source log that the archive does not hold as messages, read only to account
-//! for prompt receipts with no archived event. Nothing here changes what the archive stores.
 use crate::{
     conversations::reader::instant,
     workspace::origin::{self, Claim, Sender},
@@ -9,16 +7,12 @@ use std::{collections::HashMap, fs, path::Path};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Basis {
-    /// Delivered to the agent by a row the adapter does not archive and whose marks attribute it
-    /// to automation; the label names the mark (an origin kind, `meta` or `system`).
     Automated(String),
-    /// Queued while a turn ran and pulled back into the editor before delivery.
     Withdrawn,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Record {
-    /// The row's own identity, so a row that an earlier import archived is never evidence.
     pub id: Option<String>,
     pub text: String,
     pub second: Option<i64>,
@@ -44,8 +38,6 @@ fn second(row: &Value) -> Option<i64> {
     instant(row["timestamp"].as_str()?).map(|time| time.unix_timestamp())
 }
 
-/// A delivered row the adapter does not decode as a message: its text, and whether the same
-/// generated origin rule that attributes archived rows attributes it to automation.
 fn unarchived(agent: &dyn ac_agents::Agent, row: &Value) -> Option<(String, Option<String>)> {
     let content = match row["type"].as_str()? {
         "user" => &row["message"]["content"],
@@ -84,8 +76,6 @@ fn unarchived(agent: &dyn ac_agents::Agent, row: &Value) -> Option<(String, Opti
     Some((text, label.map(str::to_owned)))
 }
 
-/// Reads the evidence records of one Claude Code source log in file order. Other providers
-/// record no such rows, so their receipts without an archived event stay unaccounted for.
 pub(super) fn read(provider: &str, log: &Path) -> Vec<Record> {
     let Some(agent) = (provider == "claude")
         .then(|| ac_agents::agent(provider))
@@ -110,7 +100,6 @@ pub(super) fn read(provider: &str, log: &Path) -> Vec<Record> {
             let previous = enqueued.take();
             match row["operation"].as_str() {
                 Some("enqueue") => enqueued = content.map(|text| (text.to_owned(), second(&row))),
-                // A prompt absorbed into a running turn is delivered now, not when it was queued.
                 Some("remove") => {
                     if let Some(id) = row["deliveryId"].as_str() {
                         absorbed.insert(id.to_owned(), second(&row));
@@ -154,7 +143,6 @@ pub(super) fn read(provider: &str, log: &Path) -> Vec<Record> {
             ));
         }
     }
-    // A popped prompt that a later unarchived row delivers was not withdrawn.
     withdrawn.retain(|(at, record)| {
         !delivered
             .iter()
