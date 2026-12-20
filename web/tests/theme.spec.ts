@@ -45,3 +45,29 @@ test('the specimen page shows either mode from its address and links to overlord
   expect(page.url()).toContain('theme=dark');
   await context.close();
 });
+
+test('phone entry paints the saved mode before hydration and yields to the first editable view', async ({ browser, workspace: f }) => {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: 'light' });
+  const start = Promise.withResolvers<void>();
+  const state = Promise.withResolvers<void>();
+  try {
+    await page.route('**/entry/start.*.js', async route => { await start.promise; await route.continue(); });
+    await page.route('**/api/state', async route => { await state.promise; await route.continue(); });
+    const theme = page.waitForResponse(/\/theme-init\.[^/]+\.js$/);
+    const first = page.waitForRequest('**/api/state');
+    const navigation = f.openAuthenticated(page, '/agent-company/', { 'ac.theme': 'dark' });
+    const status = page.getByText('Opening workspace…');
+    await expect(status).toBeVisible();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    expect((await theme).headers()['cache-control']).toContain('immutable');
+    start.resolve();
+    await navigation;
+    expect((await first).headers()['ac-view']).toBe('first');
+    await expect(status).toBeVisible();
+    state.resolve();
+    const input = page.getByLabel('New request', { exact: true }).and(page.locator('textarea'));
+    await input.fill('한');
+    await expect(input).toHaveValue('한');
+    await expect(status).toHaveCount(0);
+  } finally { start.resolve(); state.resolve(); await page.close(); }
+});

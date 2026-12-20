@@ -385,7 +385,11 @@ fn add_leftover(mut rows: Vec<Row>, chosen: &mut Vec<Row>, total_budget: usize, 
 /// Only called inside the due post's transaction. Use the actual previous post,
 /// not a rolling day. Both timestamps are UTC milliseconds. Include ties since
 /// an assessment can commit just after the post within the same millisecond.
-pub(super) fn summary(db: &Connection, tasks: &[Task]) -> Result<(String, Vec<String>)> {
+pub(super) fn summary(
+    db: &Connection,
+    tasks: &[Task],
+    index: &mut serde_json::Value,
+) -> Result<(String, Vec<String>)> {
     let mut query = db.prepare(
         "SELECT json_extract(i.document,'$.object'), t.session
          FROM workspace_retros r JOIN workspace_interpretations i ON i.thread=r.thread
@@ -410,6 +414,7 @@ pub(super) fn summary(db: &Connection, tasks: &[Task]) -> Result<(String, Vec<St
     let mut fresh = Vec::new();
     let mut awaiting = Vec::new();
     let mut unfinished = Vec::new();
+    let mut all_ids = Vec::new();
     for task in tasks.iter().filter(|t| routes.contains_key(&t.id)) {
         let report = task.reports.last();
         let assessment = report.and_then(|r| task.assessment_for(r));
@@ -430,6 +435,7 @@ pub(super) fn summary(db: &Connection, tasks: &[Task]) -> Result<(String, Vec<St
         if !retro_action(task.state.phase, fresh_acceptance, effect) {
             continue;
         }
+        all_ids.push(task.id.clone());
         let owner = routes[&task.id].as_deref().unwrap_or("미지정");
         let title = task.requirements().title.lines().next().unwrap_or_default();
         let line = if task.state.phase == Phase::Accepted {
@@ -485,7 +491,6 @@ pub(super) fn summary(db: &Connection, tasks: &[Task]) -> Result<(String, Vec<St
             .cmp(&b.last_listed)
             .then_with(|| a.id.cmp(&b.id))
     });
-    let total = fresh.len() + awaiting.len() + unfinished.len();
     let total_budget = BODY_BUDGET.saturating_sub(heading.len());
     let awaiting_reserve = if awaiting.is_empty() {
         0
@@ -541,7 +546,12 @@ pub(super) fn summary(db: &Connection, tasks: &[Task]) -> Result<(String, Vec<St
 
     let mut body = heading;
     let mut listed = Vec::new();
-    let chosen_count = chosen_fresh.len() + chosen_accepted.len() + chosen_unfinished.len();
+    let chosen_ids: std::collections::HashSet<String> = chosen_fresh
+        .iter()
+        .chain(chosen_accepted.iter())
+        .chain(chosen_unfinished.iter())
+        .map(|row| row.id.clone())
+        .collect();
     for row in chosen_fresh
         .into_iter()
         .chain(chosen_accepted)
@@ -550,9 +560,16 @@ pub(super) fn summary(db: &Connection, tasks: &[Task]) -> Result<(String, Vec<St
         body.push_str(&row.line);
         listed.push(row.id);
     }
-    let omitted = total - chosen_count;
-    if omitted > 0 {
-        body.push_str(&format!("\n- 외 {omitted}건 · 전체는 workspace show → 각 회고 threads[].derived[].task → journal.tasks[]의 reports와 assessments"));
+    let omitted: Vec<String> = all_ids
+        .into_iter()
+        .filter(|id| !chosen_ids.contains(id))
+        .collect();
+    if !omitted.is_empty() {
+        index["tasks"] = serde_json::json!(omitted);
+        body.push_str(&format!(
+            "\n- 외 {}건 · 아래 생략 목록의 tasks 참조",
+            omitted.len()
+        ));
     }
     if !body.contains('\n') {
         body.push_str("\n- 진행 중이거나 새로 수락된 과제 없음");

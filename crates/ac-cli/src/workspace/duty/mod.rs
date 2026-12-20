@@ -159,6 +159,7 @@ fn operational_conversation(db: &Connection) -> Result<Option<String>> {
     Ok(db
         .query_row(
             "SELECT t.id FROM workspace_threads t WHERE t.target_key='main' AND t.route_role='main' AND t.session IS NOT NULL
+             AND NOT EXISTS (SELECT 1 FROM workspace_questions q WHERE q.thread=t.id AND json_extract(q.document,'$.actor')='controller')
              AND COALESCE((SELECT c.actor FROM workspace_comments c
                            WHERE c.thread=t.id AND c.actor<>'controller'
                              AND COALESCE(json_extract(c.source,'$.kind'),'message') NOT IN ('report_notice','wait_notice','landing_review')
@@ -329,12 +330,15 @@ fn rest(db: &Connection) -> Result<Duration> {
 /// earliest one.
 pub fn reported(db: &Connection, source: &str) -> Result<Value> {
     let open: Vec<Value> = db
-        .prepare(&format!("SELECT o.id,o.subject,o.cause,o.began_at,c.id IS NOT NULL,o.key {TOLD} WHERE o.kind='condition' AND o.source=?1 AND o.ended_at IS NULL ORDER BY o.id"))?
+        .prepare(&format!("SELECT o.id,o.subject,o.cause,o.began_at,c.id IS NOT NULL,o.key,instr(COALESCE(c.body,''),'No local listener. Check the service address and startup log, then retry the read.') > 0,COALESCE((SELECT json_group_array(f.id) FROM workspace_comments f WHERE f.id GLOB 'watch-followup-'||o.id||'-*' AND f.actor=o.source),'[]') {TOLD} WHERE o.kind='condition' AND o.source=?1 AND o.ended_at IS NULL ORDER BY o.id"))?
         .query_map([source], |row| {
-            Ok(json!({"id":row.get::<_, i64>(0)?,"key":row.get::<_, String>(5)?,"subject":row.get::<_, String>(1)?,"cause":row.get::<_, String>(2)?,"began_at":row.get::<_, String>(3)?,"told":row.get::<_, bool>(4)?}))
+            Ok(json!({"id":row.get::<_, i64>(0)?,"key":row.get::<_, String>(5)?,"subject":row.get::<_, String>(1)?,"cause":row.get::<_, String>(2)?,"began_at":row.get::<_, String>(3)?,"told":row.get::<_, bool>(4)?,"no_listener_told":row.get::<_, bool>(6)?,"followups":serde_json::from_str::<Value>(&row.get::<_, String>(7)?).unwrap_or_default()}))
         })?
         .collect::<rusqlite::Result<_>>()?;
-    if open.iter().all(|o| o["told"] == true) {
+    if open
+        .iter()
+        .all(|occurrence| occurrence["told"] == true && occurrence["no_listener_told"] != true)
+    {
         return Ok(json!({"open":open}));
     }
     let sessions: Vec<String> = db

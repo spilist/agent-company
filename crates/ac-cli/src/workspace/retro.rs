@@ -1,9 +1,16 @@
 pub(super) mod actions;
+mod checkpoints;
+use checkpoints::{Checkpoints, save_cursors};
+#[cfg(test)]
+mod clock_tests;
 mod friction;
+#[cfg(test)]
+mod sequence_tests;
+mod summary;
 
 use super::{
     Result,
-    board::generated::retro_due,
+    board::generated::{retro_due, retro_interval},
     operations,
     types::{Command, Request, Target},
 };
@@ -11,6 +18,7 @@ use crate::journal::types::Task;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::json;
 use std::{path::Path, time::Duration};
+use summary::Item;
 
 /// The default KST clock hour of the first daily retro.
 pub const DEFAULT_HOUR: u64 = 9;
@@ -26,6 +34,9 @@ const HOUR_KEY: &str = "retro_hour_kst";
 const MINUTE_KEY: &str = "retro_minute_kst";
 const PERIOD_KEY: &str = "retro_period_hours";
 const INSTALL_KEY: &str = "retro_install_unix";
+const JOURNAL_CURSOR: &str = "retro_journal_sequence";
+const REQUEST_CURSOR: &str = "retro_request_sequence";
+const COMMENT_CURSOR: &str = "retro_comment_sequence";
 
 /// The stored retro schedule: a KST clock time and a period in hours.
 #[derive(Debug, Clone)]
@@ -140,88 +151,63 @@ fn last_end(db: &Connection) -> Result<u64> {
     Ok(u64::try_from(secs).unwrap_or(0))
 }
 
-/// The first scheduled KST time today as a UTC string and unix seconds.
-fn first_due(db: &Connection, s: &Settings) -> Result<(String, u64)> {
-    let utc: String = db.query_row(
-        "SELECT strftime('%Y-%m-%dT%H:%M:%SZ', date('now','+9 hours') || ' ' || printf('%02d:%02d:00',?1,?2), '-9 hours')",
-        params![s.hour as i64, s.minute as i64],
-        |row| row.get(0),
-    )?;
-    let secs: i64 = db.query_row("SELECT CAST(strftime('%s',?1) AS INTEGER)", [&utc], |row| {
-        row.get(0)
-    })?;
-    Ok((utc, u64::try_from(secs).unwrap_or(0)))
-}
-
 fn install_unix(db: &Connection) -> Result<u64> {
     setting(db, INSTALL_KEY, 0)
 }
 
-/// The due window as `(start, end)` UTC strings, read without writing anything.
-/// The window ends at creation time, so a retro written at the scheduled KST
-/// time covers the past period from then. The first retro follows the first
-/// scheduled KST time after install, so a controller installed after today's
-/// time waits for tomorrow's instead of backfilling.
-fn due(db: &Connection) -> Result<Option<(String, String)>> {
+enum Check {
+    Install(u64),
+    Wait(Duration),
+    Post {
+        start: String,
+        end: String,
+        at: String,
+    },
+}
+
+fn until_minute(now: u64) -> Duration {
+    Duration::from_secs(60 - now % 60)
+}
+
+fn check(db: &Connection, clock: &str) -> Result<Check> {
     let s = settings(db)?;
-    let period_secs = s.period_hours * 3600;
-    let now_secs: i64 =
-        db.query_row("SELECT CAST(strftime('%s','now') AS INTEGER)", [], |row| {
-            row.get(0)
-        })?;
-    let now = u64::try_from(now_secs).unwrap_or(0);
     let last = last_end(db)?;
-    if last == 0 {
-        let install = install_unix(db)?;
-        if install == 0 {
-            return Ok(None);
-        }
-        let (_, mut first_secs) = first_due(db, &s)?;
-        if first_secs <= install {
-            first_secs += 86400;
-        }
-        if !retro_due(0, now, first_secs) {
-            return Ok(None);
-        }
-    } else {
-        if !retro_due(last, now, period_secs) {
-            return Ok(None);
-        }
-        // The clock time still applies after the first retro, so changing the
-        // hour moves the next fire time instead of keeping the last creation
-        // time of day.
-        let minutes: i64 = db.query_row(
-            "SELECT CAST(strftime('%H','now','+9 hours') AS INTEGER)*60+CAST(strftime('%M','now','+9 hours') AS INTEGER)",
-            [],
-            |row| row.get(0),
-        )?;
-        if minutes < (s.hour * 60 + s.minute) as i64 {
-            return Ok(None);
-        }
+    let install = install_unix(db)?;
+    let (now, midnight, at): (i64, i64, String) = db.query_row(
+        "SELECT unixepoch(?1), unixepoch(?1,'+9 hours','start of day','-9 hours'),
+                strftime('%Y-%m-%dT%H:%M:%fZ',?1)",
+        [clock],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    )?;
+    let midnight = u64::try_from(midnight)?;
+    let scheduled = midnight + s.hour * 3600 + s.minute * 60;
+    let now = u64::try_from(now)?;
+    if last == 0 && install == 0 {
+        return Ok(Check::Install(now));
     }
-    let end: String = db.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%SZ','now')", [], |row| {
-        row.get(0)
-    })?;
-    let start: String = db.query_row(
-        "SELECT strftime('%Y-%m-%dT%H:%M:%SZ','now',?1)",
-        [format!("-{} hours", s.period_hours)],
+    let elapsed = retro_interval(last, now, midnight, s.period_hours * 3600);
+    if !retro_due(last, install, now, scheduled, elapsed) {
+        return Ok(Check::Wait(until_minute(now)));
+    }
+    let since = if last == 0 { install } else { last };
+    let start = db.query_row(
+        "SELECT strftime('%Y-%m-%dT%H:%M:%SZ',?1,'unixepoch')",
+        [i64::try_from(since)?],
         |row| row.get(0),
     )?;
-    Ok(Some((start, end)))
+    let end = format!("{}Z", &at[..19]);
+    Ok(Check::Post { start, end, at })
 }
 
 struct Retrospective {
     actions: String,
     listed: Vec<String>,
-    completed: Vec<String>,
-    blocked: Vec<String>,
-    decisions: Vec<String>,
-    promises: Vec<String>,
+    omitted: serde_json::Value,
+    completed: Vec<Item>,
+    blocked: Vec<Item>,
+    decisions: Vec<Item>,
+    promises: Vec<Item>,
     overdue: u64,
-}
-
-fn title_of(task: &Task) -> String {
-    task.requirements().title.clone()
 }
 
 /// Window bounds are seconds; stored times carry milliseconds, so compare
@@ -230,61 +216,86 @@ fn in_window(at: &str, start: &str, end: &str) -> bool {
     at[..19.min(at.len())] >= start[..19] && at[..19.min(at.len())] <= end[..19]
 }
 
-/// Only recorded items in the window are listed, each with its id and time;
-/// a kind with nothing recorded says so instead of inventing a number.
-fn collect(db: &Connection, start: &str, end: &str) -> Result<Retrospective> {
+fn collect(db: &Connection, end: &str) -> Result<Retrospective> {
     let tasks: Vec<Task> =
         crate::journal::store::query(db, "SELECT document FROM tasks ORDER BY id", [])?;
+    let checkpoints = Checkpoints::read(db)?;
+    let legacy = checkpoints.legacy();
+    let changed = |id: &str| -> Result<bool> {
+        if legacy {
+            return Ok(true);
+        }
+        let cursor = checkpoints.journal.unwrap_or(0);
+        Ok(db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM journal WHERE key=?1 AND sequence>?2)",
+            params![id, cursor],
+            |r| r.get(0),
+        )?)
+    };
     let mut completed = vec![];
     let mut blocked = vec![];
     for task in &tasks {
-        let title = title_of(task);
+        let title = &task.requirements().title;
         for a in &task.assessments {
-            if a.verdict == crate::journal::types::Verdict::Accept
-                && in_window(&a.recorded_at, start, end)
-            {
-                completed.push(format!("{} ({}, {})", title, task.id, a.recorded_at));
+            if a.verdict == crate::journal::types::Verdict::Accept && changed(&a.id)? {
+                completed.push(Item(
+                    format!("{} ({}, {})", title, task.id, a.recorded_at),
+                    json!(a.id),
+                ));
             }
         }
         for r in &task.reports {
-            if r.outcome == crate::journal::types::Outcome::Waiting
-                && in_window(&r.recorded_at, start, end)
-            {
-                blocked.push(format!("{} ({}, {})", title, task.id, r.recorded_at));
+            if r.outcome == crate::journal::types::Outcome::Waiting && changed(&r.id)? {
+                blocked.push(Item(
+                    format!("{} ({}, {})", title, task.id, r.recorded_at),
+                    json!(r.id),
+                ));
             }
         }
     }
     let mut stmt = db.prepare(
-        "SELECT c.body,coalesce(json_extract(q.document,'$.recognition.recorded_at'),c.recorded_at),c.id
+        "SELECT c.body,coalesce(json_extract(q.document,'$.recognition.recorded_at'),c.recorded_at),c.id,
+                c.sequence, (SELECT sequence FROM workspace_requests WHERE key=json_extract(q.document,'$.recognition.key'))
          FROM workspace_answers a JOIN workspace_comments c ON c.id=a.id JOIN workspace_questions q ON q.id=a.question
          WHERE c.actor='commander' ORDER BY 2,c.sequence",
     )?;
-    let decisions: Vec<String> = stmt
+    let decisions: Vec<Item> = stmt
         .query_map([], |row| {
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?,
                 row.get::<_, String>(2)?,
+                row.get::<_, i64>(3)?,
+                row.get::<_, Option<i64>>(4)?,
             ))
         })?
         .map(|r| r.map_err(Into::into))
         .collect::<Result<Vec<_>>>()?
         .into_iter()
-        .filter(|(_, at, _)| in_window(at, start, end))
-        .map(|(body, at, id)| {
-            format!(
-                "{} ({}, {})",
-                body.lines().next().unwrap_or_default(),
-                id,
-                at
+        .filter(|(_, _, _, sequence, recognition)| {
+            legacy
+                || checkpoints.comment.is_some_and(|last| *sequence > last)
+                || recognition
+                    .zip(checkpoints.request)
+                    .is_some_and(|(seq, last)| seq > last)
+        })
+        .map(|(body, at, id, _, _)| {
+            Item(
+                format!(
+                    "{} ({}, {})",
+                    body.lines().next().unwrap_or_default(),
+                    id,
+                    at
+                ),
+                json!(id),
             )
         })
         .collect();
     let mut q = db.prepare(
-        "SELECT c.id,c.body,p.deadline,c.recorded_at,CAST(strftime('%s',p.deadline) AS INTEGER)<CAST(strftime('%s','now') AS INTEGER) FROM workspace_promises p JOIN workspace_comments c ON c.id=p.id WHERE p.resolution IS NULL ORDER BY p.deadline",
+        "SELECT c.id,c.body,p.deadline,c.recorded_at,CAST(strftime('%s',p.deadline) AS INTEGER)<unixepoch(?1) FROM workspace_promises p JOIN workspace_comments c ON c.id=p.id WHERE p.resolution IS NULL ORDER BY p.deadline",
     )?;
     let rows: Vec<(String, String, String, String, bool)> = q
-        .query_map([], |row| {
+        .query_map([end], |row| {
             Ok((
                 row.get(0)?,
                 row.get(1)?,
@@ -296,23 +307,28 @@ fn collect(db: &Connection, start: &str, end: &str) -> Result<Retrospective> {
         .map(|r| r.map_err(Into::into))
         .collect::<Result<Vec<_>>>()?;
     let overdue = rows.iter().filter(|r| r.4).count() as u64;
-    let promises: Vec<String> = rows
+    let promises: Vec<Item> = rows
         .into_iter()
         .map(|(id, body, deadline, at, late)| {
-            format!(
-                "{} · 마감 {}{} ({}, {})",
-                body.lines().next().unwrap_or_default(),
-                deadline,
-                if late { " (연체)" } else { "" },
-                id,
-                at
+            Item(
+                format!(
+                    "{} · 마감 {}{} ({}, {})",
+                    body.lines().next().unwrap_or_default(),
+                    deadline,
+                    if late { " (연체)" } else { "" },
+                    id,
+                    at
+                ),
+                json!(id),
             )
         })
         .collect();
-    let (actions, listed) = actions::summary(db, &tasks)?;
+    let mut omitted = json!({});
+    let (actions, listed) = actions::summary(db, &tasks, &mut omitted)?;
     Ok(Retrospective {
         actions,
         listed,
+        omitted,
         completed,
         blocked,
         decisions,
@@ -321,47 +337,22 @@ fn collect(db: &Connection, start: &str, end: &str) -> Result<Retrospective> {
     })
 }
 
-/// The daily mutation run's test review as last reported, so that main reads it once a day;
-/// a missing or expired reading says so instead of passing for "nothing to judge".
-fn test_review(db: &Connection) -> Result<String> {
-    // Freshness is the board's own rule, so the retro and the board never disagree.
-    let readings = super::readings::all(db)?;
-    let line = |subject: &str| match readings
-        .iter()
-        .filter(|c| c.subject == subject)
-        .max_by_key(|c| &c.observed_at)
-    {
-        None => "관측되지 않았습니다".to_owned(),
-        Some(c) if c.stale => format!("만료된 읽기 ({}): {}", c.observed_at, c.summary),
-        Some(c) => format!("{} ({}): {}", c.reported.name(), c.observed_at, c.summary),
-    };
-    Ok(format!(
-        "일일 테스트 검토\n- {}\nOverlord 양방향 점검\n- {}\n메인은 새 변경과 열린 PR을 대조하고 도입·독립 기여·보류 근거를 남기세요. 미관측이면 양쪽을 직접 확인하세요.",
-        line("mutation test review"),
-        line("Overlord exchange")
-    ))
-}
-
-fn section(name: &str, items: &[String]) -> String {
-    if items.is_empty() {
-        format!("{name}\n- 해당 기록 없음")
-    } else {
-        format!(
-            "{name}\n{}",
-            items
-                .iter()
-                .map(|i| format!("- {i}"))
-                .collect::<Vec<_>>()
-                .join("\n")
-        )
-    }
-}
-
 fn retro_id(window_end: &str) -> String {
     format!("retro-{}", window_end.replace(['-', ':', 'T', 'Z'], ""))
 }
 
 pub(super) fn post(db: &Connection, key: &str, thread: &str, body: &str, at: &str) -> Result<()> {
+    post_indexed(db, key, thread, body, at, None)
+}
+
+fn post_indexed(
+    db: &Connection,
+    key: &str,
+    thread: &str,
+    body: &str,
+    at: &str,
+    omitted: Option<serde_json::Value>,
+) -> Result<()> {
     let request = Request {
         key: key.into(),
         actor: "controller".into(),
@@ -381,81 +372,98 @@ pub(super) fn post(db: &Connection, key: &str, thread: &str, body: &str, at: &st
             report: None,
         },
     };
-    operations::append_comment(db, &request, thread, body, at)?;
+    operations::append_anchored(
+        db,
+        &request,
+        thread,
+        body,
+        &[],
+        omitted.map(operations::Anchor::Retro),
+        at,
+    )?;
     Ok(())
 }
 
-/// The controller's one periodic check: every `period_hours` after the last
-/// window end, or at the scheduled KST time for the first retro, write one
-/// retro post-it on the board. Nothing is written unless it is due.
 pub fn tick(root: &Path) -> Result<Option<Duration>> {
+    tick_at(root, "now")
+}
+
+fn tick_at(root: &Path, clock: &str) -> Result<Option<Duration>> {
     let path = root.join("journal.sqlite3");
-    let needs_install = {
+    {
         let db = crate::storage::read_database(&path)?;
-        last_end(&db)? == 0 && install_unix(&db)? == 0
-    };
-    if needs_install {
-        let mut conn = crate::storage::database(&path)?;
-        let tx = crate::journal::store::begin(&mut conn)?;
-        if last_end(&tx)? == 0 && install_unix(&tx)? == 0 {
-            let now: i64 =
-                tx.query_row("SELECT CAST(strftime('%s','now') AS INTEGER)", [], |row| {
-                    row.get(0)
-                })?;
-            store(&tx, INSTALL_KEY, u64::try_from(now).unwrap_or(0))?;
+        if let Check::Wait(delay) = check(&db, clock)? {
+            return Ok(Some(delay));
         }
-        tx.commit()?;
-        return Ok(Some(Duration::from_secs(60)));
     }
-    let window = {
-        let db = crate::storage::read_database(&path)?;
-        due(&db)?
-    };
-    let Some((start, end)) = window else {
-        return Ok(Some(Duration::from_secs(60)));
-    };
     let mut conn = crate::storage::database(&path)?;
     let tx = crate::journal::store::begin(&mut conn)?;
-    // Re-read inside the write lock so two ticks cannot post twice.
-    if due(&tx)?.is_none() {
-        tx.commit()?;
-        return Ok(Some(Duration::from_secs(60)));
-    }
-    let at: String = tx.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')", [], |row| {
-        row.get(0)
-    })?;
-    let id = retro_id(&end);
+    let wait = match check(&tx, clock)? {
+        Check::Install(now) => {
+            store(&tx, INSTALL_KEY, now)?;
+            save_cursors(&tx)?;
+            Some(until_minute(now))
+        }
+        Check::Wait(delay) => Some(delay),
+        Check::Post { start, end, at } => {
+            publish(&tx, &start, &end, &at)?;
+            None
+        }
+    };
+    tx.commit()?;
+    Ok(wait)
+}
+
+fn publish(tx: &Connection, start: &str, end: &str, at: &str) -> Result<()> {
+    let id = retro_id(end);
     let thread = format!("{id}-thread");
-    let r = collect(&tx, &start, &end)?;
-    let limit = super::wip::limit(&tx)?;
-    let open = super::wip::open_count(&tx)?;
+    let legacy = Checkpoints::read(tx)?.legacy();
+    let r = collect(tx, end)?;
+    let limit = super::wip::limit(tx)?;
+    let open = super::wip::open_count(tx)?;
     let summary = format!(
         "열린 목표 {open} / {limit} · 완료 {}건 · 대기 보고 {}건 · 기한이 지난 약속 {}건",
         r.completed.len(),
         r.blocked.len(),
         r.overdue
     );
-    let body = format!(
-        "회고 {start} ~ {end} (UTC)\n{}\n{summary}\n{}\n{}\n{}\n{}\n{}\n{}\n레거시에서 옮긴 것\n- 이관 원장이 없어 확인할 수 없습니다.",
-        r.actions,
-        section("끝난 일", &r.completed),
-        section("막힌 일", &r.blocked),
-        section("사령관 결정", &r.decisions),
-        section("열린 약속", &r.promises),
-        section(
-            "PR 마찰 (미기록은 미확인) · 반복 원인 하나의 담당자와 다음 작업 결과를 답글로 남기세요",
-            &friction::lines(&tx, &start, &end)?
+    let key = format!("{id}-body");
+    let (body, omitted) = summary::details(
+        format!(
+            "회고 {start} ~ {end} (UTC){}\n{}\n{summary}",
+            if legacy {
+                "\n이전 버전의 순서 경계가 없어 전체 기록을 한 번 대조합니다. 설치 전과 이전 기간의 기록이 함께 포함될 수 있습니다."
+            } else {
+                ""
+            },
+            r.actions
         ),
-        test_review(&tx)?,
+        [
+            ("assessments", "끝난 일", &r.completed),
+            ("reports", "막힌 일", &r.blocked),
+            ("answers", "사령관 결정", &r.decisions),
+            ("promises", "열린 약속", &r.promises),
+            (
+                "friction",
+                "PR 마찰 (미기록은 미확인) · 반복 원인 하나의 담당자와 다음 작업 결과를 답글로 남기세요",
+                &friction::lines(tx, start, end)?,
+            ),
+        ],
+        &format!(
+            "\n{}\n레거시에서 옮긴 것\n- 이관 원장이 없어 확인할 수 없습니다.",
+            summary::test_review(tx)?
+        ),
+        &key,
+        r.omitted,
     );
     tx.execute(
         "INSERT OR IGNORE INTO workspace_threads(id,target_key,target,revision,generation,session) VALUES (?1,'main',?2,1,1,NULL)",
         params![thread, serde_json::to_string(&Target::Main)?],
     )?;
-    super::threads::initial_route(&tx, &thread, None)?;
-    post(&tx, &format!("{id}-body"), &thread, &body, &at)?;
+    super::threads::initial_route(tx, &thread, None)?;
+    post_indexed(tx, &key, &thread, &body, at, omitted)?;
     tx.execute(
-        "INSERT OR IGNORE INTO workspace_retros(id,thread,window_start,window_end,next_proposal,created_at) VALUES (?1,?2,?3,?4,?5,?6)",
+        "INSERT INTO workspace_retros(id,thread,window_start,window_end,next_proposal,created_at) VALUES (?1,?2,?3,?4,?5,?6)",
         params![id, thread, start, end, summary, at],
     )?;
     for task in &r.listed {
@@ -464,6 +472,6 @@ pub fn tick(root: &Path) -> Result<Option<Duration>> {
             params![id, task],
         )?;
     }
-    tx.commit()?;
-    Ok(None)
+    save_cursors(tx)?;
+    Ok(())
 }

@@ -139,6 +139,14 @@ fn failed_rules(report: &Value) -> Vec<String> {
 }
 
 fn measure(dir: &Path, pair: &Pair, write: bool) -> Result<Value> {
+    let rules = json!({"before":rule_report(dir, "before")?,"after":rule_report(dir, "after")?});
+    if rules["after"].is_null() {
+        return Err("The candidate screen rule report is missing".into());
+    }
+    let failed = failed_rules(&rules["after"]);
+    if !failed.is_empty() {
+        return Err(format!("Screen rules failed: {}", failed.join("; ")).into());
+    }
     let mut photos = Vec::new();
     let mut images = Vec::new();
     for page in PAGES {
@@ -171,7 +179,6 @@ fn measure(dir: &Path, pair: &Pair, write: bool) -> Result<Value> {
     } else {
         "visible change"
     };
-    let rules = json!({"before":rule_report(dir, "before")?,"after":rule_report(dir, "after")?});
     Ok(
         json!({"base":pair.base,"head":pair.head,"merge":pair.merge,"tree":pair.tree,
        "outcome":outcome,"photos":photos,"images":images,"rules":rules}),
@@ -201,13 +208,6 @@ pub(super) fn read(git: &Path, pair: &Pair, web: bool) -> Result<Value> {
             return Err(
                 "Screen evidence no longer matches the tested integration and photographs".into(),
             );
-        }
-        if actual["rules"]["after"].is_null() {
-            return Err("The candidate screen rule report is missing".into());
-        }
-        let failed = failed_rules(&actual["rules"]["after"]);
-        if !failed.is_empty() {
-            return Err(format!("Screen rules failed: {}", failed.join("; ")).into());
         }
         actual
     } else {
@@ -272,7 +272,7 @@ pub(super) fn fixture(dir: &Path, pair: &Pair, change: bool) -> Result<Value> {
 
 #[cfg(test)]
 #[test]
-fn reading_screen_evidence_rejects_a_failed_candidate_rule() {
+fn a_broken_base_allows_a_repair_but_a_broken_candidate_cannot_be_recorded_or_reused() {
     let dir = tempfile::tempdir().unwrap();
     let (base, head, merge, tree) = (
         "a".repeat(40),
@@ -288,12 +288,27 @@ fn reading_screen_evidence_rejects_a_failed_candidate_rule() {
     };
     let evidence = fixture(dir.path(), &pair, false).unwrap();
     let out = dir.path().join("ac-screens").join(pair.merge);
-    let failed = json!({"origin":"fixture","screens":[{"screen":"level0","size":"390x844-touch","rules":[{"rule":"no-horizontal-overflow","pass":false,"actual":"scrollWidth - innerWidth = 3"}]}]});
+    let measurements = dir.path().join("measurements.json");
+    fs::write(&measurements, r#"[{"screen":"level0","size":"390x844-touch","file":"level0-390x844-touch.png","overflow":3,"chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[],"shortcuts":[]}]"#).unwrap();
+    let report = out.join("screens.json");
+    fs::remove_file(&report).unwrap();
+    crate::workspace::look::rules::report("fixture", &out.join("before"), &measurements).unwrap();
+    let failed: Value =
+        serde_json::from_slice(&fs::read(out.join("before/rules.json")).unwrap()).unwrap();
+    assert_eq!(record(&out, &pair).unwrap()["rules"]["before"], failed);
+
+    fs::remove_file(&report).unwrap();
     fs::write(
-        out.join("after/rules.json"),
-        serde_json::to_vec(&failed).unwrap(),
+        out.join("before/rules.json"),
+        serde_json::to_vec(&evidence["rules"]["before"]).unwrap(),
     )
     .unwrap();
+    crate::workspace::look::rules::report("fixture", &out.join("after"), &measurements).unwrap();
+    let failed: Value =
+        serde_json::from_slice(&fs::read(out.join("after/rules.json")).unwrap()).unwrap();
+    let error = record(&out, &pair).unwrap_err().to_string();
+    assert!(error.contains("no-horizontal-overflow"), "{error}");
+    assert!(!report.exists());
     let mut saved = evidence;
     saved["rules"]["after"] = failed;
     fs::write(

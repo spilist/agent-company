@@ -365,9 +365,55 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
     assert_eq!(view["questions"][0]["current"], true);
     assert_eq!(view["decisions"][0]["question"], "follow-up");
     assert_eq!(counts(), 1);
-    w.apply("confirmed","commander",json!({"operation":"answer","thread":thread,"question":"follow-up","basis":revised["result"]["response_basis"],"body":"Keep"}));
+    let original = format!("Keep{}", "한".repeat(21_844));
+    w.reject("over-limit","commander",json!({"operation":"answer","thread":thread,"question":"follow-up","basis":revised["result"]["response_basis"],"body":format!("{original}x")}));
+    w.apply("confirmed","commander",json!({"operation":"answer","thread":thread,"question":"follow-up","basis":revised["result"]["response_basis"],"body":original}));
     assert_eq!(w.show()["decisions"], json!([]));
 
+    let prior = next_retro(&mut w);
+    assert!(prior.contains("1건 생략"));
+    let ask = w.apply("later-question","commander",json!({"operation":"question","thread":thread,"basis":super::delegation::basis(&w,thread),"body":"Keep the next schedule?","options":["Keep","Change"],"respondent":"commander","affects":[],"supersedes":null}));
+    w.apply("later-answer","commander",json!({"operation":"answer","thread":thread,"question":"later-question","basis":ask["result"]["response_basis"],"body":original}));
+    rusqlite::Connection::open(&path).unwrap().execute(
+        "UPDATE workspace_comments SET recorded_at='2001-01-01T00:00:00Z' WHERE id IN ('confirmed','later-answer')", []).unwrap();
+    let catchup = next_retro(&mut w);
+    assert!(catchup.len() <= 10 * 1024);
+    assert!(catchup.contains("사령관 결정 · 총 1건\n- 1건 생략"));
+    assert!(catchup.contains("ac workspace show") && catchup.contains("questions[].answer"));
+    let view = w.show_as("worker-a");
+    let post = view["comments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["body"] == catchup)
+        .unwrap();
+    assert!(catchup.contains(post["id"].as_str().unwrap()));
+    let ids = post["retro_omitted"]["answers"].as_array().unwrap();
+    assert_eq!(ids.len(), 1);
+    let id = &ids[0];
+    assert!(
+        view["questions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|q| q["answer"] == *id)
+    );
+    let answer = view["comments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|comment| comment["id"] == *id)
+        .unwrap();
+    assert_eq!(answer["body"], original);
+    assert_eq!(answer["id"], "later-answer");
+    assert_eq!(answer["recorded_at"], "2001-01-01T00:00:00Z");
+    assert!(
+        view["comments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["body"] == prior && c["retro_omitted"]["answers"] == json!(["confirmed"]))
+    );
     let effect = |w: &Workspace, key: &str, kind: &str| {
         w.apply(key,"commander",json!({"operation":"comment","thread":thread,"body":format!("ac:effect:{kind} {task} timing compared")}));
     };

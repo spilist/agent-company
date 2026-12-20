@@ -55,14 +55,27 @@ pub fn wip_room(open_count: u64, max_open: u64) -> bool {
     open_count < max_open
 }
 
-/// Whether a periodic retro is due: the last window end plus the period has been reached, in
-/// unix seconds read by the controller. `lastDue = 0` means no retro yet, so the first retro is due
-/// once the first scheduled KST time is reached. Written without an addition past `now` so the
-/// translated Rust cannot overflow a `u64`.
+/// A daily post consumes its KST day. Other intervals retain an elapsed minimum.
+/// Separate this from the clock check so both sample products fit the translation bound.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn retro_due(last_due: u64, now: u64, period_secs: u64) -> bool {
-    (period_secs <= now) && (last_due <= now.saturating_sub(period_secs))
+pub fn retro_interval(last_end: u64, now: u64, midnight: u64, period_secs: u64) -> bool {
+    if period_secs == 86400 {
+        last_end < midnight
+    } else {
+        (period_secs <= now) && (last_end <= now.saturating_sub(period_secs))
+    }
+}
+
+/// The configured time is a floor even when an interval has elapsed.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn retro_due(last_end: u64, install: u64, now: u64, scheduled: u64, elapsed: bool) -> bool {
+    (scheduled <= now) && (if last_end == 0 {
+        (0 < install) && (install < scheduled)
+    } else {
+        elapsed
+    })
 }
 
 /// What the retro conversation recorded, after the acceptance, about whether the problem the work
@@ -1380,7 +1393,8 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "decision_push" => decision_push(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "goal_closed" => goal_closed(&<Vec<Phase>>::read(&args[0])).show(),
         "wip_room" => wip_room(Case::read(&args[0]), Case::read(&args[1])).show(),
-        "retro_due" => retro_due(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "retro_interval" => retro_interval(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "retro_due" => retro_due(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
         "effect_seen" => effect_seen(Case::read(&args[0]), Case::read(&args[1])).show(),
         "effect_open" => effect_open(Case::read(&args[0])).show(),
         "retro_action" => retro_action(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),

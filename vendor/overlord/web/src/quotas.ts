@@ -7,6 +7,7 @@ export interface QuotaWindow {
 export interface QuotaAccount {
   id: string;
   provider: string;
+  gemini?: true;
   windows: QuotaWindow[];
   banked: number | null;
   bankedExpiresAt: number | null;
@@ -38,6 +39,7 @@ function parseQuotaAccounts(value: unknown): QuotaAccount[] {
     return {
       id: text(a['id']),
       provider: text(a['provider']),
+      ...(a['gemini'] === true ? { gemini: true as const } : {}),
       banked,
       bankedExpiresAt,
       bankedExpiries: expiries.map(nullableTime),

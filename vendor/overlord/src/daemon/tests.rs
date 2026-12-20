@@ -283,23 +283,33 @@ fn only_an_idle_agent_without_a_pending_question_takes_a_new_message() {
 #[cfg(target_os = "linux")]
 #[test]
 fn opencode_delivery_distinguishes_a_real_non_standalone_process_from_unknown() {
-    let mut child = std::process::Command::new("/bin/sleep").arg("30").spawn().unwrap();
+    use std::io::{Read, Write};
+    use std::process::{Child, Command, Stdio};
+
+    struct LiveChild(Child);
+    impl Drop for LiveChild {
+        fn drop(&mut self) {
+            let _ = self.0.wait();
+        }
+    }
+
+    let mut cat = Command::new("/bin/cat");
+    cat.stdin(Stdio::piped()).stdout(Stdio::piped());
+    let mut child = LiveChild(cat.spawn().unwrap());
+    child.0.stdin.as_mut().unwrap().write_all(b"r").unwrap();
+    child.0.stdout.as_mut().unwrap().read_exact(&mut [0]).unwrap();
+
+    let row = |s: &Session| session_json(s, &HashMap::new(), &HashSet::new());
     let mut readable = test_session("%1", Some(procs::Agent::OpenCode), Some("idle"), 10);
-    readable.pid = child.id() as i32;
-    let row = session_json(&readable, &HashMap::new(), &HashSet::new());
-    let _ = child.kill();
-    let _ = child.wait();
-    assert_eq!(row["delivery"], "none");
+    readable.pid = child.0.id() as i32;
+    assert_eq!(row(&readable)["delivery"], "none");
     let mut unreadable = test_session("%2", Some(procs::Agent::OpenCode), Some("idle"), 10);
     unreadable.pid = i32::MAX;
-    let row = session_json(&unreadable, &HashMap::new(), &HashSet::new());
-    assert_eq!(row["delivery"], "unknown");
+    assert_eq!(row(&unreadable)["delivery"], "unknown");
     let typed = test_session("%3", Some(procs::Agent::Codex), Some("idle"), 10);
-    let row = session_json(&typed, &HashMap::new(), &HashSet::new());
-    assert_eq!(row["delivery"], "typed");
+    assert_eq!(row(&typed)["delivery"], "typed");
     let shell = test_session("%4", None, Some("running"), 0);
-    let row = session_json(&shell, &HashMap::new(), &HashSet::new());
-    assert_eq!(row["delivery"], "none");
+    assert_eq!(row(&shell)["delivery"], "none");
 }
 
 #[test]

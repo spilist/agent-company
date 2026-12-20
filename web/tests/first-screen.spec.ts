@@ -153,6 +153,7 @@ test('waiting lists only genuine waits with the person who can move them; runnin
     };
     const running = await make('Running repair task');
     const reported = await make('Reported repair task');
+    await f.apply('commander', { operation: 'grant', session: 'fixture-claude', scope: { kind: 'target', key: `task:${reported}` }, capabilities: ['assess'], source: (await f.state()).comments[0].source, reason: 'Designated reviewer may assess this task.' });
     const waiting = await make('Waiting repair task');
     const takeRunning = await f.apply('fixture-codex', { operation: 'take', task: running, expected: (await f.thread(running)).basis.task!.expected });
     void takeRunning;
@@ -544,7 +545,7 @@ test('a goal pulse reads the same at 390 first read and 1280, names a former mai
     const row = goals.locator(`[data-turn="${judged}"]`);
     await expect(row).toBeInViewport();
     await expect(row).toHaveAttribute('data-former', 'true');
-    await expect(row).toContainText(`(former main) · to assess the report · ${long} · reported`);
+    await expect(row).toContainText(`(former main) · on hold awaiting judgment · ${long} · reported`);
     await expect(goals.locator(`[data-goal="${quiet}"] [data-turn="${fresh}"]`)).toContainText('Nobody yet · not taken yet · Nobody has taken this · ready for pickup');
     await expectState(views, 'first');
     // The long title wraps inside the phone width.
@@ -716,7 +717,7 @@ test('phone home shows missing company lead, WIP limit and standing checks as vi
     const url = new URL(route.request().url());
     if (url.pathname.startsWith('/agent-company/api/')) return route.fallback();
     const path = url.pathname.slice('/agent-company/'.length);
-    return route.fulfill({ path: resolve('dist/workspace', path.startsWith('_app/') || path === 'theme-init.js' ? path : 'index.html') });
+    return route.fulfill({ path: resolve('dist/workspace', path.startsWith('_app/') ? path : 'index.html') });
   });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('https://stalls.test/agent-company/');
