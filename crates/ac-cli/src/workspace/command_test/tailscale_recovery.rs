@@ -63,7 +63,11 @@ fn post_412_lost_response_and_service_url_cli_recovery() {
             "10000",
         ],
     );
-    assert!(proposed.status.success());
+    assert!(
+        proposed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&proposed.stderr)
+    );
     let first: Value = serde_json::from_slice(&proposed.stdout).unwrap();
     let first_id = first["question"].as_str().unwrap().to_owned();
     api.conflict_next_post();
@@ -115,7 +119,11 @@ fn post_412_lost_response_and_service_url_cli_recovery() {
             "10001",
         ],
     );
-    assert!(proposed.status.success());
+    assert!(
+        proposed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&proposed.stderr)
+    );
     let third: Value = serde_json::from_slice(&proposed.stdout).unwrap();
     let third_id = third["question"].as_str().unwrap().to_owned();
     api.lose_next_post();

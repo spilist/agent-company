@@ -159,6 +159,7 @@ fn operational_conversation(db: &Connection) -> Result<Option<String>> {
     Ok(db
         .query_row(
             "SELECT t.id FROM workspace_threads t WHERE t.target_key='main' AND t.route_role='main' AND t.session IS NOT NULL
+             AND NOT EXISTS (SELECT 1 FROM workspace_questions q WHERE q.thread=t.id AND json_extract(q.document,'$.actor')='controller')
              AND COALESCE((SELECT c.actor FROM workspace_comments c
                            WHERE c.thread=t.id AND c.actor<>'controller'
                              AND COALESCE(json_extract(c.source,'$.kind'),'message') NOT IN ('report_notice','wait_notice','landing_review')
@@ -399,13 +400,17 @@ pub fn count(db: &Connection) -> Result<Count> {
         kept_rows: generated::kept_rows(),
         ..Count::default()
     };
-    let rows: Vec<(bool, bool, bool, bool)> = db
-        .prepare(&format!("SELECT o.kind='outage',c.id IS NOT NULL,COALESCE(t.target_key='main',0),o.ended_at IS NULL {TOLD} WHERE julianday('now')-julianday(o.began_at)<=?1"))?
-        .query_map([i64::try_from(generated::count_days())?], |row| {
-            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
-        })?
-        .collect::<rusqlite::Result<_>>()?;
-    for (outage, told, to_main, open) in rows {
+    let mut stmt = db.prepare(&format!("SELECT o.kind='outage',c.id IS NOT NULL,COALESCE(t.target_key='main',0),o.ended_at IS NULL {TOLD} WHERE julianday('now')-julianday(o.began_at)<=?1"))?;
+    let rows = stmt.query_map([i64::try_from(generated::count_days())?], |row| {
+        Ok((
+            row.get::<_, bool>(0)?,
+            row.get::<_, bool>(1)?,
+            row.get::<_, bool>(2)?,
+            row.get::<_, bool>(3)?,
+        ))
+    })?;
+    for row in rows {
+        let (outage, told, to_main, open) = row?;
         if outage {
             count.outages += 1;
             count.outages_told += u64::from(told);

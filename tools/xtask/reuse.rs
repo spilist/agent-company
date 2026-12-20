@@ -98,6 +98,19 @@ fn installed(hash: &mut Sha256, path: &Path) -> Result {
     Ok(())
 }
 
+fn playwright_inputs(
+    cli: &str,
+    linux: bool,
+    shell: impl FnOnce() -> Result<PathBuf>,
+) -> Result<(String, Option<String>)> {
+    let version = output(command(cli).arg("--version"))?;
+    if version.trim().is_empty() {
+        return Err("missing Playwright version".into());
+    }
+    let browser = linux.then(|| browser_key(&shell()?)).transpose()?;
+    Ok((version, browser))
+}
+
 pub(super) fn fingerprint(slot: bool) -> Option<String> {
     let mut hash = Sha256::new();
     let mut add = |name: &str, value: String| {
@@ -107,6 +120,7 @@ pub(super) fn fingerprint(slot: bool) -> Option<String> {
         hash.update([0]);
     };
     add("scope", scope().to_owned());
+    add("playwright-scope", super::ci::local_playwright_scope());
     add(
         "worktree",
         super::git(&["rev-parse", "--show-toplevel"]).unwrap_or_default(),
@@ -141,15 +155,15 @@ pub(super) fn fingerprint(slot: bool) -> Option<String> {
     ] {
         add(name, tool_version(program, args));
     }
-    if !cfg!(target_os = "macos") {
-        add(
-            "playwright",
-            output(command("web/node_modules/.bin/playwright").arg("--version")).ok()?,
-        );
-        add(
-            "chromium-headless-shell",
-            browser_key(&browser_install().ok()?).ok()?,
-        );
+    let (version, browser) = playwright_inputs(
+        "web/node_modules/.bin/playwright",
+        cfg!(target_os = "linux"),
+        browser_install,
+    )
+    .ok()?;
+    add("playwright", version);
+    if let Some(key) = browser {
+        add("chromium-headless-shell", key);
     }
     Some(format!("{:x}", hash.finalize()))
 }
@@ -231,8 +245,8 @@ pub(super) fn verify_macos() -> Result {
         super::prepare::tools_share()?;
     }
     super::phase("Rust format", super::format_rust)?;
-    super::verify_docs()?;
-    super::phase("Web checks", super::web::checks)?;
+    let binary = super::verify_docs()?;
+    super::phase("Web checks", || super::web::checks_with(&binary))?;
     eprintln!("Passed {}", scope());
     Ok(())
 }
@@ -267,9 +281,23 @@ pub(super) fn cases() -> Result {
     let original = observe()?;
     fs::write(&executable, "new")?;
     assert!(!reuse_ok(&saved, &tree, &original, &observe()?, true, true));
+    let cli = dir.path().join("echo");
+    let path = cli.to_str().ok_or("invalid fixture path")?;
+    let inputs = |linux| playwright_inputs(path, linux, || Ok(shell.clone()));
+    let install = || std::os::unix::fs::symlink("/bin/echo", &cli);
+    install()?;
+    let version = output(command("/bin/echo").arg("--version"))?;
+    assert_eq!(inputs(true)?, (version.clone(), Some(observe()?)));
+    fs::remove_file(&cli)?;
+    assert!(inputs(false).is_err() && inputs(true).is_err());
+    fs::write(&cli, "unusable package")?;
+    assert!(inputs(false).is_err());
+    fs::remove_file(&cli)?;
+    install()?;
     fs::remove_file(executable)?;
     assert!(!reuse_ok(&saved, &tree, &original, &observe()?, true, true));
     fs::remove_dir(&shell)?;
-    assert!(observe().is_err());
+    assert!(inputs(true).is_err());
+    assert_eq!(inputs(false)?, (version, None));
     Ok(())
 }
