@@ -80,7 +80,7 @@ fn pickup_age_counts_only_complete_seconds() {
     assert_eq!(pickup_age(since, "2026-01-01T03:00:00.501Z"), Some(10800));
 }
 
-fn pause<C>(
+pub(super) fn pause<C>(
     db: &Connection,
     threads: &[Thread<C>],
     questions: &[QuestionView],

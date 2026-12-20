@@ -323,7 +323,7 @@ fn project(
         SnapshotKind::Look => Vec::new(),
         _ => links::all(&boards, &wiki, &repositories),
     };
-    let home = board::home(
+    let mut home = board::home(
         &goals,
         &threads,
         &promises,
@@ -333,6 +333,10 @@ fn project(
         &wip,
         installed.as_ref(),
     );
+    if session.is_none() {
+        let asked_all = conversation::questions(tx, &every, None)?;
+        schedule::goal_check::read(tx, &journal, &mut home.goals, &goals, &every, &asked_all)?;
+    }
     let counts = observed
         .devices
         .as_ref()
@@ -354,7 +358,7 @@ fn project(
         links,
         repositories,
         stats,
-        schedules: schedule::project(tx)?,
+        schedules: schedule::project(tx, session.is_none())?,
         journal,
         sessions,
         threads,
@@ -402,6 +406,7 @@ fn tag(
     let conditions = serde_json::to_string(&observed.conditions)?;
     let count = serde_json::to_string(&observed.occurrences)?;
     let overdue = promises::overdue_tag(tx)?;
+    let late = schedule::goal_check::reading_tag(tx)?;
     let perf = serde_json::to_string(&observed.performance)?;
     let machines = worker::machines::tag(root);
     let archive = history::terminal::stamps(root);
@@ -422,77 +427,11 @@ fn tag(
         |revision| revision.to_string(),
     );
     Ok(storage::digest(
-        format!("{view}{revision}{conditions}{count}{overdue}{perf}{machines}{archive:?}{devices:?}{catalogs:?}{files:?}")
+        format!("{view}{revision}{conditions}{count}{overdue}{late}{perf}{machines}{archive:?}{devices:?}{catalogs:?}{files:?}")
             .as_bytes(),
     ))
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_writer_between_tag_and_body_does_not_mix_journal_versions() -> Result<()> {
-        let root = tempfile::tempdir()?;
-        if std::env::var_os("AC_SNAPSHOT_FIXTURE").is_none() {
-            let test = std::thread::current();
-            let child = std::process::Command::new(std::env::current_exe()?)
-                .args(["--exact", test.name().unwrap(), "--nocapture"])
-                .env("AC_SNAPSHOT_FIXTURE", "1")
-                .env("AC_REPOSITORIES", root.path().join("repositories.json"))
-                .env("AC_SLOTS", root.path().join("slots"))
-                .output()?;
-            assert!(
-                child.status.success()
-                    && String::from_utf8_lossy(&child.stdout).contains("1 passed"),
-                "{child:?}"
-            );
-            return Ok(());
-        }
-        super::super::initialize(root.path())?;
-        let db = storage::database(&root.path().join("journal.sqlite3"))?;
-        db.query_row("PRAGMA journal_mode=WAL", [], |_| Ok(()))?;
-        let selection = |task| Selection {
-            session: None,
-            viewer: Some("commander"),
-            task,
-            kind: SnapshotKind::Full,
-        };
-        let revision = || db.query_row("PRAGMA data_version", [], |row| row.get(0));
-        let writer = storage::database(&root.path().join("journal.sqlite3"))?;
-        let (old_tag, old) = conditional_snapshot(
-            root.path(),
-            selection(None),
-            "board",
-            Some(revision()?),
-            |_| {
-                writer
-                    .execute(
-                        "UPDATE workspace_settings SET value=91 WHERE key='max_open_goals'",
-                        [],
-                    )
-                    .unwrap();
-                false
-            },
-        )?;
-        assert_ne!(old.unwrap().wip.max_open_goals, 91);
-        let (tag, fresh) = conditional_snapshot(
-            root.path(),
-            selection(None),
-            "board",
-            Some(revision()?),
-            |tag| tag == old_tag,
-        )?;
-        assert_ne!(tag, old_tag);
-        assert_eq!(fresh.unwrap().wip.max_open_goals, 91);
-        let (_, hit) = conditional_snapshot(
-            root.path(),
-            selection(Some("absent")),
-            "board",
-            Some(revision()?),
-            |candidate| candidate == tag,
-        )?;
-        assert!(hit.is_none());
-        Ok(())
-    }
-}
+#[path = "snapshot_tests.rs"]
+mod tests;
