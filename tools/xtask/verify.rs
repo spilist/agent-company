@@ -414,7 +414,7 @@ pub fn run() -> Result {
     #[cfg(target_os = "linux")]
     let lease = phase("Verification CPU reservation", lanes::run)?;
     #[cfg(target_os = "linux")]
-    super::set_verify_lease_fd(lease.lock_fd()?);
+    super::verify_run::set_lease_fd(lease.lock_fd()?);
     #[cfg(not(target_os = "linux"))]
     let (_lease, waited) = phase(
         "Verification machine reservation",

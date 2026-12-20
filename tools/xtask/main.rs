@@ -22,20 +22,13 @@ use std::{
     env, fs,
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::atomic::{AtomicI32, Ordering},
 };
 
 type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
-static VERIFY_LEASE_FD: AtomicI32 = AtomicI32::new(-1);
-
-pub(crate) fn set_verify_lease_fd(fd: i32) {
-    VERIFY_LEASE_FD.store(fd, Ordering::Relaxed);
-}
-
 fn command(program: &str) -> Command {
     let mut cmd = Command::new(program);
-    let lease_fd = VERIFY_LEASE_FD.load(Ordering::Relaxed);
+    let lease_fd = verify_run::lease_fd();
     if lease_fd >= 0 {
         cmd.env("AC_VERIFY_LEASE_FD", lease_fd.to_string());
     }
