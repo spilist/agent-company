@@ -392,9 +392,6 @@ fn main() -> Result {
 }
 
 fn dispatch(args: &[&str]) -> Result {
-    if let Some(result) = og_review_fixture::run() {
-        return result;
-    }
     if let Some(result) = ci::meta(args) {
         return result;
     }

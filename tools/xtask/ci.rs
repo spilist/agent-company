@@ -14,6 +14,9 @@ mod reuse;
 use reuse::matching_run;
 
 pub(super) fn meta(args: &[&str]) -> Option<Result> {
+    if let Some(result) = super::og_review_fixture::run() {
+        return Some(result);
+    }
     let [target] = args else { return None };
     Some(match MetaCommand::parse(target)? {
         MetaCommand::Plan => super::phase("CI scope", plan),
