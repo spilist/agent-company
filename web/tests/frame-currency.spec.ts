@@ -660,7 +660,8 @@ async function overlay(page: Page, sources: 'all' | 'local' | 'usage' = 'all') {
   };
   await page.route('**/api/machine-resources*', route => route.fulfill({ status: 503 }));
   await page.route('**/api/usage?hours=*', route => route.fulfill({ json: {
-    at: Date.now(), since: Date.now() - 86400000, groups: [], weekly: [], outcomes: [], coverage: {}, refreshBlocked: false
+    at: Date.now(), since: Date.now() - 86400000, groups: [], tokens: { value: 0, complete: true },
+    role_totals: [], owner_totals: [], devices: [], weekly: [], outcomes: [], coverage: {}, refreshBlocked: false
   } }));
   await page.route('**/api/state', route => route.request().headers()['ac-view'] === 'first' ? route.fulfill({ json: { view: 'first', written: 0, ...state(), decisions: [], questions: [], threads: [], goals: [], sessions: [], frames: [], comments: [], journal: { tasks: [], missions: [] }, wiki: { publications: [] } } }) : route.fulfill({ json: state() }));
   await page.route('**/api/identity', route => route.fulfill({ status: 404 }));
