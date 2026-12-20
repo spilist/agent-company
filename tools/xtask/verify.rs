@@ -1,9 +1,9 @@
 //! Admission and timing for full local verification.
 #[cfg(target_os = "linux")]
 mod cancel;
-use super::{Result, clean_tree, git};
 #[cfg(not(target_os = "macos"))]
-use super::{phase, verify_local};
+use super::verify_local;
+use super::{Result, clean_tree, git, phase};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -412,11 +412,14 @@ pub fn run() -> Result {
         return super::verify_run::documents_pass(&tree, slot, &docs.files);
     }
     #[cfg(target_os = "linux")]
-    let lease = lanes::run()?;
+    let lease = phase("Verification CPU reservation", lanes::run)?;
     #[cfg(target_os = "linux")]
     super::set_verify_lease_fd(lease.lock_fd()?);
     #[cfg(not(target_os = "linux"))]
-    let (_lease, waited) = super::verify_run::Single::acquire()?;
+    let (_lease, waited) = phase(
+        "Verification machine reservation",
+        super::verify_run::Single::acquire,
+    )?;
     #[cfg(not(target_os = "linux"))]
     eprintln!("Local verification reservation: machine lock; waited {waited:.2}s");
 

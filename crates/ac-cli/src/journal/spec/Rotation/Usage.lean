@@ -83,12 +83,66 @@ def comparableCounter (previous sample : Nat) (known present : Bool) : Bool :=
 theorem gap_cannot_charge_previous_period (previous sample : Nat) (present : Bool) :
     comparableCounter previous sample false present = false := by simp [comparableCounter]
 
-def productChange (accepted linked installed passed evidence unique : Bool) : Bool :=
-  accepted && linked && installed && passed && evidence && unique
+/-- A verified delivered change needs a known product, independent acceptance, linked landing, review and gate
+evidence, consumer confirmation with a nonblank observation, and a single delivery key. The
+consumer's product marker is not required; it only names the product outcome in `namedChange`. -/
+def verifiedChange (known accepted linked reviewed passed confirmed unique : Bool) : Bool :=
+  known && accepted && linked && reviewed && passed && confirmed && unique
 
-theorem no_credit_for_repeat_or_uninstalled (accepted linked installed passed evidence unique : Bool)
-    (excluded : unique = false ∨ installed = false) :
-    productChange accepted linked installed passed evidence unique = false := by
-  rcases excluded with h | h <;> simp [productChange, h]
+theorem unmarked_delivery_counts (known accepted linked reviewed passed confirmed unique : Bool) :
+    verifiedChange known accepted linked reviewed passed confirmed unique = true ↔
+      known = true ∧ accepted = true ∧ linked = true ∧ reviewed = true ∧ passed = true ∧
+      confirmed = true ∧ unique = true := by
+  simp [verifiedChange, and_assoc]
+
+def namedChange (verified named : Bool) : Bool := verified && named
+
+theorem named_change_requires_verified (verified named : Bool) :
+    namedChange verified named = true ↔ verified = true ∧ named = true := by
+  cases verified <;> cases named <;> simp [namedChange]
+
+
+
+def readingFresh (atMs nowMs : Nat) (reset : Option Nat) : Bool :=
+  nowMs - atMs ≤ 1200000 && atMs - nowMs ≤ 120000 && !reset.any (· ≤ nowMs)
+
+theorem reading_fresh_iff (atMs nowMs : Nat) (reset : Option Nat) :
+    readingFresh atMs nowMs reset = true ↔
+      nowMs ≤ atMs + 1200000 ∧ atMs ≤ nowMs + 120000 ∧ ∀ t ∈ reset, nowMs < t := by
+  cases reset <;> simp [readingFresh] <;> omega
+
+/-- After an observed free-limit 429, a running automatic OpenCode worker may continue on
+its paired Go model only when the start opened Go and the current Go reading is fresh
+and positive for the same login. -/
+def freeLimitFallback (freeLimit entryGo positive : Bool) (atMs nowMs : Nat)
+    (reset : Option Nat) : Bool :=
+  freeLimit && entryGo && positive && readingFresh atMs nowMs reset
+
+theorem free_limit_fallback_iff (freeLimit entryGo positive : Bool)
+    (atMs nowMs : Nat) (reset : Option Nat) :
+    freeLimitFallback freeLimit entryGo positive atMs nowMs reset = true ↔
+      freeLimit = true ∧ entryGo = true ∧ positive = true ∧
+      nowMs ≤ atMs + 1200000 ∧ atMs ≤ nowMs + 120000 ∧ ∀ t ∈ reset, nowMs < t := by
+  simp [freeLimitFallback, reading_fresh_iff, and_assoc]
+
+/-- A visible free-limit 429 on the current UTC day removes the free route from
+selection; the paired Go route can still be chosen only with a positive Go reading. -/
+def freeRouteAvailable (pair freeExhausted : Bool) : Bool :=
+  pair && !freeExhausted
+
+theorem free_route_available_iff (pair freeExhausted : Bool) :
+    freeRouteAvailable pair freeExhausted = true ↔
+      pair = true ∧ freeExhausted = false := by
+  cases pair <;> cases freeExhausted <;> simp [freeRouteAvailable]
+
+/-- When today's free route is known exhausted, an entry that verified the Go fallback
+starts on the Go model instead of the free model. -/
+def goFirst (freeExhausted fallback : Bool) : Bool :=
+  freeExhausted && fallback
+
+theorem go_first_iff (freeExhausted fallback : Bool) :
+    goFirst freeExhausted fallback = true ↔
+      freeExhausted = true ∧ fallback = true := by
+  cases freeExhausted <;> cases fallback <;> simp [goFirst]
 
 end AcRotation

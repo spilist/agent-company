@@ -15,10 +15,14 @@ use std::{
 
 mod facts;
 mod lane;
+mod login;
 use lane::{Lane, availability, profiled};
+pub(in crate::workspace) use login::{LoginState, LoginWatch, watch as watch_login};
 mod history;
 pub(super) mod host;
+mod reading;
 pub(in crate::workspace) use host::retire;
+pub(crate) mod limits;
 pub(super) mod network;
 mod settings;
 pub(crate) use settings::{settings, unknown_skip};
@@ -42,11 +46,9 @@ impl Survey {
     pub(super) fn unrouted(&self) -> Vec<String> {
         WORKERS
             .iter()
-            .filter(|w| {
-                !rules::route_ready(
-                    routed(w.name),
-                    self.agents.get(w.name).is_some_and(|r| r.free),
-                )
+            .filter(|w| match self.agents.get(w.name) {
+                Some(reading) => !reading.routable(w.name, self.checked_at),
+                None => !rules::route_ready(routed(w.name), false),
             })
             .map(|w| w.name.to_owned())
             .collect()
@@ -101,6 +103,8 @@ struct Reading {
     /// A configured OpenCode free route, which starts without a positive Go balance.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     free: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    free_exhausted: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     route: Option<Lane>,
 }
@@ -109,6 +113,7 @@ struct Reading {
 #[serde(rename_all = "snake_case")]
 enum Profile {
     Recognized,
+    LoginRequired,
     Missing,
     Unverified,
     GoLogin,
@@ -138,6 +143,7 @@ pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
         let observer = caps.as_ref().map(|caps| rotation::observable(caps, spec));
         let profile = match &binding {
             Ok(b) if b.verify(rotation::PROVIDER_KEYS).is_ok() => Profile::Recognized,
+            Err(e) if e.is::<ac_agents::account::LoginRequired>() => Profile::LoginRequired,
             Err(e) if e.to_string() == "Worker CLI is not installed" => Profile::Missing,
             Err(e) if e.is::<ac_agents::account::GoLogin>() => Profile::GoLogin,
             Err(e) => match e.downcast_ref::<RouteProblem>() {
@@ -158,6 +164,11 @@ pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
             .map(|b| b.account());
         let automatic = super::launch::automatic(spec);
         let free = automatic.as_ref().is_ok_and(|(_, pair)| pair.is_some());
+        let free_exhausted = spec.name == "opencode"
+            && binding
+                .as_ref()
+                .ok()
+                .is_some_and(|b| b.free_exhausted_today(checked_at));
         let listed = matches!((&config, account), (Some(Some(entries)), Some(account))
             if rotation::enabled_entry_names(entries, spec.name, account));
         let configured = config
@@ -194,6 +205,7 @@ pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
                 quota,
                 missing_cli_at,
                 free,
+                free_exhausted,
                 route,
             },
         );
@@ -303,56 +315,28 @@ struct Agent {
     test: Option<history::Work>,
 }
 
-impl Reading {
-    /// `agent` names the CLI this reading is for; an OpenCode reading without a free route comes
-    /// from a peer that would run its own default model, so it never fits.
-    fn fit(&self, agent: &str, skipped: bool, current: bool, time: u64) -> bool {
-        rules::eligible(
-            rules::enabled_for_rotation(
-                self.configured == Some(true) && rules::route_ready(routed(agent), self.free),
-                skipped,
-            ),
-            rules::usage_admits(
-                routed(agent) && self.free,
-                self.lane(agent).is_some_and(|l| !l.readable),
-                self.lane(agent).is_some_and(|l| l.listed),
-                self.quota
-                    .as_ref()
-                    .is_some_and(|q| q.positive && q.fresh(time)),
-            ),
-            current
-                && !self.service_missing(current, time)
-                && self.observer == Some(true)
-                && self.profile == Profile::Recognized,
-        )
-    }
-
-    fn lane(&self, agent: &str) -> Option<&Lane> {
-        self.route.as_ref().filter(|l| profiled(agent) && l.plain())
-    }
-
-    fn service_missing(&self, current: bool, at: u64) -> bool {
-        rules::service_missing(current, self.missing_cli_at, at)
-    }
-}
-
 fn readings(root: &Path) -> (Option<Survey>, BTreeMap<String, Option<Survey>>) {
     let local = load::<(Survey, Vec<String>)>(root, LOCAL);
     let mut remote = BTreeMap::new();
     if let Some((here, peers)) = &local {
         for name in peers {
-            if name != &here.host {
+            if !name.is_empty() && name != &here.host {
                 remote.insert(name.clone(), None);
             }
         }
     }
-    let imported: BTreeMap<String, Survey> = load(root, PEERS).unwrap_or_default();
-    for (name, survey) in imported {
-        if let Some(slot) = remote.get_mut(&name)
-            && name == survey.host
-        {
-            *slot = Some(survey);
+    let here = local
+        .as_ref()
+        .map_or("This machine", |(s, _)| s.host.as_str());
+    let imported: BTreeMap<String, serde_json::Value> = load(root, PEERS).unwrap_or_default();
+    for (name, raw) in imported {
+        if name.is_empty() || name == here {
+            continue;
         }
+        let survey = serde_json::from_value::<Survey>(raw)
+            .ok()
+            .filter(|s| s.host == name);
+        remote.insert(name, survey);
     }
     (local.map(|v| v.0), remote)
 }

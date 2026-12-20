@@ -113,7 +113,7 @@ pub(super) fn verify_docs_only() -> Result {
         super::prepare::tools_share()?;
     }
     super::pins::docs_versions()?;
-    super::verify_docs()
+    super::verify_docs().map(drop)
 }
 
 pub(super) fn cases() -> Result {
