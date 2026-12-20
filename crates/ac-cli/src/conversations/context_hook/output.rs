@@ -16,3 +16,16 @@ pub(super) fn format_output(
     let context = (moment != Moment::Prompt).then_some(&recovered[..]);
     adapter.render(moment, Some(warning), context)
 }
+
+pub(super) fn append_excerpt(out: &mut String, label: &str, text: &str, limit: usize) {
+    let excerpt: String = text.chars().take(limit).collect();
+    let truncated = excerpt.len() < text.len();
+    out.push_str(&format!(
+        "{label}: {excerpt}{}\n",
+        if truncated {
+            " [truncated; read the original]"
+        } else {
+            ""
+        }
+    ));
+}

@@ -1,10 +1,11 @@
+mod claims;
 mod output;
 mod recent;
 pub(super) use recent::read_recent;
 
 use super::Result;
 use ac_agents::{Agent, Hook, Moment};
-use output::format_output;
+use output::{append_excerpt, format_output};
 use rusqlite::{Connection, OpenFlags, TransactionBehavior, params};
 use serde_json::{Value, json};
 use std::{
@@ -28,6 +29,7 @@ type Inputs = Vec<(String, &'static str)>;
 struct Tail {
     inputs: Inputs,
     reply: Option<String>,
+    earlier: Vec<String>,
     bytes: u64,
 }
 struct Env<'a> {
@@ -331,6 +333,9 @@ fn recover(
             REPLY_CHARS,
         );
     }
+    if tail.bytes > 0 {
+        out.push_str(&claims::render(&claims::select(&tail.earlier)));
+    }
     let unmatched = saved
         .iter()
         .filter(|text| {
@@ -433,10 +438,11 @@ where
 fn read_tail(agent: &dyn Agent, path: &Path) -> Result<Tail> {
     let (records, bytes) = tail_records(path)?;
     let mut found = VecDeque::new();
-    let mut reply = None;
+    let mut reply: Option<String> = None;
+    let mut earlier = Vec::new();
     for turn in agent.turns(&records).0 {
         if turn.origin == "assistant" {
-            reply = Some(turn.text);
+            earlier.extend(reply.replace(turn.text));
             continue;
         }
         if found.len() == RECENT {
@@ -447,6 +453,7 @@ fn read_tail(agent: &dyn Agent, path: &Path) -> Result<Tail> {
     Ok(Tail {
         inputs: found.into(),
         reply,
+        earlier,
         bytes,
     })
 }
@@ -500,19 +507,6 @@ pub(crate) fn same_source(a: &fs::Metadata, b: &fs::Metadata) -> bool {
             a.modified().and_then(|x| b.modified().map(|y| x == y)),
             Ok(true)
         )
-}
-
-fn append_excerpt(out: &mut String, label: &str, text: &str, limit: usize) {
-    let excerpt: String = text.chars().take(limit).collect();
-    let truncated = excerpt.len() < text.len();
-    out.push_str(&format!(
-        "{label}: {excerpt}{}\n",
-        if truncated {
-            " [truncated; read the original]"
-        } else {
-            ""
-        }
-    ));
 }
 
 #[cfg(test)]
