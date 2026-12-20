@@ -94,7 +94,7 @@ fn commander_rows(db: &Connection, thread: &str) -> Result<Vec<CommanderRow>> {
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-pub(super) fn latest_text(
+fn latest_text(
     db: &Connection,
     id: &str,
     original: (&String, &String),
@@ -109,7 +109,7 @@ pub(super) fn latest_text(
     Ok(row.unwrap_or((original.0.clone(), original.1.clone())))
 }
 
-pub(super) fn outcome_id(db: &Connection, thread: &str, source: &str) -> Result<Option<String>> {
+fn outcome_id(db: &Connection, thread: &str, source: &str) -> Result<Option<String>> {
     // Compare request order, since declines have no digest and may share a
     // clock tick with an amendment. Replies and their resolutions are distinct.
     let mut stmt = db.prepare(

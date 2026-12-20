@@ -158,7 +158,6 @@ impl Bridge<'_> {
                 }
                 status["officer"] = officer;
                 if self.board {
-                    // The board names how to read more; a remote reader gets no local address or path.
                     status["board"] = json!(super::board_text::board_lines(
                         &state,
                         "ENDPOINT",
