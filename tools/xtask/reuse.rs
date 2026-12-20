@@ -292,8 +292,6 @@ pub(super) fn verify_macos() -> Result {
 }
 
 pub(super) fn cases() -> Result {
-    use std::os::unix::fs::PermissionsExt;
-
     let tree = "a".repeat(40);
     let other = "b".repeat(40);
     let dir = tempfile::tempdir()?;
@@ -348,17 +346,12 @@ pub(super) fn cases() -> Result {
     let original = observe()?;
     fs::write(&executable, "new")?;
     assert!(!reuse_ok(&saved, &tree, &original, &observe()?, true, true));
-    let cli = dir.path().join("playwright");
+    let cli = dir.path().join("ac-test-playwright");
     let path = cli.to_str().ok_or("invalid fixture path")?;
     let parts = |linux| playwright_parts(path, linux, || Ok(shell.clone()));
-    let package = dir.path().join("playwright-cli");
     let version = "Version 1.2.3".to_owned();
-    fs::write(
-        &package,
-        format!("#!/bin/sh\n[ \"$1\" = --version ] && printf '%s\\n' '{version}'\n"),
-    )?;
-    fs::set_permissions(&package, fs::Permissions::from_mode(0o700))?;
-    let install = || std::os::unix::fs::symlink(&package, &cli);
+    let fixture_program = std::env::current_exe()?;
+    let install = || std::os::unix::fs::symlink(&fixture_program, &cli);
     install()?;
     assert_eq!(parts(true), (version.clone(), Some(observe()?), true));
     assert_eq!(parts(false), (version.clone(), None, true));
