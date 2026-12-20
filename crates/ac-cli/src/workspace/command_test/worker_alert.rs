@@ -32,11 +32,24 @@ pub(super) fn check(
         vec![agent("working", json!({"state_approx":true}))],
         "unseen",
     );
+    let asked = w.show()["questions"][0]["id"].clone();
+    w.apply(
+        "trust-settled",
+        super::worker::STARTER,
+        json!({"operation":"withdraw_question","thread":TASK,"question":asked,"reason":"Already resolved"}),
+    );
+    std::fs::remove_file(format!("{files}/trust-question.json")).unwrap();
+    w.apply(
+        "new-comment",
+        "commander",
+        json!({"operation":"comment","thread":TASK,"body":"Changed after resolution"}),
+    );
     stands(
         vec![agent("working", json!({"state_approx":true}))],
         "unseen",
     );
     let questions = w.show()["questions"].as_array().unwrap().clone();
+    assert_eq!(questions[0]["state"], "withdrawn");
     assert_eq!(
         questions.len(),
         1,

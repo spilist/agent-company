@@ -1,7 +1,7 @@
 use super::*;
 
 // Replay the actual response from before a retake, independent of HTTP timing.
-fn refuse_stale_exit(w: &Workspace, reported: Value) {
+pub(super) fn refuse_stale_pass(w: &Workspace, reported: Value, reason: &str) {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(1)
         .enable_all()
@@ -23,7 +23,7 @@ fn refuse_stale_exit(w: &Workspace, reported: Value) {
             "",
             &["pass", store, &endpoint, key.to_str().unwrap(), "w5"],
         ),
-        "worker task changed before exit",
+        reason,
     );
 }
 
@@ -216,7 +216,7 @@ fn an_opencode_worker_is_started_followed_and_closed() {
         json!({"operation":"take","task":TASK,"expected":w.basis()}),
     );
     stand.set(vec![agent("idle", json!({}))]);
-    refuse_stale_exit(&w, reported);
+    refuse_stale_pass(&w, reported, "worker task changed before exit");
     assert!(!Path::new(&format!("{files}/exit")).exists());
     stands(vec![], "vanished");
     stands(vec![agent("idle", json!({}))], "stalled");

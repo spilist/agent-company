@@ -21,7 +21,11 @@ fn supervision_sees_the_same_authority_routing_and_warnings_as_each_reader() {
     let w = Workspace::new();
     let main = start(&w);
     let (_, task) = create_work(&w, &main);
-    w.apply("ask", "worker-a", question(&w, &task, "commander"));
+    let mut ask = question(&w, &task, "commander");
+    let grounds = "z".repeat(4096);
+    ask["grounds"] = json!(grounds);
+    w.apply("ask", "worker-a", ask);
+    w.apply("settled", "worker-a", json!({"operation":"withdraw_question","thread":task,"question":"ask","reason":"Already resolved"}));
     let source = w.show()["comments"][0]["source"].clone();
     w.apply(
         "worker-b-grant",
@@ -61,7 +65,6 @@ fn supervision_sees_the_same_authority_routing_and_warnings_as_each_reader() {
             "actor",
             "sessions",
             "grants",
-            "questions",
             "conditions",
             "own_report_sequence",
         ] {
@@ -74,7 +77,9 @@ fn supervision_sees_the_same_authority_routing_and_warnings_as_each_reader() {
                 .iter()
                 .any(|g| g["id"] == "worker-b-grant" && g["revoked_at"].is_string())
         );
-        assert!(!view["questions"].as_array().unwrap().is_empty());
+        assert_eq!(full["questions"][0]["state"], "withdrawn");
+        assert_eq!(full["questions"][0]["grounds"], grounds);
+        assert!(!view.to_string().contains(&grounds));
         assert!(
             view["conditions"]
                 .as_array()
@@ -99,7 +104,7 @@ fn supervision_sees_the_same_authority_routing_and_warnings_as_each_reader() {
                 assert_eq!(row.get(key).unwrap(), &old[key], "{actor} {key}");
             }
         }
-        for key in ["comments", "wiki", "delivery", "main_brief"] {
+        for key in ["questions", "comments", "wiki", "delivery", "main_brief"] {
             assert!(view.get(key).is_none(), "{key}");
         }
         assert!(view["journal"].get("entries").is_none());
@@ -112,7 +117,6 @@ fn the_worker_read_skips_comment_projection_but_keeps_the_current_thread_basis()
     w.open();
     let full = w.show();
     let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
-    // A well-formed JSON object still supplies the source kind fallback for thread coverage.
     db.execute(
         "UPDATE workspace_comments SET source='{}' WHERE id='request'",
         [],

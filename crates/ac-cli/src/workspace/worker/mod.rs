@@ -293,7 +293,7 @@ fn start(
                     let published = client::json_call(endpoint, by_path, client::WORKERS, None)
                         .and_then(|fresh| {
                             trust_alert::trust_question(
-                                endpoint, by_path, name, &files, &record, &fresh,
+                                &store, endpoint, by_path, name, &files, &record, &fresh,
                             )
                         });
                     if let Err(error) = published {

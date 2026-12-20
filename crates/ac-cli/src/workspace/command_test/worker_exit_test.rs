@@ -142,6 +142,16 @@ impl Worker {
         Some(row.clone())
     }
 
+    fn assert_no_exit(&self) {
+        assert!(!self.files.join("exit").exists());
+        assert!(self.files.exists() && self.w.credential("w5").exists());
+        assert!(self.stand.posts(200).iter().all(|request| {
+            request["key"] != "C-b"
+                && request["text"] != "/exit"
+                && !request["id"].as_str().is_some_and(|id| id.ends_with("-exit"))
+        }));
+    }
+
     fn exit(&self) {
         self.stand.answers(None);
         assert_eq!(self.step("exit")["standing"], "finished");
@@ -172,6 +182,63 @@ impl Drop for Worker {
             let _ = self.entered.wait();
         }
     }
+}
+
+#[test]
+fn an_independent_take_keeps_the_reported_worker_alive() {
+    let worker = Worker::reported();
+    let w = &worker.w;
+    w.apply("room", "commander", json!({"operation":"wip","limit":3,"reason":"Allow independent work"}));
+    let other = w.apply("second", "commander", json!({"operation":"open","title":"Other","body":"Second task","requirements":"Finish it","consumer":"commander","session":"w5"}));
+    let task = other["result"]["object"].as_str().unwrap();
+    let source = w.show()["comments"][0]["source"].clone();
+    w.apply("independent", "commander", json!({"operation":"grant","session":"w5","scope":{"kind":"target","key":format!("task:{task}")},"capabilities":["work"],"source":source,"reason":"Independent work"}));
+    let take = w.apply("other-take","w5",json!({"operation":"take","task":task,"expected":w.basis_for(task)}));
+    refused(pass_command(w), "running another task");
+    worker.assert_no_exit();
+    w.apply("other-report","w5",json!({"operation":"report","task":task,"expected":w.basis_for(task),"sortie":take["result"]["key"],"summary":"Done.","evidence":[{"reference":"fixture","observation":"Seen."}]}));
+    worker.exit();
+}
+
+#[test]
+fn a_new_route_after_close_keeps_the_key_and_slot_until_its_return() {
+    let mut worker = Worker::reported();
+    let other = worker.w.apply("other","commander",json!({"operation":"discuss","target":{"kind":"main"},"body":"Other","session":"w5"}));
+    let id = &other["result"]["thread"];
+    worker.exit();
+    worker.close();
+    let w = &worker.w;
+    let route = |view: &Value| view["threads"].as_array().unwrap().iter().find(|t| t["id"] == *id).unwrap().clone();
+    let seen = w.show_as(STARTER);
+    let old = route(&seen);
+    assert_eq!(old["session"], STARTER);
+    w.apply("again",STARTER,json!({"operation":"assign","thread":id,"generation":old["generation"],"session":"w5","reason":"New assignment before release"}));
+    worker_opencode_test::refuse_stale_pass(w, seen, "still owns a conversation");
+    let current = w.show();
+    assert_eq!(route(&current)["session"], "w5");
+    assert!(current["grants"].as_array().unwrap().iter().any(|g| g["id"] == "w5-grant" && g["revoked_at"].is_null()));
+    assert!(worker.files.exists() && w.credential("w5").exists());
+    worker.release();
+    assert_eq!(route(&w.show())["session"], STARTER);
+}
+
+#[test]
+fn incomplete_running_ownership_cannot_authorize_exit() {
+    let worker = Worker::registered();
+    let w = &worker.w;
+    w.apply("take", "w5", json!({"operation":"take","task":TASK,"expected":w.basis()}));
+    worker.agent_state("idle");
+    let current = w.show_as(STARTER);
+    let mut bad = current.clone();
+    bad["journal"]["tasks"][0].as_object_mut().unwrap().remove("sorties");
+    let reason = "lacks worker supervision facts";
+    worker_opencode_test::refuse_stale_pass(w, bad.clone(), reason);
+    bad["journal"]["tasks"][0]["sorties"] = json!([]);
+    worker_opencode_test::refuse_stale_pass(w, bad, reason);
+    let mut moved = current;
+    moved["journal"]["tasks"][0]["sorties"][0]["owner"] = json!("previous");
+    worker_opencode_test::refuse_stale_pass(w, moved, "worker task changed before exit");
+    worker.assert_no_exit();
 }
 
 fn writes(db: &Connection) -> i64 {

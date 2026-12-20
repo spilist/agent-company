@@ -314,7 +314,15 @@ impl Controller<'_> {
         let files = self.root.join("peer-trust").join(name);
         fs::create_dir_all(&files)?;
         let record = json!({"task":row.task,"agent":agent,"request":request});
-        trust_alert::trust_question(self.endpoint, &self.key, name, &files, &record, &self.view)?;
+        trust_alert::trust_question(
+            self.root,
+            self.endpoint,
+            &self.key,
+            name,
+            &files,
+            &record,
+            &self.view,
+        )?;
         Ok(json!({"act":"asked","name":name}))
     }
 
@@ -414,7 +422,6 @@ fn answer(root: &Path, endpoint: &str, key: &Path, host: &str) -> Result<Value> 
     let main = lifecycle::main_session(&db)?.ok_or("No current main")?;
     let key = seat::seat_credential(root, key, &main)
         .ok_or("Use the current main credential on the controller")?;
-    // Registration and recovery need the authority records missing from seat selection.
     let route = match &request {
         Request::Register { .. } | Request::Trust { .. } | Request::Finish { .. } => {
             client::WORKERS

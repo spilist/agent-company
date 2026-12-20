@@ -30,14 +30,32 @@ pub(in crate::workspace::worker::machines) fn reported(task: Option<&Task>, sess
 
 /// An independent grant may have let this session take a second task
 /// before it reported. A report retains current_sortie, so require Running.
-pub(in crate::workspace::worker::machines) fn active(db: &Connection, name: &str) -> Result<bool> {
+pub(in crate::workspace::worker) fn active(db: &Connection, name: &str) -> Result<bool> {
+    active_except(db, name, None)
+}
+
+pub(in crate::workspace::worker) fn active_except(
+    db: &Connection,
+    name: &str,
+    except: Option<&str>,
+) -> Result<bool> {
     Ok(db.query_row(
         "SELECT EXISTS(SELECT 1 FROM tasks t, json_each(t.document,'$.sorties') s
-         WHERE t.document->>'$.state.phase'='running'
+         WHERE t.id IS NOT ?2 AND t.document->>'$.state.phase'='running'
          AND s.value->>'id'=t.document->>'current_sortie' AND s.value->>'owner'=?1)",
-        [name],
+        params![name, except],
         |r| r.get(0),
     )?)
+}
+
+pub(in crate::workspace::worker) fn check_unrouted(db: &Connection, name: &str) -> Result<()> {
+    if db
+        .prepare("SELECT 1 FROM workspace_threads WHERE session=?1")?
+        .exists([name])?
+    {
+        return Err("The worker still owns a conversation. Keeping the slot.".into());
+    }
+    Ok(())
 }
 
 fn reservation(root: &Path, name: &str) -> Result<Option<Reservation>> {

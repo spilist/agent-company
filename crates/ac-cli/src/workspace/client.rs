@@ -2,6 +2,8 @@ use super::{Result, types::ClientRequest};
 use serde_json::Value;
 use std::{fs, path::Path, time::Duration};
 
+mod workers;
+
 /// Only a refusal permits abandoning a pending request. Response text is diagnostic.
 #[derive(Debug)]
 pub(super) struct Refused(String);
@@ -15,7 +17,6 @@ impl std::fmt::Display for Refused {
 impl std::error::Error for Refused {}
 
 /// Every response is read whole, so each has a finite bound after decoding.
-/// State reads share the snapshot bound. Image, vault and request-body limits are separate.
 const RESPONSE_LIMIT: u64 = 16 << 20;
 const STATE_LIMIT: u64 = 256 << 20;
 
@@ -285,26 +286,7 @@ fn send(
         |_| "Workspace response could not be read; outcome unknown, retry the identical request",
     )?;
     if route == WORKERS {
-        let legacy = value.get("view").is_none() && value["comments"].is_array();
-        if (!legacy && value["view"] != "workers")
-            || value.get("task").is_some()
-            || !value["actor"].is_string()
-            || !value["journal"]["tasks"].is_array()
-            || !value["journal"]["missions"].is_array()
-            || ["sessions", "grants", "threads", "questions", "conditions"]
-                .iter()
-                .any(|key| !value[key].is_array())
-        {
-            return Err("Workspace response lacks worker supervision facts".into());
-        }
-        if legacy {
-            static WARNED: std::sync::Once = std::sync::Once::new();
-            WARNED.call_once(|| {
-                eprintln!(
-                    "Workspace server predates the narrow worker read; reading the whole snapshot"
-                );
-            });
-        }
+        workers::validate(&value)?;
     }
     Ok(value)
 }
