@@ -4,8 +4,6 @@ pub fn exit_summary(name: &str, pane: &str, reason: &str) -> String {
     summary(name, pane, reason, then, then)
 }
 
-/// A peer retries a recoverable refusal. An unreadable OpenCode composer waits for its owner.
-/// Quitting the agent lets `enter` record its status before the peer releases a clean slot.
 pub fn peer_exit_summary(name: &str, pane: &str, reason: &str) -> String {
     let then = "and the next peer tick tries the exit again";
     summary(
