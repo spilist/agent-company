@@ -783,3 +783,67 @@ test('a goal whose checked work changed shows both states and the sampled hold r
     }
   } finally { await f.close(); }
 });
+
+test('the last check keeps every hold accessible without calling a progress check a stall', async ({ browser }) => {
+  test.setTimeout(90000);
+  const f = new Fixture();
+  try {
+    await f.start();
+    const lead = 'fixture-codex';
+    const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Check the shipments.', session: lead })).result.thread as string;
+    await f.enroll();
+    const source = (await f.state()).comments.find(c => c.thread === thread && c.actor === 'commander')!.source;
+    const goal = async (title: string) => (await f.apply(lead, { operation: 'interpret', thread, basis: (await f.thread(thread)).basis, mission: null, mission_revision: null, title, intent: 'Track deliveries.', source, reason: 'Check shipments.' })).result.object as string;
+    const work = async (mission: string, title: string) => (await f.apply(lead, { operation: 'work', thread, basis: (await f.thread(thread)).basis, mission, mission_revision: 1, title, requirements: '1. Delivery confirmed.', consumer: 'commander', session: lead })).result.object as string;
+    const busy = await goal('Six shipments');
+    for (let n = 1; n <= 6; n++) {
+      const task = await work(busy, 'Parcel ' + n);
+      await f.apply(lead, { operation: 'hold', thread: task, seconds: 300, reason: 'Waiting for approval ' + n });
+    }
+    const running = await goal('Long delivery');
+    const task = await work(running, 'Carry the parcel');
+    await f.apply(lead, { operation: 'take', task, expected: (await f.thread(task)).basis.task!.expected });
+
+    for (const due of [10800, 21600]) {
+      await f.stop();
+      const db = new DatabaseSync(join(f.store, 'journal.sqlite3'));
+      try {
+        if (due === 10800) db.prepare("UPDATE tasks SET document=json_set(document,'$.sorties[0].recorded_at',strftime('%Y-%m-%dT%H:%M:%fZ','now','-4 hours')) WHERE id=?").run(task);
+        else db.exec("UPDATE workspace_schedule_runs SET result=json_set(result,'$.at',strftime('%Y-%m-%dT%H:%M:%fZ','now','-4 hours')) WHERE device='goal-premortem'");
+        db.prepare("UPDATE workspace_schedules SET next_due_at=? WHERE device='goal-premortem'").run(due);
+        await f.restart();
+        await expect.poll(() => db.prepare("SELECT 1 FROM workspace_schedule_runs WHERE device='goal-premortem' AND due_at=? AND finished_at IS NOT NULL").get(due)).toBeTruthy();
+      } finally { db.close(); }
+    }
+    const fresh = await goal('After the last check');
+    await work(fresh, 'New delivery');
+    for (const width of [390, 1280]) {
+      const phone = width === 390;
+      const page = await browser.newPage({ viewport: { width, height: phone ? 844 : 800 }, isMobile: phone, hasTouch: phone });
+      try {
+        const reads = recordState(page);
+        await f.openAuthenticated(page);
+        const card = (mission: string) => page.locator('main [data-goal="' + mission + '"]');
+        await expect(card(fresh).locator('[data-check]')).toHaveText('Not checked yet · no sample');
+        await expect(card(running).locator('[data-check]')).toContainText('Follow-up needed');
+        await expect(card(running).locator('[data-check]')).toContainText('1 past 3h');
+        await expect(card(busy).locator('[data-check]')).toContainText('6 paused on a recorded wait');
+        await card(running).locator('[data-work-details] > summary').click();
+        await expect(card(running).locator('[data-work-details]')).toContainText('main (Codex) · working · Carry the parcel');
+        await card(busy).locator('[data-work-details] > summary').click();
+        const extra = card(busy).locator('[data-other-checks]');
+        await expect(card(busy).locator('[data-check-item]')).toHaveCount(4);
+        await extra.locator('summary').click();
+        await expect(card(busy).locator('[data-check-item]')).toHaveCount(6);
+        const row = extra.locator('p').first();
+        const number = (await row.innerText()).match(/Parcel (\d+)/)![1];
+        await expect(row).toContainText('held by Codex worker: Waiting for approval ' + number);
+        await expect(row).toContainText('next: Respect the recorded wait and check its release');
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+        if (phone) await expectState(reads, 'first');
+        await row.getByRole('link', { name: 'evidence ↗' }).click();
+        await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true })).toContainText('Parcel ' + number);
+      } finally { await page.close(); }
+    }
+  } finally { await f.close(); }
+});

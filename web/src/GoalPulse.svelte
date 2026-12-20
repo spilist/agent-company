@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { actorName, addressOf, elapsed, type GoalCheck, type HomeGoal, type Listing, type Pulse } from './workspace.ts';
+  import { actorName, addressOf, elapsed, parentTitle, type CheckItem, type GoalCheck, type HomeGoal, type Listing, type Pulse } from './workspace.ts';
   // The goal's visible summary comes from the server's bounded home projection. The full turns stay
   // one open away; raw resume prose never reaches the home.
   let { pulse, summary, mission, repository = '', data, root, open, zoom }: { pulse: Pulse; summary?: HomeGoal; mission: string; repository?: string; data: Listing; root: string; open: (thread: string) => void; zoom: (key: string) => void } = $props();
@@ -38,6 +38,8 @@
   const go = (thread: string | null) => thread ? { href: addressOf(data, root, board, thread), run: () => open(thread) } : { href: addressOf(data, root, board), run: () => zoom(board) };
   const visible = $derived(summary ?? null);
   const check = $derived(summary && !summary.closed ? summary.check ?? null : null);
+  const otherChecks = $derived(check?.items?.filter(item => !pulse.turns.some(turn => turn.task === item.task)) ?? []);
+  let showChecks = $state(false);
   const sampled = (c: NonNullable<typeof check>) => c.at ? `sampled ${elapsed(c.at, clock)} ago` : 'no sample';
   const checkText = (c: NonNullable<typeof check>) => {
     const parts = [
@@ -50,7 +52,7 @@
       c.recovered ? `${c.recovered} recovered by accepted assessment` : '',
     ].filter(Boolean).join(' · ');
     const update = c.changed_open === undefined ? '' : c.changed_open ? ` · ${c.changed_open} current task${c.changed_open === 1 ? '' : 's'} not covered` : ' · previously open work closed';
-    const lead = c.state === 'changed' ? 'Work changed since check' : c.state === 'uncertain' ? 'Last check run unfinished' : c.state === 'unobserved' ? 'Not checked yet' : c.state === 'stale' ? 'Check is late' : c.state === 'clear' ? 'Nothing unfinished' : c.state === 'stalled' ? 'Stalled' : c.state === 'unconfirmed' ? 'Unconfirmed' : c.state === 'watching' ? 'Watching' : c.state === 'paused' ? 'Paused' : c.state === 'waiting' ? 'Waiting' : 'Recovered';
+    const lead = c.state === 'changed' ? 'Work changed since check' : c.state === 'uncertain' ? 'Last check run unfinished' : c.state === 'unobserved' ? 'Not checked yet' : c.state === 'stale' ? 'Check is late' : c.state === 'clear' ? 'Nothing unfinished' : c.state === 'stalled' ? 'Follow-up needed' : c.state === 'unconfirmed' ? 'Unconfirmed' : c.state === 'watching' ? 'Watching' : c.state === 'paused' ? 'Paused' : c.state === 'waiting' ? 'Waiting' : 'Recovered';
     return { lead, update, parts, sample: sampled(c) };
   };
   const holdText = (h: NonNullable<NonNullable<GoalCheck>['items'][number]['hold']>) => {
@@ -62,6 +64,10 @@
     return '';
   };
 </script>
+
+{#snippet checked(item: CheckItem)}
+  <span class="check-item" data-check-item={item.task}>{' · '}last check: {item.state}{#if item.hold}{' · '}{holdText(item.hold)}{#if item.hold.thread}{@const evidence = go(item.hold.thread)}{' '}<a href={evidence.href} onclick={e => inside(e, evidence.run)}>evidence ↗</a>{/if}{/if}{#if item.next}{' · '}next: {item.next}{/if}{#if item.comment}{@const comment = go(item.comment.thread)}{' · '}<a href={comment.href} onclick={e => inside(e, comment.run)}>last comment activity by {named(item.comment.by)} {elapsed(item.comment.at, clock)} ago ↗</a>{/if}</span>
+{/snippet}
 
 <div class="pulse" data-pulse={mission}>
   {#if visible}
@@ -83,8 +89,19 @@
     {#each pulse.turns as turn (turn.task)}
       {@const link = go(turn.thread)}
       {@const item = check?.items?.find(i => i.task === turn.task)}
-      <p class="turn" data-turn={turn.task} data-who={turn.who} data-former={turn.former || null}><a href={link.href} onclick={e => inside(e, link.run)}><span class="who">{whoLabel(turn)}</span> · {next(turn)} · {turn.title}{turn.repository !== repository ? ` · in\u00a0${turn.repository}` : ''} · {#if turn.since}<time datetime={turn.since} title={new Date(turn.since).toLocaleString()}>{dated(turn)}</time>{:else}{dated(turn)}{/if} ↗</a>{#if item}<span class="check-item" data-check-item={turn.task}>{' · '}last check: {item.state}{#if item.hold}{' · '}{holdText(item.hold)}{#if item.hold.thread}{@const evidence = go(item.hold.thread)}{' '}<a href={evidence.href} onclick={e => inside(e, evidence.run)}>evidence ↗</a>{/if}{/if}{#if item.next}{' · '}next: {item.next}{/if}{#if item.comment}{@const comment = go(item.comment.thread)}{' · '}<a href={comment.href} onclick={e => inside(e, comment.run)}>last comment activity by {named(item.comment.by)} {elapsed(item.comment.at, clock)} ago ↗</a>{/if}</span>{:else if check}<span class="check-item" data-check-item={turn.task}> · not covered by last check</span>{/if}</p>
+      <p class="turn" data-turn={turn.task} data-who={turn.who} data-former={turn.former || null}><a href={link.href} onclick={e => inside(e, link.run)}><span class="who">{whoLabel(turn)}</span> · {next(turn)} · {turn.title}{turn.repository !== repository ? ` · in\u00a0${turn.repository}` : ''} · {#if turn.since}<time datetime={turn.since} title={new Date(turn.since).toLocaleString()}>{dated(turn)}</time>{:else}{dated(turn)}{/if} ↗</a>{#if item}{@render checked(item)}{:else if check}<span class="check-item" data-check-item={turn.task}> · not covered by last check</span>{/if}</p>
     {/each}
+    {#if otherChecks.length}
+      <details bind:open={showChecks} data-other-checks>
+        <summary>Other tasks at last check ({otherChecks.length})</summary>
+        {#if showChecks}
+          {#each otherChecks as item (item.task)}
+            {@const link = go(item.task)}
+            <p class="turn"><a href={link.href} onclick={e => inside(e, link.run)}>{parentTitle(data, { kind: 'task', id: item.task })} ↗</a>{@render checked(item)}</p>
+          {/each}
+        {/if}
+      </details>
+    {/if}
     {#if pulse.more}<p class="turn more"><a href={addressOf(data, root, board)} onclick={e => inside(e, () => zoom(board))}>+{pulse.more} more on the goal board ↗</a></p>{/if}
   </details>
 </div>

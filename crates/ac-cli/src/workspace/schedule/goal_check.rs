@@ -155,26 +155,12 @@ pub(super) fn read_goal(
         })
         .and_then(|d| u64::try_from(d.whole_seconds()).ok());
     let stale = age.is_none_or(|a| a > generated::period() + LATE_AFTER);
-    let Some(goal_value) = sample["goals"].as_object().and_then(|g| g.get(goal)) else {
-        let mut check = unobserved(at, age, uncertain);
-        check.state = if uncertain {
-            "uncertain"
-        } else if stale {
-            "stale"
-        } else {
-            "unobserved"
-        };
-        return Ok(check);
-    };
+    let goal_value = &sample["goals"][goal];
     if goal_value.is_null() {
-        let mut check = unobserved(at, age, uncertain);
-        check.state = if uncertain {
-            "uncertain"
-        } else if stale {
-            "stale"
-        } else {
-            "unobserved"
-        };
+        let mut check = unobserved(None, None, uncertain);
+        if stale && !uncertain {
+            check.state = "stale";
+        }
         return Ok(check);
     }
     let Some(open) = goal_value["open"].as_object() else {

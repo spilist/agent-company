@@ -28,12 +28,14 @@ fn a_goal_without_a_sample_is_never_clear() {
     );
     let s = sample();
     let c = read_goal(&db, Some(&s), "new", NOW, false).unwrap();
-    assert_eq!(
-        (c.state, c.at.as_deref()),
-        ("unobserved", Some("2026-12-19T10:00:00Z"))
-    );
+    assert_eq!((c.state, c.at, c.age_seconds), ("unobserved", None, None));
     let late = read_goal(&db, Some(&s), "new", "2026-12-19T14:00:00Z", false).unwrap();
-    assert_eq!(late.state, "stale");
+    assert_eq!(
+        (late.state, late.at, late.age_seconds),
+        ("stale", None, None)
+    );
+    let missing = read_goal(&db, Some(&s), "new", NOW, true).unwrap();
+    assert_eq!((missing.state, missing.at), ("uncertain", None));
 }
 
 #[test]
