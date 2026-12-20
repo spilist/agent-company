@@ -108,6 +108,14 @@ fn unavailable_browser_keeps_decision() {
     probe("environment");
 }
 #[test]
+fn unusable_baseline_with_valid_candidate_is_unavailable() {
+    probe("baseline-empty");
+}
+#[test]
+fn invalid_candidate_is_preserved_after_unusable_baseline() {
+    probe("baseline-empty-candidate-invalid");
+}
+#[test]
 fn two_fresh_captures_can_still_merge() {
     probe("good");
 }
@@ -174,6 +182,9 @@ fn probe(case: &str) {
     helpers::judge(&w, name, id, "pass", &receipt);
     screen::photos_and_link(&root);
     fs::write(root.join("output-mode"), case).unwrap();
+    if case.starts_with("baseline-empty") {
+        fs::write(root.join(case), "").unwrap();
+    }
     if case == "environment" {
         fs::write(root.join("pause-driver"), "").unwrap();
     }
@@ -201,17 +212,22 @@ fn probe(case: &str) {
     if invalid.exists() {
         let reason: Value = serde_json::from_slice(&fs::read(&invalid).unwrap()).unwrap();
         assert!(!sent.exists() && !hold.exists() && !saved.exists());
-        assert!(
-            reason["reason"].as_str().unwrap().contains("index.html"),
-            "{reason}"
-        );
+        if case != "baseline-empty-candidate-invalid" {
+            assert!(
+                reason["reason"].as_str().unwrap().contains("index.html"),
+                "{reason}"
+            );
+        }
         wait(&root, "later report gets its own PR", || posts().len() >= 2);
         assert_eq!(posts().len(), 2);
         assert!(!exists("SELECT 1 FROM landing_install_fence"));
         eprintln!(
             "entry {case}: preceding file={prior}, confirmed invalid, no merge, next independent PR published"
         );
-        assert!(matches!(case, "noop" | "missing" | "malformed"));
+        assert!(matches!(
+            case,
+            "noop" | "missing" | "malformed" | "baseline-empty-candidate-invalid"
+        ));
         return;
     }
     let result: Value = serde_json::from_slice(&fs::read(saved).unwrap()).unwrap();
@@ -226,16 +242,16 @@ fn probe(case: &str) {
             "entry {case}: preceding file={prior}, approval available, reason={}",
             result["reason"]
         );
-        assert_eq!(
-            case, "environment",
+        assert!(
+            case == "environment" || case == "baseline-empty",
             "known missing product entry cannot be classified as capture downtime"
         );
-        assert!(
-            result["reason"]
-                .as_str()
-                .unwrap()
-                .contains("@playwright/test")
-        );
+        let reason = result["reason"].as_str().unwrap();
+        assert!(if case == "environment" {
+            reason.contains("@playwright/test")
+        } else {
+            reason.contains("Baseline capture unavailable")
+        });
     } else {
         assert_eq!(result["outcome"], "no visible change");
         assert_eq!(result["photos"].as_array().unwrap().len(), 12);

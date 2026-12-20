@@ -248,15 +248,32 @@ fn compare(
         .map_err(CaptureFailure::unavailable)?;
     bounded_line(&root, &["clone", "-q", "-n", "--shared", origin, "source"])
         .map_err(CaptureFailure::unavailable)?;
+    let mut baseline_failure = None;
     for (side, revision) in [("before", pair.base), ("after", pair.merge)] {
-        bounded_line(&source, &["checkout", "-q", "-f", "--detach", revision])
-            .map_err(CaptureFailure::unavailable)?;
-        build(&source, &root.join(side), side)?;
+        let output = source.join("web/dist/workspace");
+        if output.exists() {
+            fs::remove_dir_all(&output).map_err(CaptureFailure::unavailable)?;
+        }
+        let result = bounded_line(&source, &["checkout", "-q", "-f", "--detach", revision])
+            .map_err(CaptureFailure::unavailable)
+            .and_then(|_| build(&source, &root.join(side), side));
+        if let Err(failure) = result {
+            if side == "after" {
+                return Err(failure);
+            }
+            baseline_failure = Some(match failure {
+                CaptureFailure::Unavailable(reason) => reason,
+                CaptureFailure::Invalid(error) => error.to_string(),
+            });
+        }
     }
     seed(&store).map_err(CaptureFailure::unavailable)?;
     let prepared = root.join("prepared");
     fs::create_dir(&prepared).map_err(CaptureFailure::unavailable)?;
     for side in ["before", "after"] {
+        if side == "before" && baseline_failure.is_some() {
+            continue;
+        }
         let checkout = root.join(side);
         let captured = tempfile::tempdir_in(&root)
             .map_err(CaptureFailure::unavailable)
@@ -277,10 +294,26 @@ fn compare(
                     look::CaptureFailure::Unavailable(error) => CaptureFailure::Unavailable(error),
                     look::CaptureFailure::Invalid(error) => CaptureFailure::invalid(error),
                 })
+            })
+            .and_then(|_| {
+                super::validate_side(&prepared.join(side)).map_err(CaptureFailure::invalid)
+            })
+            .and_then(|_| {
+                super::bind_side(&prepared.join(side), pair, side).map_err(CaptureFailure::invalid)
+            })
+            .and_then(|_| {
+                fs::rename(prepared.join(side), out_path.join(side))
+                    .map_err(CaptureFailure::invalid)
             });
         if let Err(failure) = captured {
-            if side == "after"
-                && out_path.join("before").is_dir()
+            if side == "before" {
+                baseline_failure = Some(match failure {
+                    CaptureFailure::Unavailable(reason) => reason,
+                    CaptureFailure::Invalid(error) => error.to_string(),
+                });
+                continue;
+            }
+            if out_path.join("before").is_dir()
                 && let CaptureFailure::Unavailable(reason) = failure
             {
                 let _ = tmp.close();
@@ -303,9 +336,11 @@ fn compare(
             }
             return Err(failure);
         }
-        super::validate_side(&prepared.join(side)).map_err(CaptureFailure::invalid)?;
-        super::bind_side(&prepared.join(side), pair, side).map_err(CaptureFailure::invalid)?;
-        fs::rename(prepared.join(side), out_path.join(side)).map_err(CaptureFailure::invalid)?;
+    }
+    if let Some(reason) = baseline_failure {
+        return Err(CaptureFailure::Unavailable(format!(
+            "Baseline capture unavailable: {reason}"
+        )));
     }
     let evidence = super::record(&out_path, pair).map_err(CaptureFailure::invalid)?;
     let _ = tmp.close();

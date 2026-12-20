@@ -72,6 +72,14 @@ pub(super) fn run(root: &Path, program: &str, args: &[&str]) {
                 eprintln!("fixture browser unavailable: Cannot find module '@playwright/test'");
                 exit(1);
             }
+            if root.join("baseline-empty").exists() && out.ends_with("before") {
+                fs::write(env::var_os("AC_LOOK_COMPLETE").unwrap(), "complete").unwrap();
+                return;
+            }
+            if root.join("baseline-empty-candidate-invalid").exists() {
+                fs::write(env::var_os("AC_LOOK_COMPLETE").unwrap(), "complete").unwrap();
+                return;
+            }
             if root.join("complete-without-measurements").exists() {
                 fs::write(env::var_os("AC_LOOK_COMPLETE").unwrap(), "complete").unwrap();
                 eprintln!("fixture completed without measurements");
