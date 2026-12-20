@@ -45,7 +45,7 @@ fn selected_source_distinguishes_provenance_and_preserves_excluded_history() {
     assert!(out.contains(
         "Source input (native user provenance; human authorship and selection unverified): REVISED leave database intact"
     ));
-    assert!(out.contains("work.jq") && out.contains("Finished checking"));
+    assert!(out.contains("work-index 0 codex SESSION") && out.contains("Finished checking"));
     assert!(!out.contains("private apricot grove"));
     assert!(out.contains("connector-generated input may carry the same provenance"));
     assert!(
