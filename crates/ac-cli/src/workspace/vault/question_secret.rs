@@ -9,7 +9,6 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 use std::path::Path;
 
-/// A commander question's reference to one vault entry; the value itself is never stored.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct QuestionSecret {
@@ -93,8 +92,6 @@ pub(in crate::workspace) fn reject_known_leaks(db: &Connection, text: &str) -> R
     Ok(())
 }
 
-/// One step of a commander's vault reveal: the ordinary one-time issue, an explicit recovery of an
-/// issued value whose display the browser never confirmed, or that confirmation itself.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub(in crate::workspace) enum Step {
@@ -104,7 +101,6 @@ pub(in crate::workspace) enum Step {
     Shown,
 }
 
-/// A refusal that says where the reveal stands, so a card holding an older snapshot can switch.
 #[derive(Debug)]
 pub(in crate::workspace) struct Refused {
     pub message: &'static str,
@@ -117,8 +113,6 @@ impl std::fmt::Display for Refused {
 }
 impl std::error::Error for Refused {}
 
-/// Issued is not shown: a response lost after commit leaves the value recoverable until the
-/// commander confirms holding it. Recovery is counted, never capped, and closes with the question.
 pub(in crate::workspace) fn reveal(
     root: &Path,
     actor: &str,

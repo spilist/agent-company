@@ -61,7 +61,6 @@ fn closed(w: &Workspace, id: &str) {
     }
 }
 
-/// The review's case: the server commits the reveal and the client never reads the response.
 fn issue_and_lose_response(w: &Workspace, id: &str) {
     let commander = fs::read_to_string(w.credential("commander")).unwrap();
     let rest = w.endpoint.strip_prefix("http://").unwrap();
@@ -101,7 +100,6 @@ fn a_reveal_lost_after_commit_is_recovered_until_the_commander_confirms_holding_
         (200, &json!(VALUE), &json!(1))
     );
     assert_eq!(view(&w, "lost")["secret_recoveries"], 1);
-    // A second device, then two simultaneous recoveries: each succeeds and each is counted.
     assert_eq!(step(&w, "lost", "recover").1["recoveries"], 2);
     let both: Vec<_> = (0..2)
         .map(|_| {
@@ -125,7 +123,6 @@ fn a_reveal_lost_after_commit_is_recovered_until_the_commander_confirms_holding_
     );
     assert_eq!(view(&w, "lost")["secret_recoveries"], 4);
 
-    // Recovery racing the confirmation ends shown, whichever commits first.
     let (endpoint, key) = (
         w.endpoint.clone(),
         fs::read_to_string(w.credential("commander")).unwrap(),

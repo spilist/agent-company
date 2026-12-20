@@ -6,8 +6,6 @@ use std::{fs, path::Path};
 
 pub(crate) const SCHEMA_VERSION: u32 = 30;
 const SECRET_REVEALS: &str = "CREATE TABLE IF NOT EXISTS workspace_secret_reveals (question TEXT PRIMARY KEY REFERENCES workspace_questions(id), actor TEXT NOT NULL, revealed_at TEXT NOT NULL) STRICT;\nPRAGMA user_version = 28;";
-/// Issued is not shown: a lost response leaves the reveal unconfirmed and recoverable. It is the
-/// 30th migration (report_gate.sql sets no version), so it records 30 and never runs twice.
 const SECRET_SHOWN: &str = "ALTER TABLE workspace_secret_reveals ADD COLUMN shown_at TEXT;\nALTER TABLE workspace_secret_reveals ADD COLUMN recoveries INTEGER NOT NULL DEFAULT 0;\nPRAGMA user_version = 30;";
 
 pub fn apply(root: &Path, request: &Request) -> Result<Receipt> {

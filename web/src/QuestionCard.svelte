@@ -29,7 +29,6 @@
   let evidenceLoading = $state(false);
   let evidenceFailed = $state(false);
   let secretValue = $state<string | null>(null);
-  // Issued is not shown: a lost response leaves the value recoverable until the commander confirms holding it.
   let revealHere = $state<'none' | 'issued' | 'shown' | null>(null);
   let revealError = $state('');
   let revealing = $state(false);
@@ -106,7 +105,6 @@
       if (typeof result.value !== 'string') throw new Error('Secret unavailable');
       secretValue = result.value;
     } catch (e) {
-      // A network failure, timeout or cut body says nothing about whether the server issued it.
       if (!(e instanceof Error) || ['TypeError', 'TimeoutError', 'AbortError', 'LostResponse'].includes(e.name)) {
         if (revealHere === null || revealHere === 'none') revealHere = 'issued';
         revealError = 'The response was lost. Tap Recover secret to get it again.';

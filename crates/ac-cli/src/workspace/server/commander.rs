@@ -38,8 +38,6 @@ pub(super) struct SecretReveal {
     step: crate::workspace::vault::question_secret::Step,
 }
 
-/// A refusal names where the reveal stands (`none`, `issued` or `shown`) beside the error, so a
-/// card that read an older snapshot can offer the step that will succeed.
 pub(super) async fn secret_reveal(
     State(app): State<Arc<App>>,
     Extension(actor): Extension<Actor>,

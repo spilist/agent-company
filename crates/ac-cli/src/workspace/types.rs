@@ -162,6 +162,7 @@ pub enum QuestionSubject {
 }
 
 pub use super::vault::question_secret::QuestionSecret;
+use super::vault::question_secret::is_zero;
 
 #[derive(Debug, Deserialize, Serialize)]
 pub struct Question {
@@ -236,15 +237,11 @@ pub struct QuestionView {
     pub grounds_html: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub evidence_present: bool,
-    /// Issued once, then counted recoveries until the commander confirms holding the value.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub secret_revealed: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub secret_shown: bool,
-    #[serde(
-        default,
-        skip_serializing_if = "super::vault::question_secret::is_zero"
-    )]
+    #[serde(default, skip_serializing_if = "is_zero")]
     pub secret_recoveries: u32,
 }
 
