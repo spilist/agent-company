@@ -212,9 +212,10 @@ fn project(
         }
     };
     measured(Phase::History);
-    let mut delivery = delivery::project(tx, session, &every)?;
+    let detail = kind == SnapshotKind::Full;
+    let mut delivery = delivery::project(tx, session, &every, detail)?;
     let task_brief = if task.is_some() {
-        let complete = delivery::project(tx, None, &every)?;
+        let complete = delivery::project(tx, None, &every, detail)?;
         Some(brief::project(
             tx,
             &journal,
@@ -222,6 +223,7 @@ fn project(
             session,
             &complete,
             &every,
+            detail,
         )?)
     } else {
         None
@@ -276,7 +278,15 @@ fn project(
     }
     let main_brief = match task_brief {
         Some(brief) => brief,
-        None => brief::project(tx, &journal, possible_answers, session, &delivery, &every)?,
+        None => brief::project(
+            tx,
+            &journal,
+            possible_answers,
+            session,
+            &delivery,
+            &every,
+            detail,
+        )?,
     };
     goals.retain(|goal| journal.missions.iter().any(|m| m.id == goal.mission));
     let repositories = observed.repositories.shown();

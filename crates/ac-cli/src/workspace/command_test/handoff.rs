@@ -1,5 +1,14 @@
 use super::*;
 
+fn without_messages(mut pending: Value) -> Value {
+    for row in pending.as_array_mut().into_iter().flatten() {
+        if let Some(object) = row.as_object_mut() {
+            object.remove("messages");
+        }
+    }
+    pending
+}
+
 fn read(w: &Workspace, thread: &str, actor: &str, key: &str) {
     w.apply(key, actor, json!({"operation":"acknowledge","thread":thread,"comment":"intent","digest":w.show()["comments"][0]["source"]["snapshot"]}));
 }
@@ -140,7 +149,7 @@ fn handoff_requires_matching_attempt_identity() {
     w.apply("bind-b", "worker-b", binding(1, "worker-b"));
     let view = w.show();
     assert_eq!(
-        view["delivery"]["pending"],
+        without_messages(view["delivery"]["pending"].clone()),
         json!([{"session":"worker-b","thread":thread,"count":1,"commander":["intent"]}])
     );
     // Each contradictory document must leave the underlying comment eligible.
@@ -177,7 +186,7 @@ fn handoff_rejects_a_worker_attempt_with_a_former_mains_generation_offset() {
     w.apply("back", "worker-b", json!({"operation":"return_thread","thread":id,"session":"worker-a","generation":thread(&w,&id)["generation"]}));
     let view = w.show();
     assert_eq!(
-        view["delivery"]["pending"],
+        without_messages(view["delivery"]["pending"].clone()),
         json!([{"session":"worker-b","thread":id,"count":1,"commander":["intent"]}])
     );
     assert!(view["delivery"]["prior_main"].is_null());

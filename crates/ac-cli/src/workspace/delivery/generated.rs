@@ -275,10 +275,10 @@ pub fn receiver(configured: bool, answered: bool, flying: bool, panes: &[Pane]) 
                     Receiver::Ambiguous
                 } else if pane.approximate {
                     Receiver::Approximate
-                } else if !pane.idle {
-                    Receiver::Busy
                 } else if pane.asked {
                     Receiver::Question
+                } else if !pane.idle {
+                    Receiver::Busy
                 } else if flying {
                     Receiver::Occupied
                 } else {
@@ -342,6 +342,60 @@ pub fn receiver_label(x: Receiver) -> String {
         Receiver::Question => "Waiting: the receiver has a question open".to_owned(),
         Receiver::Occupied => "Waiting: another delivery to this session is in flight".to_owned(),
         Receiver::Ready => "Waiting to deliver".to_owned(),
+    }
+}
+
+/// What a person must do now for a receiver that cannot take input. A busy or occupied
+/// receiver waits; a question is answered by the person holding it, so it asks for action.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn receiver_action(x: Receiver) -> String {
+    match x {
+        Receiver::Unconfigured => "Set AC_OVERLORD for the controller service and restart it".to_owned(),
+        Receiver::Unanswered => "Check the controller host's Overlord service and network".to_owned(),
+        Receiver::Unmatched => "Register the session's current provider session or reopen it exactly".to_owned(),
+        Receiver::Ambiguous => "Close every extra pane running this session".to_owned(),
+        Receiver::Approximate => "Reopen this session exactly with the relieve skill (same thread, no shared writer, configured title), or read and acknowledge pending messages with ac workspace show".to_owned(),
+        Receiver::Busy => "Wait until the receiver is idle".to_owned(),
+        Receiver::Question => "Answer or close the receiver's open question".to_owned(),
+        Receiver::Occupied => "Wait for the in-flight delivery to be seen".to_owned(),
+        Receiver::Ready => "No action needed".to_owned(),
+    }
+}
+
+/// Whether the receiver state needs a person to act rather than ordinary waiting.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn receiver_needs_action(x: Receiver) -> bool {
+    match x {
+        Receiver::Unconfigured => true,
+        Receiver::Unanswered => true,
+        Receiver::Unmatched => true,
+        Receiver::Ambiguous => true,
+        Receiver::Approximate => true,
+        Receiver::Question => true,
+        Receiver::Busy => false,
+        Receiver::Occupied => false,
+        Receiver::Ready => false,
+    }
+}
+
+/// A ready receiver still blocks delivery while it refused a message that is pending now
+/// (for example a draft in its input box): the person must clear it. A refusal of a message that
+/// is no longer pending, or that was delivered since, is history and asks for nothing.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn receiver_blocked(r: Receiver, refused_now: bool) -> bool {
+    receiver_needs_action(r) || ((r == Receiver::Ready) && refused_now)
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn receiver_action_for(r: Receiver, refused_now: bool) -> String {
+    if (r == Receiver::Ready) && refused_now {
+        "Clear or submit the receiver's input box so the held messages can be typed, or read them with ac workspace show".to_owned()
+    } else {
+        receiver_action(r)
     }
 }
 
@@ -743,6 +797,10 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "down" => down(&<Vec<bool>>::read(&args[0])).show(),
         "addressed" => addressed(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), &<Vec<Pane>>::read(&args[3]), Case::read(&args[4])).show(),
         "receiver_label" => receiver_label(Case::read(&args[0])).show(),
+        "receiver_action" => receiver_action(Case::read(&args[0])).show(),
+        "receiver_needs_action" => receiver_needs_action(Case::read(&args[0])).show(),
+        "receiver_blocked" => receiver_blocked(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "receiver_action_for" => receiver_action_for(Case::read(&args[0]), Case::read(&args[1])).show(),
         "receiver_certain" => receiver_certain(Case::read(&args[0])).show(),
         "watched" => watched(Case::read(&args[0])).show(),
         "in_flight" => in_flight(Case::read(&args[0])).show(),
