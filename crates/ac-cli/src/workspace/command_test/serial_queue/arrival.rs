@@ -207,3 +207,45 @@ fn blocker_on_combined_tree_returns_before_any_publication() {
         1
     );
 }
+
+fn changed_caller_before_effect(phase: &str, already_published: usize) {
+    let mut w = pending("ordinary");
+    let root = w.directory.path().to_owned();
+    let repo = root.join("builtin-checkout");
+    let git = |args: &[&str]| run(&repo, args);
+    git(&["switch", "-qc", "next"]);
+    fs::write(repo.join("reject-arrival"), "incompatible caller").unwrap();
+    git(&["add", "."]);
+    git(&["commit", "-qm", "change caller"]);
+    git(&["push", "origin", "next"]);
+    git(&["switch", "-q", "main"]);
+    fs::write(root.join("advance-on"), phase).unwrap();
+    w.start();
+    let retried = || {
+        w.show()["comments"].as_array().unwrap().iter().any(|c| {
+            c["thread"] == "ws-request-task"
+                && c["body"]
+                    .as_str()
+                    .is_some_and(|s| s.contains("retry loses the marker"))
+        })
+    };
+    wait(&root, "new caller reviewed", || {
+        root.join("created").exists() || retried()
+    });
+    assert!(root.join("advanced").exists());
+    assert!(!root.join("created").exists());
+    assert!(!root.join("sent").exists());
+    assert!(retried());
+    let heads = git(&["ls-remote", "--heads", "origin", "ac-report-*"]);
+    assert_eq!(heads.lines().count(), already_published);
+}
+
+#[test]
+fn changed_caller_during_lookup_before_push_stops_the_branch() {
+    changed_caller_before_effect("push", 0);
+}
+
+#[test]
+fn changed_caller_during_lookup_before_creation_stops_the_pr() {
+    changed_caller_before_effect("create", 1);
+}

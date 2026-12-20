@@ -237,12 +237,14 @@ fn push_report(
     git: &Path,
     commit: &str,
     reference: &str,
+    before_effect: impl FnOnce() -> Result<()>,
 ) -> Result<()> {
     if repo.eq_ignore_ascii_case("spilist/agent-company")
         && !crate::docs::public::push(checkout, commit)?
     {
         return Err("Report commit failed public repository admission".into());
     }
+    before_effect()?;
     run(
         git,
         checkout,
@@ -271,6 +273,25 @@ pub fn publish(
     git: &Path,
     store: &Path,
 ) -> Result<Option<Value>> {
+    let client = super::github::GitHub {
+        repository: repo,
+        executable: gh,
+    };
+    publish_checked(&client, report, commit, checkout, git, store, || Ok(()))
+}
+
+/// Revalidate the reviewed base after any remote lookup and public-history scan.
+/// An existing or uncertain PR still follows the ordinary observation path.
+pub(super) fn publish_checked(
+    client: &super::github::GitHub<'_>,
+    report: &str,
+    commit: &str,
+    checkout: &Path,
+    git: &Path,
+    store: &Path,
+    before_effect: impl FnOnce() -> Result<()>,
+) -> Result<Option<Value>> {
+    let (repo, gh) = (client.repository, client.executable);
     repository(repo)?;
     if !oid(commit) {
         return Err("Publication requires a full lowercase commit ID".into());
@@ -321,7 +342,7 @@ pub fn publish(
         &[],
     )?)?;
     if listed.is_empty() {
-        push_report(repo, &checkout, git, commit, &reference)?;
+        push_report(repo, &checkout, git, commit, &reference, before_effect)?;
         return Ok(None);
     }
     if listed.trim() != format!("{commit}\t{reference}") {
@@ -331,6 +352,7 @@ pub fn publish(
     let body = serde_json::to_vec(
         &json!({"title":format!("Integrate report {report}"),"head":branch,"base":"main","body":format!("Automated integration of report {report} at {commit}.\n\n{}", include_str!("pr-friction.txt").trim())}),
     )?;
+    before_effect()?;
     // Reserve before the external effect. Even an empty/partial marker after a crash fails closed.
     let mut file = fs::OpenOptions::new()
         .write(true)
@@ -385,7 +407,7 @@ mod tests {
         fs::write(checkout.join("pr"), pull_request().to_string()).unwrap();
         fixture(&git, "unit-git");
         fixture(&gh, "unit-gh");
-        assert!(
+        let publish_once = || {
             publish(
                 "owner/repo",
                 "report-1",
@@ -393,50 +415,18 @@ mod tests {
                 &checkout,
                 &gh,
                 &git,
-                &checkout
+                &checkout,
             )
-            .is_err()
-        );
+        };
+        assert!(publish_once().is_err());
         assert!(pushed.exists());
-        assert!(
-            publish(
-                "owner/repo",
-                "report-1",
-                COMMIT,
-                &checkout,
-                &gh,
-                &git,
-                &checkout
-            )
-            .is_err()
-        );
+        assert!(publish_once().is_err());
         assert!(created.exists());
         // GitHub may not yet list the PR despite having accepted the request: no second POST.
-        assert!(
-            publish(
-                "owner/repo",
-                "report-1",
-                COMMIT,
-                &checkout,
-                &gh,
-                &git,
-                &checkout
-            )
-            .is_err()
-        );
+        assert!(publish_once().is_err());
         assert!(marker_path(&checkout, "report-1").unwrap().exists());
         fs::write(visible, "visible").unwrap();
-        let pr = publish(
-            "owner/repo",
-            "report-1",
-            COMMIT,
-            &checkout,
-            &gh,
-            &git,
-            &checkout,
-        )
-        .unwrap()
-        .unwrap();
+        let pr = publish_once().unwrap().unwrap();
         assert_eq!(pr["head"]["sha"], COMMIT);
         assert_eq!(fs::read_to_string(pushed).unwrap(), "push\n");
         assert_eq!(fs::read_to_string(created).unwrap(), "POST\n");

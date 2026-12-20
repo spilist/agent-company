@@ -170,21 +170,20 @@ fn publish(
     let Some((head, tree)) = integrate(repo, &base, &work.commit)? else {
         return Ok(json!({"conflict":true,"base":base}));
     };
-    if super::arrival::required(root)?
-        && let Some(stop) = super::arrival::guard(root, work, &base, &head)?
-    {
+    let arrival = super::arrival::required(root)?;
+    if arrival && let Some(stop) = super::arrival::guard(root, work, &base, &head)? {
         return Ok(stop);
     }
     let identity = storage::digest(format!("{}:{base}", work.report).as_bytes());
-    let published = github_publish::publish(
-        REPO,
-        &identity,
-        &head,
-        repo,
-        gh.executable,
-        Path::new("git"),
-        root,
-    );
+    let published =
+        github_publish::publish_checked(gh, &identity, &head, repo, Path::new("git"), root, || {
+            if arrival && fetch(repo)? != base {
+                return Err(
+                    "Main changed after arrival review. Recheck the new integration".into(),
+                );
+            }
+            Ok(())
+        });
     let pr = match published {
         Ok(Some(pr)) => pr,
         Ok(None) => return Ok(json!({"flight":true})),
