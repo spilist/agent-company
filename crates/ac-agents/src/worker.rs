@@ -87,8 +87,8 @@ pub const WORKERS: &[Worker] = &[
         name: "agy",
         label: "agy",
         provider: "google",
-        profile: ".gemini/google_accounts.json",
-        identity: "/active",
+        profile: ".gemini/antigravity-cli/antigravity-oauth-token-unified",
+        identity: "/id_token_email",
         profile_arg: None,
         args: &["--dangerously-skip-permissions", "-i"],
         exit: "C-d",
@@ -149,6 +149,36 @@ impl Worker {
             env: &[],
         }
     }
+}
+
+pub const TURNS: &[(&str, &[&str])] = &[
+    (
+        "codex",
+        &[
+            "codex",
+            "exec",
+            "--json",
+            "--dangerously-bypass-approvals-and-sandbox",
+        ],
+    ),
+    (
+        "claude",
+        &[
+            "claude",
+            "-p",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--dangerously-skip-permissions",
+        ],
+    ),
+];
+
+pub fn turn(name: &str) -> Option<&'static [&'static str]> {
+    TURNS
+        .iter()
+        .find(|(known, _)| *known == name)
+        .map(|(_, words)| *words)
 }
 
 #[cfg(test)]

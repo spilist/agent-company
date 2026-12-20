@@ -1,4 +1,6 @@
 pub use super::generated::{Capability, Command};
+
+mod question;
 use crate::journal::{Journal, Source};
 use serde::{Deserialize, Serialize};
 
@@ -391,6 +393,8 @@ pub struct History {
     pub promises: Vec<super::promises::Promise>,
     pub message_outcomes: Vec<super::promises::MessageOutcome>,
     pub message_partitions: Vec<super::partition::Partition>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub terminal: Option<super::store::terminal::Terminal>,
 }
 
 #[derive(Serialize)]
