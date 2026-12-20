@@ -452,9 +452,9 @@ pub(super) fn check_wait(view: &Value, task: &str, standing: &str, queued: bool)
     assert_eq!(turn["next"], if queued { "queue" } else { "assess" });
     if queued {
         assert_eq!(turn["step"], row["standing"]);
+        assert!(view["home"]["flow"]["queue"].is_string());
     }
 }
-
 pub(super) fn check_repair(w: &Workspace) {
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
     assert_eq!(

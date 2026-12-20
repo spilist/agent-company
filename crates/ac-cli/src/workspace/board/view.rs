@@ -78,6 +78,10 @@ pub struct GoalWork {
     pub standing: String,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub queued: bool,
+    #[serde(skip)]
+    pub queue_active: bool,
+    #[serde(skip)]
+    pub queue_publishing: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub held: bool,
     pub undecided: bool,

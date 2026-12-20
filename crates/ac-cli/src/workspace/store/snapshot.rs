@@ -343,7 +343,7 @@ fn project(
         .devices
         .as_ref()
         .map(|state| (state.registered, state.enabled));
-    Ok(View {
+    let view = View {
         task: task.map(str::to_owned),
         history,
         schema: "ac.workspace.v3",
@@ -390,7 +390,8 @@ fn project(
         push_delivery: push::delivery_status(tx, None).ok(),
         perf,
         installed,
-    })
+    };
+    Ok(board::flow::attach_to_whole_view(view, session.is_none()))
 }
 
 fn standing(db: &Connection, root: &Path) -> Result<Vec<Condition>> {

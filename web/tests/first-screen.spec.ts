@@ -2,25 +2,7 @@ import { join, resolve } from 'node:path';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { test, expect, type Page } from '@playwright/test';
-import { expectState, Fixture, recordState } from './workspace-fixture.ts';
-
-async function company(f: Fixture, page: Page) {
-  await f.connect(page);
-  const thread = await f.say(page, 'Make first use work without my help.');
-  await f.enroll();
-  const source = (await f.state()).comments[0].source;
-  const goal = (await f.apply('fixture-codex', { operation: 'interpret', thread, basis: (await f.thread(thread)).basis, mission: null, mission_revision: null, title: 'First use works', intent: 'Own installation failures.', source, reason: 'Interpret the original request.' })).result.object;
-  const work = async (title: string, requirements: string) => f.apply('fixture-codex', { operation: 'work', thread, basis: (await f.thread(thread)).basis, mission: goal, mission_revision: 1, title, requirements, consumer: 'fixture-claude', session: null });
-  await work('Observe the journey', '1. The failed caller is kept.\n2. The cause is named.');
-  await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
-  return work;
-}
-
-async function submitReport(f: Fixture, work: Awaited<ReturnType<typeof company>>) {
-  const reported = (await work('Waiting for review', 'Order.')).result.object as string;
-  const take = await f.apply('fixture-codex', { operation: 'take', task: reported, expected: (await f.thread(reported)).basis.task!.expected });
-  await f.apply('fixture-codex', { operation: 'report', task: reported, expected: (await f.thread(reported)).basis.task!.expected, sortie: take.result.key, summary: 'Ready.', evidence: [{ reference: 'browser fixture', observation: 'Delivered.' }] });
-}
+import { company, expectState, Fixture, recordState, submitReport } from './workspace-fixture.ts';
 
 async function checkStack(page: Page, atlas = false) {
   const stack = page.locator(atlas ? '[data-area="stack"] .board-stack' : 'main.workspace');
@@ -238,6 +220,12 @@ test('each goal reads accepted of all, its latest result and its oldest turns by
     const rest = page.getByRole('button', { name: 'Open goals and conversations', exact: true });
     await expect(rest).toBeVisible();
     const early = page.locator('main').getByRole('region', { name: 'Goals', exact: true });
+    const flow = page.locator('main').getByRole('region', { name: 'Work flow' });
+    await expect(flow).toContainText('4 ready · 0 waiting · 4 reported');
+    expect(await flow.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await flow.locator('summary').click();
+    await expect(flow.locator('details')).toContainText('Ready part 3');
+    await flow.locator('summary').click();
     await expect(early.locator(`[data-goal="${large}"] [data-last]`)).toContainText(/^4 of 11 accepted · last accepted \d+m ago by You — Accepted part \d ↗$/);
     await expect(early.locator(`[data-goal="${small}"] [data-turn="${own}"]`)).toContainText('You · to assess the report');
     await expectState(views, 'first');
@@ -598,7 +586,7 @@ async function homeFixture(f: Fixture, page: Page) {
   await f.apply('fixture-codex', { operation: 'hold', thread: tasks[2]!, seconds: 60, reason: 'Wait for the gate' });
   const waiting = tasks[3]!;
   const waitingSortie = await take(waiting);
-  await f.apply('fixture-codex', { operation: 'wait', task: waiting, expected: (await f.thread(waiting)).basis.task!.expected, sortie: waitingSortie, reason: 'Need a reading.', resume_when: 'The private resume reason never shown on Home.', uncertain: false, commit: null });
+  await f.apply('fixture-codex', { operation: 'wait', task: waiting, expected: (await f.thread(waiting)).basis.task!.expected, sortie: waitingSortie, reason: 'Need a reading.', resume_when: 'The other service needs a new reading.', uncertain: false, commit: null });
   await f.apply('fixture-codex', { operation: 'promise', thread, source: source.event, body: 'Keep the dashboard readable on a phone.', deadline: '2026-12-01T00:00:00Z', outcome_kind: null, outcome_reference: null, outcome_phase: null });
   await f.apply('fixture-codex', { operation: 'promise', thread: notes, source: notesSource.event, body: 'Refresh the meeting notes after the next merge.', deadline: '2099-01-01T00:00:00Z', outcome_kind: null, outcome_reference: null, outcome_phase: null });
   await f.apply('fixture-codex', { operation: 'promise', thread, source: source.event, body: 'A withdrawn promise that Home must not show.', deadline: '2099-02-01T00:00:00Z', outcome_kind: null, outcome_reference: null, outcome_phase: null });
@@ -621,6 +609,9 @@ test('phone home shows decisions, promises, blocked work, recent change and goal
     await expect(page.getByRole('button', { name: 'Open goals and conversations', exact: true })).toBeVisible();
     const main = page.locator('main.workspace');
     await expect(main.locator('[data-decision]')).toContainText('Which scope should be reserved for this observation?');
+    await expect(main.locator('[data-decision]')).toBeInViewport();
+    await expect(main.getByRole('region', { name: 'Work flow' })).toContainText('The other service needs a new reading.');
+    await expect(main.getByRole('region', { name: 'Work flow' })).not.toContainText('Need a reading.');
     const promises = main.getByRole('region', { name: 'Promises', exact: true });
     await expect(promises.locator('[data-overdue="true"]')).toContainText('Overdue');
     await expect(promises.locator('[data-promise]')).toHaveCount(2);
@@ -662,7 +653,8 @@ test('phone home shows decisions, promises, blocked work, recent change and goal
     await expect(main.locator('[data-work-details]').first()).not.toHaveAttribute('open');
     const text = await main.innerText();
     expect(text).not.toContain('A withdrawn promise that Home must not show.');
-    expect(text).not.toContain('The private resume reason never shown on Home.');
+    // Goal pulses still keep raw resume prose off Home; only Work flow names the condition.
+    expect((await main.locator('[data-goal]').allInnerTexts()).join(' ')).not.toContain('The other service needs a new reading.');
     const waitingMission = (await f.state()).goals.find(g => g.work.some(w => w.task === waiting))!.mission;
     await main.locator(`[data-goal="${waitingMission}"] [data-work-details] summary`).click();
     await expect(main.locator(`[data-goal="${waitingMission}"] [data-turn="${waiting}"]`)).toBeVisible();
@@ -679,7 +671,7 @@ test('phone home shows decisions, promises, blocked work, recent change and goal
     expect(look).toContain('blocked 2');
     expect(look).toContain('blocked on_hold');
     expect(look).toContain(home.recent!.title);
-    expect(look).not.toContain('The private resume reason never shown on Home.');
+    expect(look).toContain('The other service needs a new reading.');
     expect(look).not.toContain('Accepted does not mean installed');
     await page.getByRole('button', { name: 'Open goals and conversations', exact: true }).click();
     await expect(page.getByRole('region', { name: 'Everything else whiteboard', exact: true })).toBeVisible();
@@ -730,4 +722,26 @@ test('phone home shows missing company lead, WIP limit and standing checks as vi
   await expect(main.locator('[data-stall="conditions"] a')).toHaveAttribute('href', /area%3Aac%3Acompany|area:ac:company/);
   await expect(main.locator('[data-build-details]')).toHaveCount(0);
   await page.screenshot({ path: info.outputPath('home-stalled-390.png') });
+});
+
+test('work flow shows the overflow count beyond twelve conversations and routes to all of them', async ({ browser }) => {
+  test.setTimeout(60000);
+  const f = new Fixture();
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  try {
+    await f.start();
+    for (let i = 0; i < 14; i++) await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: `Unworked commander request ${i + 1}`, session: null });
+    await f.openAuthenticated(page);
+    const flow = page.locator('main').getByRole('region', { name: 'Work flow' });
+    await expect(flow).toContainText('Commander threads to check 14');
+    const details = flow.locator('details').filter({ hasText: 'More alerts and conversations' });
+    await expect(details.locator('summary')).toContainText('2 more conversations');
+    await details.locator('summary').click();
+    const all = details.getByRole('link', { name: /All conversations · 2 more/ });
+    await expect(all).toBeVisible();
+    await expect(all).toHaveAttribute('href', /recent/);
+    await all.click();
+    await expect(page.locator('nav').getByRole('region', { name: 'Recent conversations' })).toBeVisible();
+  } finally { await context.close(); await f.close(); }
 });

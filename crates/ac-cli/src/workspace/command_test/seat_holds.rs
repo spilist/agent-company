@@ -68,6 +68,14 @@ fn landing_ready_reports_block_starts_at_the_tick() {
             json!({"operation":"report","task":task,"expected":w.basis_for(task),"sortie":sortie,"summary":format!("Landed {i}"),"commit":"a".repeat(40),"evidence":[{"reference":"fixture","observation":"Reported"}]}),
         );
     }
+    let flow = &w.show()["home"]["flow"];
+    assert_eq!(flow.to_string().matches("missing ac:queue").count(), 3);
+    assert!(
+        flow["summary"]
+            .as_str()
+            .unwrap()
+            .contains("3 outside queue")
+    );
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
     db.execute_batch("CREATE TABLE landing_checks(report TEXT PRIMARY KEY,snapshot TEXT);
         CREATE TABLE landing_progress(task TEXT PRIMARY KEY, report TEXT, status TEXT);
@@ -173,5 +181,234 @@ fn ten_recorded_slots_count_only_the_claimable_five() {
         .find(|w| w["task"] == task)
         .unwrap();
     assert_eq!(row["start"]["grounds"], grounds);
+    assert!(view["home"]["flow"].to_string().contains(&grounds));
+    w.stop();
+}
+
+#[test]
+fn flow_explains_waiting_worker_and_queue_freeze_in_look() {
+    let w = Workspace::new();
+    w.open();
+    let task = "ws-request-task";
+    let take = w.apply(
+        "pick",
+        "worker-a",
+        json!({"operation":"take","task":task,"expected":w.basis()}),
+    );
+    let unknown = w.show()["home"]["flow"]["alerts"].to_string();
+    assert!(
+        unknown.contains("worker-a") && unknown.contains("assignment without machine record"),
+        "{unknown}"
+    );
+    let ledger = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    ledger.execute("INSERT OR REPLACE INTO workspace_receivers(session,document) VALUES('worker-a',?1)",[json!({"session":"worker-a","receiver":"unmatched","detail":"","observed_at":take["result"]["recorded_at"]}).to_string()]).unwrap();
+    assert!(
+        w.show()["home"]["flow"]["alerts"]
+            .to_string()
+            .contains("pane closed")
+    );
+    w.apply("pause", "worker-a", json!({"operation":"wait","task":task,"expected":w.basis(),"sortie":take["result"]["key"],"reason":"Waiting for main","resume_when":"main releases the slot","uncertain":false}));
+    w.apply("faults","worker-b",json!({"operation":"observe","valid_seconds":600,"readings":[
+        {"subject":"red main","level":"attention","summary":"merges frozen"},
+        {"subject":"Remote worker · peer","level":"attention","summary":"service PATH missing CLI · 403"}
+    ]}));
+    let db = rusqlite::Connection::open(w.store.join("worker-resume.sqlite")).unwrap();
+    db.execute_batch("CREATE TABLE seat_state(key TEXT PRIMARY KEY,value TEXT); INSERT INTO seat_state VALUES('reason','restart limit reached · ws-ready-task');").unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .args(["workspace", "look"])
+        .arg(&w.endpoint)
+        .arg(w.credential("commander"))
+        .output()
+        .unwrap();
+    let lines = String::from_utf8(output.stdout).unwrap();
+    for expected in [
+        "0 ready · 1 waiting",
+        "main releases the slot",
+        "restart limit reached · ws-ready-task",
+        "red main",
+        "merges frozen",
+        "PATH missing CLI · 403",
+    ] {
+        assert!(lines.contains(expected), "{expected} missing in {lines}");
+    }
+    assert!(!lines.contains("Waiting for main"), "{lines}");
+}
+
+#[test]
+fn flow_uses_active_reservation_not_older_blocked_report() {
+    let mut w = Workspace::empty();
+    w.start();
+    let mut source = None;
+    let mut tasks = Vec::new();
+    for (i, title) in [(1, "Older blocked"), (2, "Newer publishing")] {
+        let opened = w.apply(&format!("flow-open-{i}"), "commander", json!({"operation":"open","title":title,"body":"Queue case","requirements":"Report","consumer":"commander","session":null}));
+        if source.is_none() {
+            source = Some(w.show()["comments"][0]["source"].clone());
+        }
+        let task = opened["result"]["object"].as_str().unwrap().to_owned();
+        let worker = format!("flow-worker-{i}");
+        w.apply(&format!("flow-register-{i}"), "commander", json!({"operation":"register","session":worker,"engine":"claude","provider_session":worker,"label":worker}));
+        assert!(
+            Command::new(env!("CARGO_BIN_EXE_ac"))
+                .args(["workspace", "key"])
+                .arg(&w.store)
+                .arg(&worker)
+                .output()
+                .unwrap()
+                .status
+                .success()
+        );
+        w.apply(&format!("flow-grant-{i}"), "commander", json!({"operation":"grant","session":worker,"scope":{"kind":"company"},"capabilities":["work"],"source":source.clone().unwrap(),"reason":"Queue fixture"}));
+        let take = w.apply(
+            &format!("flow-take-{i}"),
+            &worker,
+            json!({"operation":"take","task":task,"expected":w.basis_for(&task)}),
+        );
+        w.apply(&format!("flow-report-{i}"), &worker, json!({"operation":"report","task":task,"expected":w.basis_for(&task),"sortie":take["result"]["key"],"summary":"Done","commit":"a".repeat(40),"gate":{"status":"pass","observation":"fixture"},"evidence":[{"reference":"ac:queue","observation":"routine"}]}));
+        tasks.push(task);
+    }
+    w.stop();
+    let root = w.directory.path();
+    std::fs::write(root.join("builtin-landing"), "").unwrap();
+    std::fs::write(root.join("serial-queue"), "").unwrap();
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.execute_batch("CREATE TABLE IF NOT EXISTS landing_progress(task TEXT PRIMARY KEY,report TEXT,status TEXT); CREATE TABLE IF NOT EXISTS landing_checks(report TEXT PRIMARY KEY,snapshot TEXT);").unwrap();
+    for (i, task) in tasks.iter().enumerate() {
+        let report: String = db
+            .query_row(
+                "SELECT json_extract(document,'$.latest_report') FROM tasks WHERE id=?1",
+                [task],
+                |r| r.get(0),
+            )
+            .unwrap();
+        db.execute(
+            "INSERT OR REPLACE INTO landing_progress VALUES(?1,?2,?3)",
+            rusqlite::params![task, report, if i == 0 { "retry" } else { "active" }],
+        )
+        .unwrap();
+        let snapshot = if i == 0 {
+            json!({"blocked":"older hold"})
+        } else {
+            json!({"publishing":true})
+        };
+        db.execute(
+            "INSERT OR REPLACE INTO landing_checks VALUES(?1,?2)",
+            rusqlite::params![report, snapshot.to_string()],
+        )
+        .unwrap();
+    }
+    w.start();
+    let flow = w.show()["home"]["flow"].clone();
+    assert!(
+        flow["queue"].as_str().unwrap().contains("Newer publishing"),
+        "{flow}"
+    );
+    assert!(
+        flow["queue"].as_str().unwrap().contains("publishing"),
+        "{flow}"
+    );
+    assert!(flow["alerts"].to_string().contains("older hold"), "{flow}");
+    db.execute(
+        "UPDATE landing_progress SET status='active' WHERE task=?1",
+        [&tasks[0]],
+    )
+    .unwrap();
+    db.execute("UPDATE landing_checks SET snapshot='{}' WHERE report=(SELECT report FROM landing_progress WHERE task=?1)", [&tasks[0]]).unwrap();
+    let flow = w.show()["home"]["flow"].clone();
+    assert!(
+        flow["queue"].as_str().unwrap().contains("Newer publishing"),
+        "{flow}"
+    );
+    db.execute(
+        "UPDATE landing_progress SET status='retry' WHERE task=?1",
+        [&tasks[0]],
+    )
+    .unwrap();
+    db.execute("UPDATE landing_checks SET snapshot='{}' WHERE report=(SELECT report FROM landing_progress WHERE task=?1)", [&tasks[1]]).unwrap();
+    let flow = w.show()["home"]["flow"].clone();
+    assert!(
+        flow["queue"].as_str().unwrap().contains("Newer publishing"),
+        "{flow}"
+    );
+    assert!(
+        !flow["queue"].as_str().unwrap().contains("· publishing ·"),
+        "{flow}"
+    );
+    db.execute(
+        "UPDATE landing_progress SET status='retry' WHERE task=?1",
+        [&tasks[1]],
+    )
+    .unwrap();
+    let flow = w.show()["home"]["flow"].clone();
+    assert!(
+        !flow["queue"].as_str().unwrap().contains("Newer publishing"),
+        "{flow}"
+    );
+    w.stop();
+}
+
+#[test]
+fn flow_waiting_worker_uses_routed_session_and_resume_condition() {
+    let mut w = Workspace::new();
+    w.open();
+    let task = "ws-request-task";
+    let take = w.apply(
+        "pick",
+        "worker-a",
+        json!({"operation":"take","task":task,"expected":w.basis()}),
+    );
+    w.apply(
+        "waiting",
+        "worker-a",
+        json!({"operation":"wait","task":task,"expected":w.basis(),"sortie":take["result"]["key"],"reason":"Report summary differs","resume_when":"Explicit resume condition differs","uncertain":false}),
+    );
+    let flow = w.show()["home"]["flow"].clone();
+    let rendered = flow.to_string();
+    assert!(rendered.contains("worker-a"), "{flow}");
+    assert!(
+        rendered.contains("Explicit resume condition differs"),
+        "{flow}"
+    );
+    assert!(!rendered.contains("Report summary differs"), "{flow}");
+    assert!(!rendered.contains("main · resume"), "{flow}");
+    w.stop();
+}
+
+#[test]
+fn flow_reports_hidden_conversations_beyond_twelve() {
+    let mut w = Workspace::new();
+    for i in 0..12 {
+        w.apply(
+            &format!("thread-{i}"),
+            "commander",
+            json!({"operation":"discuss","target":{"kind":"main"},"body":format!("Unworked commander request {i}"),"session":null}),
+        );
+    }
+    let flow = w.show()["home"]["flow"].clone();
+    assert_eq!(flow["requests"].as_array().unwrap().len(), 12, "{flow}");
+    assert_eq!(flow["requests_more"], 0, "{flow}");
+    w.apply(
+        "thread-extra",
+        "commander",
+        json!({"operation":"discuss","target":{"kind":"main"},"body":"Unworked commander request extra","session":null}),
+    );
+    let flow = w.show()["home"]["flow"].clone();
+    assert_eq!(flow["requests"].as_array().unwrap().len(), 12, "{flow}");
+    assert_eq!(flow["requests_more"], 1, "{flow}");
+    assert!(
+        flow["summary"]
+            .as_str()
+            .unwrap()
+            .contains("Commander threads to check 13"),
+        "{flow}"
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .args(["workspace", "look"])
+        .arg(&w.endpoint)
+        .arg(w.credential("commander"))
+        .output()
+        .unwrap();
+    let lines = String::from_utf8(output.stdout).unwrap();
+    assert!(lines.contains("requests more 1"), "{lines}");
     w.stop();
 }
