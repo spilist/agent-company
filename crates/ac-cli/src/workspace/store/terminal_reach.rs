@@ -40,11 +40,13 @@ pub(super) fn load(
     let boundary = |found: &Option<Found>| found.as_ref().and_then(|f| f.archived_through.clone());
     let hooks =
         |found: &Option<Found>| captured_after(&hook, provider_session, boundary(found).as_deref());
-    let (imported, mut pending, log) =
-        refresh_log(root, provider_session, &hook, budget, hooks(&found));
-    if imported {
+    let refreshed = refresh_log(root, provider_session, &hook, budget, hooks(&found));
+    let mut pending = refreshed.pending;
+    let mut log = refreshed.log;
+    if refreshed.imported {
         found = read();
-        pending = hooks(&found);
+        let fallback = hooks(&found);
+        (pending, log) = refreshed.settled(root, provider_session, fallback);
     }
     let reach = Reach {
         session: provider_session.to_owned(),
@@ -63,30 +65,107 @@ pub(super) fn catch_up(root: &Path) {
     }
 }
 
+struct Refreshed {
+    imported: bool,
+    pending: Option<u64>,
+    log: Log,
+    located: Option<(String, PathBuf, refresh::Watch)>,
+}
+
+impl Refreshed {
+    fn settled(mut self, root: &Path, session: &str, fallback: Option<u64>) -> (Option<u64>, Log) {
+        let Some((agent, path, mut watch)) = self.located.take() else {
+            return (self.pending, self.log);
+        };
+        let head = archived_head(root, session, &path);
+        let log = watch.log(head.as_ref());
+        let (pending, _) = pending_for(
+            &agent,
+            root,
+            session,
+            &path,
+            head.as_ref(),
+            &watch,
+            log,
+            fallback,
+        );
+        (pending, log)
+    }
+}
+
 fn refresh_log(
     root: &Path,
     session: &str,
     hook: &Path,
     budget: &mut Budget,
     fallback: Option<u64>,
-) -> (bool, Option<u64>, Log) {
+) -> Refreshed {
     let Some((agent, path)) = log_of(hook, session) else {
-        return (false, fallback, Log::Unlocated);
+        return Refreshed {
+            imported: false,
+            pending: fallback,
+            log: Log::Unlocated,
+            located: None,
+        };
     };
     let mut watch = refresh::Watch::new(root, session, &path, budget);
     let head = archived_head(root, session, &path);
     let log = watch.log(head.as_ref());
-    let archived = head.as_ref().map_or(0, |head| head.consumed);
-    let pending = match watch.length() {
-        _ if matches!(log, Log::Changed | Log::Unverified) => None,
-        Some(bytes) if bytes > archived && watch.inline() => {
-            new_person_events(&agent, root, session, &path, archived, bytes)
-        }
-        Some(bytes) if bytes > archived => None,
-        _ => fallback,
+    let (pending, needed) = pending_for(
+        &agent,
+        root,
+        session,
+        &path,
+        head.as_ref(),
+        &watch,
+        log,
+        fallback,
+    );
+    let imported = watch.refresh(&agent, needed, budget);
+    Refreshed {
+        imported,
+        pending,
+        log: if imported { Log::Matches } else { log },
+        located: Some((agent, path, watch)),
+    }
+}
+
+fn pending_for(
+    agent: &str,
+    root: &Path,
+    session: &str,
+    log_path: &Path,
+    head: Option<&Head>,
+    watch: &refresh::Watch,
+    log: Log,
+    fallback: Option<u64>,
+) -> (Option<u64>, bool) {
+    if matches!(log, Log::Changed | Log::Unverified) {
+        return (None, true);
+    }
+    let Some(bytes) = watch.length() else {
+        return (fallback, fallback != Some(0));
     };
-    let imported = watch.refresh(&agent, pending != Some(0), budget);
-    (imported, pending, if imported { Log::Matches } else { log })
+    let archived = head.map_or(0, |head| head.consumed);
+    if bytes <= archived {
+        return (fallback, fallback != Some(0));
+    }
+    if !watch.inline() {
+        return (None, true);
+    }
+    match tail_events(agent, root, session, log_path, archived, bytes) {
+        None => (None, true),
+        Some(tail) if tail.partial => {
+            let known = tail.person.max(fallback.unwrap_or(0));
+            ((known > 0).then_some(known), tail.person > 0)
+        }
+        Some(tail) => (Some(tail.person), tail.person > 0),
+    }
+}
+
+struct Tail {
+    person: u64,
+    partial: bool,
 }
 
 fn log_of(store: &Path, session: &str) -> Option<(String, PathBuf)> {
@@ -122,20 +201,24 @@ fn archived_head(root: &Path, session: &str, log: &Path) -> Option<Head> {
     .ok()
 }
 
-fn new_person_events(
+fn tail_events(
     agent: &str,
     root: &Path,
     session: &str,
     log: &Path,
     archived: u64,
     current: u64,
-) -> Option<u64> {
+) -> Option<Tail> {
     let mut file = std::fs::File::open(log).ok()?;
     file.seek(SeekFrom::Start(archived)).ok()?;
     let mut bytes = Vec::new();
     file.take(current - archived).read_to_end(&mut bytes).ok()?;
+    if bytes.len() as u64 != current - archived {
+        return None;
+    }
+    let partial = !bytes.is_empty() && !bytes.ends_with(b"\n");
     let Some(last) = bytes.iter().rposition(|byte| *byte == b'\n') else {
-        return Some(0);
+        return Some(Tail { person: 0, partial });
     };
     let adapter = ac_agents::agent(agent)?;
     let mut events = Vec::new();
@@ -183,12 +266,13 @@ fn new_person_events(
             }
         })
         .collect();
-    Some(
-        attribute_all(&rows)
+    Some(Tail {
+        person: attribute_all(&rows)
             .into_iter()
             .filter(|sender| *sender == Sender::Person)
             .count() as u64,
-    )
+        partial,
+    })
 }
 
 fn captured_after(store: &Path, session: &str, through: Option<&str>) -> Option<u64> {

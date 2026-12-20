@@ -1,5 +1,9 @@
 use super::*;
-use std::{fs, io::Write, time::Instant};
+use std::{
+    fs,
+    io::Write,
+    time::{Duration, Instant},
+};
 
 const A: &str = "fixture-worker-a";
 const B: &str = "fixture-worker-b";
@@ -138,4 +142,119 @@ fn aggregate_backlog() {
 #[test]
 fn oversized_backlog() {
     backlog(1100 * 1024);
+}
+
+fn events(body: &Value) -> Vec<String> {
+    body["terminal"]["statements"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["event"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn positive_hook_survives_a_partial_last_line_until_the_line_ends() {
+    let (w, home) = setup();
+    let _journal = w.hold_revision();
+    let path = home.join("a.jsonl");
+    log(&path, &[typed(A, "first", 1, "First archived word.")]);
+    import(&w, &path);
+    let mut file = fs::OpenOptions::new().append(true).open(&path).unwrap();
+    write!(file, "{}", typed(A, "last", 6, "Last terminal word.")).unwrap();
+    hook(&home, &[(A, &path, at(6))]);
+    let (status, tag, body) = state(&w, None);
+    assert_eq!(status, 200, "{body}");
+    let tag = tag.unwrap();
+    assert_eq!(events(&body), ["first"], "{body}");
+    assert_eq!(body["terminal"]["captured_later"], 1, "{body}");
+    assert_eq!(
+        reach_of(&body["terminal"], A)["captured_later"],
+        1,
+        "{body}"
+    );
+    assert_eq!(reach_of(&body["terminal"], A)["log"], "matches", "{body}");
+    assert_eq!(state(&w, Some(&tag)).0, 304);
+    writeln!(file).unwrap();
+    let (status, next, body) = state(&w, Some(&tag));
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(events(&body), ["first", "last"], "{body}");
+    assert_eq!(body["terminal"]["captured_later"], 0, "{body}");
+    assert_eq!(
+        reach_of(&body["terminal"], A)["captured_later"],
+        0,
+        "{body}"
+    );
+    assert_eq!(state(&w, next.as_deref()).0, 304);
+}
+
+#[test]
+fn completed_row_before_a_partial_last_line_is_shown_without_hiding_the_partial_input() {
+    let (w, home) = setup();
+    let _journal = w.hold_revision();
+    let path = home.join("a.jsonl");
+    log(&path, &[typed(A, "first", 1, "First archived word.")]);
+    import(&w, &path);
+    let mut file = fs::OpenOptions::new().append(true).open(&path).unwrap();
+    write!(
+        file,
+        "{}\n{}",
+        typed(A, "second", 6, "Second complete word."),
+        typed(A, "third", 7, "Third partial word.")
+    )
+    .unwrap();
+    hook(&home, &[(A, &path, at(6)), (A, &path, at(7))]);
+    let (status, tag, body) = state(&w, None);
+    assert_eq!(status, 200, "{body}");
+    let mut tag = tag.unwrap();
+    assert_eq!(events(&body), ["first", "second"], "{body}");
+    assert_eq!(body["terminal"]["captured_later"], 1, "{body}");
+    assert_eq!(
+        reach_of(&body["terminal"], A)["captured_later"],
+        1,
+        "{body}"
+    );
+    let (status, next, body) = state(&w, Some(&tag));
+    assert_eq!(status, 200, "{body}");
+    tag = next.unwrap();
+    assert_eq!(events(&body), ["first", "second"], "{body}");
+    assert_eq!(body["terminal"]["captured_later"], 1, "{body}");
+    assert_eq!(state(&w, Some(&tag)).0, 304);
+    writeln!(file).unwrap();
+    std::thread::sleep(Duration::from_secs(11));
+    let (status, next, body) = state(&w, Some(&tag));
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(events(&body), ["first", "second", "third"], "{body}");
+    assert_eq!(body["terminal"]["captured_later"], 0, "{body}");
+    assert_eq!(state(&w, next.as_deref()).0, 304);
+}
+
+#[test]
+fn a_partial_tail_without_a_positive_hook_is_unknown_not_zero() {
+    let (w, home) = setup();
+    let _journal = w.hold_revision();
+    let path = home.join("a.jsonl");
+    log(&path, &[typed(A, "first", 5, "First.")]);
+    import(&w, &path);
+    let mut file = fs::OpenOptions::new().append(true).open(&path).unwrap();
+    write!(file, "{}", typed(A, "last", 5, "Last")).unwrap();
+    hook(&home, &[(A, &path, at(5))]);
+    let shown = w.show()["terminal"].clone();
+    assert_eq!(
+        shown["statements"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["event"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["first"],
+        "{shown}"
+    );
+    assert_eq!(shown["captured_later"], Value::Null, "{shown}");
+    assert_eq!(
+        reach_of(&shown, A)["captured_later"],
+        Value::Null,
+        "{shown}"
+    );
+    assert_eq!(reach_of(&shown, A)["log"], "matches", "{shown}");
 }

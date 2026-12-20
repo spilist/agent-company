@@ -74,6 +74,7 @@ impl Default for Budget {
     }
 }
 
+#[derive(Clone)]
 pub(super) struct Watch {
     key: Key,
     path: PathBuf,
@@ -138,7 +139,7 @@ impl Watch {
         self.inline
     }
 
-    pub fn refresh(self, agent: &str, needed: bool, budget: &mut Budget) -> bool {
+    pub fn refresh(&mut self, agent: &str, needed: bool, budget: &mut Budget) -> bool {
         let mut tried = TRIED.lock().unwrap_or_else(|e| e.into_inner());
         let a = tried.entry(self.key.clone()).or_default();
         if a.path != self.path {
@@ -159,7 +160,7 @@ impl Watch {
         let wait = self.inline;
         if QUEUE
             .try_send(Job {
-                watch: self,
+                watch: self.clone(),
                 agent: agent.to_owned(),
                 done,
             })
