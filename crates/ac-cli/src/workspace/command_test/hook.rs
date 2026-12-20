@@ -313,9 +313,8 @@ fn codex_main_gets_one_private_reminder_per_change_without_claiming_input() {
         format!("{}\n/missing\nmain\n", w.endpoint),
     )
     .unwrap();
-    let failed = |event, fields| -> Value {
-        serde_json::from_str(&said(hook_for(&w, event, fields, &broken, "codex"))).unwrap()
-    };
+    let spoken = |event, fields| said(hook_for(&w, event, fields, &broken, "codex"));
+    let failed = |event, fields| -> Value { serde_json::from_str(&spoken(event, fields)).unwrap() };
     let tool = failed("PreToolUse", json!({"tool_name":"Read"}));
     let context = &tool["hookSpecificOutput"]["additionalContext"];
     assert!(
@@ -327,17 +326,7 @@ fn codex_main_gets_one_private_reminder_per_change_without_claiming_input() {
     let stop = failed("Stop", json!({"stop_hook_active":false}));
     assert_eq!(stop["decision"], "block");
     assert_eq!(stop["reason"], *context);
-    assert_eq!(
-        said(hook_for(
-            &w,
-            "Stop",
-            json!({"stop_hook_active":true}),
-            &broken,
-            "codex"
-        )),
-        "",
-        "the same outage is not told again after the continuation"
-    );
+    assert_eq!(spoken("Stop", json!({"stop_hook_active":true})), "");
     say(&w, "commander", &thread, "another");
     let file = std::fs::File::open(runtime.join("agent-company/reply-hint").join(OWN)).unwrap();
     file.lock().unwrap();
@@ -503,107 +492,7 @@ fn owed_reply_blocks_stop_and_overdue_tools_until_a_reply_is_recorded() {
     );
 }
 
-fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
-    std::fs::create_dir_all(to).unwrap();
-    for entry in std::fs::read_dir(from).unwrap() {
-        let entry = entry.unwrap();
-        std::fs::copy(entry.path(), to.join(entry.file_name())).unwrap();
-    }
-}
-
-fn told(output: &str) -> Option<String> {
-    let value: Value = serde_json::from_str(output).ok()?;
-    value["systemMessage"].as_str().map(str::to_owned)
-}
-
-#[test]
-fn one_unroutable_reply_is_held_and_told_once_while_the_others_stay_gated() {
-    let (mut w, _stand, good) = begun(
-        "claude",
-        vec![pane("%1", "claude", OWN, "working", json!({}))],
-    );
-    bind_main(&w);
-    w.apply("second","commander",json!({"operation":"open","title":"Second","body":"Second body","requirements":"x","session":"worker-a","consumer":"commander"}));
-    w.stop();
-    w.start();
-    let _ = handed(&w);
-    let held = w.show()["threads"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|t| t["id"].as_str().unwrap().to_owned())
-        .find(|id| *id != good)
-        .unwrap();
-    age_reply(&w, "request");
-    sql(
-        &w,
-        "UPDATE workspace_comments SET recorded_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','-181 seconds') WHERE id='second'",
-    );
-    let run = w.directory.path().join("run/agent-company");
-    let partial = w.directory.path().join("partial");
-    std::fs::create_dir_all(partial.join("agent-company/pending")).unwrap();
-    std::fs::copy(
-        run.join("pending").join(OWN),
-        partial.join("agent-company/pending").join(OWN),
-    )
-    .unwrap();
-    copy_dir(
-        &run.join("replies").join(&good),
-        &partial.join("agent-company/replies").join(&good),
-    );
-    let call = |event: &str, more: Value| said(hook_in(&w, event, more, &partial));
-    let read = json!({"tool_name":"Read","tool_input":{}});
-    let first = call("PreToolUse", read.clone());
-    let output: Value = serde_json::from_str(&first).unwrap();
-    // The good reply is still gated and answerable; the held one is named, never offered a reply command.
-    assert_eq!(
-        output["hookSpecificOutput"]["permissionDecision"], "deny",
-        "{first}"
-    );
-    let reason = output["hookSpecificOutput"]["permissionDecisionReason"]
-        .as_str()
-        .unwrap();
-    assert!(
-        reason.contains(&format!("ac workspace reply {good} ")),
-        "{reason}"
-    );
-    assert!(!reason.contains(&format!("reply {held} ")), "{reason}");
-    assert!(
-        told(&first).is_some_and(|m| m.contains(&held) && m.contains("reply route")),
-        "{first}"
-    );
-    // The same fault repeated, on every tool call, is not told again and the gate stays.
-    let mut warnings = 0;
-    for _ in 0..5 {
-        let again = call("PreToolUse", read.clone());
-        warnings += usize::from(told(&again).is_some());
-        assert_eq!(
-            serde_json::from_str::<Value>(&again).unwrap()["hookSpecificOutput"]["permissionDecision"],
-            "deny"
-        );
-    }
-    assert_eq!(warnings, 0, "one fault, one notice per channel");
-    // Stop is its own channel: told once, still blocking for the good reply only.
-    let stop = call("Stop", json!({}));
-    let output: Value = serde_json::from_str(&stop).unwrap();
-    assert_eq!(output["decision"], "block");
-    assert!(told(&stop).is_some_and(|m| m.contains(&held)));
-    assert!(
-        !output["reason"]
-            .as_str()
-            .unwrap()
-            .contains(&format!("reply {held} "))
-    );
-    assert!(told(&call("Stop", json!({}))).is_none());
-    // Recovery clears the memory; the same fault returning is told again.
-    copy_dir(
-        &run.join("replies").join(&held),
-        &partial.join("agent-company/replies").join(&held),
-    );
-    assert!(told(&call("PreToolUse", read.clone())).is_none());
-    std::fs::remove_dir_all(partial.join("agent-company/replies").join(&held)).unwrap();
-    assert!(told(&call("PreToolUse", read)).is_some_and(|m| m.contains(&held)));
-}
-
+#[path = "hook_fault.rs"]
+mod hook_fault;
 #[path = "peer_request.rs"]
 mod peer_request;
