@@ -13,14 +13,7 @@ use crate::{
 use ac_agents::{Agent, Hook, Moment};
 use rusqlite::Connection;
 use serde_json::{Value, json};
-use std::{
-    collections::BTreeMap,
-    fs,
-    io::Read,
-    path::Path,
-    sync::Mutex,
-    time::Duration,
-};
+use std::{collections::BTreeMap, fs, path::Path, sync::Mutex, time::Duration};
 
 mod capability;
 use capability::escape_available;
@@ -172,8 +165,6 @@ fn safe_command(event: &Value) -> bool {
             Some("reply" | "ask" | "resolve" | "show")
         )
     )
-}
-
 }
 
 pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {

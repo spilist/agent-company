@@ -13,6 +13,17 @@ pub(super) fn folder(name: &str) -> Option<PathBuf> {
     Some(PathBuf::from(runtime).join("agent-company").join(name))
 }
 
+pub(super) fn retire_session(session: &str) {
+    if validate_key(session).is_ok() {
+        for name in ["reply-fault", "reply-error", "reply-stop", "reply-hint"] {
+            if let Some(dir) = folder(name) {
+                let _ = fs::remove_file(dir.join(session));
+            }
+        }
+    }
+    crate::conversations::retire_session_state(session);
+}
+
 fn open_directory(dir: &Path) -> Result<fs::File> {
     if !dir.symlink_metadata()?.is_dir() {
         return Err("Expected a reply directory".into());

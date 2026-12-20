@@ -3,7 +3,7 @@ use sha2_10::{Digest, Sha256};
 use std::{
     env,
     fs::{self, File, Permissions},
-    io::{self, Read, Write},
+    io::{self, Read, Seek, Write},
     os::unix::fs::{MetadataExt, PermissionsExt, symlink},
     path::{Path, PathBuf},
     process::{Command, Stdio},
@@ -226,45 +226,111 @@ fn run(provider: &str, pending: bool, event: Option<&str>, warning: impl Fn(&str
     Ok(())
 }
 
-fn first_notice(provider: &str, session: &str, message: &str, record: bool) -> bool {
+fn event_input(pending: bool) -> Result<Option<String>> {
+    if pending {
+        return pending_event();
+    }
+    let mut event = String::new();
+    io::stdin().read_to_string(&mut event)?;
+    Ok((!event.is_empty()).then_some(event))
+}
+
+fn event_session(event: Option<&str>) -> Option<String> {
+    let value: serde_json::Value = serde_json::from_str(event?).ok()?;
+    let session = value["session_id"].as_str().filter(|s| !s.is_empty())?;
+    Some(session.to_owned())
+}
+
+fn session_key(session: &str) -> String {
+    format!("{:x}", Sha256::digest(session.as_bytes()))
+}
+
+fn fault_path(runtime: &std::ffi::OsStr, provider: &str, session: &str, cwd: &Path) -> PathBuf {
+    let place = format!(
+        "{:x}",
+        Sha256::digest(format!("{provider}\n{}", cwd.display()))
+    );
+    PathBuf::from(runtime)
+        .join("agent-company/context-fault")
+        .join(session_key(session))
+        .join(place)
+}
+
+fn first_notice(provider: &str, session: Option<&str>, message: &str, record: bool) -> bool {
+    let Some(session) = session.filter(|s| !s.is_empty()) else {
+        return record;
+    };
     let Some(runtime) = env::var_os("XDG_RUNTIME_DIR").filter(|dir| !dir.is_empty()) else {
         return record;
     };
     let Ok(cwd) = env::current_dir() else {
         return record;
     };
-    let name = format!(
-        "{:x}",
-        Sha256::digest(format!("{provider}\n{session}\n{}", cwd.display()))
-    );
-    let dir = PathBuf::from(runtime).join("agent-company/context-fault");
-    let path = dir.join(name);
+    let path = fault_path(&runtime, provider, session, &cwd);
     if !record {
-        let _ = fs::remove_file(path);
+        let _ = fs::remove_file(&path);
+        if let Some(dir) = path.parent() {
+            let _ = fs::remove_dir(dir);
+        }
         return false;
     }
-    if fs::read_to_string(&path).is_ok_and(|saved| saved == message) {
+    let Some(dir) = path.parent() else {
+        return true;
+    };
+    if fs::create_dir_all(dir).is_err() {
+        return true;
+    }
+    let Ok(mut file) = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(&path)
+    else {
+        return true;
+    };
+    if file.lock().is_err() {
+        return true;
+    }
+    let mut saved = String::new();
+    if file.read_to_string(&mut saved).is_err() {
+        return true;
+    }
+    if saved == message {
         return false;
     }
-    let _ = fs::create_dir_all(&dir).and_then(|()| fs::write(&path, message));
+    if file.set_len(0).is_err()
+        || file.rewind().is_err()
+        || file.write_all(message.as_bytes()).is_err()
+        || file.set_len(message.len() as u64).is_err()
+    {
+        return true;
+    }
     true
 }
 
+pub(crate) fn retire_session_state(session: &str) {
+    let Some(runtime) = env::var_os("XDG_RUNTIME_DIR").filter(|dir| !dir.is_empty()) else {
+        return;
+    };
+    let dir = PathBuf::from(runtime)
+        .join("agent-company/context-fault")
+        .join(session_key(session));
+    let _ = fs::remove_dir_all(dir);
+}
+
 pub(super) fn launch(provider: &str, pending: bool) {
-    let input = if pending { pending_event() } else { Ok(None) };
+    let input = event_input(pending);
     if pending && matches!(input, Ok(None)) {
         return;
     }
     let event = input.as_ref().ok().and_then(|v| v.as_deref());
-    let session = event
-        .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw).ok())
-        .and_then(|value| value["session_id"].as_str().map(str::to_owned))
-        .unwrap_or_default();
+    let session = event_session(event);
     let warned = std::cell::Cell::new(false);
     let warning = |message: &str| {
         warned.set(true);
         let reason = format!("{message} Run cargo xtask context-hook-build.");
-        if !first_notice(provider, &session, &reason, true) {
+        if !first_notice(provider, session.as_deref(), &reason, true) {
             return;
         }
         if let Some(agent) = ac_agents::agent(provider)
@@ -283,7 +349,7 @@ pub(super) fn launch(provider: &str, pending: bool) {
         )
     }
     if !warned.get() {
-        first_notice(provider, &session, "", false);
+        first_notice(provider, session.as_deref(), "", false);
     }
 }
 

@@ -114,3 +114,88 @@ fn one_unroutable_reply_is_held_and_told_once_while_the_others_stay_gated() {
     let notices = children.into_iter().filter_map(|c| told(&said(c))).count();
     assert_eq!(notices, 1, "concurrent hooks tell one new fault once");
 }
+
+#[test]
+fn ending_a_session_removes_only_its_fault_state() {
+    use sha2_10::{Digest, Sha256};
+    let (w, _stand, _thread) = begun("codex", vec![]);
+    let source = w.show()["comments"][0]["source"].clone();
+    for id in ["worker-a", "automat"] {
+        w.apply(
+            &format!("grant-{id}"),
+            "commander",
+            json!({"operation":"grant","session":id,"scope":{"kind":"company"},"capabilities":["work"],"source":source,"reason":"Fixture execution authority"}),
+        );
+    }
+    bind_main(&w);
+    let runtime = w.directory.path().join("run/agent-company");
+    let dirs = ["reply-fault", "reply-error", "reply-stop", "reply-hint"];
+    let sessions = ["thread-worker-a", "thread-automat", "thread-other"];
+    for dir in dirs {
+        std::fs::create_dir_all(runtime.join(dir)).unwrap();
+        for session in sessions {
+            std::fs::write(runtime.join(dir).join(session), "state").unwrap();
+        }
+    }
+    let key = |session: &str| format!("{:x}", Sha256::digest(session.as_bytes()));
+    for session in sessions {
+        let dir = runtime.join("context-fault").join(key(session));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("place"), "fault").unwrap();
+    }
+    w.apply(
+        "revoke-a",
+        "commander",
+        json!({"operation":"revoke","grant":"grant-worker-a","reason":"The worker session ended"}),
+    );
+    for dir in dirs {
+        assert!(
+            runtime.join(dir).join("thread-worker-a").exists(),
+            "still main: {dir}"
+        );
+        assert!(runtime.join(dir).join("thread-other").exists(), "{dir}");
+    }
+    assert!(
+        runtime
+            .join("context-fault")
+            .join(key("thread-worker-a"))
+            .exists()
+    );
+    w.apply(
+        "rotate-main",
+        "commander",
+        json!({"operation":"revoke_commission","commission":"commission","reason":"Rotate main"}),
+    );
+    for dir in dirs {
+        assert!(!runtime.join(dir).join("thread-worker-a").exists(), "{dir}");
+        assert!(runtime.join(dir).join("thread-automat").exists(), "{dir}");
+        assert!(runtime.join(dir).join("thread-other").exists(), "{dir}");
+    }
+    assert!(
+        !runtime
+            .join("context-fault")
+            .join(key("thread-worker-a"))
+            .exists()
+    );
+    w.apply(
+        "revoke-automat",
+        "commander",
+        json!({"operation":"revoke","grant":"grant-automat","reason":"The worker session ended"}),
+    );
+    for dir in dirs {
+        assert!(!runtime.join(dir).join("thread-automat").exists(), "{dir}");
+        assert!(runtime.join(dir).join("thread-other").exists(), "{dir}");
+    }
+    assert!(
+        !runtime
+            .join("context-fault")
+            .join(key("thread-automat"))
+            .exists()
+    );
+    assert!(
+        runtime
+            .join("context-fault")
+            .join(key("thread-other"))
+            .exists()
+    );
+}
