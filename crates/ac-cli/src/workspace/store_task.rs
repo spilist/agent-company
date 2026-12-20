@@ -39,33 +39,42 @@ pub(super) fn thread_ids<C>(
     ids
 }
 
+pub(super) fn reviewers(
+    grants: &[GrantView],
+    commissions: &[CommissionView],
+    journal: &journal::Journal,
+    mains: &crate::workspace::lifecycle::Mains,
+) -> std::collections::HashMap<String, String> {
+    let mut reviewers = std::collections::HashMap::new();
+    for task in &journal.tasks {
+        if task.state.phase != journal::generated::Phase::Reported {
+            continue;
+        }
+        let who = mains.judge(task);
+        if mains.may_judge(&who, task)
+            && crate::workspace::authority::may_assess(grants, commissions, &who, &task.id)
+        {
+            reviewers.insert(task.id.clone(), who);
+        }
+    }
+    reviewers
+}
+
 pub(super) fn judged_threads<C>(
-    db: &Connection,
     every: &[Thread<C>],
     interpretations: &[Value],
     journal: &journal::Journal,
     session: Option<&str>,
-) -> Result<Vec<String>> {
+    reviewers: &std::collections::HashMap<String, String>,
+) -> Vec<String> {
     let Some(session) = session else {
-        return Ok(Vec::new());
+        return Vec::new();
     };
-    let mains = crate::workspace::lifecycle::Mains::read(db)?;
-    let mut ids = Vec::new();
-    for task in &journal.tasks {
-        if task.state.phase == journal::generated::Phase::Reported
-            && mains.may_judge(session, task)
-            && crate::workspace::authority::find(
-                db,
-                session,
-                Some(&format!("task:{}", task.id)),
-                Capability::Assess,
-            )?
-            .is_some()
-        {
-            ids.extend(thread_ids(every, interpretations, journal, &task.id));
-        }
-    }
-    Ok(ids)
+    reviewers
+        .iter()
+        .filter(|(_, who)| who.as_str() == session)
+        .flat_map(|(id, _)| thread_ids(every, interpretations, journal, id))
+        .collect()
 }
 
 pub(super) fn visible_threads<C: Clone>(

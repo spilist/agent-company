@@ -140,7 +140,11 @@ fn project(
     }
     let task_threads =
         task.map(|task| task_view::thread_ids(&every, &interpretations, &journal, task));
-    let judged = task_view::judged_threads(tx, &every, &interpretations, &journal, session)?;
+    let mains = lifecycle::Mains::read(tx)?;
+    let grants = authority::grants(tx)?;
+    let commissions = lifecycle::all(tx)?;
+    let reviewers = task_view::reviewers(&grants, &commissions, &journal, &mains);
+    let judged = task_view::judged_threads(&every, &interpretations, &journal, session, &reviewers);
     let threads = task_view::visible_threads(&every, session, task_threads.as_deref(), &judged);
     let mut comments = read_comments(tx, &threads)?;
     task_view::drop_controller_notices(viewer, &mut comments);
@@ -159,7 +163,6 @@ fn project(
         .transpose()?;
     let all_asked = all_questions.as_ref().unwrap_or(&questions);
     let possible_answers = brief::possible_answers(tx, viewer, &journal, &every, all_asked)?;
-    let mains = lifecycle::Mains::read(tx)?;
     let mut goals = board::goals(
         &journal,
         &every,
@@ -171,7 +174,8 @@ fn project(
     let wip = wip::view(tx, &goals)?;
     let (perf, installed) = observed.performance;
     let rev = installed.as_ref().map(|i| i.rev.as_str());
-    board::pulse(rev, &questions, all_asked, &mut goals, &every, &journal, tx)?;
+    let asked = (questions.as_slice(), all_asked.as_slice());
+    board::pulse(rev, asked, &mut goals, &every, &journal, tx, &reviewers)?;
     let decisions = board::decisions(&journal, &every, all_asked);
     let mut conditions = observed.conditions;
     let own_report_sequence = viewer
@@ -244,6 +248,7 @@ fn project(
         threads,
         &board::Sources {
             actor: viewer,
+            reviewers: &reviewers,
             goals: &goals,
             journal: &journal,
             changes,
@@ -331,11 +336,18 @@ fn project(
         history,
         schema: "ac.workspace.v3",
         actor: viewer.map(Into::into),
-        grants: authority::grants(tx)?,
-        commissions: lifecycle::all(tx)?,
+        grants,
+        commissions,
         frames,
         questions,
-        waiting: board::waiting(&goals, &threads, &decisions, viewer, session.is_some()),
+        waiting: board::waiting(
+            &goals,
+            &threads,
+            &decisions,
+            viewer,
+            session.is_some(),
+            &reviewers,
+        ),
         decisions,
         interpretations,
         goals,

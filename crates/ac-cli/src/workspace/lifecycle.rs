@@ -120,7 +120,12 @@ pub fn record(
     request: &journal::Request,
 ) -> Result<journal::Receipt> {
     let mut judges = None;
-    if let journal::Command::Assess { task, report, .. } = &request.command
+    if let journal::Command::Assess {
+        task,
+        report,
+        verdict,
+        ..
+    } = &request.command
         && let Ok(task) = journal::store::load::<journal::types::Task>(
             db,
             "SELECT document FROM tasks WHERE id=?1",
@@ -133,6 +138,22 @@ pub fn record(
             &task.requirements().consumer,
             reporter.map(|r| r.actor.as_str()),
         ));
+        if judges == Some(true)
+            && *verdict == journal::types::Verdict::Accept
+            && task.latest_report.as_ref() == Some(report)
+            && let Some(key) = report.strip_prefix("ws-")
+            && db
+                .prepare_cached(
+                    "SELECT 1 FROM workspace_requests r
+                 JOIN workspace_message_outcomes o ON o.kind='work' AND o.reference=?1
+                 JOIN workspace_amendments a ON a.comment=o.source
+                 JOIN workspace_requests correction ON correction.key=a.id
+                 WHERE r.key=?2 AND correction.sequence>r.sequence",
+                )?
+                .exists(params![task.id, key])?
+        {
+            return Err("A linked request changed after this report. Read the correction and request a current report before accepting.".into());
+        }
     }
     journal::store::apply_seated(db, root, request, judges)
 }

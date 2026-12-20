@@ -315,6 +315,59 @@ fn a_correction_or_revoked_designation_stops_the_old_reviewer_and_the_new_one_fi
 }
 
 #[test]
+fn an_amendment_after_a_linked_report_requires_a_fresh_result_before_acceptance() {
+    let w = Workspace::new();
+    session(&w, "reviewer");
+    let origin = open(&w, "origin", "worker-a", "commander");
+    grant(&w, "origin-auth", "worker-a", &origin, json!(["work"]));
+    w.apply(
+        "source",
+        "commander",
+        json!({"operation":"comment","thread":origin,"body":"Use the corrected result."}),
+    );
+    let current = w.show()["threads"][0]["basis"].clone();
+    let id = w.apply("child","commander",json!({"operation":"work","thread":origin,"basis":current,"mission":"ws-origin-mission","mission_revision":1,"title":"Deliver the correction","requirements":"Verify the corrected result.","consumer":"reviewer","session":"worker-b"}))["result"]["object"].as_str().unwrap().to_owned();
+    w.apply("linked","worker-a",json!({"operation":"message_outcome","thread":origin,"source":"source","kind":"work","reference":id}));
+    grant(&w, "worker", "worker-b", &id, json!(["work"]));
+    grant(&w, "judge", "reviewer", &id, json!(["assess"]));
+    let first = take(&w, "first", "worker-b", &id);
+    report(
+        &w,
+        "before",
+        "worker-b",
+        &id,
+        &first["key"],
+        "First result.",
+    );
+    let stale = assess(&w, &id, "ws-before", "accept");
+    let edit = |key: &str, comment: &str, body: &str| {
+        w.apply(
+            key,
+            "commander",
+            json!({"operation":"amend","thread":origin,"comment":comment,"body":body}),
+        )
+    };
+    edit("late", "source", "Verify this different correction.");
+    refuse(&w, "stale", "reviewer", stale, "linked request changed");
+    w.apply("return", "reviewer", assess(&w, &id, "ws-before", "reject"));
+    let second = take(&w, "second", "worker-b", &id);
+    report(
+        &w,
+        "after",
+        "worker-b",
+        &id,
+        &second["key"],
+        "Updated result.",
+    );
+    edit("other", "origin", "A different message on the same thread.");
+    let accepted = assess(&w, &id, "ws-after", "accept");
+    let receipt = w.apply("current", "reviewer", accepted.clone());
+    edit("subsequent", "source", "New request after acceptance.");
+    assert_eq!(receipt, w.apply("current", "reviewer", accepted));
+    assert_eq!(task(&w, &id)["assessments"].as_array().unwrap().len(), 2);
+}
+
+#[test]
 fn a_role_designation_waits_for_its_seat_while_a_personal_designation_finishes() {
     let w = Workspace::new();
     session(&w, "main-1");
