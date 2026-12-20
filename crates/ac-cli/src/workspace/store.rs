@@ -50,8 +50,6 @@ pub fn initialize(root: &Path) -> Result<()> {
         "CREATE INDEX IF NOT EXISTS workspace_peer_requests ON workspace_requests(key)
          WHERE json_extract(request,'$.command.request_reply')=1",
     )?;
-    // What a session owes starts from the commander's comments; without this index
-    // finding them reads every comment of every conversation.
     tx.execute_batch(
         "CREATE INDEX IF NOT EXISTS workspace_commander_comments
          ON workspace_comments(thread,sequence) WHERE actor='commander'",
@@ -61,7 +59,7 @@ pub fn initialize(root: &Path) -> Result<()> {
          ON workspace_requests(json_extract(request,'$.actor'),sequence)
          WHERE json_extract(request,'$.command.operation')='observe'",
     )?;
-    // Each delivery read refills main's history from these operations; the
+    // Each delivery read refills main's history from these four operations; the
     // index keeps that read off the other requests' JSON.
     tx.execute_batch(
         "CREATE INDEX IF NOT EXISTS workspace_request_operation

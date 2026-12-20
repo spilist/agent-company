@@ -13,10 +13,12 @@ use std::{
     fs,
     io::{Read, Seek, Write},
     path::Path,
-    process::{Command, Stdio},
     sync::Mutex,
-    time::{Duration, Instant},
+    time::Duration,
 };
+
+mod capability;
+use capability::escape_available;
 
 static MARK_LOCK: Mutex<()> = Mutex::new(());
 
@@ -75,6 +77,7 @@ pub(in crate::workspace) fn mark(
             }
         }
     }
+    let input = wanted.clone();
     let main = crate::workspace::lifecycle::main_session(db)?;
     if let Some(main) = &main {
         let session = store::load_session(db, main)?;
@@ -95,8 +98,10 @@ pub(in crate::workspace) fn mark(
     if main.is_some() {
         routes?;
     }
-    let marked =
-        folder("pending").is_some_and(|folder| sync(&folder, root, endpoint, &wanted).is_ok());
+    let synced = |name, wanted| {
+        folder(name).is_some_and(|folder| sync(&folder, root, endpoint, wanted).is_ok())
+    };
+    let marked = synced("pending", &wanted) && synced("input", &input);
     Ok((waiting, marked))
 }
 
@@ -165,75 +170,6 @@ fn safe_command(event: &Value) -> bool {
             Some("reply" | "ask" | "resolve" | "show")
         )
     )
-}
-
-/// The `ac` a command would start, as the file system identifies it. A program
-/// answers the same on every run, so a positive answer is remembered under this
-/// identity and an upgraded or replaced program is asked again.
-fn escape_identity(path: &std::ffi::OsStr) -> Option<String> {
-    use std::os::unix::fs::MetadataExt;
-    std::env::split_paths(path).find_map(|dir| {
-        let file = dir.join("ac");
-        let meta = fs::metadata(&file).ok()?;
-        (meta.is_file() && meta.mode() & 0o111 != 0).then(|| {
-            format!(
-                "{} {} {} {} {} {}",
-                file.display(),
-                meta.len(),
-                meta.ino(),
-                meta.mtime(),
-                meta.mtime_nsec(),
-                meta.ctime_nsec()
-            )
-        })
-    })
-}
-
-fn escape_available() -> bool {
-    let known = std::env::var_os("PATH")
-        .and_then(|path| escape_identity(&path))
-        .zip(folder("capability"))
-        .map(|(identity, dir)| (dir.join(storage::digest(identity.as_bytes())), dir));
-    if known.as_ref().is_some_and(|(file, _)| file.exists()) {
-        return true;
-    }
-    let answer = probe_escape();
-    if let (true, Some((file, dir))) = (answer, known) {
-        let _ = storage::create_directory(&dir)
-            .and_then(|()| fs::write(file, b"workspace-reply-resolve-v1\n"));
-    }
-    answer
-}
-
-fn probe_escape() -> bool {
-    let Ok(mut child) = Command::new("ac")
-        .args(["workspace", "hook-capabilities"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-    else {
-        return false;
-    };
-    let deadline = Instant::now() + Duration::from_millis(500);
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => {
-                let mut text = String::new();
-                return status.success()
-                    && child.stdout.take().is_some_and(|mut output| {
-                        output.read_to_string(&mut text).is_ok()
-                            && text.trim() == "workspace-reply-resolve-v1"
-                    });
-            }
-            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(10)),
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return false;
-            }
-        }
-    }
 }
 
 fn reply_file(directory: &str, session: &str) -> Option<fs::File> {
@@ -445,7 +381,9 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
             }
             return Some(String::new());
         }
-        if !generated::hooked(true, agent.limit().is_some()) {
+        let waiting =
+            !is_main || folder("input").is_some_and(|dir| dir.join(&hook.session).exists());
+        if !waiting || !generated::hooked(true, agent.limit().is_some()) {
             return Some(String::new());
         }
         let answer = match query("hook-claims", json!({"session":hook.session})) {
@@ -469,41 +407,6 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
 #[cfg(test)]
 mod reply_hook_tests {
     use super::*;
-
-    #[test]
-    fn the_remembered_capability_follows_the_ac_a_command_would_start() {
-        use std::os::unix::fs::PermissionsExt;
-        let temp = tempfile::tempdir().unwrap();
-        let (first, second) = (temp.path().join("first"), temp.path().join("second"));
-        for dir in [&first, &second] {
-            fs::create_dir(dir).unwrap();
-        }
-        let path = std::env::join_paths([&first, &second]).unwrap();
-        assert_eq!(escape_identity(&path), None, "no ac on the path");
-        let write = |dir: &Path, body: &str, mode: u32| {
-            let file = dir.join("ac");
-            fs::write(&file, body).unwrap();
-            fs::set_permissions(&file, fs::Permissions::from_mode(mode)).unwrap();
-        };
-        write(&first, "not executable", 0o644);
-        write(&second, "#!/bin/sh\n", 0o755);
-        let later = escape_identity(&path).unwrap();
-        assert!(later.starts_with(&second.display().to_string()), "{later}");
-        write(&first, "#!/bin/sh\necho changed\n", 0o755);
-        let earlier = escape_identity(&path).unwrap();
-        assert!(
-            earlier.starts_with(&first.display().to_string()),
-            "{earlier}"
-        );
-        assert_ne!(earlier, later);
-        std::thread::sleep(Duration::from_millis(20));
-        write(&first, "#!/bin/sh\necho changed\n", 0o755);
-        assert_ne!(
-            escape_identity(&path).unwrap(),
-            earlier,
-            "an upgraded program is asked again"
-        );
-    }
 
     #[test]
     fn only_plain_workspace_reply_resolution_or_show_can_bypass_overdue_gate() {

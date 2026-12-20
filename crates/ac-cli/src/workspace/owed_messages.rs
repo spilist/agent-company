@@ -1,7 +1,4 @@
--- The messages a session may owe a reply to: ?1 is the session, or NULL for every
--- session, and ?2 admits the peer requests, which always go to main. Keep every
--- join from a message to its comment a seek: the plan test in command_test refuses a scan.
-WITH commanders AS (
+pub const MESSAGES: &str = "WITH commanders AS (
             SELECT r.sequence,c.actor,c.id,c.latest_digest,c.latest,
                    c.thread,t.session,t.route_role IS 'main' AS follows,t.rowid AS position,
                    max(r.sequence) OVER (PARTITION BY c.thread) AS newest
@@ -27,4 +24,4 @@ WITH commanders AS (
         FROM inputs i CROSS JOIN workspace_comments c ON c.id=i.id
         LEFT JOIN workspace_amendments a ON a.sequence=i.latest
         WHERE i.actor!='commander' OR i.sequence=i.newest
-        ORDER BY i.position,i.sequence
+        ORDER BY i.position,i.sequence";

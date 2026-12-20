@@ -1,11 +1,11 @@
-//! The hook asks for one session's debts; it must see exactly the ones the board shows that
-//! session, at every step, including the moment right after a new message is posted.
 use super::{Workspace, hook, said};
 use crate::{
     conversation::{binding, start},
     delivery::delivery_relief::key,
     success,
 };
+#[path = "../owed_messages.rs"]
+mod messages;
 use serde_json::{Value, json};
 use std::process::Command;
 
@@ -34,7 +34,6 @@ fn shown(w: &Workspace, session: &str) -> Vec<Value> {
         .collect()
 }
 
-/// What identifies a debt; the age is computed at the asking.
 fn identity(rows: &[Value]) -> Vec<(String, String, String, String)> {
     let text = |row: &Value, key: &str| row[key].as_str().unwrap().to_owned();
     let mut found: Vec<_> = rows
@@ -119,7 +118,6 @@ fn the_hook_sees_every_debt_the_board_shows_main_the_moment_it_exists() {
     );
     assert!(asked(&w, "worker-a").is_empty());
 
-    // A list that was empty once must not hide the next debt.
     for (i, row) in asked(&w, "worker-b").iter().enumerate() {
         w.apply(
             &format!("settle-{i}"),
@@ -160,7 +158,7 @@ fn finding_a_sessions_debts_seeks_the_commanders_comments_instead_of_reading_eve
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
     db.execute_batch(include_str!("../delivery/main_history.sql"))
         .unwrap();
-    let query = include_str!("../owed_messages.sql");
+    let query = messages::MESSAGES;
     for (session, peers) in [(Some("worker-a"), true), (Some("worker-b"), false)] {
         let plan: Vec<String> = db
             .prepare(&format!("EXPLAIN QUERY PLAN {query}"))
@@ -182,4 +180,104 @@ fn finding_a_sessions_debts_seeks_the_commanders_comments_instead_of_reading_eve
             "{plan:?}"
         );
     }
+}
+
+#[test]
+fn the_bind_part_of_the_history_leaves_the_events_other_readers_loaded() {
+    let w = Workspace::new();
+    let thread = start(&w);
+    let owed = shown(&w, "worker-a");
+    w.apply(
+        "read",
+        "worker-a",
+        json!({"operation":"acknowledge","thread":thread,"comment":owed[0]["comment"],"digest":owed[0]["digest"]}),
+    );
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    let history = include_str!("../delivery/main_history.sql");
+    db.execute_batch(history).unwrap();
+    let events = |db: &rusqlite::Connection| -> i64 {
+        db.query_row(
+            "SELECT count(*) FROM main_events WHERE operation='acknowledge'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap()
+    };
+    assert_eq!(events(&db), 1);
+    let (_, binds) = history.split_once("-- binds\n").unwrap();
+    db.execute_batch(binds).unwrap();
+    assert_eq!(events(&db), 1, "the acknowledgements are still there");
+    let fill = binds
+        .split(';')
+        .find(|s| s.trim_start().starts_with("INSERT INTO main_binds"))
+        .unwrap();
+    let plan: Vec<String> = db
+        .prepare(&format!("EXPLAIN QUERY PLAN {fill}"))
+        .unwrap()
+        .query_map([], |r| r.get(3))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    assert!(
+        plan.iter()
+            .any(|l| l.contains("USING INDEX workspace_request_operation"))
+            && !plan
+                .iter()
+                .any(|l| l.starts_with("SCAN workspace_requests")),
+        "{plan:?}"
+    );
+}
+
+#[test]
+fn main_asks_to_claim_input_only_while_the_commander_has_input_for_it() {
+    let w = Workspace::new();
+    start(&w);
+    w.apply("handoff", "worker-b", binding(1, "worker-b"));
+    let marker = w
+        .directory
+        .path()
+        .join("run/agent-company/input/fixture-worker-b");
+    for _ in 0..100 {
+        if marker.exists() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert!(
+        marker.exists(),
+        "the commander's first message waits for main"
+    );
+    let handed = said(hook(
+        &w,
+        "PostToolBatch",
+        json!({"session_id":"fixture-worker-b"}),
+    ));
+    assert!(
+        handed.contains("Own this product's first-use journey"),
+        "{handed}"
+    );
+    let owed = shown(&w, "worker-b");
+    w.apply(
+        "read",
+        "worker-b",
+        json!({"operation":"acknowledge","thread":owed[0]["thread"],"comment":owed[0]["comment"],"digest":owed[0]["digest"]}),
+    );
+    assert!(!marker.exists(), "nothing waits once main has read it");
+    assert_eq!(
+        said(hook(
+            &w,
+            "PostToolBatch",
+            json!({"session_id":"fixture-worker-b"})
+        )),
+        ""
+    );
+    w.apply(
+        "again",
+        "commander",
+        json!({"operation":"comment","thread":owed[0]["thread"],"body":"One more."}),
+    );
+    assert!(
+        marker.exists(),
+        "a new message is waiting by the time the receipt returns"
+    );
 }

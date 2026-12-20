@@ -9,6 +9,9 @@ use std::{
     process::{Command, Stdio},
 };
 
+mod stamp;
+use stamp::{source_fresh, source_stamp};
+
 const CURRENT: &str = ".tools/context-current";
 const GENERATIONS: &str = ".tools/context-generations";
 const MARK: &str = ".tools/context-verified";
@@ -85,69 +88,6 @@ fn source_files() -> Result<Vec<PathBuf>> {
 
 fn sources() -> Result<String> {
     source_files()?.iter().map(|p| entry(p)).collect()
-}
-
-/// What hashing `files` would read, as the file system reports it: a file whose
-/// size, inode, modification and change times all stand still has not been
-/// written. The change time cannot be set back, so a rewrite always shows.
-fn stamp_of(files: &[PathBuf]) -> Result<String> {
-    let mut stamp = String::new();
-    for path in files {
-        let m = path.symlink_metadata()?;
-        stamp.push_str(&format!(
-            "{} {} {} {} {} {} {}\n",
-            path.display(),
-            m.len(),
-            m.ino(),
-            m.mtime(),
-            m.mtime_nsec(),
-            m.ctime(),
-            m.ctime_nsec()
-        ));
-    }
-    Ok(stamp)
-}
-
-fn source_stamp() -> Result<String> {
-    stamp_of(&source_files()?)
-}
-
-/// Whether `record` was already confirmed by `confirm`. A confirmation that
-/// costs more than the rest of a hook is remembered in `mark` and trusted
-/// while the record, which names everything the answer depends on, is the same.
-fn remembered(mark: &Path, record: &str, confirm: impl FnOnce() -> bool) -> bool {
-    if fs::read_to_string(mark).is_ok_and(|seen| seen == record) {
-        return true;
-    }
-    if !confirm() {
-        return false;
-    }
-    let _ = mark
-        .parent()
-        .map_or(Ok(()), fs::create_dir_all)
-        .and_then(|()| fs::write(mark, record));
-    true
-}
-
-/// Whether the sources match the manifest of the selected build.
-fn source_fresh(dir: &Path, checkout: &Path, stamp: &Result<String>) -> bool {
-    let (Ok(stamp), Ok(saved)) = (stamp, fs::read_to_string(dir.join("source.manifest"))) else {
-        return false;
-    };
-    let mut who = Sha256::new();
-    who.update(checkout.as_os_str().as_encoded_bytes());
-    let mark = Path::new(SOURCE_MARKS).join(format!("{:x}", who.finalize()));
-    let record = crate::storage::digest(format!("{}\n{saved}\n{stamp}", dir.display()).as_bytes());
-    remembered(&mark, &record, || {
-        // The sources are named relative to the checkout, while the marks live beside the build.
-        let hashed = env::current_dir().ok().and_then(|back| {
-            env::set_current_dir(checkout).ok()?;
-            let hashed = sources();
-            env::set_current_dir(back).ok()?;
-            hashed.ok()
-        });
-        hashed.is_some_and(|now| now == saved)
-    })
 }
 
 fn verified(dir: &Path) -> Result<bool> {
@@ -450,53 +390,4 @@ pub(super) fn build() -> Result<()> {
     let _ = temp.keep();
     fs::rename(link, CURRENT)?;
     prune(&dir)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::cell::Cell;
-
-    #[test]
-    fn a_confirmed_record_is_trusted_until_the_record_changes() {
-        let temp = tempfile::tempdir().unwrap();
-        let mark = temp.path().join("marks/checkout");
-        let calls = Cell::new(0);
-        let confirm = |ok: bool| {
-            let calls = &calls;
-            move || {
-                calls.set(calls.get() + 1);
-                ok
-            }
-        };
-        assert!(remembered(&mark, "one", confirm(true)));
-        assert!(remembered(&mark, "one", confirm(false)));
-        assert_eq!(calls.get(), 1, "the second hook must not confirm again");
-        assert!(!remembered(&mark, "two", confirm(false)));
-        assert_eq!(calls.get(), 2, "a changed record must be confirmed anew");
-        assert!(
-            !remembered(&mark, "two", confirm(false)),
-            "a refused record is never remembered"
-        );
-        assert_eq!(calls.get(), 3);
-        assert!(
-            remembered(&mark, "one", confirm(false)),
-            "the old record still stands"
-        );
-    }
-
-    #[test]
-    fn rewriting_a_source_changes_its_stamp_even_at_the_same_size() {
-        let temp = tempfile::tempdir().unwrap();
-        let (a, b) = (temp.path().join("a.rs"), temp.path().join("b.rs"));
-        fs::write(&a, "fn one() {}").unwrap();
-        fs::write(&b, "fn two() {}").unwrap();
-        let files = [a.clone(), b];
-        let before = stamp_of(&files).unwrap();
-        assert_eq!(stamp_of(&files).unwrap(), before, "reading changes nothing");
-        std::thread::sleep(std::time::Duration::from_millis(20));
-        fs::write(&a, "fn uno() {}").unwrap();
-        assert_ne!(stamp_of(&files).unwrap(), before);
-        assert!(stamp_of(&[temp.path().join("gone.rs")]).is_err());
-    }
 }

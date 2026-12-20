@@ -57,13 +57,14 @@ pub fn check_request(db: &Connection, request: &Request, session: bool) -> Resul
     Ok(())
 }
 
-const MESSAGES: &str = include_str!("owed_messages.sql");
+#[path = "owed_messages.rs"]
+mod messages;
+use messages::MESSAGES;
 
 pub fn all(db: &Connection) -> Result<Vec<OwedReply>> {
     owed(db, None)
 }
 
-/// What one session owes, read without the whole history the other sessions' messages add.
 pub fn for_session(db: &Connection, session: &str) -> Result<Vec<OwedReply>> {
     owed(db, Some(session))
 }
@@ -71,7 +72,6 @@ pub fn for_session(db: &Connection, session: &str) -> Result<Vec<OwedReply>> {
 fn owed(db: &Connection, only: Option<&str>) -> Result<Vec<OwedReply>> {
     super::delivery::main_history::ensure_binds(db)?;
     let main = super::lifecycle::main_session(db)?;
-    // Peer requests always go to main; a commander message goes to its thread's session.
     let peers = only.is_none_or(|only| main.as_deref() == Some(only));
     let mut owed = Vec::new();
     // Gather the peer requests once across all routes, including peers on threads
