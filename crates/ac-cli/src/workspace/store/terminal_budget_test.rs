@@ -48,7 +48,7 @@ fn a_near_budget_log_that_imports_inline_reads_no_more_than_the_budget() {
     let db = rusqlite::Connection::open(&hook).unwrap();
     db.execute_batch("CREATE TABLE input_event(id INTEGER PRIMARY KEY,session TEXT,turn TEXT,text TEXT,provider TEXT,checkout TEXT,source TEXT,at INTEGER);").unwrap();
     db.execute(
-        "INSERT INTO input_event(session,turn,text,provider,source,at) VALUES (?1,'t','typed','claude',?2,1796688040)",
+        "INSERT INTO input_event(session,turn,text,provider,source,at) VALUES (?1,'t','typed','claude',?2,1796688010)",
         rusqlite::params![SESSION, log.to_str().unwrap()],
     )
     .unwrap();
