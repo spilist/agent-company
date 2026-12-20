@@ -496,3 +496,6 @@ fn owed_reply_blocks_stop_and_overdue_tools_until_a_reply_is_recorded() {
 
 #[path = "peer_request.rs"]
 mod peer_request;
+
+#[path = "owed_hook.rs"]
+mod owed_hook;

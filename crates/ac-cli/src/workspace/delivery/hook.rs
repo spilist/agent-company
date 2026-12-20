@@ -128,9 +128,9 @@ pub fn replies(root: &Path, actor: &str, provider: &str, peer_replies: bool) -> 
         .and_then(|at| at.elapsed().ok())
         .is_none_or(|age| age < Duration::from_secs(180));
     let mut entries = Vec::new();
-    for reply in crate::workspace::owed::all(&db)? {
+    for reply in crate::workspace::owed::for_session(&db, actor)? {
         // Older hooks prescribe an untargeted reply, which could clear commander input.
-        if reply.session != actor || (!peer_replies && reply.actor != "commander") {
+        if !peer_replies && reply.actor != "commander" {
             continue;
         }
         let age: Option<i64> = db.query_row(
@@ -167,7 +167,45 @@ fn safe_command(event: &Value) -> bool {
     )
 }
 
+/// The `ac` a command would start, as the file system identifies it. A program
+/// answers the same on every run, so a positive answer is remembered under this
+/// identity and an upgraded or replaced program is asked again.
+fn escape_identity(path: &std::ffi::OsStr) -> Option<String> {
+    use std::os::unix::fs::MetadataExt;
+    std::env::split_paths(path).find_map(|dir| {
+        let file = dir.join("ac");
+        let meta = fs::metadata(&file).ok()?;
+        (meta.is_file() && meta.mode() & 0o111 != 0).then(|| {
+            format!(
+                "{} {} {} {} {} {}",
+                file.display(),
+                meta.len(),
+                meta.ino(),
+                meta.mtime(),
+                meta.mtime_nsec(),
+                meta.ctime_nsec()
+            )
+        })
+    })
+}
+
 fn escape_available() -> bool {
+    let known = std::env::var_os("PATH")
+        .and_then(|path| escape_identity(&path))
+        .zip(folder("capability"))
+        .map(|(identity, dir)| (dir.join(storage::digest(identity.as_bytes())), dir));
+    if known.as_ref().is_some_and(|(file, _)| file.exists()) {
+        return true;
+    }
+    let answer = probe_escape();
+    if let (true, Some((file, dir))) = (answer, known) {
+        let _ = storage::create_directory(&dir)
+            .and_then(|()| fs::write(file, b"workspace-reply-resolve-v1\n"));
+    }
+    answer
+}
+
+fn probe_escape() -> bool {
     let Ok(mut child) = Command::new("ac")
         .args(["workspace", "hook-capabilities"])
         .stdin(Stdio::null())
@@ -431,6 +469,41 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
 #[cfg(test)]
 mod reply_hook_tests {
     use super::*;
+
+    #[test]
+    fn the_remembered_capability_follows_the_ac_a_command_would_start() {
+        use std::os::unix::fs::PermissionsExt;
+        let temp = tempfile::tempdir().unwrap();
+        let (first, second) = (temp.path().join("first"), temp.path().join("second"));
+        for dir in [&first, &second] {
+            fs::create_dir(dir).unwrap();
+        }
+        let path = std::env::join_paths([&first, &second]).unwrap();
+        assert_eq!(escape_identity(&path), None, "no ac on the path");
+        let write = |dir: &Path, body: &str, mode: u32| {
+            let file = dir.join("ac");
+            fs::write(&file, body).unwrap();
+            fs::set_permissions(&file, fs::Permissions::from_mode(mode)).unwrap();
+        };
+        write(&first, "not executable", 0o644);
+        write(&second, "#!/bin/sh\n", 0o755);
+        let later = escape_identity(&path).unwrap();
+        assert!(later.starts_with(&second.display().to_string()), "{later}");
+        write(&first, "#!/bin/sh\necho changed\n", 0o755);
+        let earlier = escape_identity(&path).unwrap();
+        assert!(
+            earlier.starts_with(&first.display().to_string()),
+            "{earlier}"
+        );
+        assert_ne!(earlier, later);
+        std::thread::sleep(Duration::from_millis(20));
+        write(&first, "#!/bin/sh\necho changed\n", 0o755);
+        assert_ne!(
+            escape_identity(&path).unwrap(),
+            earlier,
+            "an upgraded program is asked again"
+        );
+    }
 
     #[test]
     fn only_plain_workspace_reply_resolution_or_show_can_bypass_overdue_gate() {

@@ -12,7 +12,7 @@ SELECT sequence, json_extract(request,'$.command.operation'),
        json_extract(request,'$.command.thread'),json_extract(request,'$.command.generation'),
        json_extract(request,'$.command.comment'),json_extract(request,'$.command.digest')
 FROM workspace_requests
-WHERE json_extract(request,'$.command.operation') IN ('bind','revoke_commission','return_thread','acknowledge');
+WHERE json_extract(request,'$.command.operation') IN ('bind','revoke_commission');
 
 -- Main is the sole commission role. Both replacement and revocation end a tenure
 -- and increment the generation of each conversation following main.
