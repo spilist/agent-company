@@ -416,7 +416,7 @@ pub(super) fn advance(
                 if action == Action::Retry && failed == generated::Failure::Spent {
                     facts["rerun"] = json!(why);
                 }
-                if failed == generated::Failure::Pending {
+                if action == Action::Wait && failed == generated::Failure::Pending {
                     facts["rerun_resend"] = facts["run_id"].clone();
                 }
                 facts["queue"] = json!(held);

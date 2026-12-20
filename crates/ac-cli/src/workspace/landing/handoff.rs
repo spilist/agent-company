@@ -37,7 +37,7 @@ fn progressing(db: &Connection, work: &Work) -> Result<bool> {
 pub(super) type Holders = [(String, Option<String>)];
 
 fn starting(id: &str, holders: Option<&Holders>) -> bool {
-    holders.is_some_and(|holders| {
+    holders.is_none_or(|holders| {
         holders
             .iter()
             .any(|(holder, _)| holder.starts_with(&resume::prefix(id)))
@@ -225,7 +225,7 @@ pub(super) fn pass(
         Ok(holders) => Some(holders),
         Err(error) => {
             reasons.push(format!(
-                "Repair handoff waits an hour: worker holders unread. {error}"
+                "Repair handoff waits three hours: worker holders unread. {error}"
             ));
             None
         }

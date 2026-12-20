@@ -330,6 +330,12 @@ fn an_abandoned_automatic_resume_holds_three_hours_then_reopens() {
     let automatic = [(format!("{}3", resume::prefix(TASK)), None)];
     f.sweep(Some(&automatic));
     assert_eq!(f.phase(), "reported");
+    f.sweep(None);
+    assert_eq!(
+        f.phase(),
+        "reported",
+        "unread holders wait like a starting resume"
+    );
     f.age(10810);
     assert!(f.sweep(Some(&automatic)).is_empty());
     assert_eq!(f.phase(), "ready");
