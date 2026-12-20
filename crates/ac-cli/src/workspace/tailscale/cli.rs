@@ -122,6 +122,9 @@ fn ask(
         "supersedes": supersede,
         "grounds": grounds,
     });
+    if command["supersedes"].is_null() {
+        command["alongside"] = json!(true);
+    }
     if let Some(effect) = effect {
         command["tailscale"] = serde_json::to_value(effect)?;
     }

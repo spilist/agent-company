@@ -122,7 +122,18 @@ impl Agent for Codex {
             let text = super::text(&content, part);
             let shown =
                 kind == "message" && !text.is_empty() && !matches!(origin, "harness" | "mixed");
-            shown.then_some(Turn { origin, text })
+            let request = (origin == "user").then(|| {
+                record["payload"]["id"]
+                    .as_str()
+                    .or_else(|| record["timestamp"].as_str())
+                    .unwrap_or_default()
+                    .to_owned()
+            });
+            shown.then_some(Turn {
+                origin,
+                text,
+                request,
+            })
         };
         (records.iter().filter_map(turn).collect(), None)
     }

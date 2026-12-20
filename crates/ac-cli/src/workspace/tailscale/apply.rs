@@ -125,7 +125,10 @@ pub(super) fn apply_action(root: &Path, candidate: &Candidate, action: Action) -
                 grounds: Some(question.grounds),
                 images: None,
                 evidence_html: None,
-                tailscale: Some(question.effect),
+                steps: None,
+                secret: None,
+                alongside: Some(true),
+                tailscale: Some(Box::new(question.effect)),
             };
             let request = Request {
                 key: question.key,

@@ -29,6 +29,8 @@ fn question_stale(endpoint: &str, credential: &Path, thread: &str, id: &str) -> 
 
 pub fn run(thread: &str, body: &str, tail: &[&str]) -> Result<()> {
     let mut options: Vec<String> = Vec::new();
+    let mut steps: Vec<String> = Vec::new();
+    let mut secret: Option<types::QuestionSecret> = None;
     let mut images: Vec<String> = Vec::new();
     let mut image_files: Vec<String> = Vec::new();
     let mut about = None;
@@ -36,9 +38,43 @@ pub fn run(thread: &str, body: &str, tail: &[&str]) -> Result<()> {
     let mut grounds_file: Option<String> = None;
     let mut evidence_file: Option<String> = None;
     let mut respondent = "commander".to_string();
+    let mut alongside = false;
+    let mut explicit_supersedes: Option<String> = None;
     let mut i = 0;
     while i < tail.len() {
+        if tail[i] == "--alongside" {
+            alongside = true;
+            i += 1;
+            continue;
+        }
+        if tail[i] == "--supersedes" {
+            if i + 1 >= tail.len() {
+                return Err("--supersedes requires a question id".into());
+            }
+            if explicit_supersedes.is_some() {
+                return Err("Give --supersedes only once".into());
+            }
+            explicit_supersedes = Some(tail[i + 1].to_string());
+            i += 2;
+            continue;
+        }
+        if tail[i] == "--secret" {
+            if i + 3 >= tail.len() {
+                return Err("--secret requires SLUG DESTINATION NAME".into());
+            }
+            if secret.is_some() {
+                return Err("Give --secret only once".into());
+            }
+            secret = Some(types::QuestionSecret {
+                slug: tail[i + 1].into(),
+                destination: tail[i + 2].into(),
+                name: tail[i + 3].into(),
+            });
+            i += 4;
+            continue;
+        }
         if tail[i] != "--option"
+            && tail[i] != "--step"
             && tail[i] != "--about"
             && tail[i] != "--grounds"
             && tail[i] != "--grounds-file"
@@ -54,6 +90,7 @@ pub fn run(thread: &str, body: &str, tail: &[&str]) -> Result<()> {
         }
         match tail[i] {
             "--option" => options.push(tail[i + 1].to_string()),
+            "--step" => steps.push(tail[i + 1].to_string()),
             "--about" => {
                 if about.is_some() {
                     return Err("Give --about only once".into());
@@ -79,6 +116,9 @@ pub fn run(thread: &str, body: &str, tail: &[&str]) -> Result<()> {
             _ => unreachable!(),
         }
         i += 2;
+    }
+    if alongside && explicit_supersedes.is_some() {
+        return Err("Give either --alongside or --supersedes, not both".into());
     }
     if options.len() > 8 {
         return Err(
@@ -113,21 +153,30 @@ pub fn run(thread: &str, body: &str, tail: &[&str]) -> Result<()> {
         (thread, &respondent),
         body,
         &options,
+        &steps,
+        secret.as_ref(),
         about,
         grounds_text.as_deref(),
         evidence_text.as_deref(),
         (&images, &image_files),
+        alongside,
+        explicit_supersedes.as_deref(),
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn send(
     (thread, respondent): (&str, &str),
     body: &str,
     options: &[String],
+    steps: &[String],
+    secret: Option<&types::QuestionSecret>,
     about: Option<types::QuestionSubject>,
     grounds: Option<&str>,
     evidence_html: Option<&str>,
     (images, image_files): (&[String], &[String]),
+    alongside: bool,
+    explicit_supersedes: Option<&str>,
 ) -> Result<()> {
     crate::journal::store::validate_key(thread)?;
     let (endpoint, credential) = reply_config::read(thread)?;
@@ -158,11 +207,26 @@ fn send(
         Err(error) => return Err(error.into()),
     };
     crate::journal::store::validate_key(&key)?;
-    let (sent_basis, sent_supersede) = ask_view(&endpoint, Path::new(&credential), thread)?;
+    let (sent_basis, auto_supersede) = ask_view(&endpoint, Path::new(&credential), thread)?;
+    let resolve = |auto: Option<String>| {
+        explicit_supersedes
+            .map(str::to_owned)
+            .or(if alongside { None } else { auto })
+    };
+    let sent_supersede = resolve(auto_supersede);
     let send = |basis: serde_json::Value, supersedes: &Option<String>| {
         let mut command = serde_json::json!({"operation":"question", "thread":thread, "basis": basis, "body":body, "options":options, "respondent":respondent, "affects":[], "supersedes":supersedes});
+        if alongside {
+            command["alongside"] = serde_json::json!(true);
+        }
         if let Some(subject) = &about {
             command["about"] = serde_json::to_value(subject)?;
+        }
+        if !steps.is_empty() {
+            command["steps"] = serde_json::json!(steps);
+        }
+        if let Some(secret) = secret {
+            command["secret"] = serde_json::to_value(secret)?;
         }
         if let Some(grounds) = grounds {
             command["grounds"] = serde_json::json!(grounds);
@@ -205,8 +269,9 @@ fn send(
                 .to_string()
                 .contains("The authenticated actor lacks authority") =>
         {
-            let (current_basis, current_supersede) =
+            let (current_basis, current_auto) =
                 ask_view(&endpoint, Path::new(&credential), thread)?;
+            let current_supersede = resolve(current_auto);
             if sent_basis == current_basis && sent_supersede == current_supersede {
                 return Err(hint(error));
             }

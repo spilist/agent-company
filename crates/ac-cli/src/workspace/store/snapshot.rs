@@ -68,7 +68,6 @@ pub(in crate::workspace) fn conditional_snapshot(
         Ok((tag, body))
     })
 }
-
 struct Observation {
     conditions: Vec<Condition>,
     occurrences: duty::Count,
@@ -76,7 +75,6 @@ struct Observation {
     devices: Option<push::devices::ReadonlyState>,
     repositories: repositories::Observed,
 }
-
 impl Observation {
     fn read(tx: &Connection, root: &Path) -> Result<Self> {
         Ok(Self {
@@ -88,14 +86,12 @@ impl Observation {
         })
     }
 }
-
 fn read<T>(root: &Path, consume: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
     let mut db = storage::read_database(&root.join("journal.sqlite3"))?;
     let tx = db.transaction()?;
     super::schema(&tx)?;
     consume(&tx)
 }
-
 fn project(
     tx: &Connection,
     root: &Path,
@@ -172,6 +168,11 @@ fn project(
     let asked = (questions.as_slice(), all_asked.as_slice());
     board::pulse(rev, asked, &mut goals, &every, &journal, tx, &reviewers)?;
     let decisions = board::decisions(&journal, &every, all_asked);
+    let commander_questions: Vec<_> = conversation::questions(tx, &every, Some("commander"))?
+        .into_iter()
+        .filter(|q| q.state == board::generated::Asking::Yours)
+        .collect();
+    let commander_pending = board::decisions(&journal, &every, &commander_questions).len();
     let mut conditions = observed.conditions;
     let own_report_sequence = viewer
         .map(|actor| readings::report_sequence(tx, actor))
@@ -361,6 +362,7 @@ fn project(
             &reviewers,
         ),
         decisions,
+        commander_pending,
         interpretations,
         goals,
         boards,
@@ -392,7 +394,6 @@ fn project(
         installed,
     })
 }
-
 fn standing(db: &Connection, root: &Path) -> Result<Vec<Condition>> {
     let mut conditions = readings::all(db)?;
     for rows in conditions.chunk_by_mut(|a, b| a.session == b.session) {
@@ -404,7 +405,6 @@ fn standing(db: &Connection, root: &Path) -> Result<Vec<Condition>> {
     conditions.extend(upgrade::pending(root));
     Ok(conditions)
 }
-
 fn tag(
     tx: &Connection,
     root: &Path,

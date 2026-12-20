@@ -42,7 +42,7 @@
 </script>
 
 <section class="decisions board-section" aria-label="Decisions waiting for you">
-  <p class="head section-title"><strong>Decisions</strong>{#if cards.length}<span>{cards.length} waiting</span>{:else if also.length}<span>{also.length} {also.length === 1 ? 'conversation needs' : 'conversations need'} you</span>{:else}<span class="none">No decision is waiting for you.</span>{/if}
+  <p class="head section-title"><strong>Decisions</strong>{#if cards.length}<span>{cards.length} waiting</span>{:else if also.length}<span>{also.length} {also.length === 1 ? 'conversation needs' : 'conversations need'} you</span>{:else}<span class="none">No decision is waiting for you.</span>{/if}{#if data.actor !== 'commander' && data.commander_pending}<span>Commander {data.commander_pending} waiting</span>{/if}
     {#if archive || loadHistory}<button class="past" aria-expanded={expanded} onclick={loadHistory ?? (() => expanded = !expanded)}>History</button>{/if}
   </p>
   {#if push}<DecisionPush {...push} {root} {data} pending={cards.length > 0} />{/if}
@@ -57,6 +57,7 @@
     {@const whole = !!grounds && opened.includes(question.id)}
     <article class="decision board-card" data-decision={question.id}>
       <p class="ask" class:whole><span id={`preview-${question.id}`}>{excerpt}</span>{question.body.slice(excerpt.length)}</p>
+      {#if question.steps?.length}<ol class="preview-steps" aria-label="Exact steps">{#each question.steps as step}<li>{step}</li>{/each}</ol>{/if}
       <DecisionSubject {root} {data} {question} />
       <a class="grounds" {href} aria-describedby={`preview-${question.id}`} aria-expanded={grounds ? whole : undefined} onclick={e => grounds
         ? inside(e, () => { const was = whole; opened = was ? opened.filter(id => id !== question.id) : [...opened, question.id]; follow?.(question, !was); })
@@ -84,6 +85,7 @@
   .none { color: var(--dim); }
   @media (max-width: 500px) { .none { order: 1; flex-basis: 100%; } }
   .decision { border-left: 6px solid var(--need); display: grid; gap: var(--g3); }
+  .preview-steps { margin: 0; padding-left: var(--g6); font-size: var(--fs-ui); line-height: 1.5; overflow-wrap: anywhere; }
   .ask { margin: 0; font-size: var(--fs-read); line-height: 1.5; color: var(--fg); white-space: pre-line; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
   .ask.whole { display: block; -webkit-line-clamp: none; line-clamp: none; overflow: visible; }
   .grounds { display: inline-flex; align-items: center; justify-self: start; gap: var(--g2); padding: var(--g2) var(--g5); min-height: var(--tap); border-radius: var(--r); border: 1px solid var(--fg); color: var(--fg); font-weight: 600; text-decoration: none; }

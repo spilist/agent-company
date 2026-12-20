@@ -1,4 +1,4 @@
-use super::{Mark, generated, store as attempts, types::Channel};
+use super::{Mark, action, generated, store as attempts, types::Channel};
 use crate::workspace::reply_config::{self, folder};
 use crate::{
     journal::store::validate_key,
@@ -193,8 +193,22 @@ fn remember(mut file: fs::File, identity: &str) -> std::io::Result<bool> {
     Ok(true)
 }
 
-fn stop_limit(session: &str, identity: &str) -> bool {
-    let Some(mut file) = reply_file("reply-stop", session) else {
+pub(super) fn stop_limit(session: &str, identity: &str) -> bool {
+    stop_limit_in("reply-stop", session, Some(identity))
+}
+
+pub(super) fn action_stop_limit(session: &str, identity: Option<&str>) -> bool {
+    stop_limit_in("reply-action-stop", session, identity)
+}
+
+pub(super) fn reset_action_stop(session: &str) {
+    if let Some(path) = folder("reply-action-stop").map(|dir| dir.join(session)) {
+        let _ = fs::remove_file(path);
+    }
+}
+
+fn stop_limit_in(directory: &str, session: &str, identity: Option<&str>) -> bool {
+    let Some(mut file) = reply_file(directory, session) else {
         return false;
     };
     if file.lock().is_err() {
@@ -205,6 +219,7 @@ fn stop_limit(session: &str, identity: &str) -> bool {
         return false;
     }
     let (last, count) = old.trim().split_once(' ').unwrap_or(("", "0"));
+    let identity = identity.unwrap_or(if last.is_empty() { "unknown" } else { last });
     let count = if last == identity {
         count.parse::<u32>().unwrap_or(0)
     } else {
@@ -220,7 +235,7 @@ fn stop_limit(session: &str, identity: &str) -> bool {
     count < 3
 }
 
-pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
+pub fn ask(name: &str, agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
     let warning = |reason: &str| agent.hook_warning(hook, event, reason);
     if !generated::momentary(hook.subagent) || validate_key(&hook.session).is_err() {
         return String::new();
@@ -255,13 +270,21 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
                 || error
                     .as_ref()
                     .is_some_and(|f| f.metadata().is_ok_and(|m| m.len() == 0)));
+        let (final_text, action_error) = if is_main && hook.moment == Moment::Stop {
+            match action::final_message(name, agent, hook) {
+                Ok(turn) => (turn.filter(|turn| !turn.text.trim().is_empty()), None),
+                Err(error) => (None, Some(error)),
+            }
+        } else {
+            (None, None)
+        };
         let query =
             |route, payload| client::hook(endpoint, credential.as_ref(), route, payload, recover);
-        let response = query(
-            "hook-replies",
-            json!({"session":hook.session,"peer_replies":true}),
-        )
-        .and_then(|r| {
+        let mut payload = json!({"session":hook.session,"peer_replies":true});
+        if let Some(turn) = &final_text {
+            payload["text"] = json!(turn.text);
+        }
+        let response = query("hook-replies", payload).and_then(|r| {
             if r["owed"].is_array() {
                 Ok(r)
             } else {
@@ -335,6 +358,17 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
             let identity = identity()?;
             if owed.is_empty() {
                 let _ = stop_limit(&hook.session, &identity);
+                if let Some(error) = &action_error {
+                    return Some(agent.render(
+                        hook.moment,
+                        Some(&format!("Commander action check skipped. {error}")),
+                        None,
+                    ));
+                }
+                let request = final_text.as_ref().and_then(|turn| turn.request.as_deref());
+                if let Some(block) = action::action_block(agent, hook, &response, request) {
+                    return Some(block);
+                }
             } else if !stop_limit(&hook.session, &identity) {
                 return Some(agent.render(
                     hook.moment,
