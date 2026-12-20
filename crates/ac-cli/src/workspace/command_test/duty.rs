@@ -426,7 +426,6 @@ fn silence_past_the_limit_is_told_once_per_outage_and_brief_silence_never() {
     assert_eq!(view["occurrences"]["open"], 1);
     assert_eq!(notices(), [post]);
 }
-
 #[test]
 fn silence_does_not_count_toward_the_time_a_condition_stays_unknown() {
     let mut w = Workspace::new();
@@ -447,11 +446,12 @@ fn silence_does_not_count_toward_the_time_a_condition_stays_unknown() {
     let receipt = super::success(back.output().unwrap());
     assert_eq!(receipt["result"]["readings"], 1);
     assert_eq!(receipt["result"]["occurrences"]["open"], json!([]));
-    let returned = Instant::now();
     w.start();
     assert_eq!(posts_by(&w, "controller").len(), 1);
-    let steady = |key: &str| w.apply(key, "worker-a", report.clone());
-    sustain(returned, 4, steady, || {
+    let round = std::cell::Cell::new(0);
+    until("the condition begins", 30, || {
+        round.set(round.get() + 1);
+        w.apply(&format!("steady-{}", round.get()), "worker-a", report.clone());
         w.show()["occurrences"]["began"] != 0
     });
     let age = "SELECT CAST(ROUND((julianday(began_at)-julianday(resumed_at))*86400000) AS INTEGER) FROM workspace_occurrences JOIN workspace_readings USING(source,subject) WHERE kind='condition'";

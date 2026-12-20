@@ -1,0 +1,5 @@
+# Duty timing origin
+
+The silence test could fail with `early transition` even when the controller observed four seconds of resumed unknown state. Given a resumed reading, the controller must open only after four seconds of that reading and the test must eventually see the opening.
+
+The returning admin-apply process persists the reading before it exits; the old test started its elapsed check after waiting for that exit and parsing its receipt. A transition four seconds after persistence can therefore precede four seconds after receipt. This is a control-flow finding from the rejected review, not a measured failure frequency. The receipt verifies no immediate opening; the persisted reading and occurrence timestamps verify the duration, while bounded polling checks eventual progress. SQL execution is not formally linked to the Outage model, so the integration assertions remain necessary. The other `sustain` caller checks a different settling interval and retains its minimum; broader timing siblings remain unproven, not a demonstrated pattern.
