@@ -12,7 +12,6 @@ use std::{
     path::Path,
     time::{Duration, Instant, UNIX_EPOCH},
 };
-
 mod credit;
 mod facts;
 mod lane;
@@ -31,7 +30,6 @@ pub(super) mod peer;
 pub(super) mod pull;
 pub(super) use history::registered;
 pub(in crate::workspace) use peer::serve_facts;
-
 const LOCAL: &str = "worker-local.json";
 const PEERS: &str = "worker-peers.json";
 
@@ -40,7 +38,6 @@ const PEERS: &str = "worker-peers.json";
 fn routed(agent: &str) -> bool {
     agent == "opencode"
 }
-
 impl Survey {
     /// The CLIs this survey cannot start on their route. A reservation adds them to the peer's
     /// skip list, because the peer chooses its CLI itself and an older one ignores the route.
@@ -55,7 +52,6 @@ impl Survey {
             .collect()
     }
 }
-
 impl Survey {
     pub(in crate::workspace::worker) fn overloaded(&self, at: u64) -> bool {
         self.machine
@@ -361,7 +357,6 @@ fn readings(root: &Path) -> (Option<Survey>, BTreeMap<String, Option<Survey>>) {
     }
     (local.map(|v| v.0), remote)
 }
-
 pub(crate) fn tag(root: &Path) -> String {
     let (local, remote) = readings(root);
     let time = now();
