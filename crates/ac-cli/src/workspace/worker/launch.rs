@@ -470,6 +470,10 @@ pub(super) fn begin(
     Ok((worker.start(tree, &prompt, model, profile), None))
 }
 
+#[path = "launch_child.rs"]
+mod child;
+pub(super) use child::spawn;
+
 #[cfg(test)]
 #[path = "launch_tests.rs"]
 mod tests;

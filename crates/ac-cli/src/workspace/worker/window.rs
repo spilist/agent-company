@@ -191,7 +191,15 @@ You may use subagents for independent parts and for read-only review that does n
     }
     let (begun, _) = begin(&record, &tree, &files).map_err(StartFailure::held)?;
     let cwd = begun.cwd.to_string_lossy();
-    let save = |record: &Value| write(token, files.join("worker.json"), record.to_string());
+    let save = |record: &Value| {
+        let path = files.join("worker.json");
+        if record["agent"] == "agy" {
+            let mut private = record.clone();
+            private["acp_check"] = json!([endpoint, key.to_string(), base]);
+            return write(token, path, private.to_string());
+        }
+        write(token, path, record.to_string())
+    };
     let release_slot = || slots::release(token, false).map_err(StartFailure::held);
     save(&record).map_err(StartFailure::held)?;
     let release = |error: String| {

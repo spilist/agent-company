@@ -85,7 +85,21 @@ fn pickup_through(
     let worker_files = root.join("slots/1/tree/.worker/.ac");
     if discover {
         before_enter(&root, &stand, &record);
-        discovery::enter(&root, &root, cli, &entry_name);
+        if cli == "agy" {
+            let (child, live) = discovery::start_agy(&root, &entry_name);
+            let cut = discovery::lose_ready(&worker_files);
+            stand.set(vec![live]);
+            cut.join().unwrap();
+            discovery::report_agy(&w, &entry_name, &cwd);
+            std::fs::write(worker_files.join("done"), "").unwrap();
+            assert!(child.wait_with_output().unwrap().status.success());
+            stand.set(vec![]);
+            until("agy released", || {
+                (!w.credential(&entry_name).exists()).then_some(())
+            });
+        } else {
+            discovery::enter(&root, &root, cli, &entry_name);
+        }
         w.stop();
         return;
     }

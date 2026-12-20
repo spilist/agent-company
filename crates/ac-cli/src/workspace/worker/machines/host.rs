@@ -296,7 +296,9 @@ impl Controller<'_> {
             params![name, agent],
         )?;
         let key = credentials::key(self.root, Some(name))?;
-        Ok(json!({"act":"registered","name":name,"task":row.task,"key":key}))
+        Ok(
+            json!({"act":"registered","name":name,"task":row.task,"key":key,"generation":row.expected["generation"],"route_generation":row.generation + 1}),
+        )
     }
 
     fn trust(&self, name: &str, agent: &str, request: &str) -> Result<Value> {

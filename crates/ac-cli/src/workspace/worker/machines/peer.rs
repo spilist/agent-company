@@ -7,7 +7,7 @@ use crate::{
     workspace::{
         repositories,
         server::{Actor, ApiResult, App, blocking},
-        worker::{StartFailure, base, generated, held, outcome, reclaim, resume, window},
+        worker::{StartFailure, agy, base, generated, held, outcome, reclaim, resume, window},
     },
 };
 use axum::extract::{Extension, Query, State};
@@ -15,9 +15,11 @@ use rusqlite::OptionalExtension;
 use serde_json::{Value, json};
 use std::{fs, path::Path, sync::Arc};
 
+mod facts;
 mod key;
-mod transport;
-use key::{keep, key_path};
+pub(in crate::workspace::worker) mod transport;
+use facts::own_facts;
+use key::{finish, keep, key_path};
 use transport::ask;
 
 fn launch(
@@ -54,95 +56,6 @@ fn launch(
     };
     Ok(json!({"act":"started","name":name,"task":record["task"],
         "agent":record["agent"],"pane":record["pane"]}))
-}
-
-/// Releases the slot only after the controller confirmed the finish.
-fn finish(store: &Path, command: &[&str], name: &str, token: &str) -> Result<()> {
-    let reply = ask(command, &json!({"op":"finish","name":name,"gone":true}))?;
-    if reply["act"] != "finished" {
-        return Err(format!("The controller did not finish {name}: {reply}").into());
-    }
-    let key = key_path(store, name)?;
-    if key.exists() {
-        fs::remove_file(key)?;
-    }
-    if !token.is_empty() {
-        slots::release(token, false)?;
-    }
-    Ok(())
-}
-
-/// What `follow` reads about its own worker, served as `/worker-facts?task=TASK` for the session
-/// of the presented key only. The same rows `/state` shows, without the rest of the workspace, so
-/// the answer includes only the current take and bounded observation evidence.
-/// A revoked grant still counts, and an absent task gives false facts, as in `/state`.
-fn own_facts(root: &Path, session: &str, task: &str, release: bool) -> Result<Value> {
-    let mut db = crate::storage::read_database(&root.join("journal.sqlite3"))?;
-    let tx = db.transaction()?;
-    let version: u32 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
-    if version != crate::journal::store::SCHEMA_VERSION {
-        return Err("Workspace journal schema does not match this server".into());
-    }
-    let text = |sql: &str, parameters: &[&str]| -> Result<Option<String>> {
-        let parameters = rusqlite::params_from_iter(parameters);
-        Ok(tx
-            .query_row(sql, parameters, |row| row.get(0))
-            .optional()?
-            .flatten())
-    };
-    let target = format!("task:{task}");
-    let authority = retire::revoked(&tx, session, task)?;
-    let cancelled = retire::cancelled(&tx, root, session, task)?;
-    let route = text(
-        "SELECT id FROM workspace_threads WHERE session=?1 AND target_key=?2 ORDER BY id=?3 DESC LIMIT 1",
-        &[session, &target, task],
-    )?;
-    let task = retire::task_document(&tx, task)?;
-    let registered = text(
-        "SELECT document FROM workspace_sessions WHERE id = ?1",
-        &[session],
-    )?
-    .map(|document| serde_json::from_str::<super::Session>(&document))
-    .transpose()?;
-    let mut facts = json!({
-        "grant": text("SELECT id FROM workspace_grants WHERE id = ?1", &[&format!("{session}-grant")])?.is_some(),
-        "taken": task.as_ref().is_some_and(|t| t.sorties.iter().any(|s| s.owner == session)),
-        "reported": retire::reported(task.as_ref(), session),
-        "assigned": route.is_some(),
-        "routed": authority == Some(false) && task.as_ref().is_some_and(|t| route.as_deref() == Some(t.id.as_str())),
-        "phase": task.as_ref().map(|t| &t.state.phase),
-        "provider_session": registered.as_ref().map(|s| &s.provider_session),
-    });
-    if rules::peer_silent(cancelled, authority == Some(true))
-        || (facts["reported"] == true && retire::active(&tx, session)?)
-    {
-        facts["retiring"] = json!(true);
-    }
-    if let (Some(reg), Some(task)) = (registered, task)
-        && let Some(take) = task.sorties.iter().find(|s| {
-            Some(&s.id) == task.current_sortie.as_ref()
-                && s.owner == session
-                && task.state.phase == crate::journal::generated::Phase::Running
-        })
-    {
-        facts["sortie"] = json!(take);
-        facts["engine"] = json!(reg.engine);
-        facts["idle"] = json!(outcome::Episode::last(&tx, &task.id, &take.id)?);
-        if reg.engine == "opencode" {
-            let mut notices = tx.prepare("SELECT id FROM workspace_comments WHERE thread=?1 AND actor=?2 AND id LIKE 'worker-limit-%' ORDER BY sequence DESC LIMIT 2")?;
-            facts["comments"] = json!(
-                notices
-                    .query_map([&task.id, session], |r| Ok(
-                        json!({"id":r.get::<_,String>(0)?})
-                    ))?
-                    .collect::<rusqlite::Result<Vec<_>>>()?
-            );
-        }
-    }
-    if release {
-        facts["limit_sequence"] = json!(reclaim::limit_sequence(&tx, session)?);
-    }
-    Ok(facts)
 }
 
 #[derive(serde::Deserialize)]
@@ -193,8 +106,9 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
     let seen = read(false)?;
     let recheck = |release| transport::recheck(read(release)?, &seen, release);
     let pane = panes.iter().find(ours);
-    let agent = pane.filter(|p| p.agent != "shell" && !p.state_approx);
-    let certain = agent.and_then(|p| p.session_id.as_deref());
+    let acp = record["agent"] == "agy";
+    let (agent, certain, mut launch) =
+        agy::observe(&files, &record, &panes, pane, child.as_deref());
     let dirty = !slots::uncommitted(&tree)?.is_empty();
     let facts = generated::Facts {
         gone: pane.is_none(),
@@ -246,8 +160,26 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
         )?;
         window::write(&token, files.join("trust-asked"), "")?;
     }
-    match (act, pane_id, certain) {
+    let empty = acp && agy::unentered(&files);
+    if agy::wait(&record, act, status.is_some() || empty, &panes)
+        && !(empty && act == generated::Act::Close && agy::blank_shell(base, &record, &panes))
+    {
+        act = generated::Act::Wait;
+        says = "Waiting for agy to exit and its pane to disappear".into();
+    }
+    if agy::retry_peer(
+        standing,
+        launch.as_ref(),
+        &seen,
+        agy::read_generation(&files),
+    ) {
+        act = generated::Act::Register;
+    }
+    match (act, pane_id, certain.as_deref()) {
         (generated::Act::Register, _, Some(session)) => {
+            if let Some(r) = launch.as_mut() {
+                r.confirm(&token, &files, &record, base)?;
+            }
             if let Some(mut hold) = network::hold(store) {
                 hold["name"] = json!(name);
                 return Ok(hold);
@@ -261,7 +193,25 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
                     hold["name"] = json!(name);
                     return Ok(hold);
                 }
+                if let Some(r) = launch.as_mut() {
+                    r.confirm(&token, &files, &record, base)?;
+                }
+                if launch.is_some() {
+                    let generation = reply["generation"]
+                        .as_u64()
+                        .ok_or("Missing ACP reservation generation")?;
+                    let route = reply["route_generation"]
+                        .as_u64()
+                        .ok_or("Missing ACP route generation")?;
+                    agy::bind_generation(&token, &files, (generation, route))?;
+                }
                 keep(store, name, reply["key"].as_str().unwrap_or_default())?;
+                if let Some(r) = launch {
+                    r.retry(endpoint, &key, (&token, &files, &record, base))?;
+                }
+            } else if acp {
+                act = generated::Act::Look;
+                says = "Registration refused. Waiting for ACP shutdown".into();
             } else if dirty {
                 act = generated::Act::Look;
                 says =
@@ -308,7 +258,10 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
             }
         }
         (generated::Act::Close, Some(pane_id), _) => {
-            if !overlord::sessions(base)?.iter().any(|p| here(&p)) {
+            let fresh = overlord::sessions(base)?;
+            if !fresh.iter().any(|p| here(&p))
+                || (acp && !(agy::unentered(&files) && agy::blank_shell(base, &record, &fresh)))
+            {
                 return Err("The pane changed; nothing was closed".into());
             }
             recheck(false)?;

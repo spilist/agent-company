@@ -103,7 +103,7 @@ pub struct Start {
     pub env: &'static [&'static str],
 }
 
-fn told(prompt: &Path) -> OsString {
+pub fn told(prompt: &Path) -> OsString {
     format!("Read the file {} and do what it says.", prompt.display()).into()
 }
 
