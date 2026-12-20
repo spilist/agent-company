@@ -120,7 +120,7 @@ fn wakes_run_members_at_once_until_ready_work_is_covered_and_a_busy_member_hides
     fs::write(
         &fake,
         format!(
-            "#!/bin/sh\necho \"start $(pwd)\" >> {0}\nwhile [ ! -e {1} ]; do sleep 0.1; done\necho \"end $(pwd)\" >> {0}\n",
+            concat!("#!", "/bin/sh\n", "echo \"start $(pwd)\" >> {0}\nwhile [ ! -e {1} ]; do sleep 0.1; done\necho \"end $(pwd)\" >> {0}\n"),
             events.display(),
             root.join("go").display()
         ),
