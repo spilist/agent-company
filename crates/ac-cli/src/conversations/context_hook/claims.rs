@@ -1,5 +1,3 @@
-//! Earlier assistant statements that claim finished work, so a returning reader looks before re-proposing it.
-
 const BUDGET: usize = 1600;
 const SHOWN: usize = 5;
 const EXCERPT: usize = 240;
@@ -9,7 +7,6 @@ const WORDS: [&str; 8] = [
 const HANGUL: [&str; 5] = ["실험", "결과", "측정", "통과", "실패"];
 const FOOTER: usize = 200;
 
-/// Whole-word match, so "unverified", "Iran" and "task-" do not count.
 fn claims_work(text: &str) -> bool {
     let lower = text.to_lowercase();
     lower
@@ -20,17 +17,12 @@ fn claims_work(text: &str) -> bool {
 
 #[derive(Debug, Default, PartialEq)]
 pub(super) struct Claims {
-    /// Selected excerpts, oldest first.
     pub shown: Vec<String>,
-    /// Assistant messages in the window before the last reply.
     pub window: usize,
-    /// Claiming messages left out for the cap.
     pub omitted: usize,
-    /// Claiming messages not printed because they look like they hold a credential.
     pub withheld: usize,
 }
 
-/// A credential-looking message is counted and never printed, because a pattern list cannot redact unknown formats.
 fn looks_secret(text: &str) -> bool {
     let lower = text.to_lowercase();
     let assigned = |w: &str| {

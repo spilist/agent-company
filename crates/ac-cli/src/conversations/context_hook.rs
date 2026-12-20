@@ -5,7 +5,7 @@ pub(super) use recent::read_recent;
 
 use super::Result;
 use ac_agents::{Agent, Hook, Moment};
-use output::format_output;
+use output::{append_excerpt, format_output};
 use rusqlite::{Connection, OpenFlags, TransactionBehavior, params};
 use serde_json::{Value, json};
 use std::{
@@ -507,19 +507,6 @@ pub(crate) fn same_source(a: &fs::Metadata, b: &fs::Metadata) -> bool {
             a.modified().and_then(|x| b.modified().map(|y| x == y)),
             Ok(true)
         )
-}
-
-fn append_excerpt(out: &mut String, label: &str, text: &str, limit: usize) {
-    let excerpt: String = text.chars().take(limit).collect();
-    let truncated = excerpt.len() < text.len();
-    out.push_str(&format!(
-        "{label}: {excerpt}{}\n",
-        if truncated {
-            " [truncated; read the original]"
-        } else {
-            ""
-        }
-    ));
 }
 
 #[cfg(test)]

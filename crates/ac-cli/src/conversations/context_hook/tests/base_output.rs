@@ -1,3 +1,6 @@
+#[path = "earlier_claims.rs"]
+mod earlier_claims;
+
 use super::*;
 
 #[test]

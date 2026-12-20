@@ -518,4 +518,3 @@ fn handoff_prefers_the_latest_interactive_session_over_later_headless_runs() {
 }
 
 mod base_output;
-mod earlier_claims;
