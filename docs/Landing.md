@@ -159,7 +159,7 @@ journalctl --user -u agent-company-workspace.service -f
 ```
 
 The supervisor publishes and checks one integration at a time against the current base.
-After a changed check, a completed screen capture, a changed installation fence or a clean finish, it can make [one immediate follow-up](<design/reviews/Serial Landing.md#resuming-after-progress>).
+After a changed check, a recorded screen outcome, a changed installation fence or a clean finish, it can make [one immediate follow-up](<design/reviews/Serial Landing.md#resuming-after-progress>).
 The follow-up selects work again under a new lock. Pending CI and uncertain results keep the usual polling interval.
 During Verify, main can judge a complete external review while the integration keeps its turn.
 After a pass on a decision report, check both old and new paths for [screen inputs](#decision-and-merge).
@@ -193,7 +193,7 @@ The queue sends main a report notice for the integration.
 Check the Verify tree stamp against the integration tree.
 For [screen inputs](#decision-and-merge) the queue fetches the PR merge after green Verify and either a complete Ready review or the [queue silence interval](#queue-silence-interval).
 It checks the merge ID, parents and tree before using the same comparison as `worker screens`.
-The next pass checks Verify and review again and validates the saved evidence.
+Screen comparison is evidence, not a landing gate. If both builds can be captured, the queue keeps the before/after photographs and difference sheets. If the capture environment fails, it records `capture unavailable` with the concrete reason and continues to the ordinary installation decision; absence is not treated as identical pixels. A completed side remains beside that record when the later side fails, without being presented as a finished comparison; an authoritative unavailable record names that obligation with `"retained":"before"`, and the field and directory must agree. A confirmed product observation outranks later browser unavailability, so an unavailable retry cannot erase why the product failed. The installation decision and board retain the outcome. The next pass checks Verify and review again, reopens the private photographs and validates every photograph and binding before installation.
 With identical stills and a clear routine report, the queue continues through installation on its own.
 For changed pixels, inspect the directory named in the hold and use the difference sheets and question from **Decision and merge**.
 Start with `trial` set to the directory's merge ID and `head` set to the integrated PR head.
@@ -221,9 +221,9 @@ The queue closes a superseded integration PR itself once its report's commit is 
 
 The service logs the current set of holds when it changes.
 Polling continues and a restart logs the current hold again.
-A failed build leaves the comparison pending.
+A capture build or browser failure records `capture unavailable` and lets the report continue. A stale merge, damaged record, product observation or mismatched retained side still stops that attempt.
 Each automatic Cargo or npm step has fifteen minutes and each browser run has five minutes.
-Inspect failed or interrupted comparisons as under **Decision and merge**, including the four-running-comparison limit and any abandoned staging directory.
+An unavailable capture is recorded and does not hold the report. Inspect failed or interrupted comparisons as under **Decision and merge**, including the four-running-comparison limit and any abandoned staging directory.
 Pause the queue before manual recovery with `ac worker screens` on the exact trusted trial.
 The queue never replaces an existing comparison.
 
@@ -459,10 +459,9 @@ MODE=routine
 
 For a comparison, inspect the changes first.
 The command runs both revisions' Rust and web builds locally, so only run it on trusted code.
-It builds both revisions in a private clone inside its staging directory under `.git/ac-screens`, so it needs no free work slot, and removes the builds when it finishes or fails.
+It builds both revisions in a private clone under `.git/ac-screen-work`, separate from the published evidence under `.git/ac-screens`, so it needs no free work slot, and removes the builds when it finishes or fails.
 Cargo also reads the primary checkout's `.cargo/config.toml` for these builds, so keep it at the committed version.
-An interrupted run leaves that staging directory, with its builds of about 2 GB, and the command names it as unfinished.
-Confirm that no Cargo, npm or browser process still runs under it before you remove it.
+An interrupted run can leave that private build directory, with its builds of about 2 GB. Confirm that no Cargo, npm or browser process still runs under the named `.git/ac-screen-work` directory before you remove it; do not remove published evidence from `.git/ac-screens`.
 The command stops at four running comparisons to bound the disk each build needs and never replaces existing photographs.
 A completed comparison keeps only its evidence, so a decision or install still waiting on it does not block the next one.
 After assessment, remove completed evidence as described below.
@@ -475,15 +474,22 @@ test "$(git rev-parse "$trial^2")" = "$head"
 test "$(git rev-parse "$trial^1")" = "$(gh api "repos/spilist/agent-company/pulls/$PR" --jq .base.sha)"
 "$AC" worker screens "$trial"
 dir=".git/ac-screens/$trial"
-jq '{outcome, changes: [.photos[] | select(.changed_pixels > 0)]}' "$dir/screens.json"
-while read -r file; do
-  pictures+=(--image-file "$dir/$file")
+if jq -e '.outcome == "capture unavailable"' "$dir/screens.json" >/dev/null; then
+  jq '{outcome, reason}' "$dir/screens.json"
   MODE=decision
-done < <(jq -r '.images[].file' "$dir/screens.json")
+else
+  jq '{outcome, changes: [.photos[] | select(.changed_pixels > 0)]}' "$dir/screens.json"
+  while read -r file; do
+    pictures+=(--image-file "$dir/$file")
+    MODE=decision
+  done < <(jq -r '.images[].file' "$dir/screens.json")
+fi
 ```
 
 The [comparison](<design/reviews/Manual Landing.md#screen-comparison>) uses a single sample workspace, a sample repository and still images with motion disabled.
-Inspect the photographs and both rule reports.
+When the browser or build environment prevents capture, `worker screens` records `capture unavailable` and the error reason instead. A missing, damaged or differently bound record still stops because it establishes neither captured evidence nor why capture was unavailable. The record may contain `"retained":"before"` only when that complete, bound side is present; a directory without the field is likewise inconsistent. Installed-workspace checks fully decode every PNG rather than trusting its dimensions header. The browser captures run in an owned process group recorded by the capture wrapper, so a timed-out driver cannot leave Chromium behind.
+For that outcome, explain the reason in `GROUNDS`, use `MODE=decision`, and do not add screenshot arguments; the ordinary choice below still decides whether installation continues.
+For a completed photographic comparison, inspect the photographs and both rule reports.
 A failed fixed rule on the candidate build stops the comparison before it can report `no visible change` and names the failed rule; a rule failure on the base build alone is recorded and does not stop the comparison. [measure](<../crates/ac-cli/src/workspace/landing/screens.rs#measure>) applies the candidate check both when saving and when reading back saved evidence, so a failed candidate cannot be recorded or reused. A fixture capture reports its failed rules without printing its staging folder as a final `Captured into` directory; a standalone look still prints its capture folder.
 For `no visible change` across all twelve pairs, skip the question unless a separate judgment is needed.
 A difference at either width requires a decision.
@@ -497,8 +503,8 @@ Only changed widths appear.
 Include further images as needed for other states, up to eight images in all.
 
 Use `MODE=decision` for any other visible effect or judgment the change needs, including motion, interactions, data outside the sample and changes outside the web tree.
-For these effects add the relevant captures with `pictures+=(--image-file "$BEFORE" --image-file "$AFTER")`.
-When `MODE=decision`, supply the grounds and pictures on the report's task conversation.
+For these effects, when captures are available, add the relevant pictures with `pictures+=(--image-file "$BEFORE" --image-file "$AFTER")`.
+When `MODE=decision`, supply the grounds on the report's task conversation and supply pictures only when the effect has available captures; unavailable capture does not require fabricated pictures.
 
 ### Who decides
 
@@ -562,8 +568,8 @@ Resolve further commander instructions before proceeding.
 Land reads the private comparison for the exact Verify event merge automatically.
 It recomputes the pixels, SHA-256 digests and difference sheets and checks the base, head and verified tree.
 It requires all difference image IDs on the latest applicable approval.
-Missing required captures, a damaged set or a different integration stop the merge even with approval.
-On a failed build repair the cause and run the comparison again.
+Captured pixels remain evidence for the visible-change decision. An exact `capture unavailable` record uses that existing installation decision without requiring photographs and keeps its reason in the installation record; its optional retained side must match the recorded obligation. A missing record, damaged or truncated photograph, changed binding, confirmed product observation or different integration stops the merge even with approval. Reservation and restart recovery reopen the private evidence before authorizing installation.
+If capture later works and evidence is wanted, inspect an existing record and move it aside before running the comparison again.
 For the same merge, inspect an existing set before reuse and move it aside before recapturing.
 For a different Verify stamp fetch that exact merge and check its parents first.
 Record the `screens` result in the assessment and keep the private folder through installation.

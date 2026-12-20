@@ -1,6 +1,7 @@
 //! Process doubles for the landing and upgrade tests. Each test owns its links and state.
 mod github_cases;
 mod landing_cases;
+mod landing_screen;
 mod unit_cases;
 mod upgrade_cases;
 use std::{
@@ -184,45 +185,6 @@ fn systemctl(dir: &Path, args: &[&str]) {
     }
 }
 
-const READING: &str = r#"[{"screen":"level0","size":"1280x800","file":"level0-1280x800.png","overflow":0,"chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[],"shortcuts":[]}]"#;
-fn screen(root: &Path, program: &str, args: &[&str]) {
-    match (program, args) {
-        ("cargo", ["build", ..]) => {
-            if !root.join("screen-ac").exists() {
-                writeln!(append(&root.join("failed-builds")), "build").unwrap();
-                exit(1);
-            }
-            fs::create_dir_all("target/debug").unwrap();
-            fs::copy(root.join("screen-ac"), "target/debug/ac").unwrap();
-        }
-        ("npm", ["ci", "--ignore-scripts"]) => (),
-        ("npm", ["run", "workspace"]) => {
-            fs::create_dir_all("dist/workspace").unwrap();
-            fs::write("dist/workspace/index.html", "<head></head>").unwrap();
-        }
-        ("node", [driver]) => {
-            assert_eq!(
-                Path::new(driver),
-                root.join("builtin-checkout/web/playwright.config.ts")
-            );
-            let out = std::path::PathBuf::from(env::var_os("AC_LOOK_OUTDIR").unwrap());
-            if root.join("pause-driver").exists() {
-                writeln!(append(&root.join("failed-drivers")), "driver").unwrap();
-                eprintln!("fixture browser unavailable");
-                exit(1);
-            }
-            fs::write(env::var_os("AC_LOOK_MEASUREMENTS").unwrap(), READING).unwrap();
-            for file in fs::read_dir(root.join("photos")).unwrap().flatten() {
-                fs::copy(file.path(), out.join(file.file_name())).unwrap();
-            }
-            if out.ends_with("after") {
-                fs::rename(root.join("paused"), root.join("ci")).unwrap();
-            }
-        }
-        _ => panic!("unexpected screen command {program} {args:?}"),
-    }
-}
-
 fn main() {
     let argv: Vec<_> = env::args().collect();
     let path = Path::new(&argv[0]);
@@ -249,7 +211,7 @@ fn main() {
         program @ ("cargo" | "npm" | "node")
             if env::var_os("SERIAL_FIXTURE").is_some() && !args.starts_with(&["xtask"]) =>
         {
-            screen(
+            landing_screen::run(
                 Path::new(&env::var_os("SERIAL_FIXTURE").unwrap()),
                 program,
                 &args,
@@ -306,6 +268,48 @@ fn main() {
             ["fail"] => {
                 std::thread::sleep(std::time::Duration::from_millis(100));
                 exit(1);
+            }
+            ["diagnostic"] => {
+                eprintln!("missing browser");
+                exit(1);
+            }
+            ["diagnostic-tail"] => {
+                eprint!("{}", "warning ".repeat(1000));
+                eprintln!("late dependency failure");
+                println!("stdout-only cause");
+                exit(1);
+            }
+            ["diagnostic-sustained"] => {
+                let warning = [b'x'; 8192];
+                for _ in 0..1024 {
+                    std::io::stderr().write_all(&warning).unwrap();
+                }
+                eprintln!("last dependency failure");
+                std::thread::sleep(std::time::Duration::from_secs(30));
+            }
+            ["key-fail"] => {
+                println!("secret-key");
+                eprintln!("key store unreadable");
+                exit(1);
+            }
+            ["wrapper"] => {
+                use std::os::unix::process::CommandExt;
+                let mut server = std::process::Command::new(path)
+                    .arg("sleep-server")
+                    .process_group(0)
+                    .spawn()
+                    .unwrap();
+                fs::write(
+                    env::var("FIXTURE_SERVER_PID").unwrap(),
+                    server.id().to_string(),
+                )
+                .unwrap();
+                std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink()).unwrap();
+                let _ = server.kill();
+                let _ = server.wait();
+            }
+            ["sleep-server"] => {
+                std::thread::sleep(std::time::Duration::from_secs(30));
             }
             _ => panic!("unexpected pipe fixture arguments"),
         },

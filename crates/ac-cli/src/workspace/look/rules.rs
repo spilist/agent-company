@@ -1,8 +1,69 @@
 use super::Result;
 use regex::Regex;
 use serde::Deserialize;
-use serde_json::json;
-use std::{fmt::Write, fs, path::Path};
+use serde_json::{Value, json};
+use std::{collections::BTreeSet, fmt::Write, fs, path::Path};
+
+pub(in crate::workspace) const SCREEN_PAGES: [&str; 6] = [
+    "level0",
+    "repository",
+    "goal-board",
+    "postit",
+    "files",
+    "links",
+];
+pub(in crate::workspace) const SCREEN_SIZES: [(&str, usize, usize); 2] =
+    [("390x844-touch", 390, 844), ("1280x800", 1280, 800)];
+const MANDATORY_RULES: [&str; 7] = [
+    "no-horizontal-overflow",
+    "no-redundant-shortcut",
+    "squares-only",
+    "no-unsourced-numbers",
+    "no-duplicate-conversation",
+    "board-counts-match",
+    "no-boilerplate",
+];
+
+pub(in crate::workspace) fn retained_report_valid(screens: &[Value], markdown: &str) -> bool {
+    let mut expected = String::from("# Look rules\n\n");
+    for screen in screens {
+        let (Some(name), Some(size)) = (screen["screen"].as_str(), screen["size"].as_str()) else {
+            return false;
+        };
+        let Some(rules) = screen["rules"].as_array() else {
+            return false;
+        };
+        writeln!(expected, "## {name} {size}").unwrap();
+        let mut seen = BTreeSet::new();
+        for rule in rules {
+            let (Some(identity), Some(pass), Some(actual)) = (
+                rule["rule"].as_str(),
+                rule["pass"].as_bool(),
+                rule["actual"].as_str(),
+            ) else {
+                return false;
+            };
+            let allowed = MANDATORY_RULES.contains(&identity)
+                || (identity == "condition-lines-only" && name == "goal-board")
+                || (identity == "touch-targets-44px" && size == "390x844-touch");
+            if !allowed || !seen.insert(identity) {
+                return false;
+            }
+            writeln!(
+                expected,
+                "- {} {identity}: {actual}",
+                if pass { "pass" } else { "FAIL" }
+            )
+            .unwrap();
+        }
+        if !MANDATORY_RULES.iter().all(|rule| seen.contains(rule))
+            || (name == "goal-board" && !seen.contains("condition-lines-only"))
+        {
+            return false;
+        }
+    }
+    expected == markdown
+}
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -45,11 +106,73 @@ struct Control {
 }
 
 /// Writes `rules.json` and `rules.md` and returns the failed rules; the caller decides whether to print them.
-pub(crate) fn report(origin: &str, out: &Path, input: &Path) -> Result<Vec<String>> {
+pub(crate) fn report(
+    origin: &str,
+    out: &Path,
+    input: &Path,
+    complete: bool,
+) -> Result<Vec<String>> {
     let readings: Vec<Screen> = serde_json::from_slice(&fs::read(input)?)?;
-    // The driver always reads level 0 and the links index at both sizes.
-    if readings.is_empty() {
-        return Err("The capture script measured no screens".into());
+    let expected = SCREEN_PAGES
+        .iter()
+        .flat_map(|page| {
+            SCREEN_SIZES.iter().map(move |(size, _, _)| {
+                (
+                    (*page).to_owned(),
+                    (*size).to_owned(),
+                    format!("{page}-{size}.png"),
+                )
+            })
+        })
+        .collect::<BTreeSet<_>>();
+    let actual = readings
+        .iter()
+        .map(|screen| {
+            (
+                screen.screen.clone(),
+                screen.size.clone(),
+                screen.file.clone(),
+            )
+        })
+        .collect::<BTreeSet<_>>();
+    let valid_complete = complete && readings.len() == expected.len() && actual == expected;
+    let core = expected
+        .iter()
+        .filter(|(screen, _, _)| screen == "level0" || screen == "links")
+        .cloned()
+        .collect::<BTreeSet<_>>();
+    let valid_ordinary = !readings.is_empty()
+        && readings.len() == actual.len()
+        && actual.is_subset(&expected)
+        && core.is_subset(&actual);
+    if if complete {
+        !valid_complete
+    } else {
+        !valid_ordinary
+    } {
+        return Err(format!(
+            "The capture measured {} unique screen/size entries; expected supported filenames and level0 plus links at both sizes{}",
+            actual.len(),
+            if complete { " (and the complete landing set)" } else { "" }
+        )
+        .into());
+    }
+    if !complete {
+        for screen in &readings {
+            let expected = SCREEN_SIZES
+                .iter()
+                .find(|(size, _, _)| *size == screen.size)
+                .ok_or("The capture used an unsupported screen size")?;
+            let name = format!("{}-{}.png", screen.screen, screen.size);
+            if screen.file != name {
+                return Err(format!("Named {} instead of {name}", screen.file).into());
+            }
+            let bytes = fs::read(out.join(&name))
+                .map_err(|error| format!("Missing captured photograph {name}: {error}"))?;
+            super::png::pixels(&bytes, expected.1, expected.2).map_err(|_| {
+                format!("{name} is not a complete {}x{} PNG", expected.1, expected.2)
+            })?;
+        }
     }
     let fraction = Regex::new(r"([0-9]+)\s*/\s*([0-9]+)")?;
     let number = Regex::new("[0-9]+")?;
@@ -225,89 +348,5 @@ pub(crate) fn report(origin: &str, out: &Path, input: &Path) -> Result<Vec<Strin
     Ok(failed)
 }
 
-#[test]
-fn each_rule_fails_on_its_own_reading_and_a_clean_screen_passes() {
-    use serde_json::Value;
-    let dir = tempfile::tempdir().unwrap();
-    let input = dir.path().join("measurements.json");
-    let control = |size: f64| json!([{"size":size,"width":size,"height":size,"minWidth":"0px","minHeight":"0px","display":"block","name":"x"}]);
-    // A clean phone goal board; each case below changes exactly one field.
-    let clean = json!({"screen":"goal-board","size":"390x844-touch","file":"f.png","overflow":0,
-        "chrome":"74 reported · 18/74\nproof 3 met","squares":["■","□"],"duplicateThread":false,
-        "boardCounts":[{"count":2,"drawn":2}],"smallestControls":control(44.),"shortcuts":[]});
-    let run = |field: &str, value: Value| {
-        let mut reading = clean.clone();
-        if !field.is_empty() {
-            reading[field] = value;
-        }
-        fs::write(&input, json!([reading]).to_string()).unwrap();
-        let failed = report("http://o", dir.path(), &input).unwrap();
-        failed
-            .iter()
-            .map(|f| {
-                f.split(": ")
-                    .nth(1)
-                    .unwrap()
-                    .split(' ')
-                    .next()
-                    .unwrap()
-                    .to_owned()
-            })
-            .collect::<Vec<_>>()
-    };
-    assert!(run("", json!(null)).is_empty());
-    assert!(
-        run(
-            "shortcuts",
-            json!([{"to":"anywhere","arrives":true,"destinationOnScreen":false}])
-        )
-        .is_empty()
-    );
-    // The touch rule binds the phone only: a small desktop control fails nothing.
-    let mut desktop = clean.clone();
-    desktop["size"] = json!("1280x800");
-    desktop["smallestControls"] = control(10.);
-    fs::write(&input, json!([desktop]).to_string()).unwrap();
-    assert!(report("http://o", dir.path(), &input).unwrap().is_empty());
-    for (field, value, rule) in [
-        ("overflow", json!(3), "no-horizontal-overflow"),
-        (
-            "shortcuts",
-            json!([{"to":"anywhere","arrives":true,"destinationOnScreen":true}]),
-            "no-redundant-shortcut",
-        ),
-        (
-            "shortcuts",
-            json!([{"to":"anywhere","arrives":false,"destinationOnScreen":false}]),
-            "no-redundant-shortcut",
-        ),
-        ("chrome", json!("◆"), "squares-only"),
-        ("squares", json!(["◇"]), "squares-only"),
-        (
-            "chrome",
-            json!("3 reported · 18/74"),
-            "no-unsourced-numbers",
-        ),
-        ("chrome", json!("2 more conditions"), "no-unsourced-numbers"),
-        ("duplicateThread", json!(true), "no-duplicate-conversation"),
-        (
-            "boardCounts",
-            json!([{"count":3,"drawn":2}]),
-            "board-counts-match",
-        ),
-        ("chrome", json!("Open board to write"), "no-boilerplate"),
-        ("smallestControls", control(30.), "touch-targets-44px"),
-        // ASCII word boundaries, as in the browser rule, on either side of Hangul.
-        ("chrome", json!("목표of 3 met"), "condition-lines-only"),
-        ("chrome", json!("of 3 met입니다"), "condition-lines-only"),
-    ] {
-        assert_eq!(run(field, value.clone()), [rule], "{field} {value}");
-    }
-    let written: Value =
-        serde_json::from_slice(&fs::read(dir.path().join("rules.json")).unwrap()).unwrap();
-    assert_eq!(written["screens"].as_array().unwrap().len(), 1);
-    let md = fs::read_to_string(dir.path().join("rules.md")).unwrap();
-    assert!(md.contains("- FAIL condition-lines-only"));
-    fs::write(&input, "[]").unwrap();
-    assert!(report("http://o", dir.path(), &input).is_err());
-}
+#[cfg(test)]
+mod tests;
