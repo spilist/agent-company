@@ -296,7 +296,14 @@ pub(super) fn record(
     if fingerprint_for(slot, scope).as_ref() != Some(&key) {
         return Ok(());
     }
-    record_in(&directory()?, &receipt_directory()?, tree, &key, millis, scope)?;
+    record_in(
+        &directory()?,
+        &receipt_directory()?,
+        tree,
+        &key,
+        millis,
+        scope,
+    )?;
     if let Err(error) = carry_in(Path::new("."), tree, &format!("{tree}\n{key}\n{millis}\n")) {
         eprintln!("Verification receipt not stored for hand-off: {error}");
     }
@@ -384,17 +391,7 @@ pub(super) fn cases() -> Result {
     );
     let receipt = dir.path().join("receipts");
     fs::write(&receipt, "unavailable")?;
-    assert!(
-        record_in(
-            dir.path(),
-            &receipt,
-            &tree,
-            "fp1",
-            123,
-            "full verification"
-        )
-        .is_err()
-    );
+    assert!(record_in(dir.path(), &receipt, &tree, "fp1", 123, "full verification").is_err());
     fs::remove_file(&receipt)?;
     fs::create_dir(&receipt)?;
     assert!(!matching_receipt(&receipt, &tree, &marker_data));
@@ -415,14 +412,7 @@ pub(super) fn cases() -> Result {
         format!("{tree}\nfp1\n{}\n", oversized.2),
     )?;
     assert!(!matching_receipt(&receipt, &tree, &oversized));
-    record_in(
-        dir.path(),
-        &receipt,
-        &tree,
-        "fp1",
-        123,
-        "full verification",
-    )?;
+    record_in(dir.path(), &receipt, &tree, "fp1", 123, "full verification")?;
     assert!(matching_receipt(&receipt, &tree, &marker_data));
     assert_eq!(
         fs::read_to_string(receipt.join(&tree))?,
