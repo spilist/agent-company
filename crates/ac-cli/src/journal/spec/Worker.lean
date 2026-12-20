@@ -432,9 +432,8 @@ theorem a_slot_is_released_exactly_after_its_dead_pane_is_gone_with_no_uncommitt
     ∀ f : Facts, (stand f).act = .release ↔ f.dirty = false ∧ ((f.gone = true ∧ (f.marked = true ∨ (f.reported = false ∧ f.taken = false ∧ f.assigned = true) ∨ ((f.reported = true ∨ f.taken = true) ∧ f.exited = true))) ∨ (f.gone = false ∧ f.matching = true ∧ f.assigned = true ∧ f.alive = false ∧ f.exited = true ∧ f.marked = false)) := by
   facts
 
-theorem handed_off_take_requires_exit_and_saved_work :
-    ∀ f : Facts, f.gone = true → f.taken = true → f.assigned = false → f.marked = false →
-      ((stand f).act = .release ↔ f.exited = true ∧ f.dirty = false) := by facts
+theorem handed_off_take_requires_exit_and_saved_work : ∀ f : Facts, f.gone = true → f.taken = true →
+    f.assigned = false → f.marked = false → ((stand f).act = .release ↔ f.exited = true ∧ f.dirty = false) := by facts
 
 /-- A missing pane cannot establish exit after a take, a report or loss of assignment. -/
 theorem a_missing_pane_alone_never_releases_a_worker :
