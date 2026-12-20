@@ -240,7 +240,8 @@ fn summarize_with(root: &Path, home: &Path, hours: u64, snapshot: Option<&Value>
             device["tokens"] = Value::Null;
         }
     }
-    let result = json!({"refreshBlocked":!refresh,"at":now,"since":since,"outcomes":outcomes::read(root,since,now)?,"coverage":coverage,"groups":groups,"tokens":tokens,"role_totals":role_totals,"owner_totals":owner_totals,"devices":devices,"weekly":weekly(&tx,since,now)?});
+    let reviewers = super::reviewer::usage_records(root, since, now);
+    let result = json!({"refreshBlocked":!refresh,"at":now,"since":since,"outcomes":outcomes::read(root,since,now)?,"coverage":coverage,"groups":groups,"tokens":tokens,"role_totals":role_totals,"owner_totals":owner_totals,"devices":devices,"weekly":weekly(&tx,since,now)?,"reviewers":reviewers});
     tx.commit()?;
     Ok(result)
 }

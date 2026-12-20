@@ -160,7 +160,7 @@ Selecting a status scrolls the explanation into view while keeping keyboard focu
 The display keeps collection failures visible alongside the best available reading and never assigns a shared account to a host by name.
 Each row shows the source, measurement time, remaining allowance and reset delay for each live window, including ties and banked reset expiries.
 Unrecognized bucket names receive numbered labels to keep private text off the wire.
-The server uses the worker [observation rule](../crates/ac-cli/src/workspace/worker/rotation.rs#observed) for current readings.
+The server uses the worker [observation rule](../crates/ac-cli/src/workspace/worker/rotation_quota.rs#observed) for current readings.
 The panel checks the feed on opening, every 15 seconds after a response while visible and on return from the background.
 After a failed read it marks retained data stale until recovery and clears it on denied access.
 
