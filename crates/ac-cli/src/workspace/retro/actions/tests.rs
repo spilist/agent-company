@@ -43,7 +43,8 @@ fn stopped_reads_as_traced_not_confirmed() {
 
 #[test]
 fn compact_rows_bound_maximum_length_inputs_and_fit_two_in_the_slice() {
-    use super::{ACCEPTED_SLICE, ROW_LIMIT, Record, compact_accepted, compact_row};
+    use super::Record;
+    use super::layout::{ACCEPTED_SLICE, ROW_LIMIT, compact_accepted, compact_row};
     let record = Some(Record {
         effect: Effect::Improved,
         evidence: "근거".repeat(100),

@@ -1,4 +1,5 @@
-use super::{Workspace, json, next_retro, standing_of, until};
+use super::support::{next_retro, standing_of};
+use super::{Workspace, json, until};
 use std::time::Duration;
 
 fn setup() -> (Workspace, String) {
@@ -243,7 +244,7 @@ fn open_rows_fill_the_budget_and_rotate() {
     assert!(first_listed.len() < open.len(), "{first_listed:?}");
     for task in &first_listed {
         let line = row(&first, task);
-        assert!(line.len() + 1 <= 384, "{} {}", line.len() + 1, line);
+        assert!(line.len() < 384, "{} {}", line.len() + 1, line);
     }
 
     let second = next_retro(&mut w);
@@ -275,7 +276,7 @@ fn a_maximum_length_accepted_row_stays_inside_the_row_cap() {
     );
     let body = next_retro(&mut w);
     let line = row(&body, &target);
-    assert!(line.len() + 1 <= 384, "{} {}", line.len() + 1, line);
+    assert!(line.len() < 384, "{} {}", line.len() + 1, line);
     assert!(line.contains(&target), "{line}");
     assert!(line.contains("비교 기회 없음"), "{line}");
     assert!(line.contains('…'), "{line}");
