@@ -106,20 +106,22 @@ impl Report {
             |s| s.encoded_bytes as f64 / 1_000_000.0,
         );
         let previous = self.level.clone();
-        self.level =
-            if self.latency_level == 3 || self.size_level == 3 || self.board_size_level == 3 {
-                "attention"
-            } else if self.latency_level == 2 || self.size_level == 2 || self.board_size_level == 2
-            {
-                "warning"
-            } else if self.latency_level == 1 && self.size_level == 1 {
-                "ok"
-            } else {
-                "unknown"
-            }
-            .into();
+        self.level = self.aggregate_level().into();
         if self.level != previous {
             self.changed_at = sample.at;
+        }
+    }
+
+    fn aggregate_level(&self) -> &'static str {
+        let levels = [self.latency_level, self.size_level, self.board_size_level];
+        if levels.contains(&3) {
+            "attention"
+        } else if levels.contains(&2) {
+            "warning"
+        } else if levels.iter().all(|level| *level == 1) {
+            "ok"
+        } else {
+            "unknown"
         }
     }
 
@@ -132,7 +134,7 @@ impl Report {
     }
 
     pub(super) fn view(&self, now: i64) -> serde_json::Value {
-        serde_json::json!({"level": if self.level.is_empty() { "unknown" } else { &self.level }, "stale": self.stale(now), "samples": self.samples, "daily": self.daily})
+        serde_json::json!({"level": self.aggregate_level(), "stale": self.stale(now), "samples": self.samples, "daily": self.daily})
     }
 }
 
@@ -149,11 +151,11 @@ pub(in crate::workspace) fn condition(
     };
     if report
         .as_ref()
-        .is_some_and(|r| !matches!(r.level.as_str(), "warning" | "attention"))
+        .is_some_and(|r| !matches!(r.aggregate_level(), "warning" | "attention"))
     {
         return None;
     }
-    let level = match report.as_ref().map(|r| r.level.as_str()) {
+    let level = match report.as_ref().map(|r| r.aggregate_level()) {
         Some("ok") => Level::Ok,
         Some("warning" | "attention") => Level::Attention,
         _ => Level::Unknown,
@@ -167,7 +169,7 @@ pub(in crate::workspace) fn condition(
                 .ok()
         })
         .unwrap_or_else(|| "1970-01-01T00:00:00Z".into());
-    let summary = match report.as_ref().map(|r| r.level.as_str()) {
+    let summary = match report.as_ref().map(|r| r.aggregate_level()) {
         Some("warning") => "Board response is approaching its budget.",
         Some("attention") => "Board response exceeds its budget.",
         Some("ok") => "Board response is within its budget.",
@@ -214,10 +216,39 @@ mod tests {
         report.add(sample(30, 100, 400_000, "gzip"));
         assert_eq!(report.level, "attention");
         report.add(sample(40, 100, 400_000, "gzip"));
+        assert_eq!(report.level, "unknown");
+        let mut board = sample(41, 100, 400_000, "gzip");
+        board.view = "board".into();
+        report.add(board.clone());
+        assert_eq!(report.level, "unknown");
+        board.at = 51;
+        report.add(board);
         assert_eq!(report.level, "ok");
         report.add(sample(50, 200, 600_000, "gzip"));
         report.add(sample(60, 200, 600_000, "gzip"));
         assert_eq!(report.level, "warning");
+    }
+    #[test]
+    fn healthy_first_reads_need_two_healthy_board_reads() {
+        let mut report = Report::default();
+        report.add(sample(10, 100, 100_000, "gzip"));
+        report.add(sample(20, 100, 100_000, "gzip"));
+        assert_eq!(report.view(20)["level"], "unknown");
+        let mut board = sample(30, 100, 100_000, "gzip");
+        board.view = "board".into();
+        report.add(board.clone());
+        assert_eq!(report.view(30)["level"], "unknown");
+        board.at = 40;
+        report.add(board);
+        assert_eq!(report.view(40)["level"], "ok");
+    }
+    #[test]
+    fn persisted_old_false_ok_is_unconfirmed_before_another_sample() {
+        let report: Report = serde_json::from_value(serde_json::json!({
+            "level": "ok", "latency_level": 1, "size_level": 1, "samples": []
+        }))
+        .unwrap();
+        assert_eq!(report.view(100)["level"], "unknown");
     }
     #[test]
     fn other_encodings_cannot_clear_gzip_size_breach() {

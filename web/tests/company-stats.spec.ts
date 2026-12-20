@@ -785,6 +785,9 @@ test('commander sees a budget warning, its trend and recovery on a phone', async
     await summary.click();
     await expect(page.getByText(/420 ms first byte/)).toBeVisible();
     expect(await page.locator('main.workspace').evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+    level = 'unknown';
+    await page.clock.fastForward(30000);
+    await expect(page.getByText('Board performance · Not yet confirmed', { exact: true })).toBeVisible();
     level = 'ok';
     await page.clock.fastForward(30000);
     await expect(page.getByText('Board performance · Within budget', { exact: true })).toBeVisible();
