@@ -14,7 +14,6 @@ use rusqlite::Connection;
 use serde_json::Value;
 use std::{fs, path::Path};
 
-/// The workspace as `viewer` sees it; `session` narrows it to that session's conversations.
 pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<View> {
     snapshot(
         root,
