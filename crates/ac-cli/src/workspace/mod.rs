@@ -24,6 +24,7 @@ mod lifecycle;
 mod links;
 pub mod look;
 mod mcp;
+mod officer;
 mod operations;
 mod owed;
 mod partition;
