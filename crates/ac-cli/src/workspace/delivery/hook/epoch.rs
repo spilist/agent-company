@@ -39,8 +39,12 @@ pub(in crate::workspace) fn advance(endpoint: &str) -> std::io::Result<()> {
         std::process::id(),
         COUNTER.fetch_add(1, Ordering::Relaxed)
     );
-    storage::create_directory(dir)?;
-    reply_config::write(dir, &file, &token)
+    let written =
+        storage::create_directory(dir).and_then(|()| reply_config::write(dir, &file, &token));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&file);
+    }
+    written
 }
 
 pub(super) fn read_or_start(endpoint: &str) -> Option<String> {
