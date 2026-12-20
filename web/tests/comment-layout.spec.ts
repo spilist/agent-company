@@ -1,4 +1,6 @@
-import { test, expect, type Locator } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { Fixture } from './workspace-fixture.ts';
 import { kept, message, onScreen, open, pane, send, shot, sizes, started } from './comment-fixture.ts';
 
 const png = { name: 'observation.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aOMsAAAAASUVORK5CYII=', 'base64') };
@@ -148,3 +150,69 @@ test('a keyboard that overlays the page ends the conversation pane where the vis
     await expect.poll(async () => (await edges()).bottom).toBe(664);
   } finally { await f.close(); }
 });
+
+// The commander writes in three places: the top of the board, inside a conversation, and in answer to a decision.
+// They are one frame at one spot; only where the words go and what each control sends differs.
+test('the three places to write are built from one frame', () => {
+  const read = (file: string) => readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8');
+  for (const file of ['Composer.svelte', 'DecisionInput.svelte']) {
+    const source = read(file);
+    expect(source, `${file} draws through the shared frame`).toContain("import ComposerFrame from './ComposerFrame.svelte'");
+    expect(source, `${file} has no form of its own`).not.toContain('<form');
+  }
+  expect(read('QuestionCard.svelte'), 'the card holds no input of its own').not.toMatch(/<form|<textarea|<AnswerInput/);
+});
+
+for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as const) {
+  test(`a decision's answer takes the conversation's place at the bottom and gives it back, at ${width}px`, async ({ browser }) => {
+    const f = new Fixture();
+    const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch });
+    const page = await context.newPage();
+    const rect = async (form: ReturnType<Page['getByRole']>) => form.evaluate(el => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, bottom: r.bottom, width: r.width }; });
+    try {
+      await f.start();
+      await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Alpha plan', session: 'fixture-codex' });
+      const thread = (await f.state()).comments[0].thread;
+      await f.enroll();
+      await f.openAuthenticated(page, '/agent-company/other');
+      await open(page, 'Alpha plan');
+      const writing = pane(page).getByRole('form', { name: 'Message composer', exact: true });
+      const answering = pane(page).getByRole('form', { name: 'Decision answer composer', exact: true });
+      await expect(writing).toBeVisible();
+      await expect(answering).toHaveCount(0);
+      await message(page).fill('Words not yet sent');
+      const where = await rect(writing);
+      expect(where.bottom, 'the conversation input is inside the screen').toBeLessThanOrEqual(height);
+
+      await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Review the whole page?', options: ['Review now', 'Later'], respondent: 'commander', affects: [], supersedes: null });
+      await expect(answering).toBeVisible();
+      // One input at the bottom, in the very place the conversation's was; the conversation's waits with its words.
+      await expect(writing).toBeHidden();
+      await expect(pane(page).locator('form.composer[aria-label="Message composer"]')).toHaveCount(1);
+      const there = await rect(answering);
+      expect(there.bottom).toBeCloseTo(where.bottom, 0);
+      expect(there.left).toBeCloseTo(where.left, 0);
+      expect(there.width).toBeCloseTo(where.width, 0);
+      // The same controls, one for each action the decision takes: attach, note, comment, answer.
+      for (const control of ['Attach an image to the answer', 'Note only', 'Comment', 'Send answer ↗']) await expect(answering.getByRole('button', { name: control, exact: true })).toBeVisible();
+      for (const control of ['Note only', 'Comment', 'Send answer ↗']) await expect(answering.getByRole('button', { name: control, exact: true })).toBeDisabled();
+
+      // A note keeps the decision open and goes to the conversation as a comment; the answer closes it.
+      const opinion = answering.getByLabel('Your answer', { exact: true });
+      await opinion.fill('Keep it small.');
+      await answering.getByRole('button', { name: 'Note only', exact: true }).click();
+      await expect(opinion).toHaveValue('');
+      await expect.poll(async () => (await f.state()).comments.some(c => c.thread === thread && c.body === 'Keep it small.')).toBe(true);
+      expect((await f.state()).questions.find(q => q.thread === thread)?.state).toBe('yours');
+      await expect(answering).toBeVisible();
+
+      await opinion.fill('Not today.');
+      await pane(page).getByRole('button', { name: 'Later', exact: true }).click();
+      await expect.poll(async () => (await f.state()).questions.find(q => q.thread === thread)?.state).toBe('answered');
+      await expect(answering).toHaveCount(0);
+      await expect(writing).toBeVisible();
+      await expect(message(page)).toHaveValue('Words not yet sent');
+      expect(await rect(writing)).toEqual(where);
+    } finally { await context.close(); await f.close(); }
+  });
+}

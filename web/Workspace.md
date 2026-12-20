@@ -42,6 +42,7 @@ A confirmed request shows **Request received** and keeps the next text in place.
 The page also loads it to recover previously saved work or check an uncertain delivery. Retry uses the original request key.
 The initial Main whiteboard is available without creating a goal or supplying task metadata.
 An input belongs to what it writes to: an open conversation has its **Message** input at the bottom of its own pane, in every view of the pane, and a whiteboard has only **New post-it**, which opens an input inside that whiteboard; an answer to a decision takes pasted or attached images like any message, and they stay with the recorded answer.
+Every place that writes is drawn by one [frame](src/ComposerFrame.svelte), at the bottom of its page or pane with the same controls; the place only says where the words go and what each control sends. While a decision is open for answering, its answer input ([DecisionInput](src/DecisionInput.svelte)) takes the conversation's bottom slot and the Message input waits, hidden, with everything written in it; answering or closing the decision gives the slot back.
 No input floats over the page.
 Writing and sending are two steps.
 **Write**, or Ctrl/⌘+Enter in an input, keeps the text as written: the workspace holds it as a draft of the connected identity, outside the message record, so it shows where it was written and is counted on its post-it in every browser of that identity, and it can be edited there or deleted until it is sent.
