@@ -324,12 +324,8 @@ fn a_reporter_that_stops_is_one_outage_that_the_controller_raises_to_main_once()
 }
 fn sustain(since: Instant, minimum: u64, report: impl Fn(&str) -> Value, done: impl Fn() -> bool) {
     let mut round = 0;
-    let deadline = Instant::now();
     while !done() {
-        assert!(
-            deadline.elapsed() < Duration::from_secs(30),
-            "no transition"
-        );
+        assert!(since.elapsed() < Duration::from_secs(30), "no transition");
         std::thread::sleep(Duration::from_millis(300));
         round += 1;
         report(&format!("steady-{round}"));
@@ -438,7 +434,8 @@ fn silence_does_not_count_toward_the_time_a_condition_stays_unknown() {
     let mut report = json!({"operation":"observe","valid_seconds":1,"unknown_seconds":4,"settle_seconds":0,"readings":[
         {"subject":"probe","level":"unknown","summary":""}]});
     w.apply("first", "worker-a", report.clone());
-    // Return before Tick must announce the outage, then stay fresh across slow polls.
+    // Force Outage.tla's Return before Tick. Only the returning transaction
+    // can notice and announce the silence before overwriting the last reading.
     w.stop();
     age_first_report(&w, 7, [1, 4, 0]);
     report["valid_seconds"] = json!(30);
@@ -447,18 +444,17 @@ fn silence_does_not_count_toward_the_time_a_condition_stays_unknown() {
     back.args(["workspace", "admin-apply"])
         .arg(&w.store)
         .arg(path);
-    let returned = Instant::now();
     let receipt = super::success(back.output().unwrap());
     assert_eq!(receipt["result"]["readings"], 1);
     assert_eq!(receipt["result"]["occurrences"]["open"], json!([]));
+    let returned = Instant::now();
     w.start();
     assert_eq!(posts_by(&w, "controller").len(), 1);
     let steady = |key: &str| w.apply(key, "worker-a", report.clone());
     sustain(returned, 4, steady, || {
         w.show()["occurrences"]["began"] != 0
     });
-    let age = "SELECT CAST(ROUND((julianday(began_at)-julianday(resumed_at))*86400000) AS INTEGER)
-        FROM workspace_occurrences JOIN workspace_readings USING(source,subject) WHERE kind='condition'";
+    let age = "SELECT CAST(ROUND((julianday(began_at)-julianday(resumed_at))*86400000) AS INTEGER) FROM workspace_occurrences JOIN workspace_readings USING(source,subject) WHERE kind='condition'";
     assert!(stored(&w, age) >= 4000);
     assert_eq!(w.show()["conditions"][0]["occurrence"]["cause"], "unknown");
 }
