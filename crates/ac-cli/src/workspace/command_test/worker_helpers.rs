@@ -146,8 +146,13 @@ pub(crate) fn check_limits(
         })
         .unwrap();
     let id = task["id"].as_str().unwrap();
+    let kind = if peer.is_some() {
+        "free_limit"
+    } else {
+        "go_limit"
+    };
     let episode_key = |after_seq: u64| {
-        let episode = format!("{}:go_limit:{after_seq}", sortie["id"].as_str().unwrap());
+        let episode = format!("{}:{kind}:{after_seq}", sortie["id"].as_str().unwrap());
         let hash: String = <sha2::Sha256 as sha2::Digest>::digest(episode)
             .iter()
             .map(|b| format!("{b:02x}"))
@@ -158,7 +163,7 @@ pub(crate) fn check_limits(
     // observation lets delivery acknowledge a message between reject's two reads.
     let key = episode_key(0);
     for failed_at in [1, now + 1] {
-        let limit = json!({"kind":"go_limit","after_seq":0,"failed_at":failed_at,"finished_at":now,"provider_session":session});
+        let limit = json!({"kind":kind,"after_seq":0,"failed_at":failed_at,"finished_at":now,"provider_session":session});
         w.reject(&key, sortie["owner"].as_str().unwrap(), json!({"operation":"wait","task":task["id"],"expected":sortie["basis"],"sortie":sortie["id"],"uncertain":true,"reason":"","resume_when":"","worker_limit":limit}));
     }
     assert!(receipts().is_empty());
@@ -250,7 +255,7 @@ pub(crate) fn check_limits(
         "{body}"
     );
     assert_eq!(w.basis_for(id), sortie["basis"]);
-    pane["task"] = json!({"finished_at":now,"terminal":{"kind":"go_limit","after_seq":0,"failed_at":now,"retry_after_ms":16628000,"message":"private"}});
+    pane["task"] = json!({"finished_at":now,"terminal":{"kind":kind,"after_seq":0,"failed_at":now,"retry_after_ms":16628000,"message":"private"}});
     for (key, value) in [
         ("session_id", json!("foreign")),
         ("state", json!("working")),
@@ -261,9 +266,9 @@ pub(crate) fn check_limits(
         step(w, wrong);
     }
     for terminal in [
-        json!({"kind":"go_limit","failed_at":1,"after_seq":0}),
+        json!({"kind":kind,"failed_at":1,"after_seq":0}),
         json!({"kind":"rate_limit","failed_at":now,"after_seq":0}),
-        json!({"kind":"go_limit","failed_at":now+1,"after_seq":0}),
+        json!({"kind":kind,"failed_at":now+1,"after_seq":0}),
         json!({"kind":"unknown","failed_at":now,"after_seq":0}),
         Value::Null,
     ] {
@@ -305,8 +310,14 @@ pub(crate) fn check_limits(
     step(w, recovered);
     assert_eq!(receipts(), [key.as_str()]);
     stand.set(vec![main.clone()]);
-    let limit = "OpenCode Go limit (429)";
+    let limit = if peer.is_some() {
+        "OpenCode free limit (429)"
+    } else {
+        "OpenCode Go limit (429)"
+    };
     let post = delivered(limit, 0);
+    let flow = &w.show()["home"]["flow"];
+    assert!(flow["alerts"].to_string().contains(limit), "{flow}");
     assert_eq!(post["pane"], "%90");
     let text = post["text"].as_str().unwrap();
     assert!(

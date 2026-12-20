@@ -59,6 +59,7 @@ fn item_lines<T>(
     }
 }
 
+mod flow;
 mod questions;
 
 const TEXT_CAP: usize = 12;
@@ -124,6 +125,7 @@ pub(super) fn board_lines(view: &Value, endpoint: &str, credential: &str) -> Vec
     );
 
     if let Some(home) = view.get("home").and_then(Value::as_object) {
+        flow::append(&mut lines, home.get("flow"));
         let promises = array(&home["promises"]);
         let overdue = promises
             .iter()
