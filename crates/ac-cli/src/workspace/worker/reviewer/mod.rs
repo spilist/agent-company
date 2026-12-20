@@ -248,7 +248,31 @@ fn resume_publish(
                 format!("댓글 조각 {part}/{parts} 게시 실패: {error} (posted {posted})"),
             );
         }
-        match Reader::open(args).seen(&key) {
+        posted = part;
+        if first.is_none() {
+            first = Some(key);
+        }
+        let mut intermediate = ready.clone();
+        intermediate.status = "posting".into();
+        intermediate.comment = first.clone();
+        ledger::save(
+            &args.store,
+            &intermediate,
+            Some(result),
+            parts,
+            posted,
+            deadline,
+        )?;
+    }
+    let verified_reader = Reader::open(args);
+    for (index, body) in bodies.iter().enumerate() {
+        let part = index as u64 + 1;
+        let key = if part == 1 {
+            saved.id.clone()
+        } else {
+            format!("{}-p{part}", saved.id)
+        };
+        match verified_reader.seen(&key) {
             Seen::Body(seen) if seen == *body => {}
             Seen::Body(_) | Seen::Absent => {
                 return publish_failed(
@@ -271,27 +295,12 @@ fn resume_publish(
                     posted,
                     stored.deadline,
                     format!(
-                        "댓글 조각 {part}/{parts} 게시 후 {}에서 읽지 못해 확인하지 못함",
+                        "댓글 조각 {part}/{parts}를 {}에서 읽지 못해 확인하지 못함",
                         args.endpoint
                     ),
                 );
             }
         }
-        posted = part;
-        if first.is_none() {
-            first = Some(key);
-        }
-        let mut intermediate = ready.clone();
-        intermediate.status = "posting".into();
-        intermediate.comment = first.clone();
-        ledger::save(
-            &args.store,
-            &intermediate,
-            Some(result),
-            parts,
-            posted,
-            deadline,
-        )?;
     }
     ready.comment = first.or_else(|| Some(saved.id.clone()));
     ready.reason = None;

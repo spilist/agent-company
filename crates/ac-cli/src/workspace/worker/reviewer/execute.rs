@@ -395,36 +395,6 @@ pub(crate) fn run(raw: &[String]) -> Result<()> {
                 format!("댓글 조각 {part}/{parts} 게시 실패: {error} (posted {posted})"),
             );
         }
-        match Reader::open(&args).seen(&key) {
-            Seen::Body(seen) if seen == *body => {}
-            Seen::Body(_) | Seen::Absent => {
-                return publish_failed(
-                    &args,
-                    ready.clone(),
-                    &result,
-                    parts,
-                    posted,
-                    deadline,
-                    proposal_info.as_ref(),
-                    format!("댓글 조각 {part}/{parts} 게시 후 기록을 찾을 수 없음"),
-                );
-            }
-            Seen::Unreadable => {
-                return publish_failed(
-                    &args,
-                    ready.clone(),
-                    &result,
-                    parts,
-                    posted,
-                    deadline,
-                    proposal_info.as_ref(),
-                    format!(
-                        "댓글 조각 {part}/{parts} 게시 후 {}에서 읽지 못해 확인하지 못함",
-                        args.endpoint
-                    ),
-                );
-            }
-        }
         posted = part;
         if first.is_none() {
             first = Some(key);
@@ -440,6 +410,44 @@ pub(crate) fn run(raw: &[String]) -> Result<()> {
             posted,
             deadline,
         )?;
+    }
+    let reader = Reader::open(&args);
+    for (index, body) in bodies.iter().enumerate() {
+        let part = index as u64 + 1;
+        let key = if part == 1 {
+            id.clone()
+        } else {
+            format!("{id}-p{part}")
+        };
+        match reader.seen(&key) {
+            Seen::Body(seen) if seen == *body => {}
+            Seen::Body(_) | Seen::Absent => {
+                return publish_failed(
+                    &args,
+                    ready.clone(),
+                    &result,
+                    parts,
+                    posted,
+                    deadline,
+                    proposal_info.as_ref(),
+                    format!("댓글 조각 {part}/{parts} 게시 후 기록을 찾을 수 없음"),
+                );
+            }
+            Seen::Unreadable => {
+                return super::release_unconfirmed(
+                    &args,
+                    &posting,
+                    &result,
+                    parts,
+                    posted,
+                    deadline,
+                    format!(
+                        "댓글 조각 {part}/{parts} 게시 후 {}에서 읽지 못해 확인하지 못함",
+                        args.endpoint
+                    ),
+                );
+            }
+        }
     }
     ready.comment = first;
     ready.verified = true;

@@ -465,3 +465,31 @@ fn an_unbound_reviewer_run_only_replays_a_complete_receipt_read_only() {
     assert_eq!(f.w.show()["comments"].as_array().unwrap().len(), from["comments"].as_array().unwrap().len() + 1);
     assert_eq!(std::fs::read_to_string(f.root.join("run-count")).unwrap().lines().count(), 2);
 }
+
+#[test]
+fn a_non_task_thread_receipt_uses_a_narrow_thread_view() {
+    let f = fixture();
+    std::fs::write(f.root.join("fake-result"), "x".repeat(130_000)).unwrap();
+    let thread = f.w.apply("review-other-thread", "commander", json!({"operation":"discuss","target":{"kind":"main"},"body":"Review this independent conversation", "session":"worker-a"}))["result"]["thread"].as_str().unwrap().to_owned();
+    let commit = format!("commit:{}", f.head);
+    let peer = f.root.join("peer-scoped");
+    std::fs::create_dir_all(&peer).unwrap();
+    let out = reviewer_on_thread(&f, &peer, &f.w.endpoint, &f.w.credential("worker-a"), &thread, &["codex", "--subject", &commit, "--tree", f.repo.to_str().unwrap(), "--id", "reviewer-other-thread"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(success_json(&out)["receipt"], "reviewer-other-thread");
+    assert!(success_json(&out)["result_parts"].as_u64().unwrap() >= 2);
+    let start = std::time::Instant::now();
+    let key = std::fs::read_to_string(f.w.credential("commander")).unwrap();
+    let mut response = ureq::get(format!("{}/api/state?thread={thread}", f.w.endpoint))
+        .header("authorization", format!("Bearer {}", key.trim()))
+        .header("accept-encoding", "identity")
+        .call().unwrap();
+    let bytes = response.body_mut().read_to_string().unwrap();
+    eprintln!("thread read: {} bytes in {:?}", bytes.len(), start.elapsed());
+    let view: Value = serde_json::from_str(&bytes).unwrap();
+    assert_eq!(view["thread"], thread);
+    let comments = view["comments"].as_array().unwrap();
+    assert!(comments.iter().any(|c| c["id"] == "reviewer-other-thread"));
+    assert!(comments.iter().all(|c| c["thread"] == thread));
+    assert!(view.get("journal").is_none());
+}

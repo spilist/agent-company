@@ -14,7 +14,13 @@ pub(super) struct Reader<'a> {
 
 impl<'a> Reader<'a> {
     pub(super) fn open(args: &'a Args) -> Self {
-        let remote = client::call(&args.endpoint, &args.key, "state", None);
+        let route = format!("state?thread={}", args.thread);
+        let remote = client::call(&args.endpoint, &args.key, &route, None).and_then(|view| {
+            if view["thread"] != args.thread {
+                return Err("Workspace server did not narrow this thread read".into());
+            }
+            Ok(view)
+        });
         Reader { args, remote }
     }
 

@@ -11,6 +11,7 @@ pub(super) struct Selection {
     seat: Option<bool>,
     task: Option<String>,
     status: Option<String>,
+    thread: Option<String>,
 }
 
 /// How long the stats view keeps one answer: the waits are shown to the minute.
@@ -30,6 +31,24 @@ pub(super) async fn snapshot(
     Query(selection): Query<Selection>,
     headers: axum::http::HeaderMap,
 ) -> std::result::Result<Response, (StatusCode, Json<Value>)> {
+    if let Some(thread) = selection.thread {
+        return blocking(move || {
+            crate::journal::store::validate_key(&thread)?;
+            let db = crate::storage::database(&app.root.join("journal.sqlite3"))?;
+            let exists: bool = db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM workspace_threads WHERE id=?1)",
+                [&thread],
+                |row| row.get(0),
+            )?;
+            if !exists {
+                return Err(format!("No thread {thread} is visible in this workspace").into());
+            }
+            let comments = store::comments_for(&db, &[&thread])?;
+            Ok(json!({"thread": thread, "comments": comments}))
+        })
+        .await
+        .map(IntoResponse::into_response);
+    }
     if selection.seat == Some(true) {
         return blocking(move || store::seat_view(&app.root, &actor.0))
             .await

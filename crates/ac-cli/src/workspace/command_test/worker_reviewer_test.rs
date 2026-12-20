@@ -74,9 +74,13 @@ fn reviewer_at(f: &Fixture, store: &Path, endpoint: &str, args: &[&str]) -> std:
 }
 
 fn reviewer_using(f: &Fixture, store: &Path, endpoint: &str, credential: &Path, args: &[&str]) -> std::process::Output {
+    reviewer_on_thread(f, store, endpoint, credential, "ws-request-task", args)
+}
+
+fn reviewer_on_thread(f: &Fixture, store: &Path, endpoint: &str, credential: &Path, thread: &str, args: &[&str]) -> std::process::Output {
     let prompt = f.root.join("prompt.md");
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_ac"));
-    cmd.args(["worker","reviewer", store.to_str().unwrap(), endpoint, credential.to_str().unwrap(), "ws-request-task", prompt.to_str().unwrap()]);
+    cmd.args(["worker","reviewer", store.to_str().unwrap(), endpoint, credential.to_str().unwrap(), thread, prompt.to_str().unwrap()]);
     cmd.args(args);
     cmd.env_clear()
         .env("HOME", &f.root)
